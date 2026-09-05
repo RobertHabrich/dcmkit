@@ -40,11 +40,13 @@ For each commit in the plan, in order:
 ## 3. Push / CI / merge (Claude drives — standing authorization)
 - Once all of a task's commits exist, Claude **pushes the branch and opens the PR** (body:
   summary, linked issue and any `REQ-IDs`, test notes).
-- Claude enables GitHub **auto-merge (rebase)**. When the required checks pass it merges itself —
-  **no further approval needed** (your standing rule: "merge once CI is green").
+- Claude **watches the checks and merges on green** — `gh pr merge <n> --rebase --delete-branch`,
+  **no further approval needed** (your standing rule: "merge once CI is green"). GitHub's own
+  auto-merge is unavailable on the free private plan (see Repository setup), so this is done
+  manually rather than armed ahead of time.
 - **Failing checks:** Claude diagnoses, prepares follow-up fix commits (same commit-phase process —
-  you commit), re-pushes; auto-merge re-arms. **No force-push** to a branch under review unless you
-  ask.
+  you commit), re-pushes; then re-checks and merges on green. **No force-push** to a branch under
+  review unless you ask.
 - If `main` advanced, Claude **rebases the branch on `main`** before merge to keep history linear.
 - After merge: delete the branch, close the issue, confirm `main`'s CI is green.
 
@@ -52,13 +54,16 @@ For each commit in the plan, in order:
 - Never `git commit`, never merge with failing/pending checks, never force-push a branch under review.
 - Any history rewrite on a shared/pushed branch, or any destructive git operation, is confirmed first.
 
-## Repository setup (one-time)
-- Create the **private GitHub repo** initialized with a README (or an empty commit) so `main` has a
-  base; our work then lands as PRs on top. (No DCO / sign-off is used on this project.)
-- **Branch protection** on `main`: require PRs, require status checks (`check`, `test`, `coverage`)
-  to pass, require linear history, disallow direct pushes.
-- Enable **Allow auto-merge** in repo settings, and set the merge button to **rebase** (disable
-  merge-commit and squash if you want to enforce it).
+## Repository setup (one-time) — current state: `RobertHabrich/dicom`, private
+- Created initialized with a README so `main` has a base; our work lands as PRs on top. (No DCO /
+  sign-off is used on this project.)
+- **Merge style:** repo is set **rebase-only** (squash and merge-commit disabled) with
+  **delete-branch-on-merge** — so history stays linear and branches self-clean.
+- **Branch protection + GitHub auto-merge are NOT available** on a private repo on the free plan
+  (they need GitHub Pro or a public repo). So `main` is not GitHub-enforced-protected; the
+  "merge only on green" rule is enforced **by convention** (Claude never merges with failing/pending
+  checks). If the repo is upgraded to Pro or made public, add real branch protection (require
+  `check`/`test`/`coverage`, linear history, no direct pushes) and switch to GitHub auto-merge.
 
 ## Until the GitHub repository exists
 Push / PR / merge steps are deferred. Locally we still branch per task and prepare commits the same
