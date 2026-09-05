@@ -1,0 +1,65 @@
+# Git & Pull-Request Workflow
+
+How we work with the repository. Split of responsibility: **Claude prepares; you own every
+commit; Claude handles push/PR/merge under the standing rules below.**
+
+## Principles
+- **You author every commit.** Claude never runs `git commit` — it stages changes and proposes a
+  message; you commit (in the VS Code Source Control UI or via CLI).
+- **Every change lands via a short-lived branch + GitHub Pull Request (PR).** `main` is protected:
+  no direct pushes, required status checks must pass before merge.
+- **Linear history.** Merges use **rebase-and-merge** (GitHub) — your curated commits land as-is.
+  **No squash** (it would discard the per-commit structure you built).
+
+## Branching
+- **One branch per task.** Name: `<type>/<issue>-<slug>` — e.g. `feat/12-explicit-vr-le-parser`,
+  `chore/3-github-ci`.
+- Branch from an up-to-date `main`. Delete the branch after merge.
+
+## 1. Implementation phase (Claude)
+- Claude implements as much of the task as makes sense, **ignoring commit boundaries while coding**.
+- Claude maintains a **commit plan**: an ordered list of logical commits (the paths/hunks each
+  covers + a proposed Conventional Commit message), kept current as work proceeds.
+- The **Definition of Done** (see `CLAUDE.md`) must be green before review: `fmt --check`,
+  `clippy -D warnings`, tests, public-API docs, `cargo deny check`.
+- Optional quality gate: Claude runs `/code-review` on the working diff and addresses findings
+  before handing over.
+
+## 2. Commit phase (you drive, one commit at a time)
+For each commit in the plan, in order:
+1. Claude stages exactly its paths/hunks (`git add <paths>`, or a prepared patch via
+   `git apply --cached`). Staged files appear under **Staged Changes** in VS Code.
+2. Claude gives a high-level description of the change and the proposed message.
+3. You review the staged diff in VS Code, adjust the code directly or give feedback in chat
+   (Claude revises and re-stages), then **commit**.
+
+**Commit messages:** [Conventional Commits](https://www.conventionalcommits.org), **no trailers**
+(no co-author line). Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`, `ci`,
+`build`. Scope = crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
+
+## 3. Push / CI / merge (Claude drives — standing authorization)
+- Once all of a task's commits exist, Claude **pushes the branch and opens the PR** (body:
+  summary, linked issue and any `REQ-IDs`, test notes).
+- Claude enables GitHub **auto-merge (rebase)**. When the required checks pass it merges itself —
+  **no further approval needed** (your standing rule: "merge once CI is green").
+- **Failing checks:** Claude diagnoses, prepares follow-up fix commits (same commit-phase process —
+  you commit), re-pushes; auto-merge re-arms. **No force-push** to a branch under review unless you
+  ask.
+- If `main` advanced, Claude **rebases the branch on `main`** before merge to keep history linear.
+- After merge: delete the branch, close the issue, confirm `main`'s CI is green.
+
+## Guardrails (Claude will not, without asking)
+- Never `git commit`, never merge with failing/pending checks, never force-push a branch under review.
+- Any history rewrite on a shared/pushed branch, or any destructive git operation, is confirmed first.
+
+## Repository setup (one-time)
+- Create the **private GitHub repo** initialized with a README (or an empty commit) so `main` has a
+  base; our work then lands as PRs on top. (No DCO / sign-off is used on this project.)
+- **Branch protection** on `main`: require PRs, require status checks (`check`, `test`, `coverage`)
+  to pass, require linear history, disallow direct pushes.
+- Enable **Allow auto-merge** in repo settings, and set the merge button to **rebase** (disable
+  merge-commit and squash if you want to enforce it).
+
+## Until the GitHub repository exists
+Push / PR / merge steps are deferred. Locally we still branch per task and prepare commits the same
+way; landing to `main` happens once the remote and CI exist.
