@@ -1,0 +1,30 @@
+# cargo-deny configuration
+# Run: `cargo deny check`.
+# NOTE: schema targets cargo-deny v0.16+; adjust keys if a different version is installed.
+
+[licenses]
+# Permissive licenses only. No GPL/AGPL/LGPL/MPL copyleft.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Surface accidental duplicate dependency versions
+multiple-versions = "warn"
+wildcards = "deny"
+
+[advisories]
+# Uses the default RustSec advisory database. Unmaintained/vulnerable crates are flagged.
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

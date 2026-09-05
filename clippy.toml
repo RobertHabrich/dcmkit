@@ -1,0 +1,2 @@
+# Clippy configuration. MSRV keeps lint suggestions compatible with our minimum toolchain.
+msrv = "1.95"
