@@ -1,0 +1,41 @@
+# CLAUDE.md — Modern DICOM Library
+
+Concise working agreement for Claude Code on this project. Keep this file lean; put role- and
+task-specific detail in linked playbooks under `docs/process/` (added over time).
+
+## What this is
+A greenfield, correctness-first DICOM library in Rust, with verification and utility tools.
+Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) ergonomics**
+(simple defaults, trait-based extension). Full rationale and stack: see the planning doc.
+
+## Ground rules
+- **Language:** Rust, edition 2024, pinned toolchain (`rust-toolchain.toml`). No nightly-only features.
+- **Clean-room:** implement from the DICOM standard (PS3.x). Do **not** copy code from DCMTK or
+  `dicom-rs`; they are reference/interop peers only. Cite the PS3.x part/section in code and specs.
+- **Licenses:** dependencies must be permissive (MIT/Apache/BSD/ISC/Zlib). `cargo deny check` gates this.
+- **Public API is documented:** `missing_docs` is a warning that CI denies. Every public item gets a doc comment.
+- **Unsafe is exceptional:** justify each `unsafe` block with a `// SAFETY:` comment; it must pass Miri.
+
+## Definition of Done (per change)
+1. `cargo fmt --check` clean.
+2. `cargo clippy --all-targets -- -D warnings` clean.
+3. Tests pass (`cargo test` / `cargo nextest run`); new behavior has tests (prefer `proptest` for
+   round-trip/invariant properties).
+4. New/changed public API is documented.
+5. `cargo deny check` passes for any new dependency.
+6. If the change implements a requirement, its `spec/` entry and traceability link are updated.
+
+## Conventions
+- Errors: typed error enums (`thiserror`), never `unwrap()`/`panic!` on parser input (untrusted).
+- Parsing: prefer zero-copy (borrow from the input buffer) where it doesn't hurt clarity.
+- Keep crates focused; respect the layering in the workspace (core → encoding → parser → object → net → services).
+
+## Process
+- **Git & merge workflow:** [docs/process/git-workflow.md](docs/process/git-workflow.md) — you
+  author every commit; Claude prepares, then handles push/PR/merge (rebase-and-merge, auto-merge on green).
+- **Requirements & tasks:** [docs/process/requirements-and-tasks.md](docs/process/requirements-and-tasks.md)
+  — `REQ-IDs` in `spec/` (the standard-anchored "what") vs. GitHub-issue tasks (one branch/PR each).
+
+## Repo map
+- `crates/` — library crates. `tools/` — native CLIs. `spec/` — requirements + traceability.
+- `docs/` — mdBook guide + conformance statement. `xtask/` — codegen and local quality gate.
