@@ -2,9 +2,9 @@
 #
 # Design:
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny).
-#   - `test` runs across all three target OSes (Linux/Windows/macOS) — GitHub-hosted runners make
-#     this a plain matrix. NOTE: on a private repo, macOS minutes bill at 10x and Windows at 2x; if
-#     that matters, trim the matrix or gate macOS to `push`-to-main only.
+#   - `test` runs on Linux for every PR and push (a required check).
+#   - `test-cross` runs Windows + macOS only on pushes to `main` (post-merge), because private-repo
+#     Actions minutes bill at macOS 10x / Windows 2x. Not a required PR check.
 #   - `coverage` produces an lcov artifact (wire up Codecov later if desired).
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 
@@ -55,11 +55,28 @@ jobs:
       - run: cargo deny check
 
   test:
+    name: test (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --all-targets
+      - run: cargo test --doc
+
+  # Cross-platform legs run only on pushes to `main` (post-merge) to limit private-repo Actions
+  # minutes (macOS 10x, Windows 2x). Not part of the required PR checks.
+  test-cross:
     name: test (${{ matrix.os }})
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
