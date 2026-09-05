@@ -1,0 +1,4 @@
+[toolchain]
+# Pinned for reproducible builds; bump deliberately (see MSRV policy in the plan).
+channel = "1.95.0"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
