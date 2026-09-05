@@ -30,6 +30,12 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 - Parsing: prefer zero-copy (borrow from the input buffer) where it doesn't hurt clarity.
 - Keep crates focused; respect the layering in the workspace (core → encoding → parser → object → net → services).
 
+## Deferred work — no bare TODOs
+Deferred work is tracked as a **GitHub issue** (the backlog), never as a rotting `// TODO`. Where a
+code site genuinely needs a pointer, use a terse `// Deferred (#NN): …` that references the issue.
+CI fails on any `TODO`/`FIXME`/`XXX` lacking a `#NN` reference; `clippy::todo`/`unimplemented` (warn,
+denied in CI) keep unfinished stubs out of `main`.
+
 ## Process
 - **Git & merge workflow:** [docs/process/git-workflow.md](docs/process/git-workflow.md) — you
   author every commit; Claude prepares, then handles push/PR/merge (rebase-and-merge, auto-merge on green).

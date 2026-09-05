@@ -19,6 +19,9 @@ rust_2018_idioms = { level = "warn", priority = -1 }
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
+# Keep unfinished-code stubs out of `main`
+todo = "warn"
+unimplemented = "warn"
 # Pragmatic opt-outs from pedantic; revisit as the codebase matures.
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
