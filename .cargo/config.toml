@@ -1,0 +1,3 @@
+# `cargo xtask <cmd>` runs the repository automation tool (traceability, gates).
+[alias]
+xtask = "run --quiet --package xtask --"

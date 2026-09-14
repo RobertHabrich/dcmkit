@@ -1,0 +1,224 @@
+//! Repository automation (`cargo xtask`).
+//!
+//! Commands:
+//! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
+//!   and the `REQ-…` references in `crates/` and `tools/`. With `--check`, exits non-zero if an
+//!   `accepted`/`implemented` requirement has no covering reference, or a reference is undefined.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("trace") => run_trace(args.iter().any(|a| a == "--check")),
+        _ => {
+            eprintln!("usage: cargo xtask trace [--check]");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Requirement {
+    id: String,
+    title: String,
+    status: String,
+}
+
+fn run_trace(check: bool) -> ExitCode {
+    let root = repo_root();
+    let requirements = load_requirements(&root.join("spec").join("requirements"));
+    let references = collect_references(&[root.join("crates"), root.join("tools")]);
+
+    let defined: BTreeSet<&str> = requirements.iter().map(|r| r.id.as_str()).collect();
+    let mut problems: Vec<String> = Vec::new();
+
+    for req in &requirements {
+        let count = references.get(&req.id).map_or(0, Vec::len);
+        let must_cover = matches!(req.status.as_str(), "accepted" | "implemented");
+        if must_cover && count == 0 {
+            problems.push(format!(
+                "uncovered: {} ({}) has no covering test reference",
+                req.id, req.status
+            ));
+        }
+    }
+    for id in references.keys() {
+        if !defined.contains(id.as_str()) {
+            problems.push(format!(
+                "dangling: {id} is referenced but not defined in spec/"
+            ));
+        }
+    }
+
+    print_matrix(&requirements, &references);
+
+    if problems.is_empty() {
+        println!("\ntraceability OK: {} requirement(s)", requirements.len());
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("\ntraceability problems ({}):", problems.len());
+        for p in &problems {
+            eprintln!("  - {p}");
+        }
+        if check {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn print_matrix(requirements: &[Requirement], references: &BTreeMap<String, Vec<PathBuf>>) {
+    println!("{:<16} {:<12} {:>4}  TITLE", "REQ-ID", "STATUS", "REFS");
+    for req in requirements {
+        let count = references.get(&req.id).map_or(0, Vec::len);
+        println!(
+            "{:<16} {:<12} {count:>4}  {}",
+            req.id, req.status, req.title
+        );
+    }
+}
+
+fn repo_root() -> PathBuf {
+    // xtask lives at <root>/xtask; the workspace root is its parent.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask is nested under the workspace root")
+        .to_path_buf()
+}
+
+fn load_requirements(dir: &Path) -> Vec<Requirement> {
+    let mut files: Vec<PathBuf> = match fs::read_dir(dir) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "md"))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    files.sort();
+
+    let mut out = Vec::new();
+    for file in files {
+        if let Ok(text) = fs::read_to_string(&file) {
+            parse_requirements(&text, &mut out);
+        }
+    }
+    out
+}
+
+/// Parses requirement blocks of the form:
+/// `## REQ-AREA-NNNN — Title` followed by `- status: <s>` bullet lines.
+fn parse_requirements(text: &str, out: &mut Vec<Requirement>) {
+    let mut current: Option<Requirement> = None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("## ") {
+            if let Some(req) = current.take() {
+                out.push(req);
+            }
+            let id = rest.split_whitespace().next().unwrap_or_default();
+            if id.starts_with("REQ-") {
+                let title = rest[id.len()..].trim_start_matches([' ', '—', '-']).trim();
+                current = Some(Requirement {
+                    id: id.to_string(),
+                    title: title.to_string(),
+                    status: String::new(),
+                });
+            }
+        } else if let Some(req) = current.as_mut()
+            && let Some(value) = trimmed.strip_prefix("- status:")
+        {
+            req.status = value.trim().to_string();
+        }
+    }
+    if let Some(req) = current.take() {
+        out.push(req);
+    }
+}
+
+fn collect_references(roots: &[PathBuf]) -> BTreeMap<String, Vec<PathBuf>> {
+    let mut map: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    for root in roots {
+        let mut files = Vec::new();
+        collect_rs_files(root, &mut files);
+        for file in files {
+            if let Ok(text) = fs::read_to_string(&file) {
+                for id in find_req_ids(&text) {
+                    map.entry(id).or_default().push(file.clone());
+                }
+            }
+        }
+    }
+    map
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|n| n == "target") {
+                continue;
+            }
+            collect_rs_files(&path, out);
+        } else if path.extension().is_some_and(|x| x == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// Finds tokens shaped like `REQ-<UPPERCASE>-<digits>` in `text`.
+fn find_req_ids(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut ids = Vec::new();
+    let mut search_from = 0;
+    while let Some(offset) = text[search_from..].find("REQ-") {
+        let start = search_from + offset;
+        let mut i = start + 4;
+        let area_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_uppercase() {
+            i += 1;
+        }
+        if i > area_start && i < bytes.len() && bytes[i] == b'-' {
+            i += 1;
+            let num_start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i > num_start {
+                ids.push(text[start..i].to_string());
+            }
+        }
+        search_from = start + 4;
+    }
+    ids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{find_req_ids, parse_requirements};
+
+    #[test]
+    fn parses_id_title_and_status() {
+        let text = "## REQ-ENC-0001 — Explicit VR LE\n- status: accepted\n- reference: PS3.5\n";
+        let mut out = Vec::new();
+        parse_requirements(text, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].id, "REQ-ENC-0001");
+        assert_eq!(out[0].title, "Explicit VR LE");
+        assert_eq!(out[0].status, "accepted");
+    }
+
+    #[test]
+    fn finds_references_but_not_partial_tokens() {
+        let ids = find_req_ids("see REQ-PARSE-0002 and REQ- and REQ-XX (no digits)");
+        assert_eq!(ids, vec!["REQ-PARSE-0002".to_string()]);
+    }
+}

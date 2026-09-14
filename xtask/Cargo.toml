@@ -1,0 +1,12 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Repository automation: requirement/test traceability and quality gates."
+
+# Dependency-free (std only) to keep the tool trivial to audit.
+# Internal tooling: uses default clippy (not the workspace pedantic set applied to library crates).
