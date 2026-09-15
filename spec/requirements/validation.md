@@ -1,0 +1,46 @@
+# Validation requirements
+
+The validator is a consumer of tables generated from the vendored PS3.3 and PS3.4 sources, in
+the same way the dictionary is generated from PS3.6.
+
+## REQ-VAL-0001 — IOD, module, and attribute tables
+- status: draft
+- milestone: 0.3
+- reference: PS3.3 Annex A (composite IOD module tables), Annex C (module attribute tables)
+- statement: The library shall provide, generated from the pinned PS3.3 source, every composite IOD's module list with usage (M, C, U) and each module's attribute list with tag, type (1, 1C, 2, 2C, 3), and nesting for sequence items.
+
+## REQ-VAL-0002 — SOP Class to IOD mapping
+- status: draft
+- milestone: 0.3
+- reference: PS3.4 Annex B (Table B.5-1); PS3.6 Annex A
+- statement: The library shall map a SOP Class UID to the IOD it stores, for every standard storage SOP Class of the pinned edition, so that a data set can be validated against the IOD implied by its (0008,0016) SOP Class UID.
+
+## REQ-VAL-0003 — Attribute presence by type
+- status: draft
+- milestone: 0.3
+- reference: PS3.5 §7.4 (7.4.1–7.4.5)
+- statement: The validator shall report a Type 1 attribute that is absent or has zero length, a Type 2 attribute that is absent, and a Type 1 or 2 attribute present in a module that is not part of the IOD as an error; Type 1C and 2C attributes shall be checked when their condition is machine-evaluable and otherwise reported as unverified conditions.
+
+## REQ-VAL-0004 — VR and VM conformance
+- status: draft
+- milestone: 0.3
+- reference: PS3.5 §6.2, §6.4; PS3.6 §6
+- statement: The validator shall report an element whose encoded VR differs from the dictionary VR (allowing the alternatives of multi-VR entries) and an element whose value multiplicity is outside the dictionary VM range.
+
+## REQ-VAL-0005 — Value format rules per VR
+- status: draft
+- milestone: 0.3
+- reference: PS3.5 §6.2 Table 6.2-1, §9.1
+- statement: The validator shall check each value against its VR's character repertoire, maximum length, and format (including DA/TM/DT syntax, DS/IS numeric syntax, UID syntax, AE/CS/SH/LO length limits, and PN component structure).
+
+## REQ-VAL-0006 — Enumerated values and defined terms
+- status: draft
+- milestone: 0.3
+- reference: PS3.3 §5.2 (Enumerated Values and Defined Terms), Annex C
+- statement: The validator shall report a value outside the enumerated values specified for an attribute in PS3.3 as an error, and a value outside the defined terms as a warning, for every attribute whose enumerated values are machine-extractable from the pinned source.
+
+## REQ-VAL-0007 — Structured findings
+- status: draft
+- milestone: 0.3
+- reference: PS3.3, PS3.5 (as cited by each rule)
+- statement: Each validation finding shall carry a stable rule identifier, a severity (error, warning, info), the tag path of the offending element, a message, and the PS3.x clause the rule enforces, and shall be serializable to JSON.

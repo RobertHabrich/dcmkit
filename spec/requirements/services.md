@@ -1,0 +1,37 @@
+# Service class requirements
+
+## REQ-SVC-0001 — Verification Service Class
+- status: draft
+- milestone: 0.4
+- reference: PS3.4 Annex A; PS3.7 §9.1.5
+- statement: The library shall implement the Verification SOP Class (1.2.840.10008.1.1) as SCU and SCP, issuing and answering C-ECHO with status Success.
+
+## REQ-SVC-0002 — Storage Service Class
+- status: draft
+- milestone: 0.5
+- reference: PS3.4 Annex B (B.2, B.4, Table B.2-1)
+- statement: The library shall implement the Storage Service Class as SCU and SCP for every standard storage SOP Class, delivering each received instance to a caller-supplied asynchronous handler that returns the C-STORE status (Success, Warning, or Failure with the status codes of Table B.2-1), with a default handler that writes Part-10 files.
+
+## REQ-SVC-0003 — Query/Retrieve C-FIND
+- status: draft
+- milestone: 0.5
+- reference: PS3.4 Annex C (C.2.2.2, C.4.1, C.6)
+- statement: The library shall implement C-FIND as SCU and SCP for the Patient Root and Study Root information models with hierarchical query levels, supporting single-value, list-of-UID, universal, wild-card, range, and sequence matching on the SCP side through a caller-supplied query handler, and streaming pending responses on the SCU side.
+
+## REQ-SVC-0004 — Query/Retrieve C-MOVE
+- status: draft
+- milestone: 0.5
+- reference: PS3.4 Annex C (C.4.2)
+- statement: The library shall implement C-MOVE as SCU and SCP, where the SCP opens a separate Storage association to the requested destination AE (resolved through a caller-supplied AE registry), reports sub-operation counts in pending and final responses, and honors C-CANCEL.
+
+## REQ-SVC-0005 — Query/Retrieve C-GET
+- status: draft
+- milestone: 0.5
+- reference: PS3.4 Annex C (C.4.3); PS3.7 Annex D.3.3.4
+- statement: The library shall implement C-GET as SCU and SCP, negotiating SCP/SCU Role Selection so that instances are returned on the same association, with sub-operation reporting and C-CANCEL as for C-MOVE.
+
+## REQ-SVC-0006 — Trait-based extensibility with defaults
+- status: draft
+- milestone: 0.5
+- reference: PS3.7 Annex D.3 (negotiation policy); design constraint
+- statement: SCP and SCU behavior shall be supplied through asynchronous traits (association acceptance policy, presentation-context selection, per-service handlers) with batteries-included default implementations, such that the common case is a few lines of configuration and any behavior can be replaced without forking the library.
