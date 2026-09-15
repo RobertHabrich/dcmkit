@@ -38,6 +38,8 @@ CI fails on any `TODO`/`FIXME`/`XXX` lacking a `#NN` reference; `clippy::todo`/`
 denied in CI) keep unfinished stubs out of `main`.
 
 ## Process
+- **Roadmap:** [docs/roadmap.md](docs/roadmap.md) — versioned milestones 0.1 → 0.5 (MVP) → 1.0
+  with exit criteria; GitHub milestones mirror it.
 - **Git & merge workflow:** [docs/process/git-workflow.md](docs/process/git-workflow.md) — you
   author every commit; Claude prepares, then handles push/PR/merge (rebase-and-merge, auto-merge on green).
 - **Requirements & tasks:** [docs/process/requirements-and-tasks.md](docs/process/requirements-and-tasks.md)

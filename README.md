@@ -3,9 +3,10 @@
 Modern, correctness-first DICOM library and tooling in Rust.
 
 Pillars: **correctness** (tests + static analysis), **performance**, and **ergonomics** (simple
-defaults, extensible internals). The project is in early bring-up — see the working agreement in
-[`CLAUDE.md`](CLAUDE.md), the process docs under [`docs/process/`](docs/process/), and the
-standard-anchored requirements under [`spec/`](spec/).
+defaults, extensible internals). The project is in early bring-up — see the
+[roadmap](docs/roadmap.md), the working agreement in [`CLAUDE.md`](CLAUDE.md), the process docs
+under [`docs/process/`](docs/process/), and the standard-anchored requirements under
+[`spec/`](spec/).
 
 ## Workspace layout
 
