@@ -8,9 +8,9 @@ authors.workspace = true
 description = "Reading Part-10 DICOM files into the object model."
 
 [dependencies]
-dicom-core = { path = "../dicom-core" }
-dicom-encoding = { path = "../dicom-encoding" }
-dicom-object = { path = "../dicom-object" }
+dicom-core = { path = "../dicom-core", version = "0.0.0" }
+dicom-encoding = { path = "../dicom-encoding", version = "0.0.0" }
+dicom-object = { path = "../dicom-object", version = "0.0.0" }
 thiserror = "2"
 
 [lints]

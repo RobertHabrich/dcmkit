@@ -8,10 +8,10 @@ authors.workspace = true
 description = "CLI that prints the elements of a Part-10 DICOM file."
 
 [dependencies]
-dicom-core = { path = "../../crates/dicom-core" }
-dicom-encoding = { path = "../../crates/dicom-encoding" }
-dicom-object = { path = "../../crates/dicom-object" }
-dicom-parser = { path = "../../crates/dicom-parser" }
+dicom-core = { path = "../../crates/dicom-core", version = "0.0.0" }
+dicom-encoding = { path = "../../crates/dicom-encoding", version = "0.0.0" }
+dicom-object = { path = "../../crates/dicom-object", version = "0.0.0" }
+dicom-parser = { path = "../../crates/dicom-parser", version = "0.0.0" }
 
 [lints]
 workspace = true
