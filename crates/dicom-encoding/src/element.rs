@@ -1,11 +1,9 @@
 use dicom_core::{Tag, Vr};
 
 use crate::error::{DecodeError, EncodeError};
+use crate::header::{Length, decode_element_header};
 use crate::length::uses_long_length_form;
 use crate::reader::ByteReader;
-
-/// The 4-byte value used to signal an undefined length (PS3.5 §7.1.3).
-const UNDEFINED_LENGTH: u32 = 0xFFFF_FFFF;
 
 /// A decoded DICOM data element: a tag, its VR, and the raw value bytes (PS3.5 §7.1).
 ///
@@ -29,28 +27,17 @@ impl DataElement {
 }
 
 /// Decodes one Explicit VR Little Endian data element from `reader` (PS3.5 §7.1.2).
+///
+/// Undefined-length values are rejected with [`DecodeError::UndefinedLengthUnsupported`]; the
+/// streaming token reader in `dicom-parser` is where sequences and fragments are handled.
 pub fn decode_element(reader: &mut ByteReader<'_>) -> Result<DataElement, DecodeError> {
-    let group = reader.read_u16()?;
-    let element = reader.read_u16()?;
-    let tag = Tag::new(group, element);
-
-    let vr_field = reader.read_bytes(2)?;
-    let vr_code = [vr_field[0], vr_field[1]];
-    let vr = Vr::from_code(vr_code).ok_or(DecodeError::UnknownVr(vr_code))?;
-
-    let length = if uses_long_length_form(vr) {
-        let _reserved = reader.read_bytes(2)?;
-        let raw = reader.read_u32()?;
-        if raw == UNDEFINED_LENGTH {
-            return Err(DecodeError::UndefinedLengthUnsupported);
-        }
-        usize::try_from(raw).map_err(|_| DecodeError::UnexpectedEof)?
-    } else {
-        usize::from(reader.read_u16()?)
+    let header = decode_element_header(reader)?;
+    let length = match header.length {
+        Length::Defined(n) => usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?,
+        Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
     };
-
     let value = reader.read_bytes(length)?.to_vec();
-    Ok(DataElement::new(tag, vr, value))
+    Ok(DataElement::new(header.tag, header.vr, value))
 }
 
 /// Encodes `element` as Explicit VR Little Endian, appending to `out`. Inverse of [`decode_element`].
