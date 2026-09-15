@@ -1,0 +1,17 @@
+[package]
+name = "dicom-parser"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Reading Part-10 DICOM files into the object model."
+
+[dependencies]
+dicom-core = { path = "../dicom-core" }
+dicom-encoding = { path = "../dicom-encoding" }
+dicom-object = { path = "../dicom-object" }
+thiserror = "2"
+
+[lints]
+workspace = true
