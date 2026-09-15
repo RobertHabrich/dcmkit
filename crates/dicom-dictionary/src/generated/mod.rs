@@ -3,6 +3,12 @@
 
 #[rustfmt::skip]
 mod data_elements;
+/// One [`Tag`](dicom_core::Tag) constant per dictionary keyword, e.g. [`tags::PATIENT_NAME`]
+/// for `(0010,0010)`, named in `UPPER_SNAKE_CASE` (`SOPClassUID` → `SOP_CLASS_UID`; acronym runs
+/// stay joined, `RTROIObservationsSequence` → `RTROI_OBSERVATIONS_SEQUENCE`). Retired elements
+/// are included and say so in their documentation.
+#[rustfmt::skip]
+pub mod tags;
 
 pub use data_elements::EDITION;
 pub(crate) use data_elements::{DATA_ELEMENTS, KEYWORD_INDEX, REPEATING_ELEMENTS};
