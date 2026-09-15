@@ -1,0 +1,3 @@
+# Vendored standard sources and generated tables: collapsed in GitHub diffs, excluded from stats.
+standard/**/*.xml linguist-vendored
+crates/dicom-dictionary/src/generated/*.rs linguist-generated
