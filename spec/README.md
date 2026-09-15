@@ -10,13 +10,18 @@ Each requirement is a Markdown block under `spec/requirements/<area>.md`:
 ```
 ## REQ-<AREA>-<NNNN> — <title>
 - status: draft | accepted | implemented
+- milestone: <roadmap version, e.g. 0.1>
 - reference: PS3.<part> §<section>
 - statement: The … shall …
 ```
 
-- **AREA** ∈ `CORE`, `ENC`, `PARSE`, `OBJ`, `NET`, `SVC`, `TOOL`, `DOC`.
+- **AREA** ∈ `CORE`, `DICT`, `ENC`, `PARSE`, `OBJ`, `VAL`, `NET`, `SVC`, `CODEC`, `WEB`, `TOOL`,
+  `DOC` — one file per area under `spec/requirements/`.
 - **status**: `draft` (not yet built — coverage optional), `accepted`/`implemented` (must be covered
-  by at least one test).
+  by at least one test). A requirement is written as `draft` when its milestone is planned and
+  promoted to `implemented` by the task that lands it with its covering tests.
+- **milestone**: the [roadmap](../docs/roadmap.md) version the requirement is scheduled for
+  (`0.0` = the initial vertical slice). Informational; `xtask` ignores it.
 
 ## Traceability
 Tests reference a requirement by mentioning its id, conventionally in a `// Covers: REQ-…` comment:

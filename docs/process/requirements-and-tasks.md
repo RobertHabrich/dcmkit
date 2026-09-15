@@ -6,9 +6,11 @@ disposable **tasks** (the *how/when*, the execution units).
 ## Requirements — the "what"
 - The normative statements the library must satisfy. Live in `spec/`. Reviewed for **correctness
   against the standard**, and long-lived.
-- **ID:** `REQ-<AREA>-<NNNN>`. AREA ∈ `CORE`, `ENC`, `PARSE`, `OBJ`, `NET`, `SVC`, `TOOL`, `DOC`.
+- **ID:** `REQ-<AREA>-<NNNN>`. AREA ∈ `CORE`, `DICT`, `ENC`, `PARSE`, `OBJ`, `VAL`, `NET`, `SVC`,
+  `CODEC`, `WEB`, `TOOL`, `DOC`.
 - **Fields:** title; statement ("… shall …"); **PS3.x citation(s)**; rationale; acceptance
-  criteria; status (`draft` | `accepted` | `implemented`); links to covering tests.
+  criteria; status (`draft` | `accepted` | `implemented`); **milestone** (the
+  [roadmap](../roadmap.md) version it is scheduled for); links to covering tests.
 - **Traceability:** tests cite `REQ-IDs`; `xtask` generates a traceability matrix; CI fails on an
   `accepted` requirement with no covering test. Changes to a requirement are deliberate and reviewed.
 
@@ -31,6 +33,12 @@ unit of change.
 3. Commits authored by you, per [git-workflow.md](git-workflow.md).
 4. Pushed, PR opened, **CI green, merged** (rebase-and-merge).
 5. Traceability updated; DoD satisfied; issue closed; branch deleted.
+
+## Planning horizon
+The [roadmap](../roadmap.md) fixes the milestones. Requirements and issues are written for the
+next two milestones in full; the following ones (through MVP) get one epic issue each plus `draft`
+requirements for the load-bearing behaviors; anything later is roadmap text only until it comes
+into range.
 
 ## Rollout (decided: lightweight now, formalize with the DICOM work)
 - **Now (bring-up):** GitHub issues serve as tasks. No formal `spec/` requirements for infra work.
