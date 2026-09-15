@@ -4,23 +4,28 @@
 //! The tables are **generated** from the vendored `DocBook` XML of a single, pinned edition of the
 //! standard (see [`EDITION`]) by `cargo xtask codegen`; nothing in them is hand-maintained.
 //!
+//! Every keyword also has a [`Tag`] constant in [`tags`] — `tags::PATIENT_NAME` rather than
+//! `Tag::new(0x0010, 0x0010)` or a keyword string that a typo turns into `None`.
+//!
 //! # Examples
 //! ```
 //! use dicom_core::{Tag, Vr};
-//! use dicom_dictionary::{Vm, by_keyword, get};
+//! use dicom_dictionary::{Vm, by_keyword, get, tags};
 //!
-//! let entry = get(Tag::new(0x0010, 0x0010)).expect("Patient's Name is in the dictionary");
+//! let entry = get(tags::PATIENT_NAME).expect("Patient's Name is in the dictionary");
 //! assert_eq!(entry.keyword, "PatientName");
 //! assert_eq!(entry.vr(), Some(Vr::Pn));
 //! assert_eq!(entry.vm, Some(Vm::fixed(1)));
 //!
-//! assert_eq!(by_keyword("TransferSyntaxUID").map(|e| e.tag), Some(Tag::new(0x0002, 0x0010)));
+//! assert_eq!(tags::PATIENT_NAME, Tag::new(0x0010, 0x0010));
+//! assert_eq!(by_keyword("TransferSyntaxUID").map(|e| e.tag), Some(tags::TRANSFER_SYNTAX_UID));
 //! ```
 
 mod generated;
 mod vm;
 
 pub use generated::EDITION;
+pub use generated::tags;
 pub use vm::{Vm, VmMax};
 
 use dicom_core::{Tag, Vr};
@@ -107,7 +112,7 @@ pub fn by_keyword(keyword: &str) -> Option<&'static Entry> {
 
 #[cfg(test)]
 mod tests {
-    use super::{EDITION, Entry, Vm, by_keyword, entries, get, repeating_entries};
+    use super::{EDITION, Entry, Vm, by_keyword, entries, get, repeating_entries, tags};
     use dicom_core::{Tag, Vr};
 
     #[test]
@@ -237,6 +242,33 @@ mod tests {
         );
         assert!(repeating_entries().iter().all(Entry::is_repeating));
         assert!(entries().iter().all(|e| !e.is_repeating()));
+    }
+
+    #[test]
+    fn tag_constants_match_the_registry() {
+        // Covers: REQ-DICT-0001, REQ-DICT-0003
+        assert_eq!(tags::PATIENT_NAME, Tag::new(0x0010, 0x0010));
+        assert_eq!(tags::PATIENT_ID, Tag::new(0x0010, 0x0020));
+        assert_eq!(tags::SOP_CLASS_UID, Tag::new(0x0008, 0x0016));
+        assert_eq!(tags::PIXEL_DATA, Tag::new(0x7FE0, 0x0010));
+        assert_eq!(tags::TRANSFER_SYNTAX_UID, Tag::new(0x0002, 0x0010));
+        assert_eq!(tags::FILE_SET_ID, Tag::new(0x0004, 0x1130));
+        assert_eq!(tags::OVERLAY_DATA, Tag::new(0x6000, 0x3000));
+        assert_eq!(tags::ITEM, Tag::new(0xFFFE, 0xE000));
+
+        // One constant per keyword, each equal to its entry's tag.
+        let with_keyword = entries()
+            .iter()
+            .chain(repeating_entries())
+            .filter(|e| !e.keyword.is_empty())
+            .count();
+        assert_eq!(tags::ALL.len(), with_keyword);
+        for (keyword, tag) in &tags::ALL {
+            let entry = by_keyword(keyword)
+                .or_else(|| repeating_entries().iter().find(|e| e.keyword == *keyword))
+                .unwrap_or_else(|| panic!("{keyword}"));
+            assert_eq!(*tag, entry.tag, "{keyword}");
+        }
     }
 
     #[test]

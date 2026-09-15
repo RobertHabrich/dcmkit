@@ -12,9 +12,12 @@ Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI).
 
 ## What is generated from it
 - `crates/dicom-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
-  7-1 (File Meta elements), 8-1 (directory structuring elements). Regenerate with
-  `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the checked-in output is
-  current.
+  7-1 (File Meta elements), 8-1 (directory structuring elements).
+- `crates/dicom-dictionary/src/generated/tags.rs` — one `Tag` constant per keyword
+  (`tags::PATIENT_NAME`).
+
+Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
+checked-in output is current.
 
 ## Copyright
 The DICOM Standard is copyright NEMA (National Electrical Manufacturers Association) and is
