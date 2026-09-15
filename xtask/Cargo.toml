@@ -8,5 +8,9 @@ authors.workspace = true
 publish = false
 description = "Repository automation: requirement/test traceability and quality gates."
 
-# Dependency-free (std only) to keep the tool trivial to audit.
+# Kept close to std-only so the tool is trivial to audit; `roxmltree` (no transitive deps) is the
+# one exception, for parsing the standard's DocBook XML in `codegen`.
 # Internal tooling: uses default clippy (not the workspace pedantic set applied to library crates).
+
+[dependencies]
+roxmltree = "0.21"

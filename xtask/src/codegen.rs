@@ -1,0 +1,394 @@
+//! `cargo xtask codegen [--check]` — generate Rust tables from the vendored DICOM standard.
+//!
+//! Input: the single edition directory under `standard/` (e.g. `standard/2026c/part06.xml`).
+//! Output: `crates/dicom-dictionary/src/generated/data_elements.rs`, built from PS3.6 Tables 6-1
+//! (data elements), 7-1 (File Meta Information elements) and 8-1 (directory structuring
+//! elements). With `--check`, the file is regenerated in memory and compared to the checked-in
+//! one; a difference is an error (CI proves the tables are current).
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use roxmltree::{Document, Node};
+
+const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+/// The DocBook tables to extract, in order. All share the column layout
+/// `Tag | Name | Keyword | VR | VM | [note]`.
+const ELEMENT_TABLES: &[&str] = &["table_6-1", "table_7-1", "table_8-1"];
+
+pub(crate) fn run(root: &Path, check: bool) -> ExitCode {
+    match generate(root, check) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("codegen: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn generate(root: &Path, check: bool) -> Result<(), String> {
+    let edition_dir = find_edition_dir(&root.join("standard"))?;
+    let edition = edition_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("edition directory name is not UTF-8")?
+        .to_owned();
+    let part06 = edition_dir.join("part06.xml");
+    let xml = fs::read_to_string(&part06).map_err(|e| format!("{}: {e}", part06.display()))?;
+    let doc = Document::parse(&xml).map_err(|e| format!("{}: {e}", part06.display()))?;
+
+    let subtitle = subtitle(&doc)?;
+    if !subtitle.contains(&edition) {
+        return Err(format!(
+            "edition mismatch: directory says {edition:?} but the document subtitle is {subtitle:?}"
+        ));
+    }
+
+    let mut entries = Vec::new();
+    for table_id in ELEMENT_TABLES {
+        let table = find_table(&doc, table_id)?;
+        for row in table_rows(table) {
+            entries.push(parse_element_row(&row, table_id)?);
+        }
+    }
+    // Literal tags form the sorted lookup table; repeating-group patterns (with `x` placeholders)
+    // are kept apart because their zeroed forms can collide with literal tags, e.g. (0028,04x0)
+    // vs the retired (0028,0400).
+    let (mut repeating, mut literal): (Vec<Element>, Vec<Element>) =
+        entries.into_iter().partition(|e| e.mask != u32::MAX);
+    literal.sort_by_key(|e| e.tag);
+    repeating.sort_by_key(|e| e.tag);
+    for pair in literal.windows(2) {
+        if pair[0].tag == pair[1].tag {
+            return Err(format!(
+                "duplicate tag {} ({:?} / {:?})",
+                fmt_tag(pair[0].tag),
+                pair[0].keyword,
+                pair[1].keyword
+            ));
+        }
+    }
+
+    let output = render(&edition, &literal, &repeating);
+    let target = root
+        .join("crates")
+        .join("dicom-dictionary")
+        .join("src")
+        .join("generated")
+        .join("data_elements.rs");
+
+    if check {
+        let current = fs::read_to_string(&target).unwrap_or_default();
+        if current != output {
+            return Err(format!(
+                "{} is out of date; run `cargo xtask codegen`",
+                target.display()
+            ));
+        }
+        println!(
+            "codegen OK: {} + {} entries, edition {edition}",
+            literal.len(),
+            repeating.len()
+        );
+    } else {
+        fs::write(&target, output).map_err(|e| format!("{}: {e}", target.display()))?;
+        println!(
+            "wrote {} ({} + {} entries, edition {edition})",
+            target.display(),
+            literal.len(),
+            repeating.len()
+        );
+    }
+    Ok(())
+}
+
+/// Exactly one edition directory must exist under `standard/`.
+fn find_edition_dir(standard: &Path) -> Result<PathBuf, String> {
+    let mut dirs: Vec<PathBuf> = fs::read_dir(standard)
+        .map_err(|e| format!("{}: {e}", standard.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+    match dirs.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err("no edition directory under standard/".to_owned()),
+        many => Err(format!(
+            "expected exactly one edition under standard/, found {}",
+            many.len()
+        )),
+    }
+}
+
+fn subtitle(doc: &Document<'_>) -> Result<String, String> {
+    doc.descendants()
+        .find(|n| n.has_tag_name("subtitle"))
+        .map(text_of)
+        .ok_or_else(|| "document has no <subtitle>".to_owned())
+}
+
+fn find_table<'a, 'input>(doc: &'a Document<'input>, id: &str) -> Result<Node<'a, 'input>, String> {
+    doc.descendants()
+        .find(|n| n.has_tag_name("table") && n.attribute((XML_NS, "id")) == Some(id))
+        .ok_or_else(|| format!("table {id} not found"))
+}
+
+/// The body rows of a table as their cell texts (header rows in `<thead>` are skipped).
+fn table_rows<'a, 'input>(table: Node<'a, 'input>) -> Vec<Vec<String>> {
+    table
+        .descendants()
+        .filter(|n| n.has_tag_name("tbody"))
+        .flat_map(|body| body.children().filter(|n| n.has_tag_name("tr")))
+        .map(|tr| {
+            tr.children()
+                .filter(|n| n.has_tag_name("td"))
+                .map(text_of)
+                .collect()
+        })
+        .collect()
+}
+
+/// All text under `node`, with the standard's zero-width spaces removed and whitespace
+/// collapsed.
+fn text_of(node: Node<'_, '_>) -> String {
+    let raw: String = node
+        .descendants()
+        .filter(|n| n.is_text())
+        .filter_map(|n| n.text())
+        .collect();
+    raw.replace('\u{200B}', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Element {
+    /// `(group << 16) | element` with placeholder digits as zero.
+    tag: u32,
+    /// Significant-digit mask: `0xFFFF_FFFF` for a literal tag.
+    mask: u32,
+    name: String,
+    keyword: String,
+    vrs: Vec<String>,
+    vm: Option<Vm>,
+    retired: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Vm {
+    Fixed(u32),
+    Range(u32, u32),
+    Unbounded { min: u32, step: u32 },
+}
+
+fn parse_element_row(cells: &[String], table_id: &str) -> Result<Element, String> {
+    // A few rows omit the trailing note column; anything shorter is not an element row.
+    let [tag, name, keyword, vr, vm, rest @ ..] = cells else {
+        return Err(format!(
+            "{table_id}: row with {} cells: {cells:?}",
+            cells.len()
+        ));
+    };
+    let (tag, mask) = parse_tag(tag).ok_or_else(|| format!("{table_id}: bad tag {tag:?}"))?;
+    let vrs = parse_vrs(vr);
+    let vm = parse_vm(vm).map_err(|e| format!("{table_id}: {}: {e}", fmt_tag(tag)))?;
+    let note = rest.first().map(String::as_str).unwrap_or_default();
+    Ok(Element {
+        tag,
+        mask,
+        name: name.clone(),
+        keyword: keyword.clone(),
+        vrs,
+        vm,
+        retired: note.starts_with("RET"),
+    })
+}
+
+/// Parses `(gggg,eeee)`; `x`/`X` digits are placeholders and clear their nibble in the mask.
+fn parse_tag(text: &str) -> Option<(u32, u32)> {
+    let inner = text.strip_prefix('(')?.strip_suffix(')')?;
+    let (group, element) = inner.split_once(',')?;
+    if group.len() != 4 || element.len() != 4 {
+        return None;
+    }
+    let mut value = 0u32;
+    let mut mask = 0u32;
+    for c in group.chars().chain(element.chars()) {
+        value <<= 4;
+        mask <<= 4;
+        match c {
+            'x' | 'X' => {}
+            _ => {
+                value |= c.to_digit(16)?;
+                mask |= 0xF;
+            }
+        }
+    }
+    Some((value, mask))
+}
+
+/// `"US or SS"` → `["US", "SS"]`; `""` and `"See Note"` → none.
+fn parse_vrs(text: &str) -> Vec<String> {
+    text.split(" or ")
+        .map(str::trim)
+        .filter(|s| s.len() == 2 && s.chars().all(|c| c.is_ascii_uppercase()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Parses the VM column: `1`, `1-n`, `1-3`, `2-2n`, … Empty → `None`. The two entries written
+/// `1-n or 1` are read as `1-n` (the alternative is already contained in it).
+fn parse_vm(text: &str) -> Result<Option<Vm>, String> {
+    let text = text.trim_end_matches(" or 1").trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let bad = || format!("bad VM {text:?}");
+    let Some((min, max)) = text.split_once('-') else {
+        return text.parse().map(Vm::Fixed).map(Some).map_err(|_| bad());
+    };
+    let min: u32 = min.parse().map_err(|_| bad())?;
+    if let Some(step) = max.strip_suffix('n') {
+        let step = if step.is_empty() {
+            1
+        } else {
+            step.parse().map_err(|_| bad())?
+        };
+        Ok(Some(Vm::Unbounded { min, step }))
+    } else {
+        let max: u32 = max.parse().map_err(|_| bad())?;
+        Ok(Some(Vm::Range(min, max)))
+    }
+}
+
+fn fmt_tag(tag: u32) -> String {
+    format!("({:04X},{:04X})", tag >> 16, tag & 0xFFFF)
+}
+
+fn vr_variant(code: &str) -> String {
+    let mut chars = code.chars();
+    let first = chars.next().unwrap_or_default();
+    format!("Vr::{}{}", first, chars.as_str().to_ascii_lowercase())
+}
+
+fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml (DICOM PS3.6 {edition}).\n\
+         // Do not edit; regenerate instead.\n\
+         \n\
+         use dicom_core::{{Tag, Vr}};\n\
+         \n\
+         use crate::{{Entry, Vm}};\n\
+         \n\
+         /// The edition of the DICOM standard the tables were generated from, e.g. `\"{edition}\"`.\n\
+         pub const EDITION: &str = \"{edition}\";\n\
+         \n\
+         /// PS3.6 Tables 6-1, 7-1 and 8-1 — literal tags, sorted by tag.\n\
+         pub(crate) static DATA_ELEMENTS: [Entry; {}] = [",
+        literal.len()
+    );
+    render_entries(&mut out, literal);
+    out.push_str("];\n\n");
+
+    let _ = writeln!(
+        out,
+        "/// Repeating-group entries (tags with `x` placeholders, PS3.5 §7.6), sorted by their zeroed tag.\n\
+         pub(crate) static REPEATING_ELEMENTS: [Entry; {}] = [",
+        repeating.len()
+    );
+    render_entries(&mut out, repeating);
+    out.push_str("];\n\n");
+
+    let mut index: Vec<(&str, usize)> = literal
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !e.keyword.is_empty())
+        .map(|(i, e)| (e.keyword.as_str(), i))
+        .collect();
+    index.sort();
+    let _ = writeln!(
+        out,
+        "/// Keyword → index into [`DATA_ELEMENTS`], sorted by keyword; entries without a keyword are omitted.\n\
+         pub(crate) static KEYWORD_INDEX: [(&str, u16); {}] = [",
+        index.len()
+    );
+    for (keyword, i) in index {
+        let _ = writeln!(out, "    ({keyword:?}, {i}),");
+    }
+    out.push_str("];\n");
+    out
+}
+
+fn render_entries(out: &mut String, entries: &[Element]) {
+    for e in entries {
+        let vrs = e
+            .vrs
+            .iter()
+            .map(|v| vr_variant(v))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let vm = match e.vm {
+            None => "None".to_owned(),
+            Some(Vm::Fixed(n)) => format!("Some(Vm::fixed({n}))"),
+            Some(Vm::Range(a, b)) => format!("Some(Vm::range({a}, {b}))"),
+            Some(Vm::Unbounded { min, step }) => format!("Some(Vm::unbounded({min}, {step}))"),
+        };
+        let _ = writeln!(
+            out,
+            "    Entry {{ tag: Tag::new(0x{:04X}, 0x{:04X}), tag_mask: 0x{:04X}_{:04X}, keyword: {:?}, name: {:?}, vrs: &[{vrs}], vm: {vm}, retired: {} }},",
+            e.tag >> 16,
+            e.tag & 0xFFFF,
+            e.mask >> 16,
+            e.mask & 0xFFFF,
+            e.keyword,
+            e.name,
+            e.retired
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Vm, parse_tag, parse_vm, parse_vrs};
+
+    #[test]
+    fn parses_literal_and_placeholder_tags() {
+        assert_eq!(parse_tag("(0010,0010)"), Some((0x0010_0010, 0xFFFF_FFFF)));
+        assert_eq!(parse_tag("(60xx,3000)"), Some((0x6000_3000, 0xFF00_FFFF)));
+        assert_eq!(parse_tag("(0028,04x0)"), Some((0x0028_0400, 0xFFFF_FF0F)));
+        assert_eq!(parse_tag("(1010,xxxx)"), Some((0x1010_0000, 0xFFFF_0000)));
+        assert_eq!(parse_tag("0010,0010"), None);
+        assert_eq!(parse_tag("(0010,001)"), None);
+    }
+
+    #[test]
+    fn parses_vr_column_forms() {
+        assert_eq!(parse_vrs("PN"), vec!["PN"]);
+        assert_eq!(parse_vrs("US or SS or OW"), vec!["US", "SS", "OW"]);
+        assert!(parse_vrs("See Note").is_empty());
+        assert!(parse_vrs("").is_empty());
+    }
+
+    #[test]
+    fn parses_vm_column_forms() {
+        assert_eq!(parse_vm("1"), Ok(Some(Vm::Fixed(1))));
+        assert_eq!(parse_vm("1-3"), Ok(Some(Vm::Range(1, 3))));
+        assert_eq!(parse_vm("1-n"), Ok(Some(Vm::Unbounded { min: 1, step: 1 })));
+        assert_eq!(
+            parse_vm("2-2n"),
+            Ok(Some(Vm::Unbounded { min: 2, step: 2 }))
+        );
+        assert_eq!(
+            parse_vm("1-n or 1"),
+            Ok(Some(Vm::Unbounded { min: 1, step: 1 }))
+        );
+        assert_eq!(parse_vm(""), Ok(None));
+        assert!(parse_vm("lots").is_err());
+    }
+}
