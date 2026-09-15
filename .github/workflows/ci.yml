@@ -34,11 +34,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: No untracked TODO/FIXME markers
-        # Deferred work lives in GitHub issues. Any TODO/FIXME/XXX in code/config
-        # must reference an issue (#NN). Markdown prose and this workflow file are excluded (both
-        # legitimately name the markers when describing the policy).
+        # Deferred work lives in GitHub issues. Any TODO/FIXME/XXX in code/config must reference an
+        # issue (#NN). The markers must stand alone (boundary char classes) so that incidental runs
+        # like the bytes b"XXXX" are not flagged. Markdown prose and this workflow file are excluded.
         run: |
-          offenders="$(git grep -nIE '(TODO|FIXME|XXX)' -- ':!.github/workflows/ci.yml' ':!*.md' | grep -vE '#[0-9]+' || true)"
+          offenders="$(git grep -nIE '(^|[^[:alnum:]_])(TODO|FIXME|XXX)([^[:alnum:]_]|$)' -- ':!.github/workflows/ci.yml' ':!*.md' | grep -vE '#[0-9]+' || true)"
           if [ -n "$offenders" ]; then
             printf '%s\n' "$offenders"
             echo "::error::TODO/FIXME/XXX without an issue reference (#NN). Track deferred work as a GitHub issue."
