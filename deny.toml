@@ -19,6 +19,7 @@ confidence-threshold = 0.9
 [bans]
 # Surface accidental duplicate dependency versions
 multiple-versions = "warn"
+# Deny wildcard (`*`) version requirements. Internal path deps carry an explicit version instead.
 wildcards = "deny"
 
 [advisories]
