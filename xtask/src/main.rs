@@ -1,6 +1,8 @@
 //! Repository automation (`cargo xtask`).
 //!
 //! Commands:
+//! - `codegen [--check]` — generate `dicom-dictionary` tables from the vendored standard under
+//!   `standard/`. With `--check`, fails if the checked-in output is not what would be generated.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
 //!   and the `REQ-…` references in `crates/` and `tools/`. With `--check`, exits non-zero if an
 //!   `accepted`/`implemented` requirement has no covering reference, or a reference is undefined.
@@ -10,12 +12,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod codegen;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let check = args.iter().any(|a| a == "--check");
     match args.first().map(String::as_str) {
-        Some("trace") => run_trace(args.iter().any(|a| a == "--check")),
+        Some("trace") => run_trace(check),
+        Some("codegen") => codegen::run(&repo_root(), check),
         _ => {
-            eprintln!("usage: cargo xtask trace [--check]");
+            eprintln!("usage: cargo xtask <trace|codegen> [--check]");
             ExitCode::FAILURE
         }
     }
