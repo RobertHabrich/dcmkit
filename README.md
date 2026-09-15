@@ -13,11 +13,13 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | Path | Contents |
 |------|----------|
 | `crates/dicom-core` | Primitives: data-element tags and Value Representations |
+| `crates/dicom-dictionary` | Data dictionary (PS3.6) generated from the vendored standard |
 | `crates/dicom-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dicom-object` | In-memory model: data sets, file meta, files |
 | `crates/dicom-parser` | Reading Part-10 DICOM files |
 | `tools/dcmdump` | CLI that prints the elements of a DICOM file |
-| `xtask` | Repository automation (requirement/test traceability) |
+| `xtask` | Repository automation (table codegen, requirement/test traceability) |
+| `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
 
 ## Prerequisites
 
@@ -50,6 +52,10 @@ cargo clippy --all-targets --all-features -- -D warnings
 # Requirement → test traceability (fails on an uncovered accepted requirement).
 cargo xtask trace          # print the matrix
 cargo xtask trace --check  # gate
+
+# Dictionary tables generated from standard/ (fails if the checked-in tables are stale).
+cargo xtask codegen          # regenerate
+cargo xtask codegen --check  # gate
 
 # Dependency licenses and advisories (requires cargo-deny: `cargo install cargo-deny`).
 cargo deny check
