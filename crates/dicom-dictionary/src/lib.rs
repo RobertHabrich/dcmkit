@@ -1,0 +1,249 @@
+//! The DICOM data dictionary: the registry of data elements from PS3.6 §6 (Table 6-1), §7
+//! (Table 7-1, File Meta Information) and §8 (Table 8-1, directory structuring elements).
+//!
+//! The tables are **generated** from the vendored `DocBook` XML of a single, pinned edition of the
+//! standard (see [`EDITION`]) by `cargo xtask codegen`; nothing in them is hand-maintained.
+//!
+//! # Examples
+//! ```
+//! use dicom_core::{Tag, Vr};
+//! use dicom_dictionary::{Vm, by_keyword, get};
+//!
+//! let entry = get(Tag::new(0x0010, 0x0010)).expect("Patient's Name is in the dictionary");
+//! assert_eq!(entry.keyword, "PatientName");
+//! assert_eq!(entry.vr(), Some(Vr::Pn));
+//! assert_eq!(entry.vm, Some(Vm::fixed(1)));
+//!
+//! assert_eq!(by_keyword("TransferSyntaxUID").map(|e| e.tag), Some(Tag::new(0x0002, 0x0010)));
+//! ```
+
+mod generated;
+mod vm;
+
+pub use generated::EDITION;
+pub use vm::{Vm, VmMax};
+
+use dicom_core::{Tag, Vr};
+
+/// One data element of the dictionary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    /// The element tag. For a repeating-group entry such as `(60xx,3000)` the placeholder digits
+    /// are zero here and [`Entry::tag_mask`] marks them.
+    pub tag: Tag,
+    /// Bit mask over [`Tag::as_u32`] of the digits that are significant: `0xFFFF_FFFF` for a
+    /// literal tag, with a zero nibble for every `x` placeholder of a repeating-group entry
+    /// (PS3.5 §7.6).
+    pub tag_mask: u32,
+    /// The keyword, e.g. `"PatientName"`. Empty for the few retired entries the standard lists
+    /// without one.
+    pub keyword: &'static str,
+    /// The human-readable name, e.g. `"Patient's Name"`. Empty when the standard gives none.
+    pub name: &'static str,
+    /// The VR(s) the standard assigns, in the standard's order — one for almost every element,
+    /// several for entries such as "US or SS". Empty when the standard gives none (the item and
+    /// delimitation tags, and some retired entries).
+    pub vrs: &'static [Vr],
+    /// The value multiplicity, or `None` when the standard gives none.
+    pub vm: Option<Vm>,
+    /// Whether the element is retired.
+    pub retired: bool,
+}
+
+impl Entry {
+    /// The first (preferred) VR, if the standard assigns one.
+    #[must_use]
+    pub fn vr(&self) -> Option<Vr> {
+        self.vrs.first().copied()
+    }
+
+    /// Returns `true` if this entry describes a repeating group (has `x` placeholders).
+    #[must_use]
+    pub fn is_repeating(&self) -> bool {
+        self.tag_mask != u32::MAX
+    }
+}
+
+/// All literal-tag entries, sorted by tag. Repeating-group entries are listed separately by
+/// [`repeating_entries`].
+#[must_use]
+pub fn entries() -> &'static [Entry] {
+    &generated::DATA_ELEMENTS
+}
+
+/// The repeating-group entries (tags with `x` placeholders, e.g. `(60xx,3000)`), sorted by
+/// their placeholder-zeroed tag.
+#[must_use]
+pub fn repeating_entries() -> &'static [Entry] {
+    &generated::REPEATING_ELEMENTS
+}
+
+/// Looks up the entry for `tag`: a literal entry, or else the repeating-group entry whose pattern
+/// it matches. Private (odd-group) tags never match a repeating group (PS3.5 §7.6, §7.8).
+#[must_use]
+pub fn get(tag: Tag) -> Option<&'static Entry> {
+    let table = entries();
+    if let Ok(i) = table.binary_search_by_key(&tag, |e| e.tag) {
+        return Some(&table[i]);
+    }
+    if tag.is_private() {
+        return None;
+    }
+    let value = tag.as_u32();
+    repeating_entries()
+        .iter()
+        .find(|e| value & e.tag_mask == e.tag.as_u32())
+}
+
+/// Looks up an entry by its keyword, e.g. `"PatientName"`. Case-sensitive.
+#[must_use]
+pub fn by_keyword(keyword: &str) -> Option<&'static Entry> {
+    let index = &generated::KEYWORD_INDEX;
+    index
+        .binary_search_by_key(&keyword, |(k, _)| k)
+        .ok()
+        .map(|i| &entries()[usize::from(index[i].1)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EDITION, Entry, Vm, by_keyword, entries, get, repeating_entries};
+    use dicom_core::{Tag, Vr};
+
+    #[test]
+    fn looks_up_common_elements() {
+        // Covers: REQ-DICT-0001
+        let name = get(Tag::new(0x0010, 0x0010)).unwrap();
+        assert_eq!(name.keyword, "PatientName");
+        assert_eq!(name.name, "Patient's Name");
+        assert_eq!(name.vrs, &[Vr::Pn]);
+        assert_eq!(name.vm, Some(Vm::fixed(1)));
+        assert!(!name.retired);
+
+        let charset = get(Tag::new(0x0008, 0x0005)).unwrap();
+        assert_eq!(charset.keyword, "SpecificCharacterSet");
+        assert_eq!(charset.vm, Some(Vm::unbounded(1, 1)));
+    }
+
+    #[test]
+    fn multi_vr_entries_keep_the_standards_order() {
+        // Covers: REQ-DICT-0001
+        let smallest = get(Tag::new(0x0028, 0x0106)).unwrap();
+        assert_eq!(smallest.keyword, "SmallestImagePixelValue");
+        assert_eq!(smallest.vrs, &[Vr::Us, Vr::Ss]);
+        assert_eq!(smallest.vr(), Some(Vr::Us));
+
+        let lut = get(Tag::new(0x0028, 0x3006)).unwrap();
+        assert_eq!(lut.vrs, &[Vr::Us, Vr::Ow]);
+        assert_eq!(
+            lut.vm,
+            Some(Vm::unbounded(1, 1)),
+            "\"1-n or 1\" is read as 1-n"
+        );
+    }
+
+    #[test]
+    fn retired_elements_are_flagged() {
+        // Covers: REQ-DICT-0001
+        let length_to_end = get(Tag::new(0x0008, 0x0001)).unwrap();
+        assert!(length_to_end.retired);
+        assert_eq!(length_to_end.keyword, "LengthToEnd");
+
+        // A retired entry the standard lists with no name, keyword, VR or VM.
+        let blank = get(Tag::new(0x0008, 0x0202)).unwrap();
+        assert!(blank.retired);
+        assert_eq!(blank.keyword, "");
+        assert_eq!(blank.vrs, &[]);
+        assert_eq!(blank.vm, None);
+    }
+
+    #[test]
+    fn delimitation_tags_have_no_vr() {
+        // Covers: REQ-DICT-0001
+        let item = get(Tag::new(0xFFFE, 0xE000)).unwrap();
+        assert_eq!(item.keyword, "Item");
+        assert_eq!(item.vr(), None);
+    }
+
+    #[test]
+    fn repeating_group_entries_match_by_mask() {
+        // Covers: REQ-DICT-0001
+        let overlay = get(Tag::new(0x6000, 0x3000)).unwrap();
+        assert_eq!(overlay.keyword, "OverlayData");
+        assert_eq!(overlay.tag_mask, 0xFF00_FFFF);
+        assert!(overlay.is_repeating());
+        assert_eq!(get(Tag::new(0x6002, 0x3000)), Some(overlay));
+        assert_eq!(
+            get(Tag::new(0x6001, 0x3000)),
+            None,
+            "odd group is private, not an overlay"
+        );
+
+        // The zeroed pattern (0028,04x0) does not shadow the literal (0028,0400).
+        let literal = get(Tag::new(0x0028, 0x0400)).unwrap();
+        assert_eq!(literal.keyword, "TransformLabel");
+        assert!(!literal.is_repeating());
+        let pattern = get(Tag::new(0x0028, 0x0410)).unwrap();
+        assert_eq!(pattern.keyword, "RowsForNthOrderCoefficients");
+        assert!(pattern.is_repeating());
+    }
+
+    #[test]
+    fn includes_file_meta_and_directory_elements() {
+        // Covers: REQ-DICT-0003
+        let ts = get(Tag::new(0x0002, 0x0010)).unwrap();
+        assert_eq!(ts.keyword, "TransferSyntaxUID");
+        assert_eq!(ts.vrs, &[Vr::Ui]);
+
+        let file_set = get(Tag::new(0x0004, 0x1130)).unwrap();
+        assert_eq!(file_set.keyword, "FileSetID");
+        assert_eq!(file_set.vrs, &[Vr::Cs]);
+
+        let record = get(Tag::new(0x0004, 0x1430)).unwrap();
+        assert_eq!(record.keyword, "DirectoryRecordType");
+    }
+
+    #[test]
+    fn keyword_lookup_round_trips_every_keyword() {
+        // Covers: REQ-DICT-0001
+        for entry in entries().iter().filter(|e| !e.keyword.is_empty()) {
+            let found = by_keyword(entry.keyword).unwrap_or_else(|| panic!("{}", entry.keyword));
+            assert_eq!(found.tag, entry.tag);
+        }
+        assert!(by_keyword("NoSuchKeyword").is_none());
+        assert!(by_keyword("patientname").is_none(), "case-sensitive");
+    }
+
+    #[test]
+    fn table_is_sorted_and_unique_by_tag() {
+        // Covers: REQ-DICT-0001
+        let table = entries();
+        assert!(
+            table.len() > 5000,
+            "expected the full registry, got {}",
+            table.len()
+        );
+        for pair in table.windows(2) {
+            assert!(
+                pair[0].tag < pair[1].tag,
+                "{:?} before {:?}",
+                pair[0].tag,
+                pair[1].tag
+            );
+        }
+        assert!(
+            get(Tag::new(0x0009, 0x0010)).is_none(),
+            "private tags are not listed"
+        );
+        assert!(repeating_entries().iter().all(Entry::is_repeating));
+        assert!(entries().iter().all(|e| !e.is_repeating()));
+    }
+
+    #[test]
+    fn edition_is_exposed() {
+        // Covers: REQ-DICT-0001
+        let (year, letter) = EDITION.split_at(4);
+        assert!(year.chars().all(|c| c.is_ascii_digit()), "{EDITION}");
+        assert!(matches!(letter, "a" | "b" | "c" | "d" | "e"), "{EDITION}");
+    }
+}
