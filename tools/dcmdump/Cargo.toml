@@ -1,0 +1,17 @@
+[package]
+name = "dcmdump"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "CLI that prints the elements of a Part-10 DICOM file."
+
+[dependencies]
+dicom-core = { path = "../../crates/dicom-core" }
+dicom-encoding = { path = "../../crates/dicom-encoding" }
+dicom-object = { path = "../../crates/dicom-object" }
+dicom-parser = { path = "../../crates/dicom-parser" }
+
+[lints]
+workspace = true
