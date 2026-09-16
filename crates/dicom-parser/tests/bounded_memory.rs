@@ -8,7 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dicom_core::{Tag, Vr};
-use dicom_encoding::{DataElement, Length, encode_element};
+use dicom_encoding::{DataElement, Length, TransferSyntax, encode_element};
 use dicom_parser::{Token, TokenReader};
 
 /// Wraps the system allocator and totals the bytes handed out.
@@ -74,7 +74,7 @@ fn skipping_values_allocates_nothing_proportional_to_their_size() {
     let bytes = build_large_dataset(PIXEL_DATA_LEN);
 
     let before = allocated_bytes();
-    let mut tokens = TokenReader::new(&bytes);
+    let mut tokens = TokenReader::new(&bytes, TransferSyntax::ExplicitVrLittleEndian);
     let mut count = 0_usize;
     let mut pixel_data_length = None;
     while let Some(token) = tokens.next_token().expect("token") {
@@ -106,7 +106,7 @@ fn reading_values_borrows_instead_of_copying() {
     let bytes = build_large_dataset(PIXEL_DATA_LEN);
 
     let before = allocated_bytes();
-    let mut tokens = TokenReader::new(&bytes);
+    let mut tokens = TokenReader::new(&bytes, TransferSyntax::ExplicitVrLittleEndian);
     let mut total_value_bytes = 0_usize;
     while let Some(Token::Element { header, .. }) = tokens.next_token().expect("token") {
         let value = tokens.read_value().expect("value");

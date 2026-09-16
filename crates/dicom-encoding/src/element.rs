@@ -4,6 +4,7 @@ use crate::error::{DecodeError, EncodeError};
 use crate::header::{Length, decode_element_header};
 use crate::length::uses_long_length_form;
 use crate::reader::ByteReader;
+use crate::transfer_syntax::TransferSyntax;
 
 /// A decoded DICOM data element: a tag, its VR, and the raw value bytes (PS3.5 §7.1).
 ///
@@ -26,12 +27,15 @@ impl DataElement {
     }
 }
 
-/// Decodes one Explicit VR Little Endian data element from `reader` (PS3.5 §7.1.2).
+/// Decodes one data element from `reader` in the given `transfer_syntax` (PS3.5 §7.1.2, §7.1.3).
 ///
 /// Undefined-length values are rejected with [`DecodeError::UndefinedLengthUnsupported`]; the
 /// streaming token reader in `dicom-parser` is where sequences and fragments are handled.
-pub fn decode_element(reader: &mut ByteReader<'_>) -> Result<DataElement, DecodeError> {
-    let header = decode_element_header(reader)?;
+pub fn decode_element(
+    reader: &mut ByteReader<'_>,
+    transfer_syntax: TransferSyntax,
+) -> Result<DataElement, DecodeError> {
+    let header = decode_element_header(reader, transfer_syntax)?;
     let length = match header.length {
         Length::Defined(n) => usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?,
         Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
@@ -40,7 +44,8 @@ pub fn decode_element(reader: &mut ByteReader<'_>) -> Result<DataElement, Decode
     Ok(DataElement::new(header.tag, header.vr, value))
 }
 
-/// Encodes `element` as Explicit VR Little Endian, appending to `out`. Inverse of [`decode_element`].
+/// Encodes `element` as Explicit VR Little Endian, appending to `out`. Inverse of [`decode_element`]
+/// with [`TransferSyntax::ExplicitVrLittleEndian`].
 ///
 /// Returns [`EncodeError::ValueTooLong`] if the value does not fit the element's length field.
 pub fn encode_element(element: &DataElement, out: &mut Vec<u8>) -> Result<(), EncodeError> {
@@ -72,8 +77,20 @@ mod tests {
     use super::{DataElement, decode_element, encode_element};
     use crate::error::DecodeError;
     use crate::reader::ByteReader;
+    use crate::transfer_syntax::TransferSyntax;
     use dicom_core::{Tag, Vr};
     use proptest::prelude::*;
+
+    const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
+    const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
+
+    /// Hand-encodes `(tag, value)` as Implicit VR Little Endian: tag, 4-byte length, value.
+    fn encode_implicit(tag: Tag, value: &[u8], out: &mut Vec<u8>) {
+        out.extend_from_slice(&tag.group.to_le_bytes());
+        out.extend_from_slice(&tag.element.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(value.len()).expect("fits").to_le_bytes());
+        out.extend_from_slice(value);
+    }
 
     #[test]
     fn short_vr_uses_two_byte_length() {
@@ -111,7 +128,7 @@ mod tests {
         buf.extend_from_slice(&0xFFFF_FFFF_u32.to_le_bytes());
         let mut reader = ByteReader::new(&buf);
         assert_eq!(
-            decode_element(&mut reader),
+            decode_element(&mut reader, EXPLICIT),
             Err(DecodeError::UndefinedLengthUnsupported)
         );
     }
@@ -121,7 +138,84 @@ mod tests {
         // Covers: REQ-ENC-0001
         let buf = [0x10, 0x00]; // half a tag
         let mut reader = ByteReader::new(&buf);
-        assert_eq!(decode_element(&mut reader), Err(DecodeError::UnexpectedEof));
+        assert_eq!(
+            decode_element(&mut reader, EXPLICIT),
+            Err(DecodeError::UnexpectedEof)
+        );
+    }
+
+    #[test]
+    fn implicit_vr_fixture_decodes_with_dictionary_vrs() {
+        // Covers: REQ-ENC-0004
+        let mut buf = Vec::new();
+        encode_implicit(Tag::new(0x0008, 0x0016), b"1.2.3\0", &mut buf); // SOP Class UID
+        encode_implicit(Tag::new(0x0010, 0x0010), b"DOE^JOHN", &mut buf); // Patient's Name
+        encode_implicit(Tag::new(0x0028, 0x0010), &512_u16.to_le_bytes(), &mut buf); // Rows
+        encode_implicit(Tag::new(0x0028, 0x0106), &0_u16.to_le_bytes(), &mut buf); // US or SS
+        encode_implicit(Tag::new(0x7FE0, 0x0010), &[0xAB; 8], &mut buf); // Pixel Data
+
+        let mut reader = ByteReader::new(&buf);
+        let mut decoded = Vec::new();
+        while !reader.is_empty() {
+            decoded.push(decode_element(&mut reader, IMPLICIT).expect("decodes"));
+        }
+        assert_eq!(
+            decoded,
+            [
+                DataElement::new(Tag::new(0x0008, 0x0016), Vr::Ui, b"1.2.3\0".to_vec()),
+                DataElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
+                DataElement::new(Tag::new(0x0028, 0x0010), Vr::Us, vec![0x00, 0x02]),
+                DataElement::new(Tag::new(0x0028, 0x0106), Vr::Us, vec![0x00, 0x00]),
+                DataElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ow, vec![0xAB; 8]),
+            ]
+        );
+    }
+
+    #[test]
+    fn implicit_vr_private_tags_decode_as_creator_and_un() {
+        // Covers: REQ-ENC-0004
+        let mut buf = Vec::new();
+        encode_implicit(Tag::new(0x0009, 0x0010), b"ACME 1.0", &mut buf);
+        encode_implicit(
+            Tag::new(0x0009, 0x1001),
+            &[0x01, 0x02, 0x03, 0x04],
+            &mut buf,
+        );
+
+        let mut reader = ByteReader::new(&buf);
+        let creator = decode_element(&mut reader, IMPLICIT).expect("decodes");
+        assert_eq!(creator.vr, Vr::Lo);
+        assert_eq!(creator.value, b"ACME 1.0");
+        let private = decode_element(&mut reader, IMPLICIT).expect("decodes");
+        assert_eq!(private.vr, Vr::Un);
+        assert_eq!(private.value, [0x01, 0x02, 0x03, 0x04]);
+        assert!(reader.is_empty());
+    }
+
+    #[test]
+    fn implicit_vr_long_value_uses_the_full_four_byte_length() {
+        // Covers: REQ-ENC-0004
+        // Under Explicit VR a PN value is capped at 65535 bytes; Implicit VR always has 32 bits.
+        let value = vec![b'A'; 0x1_0000];
+        let mut buf = Vec::new();
+        encode_implicit(Tag::new(0x0010, 0x0010), &value, &mut buf);
+        let mut reader = ByteReader::new(&buf);
+        let decoded = decode_element(&mut reader, IMPLICIT).expect("decodes");
+        assert_eq!(decoded.vr, Vr::Pn);
+        assert_eq!(decoded.value, value);
+    }
+
+    #[test]
+    fn implicit_vr_truncated_value_is_rejected() {
+        // Covers: REQ-ENC-0004
+        let mut buf = Vec::new();
+        encode_implicit(Tag::new(0x0010, 0x0010), b"DOE^JOHN", &mut buf);
+        buf.truncate(buf.len() - 1);
+        let mut reader = ByteReader::new(&buf);
+        assert_eq!(
+            decode_element(&mut reader, IMPLICIT),
+            Err(DecodeError::UnexpectedEof)
+        );
     }
 
     proptest! {
@@ -145,7 +239,7 @@ mod tests {
             encode_element(&original, &mut buf).expect("encodes");
 
             let mut reader = ByteReader::new(&buf);
-            let decoded = decode_element(&mut reader).expect("decodes");
+            let decoded = decode_element(&mut reader, EXPLICIT).expect("decodes");
             prop_assert_eq!(decoded, original);
             prop_assert!(reader.is_empty());
         }

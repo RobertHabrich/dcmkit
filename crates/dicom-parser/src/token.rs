@@ -1,6 +1,8 @@
 //! Pull-based token reader over a DICOM data-set byte stream (PS3.5 §7.1, §7.5, Annex A.4).
 
-use dicom_encoding::{ByteReader, DecodeError, ElementHeader, Length, decode_element_header};
+use dicom_encoding::{
+    ByteReader, DecodeError, ElementHeader, Length, TransferSyntax, decode_element_header,
+};
 
 /// One structural unit of a data-set byte stream, with the offset of its first byte.
 ///
@@ -79,17 +81,18 @@ impl Token {
 /// is the shape a `std::io::Read`- or async-backed reader will share: only `read_value`'s return
 /// type changes for a source that cannot lend out its buffer.
 ///
-/// The reader currently decodes Explicit VR Little Endian; undefined lengths are rejected with
-/// [`DecodeError::UndefinedLengthUnsupported`] until sequences (#20) and encapsulated pixel data
-/// (#21) land.
+/// The reader decodes the little-endian transfer syntaxes, explicit and implicit VR; undefined
+/// lengths are rejected with [`DecodeError::UndefinedLengthUnsupported`] until sequences (#20)
+/// and encapsulated pixel data (#21) land.
 ///
 /// # Examples
 /// ```
+/// use dicom_encoding::TransferSyntax;
 /// use dicom_parser::{Token, TokenReader};
 ///
 /// // (0010,0010) PN, length 4, "DOE " — one Explicit VR LE element.
 /// let bytes = [0x10, 0x00, 0x10, 0x00, b'P', b'N', 0x04, 0x00, b'D', b'O', b'E', b' '];
-/// let mut tokens = TokenReader::new(&bytes);
+/// let mut tokens = TokenReader::new(&bytes, TransferSyntax::ExplicitVrLittleEndian);
 ///
 /// let Some(Token::Element { offset, header }) = tokens.next_token()? else { unreachable!() };
 /// assert_eq!(offset, 0);
@@ -101,27 +104,40 @@ impl Token {
 #[derive(Debug, Clone)]
 pub struct TokenReader<'a> {
     reader: ByteReader<'a>,
+    transfer_syntax: TransferSyntax,
     base_offset: u64,
     /// Byte length of a value the last token announced and the caller has not consumed yet.
     pending_value: Option<usize>,
 }
 
 impl<'a> TokenReader<'a> {
-    /// Creates a reader over `bytes`, reporting offsets relative to its start.
+    /// Creates a reader over `bytes` encoded in `transfer_syntax`, reporting offsets relative to
+    /// its start.
     #[must_use]
-    pub const fn new(bytes: &'a [u8]) -> Self {
-        Self::with_base_offset(bytes, 0)
+    pub const fn new(bytes: &'a [u8], transfer_syntax: TransferSyntax) -> Self {
+        Self::with_base_offset(bytes, transfer_syntax, 0)
     }
 
     /// Creates a reader over `bytes` that is a slice of a larger source starting at
     /// `base_offset`, so that token offsets refer to positions in that source.
     #[must_use]
-    pub const fn with_base_offset(bytes: &'a [u8], base_offset: u64) -> Self {
+    pub const fn with_base_offset(
+        bytes: &'a [u8],
+        transfer_syntax: TransferSyntax,
+        base_offset: u64,
+    ) -> Self {
         Self {
             reader: ByteReader::new(bytes),
+            transfer_syntax,
             base_offset,
             pending_value: None,
         }
+    }
+
+    /// The transfer syntax the stream is decoded in.
+    #[must_use]
+    pub const fn transfer_syntax(&self) -> TransferSyntax {
+        self.transfer_syntax
     }
 
     /// The absolute offset of the next byte to be read.
@@ -147,7 +163,7 @@ impl<'a> TokenReader<'a> {
         }
 
         let offset = self.position();
-        let header = decode_element_header(&mut self.reader)?;
+        let header = decode_element_header(&mut self.reader, self.transfer_syntax)?;
         match header.length {
             Length::Defined(n) => {
                 // Validate the length against the remaining input before announcing the value,
@@ -193,8 +209,11 @@ pub(crate) fn stream_offset(position: usize) -> u64 {
 mod tests {
     use super::{Token, TokenReader};
     use dicom_core::{Tag, Vr};
-    use dicom_encoding::{DataElement, DecodeError, Length, encode_element};
+    use dicom_encoding::{DataElement, DecodeError, Length, TransferSyntax, encode_element};
     use proptest::prelude::*;
+
+    const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
+    const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
 
     fn encode_all(elements: &[DataElement]) -> Vec<u8> {
         let mut buf = Vec::new();
@@ -224,7 +243,7 @@ mod tests {
             element(0x7FE0, 0x0010, Vr::Ob, &[0xAB; 6]),
         ];
         let bytes = encode_all(&elements);
-        let mut tokens = TokenReader::new(&bytes);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
 
         // (0008,0016): 8-byte short-form header + 6-byte value.
         let Token::Element { offset, header } = next_element(&mut tokens) else {
@@ -257,13 +276,54 @@ mod tests {
     }
 
     #[test]
+    fn implicit_vr_stream_resolves_vrs_and_offsets() {
+        // Covers: REQ-ENC-0004, REQ-PARSE-0005
+        // Hand-built Implicit VR LE: every header is tag + 4-byte length, 8 bytes.
+        let mut bytes = Vec::new();
+        for (tag, value) in [
+            (Tag::new(0x0010, 0x0010), &b"DOE^JOHN"[..]),
+            (Tag::new(0x0028, 0x0010), &[0x00, 0x02]),
+            (Tag::new(0x7FE0, 0x0010), &[0xAB; 6]),
+        ] {
+            bytes.extend_from_slice(&tag.group.to_le_bytes());
+            bytes.extend_from_slice(&tag.element.to_le_bytes());
+            bytes.extend_from_slice(&u32::try_from(value.len()).expect("fits").to_le_bytes());
+            bytes.extend_from_slice(value);
+        }
+        let mut tokens = TokenReader::new(&bytes, IMPLICIT);
+        assert_eq!(tokens.transfer_syntax(), IMPLICIT);
+
+        let Token::Element { offset, header } = next_element(&mut tokens) else {
+            unreachable!()
+        };
+        assert_eq!(offset, 0);
+        assert_eq!(header.vr, Vr::Pn);
+        assert_eq!(header.length, Length::Defined(8));
+        assert_eq!(tokens.read_value().expect("value"), b"DOE^JOHN");
+
+        let Token::Element { offset, header } = next_element(&mut tokens) else {
+            unreachable!()
+        };
+        assert_eq!(offset, 16);
+        assert_eq!(header.vr, Vr::Us);
+
+        let Token::Element { offset, header } = next_element(&mut tokens) else {
+            unreachable!()
+        };
+        assert_eq!(offset, 26);
+        assert_eq!(header.vr, Vr::Ow, "Pixel Data is OW under Implicit VR");
+        assert_eq!(tokens.read_value().expect("value"), &[0xAB; 6]);
+        assert_eq!(tokens.next_token().expect("end"), None);
+    }
+
+    #[test]
     fn unconsumed_value_is_skipped_by_next_token() {
         // Covers: REQ-PARSE-0005
         let bytes = encode_all(&[
             element(0x0010, 0x0010, Vr::Pn, b"DOE^JOHN"),
             element(0x0010, 0x0020, Vr::Lo, b"ID"),
         ]);
-        let mut tokens = TokenReader::new(&bytes);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
 
         next_element(&mut tokens);
         // Neither read nor skipped: the reader still moves on to the next element.
@@ -280,7 +340,7 @@ mod tests {
     fn values_are_borrowed_from_the_input() {
         // Covers: REQ-PARSE-0005
         let bytes = encode_all(&[element(0x7FE0, 0x0010, Vr::Ob, &[1, 2, 3, 4])]);
-        let mut tokens = TokenReader::new(&bytes);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
         next_element(&mut tokens);
         let value = tokens.read_value().expect("value");
 
@@ -299,7 +359,7 @@ mod tests {
             element(0x0010, 0x0010, Vr::Pn, b"DOE "),
             element(0x0010, 0x0020, Vr::Lo, b"ID"),
         ]);
-        let mut tokens = TokenReader::with_base_offset(&bytes, 1000);
+        let mut tokens = TokenReader::with_base_offset(&bytes, EXPLICIT, 1000);
         assert_eq!(tokens.position(), 1000);
         assert_eq!(next_element(&mut tokens).offset(), 1000);
         assert_eq!(next_element(&mut tokens).offset(), 1012);
@@ -310,7 +370,7 @@ mod tests {
         // Covers: REQ-PARSE-0005, REQ-PARSE-0006
         let mut bytes = encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE^JOHN")]);
         bytes.truncate(10); // header intact, value cut short
-        let mut tokens = TokenReader::new(&bytes);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
         assert_eq!(tokens.next_token(), Err(DecodeError::UnexpectedEof));
     }
 
@@ -318,7 +378,7 @@ mod tests {
     fn truncated_header_is_an_error_not_end_of_input() {
         // Covers: REQ-PARSE-0005, REQ-PARSE-0006
         let bytes = encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE ")]);
-        let mut tokens = TokenReader::new(&bytes[..5]);
+        let mut tokens = TokenReader::new(&bytes[..5], EXPLICIT);
         assert_eq!(tokens.next_token(), Err(DecodeError::UnexpectedEof));
     }
 
@@ -331,7 +391,7 @@ mod tests {
         bytes.extend_from_slice(b"OB");
         bytes.extend_from_slice(&[0x00, 0x00]);
         bytes.extend_from_slice(&0xFFFF_FFFF_u32.to_le_bytes());
-        let mut tokens = TokenReader::new(&bytes);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
         assert_eq!(
             tokens.next_token(),
             Err(DecodeError::UndefinedLengthUnsupported)
@@ -361,7 +421,7 @@ mod tests {
             elements in proptest::collection::vec(arb_element(), 0..16),
         ) {
             let bytes = encode_all(&elements);
-            let mut tokens = TokenReader::new(&bytes);
+            let mut tokens = TokenReader::new(&bytes, EXPLICIT);
 
             let mut expected_offset = 0_u64;
             for element in &elements {
@@ -388,8 +448,8 @@ mod tests {
             elements in proptest::collection::vec(arb_element(), 0..16),
         ) {
             let bytes = encode_all(&elements);
-            let mut reading = TokenReader::new(&bytes);
-            let mut skipping = TokenReader::new(&bytes);
+            let mut reading = TokenReader::new(&bytes, EXPLICIT);
+            let mut skipping = TokenReader::new(&bytes, EXPLICIT);
             loop {
                 let (a, b) = (reading.next_token()?, skipping.next_token()?);
                 prop_assert_eq!(a, b);

@@ -29,7 +29,7 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 - Errors: typed error enums (`thiserror`), never `unwrap()`/`panic!` on parser input (untrusted).
 - Parsing: prefer zero-copy (borrow from the input buffer) where it doesn't hurt clarity.
 - Keep crates focused; respect the dependency layering (each depends only on those before it):
-  core → encoding → object → parser → net → services.
+  core → dictionary → encoding → object → parser → net → services.
 
 ## Deferred work — no bare TODOs
 Deferred work is tracked as a **GitHub issue** (the backlog), never as a rotting `// TODO`. Where a

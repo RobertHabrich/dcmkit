@@ -19,7 +19,7 @@
 - statement: The library shall identify the Explicit VR Little Endian transfer syntax by its UID 1.2.840.10008.1.2.1.
 
 ## REQ-ENC-0004 — Implicit VR Little Endian decoding
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.1.3, Annex A.1
 - statement: The decoder shall decode data elements encoded with Implicit VR Little Endian (UID 1.2.840.10008.1.2), resolving each element's VR from the data dictionary and assigning VR UN to tags not in the dictionary.
