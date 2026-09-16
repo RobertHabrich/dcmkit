@@ -10,7 +10,7 @@ pub enum DecodeError {
     #[error("unknown VR code {0:?}")]
     UnknownVr([u8; 2]),
 
-    /// A value used the undefined length `0xFFFFFFFF`, which slice 1 does not yet support.
+    /// A value used the undefined length `0xFFFFFFFF`, which is not supported yet (#20, #21).
     #[error("undefined-length values are not supported yet")]
     UndefinedLengthUnsupported,
 }

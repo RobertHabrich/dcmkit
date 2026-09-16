@@ -69,8 +69,8 @@ cargo deny check
 cargo run -p dcmdump -- path/to/file.dcm
 ```
 
-Slice 1 supports the Explicit VR Little Endian transfer syntax; other transfer syntaxes are
-reported as unsupported.
+Supported transfer syntaxes: Explicit VR Little Endian and Implicit VR Little Endian; other
+transfer syntaxes are reported as unsupported.
 
 ## License
 
