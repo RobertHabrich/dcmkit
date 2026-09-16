@@ -80,6 +80,7 @@ dependencies = [
  "dicom-core",
  "dicom-encoding",
  "dicom-object",
+ "proptest",
  "thiserror",
 ]
 
