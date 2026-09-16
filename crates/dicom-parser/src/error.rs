@@ -20,6 +20,13 @@ pub enum ParseError {
     #[error("unsupported or missing transfer syntax: {0:?}")]
     UnsupportedTransferSyntax(Option<String>),
 
+    /// An item or delimiter appeared where a data element was expected.
+    #[error("unexpected item or delimiter at byte offset {offset}")]
+    UnexpectedToken {
+        /// Byte offset of the offending tag within the file.
+        offset: u64,
+    },
+
     /// A data element could not be decoded.
     #[error(transparent)]
     Decode(#[from] DecodeError),

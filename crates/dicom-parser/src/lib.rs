@@ -1,15 +1,20 @@
 //! Reading Part-10 DICOM files (PS3.10 §7).
 //!
 //! [`read_file`] parses the 128-byte preamble, the `DICM` magic, the File Meta Information group,
-//! and the main data set. Slice 1 supports Explicit VR Little Endian data sets; other transfer
-//! syntaxes are rejected with [`ParseError::UnsupportedTransferSyntax`].
+//! and the main data set into an in-memory [`DicomFile`]. It is built on [`TokenReader`], a
+//! pull-based reader that yields element headers and lets the caller read or skip each value, so
+//! that data sets of any size can also be processed with bounded memory. Slice 1 supports
+//! Explicit VR Little Endian data sets; other transfer syntaxes are rejected with
+//! [`ParseError::UnsupportedTransferSyntax`].
 
 mod error;
+mod token;
 
 pub use error::ParseError;
+pub use token::{Token, TokenReader};
 
 use dicom_core::Tag;
-use dicom_encoding::{ByteReader, DecodeError, decode_element};
+use dicom_encoding::{ByteReader, DataElement, decode_element};
 use dicom_object::{DataSet, DicomFile, FileMeta};
 
 const PREAMBLE_LEN: usize = 128;
@@ -38,8 +43,9 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile, ParseError> {
     let group_length = usize::try_from(group_length).map_err(|_| ParseError::MissingGroupLength)?;
 
     // The rest of the File Meta group, always Explicit VR Little Endian.
+    let meta_offset = reader.position();
     let meta_bytes = reader.read_bytes(group_length)?;
-    let meta = FileMeta::new(decode_dataset(meta_bytes)?);
+    let meta = FileMeta::new(decode_dataset(meta_bytes, meta_offset)?);
 
     // Resolve the transfer syntax the data set is encoded in.
     let Some(_transfer_syntax) = meta.transfer_syntax() else {
@@ -49,19 +55,33 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile, ParseError> {
     };
 
     // Main data set (Explicit VR Little Endian for slice 1).
-    let remaining = reader.remaining();
-    let dataset_bytes = reader.read_bytes(remaining)?;
-    let dataset = decode_dataset(dataset_bytes)?;
+    let dataset_offset = reader.position();
+    let dataset_bytes = reader.read_bytes(reader.remaining())?;
+    let dataset = decode_dataset(dataset_bytes, dataset_offset)?;
 
     Ok(DicomFile::new(meta, dataset))
 }
 
-/// Decodes a whole element stream into a [`DataSet`], element by element until the input is spent.
-fn decode_dataset(bytes: &[u8]) -> Result<DataSet, DecodeError> {
-    let mut reader = ByteReader::new(bytes);
+/// Materializes a whole element stream into a [`DataSet`], token by token until the input is
+/// spent. `base_offset` is the position of `bytes` within the file, for offsets in errors.
+fn decode_dataset(bytes: &[u8], base_offset: usize) -> Result<DataSet, ParseError> {
+    let mut tokens = TokenReader::with_base_offset(bytes, token::stream_offset(base_offset));
     let mut set = DataSet::new();
-    while !reader.is_empty() {
-        set.insert(decode_element(&mut reader)?);
+    while let Some(token) = tokens.next_token()? {
+        match token {
+            Token::Element { header, .. } => {
+                let value = tokens.read_value()?.to_vec();
+                set.insert(DataElement::new(header.tag, header.vr, value));
+            }
+            Token::ItemStart { .. }
+            | Token::ItemEnd { .. }
+            | Token::SequenceEnd { .. }
+            | Token::Fragment { .. } => {
+                return Err(ParseError::UnexpectedToken {
+                    offset: token.offset(),
+                });
+            }
+        }
     }
     Ok(set)
 }
@@ -75,7 +95,7 @@ fn u32_le(value: &[u8]) -> Option<u32> {
 mod tests {
     use super::{ParseError, read_file};
     use dicom_core::{Tag, Vr};
-    use dicom_encoding::{DataElement, TransferSyntax, encode_element};
+    use dicom_encoding::{DataElement, DecodeError, TransferSyntax, encode_element};
 
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
     fn build_file(meta: &[DataElement], dataset: &[DataElement]) -> Vec<u8> {
@@ -157,6 +177,22 @@ mod tests {
             Err(ParseError::UnsupportedTransferSyntax(Some(
                 "1.2.840.10008.1.2".to_string()
             )))
+        );
+    }
+
+    #[test]
+    fn rejects_data_set_truncated_inside_a_value() {
+        // Covers: REQ-PARSE-0005, REQ-PARSE-0006
+        let dataset = [DataElement::new(
+            Tag::new(0x0010, 0x0010),
+            Vr::Pn,
+            b"DOE^JOHN".to_vec(),
+        )];
+        let mut bytes = build_file(&explicit_vr_le_meta(), &dataset);
+        bytes.truncate(bytes.len() - 3);
+        assert_eq!(
+            read_file(&bytes),
+            Err(ParseError::Decode(DecodeError::UnexpectedEof))
         );
     }
 }

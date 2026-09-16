@@ -25,7 +25,7 @@
 - statement: The file reader shall decode the main data set according to the transfer syntax named in (0002,0010), supporting Implicit VR Little Endian, Explicit VR Little Endian, Explicit VR Big Endian, and Deflated Explicit VR Little Endian; encapsulated transfer syntaxes shall be read with pixel data left as fragments.
 
 ## REQ-PARSE-0005 — Streaming element reader
-- status: draft
+- status: accepted
 - milestone: 0.1
 - reference: PS3.5 §7.1, §7.5, Annex A.4
 - statement: The library shall provide a streaming reader that yields data-set tokens (element header and value, item start/end, sequence end, pixel-data fragment) from a byte stream without materializing the whole data set, so that arbitrarily large files and network-received data sets can be processed with bounded memory.
