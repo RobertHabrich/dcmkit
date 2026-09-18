@@ -94,7 +94,7 @@ MVP plus **codecs** (0.6) and **browser tools phase 1** (0.7), hardened (0.8), a
 - Part-10 writer with correct File Meta Information (`REQ-PARSE-0008`); byte-exact round-trip
   (`REQ-PARSE-0009`); transcoding among uncompressed transfer syntaxes incl. byte-order conversion
   of binary VRs (`REQ-PARSE-0010`).
-- `DataSet` mutation/builder API with typed setters (`REQ-OBJ-0011`); UID generation
+- `Dataset` mutation/builder API with typed setters (`REQ-OBJ-0011`); UID generation
   (`REQ-CORE-0004`); ISO 2022 multi-character-set support (`REQ-OBJ-0008`).
 - `dcmconv` CLI (`REQ-TOOL-0003`).
 - Docs: mdBook skeleton with the read/write guide; docs CI stage + Pages (#6).

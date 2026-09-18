@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::process::ExitCode;
 
 use dicom_core::Vr;
-use dicom_object::{DataElement, DataSet, DicomFile, Value};
+use dicom_object::{DataElement, Dataset, DicomFile, Value};
 
 fn main() -> ExitCode {
     let Some(path) = std::env::args_os().nth(1) else {
@@ -37,15 +37,15 @@ fn main() -> ExitCode {
 /// Renders a file's File Meta group and data set as a human-readable listing.
 fn format_file(file: &DicomFile) -> String {
     let mut out = String::from("# File Meta Information\n");
-    format_data_set(file.meta.elements(), 0, &mut out);
+    format_dataset(file.meta.elements(), 0, &mut out);
     out.push_str("# Data Set\n");
-    format_data_set(&file.dataset, 0, &mut out);
+    format_dataset(&file.dataset, 0, &mut out);
     out
 }
 
 /// Appends one line per element of `set`, indented by `depth`; sequence items are listed
 /// beneath their element, one level deeper.
-fn format_data_set(set: &DataSet, depth: usize, out: &mut String) {
+fn format_dataset(set: &Dataset, depth: usize, out: &mut String) {
     for element in set {
         format_element(element, depth, out);
     }
@@ -66,7 +66,7 @@ fn format_element(element: &DataElement, depth: usize, out: &mut String) {
             let _ = writeln!(out, "{indent}{tag} {vr} ({} item{plural})", items.len());
             for (index, item) in items.iter().enumerate() {
                 let _ = writeln!(out, "{indent}  > item {index}");
-                format_data_set(item, depth + 2, out);
+                format_dataset(item, depth + 2, out);
             }
         }
     }
@@ -110,18 +110,18 @@ const fn is_textual(vr: Vr) -> bool {
 mod tests {
     use super::format_file;
     use dicom_core::{Tag, Vr};
-    use dicom_object::{DataElement, DataSet, DicomFile, FileMeta};
+    use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
 
     #[test]
     fn formats_meta_and_dataset_elements() {
         // Covers: REQ-TOOL-0001
-        let mut meta = DataSet::new();
+        let mut meta = Dataset::new();
         meta.insert(DataElement::bytes(
             Tag::new(0x0002, 0x0010),
             Vr::Ui,
             b"1.2.840.10008.1.2.1\0".to_vec(),
         ));
-        let mut dataset = DataSet::new();
+        let mut dataset = Dataset::new();
         dataset.insert(DataElement::bytes(
             Tag::new(0x0010, 0x0010),
             Vr::Pn,
@@ -148,19 +148,19 @@ mod tests {
     #[test]
     fn lists_sequence_items_indented_beneath_their_element() {
         // Covers: REQ-TOOL-0001, REQ-OBJ-0009
-        let mut item = DataSet::new();
+        let mut item = Dataset::new();
         item.insert(DataElement::bytes(
             Tag::new(0x0008, 0x1155),
             Vr::Ui,
             b"1.2.3\0".to_vec(),
         ));
-        let mut dataset = DataSet::new();
+        let mut dataset = Dataset::new();
         dataset.insert(DataElement::sequence(
             Tag::new(0x0008, 0x1140),
-            vec![item, DataSet::new()],
+            vec![item, Dataset::new()],
         ));
 
-        let text = format_file(&DicomFile::new(FileMeta::new(DataSet::new()), dataset));
+        let text = format_file(&DicomFile::new(FileMeta::new(Dataset::new()), dataset));
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[2], "(0008,1140) SQ (2 items)");
         assert_eq!(lines[3], "  > item 0");

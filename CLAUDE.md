@@ -28,6 +28,8 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 ## Conventions
 - Errors: typed error enums (`thiserror`), never `unwrap()`/`panic!` on parser input (untrusted).
 - Parsing: prefer zero-copy (borrow from the input buffer) where it doesn't hurt clarity.
+- Naming: the data-set concept is one word in code (`Dataset`, `dataset`, `read_dataset`), as in
+  DCMTK/pydicom; prose keeps the standard's spelling "data set" (PS3.5 §7).
 - Keep crates focused; respect the dependency layering (each depends only on those before it):
   core → dictionary → encoding → object → parser → net → services.
 

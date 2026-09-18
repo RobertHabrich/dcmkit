@@ -16,7 +16,7 @@ pub use token::{Token, TokenReader};
 
 use dicom_core::{Tag, Vr};
 use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element};
-use dicom_object::{DataElement, DataSet, DicomFile, FileMeta, Value};
+use dicom_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
 
 const PREAMBLE_LEN: usize = 128;
 const GROUP_LENGTH_TAG: Tag = Tag::new(0x0002, 0x0000);
@@ -69,22 +69,22 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile, ParseError> {
     Ok(DicomFile::new(meta, dataset))
 }
 
-/// Materializes a whole element stream into a [`DataSet`], token by token until the input is
+/// Materializes a whole element stream into a [`Dataset`], token by token until the input is
 /// spent. `base_offset` is the position of `bytes` within the file, for offsets in errors.
 fn decode_dataset(
     bytes: &[u8],
     transfer_syntax: TransferSyntax,
     base_offset: usize,
-) -> Result<DataSet, ParseError> {
+) -> Result<Dataset, ParseError> {
     let mut tokens =
         TokenReader::with_base_offset(bytes, transfer_syntax, token::stream_offset(base_offset));
-    read_data_set(&mut tokens, false)
+    read_dataset(&mut tokens, false)
 }
 
 /// Reads elements into a data set until the input is spent or, inside an item, until the item
 /// ends. Sequences are descended into recursively; the token reader bounds the depth.
-fn read_data_set(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<DataSet, ParseError> {
-    let mut set = DataSet::new();
+fn read_dataset(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<Dataset, ParseError> {
+    let mut set = Dataset::new();
     loop {
         let Some(token) = tokens.next_token()? else {
             // The reader guarantees an open item is closed before the input ends.
@@ -117,11 +117,11 @@ fn read_data_set(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<DataSet,
 }
 
 /// Reads the items of a sequence whose element token was just yielded, up to its end.
-fn read_items(tokens: &mut TokenReader<'_>) -> Result<Vec<DataSet>, ParseError> {
+fn read_items(tokens: &mut TokenReader<'_>) -> Result<Vec<Dataset>, ParseError> {
     let mut items = Vec::new();
     loop {
         match tokens.next_token()? {
-            Some(Token::ItemStart { .. }) => items.push(read_data_set(tokens, true)?),
+            Some(Token::ItemStart { .. }) => items.push(read_dataset(tokens, true)?),
             Some(Token::SequenceEnd { .. }) => return Ok(items),
             Some(token) => {
                 return Err(ParseError::UnexpectedToken {
@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_implicit_vr_le_data_set() {
+    fn reads_implicit_vr_le_dataset() {
         // Covers: REQ-ENC-0004, REQ-PARSE-0002
         let meta = [RawElement::new(
             Tag::new(0x0002, 0x0010),
@@ -421,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_data_set_truncated_inside_a_value() {
+    fn rejects_dataset_truncated_inside_a_value() {
         // Covers: REQ-PARSE-0005, REQ-PARSE-0006
         let dataset = [RawElement::new(
             Tag::new(0x0010, 0x0010),

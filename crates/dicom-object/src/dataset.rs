@@ -12,11 +12,11 @@ use crate::element::DataElement;
 /// [`Value::Sequence`](crate::Value::Sequence) value; [`item`](Self::item) and
 /// [`get_path`](Self::get_path) reach into them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DataSet {
+pub struct Dataset {
     elements: BTreeMap<Tag, DataElement>,
 }
 
-impl DataSet {
+impl Dataset {
     /// Creates an empty data set.
     #[must_use]
     pub fn new() -> Self {
@@ -40,14 +40,14 @@ impl DataSet {
     /// # Examples
     /// ```
     /// use dicom_core::{Tag, Vr};
-    /// use dicom_object::{DataElement, DataSet};
+    /// use dicom_object::{DataElement, Dataset};
     ///
     /// let referenced_series = Tag::new(0x0008, 0x1115);
     /// let series_uid = Tag::new(0x0020, 0x000E);
     ///
-    /// let mut item = DataSet::new();
+    /// let mut item = Dataset::new();
     /// item.insert(DataElement::bytes(series_uid, Vr::Ui, b"1.2.3\0".to_vec()));
-    /// let mut set = DataSet::new();
+    /// let mut set = Dataset::new();
     /// set.insert(DataElement::sequence(referenced_series, vec![item]));
     ///
     /// let uid = set.item(referenced_series, 0).and_then(|item| item.get(series_uid));
@@ -55,7 +55,7 @@ impl DataSet {
     /// assert!(set.item(referenced_series, 1).is_none());
     /// ```
     #[must_use]
-    pub fn item(&self, tag: Tag, index: usize) -> Option<&DataSet> {
+    pub fn item(&self, tag: Tag, index: usize) -> Option<&Dataset> {
         self.get(tag)?.items()?.get(index)
     }
 
@@ -67,17 +67,17 @@ impl DataSet {
     /// # Examples
     /// ```
     /// use dicom_core::{Tag, Vr};
-    /// use dicom_object::{DataElement, DataSet};
+    /// use dicom_object::{DataElement, Dataset};
     ///
     /// let referenced_series = Tag::new(0x0008, 0x1115);
     /// let referenced_instance = Tag::new(0x0008, 0x114A);
     /// let referenced_sop_instance = Tag::new(0x0008, 0x1155);
     ///
-    /// let mut instance = DataSet::new();
+    /// let mut instance = Dataset::new();
     /// instance.insert(DataElement::bytes(referenced_sop_instance, Vr::Ui, b"1.2.3\0".to_vec()));
-    /// let mut series = DataSet::new();
-    /// series.insert(DataElement::sequence(referenced_instance, vec![DataSet::new(), instance]));
-    /// let mut set = DataSet::new();
+    /// let mut series = Dataset::new();
+    /// series.insert(DataElement::sequence(referenced_instance, vec![Dataset::new(), instance]));
+    /// let mut set = Dataset::new();
     /// set.insert(DataElement::sequence(referenced_series, vec![series]));
     ///
     /// let uid = set.get_path(&[(referenced_series, 0), (referenced_instance, 1)], referenced_sop_instance);
@@ -109,7 +109,7 @@ impl DataSet {
     }
 }
 
-impl<'a> IntoIterator for &'a DataSet {
+impl<'a> IntoIterator for &'a Dataset {
     type Item = &'a DataElement;
     type IntoIter = Values<'a, Tag, DataElement>;
 
@@ -120,14 +120,14 @@ impl<'a> IntoIterator for &'a DataSet {
 
 #[cfg(test)]
 mod tests {
-    use super::DataSet;
+    use super::Dataset;
     use crate::element::DataElement;
     use dicom_core::{Tag, Vr};
 
     #[test]
     fn iterates_in_ascending_tag_order_regardless_of_insertion_order() {
         // Covers: REQ-OBJ-0001
-        let mut set = DataSet::new();
+        let mut set = Dataset::new();
         set.insert(DataElement::bytes(
             Tag::new(0x0010, 0x0010),
             Vr::Pn,
@@ -159,7 +159,7 @@ mod tests {
     fn insert_replaces_same_tag() {
         // Covers: REQ-OBJ-0001
         let tag = Tag::new(0x0008, 0x0018);
-        let mut set = DataSet::new();
+        let mut set = Dataset::new();
         assert!(
             set.insert(DataElement::bytes(tag, Vr::Ui, vec![1, 2]))
                 .is_none()
@@ -173,19 +173,19 @@ mod tests {
     }
 
     /// Referenced Series Sequence > Referenced Instance Sequence > Referenced SOP Instance UID.
-    fn nested_fixture() -> DataSet {
-        let mut instance = DataSet::new();
+    fn nested_fixture() -> Dataset {
+        let mut instance = Dataset::new();
         instance.insert(DataElement::bytes(
             Tag::new(0x0008, 0x1155),
             Vr::Ui,
             b"1.2.3\0".to_vec(),
         ));
-        let mut series = DataSet::new();
+        let mut series = Dataset::new();
         series.insert(DataElement::sequence(
             Tag::new(0x0008, 0x114A),
-            vec![DataSet::new(), instance],
+            vec![Dataset::new(), instance],
         ));
-        let mut set = DataSet::new();
+        let mut set = Dataset::new();
         set.insert(DataElement::sequence(
             Tag::new(0x0008, 0x1115),
             vec![series],
@@ -210,10 +210,10 @@ mod tests {
 
         let instances = Tag::new(0x0008, 0x114A);
         assert!(series.item(instances, 0).expect("empty item").is_empty());
-        assert_eq!(series.item(instances, 1).map(DataSet::len), Some(1));
+        assert_eq!(series.item(instances, 1).map(Dataset::len), Some(1));
 
         // Not a sequence: no items.
-        let mut flat = DataSet::new();
+        let mut flat = Dataset::new();
         flat.insert(DataElement::bytes(
             Tag::new(0x0010, 0x0010),
             Vr::Pn,
