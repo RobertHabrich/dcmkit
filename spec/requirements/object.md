@@ -49,7 +49,7 @@
 - statement: The object model shall decode and encode multi-valued Specific Character Set values using ISO 2022 escape sequences (including ISO 2022 IR 87, IR 159, IR 149, and IR 58), switching G0/G1 designations within a value as the standard specifies and resetting at the delimiters defined for PN and multi-valued strings.
 
 ## REQ-OBJ-0009 — Nested data sets
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.5
 - statement: An SQ element shall hold an ordered list of items, each an independent data set with the same interface as the top-level data set, and the object model shall support addressing an element by a path of (tag, item index) steps.

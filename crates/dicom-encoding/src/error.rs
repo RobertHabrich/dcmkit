@@ -10,9 +10,20 @@ pub enum DecodeError {
     #[error("unknown VR code {0:?}")]
     UnknownVr([u8; 2]),
 
-    /// A value used the undefined length `0xFFFFFFFF`, which is not supported yet (#20, #21).
-    #[error("undefined-length values are not supported yet")]
+    /// A value used the undefined length `0xFFFFFFFF` with a VR other than SQ or UN; encapsulated
+    /// pixel data is not supported yet (#21).
+    #[error("undefined-length values are only supported for SQ and UN")]
     UndefinedLengthUnsupported,
+
+    /// An Item Delimitation Item or Sequence Delimitation Item carried a non-zero length, which
+    /// the standard requires to be zero (PS3.5 §7.5.2, Table 7.5-3).
+    #[error("delimitation item {tag} has non-zero length {length}")]
+    DelimiterWithLength {
+        /// The delimitation tag.
+        tag: dicom_core::Tag,
+        /// The length field's value.
+        length: u32,
+    },
 }
 
 /// An error encoding DICOM data.

@@ -8,7 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dicom_core::{Tag, Vr};
-use dicom_encoding::{DataElement, Length, TransferSyntax, encode_element};
+use dicom_encoding::{Length, RawElement, TransferSyntax, encode_element};
 use dicom_parser::{Token, TokenReader};
 
 /// Wraps the system allocator and totals the bytes handed out.
@@ -47,18 +47,18 @@ fn allocated_bytes() -> usize {
 /// Builds a data set with a few small header elements and `pixel_data_len` bytes of (7FE0,0010).
 fn build_large_dataset(pixel_data_len: usize) -> Vec<u8> {
     let elements = [
-        DataElement::new(
+        RawElement::new(
             Tag::new(0x0008, 0x0016),
             Vr::Ui,
             b"1.2.840.10008.5.1.4.1.1.2\0".to_vec(),
         ),
-        DataElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
-        DataElement::new(
+        RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
+        RawElement::new(
             Tag::new(0x0028, 0x0010),
             Vr::Us,
             512_u16.to_le_bytes().to_vec(),
         ),
-        DataElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ow, vec![0x5A; pixel_data_len]),
+        RawElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ow, vec![0x5A; pixel_data_len]),
     ];
     let mut buf = Vec::with_capacity(pixel_data_len + 128);
     for element in &elements {

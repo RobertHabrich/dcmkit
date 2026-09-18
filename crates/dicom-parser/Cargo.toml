@@ -9,6 +9,7 @@ description = "Reading Part-10 DICOM files into the object model."
 
 [dependencies]
 dicom-core = { path = "../dicom-core", version = "0.0.0" }
+dicom-dictionary = { path = "../dicom-dictionary", version = "0.0.0" }
 dicom-encoding = { path = "../dicom-encoding", version = "0.0.0" }
 dicom-object = { path = "../dicom-object", version = "0.0.0" }
 thiserror = "2"
