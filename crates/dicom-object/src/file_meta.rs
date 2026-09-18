@@ -1,7 +1,7 @@
 use dicom_core::Tag;
 use dicom_encoding::TransferSyntax;
 
-use crate::data_set::DataSet;
+use crate::dataset::Dataset;
 
 /// Tag of the Transfer Syntax UID element (0002,0010).
 const TRANSFER_SYNTAX_UID_TAG: Tag = Tag::new(0x0002, 0x0010);
@@ -11,19 +11,19 @@ const TRANSFER_SYNTAX_UID_TAG: Tag = Tag::new(0x0002, 0x0010);
 /// Always encoded as Explicit VR Little Endian, regardless of the data set's transfer syntax.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileMeta {
-    elements: DataSet,
+    elements: Dataset,
 }
 
 impl FileMeta {
     /// Wraps a group-0002 data set as File Meta Information.
     #[must_use]
-    pub fn new(elements: DataSet) -> Self {
+    pub fn new(elements: Dataset) -> Self {
         Self { elements }
     }
 
     /// The underlying group-0002 elements.
     #[must_use]
-    pub fn elements(&self) -> &DataSet {
+    pub fn elements(&self) -> &Dataset {
         &self.elements
     }
 
@@ -45,14 +45,14 @@ impl FileMeta {
 #[cfg(test)]
 mod tests {
     use super::FileMeta;
-    use crate::data_set::DataSet;
+    use crate::dataset::Dataset;
     use crate::element::DataElement;
     use dicom_core::{Tag, Vr};
     use dicom_encoding::TransferSyntax;
 
     #[test]
     fn resolves_transfer_syntax_from_uid_element() {
-        let mut elements = DataSet::new();
+        let mut elements = Dataset::new();
         elements.insert(DataElement::bytes(
             Tag::new(0x0002, 0x0010),
             Vr::Ui,

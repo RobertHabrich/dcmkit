@@ -1,7 +1,7 @@
 use dicom_core::{Tag, Vr};
 use dicom_encoding::RawElement;
 
-use crate::data_set::DataSet;
+use crate::dataset::Dataset;
 
 /// The value of a [`DataElement`]: raw bytes, or the items of a sequence (PS3.5 §7.1, §7.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,12 +9,12 @@ pub enum Value {
     /// The value field exactly as encoded. Typed interpretation is by VR, at a higher layer.
     Bytes(Vec<u8>),
     /// The items of a sequence, in order; each is a nested data set (PS3.5 §7.5.1).
-    Sequence(Vec<DataSet>),
+    Sequence(Vec<Dataset>),
 }
 
 /// A data element of the object model: a tag, its VR, and a [`Value`] (PS3.5 §7.1).
 ///
-/// Unlike [`RawElement`], a sequence's items are decoded into nested [`DataSet`]s rather than
+/// Unlike [`RawElement`], a sequence's items are decoded into nested [`Dataset`]s rather than
 /// kept as bytes. A sequence element normally has VR `SQ`; an element with VR `UN` and undefined
 /// length is also decoded as a sequence (PS3.5 §6.2.2) and keeps its VR `UN`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +42,7 @@ impl DataElement {
 
     /// Creates a sequence element with VR `SQ` and the given items.
     #[must_use]
-    pub fn sequence(tag: Tag, items: Vec<DataSet>) -> Self {
+    pub fn sequence(tag: Tag, items: Vec<Dataset>) -> Self {
         Self::new(tag, Vr::Sq, Value::Sequence(items))
     }
 
@@ -57,7 +57,7 @@ impl DataElement {
 
     /// The sequence items, or `None` for a non-sequence value.
     #[must_use]
-    pub fn items(&self) -> Option<&[DataSet]> {
+    pub fn items(&self) -> Option<&[Dataset]> {
         match &self.value {
             Value::Sequence(items) => Some(items),
             Value::Bytes(_) => None,
@@ -74,7 +74,7 @@ impl From<RawElement> for DataElement {
 #[cfg(test)]
 mod tests {
     use super::{DataElement, Value};
-    use crate::data_set::DataSet;
+    use crate::dataset::Dataset;
     use dicom_core::{Tag, Vr};
     use dicom_encoding::RawElement;
 
@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn sequence_exposes_its_items() {
         // Covers: REQ-OBJ-0009
-        let mut item = DataSet::new();
+        let mut item = Dataset::new();
         item.insert(DataElement::bytes(
             Tag::new(0x0008, 0x1150),
             Vr::Ui,
