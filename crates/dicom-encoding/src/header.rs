@@ -1,4 +1,5 @@
 use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags::{ITEM, ITEM_DELIMITATION_ITEM, SEQUENCE_DELIMITATION_ITEM};
 
 use crate::error::DecodeError;
 use crate::implicit_vr::implicit_vr;
@@ -56,12 +57,61 @@ pub struct ElementHeader {
     pub length: Length,
 }
 
+/// A decoded header: either a data element's, or one of the item and delimitation tags that
+/// structure sequences and encapsulated pixel data (PS3.5 §7.5, Table 7.5-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Header {
+    /// A data element's tag, VR, and length; its value follows.
+    Element(ElementHeader),
+    /// An Item (FFFE,E000) with the length of its content, or undefined length terminated by an
+    /// Item Delimitation Item.
+    Item(Length),
+    /// An Item Delimitation Item (FFFE,E00D), closing an undefined-length item.
+    ItemDelimiter,
+    /// A Sequence Delimitation Item (FFFE,E0DD), closing an undefined-length sequence or
+    /// encapsulated pixel data.
+    SequenceDelimiter,
+}
+
+/// Decodes one header from `reader` in the given `transfer_syntax`: a data element's, or an item
+/// or delimitation tag's.
+///
+/// The item and delimitation tags are always encoded as tag plus 4-byte length with no VR field,
+/// whatever the transfer syntax (PS3.5 §7.5, Table 7.5-3); a delimitation item whose length is
+/// not zero is rejected with [`DecodeError::DelimiterWithLength`]. Everything else is a data
+/// element header, decoded as by [`decode_element_header`].
+pub fn decode_header(
+    reader: &mut ByteReader<'_>,
+    transfer_syntax: TransferSyntax,
+) -> Result<Header, DecodeError> {
+    let group = reader.read_u16()?;
+    let element = reader.read_u16()?;
+    let tag = Tag::new(group, element);
+
+    match tag {
+        ITEM => Ok(Header::Item(Length::from_raw(reader.read_u32()?))),
+        ITEM_DELIMITATION_ITEM | SEQUENCE_DELIMITATION_ITEM => {
+            let length = reader.read_u32()?;
+            if length != 0 {
+                return Err(DecodeError::DelimiterWithLength { tag, length });
+            }
+            Ok(if tag == ITEM_DELIMITATION_ITEM {
+                Header::ItemDelimiter
+            } else {
+                Header::SequenceDelimiter
+            })
+        }
+        _ => decode_element_header_after_tag(reader, transfer_syntax, tag).map(Header::Element),
+    }
+}
+
 /// Decodes one element header from `reader` in the given `transfer_syntax`, leaving the reader
 /// positioned at the first byte of the value.
 ///
 /// With an explicit-VR transfer syntax the header is tag, VR, and a 2- or 4-byte length depending
 /// on the VR (PS3.5 §7.1.2). With an implicit-VR transfer syntax it is tag and a 4-byte length,
-/// and the VR is resolved with [`implicit_vr`] (PS3.5 §7.1.3).
+/// and the VR is resolved with [`implicit_vr`] (PS3.5 §7.1.3). Item and delimitation tags are not
+/// recognized here; use [`decode_header`] for a stream that may contain sequences.
 ///
 /// Whether `length` fits the remaining input is not checked here; the caller reads or skips the
 /// value and gets [`DecodeError::UnexpectedEof`] if it does not.
@@ -71,8 +121,15 @@ pub fn decode_element_header(
 ) -> Result<ElementHeader, DecodeError> {
     let group = reader.read_u16()?;
     let element = reader.read_u16()?;
-    let tag = Tag::new(group, element);
+    decode_element_header_after_tag(reader, transfer_syntax, Tag::new(group, element))
+}
 
+/// The VR and length part of [`decode_element_header`], once `tag` has been read.
+fn decode_element_header_after_tag(
+    reader: &mut ByteReader<'_>,
+    transfer_syntax: TransferSyntax,
+    tag: Tag,
+) -> Result<ElementHeader, DecodeError> {
     if !transfer_syntax.is_explicit_vr() {
         let length = Length::from_raw(reader.read_u32()?);
         return Ok(ElementHeader {
@@ -98,7 +155,7 @@ pub fn decode_element_header(
 
 #[cfg(test)]
 mod tests {
-    use super::{ElementHeader, Length, decode_element_header};
+    use super::{ElementHeader, Header, Length, decode_element_header, decode_header};
     use crate::error::DecodeError;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
@@ -226,6 +283,89 @@ mod tests {
         let mut reader = ByteReader::new(&buf);
         assert_eq!(
             decode_element_header(&mut reader, IMPLICIT),
+            Err(DecodeError::UnexpectedEof)
+        );
+    }
+
+    /// Tag plus 4-byte length, as items and delimiters are encoded in every transfer syntax.
+    fn tag_and_length(group: u16, element: u16, length: u32) -> Vec<u8> {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&group.to_le_bytes());
+        buf.extend_from_slice(&element.to_le_bytes());
+        buf.extend_from_slice(&length.to_le_bytes());
+        buf
+    }
+
+    /// Decodes the one header in `bytes`, checking that a successful decode consumes all of it.
+    fn header_of(bytes: &[u8], ts: TransferSyntax) -> Result<Header, DecodeError> {
+        let mut reader = ByteReader::new(bytes);
+        let header = decode_header(&mut reader, ts);
+        if header.is_ok() {
+            assert!(reader.is_empty(), "header did not consume the whole input");
+        }
+        header
+    }
+
+    #[test]
+    fn item_and_delimiter_headers_have_no_vr_field_in_any_transfer_syntax() {
+        // Covers: REQ-ENC-0006, REQ-ENC-0007
+        for ts in [EXPLICIT, IMPLICIT] {
+            assert_eq!(
+                header_of(&tag_and_length(0xFFFE, 0xE000, 24), ts),
+                Ok(Header::Item(Length::Defined(24)))
+            );
+            assert_eq!(
+                header_of(&tag_and_length(0xFFFE, 0xE000, 0xFFFF_FFFF), ts),
+                Ok(Header::Item(Length::Undefined))
+            );
+            assert_eq!(
+                header_of(&tag_and_length(0xFFFE, 0xE00D, 0), ts),
+                Ok(Header::ItemDelimiter)
+            );
+            assert_eq!(
+                header_of(&tag_and_length(0xFFFE, 0xE0DD, 0), ts),
+                Ok(Header::SequenceDelimiter)
+            );
+        }
+    }
+
+    #[test]
+    fn delimiter_with_nonzero_length_is_rejected() {
+        // Covers: REQ-ENC-0006
+        assert_eq!(
+            header_of(&tag_and_length(0xFFFE, 0xE0DD, 8), EXPLICIT),
+            Err(DecodeError::DelimiterWithLength {
+                tag: Tag::new(0xFFFE, 0xE0DD),
+                length: 8,
+            })
+        );
+        assert!(matches!(
+            header_of(&tag_and_length(0xFFFE, 0xE00D, 0xFFFF_FFFF), IMPLICIT),
+            Err(DecodeError::DelimiterWithLength { .. })
+        ));
+    }
+
+    #[test]
+    fn decode_header_yields_element_headers_for_ordinary_tags() {
+        // Covers: REQ-ENC-0007
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&0x0008_u16.to_le_bytes());
+        buf.extend_from_slice(&0x1140_u16.to_le_bytes());
+        buf.extend_from_slice(b"SQ");
+        buf.extend_from_slice(&[0x00, 0x00]);
+        buf.extend_from_slice(&0xFFFF_FFFF_u32.to_le_bytes());
+        assert_eq!(
+            header_of(&buf, EXPLICIT),
+            Ok(Header::Element(ElementHeader {
+                tag: Tag::new(0x0008, 0x1140),
+                vr: Vr::Sq,
+                length: Length::Undefined,
+            }))
+        );
+        // Truncated inside an item length: EOF, not a partial header.
+        let item = tag_and_length(0xFFFE, 0xE000, 0);
+        assert_eq!(
+            header_of(&item[..6], EXPLICIT),
             Err(DecodeError::UnexpectedEof)
         );
     }

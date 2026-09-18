@@ -2,20 +2,21 @@
 //!
 //! [`read_file`] parses the 128-byte preamble, the `DICM` magic, the File Meta Information group,
 //! and the main data set into an in-memory [`DicomFile`]. It is built on [`TokenReader`], a
-//! pull-based reader that yields element headers and lets the caller read or skip each value, so
-//! that data sets of any size can also be processed with bounded memory. The main data set is
-//! decoded in the transfer syntax named by (0002,0010); the little-endian explicit and implicit VR
-//! syntaxes are supported, others are rejected with [`ParseError::UnsupportedTransferSyntax`].
+//! pull-based reader that yields element headers, sequence structure, and values, and lets the
+//! caller read or skip each value, so that data sets of any size can also be processed with
+//! bounded memory. Sequences are materialized as nested data sets (PS3.5 §7.5). The main data set
+//! is decoded in the transfer syntax named by (0002,0010); the little-endian explicit and implicit
+//! VR syntaxes are supported, others are rejected with [`ParseError::UnsupportedTransferSyntax`].
 
 mod error;
 mod token;
 
-pub use error::ParseError;
+pub use error::{ParseError, TokenError};
 pub use token::{Token, TokenReader};
 
-use dicom_core::Tag;
-use dicom_encoding::{ByteReader, DataElement, TransferSyntax, decode_element};
-use dicom_object::{DataSet, DicomFile, FileMeta};
+use dicom_core::{Tag, Vr};
+use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element};
+use dicom_object::{DataElement, DataSet, DicomFile, FileMeta, Value};
 
 const PREAMBLE_LEN: usize = 128;
 const GROUP_LENGTH_TAG: Tag = Tag::new(0x0002, 0x0000);
@@ -77,13 +78,32 @@ fn decode_dataset(
 ) -> Result<DataSet, ParseError> {
     let mut tokens =
         TokenReader::with_base_offset(bytes, transfer_syntax, token::stream_offset(base_offset));
+    read_data_set(&mut tokens, false)
+}
+
+/// Reads elements into a data set until the input is spent or, inside an item, until the item
+/// ends. Sequences are descended into recursively; the token reader bounds the depth.
+fn read_data_set(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<DataSet, ParseError> {
     let mut set = DataSet::new();
-    while let Some(token) = tokens.next_token()? {
+    loop {
+        let Some(token) = tokens.next_token()? else {
+            // The reader guarantees an open item is closed before the input ends.
+            return Ok(set);
+        };
         match token {
+            Token::Element { header, .. } if is_sequence(&header) => {
+                let items = read_items(tokens)?;
+                set.insert(DataElement::new(
+                    header.tag,
+                    header.vr,
+                    Value::Sequence(items),
+                ));
+            }
             Token::Element { header, .. } => {
                 let value = tokens.read_value()?.to_vec();
-                set.insert(DataElement::new(header.tag, header.vr, value));
+                set.insert(DataElement::bytes(header.tag, header.vr, value));
             }
+            Token::ItemEnd { .. } if in_item => return Ok(set),
             Token::ItemStart { .. }
             | Token::ItemEnd { .. }
             | Token::SequenceEnd { .. }
@@ -94,7 +114,32 @@ fn decode_dataset(
             }
         }
     }
-    Ok(set)
+}
+
+/// Reads the items of a sequence whose element token was just yielded, up to its end.
+fn read_items(tokens: &mut TokenReader<'_>) -> Result<Vec<DataSet>, ParseError> {
+    let mut items = Vec::new();
+    loop {
+        match tokens.next_token()? {
+            Some(Token::ItemStart { .. }) => items.push(read_data_set(tokens, true)?),
+            Some(Token::SequenceEnd { .. }) => return Ok(items),
+            Some(token) => {
+                return Err(ParseError::UnexpectedToken {
+                    offset: token.offset(),
+                });
+            }
+            None => {
+                return Err(ParseError::UnexpectedToken {
+                    offset: tokens.position(),
+                });
+            }
+        }
+    }
+}
+
+/// Whether an element token opens a sequence: VR SQ, or UN with undefined length (PS3.5 §6.2.2).
+fn is_sequence(header: &ElementHeader) -> bool {
+    header.vr == Vr::Sq || (header.vr == Vr::Un && header.length == Length::Undefined)
 }
 
 fn u32_le(value: &[u8]) -> Option<u32> {
@@ -104,18 +149,18 @@ fn u32_le(value: &[u8]) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ParseError, read_file};
+    use super::{ParseError, TokenError, read_file};
     use dicom_core::{Tag, Vr};
-    use dicom_encoding::{DataElement, DecodeError, TransferSyntax, encode_element};
+    use dicom_encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
 
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
-    fn build_file(meta: &[DataElement], dataset: &[DataElement]) -> Vec<u8> {
+    fn build_file(meta: &[RawElement], dataset: &[RawElement]) -> Vec<u8> {
         let mut meta_buf = Vec::new();
         for element in meta {
             encode_element(element, &mut meta_buf).expect("encodes meta");
         }
         let group_length = u32::try_from(meta_buf.len()).expect("fits");
-        let group_length_element = DataElement::new(
+        let group_length_element = RawElement::new(
             Tag::new(0x0002, 0x0000),
             Vr::Ul,
             group_length.to_le_bytes().to_vec(),
@@ -131,8 +176,8 @@ mod tests {
         file
     }
 
-    fn explicit_vr_le_meta() -> Vec<DataElement> {
-        vec![DataElement::new(
+    fn explicit_vr_le_meta() -> Vec<RawElement> {
+        vec![RawElement::new(
             Tag::new(0x0002, 0x0010),
             Vr::Ui,
             b"1.2.840.10008.1.2.1\0".to_vec(),
@@ -143,8 +188,8 @@ mod tests {
     fn reads_minimal_part10_file() {
         // Covers: REQ-PARSE-0001, REQ-PARSE-0002
         let dataset = [
-            DataElement::new(Tag::new(0x0008, 0x0016), Vr::Ui, b"1.2.3\0".to_vec()),
-            DataElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
+            RawElement::new(Tag::new(0x0008, 0x0016), Vr::Ui, b"1.2.3\0".to_vec()),
+            RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
         ];
         let bytes = build_file(&explicit_vr_le_meta(), &dataset);
 
@@ -177,7 +222,7 @@ mod tests {
     #[test]
     fn rejects_unsupported_transfer_syntax() {
         // Covers: REQ-PARSE-0003
-        let meta = [DataElement::new(
+        let meta = [RawElement::new(
             Tag::new(0x0002, 0x0010),
             Vr::Ui,
             b"1.2.840.10008.1.2.2\0".to_vec(), // Explicit VR Big Endian — not supported yet (#19)
@@ -194,7 +239,7 @@ mod tests {
     #[test]
     fn reads_implicit_vr_le_data_set() {
         // Covers: REQ-ENC-0004, REQ-PARSE-0002
-        let meta = [DataElement::new(
+        let meta = [RawElement::new(
             Tag::new(0x0002, 0x0010),
             Vr::Ui,
             b"1.2.840.10008.1.2\0".to_vec(),
@@ -226,24 +271,172 @@ mod tests {
         assert_eq!(
             file.dataset
                 .get(Tag::new(0x0010, 0x0010))
-                .map(|el| &el.value[..]),
+                .and_then(|el| el.value_bytes()),
             Some(&b"DOE^JOHN"[..])
+        );
+    }
+
+    /// An Explicit VR LE Referenced Image Sequence (0008,1140) with two items, each holding a
+    /// Referenced SOP Instance UID (0008,1155); the first item also nests a second-level
+    /// sequence. `undefined` selects undefined lengths with delimiters for every level.
+    fn nested_sequence(undefined: bool) -> Vec<u8> {
+        fn tag_len(tag: Tag, len: u32, out: &mut Vec<u8>) {
+            out.extend_from_slice(&tag.group.to_le_bytes());
+            out.extend_from_slice(&tag.element.to_le_bytes());
+            out.extend_from_slice(&len.to_le_bytes());
+        }
+        fn item(content: &[u8], undefined: bool, out: &mut Vec<u8>) {
+            let len = if undefined {
+                0xFFFF_FFFF
+            } else {
+                u32::try_from(content.len()).unwrap()
+            };
+            tag_len(Tag::new(0xFFFE, 0xE000), len, out);
+            out.extend_from_slice(content);
+            if undefined {
+                tag_len(Tag::new(0xFFFE, 0xE00D), 0, out);
+            }
+        }
+        fn sequence(tag: Tag, items: &[u8], undefined: bool, out: &mut Vec<u8>) {
+            out.extend_from_slice(&tag.group.to_le_bytes());
+            out.extend_from_slice(&tag.element.to_le_bytes());
+            out.extend_from_slice(b"SQ\0\0");
+            let len = if undefined {
+                0xFFFF_FFFF
+            } else {
+                u32::try_from(items.len()).unwrap()
+            };
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(items);
+            if undefined {
+                tag_len(Tag::new(0xFFFE, 0xE0DD), 0, out);
+            }
+        }
+        let uid = |text: &[u8]| {
+            let mut out = Vec::new();
+            encode_element(
+                &RawElement::new(Tag::new(0x0008, 0x1155), Vr::Ui, text.to_vec()),
+                &mut out,
+            )
+            .expect("encodes");
+            out
+        };
+
+        // Inner sequence: one item with UID "9.9\0".
+        let mut inner_items = Vec::new();
+        item(&uid(b"9.9\0"), undefined, &mut inner_items);
+        let mut inner = Vec::new();
+        sequence(
+            Tag::new(0x0008, 0x1140),
+            &inner_items,
+            undefined,
+            &mut inner,
+        );
+
+        // First outer item: UID "1.1\0" then the inner sequence; second: UID "2.2\0".
+        let mut first = uid(b"1.1\0");
+        first.extend_from_slice(&inner);
+        let mut outer_items = Vec::new();
+        item(&first, undefined, &mut outer_items);
+        item(&uid(b"2.2\0"), undefined, &mut outer_items);
+        let mut outer = Vec::new();
+        sequence(
+            Tag::new(0x0008, 0x1140),
+            &outer_items,
+            undefined,
+            &mut outer,
+        );
+        outer
+    }
+
+    #[test]
+    fn reads_nested_sequences_into_nested_data_sets() {
+        // Covers: REQ-ENC-0006, REQ-ENC-0007, REQ-OBJ-0009
+        let sq = Tag::new(0x0008, 0x1140);
+        let uid = Tag::new(0x0008, 0x1155);
+        for undefined in [false, true] {
+            let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+            bytes.extend_from_slice(&nested_sequence(undefined));
+            let file = read_file(&bytes).unwrap_or_else(|e| panic!("undefined={undefined}: {e}"));
+
+            let element = file.dataset.get(sq).expect("sequence present");
+            assert_eq!(element.vr, Vr::Sq);
+            let items = element.items().expect("is a sequence");
+            assert_eq!(items.len(), 2);
+            assert_eq!(items[0].len(), 2, "UID + nested sequence");
+            assert_eq!(items[1].len(), 1);
+
+            let value = |path: &[(Tag, usize)]| {
+                file.dataset
+                    .get_path(path, uid)
+                    .and_then(|e| e.value_bytes())
+                    .map(<[u8]>::to_vec)
+            };
+            assert_eq!(value(&[(sq, 0)]), Some(b"1.1\0".to_vec()));
+            assert_eq!(value(&[(sq, 1)]), Some(b"2.2\0".to_vec()));
+            assert_eq!(value(&[(sq, 0), (sq, 0)]), Some(b"9.9\0".to_vec()));
+            assert_eq!(value(&[(sq, 1), (sq, 0)]), None);
+        }
+    }
+
+    #[test]
+    fn undefined_length_un_reads_as_a_sequence_keeping_vr_un() {
+        // Covers: REQ-ENC-0011, REQ-OBJ-0009
+        let private = Tag::new(0x0009, 0x1010);
+        let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+        // (0009,1010) UN, undefined length; one undefined-length item whose content is
+        // Implicit VR LE: (0010,0010) length 4 "DOE ".
+        bytes.extend_from_slice(&[
+            0x09, 0x00, 0x10, 0x10, b'U', b'N', 0, 0, 0xFF, 0xFF, 0xFF, 0xFF,
+        ]);
+        bytes.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF]);
+        bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, 4, 0, 0, 0, b'D', b'O', b'E', b' ']);
+        bytes.extend_from_slice(&[0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0]);
+        bytes.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+
+        let file = read_file(&bytes).expect("reads");
+        let element = file.dataset.get(private).expect("present");
+        assert_eq!(element.vr, Vr::Un);
+        let name = file
+            .dataset
+            .get_path(&[(private, 0)], Tag::new(0x0010, 0x0010))
+            .expect("nested element");
+        assert_eq!(name.vr, Vr::Pn, "resolved from the dictionary");
+        assert_eq!(name.value_bytes(), Some(&b"DOE "[..]));
+    }
+
+    #[test]
+    fn malformed_sequence_structure_is_a_typed_error_with_offset() {
+        // Covers: REQ-ENC-0006, REQ-PARSE-0006
+        let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+        let dataset_offset = u64::try_from(bytes.len()).expect("fits");
+        // An Item at the top level of the data set.
+        bytes.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0, 0, 0, 0, 0]);
+        assert_eq!(
+            read_file(&bytes),
+            Err(ParseError::Token(TokenError::UnexpectedItem {
+                offset: dataset_offset
+            }))
         );
     }
 
     #[test]
     fn rejects_data_set_truncated_inside_a_value() {
         // Covers: REQ-PARSE-0005, REQ-PARSE-0006
-        let dataset = [DataElement::new(
+        let dataset = [RawElement::new(
             Tag::new(0x0010, 0x0010),
             Vr::Pn,
             b"DOE^JOHN".to_vec(),
         )];
         let mut bytes = build_file(&explicit_vr_le_meta(), &dataset);
         bytes.truncate(bytes.len() - 3);
+        let offset = u64::try_from(bytes.len() - (8 + 8 - 3)).expect("fits");
         assert_eq!(
             read_file(&bytes),
-            Err(ParseError::Decode(DecodeError::UnexpectedEof))
+            Err(ParseError::Token(TokenError::Decode {
+                offset,
+                source: DecodeError::UnexpectedEof
+            }))
         );
     }
 }

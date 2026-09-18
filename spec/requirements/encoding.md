@@ -31,13 +31,13 @@
 - statement: The decoder shall decode data elements encoded with Explicit VR Big Endian (UID 1.2.840.10008.1.2.2), byte-swapping tag, length, and the values of binary VRs; encoding in this transfer syntax is not required.
 
 ## REQ-ENC-0006 — Undefined-length sequences and items
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.5.1, §7.5.2 (Tables 7.5-1 to 7.5-3)
 - statement: The decoder shall decode SQ values of undefined length terminated by a Sequence Delimitation Item (FFFE,E0DD), and items (FFFE,E000) of undefined length terminated by an Item Delimitation Item (FFFE,E00D), as well as items of defined length.
 
 ## REQ-ENC-0007 — Nested data set encoding rules
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.5.1, §7.5.3
 - statement: Item contents shall be decoded as a nested data set using the transfer syntax of the enclosing data set; item and delimitation tags shall be decoded as tag plus 4-byte length with no VR field regardless of the enclosing transfer syntax.
@@ -61,7 +61,7 @@
 - statement: The decoder shall inflate a data set encoded with the Deflated Explicit VR Little Endian transfer syntax (UID 1.2.840.10008.1.2.1.99) using the RFC 1951 deflate algorithm and decode the result as Explicit VR Little Endian; the File Meta Information remains uncompressed.
 
 ## REQ-ENC-0011 — UN with undefined length is an implicit VR sequence
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.2.2 (Note), §7.5
 - statement: A data element with VR UN and undefined length shall be decoded as a sequence of items encoded in Implicit VR Little Endian, regardless of the enclosing transfer syntax.

@@ -6,11 +6,12 @@ use crate::length::uses_long_length_form;
 use crate::reader::ByteReader;
 use crate::transfer_syntax::TransferSyntax;
 
-/// A decoded DICOM data element: a tag, its VR, and the raw value bytes (PS3.5 §7.1).
+/// A data element as it appears on the wire: a tag, its VR, and the raw value bytes (PS3.5 §7.1).
 ///
-/// The value is kept exactly as encoded; typed interpretation of the bytes is a higher layer's job.
+/// The value is kept exactly as encoded; sequences are not descended into and typed interpretation
+/// of the bytes is a higher layer's job (`dicom-object` builds its `DataElement` from this).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataElement {
+pub struct RawElement {
     /// The element tag.
     pub tag: Tag,
     /// The value representation.
@@ -19,7 +20,7 @@ pub struct DataElement {
     pub value: Vec<u8>,
 }
 
-impl DataElement {
+impl RawElement {
     /// Creates a data element from its tag, VR, and raw value bytes.
     #[must_use]
     pub fn new(tag: Tag, vr: Vr, value: Vec<u8>) -> Self {
@@ -34,21 +35,21 @@ impl DataElement {
 pub fn decode_element(
     reader: &mut ByteReader<'_>,
     transfer_syntax: TransferSyntax,
-) -> Result<DataElement, DecodeError> {
+) -> Result<RawElement, DecodeError> {
     let header = decode_element_header(reader, transfer_syntax)?;
     let length = match header.length {
         Length::Defined(n) => usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?,
         Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
     };
     let value = reader.read_bytes(length)?.to_vec();
-    Ok(DataElement::new(header.tag, header.vr, value))
+    Ok(RawElement::new(header.tag, header.vr, value))
 }
 
 /// Encodes `element` as Explicit VR Little Endian, appending to `out`. Inverse of [`decode_element`]
 /// with [`TransferSyntax::ExplicitVrLittleEndian`].
 ///
 /// Returns [`EncodeError::ValueTooLong`] if the value does not fit the element's length field.
-pub fn encode_element(element: &DataElement, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+pub fn encode_element(element: &RawElement, out: &mut Vec<u8>) -> Result<(), EncodeError> {
     out.extend_from_slice(&element.tag.group.to_le_bytes());
     out.extend_from_slice(&element.tag.element.to_le_bytes());
     out.extend_from_slice(element.vr.code().as_bytes());
@@ -74,7 +75,7 @@ pub fn encode_element(element: &DataElement, out: &mut Vec<u8>) -> Result<(), En
 
 #[cfg(test)]
 mod tests {
-    use super::{DataElement, decode_element, encode_element};
+    use super::{RawElement, decode_element, encode_element};
     use crate::error::DecodeError;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
@@ -95,7 +96,7 @@ mod tests {
     #[test]
     fn short_vr_uses_two_byte_length() {
         // Covers: REQ-ENC-0002
-        let element = DataElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN ".to_vec());
+        let element = RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN ".to_vec());
         let mut buf = Vec::new();
         encode_element(&element, &mut buf).expect("encodes");
         assert_eq!(&buf[4..6], b"PN");
@@ -107,7 +108,7 @@ mod tests {
     #[test]
     fn long_vr_uses_reserved_plus_four_byte_length() {
         // Covers: REQ-ENC-0002
-        let element = DataElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ob, vec![0xAB; 6]);
+        let element = RawElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ob, vec![0xAB; 6]);
         let mut buf = Vec::new();
         encode_element(&element, &mut buf).expect("encodes");
         assert_eq!(&buf[4..6], b"OB");
@@ -162,11 +163,11 @@ mod tests {
         assert_eq!(
             decoded,
             [
-                DataElement::new(Tag::new(0x0008, 0x0016), Vr::Ui, b"1.2.3\0".to_vec()),
-                DataElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
-                DataElement::new(Tag::new(0x0028, 0x0010), Vr::Us, vec![0x00, 0x02]),
-                DataElement::new(Tag::new(0x0028, 0x0106), Vr::Us, vec![0x00, 0x00]),
-                DataElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ow, vec![0xAB; 8]),
+                RawElement::new(Tag::new(0x0008, 0x0016), Vr::Ui, b"1.2.3\0".to_vec()),
+                RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
+                RawElement::new(Tag::new(0x0028, 0x0010), Vr::Us, vec![0x00, 0x02]),
+                RawElement::new(Tag::new(0x0028, 0x0106), Vr::Us, vec![0x00, 0x00]),
+                RawElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ow, vec![0xAB; 8]),
             ]
         );
     }
@@ -233,7 +234,7 @@ mod tests {
                 value.push(0);
             }
             let vr = if long_form { Vr::Ob } else { Vr::Us };
-            let original = DataElement::new(Tag::new(group, elem), vr, value);
+            let original = RawElement::new(Tag::new(group, elem), vr, value);
 
             let mut buf = Vec::new();
             encode_element(&original, &mut buf).expect("encodes");

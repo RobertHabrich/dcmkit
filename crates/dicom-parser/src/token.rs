@@ -1,8 +1,12 @@
 //! Pull-based token reader over a DICOM data-set byte stream (PS3.5 §7.1, §7.5, Annex A.4).
 
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags::{ITEM_DELIMITATION_ITEM, SEQUENCE_DELIMITATION_ITEM};
 use dicom_encoding::{
-    ByteReader, DecodeError, ElementHeader, Length, TransferSyntax, decode_element_header,
+    ByteReader, DecodeError, ElementHeader, Header, Length, TransferSyntax, decode_header,
 };
+
+use crate::error::TokenError;
 
 /// One structural unit of a data-set byte stream, with the offset of its first byte.
 ///
@@ -11,43 +15,45 @@ use dicom_encoding::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Token {
-    /// The header of a data element (PS3.5 §7.1). The value bytes follow: consume them with
-    /// [`TokenReader::read_value`] or [`TokenReader::skip_value`] before the next token.
+    /// The header of a data element (PS3.5 §7.1).
+    ///
+    /// For an ordinary element the value bytes follow: consume them with
+    /// [`TokenReader::read_value`] or [`TokenReader::skip_value`] before the next token. For a
+    /// sequence — VR `SQ`, or VR `UN` with undefined length (PS3.5 §6.2.2) — no value is pending;
+    /// its items follow as [`Token::ItemStart`] … [`Token::ItemEnd`] groups, closed by a
+    /// [`Token::SequenceEnd`].
     Element {
         /// Offset of the element's tag.
         offset: u64,
         /// Tag, VR, and length of the element.
         header: ElementHeader,
     },
-    /// An Item (FFFE,E000) opening a nested data set inside a sequence (PS3.5 §7.5.1).
-    ///
-    /// Deferred (#20): not yet produced; sequences currently fail with a typed error.
+    /// An Item (FFFE,E000) opening a nested data set inside a sequence (PS3.5 §7.5.1). The
+    /// item's elements follow, then a [`Token::ItemEnd`].
     ItemStart {
         /// Offset of the item tag.
         offset: u64,
-        /// Length of the item's nested data set, or undefined until a [`Token::ItemEnd`].
+        /// Length of the item's nested data set, or undefined until an Item Delimitation Item.
         length: Length,
     },
-    /// An Item Delimitation Item (FFFE,E00D) closing an undefined-length item (PS3.5 §7.5.1).
-    ///
-    /// Deferred (#20): not yet produced.
+    /// The end of an item: an Item Delimitation Item (FFFE,E00D) for an undefined-length item,
+    /// or the point where a defined-length item's content ends (PS3.5 §7.5.1).
     ItemEnd {
-        /// Offset of the delimiter tag.
+        /// Offset of the delimiter tag, or of the first byte after a defined-length item.
         offset: u64,
     },
-    /// A Sequence Delimitation Item (FFFE,E0DD) closing an undefined-length sequence or
-    /// encapsulated pixel data (PS3.5 §7.5.2, Annex A.4).
-    ///
-    /// Deferred (#20): not yet produced.
+    /// The end of a sequence: a Sequence Delimitation Item (FFFE,E0DD) for an undefined-length
+    /// sequence, or the point where a defined-length sequence's content ends (PS3.5 §7.5.2).
     SequenceEnd {
-        /// Offset of the delimiter tag.
+        /// Offset of the delimiter tag, or of the first byte after a defined-length sequence.
         offset: u64,
     },
     /// A pixel-data fragment item inside undefined-length Pixel Data (PS3.5 Annex A.4). The
     /// fragment bytes follow: consume them with [`TokenReader::read_value`] or
     /// [`TokenReader::skip_value`].
     ///
-    /// Deferred (#21): not yet produced.
+    /// Deferred (#21): not yet produced; undefined-length pixel data fails with
+    /// [`DecodeError::UndefinedLengthUnsupported`].
     Fragment {
         /// Offset of the fragment's item tag.
         offset: u64,
@@ -70,6 +76,26 @@ impl Token {
     }
 }
 
+/// What an open nesting level is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameKind {
+    Sequence,
+    Item,
+}
+
+/// An open sequence or item the reader is inside of.
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    kind: FrameKind,
+    /// Offset of the opening tag, for error reports.
+    opened_at: u64,
+    /// Reader position at which a defined-length frame's content ends; `None` for an
+    /// undefined-length frame, which ends at its delimitation item.
+    end: Option<usize>,
+    /// The transfer syntax the frame's content is encoded in (PS3.5 §7.5.3; §6.2.2 for UN).
+    transfer_syntax: TransferSyntax,
+}
+
 /// A pull-based reader that yields [`Token`]s from a data-set byte stream without materializing
 /// the data set.
 ///
@@ -81,9 +107,18 @@ impl Token {
 /// is the shape a `std::io::Read`- or async-backed reader will share: only `read_value`'s return
 /// type changes for a source that cannot lend out its buffer.
 ///
-/// The reader decodes the little-endian transfer syntaxes, explicit and implicit VR; undefined
-/// lengths are rejected with [`DecodeError::UndefinedLengthUnsupported`] until sequences (#20)
-/// and encapsulated pixel data (#21) land.
+/// Sequences are flattened into the token stream (PS3.5 §7.5): a sequence element is followed by
+/// its items, each an [`ItemStart`](Token::ItemStart), the item's own tokens, and an
+/// [`ItemEnd`](Token::ItemEnd), and finally a [`SequenceEnd`](Token::SequenceEnd). Defined
+/// and undefined lengths yield the same tokens; for defined lengths the end tokens are
+/// synthesized where the content ends. Items are decoded in the enclosing transfer syntax,
+/// except inside an undefined-length `UN` element, whose items are Implicit VR Little Endian
+/// (PS3.5 §6.2.2). The reader validates the nesting and reports structural errors as
+/// [`TokenError`]s with byte offsets.
+///
+/// The reader decodes the little-endian transfer syntaxes, explicit and implicit VR;
+/// undefined-length pixel data is rejected with [`DecodeError::UndefinedLengthUnsupported`] until
+/// encapsulated pixel data (#21) lands.
 ///
 /// # Examples
 /// ```
@@ -99,7 +134,7 @@ impl Token {
 /// assert_eq!(header.tag.to_string(), "(0010,0010)");
 /// assert_eq!(tokens.read_value()?, b"DOE ");
 /// assert_eq!(tokens.next_token()?, None);
-/// # Ok::<(), dicom_encoding::DecodeError>(())
+/// # Ok::<(), dicom_parser::TokenError>(())
 /// ```
 #[derive(Debug, Clone)]
 pub struct TokenReader<'a> {
@@ -108,9 +143,18 @@ pub struct TokenReader<'a> {
     base_offset: u64,
     /// Byte length of a value the last token announced and the caller has not consumed yet.
     pending_value: Option<usize>,
+    /// The open sequences and items, innermost last.
+    frames: Vec<Frame>,
 }
 
 impl<'a> TokenReader<'a> {
+    /// The maximum number of nested sequences and items the reader will open: a sequence and
+    /// each of its items count one level each, so this allows sequences nested 128 deep.
+    ///
+    /// Deeper nesting is reported as [`TokenError::NestingTooDeep`]. The limit keeps a recursive
+    /// consumer's stack bounded on hostile input (REQ-PARSE-0006).
+    pub const MAX_DEPTH: usize = 256;
+
     /// Creates a reader over `bytes` encoded in `transfer_syntax`, reporting offsets relative to
     /// its start.
     #[must_use]
@@ -131,10 +175,11 @@ impl<'a> TokenReader<'a> {
             transfer_syntax,
             base_offset,
             pending_value: None,
+            frames: Vec::new(),
         }
     }
 
-    /// The transfer syntax the stream is decoded in.
+    /// The transfer syntax the top-level stream is decoded in.
     #[must_use]
     pub const fn transfer_syntax(&self) -> TransferSyntax {
         self.transfer_syntax
@@ -152,41 +197,126 @@ impl<'a> TokenReader<'a> {
         self.reader.remaining()
     }
 
+    /// How many sequences and items are currently open.
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.frames.len()
+    }
+
     /// Yields the next token, or `None` once the input is exactly exhausted.
     ///
     /// An unconsumed value from the previous token is skipped first. Input that ends in the
-    /// middle of a header or value yields [`DecodeError::UnexpectedEof`].
-    pub fn next_token(&mut self) -> Result<Option<Token>, DecodeError> {
+    /// middle of a header, a value, or an undefined-length item or sequence is an error.
+    pub fn next_token(&mut self) -> Result<Option<Token>, TokenError> {
         self.skip_value()?;
+
+        // A defined-length item or sequence ends where its content ends, without a delimiter.
+        if let Some(frame) = self.frames.last()
+            && frame.end == Some(self.reader.position())
+        {
+            let offset = self.position();
+            let kind = frame.kind;
+            self.frames.pop();
+            return Ok(Some(match kind {
+                FrameKind::Item => Token::ItemEnd { offset },
+                FrameKind::Sequence => Token::SequenceEnd { offset },
+            }));
+        }
+
         if self.reader.is_empty() {
-            return Ok(None);
+            return match self.frames.last() {
+                None => Ok(None),
+                Some(frame) => Err(match frame.kind {
+                    FrameKind::Sequence => TokenError::UnterminatedSequence {
+                        opened_at: frame.opened_at,
+                    },
+                    FrameKind::Item => TokenError::UnterminatedItem {
+                        opened_at: frame.opened_at,
+                    },
+                }),
+            };
         }
 
         let offset = self.position();
-        let header = decode_element_header(&mut self.reader, self.transfer_syntax)?;
-        match header.length {
-            Length::Defined(n) => {
-                // Validate the length against the remaining input before announcing the value,
-                // so a consumer never allocates for a value that cannot exist.
-                let n = usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?;
-                if n > self.reader.remaining() {
-                    return Err(DecodeError::UnexpectedEof);
-                }
-                self.pending_value = Some(n);
-            }
-            // Deferred (#20, #21): sequences, items, and fragments.
-            Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
+        let transfer_syntax = self.current_transfer_syntax();
+        let header = decode_header(&mut self.reader, transfer_syntax)
+            .map_err(|source| TokenError::Decode { offset, source })?;
+        // Defined lengths are validated before they are acted on, so only a header can straddle
+        // the end of the enclosing defined-length item or sequence.
+        if let Some(end) = self.frames.last().and_then(|frame| frame.end)
+            && self.reader.position() > end
+        {
+            return Err(TokenError::ExceedsEnclosingLength {
+                offset,
+                end: self.base_offset + stream_offset(end),
+            });
         }
-        Ok(Some(Token::Element { offset, header }))
+        let enclosing = self.frames.last().map(|frame| frame.kind);
+
+        match header {
+            Header::Item(length) => {
+                if enclosing != Some(FrameKind::Sequence) {
+                    return Err(TokenError::UnexpectedItem { offset });
+                }
+                self.open_frame(FrameKind::Item, offset, length, None)?;
+                Ok(Some(Token::ItemStart { offset, length }))
+            }
+            Header::ItemDelimiter => {
+                self.close_frame(FrameKind::Item, offset, ITEM_DELIMITATION_ITEM)?;
+                Ok(Some(Token::ItemEnd { offset }))
+            }
+            Header::SequenceDelimiter => {
+                self.close_frame(FrameKind::Sequence, offset, SEQUENCE_DELIMITATION_ITEM)?;
+                Ok(Some(Token::SequenceEnd { offset }))
+            }
+            Header::Element(header) => {
+                if enclosing == Some(FrameKind::Sequence) {
+                    return Err(TokenError::ElementInSequence {
+                        offset,
+                        tag: header.tag,
+                    });
+                }
+                match (header.vr, header.length) {
+                    (Vr::Sq, length) => {
+                        self.open_frame(FrameKind::Sequence, offset, length, None)?;
+                    }
+                    // UN of undefined length: a sequence whose items are Implicit VR LE.
+                    (Vr::Un, Length::Undefined) => {
+                        self.open_frame(
+                            FrameKind::Sequence,
+                            offset,
+                            Length::Undefined,
+                            Some(TransferSyntax::ImplicitVrLittleEndian),
+                        )?;
+                    }
+                    (_, Length::Defined(n)) => {
+                        self.pending_value = Some(self.checked_content_length(offset, n)?);
+                    }
+                    // Deferred (#21): encapsulated pixel data fragments.
+                    (_, Length::Undefined) => {
+                        return Err(TokenError::Decode {
+                            offset,
+                            source: DecodeError::UndefinedLengthUnsupported,
+                        });
+                    }
+                }
+                Ok(Some(Token::Element { offset, header }))
+            }
+        }
     }
 
     /// Borrows the value announced by the last token, zero-copy, and advances past it.
     ///
     /// Returns an empty slice if no value is pending (the last token had none, or it was already
     /// consumed).
-    pub fn read_value(&mut self) -> Result<&'a [u8], DecodeError> {
+    pub fn read_value(&mut self) -> Result<&'a [u8], TokenError> {
         match self.pending_value.take() {
-            Some(n) => self.reader.read_bytes(n),
+            Some(n) => {
+                let offset = self.position();
+                self.reader
+                    .read_bytes(n)
+                    .map_err(|source| TokenError::Decode { offset, source })
+            }
             None => Ok(&[]),
         }
     }
@@ -194,8 +324,86 @@ impl<'a> TokenReader<'a> {
     /// Advances past the value announced by the last token without touching its bytes.
     ///
     /// Does nothing if no value is pending.
-    pub fn skip_value(&mut self) -> Result<(), DecodeError> {
+    pub fn skip_value(&mut self) -> Result<(), TokenError> {
         self.read_value().map(drop)
+    }
+
+    /// The transfer syntax of the innermost open frame, or of the top level.
+    fn current_transfer_syntax(&self) -> TransferSyntax {
+        self.frames
+            .last()
+            .map_or(self.transfer_syntax, |frame| frame.transfer_syntax)
+    }
+
+    /// Validates a defined content length `n` announced at `offset` against the remaining input
+    /// and the end of the enclosing defined-length frame, so that no consumer ever acts on a
+    /// value or item that cannot exist (REQ-PARSE-0006).
+    fn checked_content_length(&self, offset: u64, n: u32) -> Result<usize, TokenError> {
+        let eof = || TokenError::Decode {
+            offset,
+            source: DecodeError::UnexpectedEof,
+        };
+        let n = usize::try_from(n).map_err(|_| eof())?;
+        if n > self.reader.remaining() {
+            return Err(eof());
+        }
+        if let Some(end) = self.frames.last().and_then(|frame| frame.end)
+            && self.reader.position() + n > end
+        {
+            return Err(TokenError::ExceedsEnclosingLength {
+                offset,
+                end: self.base_offset + stream_offset(end),
+            });
+        }
+        Ok(n)
+    }
+
+    /// Opens a sequence or item frame whose content starts at the reader's position and has the
+    /// given length. The content is decoded in `transfer_syntax`, or the enclosing one if `None`.
+    fn open_frame(
+        &mut self,
+        kind: FrameKind,
+        opened_at: u64,
+        length: Length,
+        transfer_syntax: Option<TransferSyntax>,
+    ) -> Result<(), TokenError> {
+        if self.frames.len() >= Self::MAX_DEPTH {
+            return Err(TokenError::NestingTooDeep { offset: opened_at });
+        }
+        let end = match length {
+            Length::Defined(n) => {
+                Some(self.reader.position() + self.checked_content_length(opened_at, n)?)
+            }
+            Length::Undefined => None,
+        };
+        let transfer_syntax = transfer_syntax.unwrap_or_else(|| self.current_transfer_syntax());
+        self.frames.push(Frame {
+            kind,
+            opened_at,
+            end,
+            transfer_syntax,
+        });
+        Ok(())
+    }
+
+    /// Closes the innermost frame on its delimitation item, which must be an undefined-length
+    /// frame of the given `kind`.
+    fn close_frame(
+        &mut self,
+        kind: FrameKind,
+        offset: u64,
+        delimiter: Tag,
+    ) -> Result<(), TokenError> {
+        match self.frames.last() {
+            Some(frame) if frame.kind == kind && frame.end.is_none() => {
+                self.frames.pop();
+                Ok(())
+            }
+            _ => Err(TokenError::UnexpectedDelimiter {
+                offset,
+                tag: delimiter,
+            }),
+        }
     }
 }
 
@@ -208,14 +416,15 @@ pub(crate) fn stream_offset(position: usize) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{Token, TokenReader};
+    use crate::error::TokenError;
     use dicom_core::{Tag, Vr};
-    use dicom_encoding::{DataElement, DecodeError, Length, TransferSyntax, encode_element};
+    use dicom_encoding::{DecodeError, Length, RawElement, TransferSyntax, encode_element};
     use proptest::prelude::*;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
 
-    fn encode_all(elements: &[DataElement]) -> Vec<u8> {
+    fn encode_all(elements: &[RawElement]) -> Vec<u8> {
         let mut buf = Vec::new();
         for element in elements {
             encode_element(element, &mut buf).expect("encodes");
@@ -223,8 +432,8 @@ mod tests {
         buf
     }
 
-    fn element(group: u16, elem: u16, vr: Vr, value: &[u8]) -> DataElement {
-        DataElement::new(Tag::new(group, elem), vr, value.to_vec())
+    fn element(group: u16, elem: u16, vr: Vr, value: &[u8]) -> RawElement {
+        RawElement::new(Tag::new(group, elem), vr, value.to_vec())
     }
 
     fn next_element(tokens: &mut TokenReader<'_>) -> Token {
@@ -232,6 +441,109 @@ mod tests {
             Some(token @ Token::Element { .. }) => token,
             other => panic!("expected an element token, got {other:?}"),
         }
+    }
+
+    /// Collects every token of `bytes`, reading values as it goes.
+    fn all_tokens(bytes: &[u8], ts: TransferSyntax) -> Result<Vec<Token>, TokenError> {
+        let mut tokens = TokenReader::new(bytes, ts);
+        let mut out = Vec::new();
+        while let Some(token) = tokens.next_token()? {
+            out.push(token);
+            tokens.read_value()?;
+        }
+        Ok(out)
+    }
+
+    // ---- Hand-built sequence fixtures (PS3.5 §7.5, Tables 7.5-1 to 7.5-3) ----
+
+    const ITEM: Tag = Tag::new(0xFFFE, 0xE000);
+    const ITEM_DELIMITER: Tag = Tag::new(0xFFFE, 0xE00D);
+    const SEQUENCE_DELIMITER: Tag = Tag::new(0xFFFE, 0xE0DD);
+    const UNDEFINED: u32 = 0xFFFF_FFFF;
+
+    const REFERENCED_IMAGE_SEQUENCE: Tag = Tag::new(0x0008, 0x1140);
+    const REFERENCED_SOP_INSTANCE_UID: Tag = Tag::new(0x0008, 0x1155);
+    const CONTENT_SEQUENCE: Tag = Tag::new(0x0040, 0xA730);
+
+    fn tag_and_length(tag: Tag, length: u32, out: &mut Vec<u8>) {
+        out.extend_from_slice(&tag.group.to_le_bytes());
+        out.extend_from_slice(&tag.element.to_le_bytes());
+        out.extend_from_slice(&length.to_le_bytes());
+    }
+
+    fn len_of(bytes: &[u8]) -> u32 {
+        u32::try_from(bytes.len()).expect("fits")
+    }
+
+    /// An Item with defined length around `content`.
+    fn item_defined(content: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        tag_and_length(ITEM, len_of(content), &mut out);
+        out.extend_from_slice(content);
+        out
+    }
+
+    /// An Item with undefined length around `content`, closed by an Item Delimitation Item.
+    fn item_undefined(content: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        tag_and_length(ITEM, UNDEFINED, &mut out);
+        out.extend_from_slice(content);
+        tag_and_length(ITEM_DELIMITER, 0, &mut out);
+        out
+    }
+
+    /// An Explicit VR LE element header in the long length form (SQ, UN, OB, …).
+    fn long_header(tag: Tag, vr: [u8; 2], length: u32, out: &mut Vec<u8>) {
+        out.extend_from_slice(&tag.group.to_le_bytes());
+        out.extend_from_slice(&tag.element.to_le_bytes());
+        out.extend_from_slice(&vr);
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&length.to_le_bytes());
+    }
+
+    /// An Explicit VR LE SQ element with defined length around the concatenated `items`.
+    fn sq_defined(tag: Tag, items: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        long_header(tag, *b"SQ", len_of(items), &mut out);
+        out.extend_from_slice(items);
+        out
+    }
+
+    /// An Explicit VR LE element of VR `vr` with undefined length around `items`, closed by a
+    /// Sequence Delimitation Item.
+    fn undefined(tag: Tag, vr: [u8; 2], items: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        long_header(tag, vr, UNDEFINED, &mut out);
+        out.extend_from_slice(items);
+        tag_and_length(SEQUENCE_DELIMITER, 0, &mut out);
+        out
+    }
+
+    /// (0008,1155) UI "1.2.3\0" in Explicit VR LE: 14 bytes.
+    fn uid_element() -> Vec<u8> {
+        encode_all(&[element(0x0008, 0x1155, Vr::Ui, b"1.2.3\0")])
+    }
+
+    /// (0008,1155) UI "1.2.3\0" in Implicit VR LE: 14 bytes.
+    fn implicit_uid_element() -> Vec<u8> {
+        let mut out = Vec::new();
+        tag_and_length(REFERENCED_SOP_INSTANCE_UID, 6, &mut out);
+        out.extend_from_slice(b"1.2.3\0");
+        out
+    }
+
+    /// A compact rendering of a token stream: `E<tag>`, `I`, `/I`, `/S`, `F`.
+    fn shape(tokens: &[Token]) -> Vec<String> {
+        tokens
+            .iter()
+            .map(|t| match t {
+                Token::Element { header, .. } => format!("E{}", header.tag),
+                Token::ItemStart { .. } => "I".to_string(),
+                Token::ItemEnd { .. } => "/I".to_string(),
+                Token::SequenceEnd { .. } => "/S".to_string(),
+                Token::Fragment { .. } => "F".to_string(),
+            })
+            .collect()
     }
 
     #[test]
@@ -285,9 +597,7 @@ mod tests {
             (Tag::new(0x0028, 0x0010), &[0x00, 0x02]),
             (Tag::new(0x7FE0, 0x0010), &[0xAB; 6]),
         ] {
-            bytes.extend_from_slice(&tag.group.to_le_bytes());
-            bytes.extend_from_slice(&tag.element.to_le_bytes());
-            bytes.extend_from_slice(&u32::try_from(value.len()).expect("fits").to_le_bytes());
+            tag_and_length(tag, len_of(value), &mut bytes);
             bytes.extend_from_slice(value);
         }
         let mut tokens = TokenReader::new(&bytes, IMPLICIT);
@@ -371,7 +681,13 @@ mod tests {
         let mut bytes = encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE^JOHN")]);
         bytes.truncate(10); // header intact, value cut short
         let mut tokens = TokenReader::new(&bytes, EXPLICIT);
-        assert_eq!(tokens.next_token(), Err(DecodeError::UnexpectedEof));
+        assert_eq!(
+            tokens.next_token(),
+            Err(TokenError::Decode {
+                offset: 0,
+                source: DecodeError::UnexpectedEof
+            })
+        );
     }
 
     #[test]
@@ -379,28 +695,442 @@ mod tests {
         // Covers: REQ-PARSE-0005, REQ-PARSE-0006
         let bytes = encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE ")]);
         let mut tokens = TokenReader::new(&bytes[..5], EXPLICIT);
-        assert_eq!(tokens.next_token(), Err(DecodeError::UnexpectedEof));
-    }
-
-    #[test]
-    fn undefined_length_is_rejected_until_sequences_land() {
-        // Covers: REQ-PARSE-0005
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(&0x7FE0_u16.to_le_bytes());
-        bytes.extend_from_slice(&0x0010_u16.to_le_bytes());
-        bytes.extend_from_slice(b"OB");
-        bytes.extend_from_slice(&[0x00, 0x00]);
-        bytes.extend_from_slice(&0xFFFF_FFFF_u32.to_le_bytes());
-        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
         assert_eq!(
             tokens.next_token(),
-            Err(DecodeError::UndefinedLengthUnsupported)
+            Err(TokenError::Decode {
+                offset: 0,
+                source: DecodeError::UnexpectedEof
+            })
         );
     }
 
-    fn arb_element() -> impl Strategy<Value = DataElement> {
+    #[test]
+    fn undefined_length_pixel_data_is_rejected_until_fragments_land() {
+        // Covers: REQ-PARSE-0005
+        let mut bytes = Vec::new();
+        long_header(Tag::new(0x7FE0, 0x0010), *b"OB", UNDEFINED, &mut bytes);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        assert_eq!(
+            tokens.next_token(),
+            Err(TokenError::Decode {
+                offset: 0,
+                source: DecodeError::UndefinedLengthUnsupported
+            })
+        );
+    }
+
+    #[test]
+    fn defined_length_sequence_and_items_synthesize_end_tokens() {
+        // Covers: REQ-ENC-0006, REQ-ENC-0007, REQ-PARSE-0005
+        let mut items = item_defined(&uid_element());
+        items.extend_from_slice(&item_defined(&[]));
+        let mut bytes = sq_defined(REFERENCED_IMAGE_SEQUENCE, &items);
+        bytes.extend_from_slice(&encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE ")]));
+
+        let tokens = all_tokens(&bytes, EXPLICIT).expect("well-formed");
+        assert_eq!(
+            shape(&tokens),
+            [
+                "E(0008,1140)",
+                "I",
+                "E(0008,1155)",
+                "/I",
+                "I",
+                "/I",
+                "/S",
+                "E(0010,0010)"
+            ]
+        );
+        // Offsets: SQ header 12 bytes; item header 8; UID element 14; empty item 8. The
+        // synthesized ends sit on the first byte after the content they close.
+        let offsets: Vec<u64> = tokens.iter().map(Token::offset).collect();
+        assert_eq!(offsets, [0, 12, 20, 34, 34, 42, 42, 42]);
+
+        let Token::Element { header, .. } = tokens[0] else {
+            unreachable!()
+        };
+        assert_eq!(header.vr, Vr::Sq);
+        assert_eq!(header.length, Length::Defined(30));
+        assert_eq!(
+            tokens[1],
+            Token::ItemStart {
+                offset: 12,
+                length: Length::Defined(14)
+            }
+        );
+    }
+
+    #[test]
+    fn undefined_length_sequence_with_undefined_length_items_uses_delimiters() {
+        // Covers: REQ-ENC-0006, REQ-PARSE-0005
+        let uid = uid_element();
+        let mut items = item_undefined(&uid);
+        items.extend_from_slice(&item_undefined(&uid));
+        let bytes = undefined(REFERENCED_IMAGE_SEQUENCE, *b"SQ", &items);
+
+        let tokens = all_tokens(&bytes, EXPLICIT).expect("well-formed");
+        assert_eq!(
+            shape(&tokens),
+            [
+                "E(0008,1140)",
+                "I",
+                "E(0008,1155)",
+                "/I",
+                "I",
+                "E(0008,1155)",
+                "/I",
+                "/S"
+            ]
+        );
+        assert_eq!(
+            tokens[1],
+            Token::ItemStart {
+                offset: 12,
+                length: Length::Undefined
+            }
+        );
+        // The delimiters are real bytes: each ItemEnd sits on its Item Delimitation Item.
+        assert_eq!(tokens[3], Token::ItemEnd { offset: 34 });
+        assert_eq!(tokens[4].offset(), 42);
+        assert_eq!(tokens[6], Token::ItemEnd { offset: 64 });
+        assert_eq!(tokens[7], Token::SequenceEnd { offset: 72 });
+        assert_eq!(bytes.len(), 80);
+    }
+
+    #[test]
+    fn mixed_length_forms_nest_three_levels_deep() {
+        // Covers: REQ-ENC-0006, REQ-ENC-0007, REQ-PARSE-0005
+        // Level 3: undefined-length SQ with a defined-length item.
+        let level3 = undefined(CONTENT_SEQUENCE, *b"SQ", &item_defined(&uid_element()));
+        // Level 2: defined-length SQ with an undefined-length item holding level 3.
+        let level2 = sq_defined(CONTENT_SEQUENCE, &item_undefined(&level3));
+        // Level 1: undefined-length SQ with a defined-length item holding level 2.
+        let bytes = undefined(CONTENT_SEQUENCE, *b"SQ", &item_defined(&level2));
+
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        let mut max_depth = 0;
+        let mut uids = 0;
+        let mut shape_seen = Vec::new();
+        while let Some(token) = tokens.next_token().expect("token") {
+            max_depth = max_depth.max(tokens.depth());
+            shape_seen.push(token);
+            if let Token::Element { header, .. } = token
+                && header.tag == REFERENCED_SOP_INSTANCE_UID
+            {
+                assert_eq!(tokens.read_value().expect("value"), b"1.2.3\0");
+                uids += 1;
+            }
+        }
+        assert_eq!(uids, 1);
+        assert_eq!(max_depth, 6, "three sequences, each with one item");
+        assert_eq!(tokens.depth(), 0);
+        assert_eq!(tokens.remaining(), 0);
+        assert_eq!(
+            shape(&shape_seen),
+            [
+                "E(0040,A730)",
+                "I",
+                "E(0040,A730)",
+                "I",
+                "E(0040,A730)",
+                "I",
+                "E(0008,1155)",
+                "/I",
+                "/S",
+                "/I",
+                "/S",
+                "/I",
+                "/S"
+            ]
+        );
+    }
+
+    #[test]
+    fn undefined_length_un_is_a_sequence_of_implicit_vr_items() {
+        // Covers: REQ-ENC-0011, REQ-PARSE-0005
+        // The item's content is Implicit VR LE even though the stream is Explicit VR LE.
+        let private = Tag::new(0x0009, 0x1010);
+        let mut bytes = undefined(private, *b"UN", &item_undefined(&implicit_uid_element()));
+        // Back at the top level, the stream is Explicit VR LE again.
+        bytes.extend_from_slice(&encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE ")]));
+
+        let tokens = all_tokens(&bytes, EXPLICIT).expect("well-formed");
+        assert_eq!(
+            shape(&tokens),
+            [
+                "E(0009,1010)",
+                "I",
+                "E(0008,1155)",
+                "/I",
+                "/S",
+                "E(0010,0010)"
+            ]
+        );
+        let Token::Element { header, .. } = tokens[0] else {
+            unreachable!()
+        };
+        assert_eq!(
+            (header.tag, header.vr, header.length),
+            (private, Vr::Un, Length::Undefined)
+        );
+        let Token::Element { header, .. } = tokens[2] else {
+            unreachable!()
+        };
+        assert_eq!(header.vr, Vr::Ui, "resolved from the dictionary");
+        assert_eq!(header.length, Length::Defined(6));
+        let Token::Element { header, .. } = tokens[5] else {
+            unreachable!()
+        };
+        assert_eq!(header.vr, Vr::Pn);
+    }
+
+    #[test]
+    fn defined_length_un_is_an_ordinary_value() {
+        // Covers: REQ-ENC-0011
+        let bytes = encode_all(&[element(0x0009, 0x1010, Vr::Un, &[1, 2, 3, 4])]);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        next_element(&mut tokens);
+        assert_eq!(tokens.read_value().expect("value"), &[1, 2, 3, 4]);
+        assert_eq!(tokens.depth(), 0);
+    }
+
+    #[test]
+    fn empty_sequences_are_well_formed() {
+        // Covers: REQ-ENC-0006
+        let defined = sq_defined(REFERENCED_IMAGE_SEQUENCE, &[]);
+        assert_eq!(
+            all_tokens(&defined, EXPLICIT).expect("well-formed")[1],
+            Token::SequenceEnd { offset: 12 }
+        );
+        let undefined = undefined(REFERENCED_IMAGE_SEQUENCE, *b"SQ", &[]);
+        assert_eq!(
+            all_tokens(&undefined, EXPLICIT).expect("well-formed")[1],
+            Token::SequenceEnd { offset: 12 }
+        );
+    }
+
+    #[test]
+    fn item_outside_a_sequence_is_an_error() {
+        // Covers: REQ-ENC-0006, REQ-PARSE-0006
+        let mut bytes = encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE ")]);
+        bytes.extend_from_slice(&item_defined(&[]));
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::UnexpectedItem { offset: 12 })
+        );
+        // An item directly inside an item is just as wrong.
+        let nested = sq_defined(REFERENCED_IMAGE_SEQUENCE, &item_defined(&item_defined(&[])));
+        assert_eq!(
+            all_tokens(&nested, EXPLICIT),
+            Err(TokenError::UnexpectedItem { offset: 20 })
+        );
+    }
+
+    #[test]
+    fn element_directly_inside_a_sequence_is_an_error() {
+        // Covers: REQ-ENC-0006, REQ-PARSE-0006
+        let bytes = sq_defined(REFERENCED_IMAGE_SEQUENCE, &uid_element());
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::ElementInSequence {
+                offset: 12,
+                tag: REFERENCED_SOP_INSTANCE_UID
+            })
+        );
+    }
+
+    #[test]
+    fn stray_delimiters_are_errors_with_offsets() {
+        // Covers: REQ-ENC-0006, REQ-PARSE-0006
+        let mut top_level = uid_element();
+        tag_and_length(SEQUENCE_DELIMITER, 0, &mut top_level);
+        assert_eq!(
+            all_tokens(&top_level, EXPLICIT),
+            Err(TokenError::UnexpectedDelimiter {
+                offset: 14,
+                tag: SEQUENCE_DELIMITER
+            })
+        );
+
+        // A sequence delimiter where an item delimiter is due.
+        let mut wrong_kind = Vec::new();
+        long_header(
+            REFERENCED_IMAGE_SEQUENCE,
+            *b"SQ",
+            UNDEFINED,
+            &mut wrong_kind,
+        );
+        tag_and_length(ITEM, UNDEFINED, &mut wrong_kind);
+        tag_and_length(SEQUENCE_DELIMITER, 0, &mut wrong_kind);
+        assert_eq!(
+            all_tokens(&wrong_kind, EXPLICIT),
+            Err(TokenError::UnexpectedDelimiter {
+                offset: 20,
+                tag: SEQUENCE_DELIMITER
+            })
+        );
+
+        // An item delimiter inside a defined-length item.
+        let mut defined_item = Vec::new();
+        tag_and_length(ITEM, 8, &mut defined_item);
+        tag_and_length(ITEM_DELIMITER, 0, &mut defined_item);
+        let bytes = sq_defined(REFERENCED_IMAGE_SEQUENCE, &defined_item);
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::UnexpectedDelimiter {
+                offset: 20,
+                tag: ITEM_DELIMITER
+            })
+        );
+
+        // A delimiter carrying a length.
+        let mut with_length = Vec::new();
+        long_header(
+            REFERENCED_IMAGE_SEQUENCE,
+            *b"SQ",
+            UNDEFINED,
+            &mut with_length,
+        );
+        tag_and_length(SEQUENCE_DELIMITER, 4, &mut with_length);
+        assert_eq!(
+            all_tokens(&with_length, EXPLICIT),
+            Err(TokenError::Decode {
+                offset: 12,
+                source: DecodeError::DelimiterWithLength {
+                    tag: SEQUENCE_DELIMITER,
+                    length: 4
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn content_overrunning_a_defined_length_is_an_error() {
+        // Covers: REQ-ENC-0006, REQ-PARSE-0006
+        // An item claiming 100 bytes inside a 30-byte sequence.
+        let mut items = Vec::new();
+        tag_and_length(ITEM, 100, &mut items);
+        items.extend_from_slice(&[0; 22]);
+        let mut bytes = sq_defined(REFERENCED_IMAGE_SEQUENCE, &items);
+        bytes.extend_from_slice(&[0; 200]); // enough input, but not enough sequence
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::ExceedsEnclosingLength {
+                offset: 12,
+                end: 42
+            })
+        );
+
+        // An element whose value runs past the end of its defined-length item.
+        let mut item = Vec::new();
+        tag_and_length(ITEM, 8, &mut item);
+        item.extend_from_slice(&encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE^JOHN")]));
+        let bytes = sq_defined(REFERENCED_IMAGE_SEQUENCE, &item);
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::ExceedsEnclosingLength {
+                offset: 20,
+                end: 28
+            })
+        );
+
+        // A header straddling the end of its defined-length item: a 12-byte undefined-length SQ
+        // header in a 4-byte item.
+        let mut straddling = Vec::new();
+        tag_and_length(ITEM, 4, &mut straddling);
+        long_header(CONTENT_SEQUENCE, *b"SQ", UNDEFINED, &mut straddling);
+        let bytes = sq_defined(REFERENCED_IMAGE_SEQUENCE, &straddling);
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::ExceedsEnclosingLength {
+                offset: 20,
+                end: 24
+            })
+        );
+
+        // A sequence longer than the input.
+        let mut short = Vec::new();
+        long_header(REFERENCED_IMAGE_SEQUENCE, *b"SQ", 64, &mut short);
+        short.extend_from_slice(&[0; 16]);
+        assert_eq!(
+            all_tokens(&short, EXPLICIT),
+            Err(TokenError::Decode {
+                offset: 0,
+                source: DecodeError::UnexpectedEof
+            })
+        );
+    }
+
+    #[test]
+    fn unterminated_undefined_lengths_are_errors() {
+        // Covers: REQ-ENC-0006, REQ-PARSE-0006
+        let mut sequence = Vec::new();
+        long_header(REFERENCED_IMAGE_SEQUENCE, *b"SQ", UNDEFINED, &mut sequence);
+        assert_eq!(
+            all_tokens(&sequence, EXPLICIT),
+            Err(TokenError::UnterminatedSequence { opened_at: 0 })
+        );
+
+        let mut item = sequence.clone();
+        tag_and_length(ITEM, UNDEFINED, &mut item);
+        item.extend_from_slice(&uid_element());
+        assert_eq!(
+            all_tokens(&item, EXPLICIT),
+            Err(TokenError::UnterminatedItem { opened_at: 12 })
+        );
+    }
+
+    #[test]
+    fn nesting_deeper_than_the_limit_is_an_error() {
+        // Covers: REQ-PARSE-0006
+        // Open sequences and items forever without closing any: 20 bytes of input per pair.
+        let mut bytes = Vec::new();
+        for _ in 0..TokenReader::MAX_DEPTH {
+            long_header(REFERENCED_IMAGE_SEQUENCE, *b"SQ", UNDEFINED, &mut bytes);
+            tag_and_length(ITEM, UNDEFINED, &mut bytes);
+        }
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        let error = loop {
+            match tokens.next_token() {
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("input should not end cleanly"),
+                Err(e) => break e,
+            }
+        };
+        assert_eq!(
+            error,
+            TokenError::NestingTooDeep {
+                offset: 20 * (TokenReader::MAX_DEPTH as u64 / 2)
+            }
+        );
+        assert_eq!(tokens.depth(), TokenReader::MAX_DEPTH);
+    }
+
+    #[test]
+    fn sequences_in_implicit_vr_streams() {
+        // Covers: REQ-ENC-0004, REQ-ENC-0006, REQ-ENC-0007
+        // Implicit VR LE: the SQ header is tag + length, and its VR comes from the dictionary.
+        let items = item_undefined(&implicit_uid_element());
+        let mut bytes = Vec::new();
+        tag_and_length(REFERENCED_IMAGE_SEQUENCE, len_of(&items), &mut bytes);
+        bytes.extend_from_slice(&items);
+
+        let tokens = all_tokens(&bytes, IMPLICIT).expect("well-formed");
+        let Token::Element { header, .. } = tokens[0] else {
+            unreachable!()
+        };
+        assert_eq!(header.vr, Vr::Sq);
+        assert_eq!(
+            shape(&tokens),
+            ["E(0008,1140)", "I", "E(0008,1155)", "/I", "/S"]
+        );
+        assert_eq!(tokens[4], Token::SequenceEnd { offset: 38 });
+    }
+
+    fn arb_element() -> impl Strategy<Value = RawElement> {
         (
-            any::<u16>(),
+            // Group FFFE is reserved for items and delimiters; anything else is a data element.
+            any::<u16>().prop_filter("not the item group", |g| *g != 0xFFFE),
             any::<u16>(),
             any::<bool>(),
             proptest::collection::vec(any::<u8>(), 0..64),
@@ -410,7 +1140,7 @@ mod tests {
                     value.push(0);
                 }
                 let vr = if long_form { Vr::Ob } else { Vr::Lo };
-                DataElement::new(Tag::new(group, elem), vr, value)
+                RawElement::new(Tag::new(group, elem), vr, value)
             })
     }
 
