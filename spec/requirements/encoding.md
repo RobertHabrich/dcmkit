@@ -25,7 +25,7 @@
 - statement: The decoder shall decode data elements encoded with Implicit VR Little Endian (UID 1.2.840.10008.1.2), resolving each element's VR from the data dictionary and assigning VR UN to tags not in the dictionary.
 
 ## REQ-ENC-0005 — Explicit VR Big Endian decoding (retired, read-only)
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 Annex A.3 (retired)
 - statement: The decoder shall decode data elements encoded with Explicit VR Big Endian (UID 1.2.840.10008.1.2.2), byte-swapping tag, length, and the values of binary VRs; encoding in this transfer syntax is not required.

@@ -1,5 +1,7 @@
 use dicom_dictionary::uids;
 
+use crate::byte_order::ByteOrder;
+
 /// A supported DICOM transfer syntax (PS3.5 §10, Annex A).
 ///
 /// The UIDs come from the dictionary's UID registry (PS3.6 Table A-1, [`dicom_dictionary::uids`]);
@@ -12,6 +14,10 @@ pub enum TransferSyntax {
     ImplicitVrLittleEndian,
     /// Explicit VR Little Endian — [`uids::EXPLICIT_VR_LITTLE_ENDIAN`] (PS3.5 Annex A.2).
     ExplicitVrLittleEndian,
+    /// Explicit VR Big Endian — [`uids::EXPLICIT_VR_BIG_ENDIAN`] (PS3.5 Annex A.3). **Retired**
+    /// since 2006, still found in legacy archives; supported for reading only. Tags, lengths and
+    /// binary values are big endian on the wire; decoders normalize values to little endian.
+    ExplicitVrBigEndian,
 }
 
 impl TransferSyntax {
@@ -23,6 +29,7 @@ impl TransferSyntax {
         match uid.trim_end_matches(['\0', ' ']) {
             uids::IMPLICIT_VR_LITTLE_ENDIAN => Some(Self::ImplicitVrLittleEndian),
             uids::EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::ExplicitVrLittleEndian),
+            uids::EXPLICIT_VR_BIG_ENDIAN => Some(Self::ExplicitVrBigEndian),
             _ => None,
         }
     }
@@ -33,6 +40,7 @@ impl TransferSyntax {
         match self {
             Self::ImplicitVrLittleEndian => uids::IMPLICIT_VR_LITTLE_ENDIAN,
             Self::ExplicitVrLittleEndian => uids::EXPLICIT_VR_LITTLE_ENDIAN,
+            Self::ExplicitVrBigEndian => uids::EXPLICIT_VR_BIG_ENDIAN,
         }
     }
 
@@ -42,20 +50,38 @@ impl TransferSyntax {
     pub const fn is_explicit_vr(self) -> bool {
         match self {
             Self::ImplicitVrLittleEndian => false,
-            Self::ExplicitVrLittleEndian => true,
+            Self::ExplicitVrLittleEndian | Self::ExplicitVrBigEndian => true,
         }
+    }
+
+    /// The byte order of tags, lengths and binary values on the wire (PS3.5 §7.3).
+    #[must_use]
+    pub const fn byte_order(self) -> ByteOrder {
+        match self {
+            Self::ImplicitVrLittleEndian | Self::ExplicitVrLittleEndian => ByteOrder::LittleEndian,
+            Self::ExplicitVrBigEndian => ByteOrder::BigEndian,
+        }
+    }
+
+    /// Returns `true` if this transfer syntax is retired by the standard and supported for
+    /// reading legacy data only.
+    #[must_use]
+    pub const fn is_retired(self) -> bool {
+        matches!(self, Self::ExplicitVrBigEndian)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::TransferSyntax;
+    use crate::byte_order::ByteOrder;
     use dicom_dictionary::{transfer_syntax, uids};
 
     /// Every variant, for exhaustive checks (the enum is `#[non_exhaustive]`).
-    const ALL: [TransferSyntax; 2] = [
+    const ALL: [TransferSyntax; 3] = [
         TransferSyntax::ImplicitVrLittleEndian,
         TransferSyntax::ExplicitVrLittleEndian,
+        TransferSyntax::ExplicitVrBigEndian,
     ];
 
     #[test]
@@ -79,12 +105,36 @@ mod tests {
     }
 
     #[test]
+    fn explicit_vr_be_uid_round_trip() {
+        // Covers: REQ-ENC-0005
+        let ts = TransferSyntax::from_uid(uids::EXPLICIT_VR_BIG_ENDIAN)
+            .expect("explicit VR BE is supported for reading");
+        assert_eq!(ts, TransferSyntax::ExplicitVrBigEndian);
+        assert_eq!(ts.uid(), uids::EXPLICIT_VR_BIG_ENDIAN);
+        assert!(ts.is_explicit_vr());
+        assert_eq!(ts.byte_order(), ByteOrder::BigEndian);
+        assert!(ts.is_retired());
+    }
+
+    #[test]
+    fn little_endian_syntaxes_are_little_endian_and_current() {
+        // Covers: REQ-ENC-0003, REQ-ENC-0004
+        for ts in [
+            TransferSyntax::ImplicitVrLittleEndian,
+            TransferSyntax::ExplicitVrLittleEndian,
+        ] {
+            assert_eq!(ts.byte_order(), ByteOrder::LittleEndian);
+            assert!(!ts.is_retired());
+        }
+    }
+
+    #[test]
     fn every_variant_is_a_registered_transfer_syntax() {
-        // Covers: REQ-DICT-0004, REQ-ENC-0003, REQ-ENC-0004
+        // Covers: REQ-DICT-0004, REQ-ENC-0003, REQ-ENC-0004, REQ-ENC-0005
         for ts in ALL {
             let entry = transfer_syntax(ts.uid())
                 .unwrap_or_else(|| panic!("{ts:?} is not a registered transfer syntax"));
-            assert!(!entry.retired, "{ts:?}");
+            assert_eq!(entry.retired, ts.is_retired(), "{ts:?}");
             assert_eq!(TransferSyntax::from_uid(entry.value), Some(ts));
         }
     }
@@ -104,12 +154,12 @@ mod tests {
 
     #[test]
     fn unsupported_uid_is_none() {
-        // Explicit VR Big Endian (#19) and Deflated Explicit VR LE (#22) are not supported yet.
-        assert_eq!(TransferSyntax::from_uid(uids::EXPLICIT_VR_BIG_ENDIAN), None);
+        // Deflated Explicit VR LE (#22) and the encapsulated syntaxes are not supported yet.
         assert_eq!(
             TransferSyntax::from_uid(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
             None
         );
+        assert_eq!(TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT), None);
         // A prefix of a supported UID is not a supported UID.
         assert_eq!(TransferSyntax::from_uid("1.2.840.10008.1"), None);
     }
