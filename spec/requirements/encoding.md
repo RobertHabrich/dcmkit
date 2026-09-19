@@ -55,7 +55,7 @@
 - statement: When reading, the decoder shall accept a value field of odd length from a non-conformant producer and record a conformance warning rather than failing; when writing, values shall always be padded to even length (see REQ-ENC-0014).
 
 ## REQ-ENC-0010 — Deflated Explicit VR Little Endian decoding
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 Annex A.5
 - statement: The decoder shall inflate a data set encoded with the Deflated Explicit VR Little Endian transfer syntax (UID 1.2.840.10008.1.2.1.99) using the RFC 1951 deflate algorithm and decode the result as Explicit VR Little Endian; the File Meta Information remains uncompressed.

@@ -1,6 +1,7 @@
 //! DICOM data-element encoding and decoding.
 
 mod byte_order;
+mod deflate;
 mod element;
 mod error;
 mod header;
@@ -10,6 +11,7 @@ mod reader;
 mod transfer_syntax;
 
 pub use byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
+pub use deflate::inflate;
 pub use element::{RawElement, decode_element, encode_element};
 pub use error::{DecodeError, EncodeError};
 pub use header::{ElementHeader, Header, Length, decode_element_header, decode_header};

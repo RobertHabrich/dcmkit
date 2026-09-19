@@ -18,6 +18,12 @@ pub enum TransferSyntax {
     /// since 2006, still found in legacy archives; supported for reading only. Tags, lengths and
     /// binary values are big endian on the wire; decoders normalize values to little endian.
     ExplicitVrBigEndian,
+    /// Deflated Explicit VR Little Endian — [`uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN`] (PS3.5
+    /// Annex A.5): the whole data set after the File Meta Information is one raw `deflate`
+    /// stream (RFC 1951) of Explicit VR Little Endian bytes. Element decoders see the inflated
+    /// bytes and treat this syntax exactly as Explicit VR Little Endian; inflating is the file
+    /// reader's job (see [`inflate`](crate::inflate)).
+    DeflatedExplicitVrLittleEndian,
 }
 
 impl TransferSyntax {
@@ -30,6 +36,7 @@ impl TransferSyntax {
             uids::IMPLICIT_VR_LITTLE_ENDIAN => Some(Self::ImplicitVrLittleEndian),
             uids::EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::ExplicitVrLittleEndian),
             uids::EXPLICIT_VR_BIG_ENDIAN => Some(Self::ExplicitVrBigEndian),
+            uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::DeflatedExplicitVrLittleEndian),
             _ => None,
         }
     }
@@ -41,6 +48,7 @@ impl TransferSyntax {
             Self::ImplicitVrLittleEndian => uids::IMPLICIT_VR_LITTLE_ENDIAN,
             Self::ExplicitVrLittleEndian => uids::EXPLICIT_VR_LITTLE_ENDIAN,
             Self::ExplicitVrBigEndian => uids::EXPLICIT_VR_BIG_ENDIAN,
+            Self::DeflatedExplicitVrLittleEndian => uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN,
         }
     }
 
@@ -50,7 +58,9 @@ impl TransferSyntax {
     pub const fn is_explicit_vr(self) -> bool {
         match self {
             Self::ImplicitVrLittleEndian => false,
-            Self::ExplicitVrLittleEndian | Self::ExplicitVrBigEndian => true,
+            Self::ExplicitVrLittleEndian
+            | Self::ExplicitVrBigEndian
+            | Self::DeflatedExplicitVrLittleEndian => true,
         }
     }
 
@@ -58,9 +68,18 @@ impl TransferSyntax {
     #[must_use]
     pub const fn byte_order(self) -> ByteOrder {
         match self {
-            Self::ImplicitVrLittleEndian | Self::ExplicitVrLittleEndian => ByteOrder::LittleEndian,
+            Self::ImplicitVrLittleEndian
+            | Self::ExplicitVrLittleEndian
+            | Self::DeflatedExplicitVrLittleEndian => ByteOrder::LittleEndian,
             Self::ExplicitVrBigEndian => ByteOrder::BigEndian,
         }
+    }
+
+    /// Returns `true` if the data set is a `deflate` stream that must be inflated before its
+    /// elements can be decoded (PS3.5 Annex A.5).
+    #[must_use]
+    pub const fn is_deflated(self) -> bool {
+        matches!(self, Self::DeflatedExplicitVrLittleEndian)
     }
 
     /// Returns `true` if this transfer syntax is retired by the standard and supported for
@@ -78,10 +97,11 @@ mod tests {
     use dicom_dictionary::{transfer_syntax, uids};
 
     /// Every variant, for exhaustive checks (the enum is `#[non_exhaustive]`).
-    const ALL: [TransferSyntax; 3] = [
+    const ALL: [TransferSyntax; 4] = [
         TransferSyntax::ImplicitVrLittleEndian,
         TransferSyntax::ExplicitVrLittleEndian,
         TransferSyntax::ExplicitVrBigEndian,
+        TransferSyntax::DeflatedExplicitVrLittleEndian,
     ];
 
     #[test]
@@ -118,14 +138,28 @@ mod tests {
 
     #[test]
     fn little_endian_syntaxes_are_little_endian_and_current() {
-        // Covers: REQ-ENC-0003, REQ-ENC-0004
+        // Covers: REQ-ENC-0003, REQ-ENC-0004, REQ-ENC-0010
         for ts in [
             TransferSyntax::ImplicitVrLittleEndian,
             TransferSyntax::ExplicitVrLittleEndian,
+            TransferSyntax::DeflatedExplicitVrLittleEndian,
         ] {
             assert_eq!(ts.byte_order(), ByteOrder::LittleEndian);
             assert!(!ts.is_retired());
         }
+        assert!(ALL.iter().filter(|ts| ts.is_deflated()).count() == 1);
+    }
+
+    #[test]
+    fn deflated_explicit_vr_le_uid_round_trip() {
+        // Covers: REQ-ENC-0010
+        let ts = TransferSyntax::from_uid(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN)
+            .expect("deflated explicit VR LE is supported");
+        assert_eq!(ts, TransferSyntax::DeflatedExplicitVrLittleEndian);
+        assert_eq!(ts.uid(), uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN);
+        assert!(ts.is_deflated());
+        assert!(ts.is_explicit_vr(), "the inflated bytes are Explicit VR LE");
+        assert!(!TransferSyntax::ExplicitVrLittleEndian.is_deflated());
     }
 
     #[test]
@@ -154,12 +188,9 @@ mod tests {
 
     #[test]
     fn unsupported_uid_is_none() {
-        // Deflated Explicit VR LE (#22) and the encapsulated syntaxes are not supported yet.
-        assert_eq!(
-            TransferSyntax::from_uid(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
-            None
-        );
+        // The encapsulated (compressed pixel data) syntaxes are not supported yet (#24).
         assert_eq!(TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT), None);
+        assert_eq!(TransferSyntax::from_uid(uids::RLE_LOSSLESS), None);
         // A prefix of a supported UID is not a supported UID.
         assert_eq!(TransferSyntax::from_uid("1.2.840.10008.1"), None);
     }
