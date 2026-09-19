@@ -18,4 +18,4 @@ pub use header::{ElementHeader, Header, Length, decode_element_header, decode_he
 pub use implicit_vr::implicit_vr;
 pub use length::uses_long_length_form;
 pub use reader::ByteReader;
-pub use transfer_syntax::TransferSyntax;
+pub use transfer_syntax::{ENCAPSULATED, TransferSyntax};
