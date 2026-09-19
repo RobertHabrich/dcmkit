@@ -1,39 +1,38 @@
+use dicom_dictionary::uids;
+
 /// A supported DICOM transfer syntax (PS3.5 §10, Annex A).
+///
+/// The UIDs come from the dictionary's UID registry (PS3.6 Table A-1, [`dicom_dictionary::uids`]);
+/// this enum names the subset the library can decode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TransferSyntax {
-    /// Implicit VR Little Endian — UID `1.2.840.10008.1.2` (PS3.5 Annex A.1). The default
-    /// transfer syntax every conforming implementation must support (PS3.5 §10.1).
+    /// Implicit VR Little Endian — [`uids::IMPLICIT_VR_LITTLE_ENDIAN`] (PS3.5 Annex A.1). The
+    /// default transfer syntax every conforming implementation must support (PS3.5 §10.1).
     ImplicitVrLittleEndian,
-    /// Explicit VR Little Endian — UID `1.2.840.10008.1.2.1` (PS3.5 Annex A.2).
+    /// Explicit VR Little Endian — [`uids::EXPLICIT_VR_LITTLE_ENDIAN`] (PS3.5 Annex A.2).
     ExplicitVrLittleEndian,
 }
 
 impl TransferSyntax {
-    /// The UID of Implicit VR Little Endian.
-    pub const IMPLICIT_VR_LITTLE_ENDIAN_UID: &'static str = "1.2.840.10008.1.2";
-
-    /// The UID of Explicit VR Little Endian.
-    pub const EXPLICIT_VR_LITTLE_ENDIAN_UID: &'static str = "1.2.840.10008.1.2.1";
-
     /// Returns the transfer syntax identified by `uid`, or `None` if it is not supported.
     ///
     /// Trailing null or space padding (as UIDs are encoded to an even length) is ignored.
     #[must_use]
     pub fn from_uid(uid: &str) -> Option<Self> {
         match uid.trim_end_matches(['\0', ' ']) {
-            Self::IMPLICIT_VR_LITTLE_ENDIAN_UID => Some(Self::ImplicitVrLittleEndian),
-            Self::EXPLICIT_VR_LITTLE_ENDIAN_UID => Some(Self::ExplicitVrLittleEndian),
+            uids::IMPLICIT_VR_LITTLE_ENDIAN => Some(Self::ImplicitVrLittleEndian),
+            uids::EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::ExplicitVrLittleEndian),
             _ => None,
         }
     }
 
-    /// Returns the UID string of this transfer syntax.
+    /// Returns the UID of this transfer syntax.
     #[must_use]
     pub const fn uid(self) -> &'static str {
         match self {
-            Self::ImplicitVrLittleEndian => Self::IMPLICIT_VR_LITTLE_ENDIAN_UID,
-            Self::ExplicitVrLittleEndian => Self::EXPLICIT_VR_LITTLE_ENDIAN_UID,
+            Self::ImplicitVrLittleEndian => uids::IMPLICIT_VR_LITTLE_ENDIAN,
+            Self::ExplicitVrLittleEndian => uids::EXPLICIT_VR_LITTLE_ENDIAN,
         }
     }
 
@@ -51,6 +50,13 @@ impl TransferSyntax {
 #[cfg(test)]
 mod tests {
     use super::TransferSyntax;
+    use dicom_dictionary::{transfer_syntax, uids};
+
+    /// Every variant, for exhaustive checks (the enum is `#[non_exhaustive]`).
+    const ALL: [TransferSyntax; 2] = [
+        TransferSyntax::ImplicitVrLittleEndian,
+        TransferSyntax::ExplicitVrLittleEndian,
+    ];
 
     #[test]
     fn explicit_vr_le_uid_round_trip() {
@@ -58,7 +64,7 @@ mod tests {
         let ts =
             TransferSyntax::from_uid("1.2.840.10008.1.2.1").expect("explicit VR LE is supported");
         assert_eq!(ts, TransferSyntax::ExplicitVrLittleEndian);
-        assert_eq!(ts.uid(), TransferSyntax::EXPLICIT_VR_LITTLE_ENDIAN_UID);
+        assert_eq!(ts.uid(), uids::EXPLICIT_VR_LITTLE_ENDIAN);
         assert!(ts.is_explicit_vr());
     }
 
@@ -68,8 +74,19 @@ mod tests {
         let ts =
             TransferSyntax::from_uid("1.2.840.10008.1.2").expect("implicit VR LE is supported");
         assert_eq!(ts, TransferSyntax::ImplicitVrLittleEndian);
-        assert_eq!(ts.uid(), TransferSyntax::IMPLICIT_VR_LITTLE_ENDIAN_UID);
+        assert_eq!(ts.uid(), uids::IMPLICIT_VR_LITTLE_ENDIAN);
         assert!(!ts.is_explicit_vr());
+    }
+
+    #[test]
+    fn every_variant_is_a_registered_transfer_syntax() {
+        // Covers: REQ-DICT-0004, REQ-ENC-0003, REQ-ENC-0004
+        for ts in ALL {
+            let entry = transfer_syntax(ts.uid())
+                .unwrap_or_else(|| panic!("{ts:?} is not a registered transfer syntax"));
+            assert!(!entry.retired, "{ts:?}");
+            assert_eq!(TransferSyntax::from_uid(entry.value), Some(ts));
+        }
     }
 
     #[test]
