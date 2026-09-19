@@ -61,6 +61,8 @@ jobs:
         run: cargo xtask codegen --check
       - name: Standard tags come from the dictionary
         run: cargo xtask lint-tags
+      - name: Standard UIDs come from the dictionary
+        run: cargo xtask lint-uids
 
   test:
     name: test (ubuntu)

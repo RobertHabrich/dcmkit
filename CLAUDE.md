@@ -33,6 +33,9 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 - Tags: standard tags are `dicom_dictionary::tags::KEYWORD`, never a local constant or a
   `Tag::new(0x…, 0x…)` literal (`cargo xtask lint-tags` gates this). `Tag::new` is for tags the
   dictionary does not name: private tags, deliberately unknown tags, arbitrary group lengths.
+- UIDs: standard UIDs are `dicom_dictionary::uids::KEYWORD`, never a `"1.2.840.10008.…"` string
+  literal (`cargo xtask lint-uids` gates this). Literals are for UIDs the registry does not name:
+  instance UIDs, private/made-up UIDs in tests.
 - Keep crates focused; respect the dependency layering (each depends only on those before it):
   core → dictionary → encoding → object → parser → net → services.
 
