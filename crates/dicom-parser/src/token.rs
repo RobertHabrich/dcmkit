@@ -1,9 +1,12 @@
 //! Pull-based token reader over a DICOM data-set byte stream (PS3.5 §7.1, §7.5, Annex A.4).
 
+use std::borrow::Cow;
+
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags::{ITEM_DELIMITATION_ITEM, PIXEL_DATA, SEQUENCE_DELIMITATION_ITEM};
 use dicom_encoding::{
-    ByteReader, DecodeError, ElementHeader, Header, Length, TransferSyntax, decode_header,
+    ByteOrder, ByteReader, DecodeError, ElementHeader, Header, Length, TransferSyntax,
+    decode_header, swap_value_bytes, swap_word_size,
 };
 
 use crate::error::TokenError;
@@ -97,6 +100,16 @@ enum FrameKind {
     },
 }
 
+/// A value announced by the last token and not yet consumed.
+#[derive(Debug, Clone, Copy)]
+struct PendingValue {
+    /// Byte length of the value.
+    len: usize,
+    /// The VR whose byte order the value follows: an element's VR, or `None` for the offset table
+    /// and fragments of encapsulated pixel data, which are byte runs.
+    vr: Option<Vr>,
+}
+
 /// An open sequence or item the reader is inside of.
 #[derive(Debug, Clone, Copy)]
 struct Frame {
@@ -133,7 +146,10 @@ struct Frame {
 /// decoded. The reader validates the nesting and reports structural errors as [`TokenError`]s
 /// with byte offsets.
 ///
-/// The reader decodes the little-endian transfer syntaxes, explicit and implicit VR.
+/// The reader decodes the explicit and implicit VR little-endian transfer syntaxes and the
+/// retired Explicit VR Big Endian. Values are lent out as encoded; for a big-endian stream
+/// [`read_value_le`](Self::read_value_le) converts binary values to the library's little-endian
+/// convention (PS3.5 §7.3).
 ///
 /// # Examples
 /// ```
@@ -156,8 +172,8 @@ pub struct TokenReader<'a> {
     reader: ByteReader<'a>,
     transfer_syntax: TransferSyntax,
     base_offset: u64,
-    /// Byte length of a value the last token announced and the caller has not consumed yet.
-    pending_value: Option<usize>,
+    /// The value the last token announced and the caller has not consumed yet.
+    pending_value: Option<PendingValue>,
     /// The open sequences and items, innermost last.
     frames: Vec<Frame>,
 }
@@ -306,7 +322,10 @@ impl<'a> TokenReader<'a> {
                 let Length::Defined(length) = length else {
                     return Err(TokenError::FragmentWithUndefinedLength { offset });
                 };
-                self.pending_value = Some(self.checked_content_length(offset, length)?);
+                self.pending_value = Some(PendingValue {
+                    len: self.checked_content_length(offset, length)?,
+                    vr: None,
+                });
                 if offset_table_seen {
                     Ok(Token::Fragment { offset, length })
                 } else {
@@ -354,8 +373,11 @@ impl<'a> TokenReader<'a> {
                     Some(TransferSyntax::ImplicitVrLittleEndian),
                 )?;
             }
-            (_, Length::Defined(n)) => {
-                self.pending_value = Some(self.checked_content_length(offset, n)?);
+            (vr, Length::Defined(n)) => {
+                self.pending_value = Some(PendingValue {
+                    len: self.checked_content_length(offset, n)?,
+                    vr: Some(vr),
+                });
             }
             // Undefined-length Pixel Data is encapsulated (PS3.5 Annex A.4).
             (_, Length::Undefined) if header.tag == PIXEL_DATA => {
@@ -378,20 +400,49 @@ impl<'a> TokenReader<'a> {
         Ok(Token::Element { offset, header })
     }
 
-    /// Borrows the value announced by the last token, zero-copy, and advances past it.
+    /// Borrows the value announced by the last token, zero-copy and exactly as encoded, and
+    /// advances past it.
     ///
-    /// Returns an empty slice if no value is pending (the last token had none, or it was already
+    /// In a big-endian stream a binary value comes back big endian; use
+    /// [`read_value_le`](Self::read_value_le) for the library's little-endian convention. Returns
+    /// an empty slice if no value is pending (the last token had none, or it was already
     /// consumed).
     pub fn read_value(&mut self) -> Result<&'a [u8], TokenError> {
         match self.pending_value.take() {
-            Some(n) => {
+            Some(pending) => {
                 let offset = self.position();
                 self.reader
-                    .read_bytes(n)
+                    .read_bytes(pending.len)
                     .map_err(|source| TokenError::Decode { offset, source })
             }
             None => Ok(&[]),
         }
+    }
+
+    /// Reads the value announced by the last token in little-endian byte order and advances past
+    /// it.
+    ///
+    /// Borrows the bytes like [`read_value`](Self::read_value) unless the value is a binary VR's
+    /// in a big-endian stream, in which case it is copied and byte-swapped (PS3.5 §7.3,
+    /// [`swap_value_bytes`]). The result is the same for a data set whichever byte order it was
+    /// encoded in.
+    pub fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
+        let swap = self
+            .pending_value
+            .and_then(|pending| pending.vr)
+            .filter(|vr| {
+                swap_word_size(*vr) > 1
+                    && self.current_transfer_syntax().byte_order() == ByteOrder::BigEndian
+            });
+        let bytes = self.read_value()?;
+        Ok(match swap {
+            Some(vr) => {
+                let mut owned = bytes.to_vec();
+                swap_value_bytes(vr, &mut owned);
+                Cow::Owned(owned)
+            }
+            None => Cow::Borrowed(bytes),
+        })
     }
 
     /// Advances past the value announced by the last token without touching its bytes.

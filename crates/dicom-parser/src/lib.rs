@@ -6,9 +6,10 @@
 //! caller read or skip each value, so that data sets of any size can also be processed with
 //! bounded memory. Sequences are materialized as nested data sets (PS3.5 §7.5) and encapsulated
 //! Pixel Data as its offset table and fragments, never decoded (PS3.5 Annex A.4). The main data
-//! set is decoded in the transfer syntax named by (0002,0010); the little-endian explicit and
-//! implicit VR syntaxes are supported, others are rejected with
-//! [`ParseError::UnsupportedTransferSyntax`].
+//! set is decoded in the transfer syntax named by (0002,0010): Explicit and Implicit VR Little
+//! Endian and the retired Explicit VR Big Endian, whose binary values are normalized to little
+//! endian so the resulting [`Dataset`] is the same either way; other transfer syntaxes are
+//! rejected with [`ParseError::UnsupportedTransferSyntax`].
 
 mod error;
 mod token;
@@ -111,7 +112,7 @@ fn read_dataset(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<Dataset, 
                 ));
             }
             Token::Element { header, .. } => {
-                let value = tokens.read_value()?.to_vec();
+                let value = tokens.read_value_le()?.into_owned();
                 set.insert(DataElement::bytes(header.tag, header.vr, value));
             }
             Token::ItemEnd { .. } if in_item => return Ok(set),
@@ -197,7 +198,7 @@ mod tests {
     use super::{ParseError, TokenError, read_file};
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
-    use dicom_encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
+    use dicom_encoding::{ByteOrder, DecodeError, RawElement, TransferSyntax, encode_element};
     use dicom_object::DataElement;
 
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
@@ -274,14 +275,217 @@ mod tests {
     #[test]
     fn rejects_unsupported_transfer_syntax() {
         // Covers: REQ-PARSE-0003
-        // Explicit VR Big Endian — not supported yet (#19).
-        let meta = meta_with_transfer_syntax(uids::EXPLICIT_VR_BIG_ENDIAN);
+        // Deflated Explicit VR Little Endian — not supported yet (#22).
+        let meta = meta_with_transfer_syntax(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN);
         let bytes = build_file(&meta, &[]);
         assert_eq!(
             read_file(&bytes),
             Err(ParseError::UnsupportedTransferSyntax(Some(
-                uids::EXPLICIT_VR_BIG_ENDIAN.to_string()
+                uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN.to_string()
             )))
+        );
+    }
+
+    /// Appends `value` in the byte order `order`.
+    fn put_u16(order: ByteOrder, value: u16, out: &mut Vec<u8>) {
+        out.extend_from_slice(&match order {
+            ByteOrder::LittleEndian => value.to_le_bytes(),
+            ByteOrder::BigEndian => value.to_be_bytes(),
+        });
+    }
+
+    fn put_u32(order: ByteOrder, value: u32, out: &mut Vec<u8>) {
+        out.extend_from_slice(&match order {
+            ByteOrder::LittleEndian => value.to_le_bytes(),
+            ByteOrder::BigEndian => value.to_be_bytes(),
+        });
+    }
+
+    /// Tag plus 4-byte length in `order`: items, delimiters, and the header of an SQ or UN
+    /// element once its VR and reserved bytes are written.
+    fn put_tag_length(order: ByteOrder, tag: Tag, length: u32, out: &mut Vec<u8>) {
+        put_u16(order, tag.group, out);
+        put_u16(order, tag.element, out);
+        put_u32(order, length, out);
+    }
+
+    /// Encodes one element in Explicit VR with byte order `order`. `value` is given in the
+    /// library's little-endian convention and swapped on the way out for a big-endian stream.
+    fn put_element(order: ByteOrder, tag: Tag, vr: Vr, value: &[u8], out: &mut Vec<u8>) {
+        put_u16(order, tag.group, out);
+        put_u16(order, tag.element, out);
+        out.extend_from_slice(vr.code().as_bytes());
+        let len = u32::try_from(value.len()).expect("fits");
+        if dicom_encoding::uses_long_length_form(vr) {
+            out.extend_from_slice(&[0, 0]);
+            put_u32(order, len, out);
+        } else {
+            put_u16(order, u16::try_from(len).expect("fits"), out);
+        }
+        let mut value = value.to_vec();
+        if order == ByteOrder::BigEndian {
+            dicom_encoding::swap_value_bytes(vr, &mut value);
+        }
+        out.extend_from_slice(&value);
+    }
+
+    /// Header of a sequence-like element (SQ, or UN with undefined length): tag, VR, reserved,
+    /// 4-byte length.
+    fn put_sequence_header(order: ByteOrder, tag: Tag, vr: Vr, length: u32, out: &mut Vec<u8>) {
+        put_u16(order, tag.group, out);
+        put_u16(order, tag.element, out);
+        out.extend_from_slice(vr.code().as_bytes());
+        out.extend_from_slice(&[0, 0]);
+        put_u32(order, length, out);
+    }
+
+    /// The same data set encoded in Explicit VR with byte order `order`: plain elements of the
+    /// binary and string VRs, a defined-length sequence, an undefined-length sequence, an
+    /// undefined-length UN (whose items are Implicit VR LE whatever the enclosing order,
+    /// PS3.5 §6.2.2) and OW pixel data.
+    fn twin_dataset(order: ByteOrder) -> Vec<u8> {
+        const UNDEFINED: u32 = 0xFFFF_FFFF;
+        let mut out = Vec::new();
+        put_element(order, tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0", &mut out);
+        put_element(order, tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN", &mut out);
+        put_element(order, tags::ROWS, Vr::Us, &512_u16.to_le_bytes(), &mut out);
+        put_element(
+            order,
+            tags::FRAME_INCREMENT_POINTER,
+            Vr::At,
+            &[0x18, 0x00, 0x63, 0x10],
+            &mut out,
+        );
+        put_element(
+            order,
+            tags::REAL_WORLD_VALUE_SLOPE,
+            Vr::Fd,
+            &1.5_f64.to_le_bytes(),
+            &mut out,
+        );
+
+        // Defined-length sequence with one defined-length item.
+        let mut item = Vec::new();
+        put_element(
+            order,
+            tags::COLUMNS,
+            Vr::Us,
+            &256_u16.to_le_bytes(),
+            &mut item,
+        );
+        let mut seq = Vec::new();
+        put_tag_length(
+            order,
+            tags::ITEM,
+            u32::try_from(item.len()).unwrap(),
+            &mut seq,
+        );
+        seq.extend_from_slice(&item);
+        put_sequence_header(
+            order,
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            u32::try_from(seq.len()).unwrap(),
+            &mut out,
+        );
+        out.extend_from_slice(&seq);
+
+        // Undefined-length sequence with one undefined-length item.
+        put_sequence_header(
+            order,
+            tags::SOURCE_IMAGE_SEQUENCE,
+            Vr::Sq,
+            UNDEFINED,
+            &mut out,
+        );
+        put_tag_length(order, tags::ITEM, UNDEFINED, &mut out);
+        put_element(
+            order,
+            tags::REFERENCED_SOP_INSTANCE_UID,
+            Vr::Ui,
+            b"9.9\0",
+            &mut out,
+        );
+        put_tag_length(order, tags::ITEM_DELIMITATION_ITEM, 0, &mut out);
+        put_tag_length(order, tags::SEQUENCE_DELIMITATION_ITEM, 0, &mut out);
+
+        // UN of undefined length: the element header is in `order`, its value — items and their
+        // delimiters included — is Implicit VR Little Endian.
+        let le = ByteOrder::LittleEndian;
+        put_sequence_header(order, Tag::new(0x0009, 0x1010), Vr::Un, UNDEFINED, &mut out);
+        put_tag_length(le, tags::ITEM, UNDEFINED, &mut out);
+        put_tag_length(le, tags::ROWS, 2, &mut out);
+        out.extend_from_slice(&64_u16.to_le_bytes());
+        put_tag_length(le, tags::ITEM_DELIMITATION_ITEM, 0, &mut out);
+        put_tag_length(le, tags::SEQUENCE_DELIMITATION_ITEM, 0, &mut out);
+
+        put_element(
+            order,
+            tags::PIXEL_DATA,
+            Vr::Ow,
+            &[0x34, 0x12, 0xCD, 0xAB],
+            &mut out,
+        );
+        out
+    }
+
+    #[test]
+    fn big_endian_file_reads_to_the_same_dataset_as_its_little_endian_twin() {
+        // Covers: REQ-ENC-0005
+        let mut le = build_file(&explicit_vr_le_meta(), &[]);
+        le.extend_from_slice(&twin_dataset(ByteOrder::LittleEndian));
+        let mut be = build_file(
+            &meta_with_transfer_syntax(uids::EXPLICIT_VR_BIG_ENDIAN),
+            &[],
+        );
+        be.extend_from_slice(&twin_dataset(ByteOrder::BigEndian));
+
+        let le_file = read_file(&le).expect("reads little endian");
+        let be_file = read_file(&be).expect("reads big endian");
+        assert_eq!(
+            be_file.meta.transfer_syntax(),
+            Some(TransferSyntax::ExplicitVrBigEndian)
+        );
+        assert_eq!(be_file.dataset, le_file.dataset);
+
+        // The values are little endian in memory: what a typed accessor will read.
+        let u16_of = |tag| {
+            be_file
+                .dataset
+                .get(tag)
+                .and_then(|e| e.value_bytes())
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        };
+        assert_eq!(u16_of(tags::ROWS), Some(512));
+        assert_eq!(
+            be_file
+                .dataset
+                .get(tags::REAL_WORLD_VALUE_SLOPE)
+                .and_then(|e| e.value_bytes()),
+            Some(&1.5_f64.to_le_bytes()[..])
+        );
+        assert_eq!(
+            be_file
+                .dataset
+                .get(tags::PIXEL_DATA)
+                .and_then(|e| e.value_bytes()),
+            Some(&[0x34, 0x12, 0xCD, 0xAB][..])
+        );
+        let nested = be_file
+            .dataset
+            .get_path(&[(tags::REFERENCED_IMAGE_SEQUENCE, 0)], tags::COLUMNS)
+            .and_then(|e| e.value_bytes())
+            .map(|b| u16::from_le_bytes([b[0], b[1]]));
+        assert_eq!(nested, Some(256), "swapped inside a big-endian item");
+        let un_nested = be_file
+            .dataset
+            .get_path(&[(Tag::new(0x0009, 0x1010), 0)], tags::ROWS)
+            .and_then(|e| e.value_bytes())
+            .map(|b| u16::from_le_bytes([b[0], b[1]]));
+        assert_eq!(
+            un_nested,
+            Some(64),
+            "not swapped inside an implicit VR LE UN item"
         );
     }
 
