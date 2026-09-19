@@ -146,11 +146,14 @@ struct Frame {
 /// decoded. The reader validates the nesting and reports structural errors as [`TokenError`]s
 /// with byte offsets.
 ///
-/// The reader decodes the explicit and implicit VR little-endian transfer syntaxes and the
-/// retired Explicit VR Big Endian. Values are lent out as encoded; for a big-endian stream
-/// [`read_value_le`](Self::read_value_le) converts binary values to the library's little-endian
-/// convention (PS3.5 §7.3). For Deflated Explicit VR Little Endian the reader expects the
-/// already inflated bytes (see [`dicom_encoding::inflate`]); it does not inflate.
+/// The reader decodes every supported [`TransferSyntax`]: the explicit and implicit VR
+/// little-endian syntaxes, the retired Explicit VR Big Endian, and the encapsulated syntaxes,
+/// whose elements are Explicit VR Little Endian and whose Pixel Data arrives as
+/// [`OffsetTable`](Token::OffsetTable) and [`Fragment`](Token::Fragment) tokens. Values are lent
+/// out as encoded; for a big-endian stream [`read_value_le`](Self::read_value_le) converts
+/// binary values to the library's little-endian convention (PS3.5 §7.3). For Deflated Explicit
+/// VR Little Endian the reader expects the already inflated bytes (see
+/// [`dicom_encoding::inflate`]); it does not inflate.
 ///
 /// # Examples
 /// ```

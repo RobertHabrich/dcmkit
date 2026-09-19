@@ -8,9 +8,13 @@
 //! Pixel Data as its offset table and fragments, never decoded (PS3.5 Annex A.4). The main data
 //! set is decoded in the transfer syntax named by (0002,0010): Explicit and Implicit VR Little
 //! Endian, the retired Explicit VR Big Endian, whose binary values are normalized to little
-//! endian so the resulting [`Dataset`] is the same either way, and Deflated Explicit VR Little
-//! Endian, whose data set is inflated first (PS3.5 Annex A.5); other transfer syntaxes are
-//! rejected with [`ParseError::UnsupportedTransferSyntax`].
+//! endian so the resulting [`Dataset`] is the same either way, Deflated Explicit VR Little
+//! Endian, whose data set is inflated first (PS3.5 Annex A.5), and every encapsulated transfer
+//! syntax of PS3.5 Annex A.4 (JPEG, JPEG-LS, JPEG 2000, RLE, MPEG/HEVC video, …), whose data
+//! elements are Explicit VR Little Endian and whose Pixel Data is kept as fragments. Transfer
+//! syntaxes that are not a Part-10 data set encoding (JPIP referenced, real-time video, the
+//! retired MIME/XML/Papyrus encodings) are rejected with
+//! [`ParseError::UnsupportedTransferSyntax`] — see [`TransferSyntax`].
 
 mod error;
 mod token;
@@ -282,15 +286,21 @@ mod tests {
     #[test]
     fn rejects_unsupported_transfer_syntax() {
         // Covers: REQ-PARSE-0003
-        // JPEG Baseline — encapsulated syntaxes are not supported yet (#24).
-        let meta = meta_with_transfer_syntax(uids::JPEG_BASELINE8_BIT);
+        // JPIP Referenced: pixel data lives behind a provider URL (PS3.5 A.6), not read.
+        let meta = meta_with_transfer_syntax(uids::JPIP_REFERENCED);
         let bytes = build_file(&meta, &[]);
         assert_eq!(
             read_file(&bytes),
             Err(ParseError::UnsupportedTransferSyntax(Some(
-                uids::JPEG_BASELINE8_BIT.to_string()
+                uids::JPIP_REFERENCED.to_string()
             )))
         );
+        // A UID that is not a transfer syntax at all.
+        let meta = meta_with_transfer_syntax(uids::CT_IMAGE_STORAGE);
+        assert!(matches!(
+            read_file(&build_file(&meta, &[])),
+            Err(ParseError::UnsupportedTransferSyntax(Some(_)))
+        ));
     }
 
     /// Compresses `bytes` as one raw `deflate` stream (RFC 1951), as PS3.5 Annex A.5 specifies.
@@ -807,6 +817,111 @@ mod tests {
         }
         out.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
         out
+    }
+
+    /// One fixture per supported transfer syntax: the same two elements — Patient's Name and
+    /// Rows — encoded as that syntax requires, plus encapsulated Pixel Data for the encapsulated
+    /// syntaxes. Each must parse to the same values.
+    #[test]
+    fn every_supported_transfer_syntax_reads_its_fixture() {
+        // Covers: REQ-PARSE-0004
+        use dicom_encoding::ENCAPSULATED;
+
+        const NAME: &[u8] = b"DOE^JOHN";
+        const ROWS: u16 = 512;
+        const FRAGMENTS: [&[u8]; 2] = [&[0xFF, 0xD8, 0xFF, 0xE0], &[0xFF, 0xD9, 0x00, 0x00]];
+
+        fn explicit(order: ByteOrder) -> Vec<u8> {
+            let mut out = Vec::new();
+            put_element(order, tags::PATIENT_NAME, Vr::Pn, NAME, &mut out);
+            put_element(order, tags::ROWS, Vr::Us, &ROWS.to_le_bytes(), &mut out);
+            out
+        }
+        fn implicit() -> Vec<u8> {
+            let mut out = Vec::new();
+            for (tag, value) in [
+                (tags::PATIENT_NAME, NAME),
+                (tags::ROWS, &ROWS.to_le_bytes()),
+            ] {
+                put_tag_length(
+                    ByteOrder::LittleEndian,
+                    tag,
+                    u32::try_from(value.len()).unwrap(),
+                    &mut out,
+                );
+                out.extend_from_slice(value);
+            }
+            out
+        }
+        fn encapsulated() -> Vec<u8> {
+            let mut out = explicit(ByteOrder::LittleEndian);
+            out.extend_from_slice(&encapsulated_pixel_data(&[], &FRAGMENTS));
+            out
+        }
+
+        // The matrix: (transfer syntax UID, data set bytes, expected variant).
+        let mut cases: Vec<(&str, Vec<u8>, TransferSyntax)> = vec![
+            (
+                uids::IMPLICIT_VR_LITTLE_ENDIAN,
+                implicit(),
+                TransferSyntax::ImplicitVrLittleEndian,
+            ),
+            (
+                uids::EXPLICIT_VR_LITTLE_ENDIAN,
+                explicit(ByteOrder::LittleEndian),
+                TransferSyntax::ExplicitVrLittleEndian,
+            ),
+            (
+                uids::EXPLICIT_VR_BIG_ENDIAN,
+                explicit(ByteOrder::BigEndian),
+                TransferSyntax::ExplicitVrBigEndian,
+            ),
+            (
+                uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN,
+                deflate(&explicit(ByteOrder::LittleEndian)),
+                TransferSyntax::DeflatedExplicitVrLittleEndian,
+            ),
+        ];
+        for uid in ENCAPSULATED {
+            cases.push((uid, encapsulated(), TransferSyntax::Encapsulated { uid }));
+        }
+        assert_eq!(cases.len(), 4 + ENCAPSULATED.len());
+
+        for (uid, dataset, expected) in &cases {
+            let mut bytes = build_file(&meta_with_transfer_syntax(uid), &[]);
+            bytes.extend_from_slice(dataset);
+            let file = read_file(&bytes).unwrap_or_else(|e| panic!("{uid}: {e}"));
+            assert_eq!(file.meta.transfer_syntax(), Some(*expected), "{uid}");
+
+            let name = file
+                .dataset
+                .get(tags::PATIENT_NAME)
+                .unwrap_or_else(|| panic!("{uid}"));
+            assert_eq!((name.vr, name.value_bytes()), (Vr::Pn, Some(NAME)), "{uid}");
+            let rows = file
+                .dataset
+                .get(tags::ROWS)
+                .unwrap_or_else(|| panic!("{uid}"));
+            assert_eq!(rows.vr, Vr::Us, "{uid}");
+            assert_eq!(
+                rows.value_bytes().map(|b| u16::from_le_bytes([b[0], b[1]])),
+                Some(ROWS),
+                "{uid}: little endian in memory"
+            );
+
+            let pixel_data = file.dataset.get(tags::PIXEL_DATA);
+            if expected.is_encapsulated() {
+                let data = pixel_data
+                    .and_then(|e| e.encapsulated())
+                    .unwrap_or_else(|| panic!("{uid}: pixel data as fragments"));
+                assert_eq!(data.fragments, FRAGMENTS.map(<[u8]>::to_vec), "{uid}");
+                assert!(data.offset_table.is_empty(), "{uid}");
+                assert_eq!(file.dataset.len(), 3, "{uid}");
+            } else {
+                assert!(pixel_data.is_none(), "{uid}");
+                assert_eq!(file.dataset.len(), 2, "{uid}");
+            }
+        }
     }
 
     #[test]

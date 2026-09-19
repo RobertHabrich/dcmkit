@@ -19,7 +19,7 @@
 - statement: The file reader shall reject a data set whose declared transfer syntax is not supported with a typed error, never a panic.
 
 ## REQ-PARSE-0004 — Transfer-syntax-driven data set decoding
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.10 §7.1; PS3.5 §10, Annex A
 - statement: The file reader shall decode the main data set according to the transfer syntax named in (0002,0010), supporting Implicit VR Little Endian, Explicit VR Little Endian, Explicit VR Big Endian, and Deflated Explicit VR Little Endian; encapsulated transfer syntaxes shall be read with pixel data left as fragments.
