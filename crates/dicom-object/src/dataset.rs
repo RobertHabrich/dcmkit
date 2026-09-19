@@ -39,20 +39,20 @@ impl Dataset {
     ///
     /// # Examples
     /// ```
-    /// use dicom_core::{Tag, Vr};
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags::{REFERENCED_SERIES_SEQUENCE, SERIES_INSTANCE_UID};
     /// use dicom_object::{DataElement, Dataset};
     ///
-    /// let referenced_series = Tag::new(0x0008, 0x1115);
-    /// let series_uid = Tag::new(0x0020, 0x000E);
-    ///
     /// let mut item = Dataset::new();
-    /// item.insert(DataElement::bytes(series_uid, Vr::Ui, b"1.2.3\0".to_vec()));
+    /// item.insert(DataElement::bytes(SERIES_INSTANCE_UID, Vr::Ui, b"1.2.3\0".to_vec()));
     /// let mut set = Dataset::new();
-    /// set.insert(DataElement::sequence(referenced_series, vec![item]));
+    /// set.insert(DataElement::sequence(REFERENCED_SERIES_SEQUENCE, vec![item]));
     ///
-    /// let uid = set.item(referenced_series, 0).and_then(|item| item.get(series_uid));
+    /// let uid = set
+    ///     .item(REFERENCED_SERIES_SEQUENCE, 0)
+    ///     .and_then(|item| item.get(SERIES_INSTANCE_UID));
     /// assert_eq!(uid.and_then(|e| e.value_bytes()), Some(&b"1.2.3\0"[..]));
-    /// assert!(set.item(referenced_series, 1).is_none());
+    /// assert!(set.item(REFERENCED_SERIES_SEQUENCE, 1).is_none());
     /// ```
     #[must_use]
     pub fn item(&self, tag: Tag, index: usize) -> Option<&Dataset> {
@@ -66,23 +66,24 @@ impl Dataset {
     ///
     /// # Examples
     /// ```
-    /// use dicom_core::{Tag, Vr};
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags::{
+    ///     REFERENCED_INSTANCE_SEQUENCE, REFERENCED_SERIES_SEQUENCE, REFERENCED_SOP_INSTANCE_UID,
+    /// };
     /// use dicom_object::{DataElement, Dataset};
     ///
-    /// let referenced_series = Tag::new(0x0008, 0x1115);
-    /// let referenced_instance = Tag::new(0x0008, 0x114A);
-    /// let referenced_sop_instance = Tag::new(0x0008, 0x1155);
-    ///
     /// let mut instance = Dataset::new();
-    /// instance.insert(DataElement::bytes(referenced_sop_instance, Vr::Ui, b"1.2.3\0".to_vec()));
+    /// instance.insert(DataElement::bytes(REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3\0".to_vec()));
     /// let mut series = Dataset::new();
-    /// series.insert(DataElement::sequence(referenced_instance, vec![Dataset::new(), instance]));
+    /// series.insert(DataElement::sequence(REFERENCED_INSTANCE_SEQUENCE, vec![Dataset::new(), instance]));
     /// let mut set = Dataset::new();
-    /// set.insert(DataElement::sequence(referenced_series, vec![series]));
+    /// set.insert(DataElement::sequence(REFERENCED_SERIES_SEQUENCE, vec![series]));
     ///
-    /// let uid = set.get_path(&[(referenced_series, 0), (referenced_instance, 1)], referenced_sop_instance);
+    /// let path = [(REFERENCED_SERIES_SEQUENCE, 0), (REFERENCED_INSTANCE_SEQUENCE, 1)];
+    /// let uid = set.get_path(&path, REFERENCED_SOP_INSTANCE_UID);
     /// assert_eq!(uid.and_then(|e| e.value_bytes()), Some(&b"1.2.3\0"[..]));
-    /// assert!(set.get_path(&[(referenced_series, 0), (referenced_instance, 0)], referenced_sop_instance).is_none());
+    /// let empty_item = [(REFERENCED_SERIES_SEQUENCE, 0), (REFERENCED_INSTANCE_SEQUENCE, 0)];
+    /// assert!(set.get_path(&empty_item, REFERENCED_SOP_INSTANCE_UID).is_none());
     /// ```
     #[must_use]
     pub fn get_path(&self, path: &[(Tag, usize)], tag: Tag) -> Option<&DataElement> {
@@ -123,34 +124,27 @@ mod tests {
     use super::Dataset;
     use crate::element::DataElement;
     use dicom_core::{Tag, Vr};
+    use dicom_dictionary::tags;
 
     #[test]
     fn iterates_in_ascending_tag_order_regardless_of_insertion_order() {
         // Covers: REQ-OBJ-0001
         let mut set = Dataset::new();
+        set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, Vec::new()));
         set.insert(DataElement::bytes(
-            Tag::new(0x0010, 0x0010),
-            Vr::Pn,
-            Vec::new(),
-        ));
-        set.insert(DataElement::bytes(
-            Tag::new(0x0008, 0x0018),
+            tags::SOP_INSTANCE_UID,
             Vr::Ui,
             Vec::new(),
         ));
-        set.insert(DataElement::bytes(
-            Tag::new(0x0008, 0x0016),
-            Vr::Ui,
-            Vec::new(),
-        ));
+        set.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, Vec::new()));
 
         let tags: Vec<Tag> = set.iter().map(|e| e.tag).collect();
         assert_eq!(
             tags,
             vec![
-                Tag::new(0x0008, 0x0016),
-                Tag::new(0x0008, 0x0018),
-                Tag::new(0x0010, 0x0010),
+                tags::SOP_CLASS_UID,
+                tags::SOP_INSTANCE_UID,
+                tags::PATIENT_NAME,
             ]
         );
     }
@@ -158,7 +152,7 @@ mod tests {
     #[test]
     fn insert_replaces_same_tag() {
         // Covers: REQ-OBJ-0001
-        let tag = Tag::new(0x0008, 0x0018);
+        let tag = tags::SOP_INSTANCE_UID;
         let mut set = Dataset::new();
         assert!(
             set.insert(DataElement::bytes(tag, Vr::Ui, vec![1, 2]))
@@ -176,18 +170,18 @@ mod tests {
     fn nested_fixture() -> Dataset {
         let mut instance = Dataset::new();
         instance.insert(DataElement::bytes(
-            Tag::new(0x0008, 0x1155),
+            tags::REFERENCED_SOP_INSTANCE_UID,
             Vr::Ui,
             b"1.2.3\0".to_vec(),
         ));
         let mut series = Dataset::new();
         series.insert(DataElement::sequence(
-            Tag::new(0x0008, 0x114A),
+            tags::REFERENCED_INSTANCE_SEQUENCE,
             vec![Dataset::new(), instance],
         ));
         let mut set = Dataset::new();
         set.insert(DataElement::sequence(
-            Tag::new(0x0008, 0x1115),
+            tags::REFERENCED_SERIES_SEQUENCE,
             vec![series],
         ));
         set
@@ -197,58 +191,62 @@ mod tests {
     fn item_reaches_into_a_sequence() {
         // Covers: REQ-OBJ-0009
         let set = nested_fixture();
-        let series = set.item(Tag::new(0x0008, 0x1115), 0).expect("first item");
+        let series = set
+            .item(tags::REFERENCED_SERIES_SEQUENCE, 0)
+            .expect("first item");
         assert_eq!(series.len(), 1);
         assert!(
-            set.item(Tag::new(0x0008, 0x1115), 1).is_none(),
+            set.item(tags::REFERENCED_SERIES_SEQUENCE, 1).is_none(),
             "no second item"
         );
         assert!(
-            set.item(Tag::new(0x0008, 0x1155), 0).is_none(),
+            set.item(tags::REFERENCED_SOP_INSTANCE_UID, 0).is_none(),
             "absent tag"
         );
 
-        let instances = Tag::new(0x0008, 0x114A);
+        let instances = tags::REFERENCED_INSTANCE_SEQUENCE;
         assert!(series.item(instances, 0).expect("empty item").is_empty());
         assert_eq!(series.item(instances, 1).map(Dataset::len), Some(1));
 
         // Not a sequence: no items.
         let mut flat = Dataset::new();
-        flat.insert(DataElement::bytes(
-            Tag::new(0x0010, 0x0010),
-            Vr::Pn,
-            Vec::new(),
-        ));
-        assert!(flat.item(Tag::new(0x0010, 0x0010), 0).is_none());
+        flat.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, Vec::new()));
+        assert!(flat.item(tags::PATIENT_NAME, 0).is_none());
     }
 
     #[test]
     fn get_path_follows_tag_and_index_steps() {
         // Covers: REQ-OBJ-0009
         let set = nested_fixture();
-        let path = [(Tag::new(0x0008, 0x1115), 0), (Tag::new(0x0008, 0x114A), 1)];
+        let path = [
+            (tags::REFERENCED_SERIES_SEQUENCE, 0),
+            (tags::REFERENCED_INSTANCE_SEQUENCE, 1),
+        ];
         let uid = set
-            .get_path(&path, Tag::new(0x0008, 0x1155))
+            .get_path(&path, tags::REFERENCED_SOP_INSTANCE_UID)
             .expect("found");
         assert_eq!(uid.value_bytes(), Some(&b"1.2.3\0"[..]));
 
         // Wrong item, wrong index, wrong tag: all None.
-        let wrong_item = [(Tag::new(0x0008, 0x1115), 0), (Tag::new(0x0008, 0x114A), 0)];
+        let wrong_item = [
+            (tags::REFERENCED_SERIES_SEQUENCE, 0),
+            (tags::REFERENCED_INSTANCE_SEQUENCE, 0),
+        ];
         assert!(
-            set.get_path(&wrong_item, Tag::new(0x0008, 0x1155))
+            set.get_path(&wrong_item, tags::REFERENCED_SOP_INSTANCE_UID)
                 .is_none()
         );
-        let wrong_index = [(Tag::new(0x0008, 0x1115), 7)];
+        let wrong_index = [(tags::REFERENCED_SERIES_SEQUENCE, 7)];
         assert!(
-            set.get_path(&wrong_index, Tag::new(0x0008, 0x114A))
+            set.get_path(&wrong_index, tags::REFERENCED_INSTANCE_SEQUENCE)
                 .is_none()
         );
-        assert!(set.get_path(&path, Tag::new(0x0010, 0x0010)).is_none());
+        assert!(set.get_path(&path, tags::PATIENT_NAME).is_none());
 
         // Empty path is a plain lookup.
         assert_eq!(
-            set.get_path(&[], Tag::new(0x0008, 0x1115)),
-            set.get(Tag::new(0x0008, 0x1115))
+            set.get_path(&[], tags::REFERENCED_SERIES_SEQUENCE),
+            set.get(tags::REFERENCED_SERIES_SEQUENCE)
         );
     }
 }

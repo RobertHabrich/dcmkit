@@ -125,7 +125,8 @@ const fn is_textual(vr: Vr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::format_file;
-    use dicom_core::{Tag, Vr};
+    use dicom_core::Vr;
+    use dicom_dictionary::tags;
     use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
 
     #[test]
@@ -133,21 +134,17 @@ mod tests {
         // Covers: REQ-TOOL-0001
         let mut meta = Dataset::new();
         meta.insert(DataElement::bytes(
-            Tag::new(0x0002, 0x0010),
+            tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
             b"1.2.840.10008.1.2.1\0".to_vec(),
         ));
         let mut dataset = Dataset::new();
         dataset.insert(DataElement::bytes(
-            Tag::new(0x0010, 0x0010),
+            tags::PATIENT_NAME,
             Vr::Pn,
             b"DOE^JOHN".to_vec(),
         ));
-        dataset.insert(DataElement::bytes(
-            Tag::new(0x7FE0, 0x0010),
-            Vr::Ow,
-            vec![0xAB; 4],
-        ));
+        dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0xAB; 4]));
 
         let text = format_file(&DicomFile::new(FileMeta::new(meta), dataset));
 
@@ -166,13 +163,13 @@ mod tests {
         // Covers: REQ-TOOL-0001, REQ-OBJ-0009
         let mut item = Dataset::new();
         item.insert(DataElement::bytes(
-            Tag::new(0x0008, 0x1155),
+            tags::REFERENCED_SOP_INSTANCE_UID,
             Vr::Ui,
             b"1.2.3\0".to_vec(),
         ));
         let mut dataset = Dataset::new();
         dataset.insert(DataElement::sequence(
-            Tag::new(0x0008, 0x1140),
+            tags::REFERENCED_IMAGE_SEQUENCE,
             vec![item, Dataset::new()],
         ));
 

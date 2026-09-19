@@ -23,11 +23,12 @@ use dicom_core::{Tag, Vr};
 /// # Examples
 /// ```
 /// use dicom_core::{Tag, Vr};
+/// use dicom_dictionary::tags;
 /// use dicom_encoding::implicit_vr;
 ///
-/// assert_eq!(implicit_vr(Tag::new(0x0010, 0x0010)), Vr::Pn); // Patient's Name
-/// assert_eq!(implicit_vr(Tag::new(0x7FE0, 0x0010)), Vr::Ow); // Pixel Data: "OB or OW" → OW
-/// assert_eq!(implicit_vr(Tag::new(0x0028, 0x0106)), Vr::Us); // "US or SS" → US
+/// assert_eq!(implicit_vr(tags::PATIENT_NAME), Vr::Pn);
+/// assert_eq!(implicit_vr(tags::PIXEL_DATA), Vr::Ow); // "OB or OW" → OW
+/// assert_eq!(implicit_vr(tags::SMALLEST_IMAGE_PIXEL_VALUE), Vr::Us); // "US or SS" → US
 /// assert_eq!(implicit_vr(Tag::new(0x0009, 0x0010)), Vr::Lo); // private creator
 /// assert_eq!(implicit_vr(Tag::new(0x0009, 0x1001)), Vr::Un); // private data element
 /// ```
@@ -59,15 +60,16 @@ const fn is_private_creator(tag: Tag) -> bool {
 mod tests {
     use super::implicit_vr;
     use dicom_core::{Tag, Vr};
+    use dicom_dictionary::tags;
     use dicom_dictionary::{entries, repeating_entries};
 
     #[test]
     fn single_vr_entries_use_the_dictionary_vr() {
         // Covers: REQ-ENC-0004
-        assert_eq!(implicit_vr(Tag::new(0x0010, 0x0010)), Vr::Pn);
-        assert_eq!(implicit_vr(Tag::new(0x0008, 0x0016)), Vr::Ui);
-        assert_eq!(implicit_vr(Tag::new(0x0028, 0x0010)), Vr::Us);
-        assert_eq!(implicit_vr(Tag::new(0x0008, 0x1140)), Vr::Sq);
+        assert_eq!(implicit_vr(tags::PATIENT_NAME), Vr::Pn);
+        assert_eq!(implicit_vr(tags::SOP_CLASS_UID), Vr::Ui);
+        assert_eq!(implicit_vr(tags::ROWS), Vr::Us);
+        assert_eq!(implicit_vr(tags::REFERENCED_IMAGE_SEQUENCE), Vr::Sq);
         // A repeating-group entry resolves through its pattern.
         assert_eq!(implicit_vr(Tag::new(0x6002, 0x0010)), Vr::Us); // Overlay Rows
     }
@@ -75,19 +77,19 @@ mod tests {
     #[test]
     fn ob_or_ow_resolves_to_ow_per_annex_a1() {
         // Covers: REQ-ENC-0004
-        assert_eq!(implicit_vr(Tag::new(0x7FE0, 0x0010)), Vr::Ow); // Pixel Data
-        assert_eq!(implicit_vr(Tag::new(0x6000, 0x3000)), Vr::Ow); // Overlay Data
+        assert_eq!(implicit_vr(tags::PIXEL_DATA), Vr::Ow); // Pixel Data
+        assert_eq!(implicit_vr(tags::OVERLAY_DATA), Vr::Ow); // Overlay Data
         assert_eq!(implicit_vr(Tag::new(0x6004, 0x3000)), Vr::Ow); // Overlay Data, 3rd plane
-        assert_eq!(implicit_vr(Tag::new(0x5400, 0x1010)), Vr::Ow); // Waveform Data
+        assert_eq!(implicit_vr(tags::WAVEFORM_DATA), Vr::Ow); // Waveform Data
     }
 
     #[test]
     fn other_multi_vr_entries_use_the_first_vr() {
         // Covers: REQ-ENC-0004
-        assert_eq!(implicit_vr(Tag::new(0x0028, 0x0106)), Vr::Us); // US or SS
-        assert_eq!(implicit_vr(Tag::new(0x0028, 0x3002)), Vr::Us); // LUT Descriptor, US or SS
-        assert_eq!(implicit_vr(Tag::new(0x0028, 0x3006)), Vr::Us); // LUT Data, US or OW
-        assert_eq!(implicit_vr(Tag::new(0x0028, 0x1200)), Vr::Us); // US or SS or OW (retired)
+        assert_eq!(implicit_vr(tags::SMALLEST_IMAGE_PIXEL_VALUE), Vr::Us); // US or SS
+        assert_eq!(implicit_vr(tags::LUT_DESCRIPTOR), Vr::Us); // LUT Descriptor, US or SS
+        assert_eq!(implicit_vr(tags::LUT_DATA), Vr::Us); // LUT Data, US or OW
+        assert_eq!(implicit_vr(tags::GRAY_LOOKUP_TABLE_DATA), Vr::Us); // US or SS or OW (retired)
     }
 
     #[test]
@@ -115,7 +117,10 @@ mod tests {
             Vr::Ul,
             "private group length"
         );
-        assert_eq!(implicit_vr(Tag::new(0x0002, 0x0000)), Vr::Ul);
+        assert_eq!(
+            implicit_vr(tags::FILE_META_INFORMATION_GROUP_LENGTH),
+            Vr::Ul
+        );
     }
 
     #[test]
@@ -146,14 +151,14 @@ mod tests {
             Vr::Un,
             "not in the dictionary"
         );
-        assert_eq!(implicit_vr(Tag::new(0xFFFE, 0xE000)), Vr::Un, "Item");
+        assert_eq!(implicit_vr(tags::ITEM), Vr::Un, "Item");
         assert_eq!(
-            implicit_vr(Tag::new(0xFFFE, 0xE00D)),
+            implicit_vr(tags::ITEM_DELIMITATION_ITEM),
             Vr::Un,
             "Item Delimitation Item"
         );
         assert_eq!(
-            implicit_vr(Tag::new(0xFFFE, 0xE0DD)),
+            implicit_vr(tags::SEQUENCE_DELIMITATION_ITEM),
             Vr::Un,
             "Sequence Delimitation Item"
         );

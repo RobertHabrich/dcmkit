@@ -59,6 +59,8 @@ jobs:
         run: for f in standard/*/SHA256SUMS; do (cd "$(dirname "$f")" && sha256sum -c SHA256SUMS); done
       - name: Generated dictionary tables are current
         run: cargo xtask codegen --check
+      - name: Standard tags come from the dictionary
+        run: cargo xtask lint-tags
 
   test:
     name: test (ubuntu)

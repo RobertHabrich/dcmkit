@@ -30,6 +30,9 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 - Parsing: prefer zero-copy (borrow from the input buffer) where it doesn't hurt clarity.
 - Naming: the data-set concept is one word in code (`Dataset`, `dataset`, `read_dataset`), as in
   DCMTK/pydicom; prose keeps the standard's spelling "data set" (PS3.5 §7).
+- Tags: standard tags are `dicom_dictionary::tags::KEYWORD`, never a local constant or a
+  `Tag::new(0x…, 0x…)` literal (`cargo xtask lint-tags` gates this). `Tag::new` is for tags the
+  dictionary does not name: private tags, deliberately unknown tags, arbitrary group lengths.
 - Keep crates focused; respect the dependency layering (each depends only on those before it):
   core → dictionary → encoding → object → parser → net → services.
 

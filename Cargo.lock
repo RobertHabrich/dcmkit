@@ -40,6 +40,7 @@ name = "dcmdump"
 version = "0.0.0"
 dependencies = [
  "dicom-core",
+ "dicom-dictionary",
  "dicom-object",
  "dicom-parser",
 ]
@@ -70,6 +71,7 @@ name = "dicom-object"
 version = "0.0.0"
 dependencies = [
  "dicom-core",
+ "dicom-dictionary",
  "dicom-encoding",
 ]
 
