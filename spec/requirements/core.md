@@ -7,7 +7,7 @@
 - statement: The library shall define every VR of the current edition (AE, AS, AT, CS, DA, DS, DT, FD, FL, IS, LO, LT, OB, OD, OF, OL, OV, OW, PN, SH, SL, SQ, SS, ST, SV, TM, UC, UI, UL, UN, UR, US, UT, UV) with its character repertoire class, fixed-size or maximum length, padding character, and whether it is subject to Specific Character Set.
 
 ## REQ-CORE-0002 — Private data elements and private creators
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.8, §7.8.1
 - statement: The library shall identify tags with an odd group number as private, identify private creator elements (gggg,0010–00FF), and map a private element (gggg,xxyy) to its creator element (gggg,00xx) so that private dictionaries can be attached by creator string.
