@@ -2,21 +2,27 @@ use dicom_core::{Tag, Vr};
 use dicom_encoding::RawElement;
 
 use crate::dataset::Dataset;
+use crate::encapsulated::EncapsulatedPixelData;
 
-/// The value of a [`DataElement`]: raw bytes, or the items of a sequence (PS3.5 §7.1, §7.5).
+/// The value of a [`DataElement`]: raw bytes, the items of a sequence, or encapsulated pixel
+/// data (PS3.5 §7.1, §7.5, Annex A.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     /// The value field exactly as encoded. Typed interpretation is by VR, at a higher layer.
     Bytes(Vec<u8>),
     /// The items of a sequence, in order; each is a nested data set (PS3.5 §7.5.1).
     Sequence(Vec<Dataset>),
+    /// Encapsulated Pixel Data: the offset table and compressed fragments of an undefined-length
+    /// (7FE0,0010) (PS3.5 Annex A.4).
+    Encapsulated(EncapsulatedPixelData),
 }
 
 /// A data element of the object model: a tag, its VR, and a [`Value`] (PS3.5 §7.1).
 ///
 /// Unlike [`RawElement`], a sequence's items are decoded into nested [`Dataset`]s rather than
-/// kept as bytes. A sequence element normally has VR `SQ`; an element with VR `UN` and undefined
-/// length is also decoded as a sequence (PS3.5 §6.2.2) and keeps its VR `UN`.
+/// kept as bytes, and encapsulated pixel data into its offset table and fragments. A sequence
+/// element normally has VR `SQ`; an element with VR `UN` and undefined length is also decoded as
+/// a sequence (PS3.5 §6.2.2) and keeps its VR `UN`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataElement {
     /// The element tag.
@@ -46,12 +52,18 @@ impl DataElement {
         Self::new(tag, Vr::Sq, Value::Sequence(items))
     }
 
-    /// The raw value bytes, or `None` for a sequence.
+    /// Creates an encapsulated Pixel Data (7FE0,0010) element with VR `OB` (PS3.5 Annex A.4).
+    #[must_use]
+    pub fn encapsulated_pixel_data(data: EncapsulatedPixelData) -> Self {
+        Self::new(Tag::new(0x7FE0, 0x0010), Vr::Ob, Value::Encapsulated(data))
+    }
+
+    /// The raw value bytes, or `None` for a sequence or encapsulated pixel data.
     #[must_use]
     pub fn value_bytes(&self) -> Option<&[u8]> {
         match &self.value {
             Value::Bytes(bytes) => Some(bytes),
-            Value::Sequence(_) => None,
+            Value::Sequence(_) | Value::Encapsulated(_) => None,
         }
     }
 
@@ -60,7 +72,16 @@ impl DataElement {
     pub fn items(&self) -> Option<&[Dataset]> {
         match &self.value {
             Value::Sequence(items) => Some(items),
-            Value::Bytes(_) => None,
+            Value::Bytes(_) | Value::Encapsulated(_) => None,
+        }
+    }
+
+    /// The encapsulated pixel data, or `None` for any other value.
+    #[must_use]
+    pub fn encapsulated(&self) -> Option<&EncapsulatedPixelData> {
+        match &self.value {
+            Value::Encapsulated(data) => Some(data),
+            Value::Bytes(_) | Value::Sequence(_) => None,
         }
     }
 }
@@ -75,8 +96,23 @@ impl From<RawElement> for DataElement {
 mod tests {
     use super::{DataElement, Value};
     use crate::dataset::Dataset;
+    use crate::encapsulated::EncapsulatedPixelData;
     use dicom_core::{Tag, Vr};
     use dicom_encoding::RawElement;
+
+    #[test]
+    fn encapsulated_pixel_data_exposes_its_fragments() {
+        // Covers: REQ-OBJ-0010
+        let data = EncapsulatedPixelData::new(vec![], vec![vec![1, 2], vec![3, 4]]);
+        let element = DataElement::encapsulated_pixel_data(data.clone());
+        assert_eq!(
+            (element.tag, element.vr),
+            (Tag::new(0x7FE0, 0x0010), Vr::Ob)
+        );
+        assert_eq!(element.encapsulated(), Some(&data));
+        assert_eq!(element.value_bytes(), None);
+        assert_eq!(element.items(), None);
+    }
 
     #[test]
     fn raw_element_converts_to_a_bytes_value() {

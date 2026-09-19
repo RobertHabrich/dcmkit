@@ -4,9 +4,11 @@
 //! and the main data set into an in-memory [`DicomFile`]. It is built on [`TokenReader`], a
 //! pull-based reader that yields element headers, sequence structure, and values, and lets the
 //! caller read or skip each value, so that data sets of any size can also be processed with
-//! bounded memory. Sequences are materialized as nested data sets (PS3.5 §7.5). The main data set
-//! is decoded in the transfer syntax named by (0002,0010); the little-endian explicit and implicit
-//! VR syntaxes are supported, others are rejected with [`ParseError::UnsupportedTransferSyntax`].
+//! bounded memory. Sequences are materialized as nested data sets (PS3.5 §7.5) and encapsulated
+//! Pixel Data as its offset table and fragments, never decoded (PS3.5 Annex A.4). The main data
+//! set is decoded in the transfer syntax named by (0002,0010); the little-endian explicit and
+//! implicit VR syntaxes are supported, others are rejected with
+//! [`ParseError::UnsupportedTransferSyntax`].
 
 mod error;
 mod token;
@@ -16,7 +18,7 @@ pub use token::{Token, TokenReader};
 
 use dicom_core::{Tag, Vr};
 use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element};
-use dicom_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
+use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
 
 const PREAMBLE_LEN: usize = 128;
 const GROUP_LENGTH_TAG: Tag = Tag::new(0x0002, 0x0000);
@@ -99,6 +101,15 @@ fn read_dataset(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<Dataset, 
                     Value::Sequence(items),
                 ));
             }
+            Token::Element { header, .. } if header.length == Length::Undefined => {
+                // The reader admits undefined length only for sequences and Pixel Data.
+                let data = read_encapsulated(tokens)?;
+                set.insert(DataElement::new(
+                    header.tag,
+                    header.vr,
+                    Value::Encapsulated(data),
+                ));
+            }
             Token::Element { header, .. } => {
                 let value = tokens.read_value()?.to_vec();
                 set.insert(DataElement::bytes(header.tag, header.vr, value));
@@ -107,9 +118,43 @@ fn read_dataset(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<Dataset, 
             Token::ItemStart { .. }
             | Token::ItemEnd { .. }
             | Token::SequenceEnd { .. }
+            | Token::OffsetTable { .. }
             | Token::Fragment { .. } => {
                 return Err(ParseError::UnexpectedToken {
                     offset: token.offset(),
+                });
+            }
+        }
+    }
+}
+
+/// Reads the offset table and fragments of encapsulated Pixel Data whose element token was just
+/// yielded, up to its end (PS3.5 Annex A.4).
+fn read_encapsulated(tokens: &mut TokenReader<'_>) -> Result<EncapsulatedPixelData, ParseError> {
+    let mut data = EncapsulatedPixelData::default();
+    loop {
+        match tokens.next_token()? {
+            Some(Token::OffsetTable { offset, .. }) => {
+                let table = tokens.read_value()?;
+                // Table A.4-1: 32-bit unsigned little-endian byte offsets, one per frame.
+                if table.len() % 4 != 0 {
+                    return Err(ParseError::InvalidOffsetTable { offset });
+                }
+                data.offset_table = table
+                    .chunks_exact(4)
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+            }
+            Some(Token::Fragment { .. }) => data.fragments.push(tokens.read_value()?.to_vec()),
+            Some(Token::SequenceEnd { .. }) => return Ok(data),
+            Some(token) => {
+                return Err(ParseError::UnexpectedToken {
+                    offset: token.offset(),
+                });
+            }
+            None => {
+                return Err(ParseError::UnexpectedToken {
+                    offset: tokens.position(),
                 });
             }
         }
@@ -152,6 +197,7 @@ mod tests {
     use super::{ParseError, TokenError, read_file};
     use dicom_core::{Tag, Vr};
     use dicom_encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
+    use dicom_object::DataElement;
 
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
     fn build_file(meta: &[RawElement], dataset: &[RawElement]) -> Vec<u8> {
@@ -417,6 +463,93 @@ mod tests {
             Err(ParseError::Token(TokenError::UnexpectedItem {
                 offset: dataset_offset
             }))
+        );
+    }
+
+    /// Encapsulated Pixel Data: an undefined-length OB (7FE0,0010) with the given offset table
+    /// and fragments (PS3.5 Annex A.4).
+    fn encapsulated_pixel_data(offset_table: &[u32], fragments: &[&[u8]]) -> Vec<u8> {
+        fn item(content: &[u8], out: &mut Vec<u8>) {
+            out.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0]);
+            out.extend_from_slice(&u32::try_from(content.len()).unwrap().to_le_bytes());
+            out.extend_from_slice(content);
+        }
+        let mut out = vec![
+            0xE0, 0x7F, 0x10, 0x00, b'O', b'B', 0, 0, 0xFF, 0xFF, 0xFF, 0xFF,
+        ];
+        let table: Vec<u8> = offset_table.iter().flat_map(|o| o.to_le_bytes()).collect();
+        item(&table, &mut out);
+        for fragment in fragments {
+            item(fragment, &mut out);
+        }
+        out.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+        out
+    }
+
+    #[test]
+    fn reads_encapsulated_pixel_data_as_offset_table_and_fragments() {
+        // Covers: REQ-ENC-0008, REQ-OBJ-0010
+        let pixel_data = Tag::new(0x7FE0, 0x0010);
+        let frames: [&[u8]; 3] = [&[0xA1; 6], &[0xB2; 4], &[0xC3; 2]];
+        for (table, number_of_frames) in [
+            (&[][..], Some(3)),       // empty BOT, one fragment per frame
+            (&[0, 14, 26][..], None), // populated BOT
+        ] {
+            let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+            bytes.extend_from_slice(&encapsulated_pixel_data(table, &frames));
+            let file = read_file(&bytes).expect("reads");
+
+            let element = file.dataset.get(pixel_data).expect("present");
+            assert_eq!(element.vr, Vr::Ob);
+            let data = element.encapsulated().expect("encapsulated");
+            assert_eq!(data.offset_table, table);
+            assert_eq!(data.fragments, frames.map(<[u8]>::to_vec));
+            assert_eq!(data.frame_count(number_of_frames), Some(3));
+            assert_eq!(
+                data.frame_fragments(1, number_of_frames),
+                Some(&[vec![0xB2; 4]][..])
+            );
+        }
+    }
+
+    #[test]
+    fn multi_fragment_frames_follow_the_offset_table() {
+        // Covers: REQ-ENC-0008, REQ-OBJ-0010
+        // Two frames: the first spans two fragments (offsets 0 and 14), the second starts at 26.
+        let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+        bytes.extend_from_slice(&encapsulated_pixel_data(
+            &[0, 26],
+            &[&[1; 6], &[2; 4], &[3; 2]],
+        ));
+        let file = read_file(&bytes).expect("reads");
+        let data = file
+            .dataset
+            .get(Tag::new(0x7FE0, 0x0010))
+            .and_then(DataElement::encapsulated)
+            .expect("encapsulated");
+        assert_eq!(data.frame_count(None), Some(2));
+        assert_eq!(
+            data.frame_fragments(0, None),
+            Some(&[vec![1; 6], vec![2; 4]][..])
+        );
+        assert_eq!(data.frame_fragments(1, None), Some(&[vec![3; 2]][..]));
+    }
+
+    #[test]
+    fn offset_table_not_a_multiple_of_four_bytes_is_an_error() {
+        // Covers: REQ-ENC-0008, REQ-PARSE-0006
+        let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+        let table_offset = u64::try_from(bytes.len() + 12).expect("fits");
+        bytes.extend_from_slice(&[
+            0xE0, 0x7F, 0x10, 0x00, b'O', b'B', 0, 0, 0xFF, 0xFF, 0xFF, 0xFF,
+        ]);
+        bytes.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        bytes.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+        assert_eq!(
+            read_file(&bytes),
+            Err(ParseError::InvalidOffsetTable {
+                offset: table_offset
+            })
         );
     }
 

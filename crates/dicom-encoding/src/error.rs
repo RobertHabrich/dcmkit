@@ -10,9 +10,12 @@ pub enum DecodeError {
     #[error("unknown VR code {0:?}")]
     UnknownVr([u8; 2]),
 
-    /// A value used the undefined length `0xFFFFFFFF` with a VR other than SQ or UN; encapsulated
-    /// pixel data is not supported yet (#21).
-    #[error("undefined-length values are only supported for SQ and UN")]
+    /// A value used the undefined length `0xFFFFFFFF` where it is not supported: [`decode_element`]
+    /// never does, and the streaming reader in `dicom-parser` allows it only for SQ, for UN
+    /// (PS3.5 §6.2.2), and for Pixel Data (7FE0,0010) in its encapsulated form (PS3.5 Annex A.4).
+    ///
+    /// [`decode_element`]: crate::decode_element
+    #[error("undefined length is only supported for SQ, UN, and encapsulated Pixel Data")]
     UndefinedLengthUnsupported,
 
     /// An Item Delimitation Item or Sequence Delimitation Item carried a non-zero length, which

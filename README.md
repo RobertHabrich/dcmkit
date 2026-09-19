@@ -71,7 +71,8 @@ cargo run -p dcmdump -- path/to/file.dcm
 
 Supported transfer syntaxes: Explicit VR Little Endian and Implicit VR Little Endian; other
 transfer syntaxes are reported as unsupported. Sequences (defined and undefined length, nested)
-are listed with their items; encapsulated pixel data is not supported yet.
+are listed with their items; encapsulated pixel data is summarized as its offset table and
+fragments (the compressed bit stream is not decoded).
 
 ## License
 

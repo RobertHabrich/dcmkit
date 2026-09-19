@@ -43,7 +43,7 @@
 - statement: Item contents shall be decoded as a nested data set using the transfer syntax of the enclosing data set; item and delimitation tags shall be decoded as tag plus 4-byte length with no VR field regardless of the enclosing transfer syntax.
 
 ## REQ-ENC-0008 — Encapsulated pixel data fragments
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 Annex A.4 (Tables A.4-1, A.4-2)
 - statement: The decoder shall decode undefined-length Pixel Data (7FE0,0010) as a Basic Offset Table item followed by one or more fragment items delimited by a Sequence Delimitation Item, exposing the offset table and each fragment's bytes without decoding the compressed bit stream.

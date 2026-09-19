@@ -1,7 +1,7 @@
 //! Pull-based token reader over a DICOM data-set byte stream (PS3.5 §7.1, §7.5, Annex A.4).
 
 use dicom_core::{Tag, Vr};
-use dicom_dictionary::tags::{ITEM_DELIMITATION_ITEM, SEQUENCE_DELIMITATION_ITEM};
+use dicom_dictionary::tags::{ITEM_DELIMITATION_ITEM, PIXEL_DATA, SEQUENCE_DELIMITATION_ITEM};
 use dicom_encoding::{
     ByteReader, DecodeError, ElementHeader, Header, Length, TransferSyntax, decode_header,
 };
@@ -43,17 +43,25 @@ pub enum Token {
         offset: u64,
     },
     /// The end of a sequence: a Sequence Delimitation Item (FFFE,E0DD) for an undefined-length
-    /// sequence, or the point where a defined-length sequence's content ends (PS3.5 §7.5.2).
+    /// sequence or for encapsulated pixel data, or the point where a defined-length sequence's
+    /// content ends (PS3.5 §7.5.2, Annex A.4).
     SequenceEnd {
         /// Offset of the delimiter tag, or of the first byte after a defined-length sequence.
         offset: u64,
     },
+    /// The Basic Offset Table item: the first item of undefined-length Pixel Data (7FE0,0010)
+    /// (PS3.5 Annex A.4, Table A.4-1). Its bytes — zero or more 32-bit little-endian byte offsets,
+    /// one per frame — follow: consume them with [`TokenReader::read_value`] or
+    /// [`TokenReader::skip_value`]. A [`Token::Fragment`] follows for each fragment.
+    OffsetTable {
+        /// Offset of the item tag.
+        offset: u64,
+        /// Byte length of the table; zero for an empty table.
+        length: u32,
+    },
     /// A pixel-data fragment item inside undefined-length Pixel Data (PS3.5 Annex A.4). The
     /// fragment bytes follow: consume them with [`TokenReader::read_value`] or
-    /// [`TokenReader::skip_value`].
-    ///
-    /// Deferred (#21): not yet produced; undefined-length pixel data fails with
-    /// [`DecodeError::UndefinedLengthUnsupported`].
+    /// [`TokenReader::skip_value`]. The last fragment is followed by a [`Token::SequenceEnd`].
     Fragment {
         /// Offset of the fragment's item tag.
         offset: u64,
@@ -71,6 +79,7 @@ impl Token {
             | Self::ItemStart { offset, .. }
             | Self::ItemEnd { offset }
             | Self::SequenceEnd { offset }
+            | Self::OffsetTable { offset, .. }
             | Self::Fragment { offset, .. } => *offset,
         }
     }
@@ -81,6 +90,11 @@ impl Token {
 enum FrameKind {
     Sequence,
     Item,
+    /// Undefined-length Pixel Data: an offset table item and fragment items (PS3.5 Annex A.4).
+    /// `offset_table_seen` is `false` until its first item has been yielded.
+    PixelData {
+        offset_table_seen: bool,
+    },
 }
 
 /// An open sequence or item the reader is inside of.
@@ -113,12 +127,13 @@ struct Frame {
 /// and undefined lengths yield the same tokens; for defined lengths the end tokens are
 /// synthesized where the content ends. Items are decoded in the enclosing transfer syntax,
 /// except inside an undefined-length `UN` element, whose items are Implicit VR Little Endian
-/// (PS3.5 §6.2.2). The reader validates the nesting and reports structural errors as
-/// [`TokenError`]s with byte offsets.
+/// (PS3.5 §6.2.2). Undefined-length Pixel Data (7FE0,0010) — the encapsulated format of PS3.5
+/// Annex A.4 — yields an [`OffsetTable`](Token::OffsetTable), one [`Fragment`](Token::Fragment)
+/// per fragment, and a [`SequenceEnd`](Token::SequenceEnd); the compressed bit stream is never
+/// decoded. The reader validates the nesting and reports structural errors as [`TokenError`]s
+/// with byte offsets.
 ///
-/// The reader decodes the little-endian transfer syntaxes, explicit and implicit VR;
-/// undefined-length pixel data is rejected with [`DecodeError::UndefinedLengthUnsupported`] until
-/// encapsulated pixel data (#21) lands.
+/// The reader decodes the little-endian transfer syntaxes, explicit and implicit VR.
 ///
 /// # Examples
 /// ```
@@ -148,8 +163,9 @@ pub struct TokenReader<'a> {
 }
 
 impl<'a> TokenReader<'a> {
-    /// The maximum number of nested sequences and items the reader will open: a sequence and
-    /// each of its items count one level each, so this allows sequences nested 128 deep.
+    /// The maximum number of nested sequences, items, and encapsulated pixel data elements the
+    /// reader will open: a sequence and each of its items count one level each, so this allows
+    /// sequences nested 128 deep.
     ///
     /// Deeper nesting is reported as [`TokenError::NestingTooDeep`]. The limit keeps a recursive
     /// consumer's stack bounded on hostile input (REQ-PARSE-0006).
@@ -197,7 +213,7 @@ impl<'a> TokenReader<'a> {
         self.reader.remaining()
     }
 
-    /// How many sequences and items are currently open.
+    /// How many sequences, items, and encapsulated pixel data elements are currently open.
     #[must_use]
     pub fn depth(&self) -> usize {
         self.frames.len()
@@ -219,7 +235,8 @@ impl<'a> TokenReader<'a> {
             self.frames.pop();
             return Ok(Some(match kind {
                 FrameKind::Item => Token::ItemEnd { offset },
-                FrameKind::Sequence => Token::SequenceEnd { offset },
+                // Pixel data frames are always undefined-length, so never end here.
+                FrameKind::Sequence | FrameKind::PixelData { .. } => Token::SequenceEnd { offset },
             }));
         }
 
@@ -231,6 +248,9 @@ impl<'a> TokenReader<'a> {
                         opened_at: frame.opened_at,
                     },
                     FrameKind::Item => TokenError::UnterminatedItem {
+                        opened_at: frame.opened_at,
+                    },
+                    FrameKind::PixelData { .. } => TokenError::UnterminatedPixelData {
                         opened_at: frame.opened_at,
                     },
                 }),
@@ -254,55 +274,108 @@ impl<'a> TokenReader<'a> {
         let enclosing = self.frames.last().map(|frame| frame.kind);
 
         match header {
-            Header::Item(length) => {
-                if enclosing != Some(FrameKind::Sequence) {
-                    return Err(TokenError::UnexpectedItem { offset });
-                }
-                self.open_frame(FrameKind::Item, offset, length, None)?;
-                Ok(Some(Token::ItemStart { offset, length }))
-            }
+            Header::Item(length) => self.item_token(offset, length, enclosing).map(Some),
             Header::ItemDelimiter => {
                 self.close_frame(FrameKind::Item, offset, ITEM_DELIMITATION_ITEM)?;
                 Ok(Some(Token::ItemEnd { offset }))
             }
             Header::SequenceDelimiter => {
-                self.close_frame(FrameKind::Sequence, offset, SEQUENCE_DELIMITATION_ITEM)?;
+                self.close_sequence_or_pixel_data(offset)?;
                 Ok(Some(Token::SequenceEnd { offset }))
             }
-            Header::Element(header) => {
-                if enclosing == Some(FrameKind::Sequence) {
-                    return Err(TokenError::ElementInSequence {
-                        offset,
-                        tag: header.tag,
-                    });
+            Header::Element(header) => self.element_token(offset, header, enclosing).map(Some),
+        }
+    }
+
+    /// Handles an Item (FFFE,E000) header at `offset`: the start of a sequence item, or the
+    /// offset table or a fragment of encapsulated pixel data.
+    fn item_token(
+        &mut self,
+        offset: u64,
+        length: Length,
+        enclosing: Option<FrameKind>,
+    ) -> Result<Token, TokenError> {
+        match enclosing {
+            Some(FrameKind::Sequence) => {
+                self.open_frame(FrameKind::Item, offset, length, None)?;
+                Ok(Token::ItemStart { offset, length })
+            }
+            Some(FrameKind::PixelData { offset_table_seen }) => {
+                // Offset table and fragments are plain byte runs with defined lengths
+                // (PS3.5 Annex A.4, Tables A.4-1 and A.4-2).
+                let Length::Defined(length) = length else {
+                    return Err(TokenError::FragmentWithUndefinedLength { offset });
+                };
+                self.pending_value = Some(self.checked_content_length(offset, length)?);
+                if offset_table_seen {
+                    Ok(Token::Fragment { offset, length })
+                } else {
+                    self.mark_offset_table_seen();
+                    Ok(Token::OffsetTable { offset, length })
                 }
-                match (header.vr, header.length) {
-                    (Vr::Sq, length) => {
-                        self.open_frame(FrameKind::Sequence, offset, length, None)?;
-                    }
-                    // UN of undefined length: a sequence whose items are Implicit VR LE.
-                    (Vr::Un, Length::Undefined) => {
-                        self.open_frame(
-                            FrameKind::Sequence,
-                            offset,
-                            Length::Undefined,
-                            Some(TransferSyntax::ImplicitVrLittleEndian),
-                        )?;
-                    }
-                    (_, Length::Defined(n)) => {
-                        self.pending_value = Some(self.checked_content_length(offset, n)?);
-                    }
-                    // Deferred (#21): encapsulated pixel data fragments.
-                    (_, Length::Undefined) => {
-                        return Err(TokenError::Decode {
-                            offset,
-                            source: DecodeError::UndefinedLengthUnsupported,
-                        });
-                    }
-                }
-                Ok(Some(Token::Element { offset, header }))
+            }
+            None | Some(FrameKind::Item) => Err(TokenError::UnexpectedItem { offset }),
+        }
+    }
+
+    /// Handles a data element header at `offset`: announces its value, or opens the sequence or
+    /// encapsulated pixel data it starts.
+    fn element_token(
+        &mut self,
+        offset: u64,
+        header: ElementHeader,
+        enclosing: Option<FrameKind>,
+    ) -> Result<Token, TokenError> {
+        match enclosing {
+            Some(FrameKind::Sequence) => {
+                return Err(TokenError::ElementInSequence {
+                    offset,
+                    tag: header.tag,
+                });
+            }
+            Some(FrameKind::PixelData { .. }) => {
+                return Err(TokenError::ElementInPixelData {
+                    offset,
+                    tag: header.tag,
+                });
+            }
+            None | Some(FrameKind::Item) => {}
+        }
+        match (header.vr, header.length) {
+            (Vr::Sq, length) => {
+                self.open_frame(FrameKind::Sequence, offset, length, None)?;
+            }
+            // UN of undefined length: a sequence whose items are Implicit VR LE.
+            (Vr::Un, Length::Undefined) => {
+                self.open_frame(
+                    FrameKind::Sequence,
+                    offset,
+                    Length::Undefined,
+                    Some(TransferSyntax::ImplicitVrLittleEndian),
+                )?;
+            }
+            (_, Length::Defined(n)) => {
+                self.pending_value = Some(self.checked_content_length(offset, n)?);
+            }
+            // Undefined-length Pixel Data is encapsulated (PS3.5 Annex A.4).
+            (_, Length::Undefined) if header.tag == PIXEL_DATA => {
+                self.open_frame(
+                    FrameKind::PixelData {
+                        offset_table_seen: false,
+                    },
+                    offset,
+                    Length::Undefined,
+                    None,
+                )?;
+            }
+            (_, Length::Undefined) => {
+                return Err(TokenError::Decode {
+                    offset,
+                    source: DecodeError::UndefinedLengthUnsupported,
+                });
             }
         }
+        Ok(Token::Element { offset, header })
     }
 
     /// Borrows the value announced by the last token, zero-copy, and advances past it.
@@ -403,6 +476,42 @@ impl<'a> TokenReader<'a> {
                 offset,
                 tag: delimiter,
             }),
+        }
+    }
+
+    /// Closes the innermost frame on a Sequence Delimitation Item, which must be an
+    /// undefined-length sequence or encapsulated pixel data that has had its offset table.
+    fn close_sequence_or_pixel_data(&mut self, offset: u64) -> Result<(), TokenError> {
+        match self.frames.last() {
+            Some(frame) if frame.end.is_none() => match frame.kind {
+                FrameKind::Sequence
+                | FrameKind::PixelData {
+                    offset_table_seen: true,
+                } => {
+                    self.frames.pop();
+                    Ok(())
+                }
+                FrameKind::PixelData {
+                    offset_table_seen: false,
+                } => Err(TokenError::MissingOffsetTable { offset }),
+                FrameKind::Item => Err(TokenError::UnexpectedDelimiter {
+                    offset,
+                    tag: SEQUENCE_DELIMITATION_ITEM,
+                }),
+            },
+            _ => Err(TokenError::UnexpectedDelimiter {
+                offset,
+                tag: SEQUENCE_DELIMITATION_ITEM,
+            }),
+        }
+    }
+
+    /// Records that the innermost pixel data frame has yielded its Basic Offset Table.
+    fn mark_offset_table_seen(&mut self) {
+        if let Some(frame) = self.frames.last_mut()
+            && let FrameKind::PixelData { offset_table_seen } = &mut frame.kind
+        {
+            *offset_table_seen = true;
         }
     }
 }
@@ -532,7 +641,7 @@ mod tests {
         out
     }
 
-    /// A compact rendering of a token stream: `E<tag>`, `I`, `/I`, `/S`, `F`.
+    /// A compact rendering of a token stream: `E<tag>`, `I`, `/I`, `/S`, `T<len>`, `F<len>`.
     fn shape(tokens: &[Token]) -> Vec<String> {
         tokens
             .iter()
@@ -541,9 +650,26 @@ mod tests {
                 Token::ItemStart { .. } => "I".to_string(),
                 Token::ItemEnd { .. } => "/I".to_string(),
                 Token::SequenceEnd { .. } => "/S".to_string(),
-                Token::Fragment { .. } => "F".to_string(),
+                Token::OffsetTable { length, .. } => format!("T{length}"),
+                Token::Fragment { length, .. } => format!("F{length}"),
             })
             .collect()
+    }
+
+    const PIXEL_DATA: Tag = Tag::new(0x7FE0, 0x0010);
+
+    /// Encapsulated Pixel Data (PS3.5 Annex A.4): an undefined-length OB element holding the
+    /// offset table item, one item per fragment, and a Sequence Delimitation Item.
+    fn encapsulated(offset_table: &[u32], fragments: &[&[u8]]) -> Vec<u8> {
+        let mut out = Vec::new();
+        long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut out);
+        let table: Vec<u8> = offset_table.iter().flat_map(|o| o.to_le_bytes()).collect();
+        out.extend_from_slice(&item_defined(&table));
+        for fragment in fragments {
+            out.extend_from_slice(&item_defined(fragment));
+        }
+        tag_and_length(SEQUENCE_DELIMITER, 0, &mut out);
+        out
     }
 
     #[test]
@@ -705,16 +831,166 @@ mod tests {
     }
 
     #[test]
-    fn undefined_length_pixel_data_is_rejected_until_fragments_land() {
-        // Covers: REQ-PARSE-0005
+    fn undefined_length_is_rejected_outside_sq_un_and_pixel_data() {
+        // Covers: REQ-PARSE-0005, REQ-PARSE-0006
         let mut bytes = Vec::new();
-        long_header(Tag::new(0x7FE0, 0x0010), *b"OB", UNDEFINED, &mut bytes);
+        long_header(Tag::new(0x0042, 0x0011), *b"OB", UNDEFINED, &mut bytes); // Encapsulated Document
         let mut tokens = TokenReader::new(&bytes, EXPLICIT);
         assert_eq!(
             tokens.next_token(),
             Err(TokenError::Decode {
                 offset: 0,
                 source: DecodeError::UndefinedLengthUnsupported
+            })
+        );
+    }
+
+    #[test]
+    fn encapsulated_pixel_data_yields_offset_table_and_fragments() {
+        // Covers: REQ-ENC-0008, REQ-PARSE-0005
+        let mut bytes = encapsulated(&[], &[&[0xA1; 6], &[0xB2; 4]]);
+        bytes.extend_from_slice(&encode_all(&[element(0x0010, 0x0010, Vr::Pn, b"DOE ")]));
+
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        let mut seen = Vec::new();
+        let mut fragments: Vec<&[u8]> = Vec::new();
+        while let Some(token) = tokens.next_token().expect("token") {
+            seen.push(token);
+            match token {
+                Token::OffsetTable { .. } => assert_eq!(tokens.read_value().expect("table"), b""),
+                Token::Fragment { .. } => fragments.push(tokens.read_value().expect("fragment")),
+                _ => {}
+            }
+        }
+        assert_eq!(
+            shape(&seen),
+            ["E(7FE0,0010)", "T0", "F6", "F4", "/S", "E(0010,0010)"]
+        );
+        assert_eq!(fragments, [&[0xA1; 6][..], &[0xB2; 4][..]]);
+        // Fragment bytes alias the input rather than being copied.
+        let input = bytes.as_ptr_range();
+        assert!(fragments.iter().all(|f| input.contains(&f.as_ptr())));
+
+        // Offsets: 12-byte element header; 8-byte empty table item; 8 + 6; 8 + 4; delimiter.
+        let offsets: Vec<u64> = seen.iter().map(Token::offset).collect();
+        assert_eq!(offsets, [0, 12, 20, 34, 46, 54]);
+        let Token::Element { header, .. } = seen[0] else {
+            unreachable!()
+        };
+        assert_eq!((header.vr, header.length), (Vr::Ob, Length::Undefined));
+        assert_eq!(tokens.depth(), 0);
+    }
+
+    #[test]
+    fn populated_offset_table_is_yielded_as_bytes() {
+        // Covers: REQ-ENC-0008
+        let bytes = encapsulated(&[0, 14], &[&[1, 2, 3, 4, 5, 6], &[7, 8]]);
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        next_element(&mut tokens);
+        assert_eq!(
+            tokens.next_token().expect("table"),
+            Some(Token::OffsetTable {
+                offset: 12,
+                length: 8
+            })
+        );
+        assert_eq!(
+            tokens.read_value().expect("table bytes"),
+            [0, 0, 0, 0, 14, 0, 0, 0]
+        );
+        assert!(matches!(
+            tokens.next_token(),
+            Ok(Some(Token::Fragment { length: 6, .. }))
+        ));
+    }
+
+    #[test]
+    fn encapsulated_pixel_data_inside_a_sequence_item() {
+        // Covers: REQ-ENC-0008, REQ-ENC-0006
+        // e.g. an Icon Image Sequence item carrying encapsulated pixel data.
+        let inner = encapsulated(&[], &[&[0xC3; 2]]);
+        let bytes = sq_defined(Tag::new(0x0088, 0x0200), &item_defined(&inner));
+        let tokens = all_tokens(&bytes, EXPLICIT).expect("well-formed");
+        assert_eq!(
+            shape(&tokens),
+            [
+                "E(0088,0200)",
+                "I",
+                "E(7FE0,0010)",
+                "T0",
+                "F2",
+                "/S",
+                "/I",
+                "/S"
+            ]
+        );
+    }
+
+    #[test]
+    fn malformed_encapsulated_pixel_data_is_an_error_with_offset() {
+        // Covers: REQ-ENC-0008, REQ-PARSE-0006
+        // A fragment with undefined length.
+        let mut bytes = Vec::new();
+        long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
+        bytes.extend_from_slice(&item_defined(&[]));
+        tag_and_length(ITEM, UNDEFINED, &mut bytes);
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::FragmentWithUndefinedLength { offset: 20 })
+        );
+
+        // A data element where a fragment is due.
+        let mut bytes = Vec::new();
+        long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
+        bytes.extend_from_slice(&item_defined(&[]));
+        bytes.extend_from_slice(&uid_element());
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::ElementInPixelData {
+                offset: 20,
+                tag: REFERENCED_SOP_INSTANCE_UID
+            })
+        );
+
+        // No offset table at all: the delimiter comes first.
+        let mut bytes = Vec::new();
+        long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
+        tag_and_length(SEQUENCE_DELIMITER, 0, &mut bytes);
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::MissingOffsetTable { offset: 12 })
+        );
+
+        // An item delimiter, which has no business in pixel data.
+        let mut bytes = Vec::new();
+        long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
+        bytes.extend_from_slice(&item_defined(&[]));
+        tag_and_length(ITEM_DELIMITER, 0, &mut bytes);
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::UnexpectedDelimiter {
+                offset: 20,
+                tag: ITEM_DELIMITER
+            })
+        );
+
+        // Input ending inside the pixel data.
+        let bytes = encapsulated(&[], &[&[0xA1; 6]]);
+        assert_eq!(
+            all_tokens(&bytes[..bytes.len() - 8], EXPLICIT),
+            Err(TokenError::UnterminatedPixelData { opened_at: 0 })
+        );
+
+        // A fragment longer than the input.
+        let mut bytes = Vec::new();
+        long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
+        bytes.extend_from_slice(&item_defined(&[]));
+        tag_and_length(ITEM, 100, &mut bytes);
+        assert_eq!(
+            all_tokens(&bytes, EXPLICIT),
+            Err(TokenError::Decode {
+                offset: 20,
+                source: DecodeError::UnexpectedEof
             })
         );
     }
