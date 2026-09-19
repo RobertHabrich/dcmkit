@@ -8,7 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dicom_core::Vr;
-use dicom_dictionary::tags;
+use dicom_dictionary::{tags, uids};
 use dicom_encoding::{Length, RawElement, TransferSyntax, encode_element};
 use dicom_parser::{Token, TokenReader};
 
@@ -51,7 +51,7 @@ fn build_large_dataset(pixel_data_len: usize) -> Vec<u8> {
         RawElement::new(
             tags::SOP_CLASS_UID,
             Vr::Ui,
-            b"1.2.840.10008.5.1.4.1.1.2\0".to_vec(),
+            format!("{}\0", uids::CT_IMAGE_STORAGE).into_bytes(),
         ),
         RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
         RawElement::new(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()),

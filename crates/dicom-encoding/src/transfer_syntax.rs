@@ -61,8 +61,8 @@ mod tests {
     #[test]
     fn explicit_vr_le_uid_round_trip() {
         // Covers: REQ-ENC-0003
-        let ts =
-            TransferSyntax::from_uid("1.2.840.10008.1.2.1").expect("explicit VR LE is supported");
+        let ts = TransferSyntax::from_uid(uids::EXPLICIT_VR_LITTLE_ENDIAN)
+            .expect("explicit VR LE is supported");
         assert_eq!(ts, TransferSyntax::ExplicitVrLittleEndian);
         assert_eq!(ts.uid(), uids::EXPLICIT_VR_LITTLE_ENDIAN);
         assert!(ts.is_explicit_vr());
@@ -71,8 +71,8 @@ mod tests {
     #[test]
     fn implicit_vr_le_uid_round_trip() {
         // Covers: REQ-ENC-0004
-        let ts =
-            TransferSyntax::from_uid("1.2.840.10008.1.2").expect("implicit VR LE is supported");
+        let ts = TransferSyntax::from_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN)
+            .expect("implicit VR LE is supported");
         assert_eq!(ts, TransferSyntax::ImplicitVrLittleEndian);
         assert_eq!(ts.uid(), uids::IMPLICIT_VR_LITTLE_ENDIAN);
         assert!(!ts.is_explicit_vr());
@@ -93,11 +93,11 @@ mod tests {
     fn accepts_even_length_null_padding() {
         // Covers: REQ-ENC-0003
         assert_eq!(
-            TransferSyntax::from_uid("1.2.840.10008.1.2.1\0"),
+            TransferSyntax::from_uid(&format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN)),
             Some(TransferSyntax::ExplicitVrLittleEndian)
         );
         assert_eq!(
-            TransferSyntax::from_uid("1.2.840.10008.1.2 "),
+            TransferSyntax::from_uid(&format!("{} ", uids::IMPLICIT_VR_LITTLE_ENDIAN)),
             Some(TransferSyntax::ImplicitVrLittleEndian)
         );
     }
@@ -105,8 +105,11 @@ mod tests {
     #[test]
     fn unsupported_uid_is_none() {
         // Explicit VR Big Endian (#19) and Deflated Explicit VR LE (#22) are not supported yet.
-        assert_eq!(TransferSyntax::from_uid("1.2.840.10008.1.2.2"), None);
-        assert_eq!(TransferSyntax::from_uid("1.2.840.10008.1.2.1.99"), None);
+        assert_eq!(TransferSyntax::from_uid(uids::EXPLICIT_VR_BIG_ENDIAN), None);
+        assert_eq!(
+            TransferSyntax::from_uid(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
+            None
+        );
         // A prefix of a supported UID is not a supported UID.
         assert_eq!(TransferSyntax::from_uid("1.2.840.10008.1"), None);
     }

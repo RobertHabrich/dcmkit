@@ -196,7 +196,7 @@ fn u32_le(value: &[u8]) -> Option<u32> {
 mod tests {
     use super::{ParseError, TokenError, read_file};
     use dicom_core::{Tag, Vr};
-    use dicom_dictionary::tags;
+    use dicom_dictionary::{tags, uids};
     use dicom_encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
     use dicom_object::DataElement;
 
@@ -223,12 +223,17 @@ mod tests {
         file
     }
 
-    fn explicit_vr_le_meta() -> Vec<RawElement> {
+    /// A File Meta Information group naming `uid` as the transfer syntax (NUL-padded, PS3.5 §6.2).
+    fn meta_with_transfer_syntax(uid: &str) -> Vec<RawElement> {
         vec![RawElement::new(
             tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
-            b"1.2.840.10008.1.2.1\0".to_vec(),
+            format!("{uid}\0").into_bytes(),
         )]
+    }
+
+    fn explicit_vr_le_meta() -> Vec<RawElement> {
+        meta_with_transfer_syntax(uids::EXPLICIT_VR_LITTLE_ENDIAN)
     }
 
     #[test]
@@ -269,16 +274,13 @@ mod tests {
     #[test]
     fn rejects_unsupported_transfer_syntax() {
         // Covers: REQ-PARSE-0003
-        let meta = [RawElement::new(
-            tags::TRANSFER_SYNTAX_UID,
-            Vr::Ui,
-            b"1.2.840.10008.1.2.2\0".to_vec(), // Explicit VR Big Endian — not supported yet (#19)
-        )];
+        // Explicit VR Big Endian — not supported yet (#19).
+        let meta = meta_with_transfer_syntax(uids::EXPLICIT_VR_BIG_ENDIAN);
         let bytes = build_file(&meta, &[]);
         assert_eq!(
             read_file(&bytes),
             Err(ParseError::UnsupportedTransferSyntax(Some(
-                "1.2.840.10008.1.2.2".to_string()
+                uids::EXPLICIT_VR_BIG_ENDIAN.to_string()
             )))
         );
     }
@@ -286,11 +288,7 @@ mod tests {
     #[test]
     fn reads_implicit_vr_le_dataset() {
         // Covers: REQ-ENC-0004, REQ-PARSE-0002
-        let meta = [RawElement::new(
-            tags::TRANSFER_SYNTAX_UID,
-            Vr::Ui,
-            b"1.2.840.10008.1.2\0".to_vec(),
-        )];
+        let meta = meta_with_transfer_syntax(uids::IMPLICIT_VR_LITTLE_ENDIAN);
         let mut bytes = build_file(&meta, &[]);
         // Hand-built Implicit VR LE data set: tag, 4-byte length, value — no VR field.
         for (tag, value) in [
