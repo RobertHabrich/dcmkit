@@ -9,7 +9,9 @@ use crate::encapsulated::EncapsulatedPixelData;
 /// data (PS3.5 §7.1, §7.5, Annex A.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    /// The value field exactly as encoded. Typed interpretation is by VR, at a higher layer.
+    /// The value field as encoded, in little-endian byte order: the parser swaps the binary
+    /// values of an Explicit VR Big Endian stream on the way in (PS3.5 §7.3). Typed
+    /// interpretation is by VR, at a higher layer.
     Bytes(Vec<u8>),
     /// The items of a sequence, in order; each is a nested data set (PS3.5 §7.5.1).
     Sequence(Vec<Dataset>),
