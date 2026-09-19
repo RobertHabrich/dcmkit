@@ -44,6 +44,32 @@ pub enum TokenError {
         tag: Tag,
     },
 
+    /// A data element appeared inside encapsulated pixel data, where only the offset table and
+    /// fragment items are allowed (PS3.5 Annex A.4).
+    #[error("data element {tag} inside encapsulated pixel data at byte offset {offset}")]
+    ElementInPixelData {
+        /// Byte offset of the element tag.
+        offset: u64,
+        /// The element tag.
+        tag: Tag,
+    },
+
+    /// An offset table or fragment item of encapsulated pixel data used the undefined length;
+    /// both are byte runs with defined lengths (PS3.5 Annex A.4, Tables A.4-1 and A.4-2).
+    #[error("pixel data fragment with undefined length at byte offset {offset}")]
+    FragmentWithUndefinedLength {
+        /// Byte offset of the item tag.
+        offset: u64,
+    },
+
+    /// Encapsulated pixel data was closed before its Basic Offset Table item, which is required
+    /// even when empty (PS3.5 Annex A.4).
+    #[error("encapsulated pixel data without a Basic Offset Table, closed at byte offset {offset}")]
+    MissingOffsetTable {
+        /// Byte offset of the Sequence Delimitation Item.
+        offset: u64,
+    },
+
     /// An element or item with a defined length runs past the end of the defined-length item or
     /// sequence enclosing it.
     #[error(
@@ -69,6 +95,14 @@ pub enum TokenError {
     #[error("input ended inside the undefined-length item opened at byte offset {opened_at}")]
     UnterminatedItem {
         /// Byte offset of the item tag.
+        opened_at: u64,
+    },
+
+    /// The input ended inside encapsulated pixel data that was never closed by a Sequence
+    /// Delimitation Item.
+    #[error("input ended inside the encapsulated pixel data opened at byte offset {opened_at}")]
+    UnterminatedPixelData {
+        /// Byte offset of the Pixel Data element's tag.
         opened_at: u64,
     },
 
@@ -105,6 +139,14 @@ pub enum ParseError {
     #[error("unexpected token at byte offset {offset}")]
     UnexpectedToken {
         /// Byte offset of the offending tag within the file.
+        offset: u64,
+    },
+
+    /// The Basic Offset Table of encapsulated pixel data is not a whole number of 32-bit entries
+    /// (PS3.5 Annex A.4, Table A.4-1).
+    #[error("Basic Offset Table at byte offset {offset} is not a multiple of 4 bytes")]
+    InvalidOffsetTable {
+        /// Byte offset of the offset table's item tag within the file.
         offset: u64,
     },
 

@@ -55,7 +55,7 @@
 - statement: An SQ element shall hold an ordered list of items, each an independent data set with the same interface as the top-level data set, and the object model shall support addressing an element by a path of (tag, item index) steps.
 
 ## REQ-OBJ-0010 — Encapsulated pixel data model
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 Annex A.4
 - statement: The object model shall represent encapsulated Pixel Data as a Basic Offset Table (possibly empty) plus an ordered list of fragments, and shall provide frame boundaries when they are determinable from the offset table or from a one-fragment-per-frame layout.

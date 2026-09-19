@@ -69,6 +69,22 @@ fn format_element(element: &DataElement, depth: usize, out: &mut String) {
                 format_dataset(item, depth + 2, out);
             }
         }
+        Value::Encapsulated(data) => {
+            let total: usize = data.fragments.iter().map(Vec::len).sum();
+            let _ = writeln!(
+                out,
+                "{indent}{tag} {vr} (encapsulated: {} fragment{}, {total} bytes, offset table \
+                 with {} entr{})",
+                data.fragments.len(),
+                if data.fragments.len() == 1 { "" } else { "s" },
+                data.offset_table.len(),
+                if data.offset_table.len() == 1 {
+                    "y"
+                } else {
+                    "ies"
+                },
+            );
+        }
     }
 }
 
@@ -110,7 +126,7 @@ const fn is_textual(vr: Vr) -> bool {
 mod tests {
     use super::format_file;
     use dicom_core::{Tag, Vr};
-    use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
+    use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
 
     #[test]
     fn formats_meta_and_dataset_elements() {
@@ -171,5 +187,21 @@ mod tests {
         );
         assert_eq!(lines[5], "  > item 1");
         assert_eq!(lines.len(), 6);
+    }
+
+    #[test]
+    fn summarizes_encapsulated_pixel_data() {
+        // Covers: REQ-TOOL-0001, REQ-OBJ-0010
+        let mut dataset = Dataset::new();
+        dataset.insert(DataElement::encapsulated_pixel_data(
+            EncapsulatedPixelData::new(vec![0, 14], vec![vec![0; 6], vec![0; 4]]),
+        ));
+        let text = format_file(&DicomFile::new(FileMeta::new(Dataset::new()), dataset));
+        assert!(
+            text.contains(
+                "(7FE0,0010) OB (encapsulated: 2 fragments, 10 bytes, offset table with 2 entries)"
+            ),
+            "{text}"
+        );
     }
 }
