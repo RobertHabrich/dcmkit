@@ -8,6 +8,8 @@
 //!   `accepted`/`implemented` requirement has no covering reference, or a reference is undefined.
 //! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the crates above `dicom-dictionary`
 //!   for tags that have a generated `dicom_dictionary::tags` constant.
+//! - `lint-uids` — likewise for `"1.2.840.10008.…"` string literals of UIDs that have a generated
+//!   `dicom_dictionary::uids` constant.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -15,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod codegen;
-mod tags_lint;
+mod lint;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,9 +25,10 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("trace") => run_trace(check),
         Some("codegen") => codegen::run(&repo_root(), check),
-        Some("lint-tags") => tags_lint::run(&repo_root()),
+        Some("lint-tags") => lint::tags::run(&repo_root()),
+        Some("lint-uids") => lint::uids::run(&repo_root()),
         _ => {
-            eprintln!("usage: cargo xtask <trace|codegen|lint-tags> [--check]");
+            eprintln!("usage: cargo xtask <trace|codegen|lint-tags|lint-uids> [--check]");
             ExitCode::FAILURE
         }
     }
