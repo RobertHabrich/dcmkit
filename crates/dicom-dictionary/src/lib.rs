@@ -190,17 +190,30 @@ mod tests {
 
     #[test]
     fn repeating_group_entries_match_by_mask() {
-        // Covers: REQ-DICT-0001
+        // Covers: REQ-DICT-0001, REQ-DICT-0002
         let overlay = get(Tag::new(0x6000, 0x3000)).unwrap();
         assert_eq!(overlay.keyword, "OverlayData");
         assert_eq!(overlay.tag_mask, 0xFF00_FFFF);
         assert!(overlay.is_repeating());
         assert_eq!(get(Tag::new(0x6002, 0x3000)), Some(overlay));
+        assert_eq!(get(Tag::new(0x60FE, 0x3000)), Some(overlay), "last plane");
         assert_eq!(
             get(Tag::new(0x6001, 0x3000)),
             None,
             "odd group is private, not an overlay"
         );
+        // Curve data (50xx, retired) and the group-wide (1010,xxxx) Zonal Map pattern.
+        assert_eq!(
+            get(Tag::new(0x5004, 0x3000)).map(|e| e.keyword),
+            Some("CurveData")
+        );
+        assert_eq!(
+            get(Tag::new(0x1010, 0x1234)).map(|e| e.keyword),
+            Some("ZonalMap")
+        );
+        // A placeholder digit matches any value 0–F (Table 6-1 note), but the literal digits must
+        // match exactly.
+        assert_eq!(get(Tag::new(0x6002, 0x3001)), None);
 
         // The zeroed pattern (0028,04x0) does not shadow the literal (0028,0400).
         let literal = get(Tag::new(0x0028, 0x0400)).unwrap();
