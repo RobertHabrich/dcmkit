@@ -1,5 +1,6 @@
 use dicom_core::{Tag, Vr};
 
+use crate::byte_order::{ByteOrder, swap_value_bytes};
 use crate::error::{DecodeError, EncodeError};
 use crate::header::{Length, decode_element_header};
 use crate::length::uses_long_length_form;
@@ -8,8 +9,10 @@ use crate::transfer_syntax::TransferSyntax;
 
 /// A data element as it appears on the wire: a tag, its VR, and the raw value bytes (PS3.5 §7.1).
 ///
-/// The value is kept exactly as encoded; sequences are not descended into and typed interpretation
-/// of the bytes is a higher layer's job (`dicom-object` builds its `DataElement` from this).
+/// The value is kept as encoded, in little-endian byte order — [`decode_element`] swaps the
+/// binary values of a big-endian stream on the way in (PS3.5 §7.3). Sequences are not descended
+/// into and typed interpretation of the bytes is a higher layer's job (`dicom-object` builds its
+/// `DataElement` from this).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawElement {
     /// The element tag.
@@ -30,8 +33,11 @@ impl RawElement {
 
 /// Decodes one data element from `reader` in the given `transfer_syntax` (PS3.5 §7.1.2, §7.1.3).
 ///
-/// Undefined-length values are rejected with [`DecodeError::UndefinedLengthUnsupported`]; the
-/// streaming token reader in `dicom-parser` is where sequences and fragments are handled.
+/// The value of a binary VR read from [`TransferSyntax::ExplicitVrBigEndian`] is byte-swapped to
+/// little endian (PS3.5 §7.3, [`swap_value_bytes`]), so the returned element does not depend on
+/// the transfer syntax it came from. Undefined-length values are rejected with
+/// [`DecodeError::UndefinedLengthUnsupported`]; the streaming token reader in `dicom-parser` is
+/// where sequences and fragments are handled.
 pub fn decode_element(
     reader: &mut ByteReader<'_>,
     transfer_syntax: TransferSyntax,
@@ -41,12 +47,16 @@ pub fn decode_element(
         Length::Defined(n) => usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?,
         Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
     };
-    let value = reader.read_bytes(length)?.to_vec();
+    let mut value = reader.read_bytes(length)?.to_vec();
+    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
+        swap_value_bytes(header.vr, &mut value);
+    }
     Ok(RawElement::new(header.tag, header.vr, value))
 }
 
 /// Encodes `element` as Explicit VR Little Endian, appending to `out`. Inverse of [`decode_element`]
-/// with [`TransferSyntax::ExplicitVrLittleEndian`].
+/// with [`TransferSyntax::ExplicitVrLittleEndian`]. There is no big-endian encoder: that transfer
+/// syntax is retired and supported for reading only.
 ///
 /// Returns [`EncodeError::ValueTooLong`] if the value does not fit the element's length field.
 pub fn encode_element(element: &RawElement, out: &mut Vec<u8>) -> Result<(), EncodeError> {
@@ -85,6 +95,7 @@ mod tests {
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
+    const BIG_ENDIAN: TransferSyntax = TransferSyntax::ExplicitVrBigEndian;
 
     /// Hand-encodes `(tag, value)` as Implicit VR Little Endian: tag, 4-byte length, value.
     fn encode_implicit(tag: Tag, value: &[u8], out: &mut Vec<u8>) {
@@ -144,6 +155,128 @@ mod tests {
             decode_element(&mut reader, EXPLICIT),
             Err(DecodeError::UnexpectedEof)
         );
+    }
+
+    /// Hand-encodes an element as Explicit VR Big Endian: tag, VR and length big endian, `value`
+    /// given in big-endian order as it would be on the wire.
+    fn encode_big_endian(tag: Tag, vr: Vr, value: &[u8], out: &mut Vec<u8>) {
+        out.extend_from_slice(&tag.group.to_be_bytes());
+        out.extend_from_slice(&tag.element.to_be_bytes());
+        out.extend_from_slice(vr.code().as_bytes());
+        if crate::length::uses_long_length_form(vr) {
+            out.extend_from_slice(&[0x00, 0x00]);
+            out.extend_from_slice(&u32::try_from(value.len()).expect("fits").to_be_bytes());
+        } else {
+            out.extend_from_slice(&u16::try_from(value.len()).expect("fits").to_be_bytes());
+        }
+        out.extend_from_slice(value);
+    }
+
+    #[test]
+    fn big_endian_values_are_normalized_to_little_endian() {
+        // Covers: REQ-ENC-0005
+        let mut buf = Vec::new();
+        encode_big_endian(tags::ROWS, Vr::Us, &512_u16.to_be_bytes(), &mut buf);
+        encode_big_endian(
+            tags::FILE_META_INFORMATION_GROUP_LENGTH,
+            Vr::Ul,
+            &0x0001_0203_u32.to_be_bytes(),
+            &mut buf,
+        );
+        encode_big_endian(tags::SLICE_THICKNESS, Vr::Ds, b"2.5 ", &mut buf);
+        encode_big_endian(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN", &mut buf);
+        encode_big_endian(
+            tags::FRAME_INCREMENT_POINTER,
+            Vr::At,
+            &[0x00, 0x18, 0x10, 0x63],
+            &mut buf,
+        );
+        let mut fd = Vec::new();
+        fd.extend_from_slice(&1.5_f64.to_be_bytes());
+        fd.extend_from_slice(&(-2.0_f64).to_be_bytes());
+        encode_big_endian(tags::REAL_WORLD_VALUE_SLOPE, Vr::Fd, &fd, &mut buf);
+        encode_big_endian(
+            tags::PIXEL_DATA,
+            Vr::Ow,
+            &[0x01, 0x02, 0x03, 0x04],
+            &mut buf,
+        );
+        encode_big_endian(
+            tags::PIXEL_DATA,
+            Vr::Ob,
+            &[0x01, 0x02, 0x03, 0x04],
+            &mut buf,
+        );
+
+        let mut reader = ByteReader::new(&buf);
+        let mut decoded = Vec::new();
+        while !reader.is_empty() {
+            decoded.push(decode_element(&mut reader, BIG_ENDIAN).expect("decodes"));
+        }
+        assert_eq!(
+            decoded,
+            [
+                RawElement::new(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()),
+                RawElement::new(
+                    tags::FILE_META_INFORMATION_GROUP_LENGTH,
+                    Vr::Ul,
+                    0x0001_0203_u32.to_le_bytes().to_vec()
+                ),
+                RawElement::new(tags::SLICE_THICKNESS, Vr::Ds, b"2.5 ".to_vec()),
+                RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
+                RawElement::new(
+                    tags::FRAME_INCREMENT_POINTER,
+                    Vr::At,
+                    vec![0x18, 0x00, 0x63, 0x10]
+                ),
+                RawElement::new(
+                    tags::REAL_WORLD_VALUE_SLOPE,
+                    Vr::Fd,
+                    [1.5_f64.to_le_bytes(), (-2.0_f64).to_le_bytes()].concat()
+                ),
+                RawElement::new(tags::PIXEL_DATA, Vr::Ow, vec![0x02, 0x01, 0x04, 0x03]),
+                RawElement::new(tags::PIXEL_DATA, Vr::Ob, vec![0x01, 0x02, 0x03, 0x04]),
+            ]
+        );
+    }
+
+    #[test]
+    fn big_endian_twin_decodes_to_the_same_elements_as_little_endian() {
+        // Covers: REQ-ENC-0005
+        // The same logical elements, encoded both ways; decoding must agree byte for byte.
+        let elements = [
+            RawElement::new(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()),
+            RawElement::new(tags::COLUMNS, Vr::Us, 256_u16.to_le_bytes().to_vec()),
+            RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
+            RawElement::new(
+                tags::PIXEL_DATA,
+                Vr::Ow,
+                [0x1234_u16, 0xABCD]
+                    .iter()
+                    .flat_map(|w| w.to_le_bytes())
+                    .collect(),
+            ),
+        ];
+        let mut le = Vec::new();
+        let mut be = Vec::new();
+        for element in &elements {
+            encode_element(element, &mut le).expect("encodes");
+            let mut swapped = element.value.clone();
+            crate::swap_value_bytes(element.vr, &mut swapped);
+            encode_big_endian(element.tag, element.vr, &swapped, &mut be);
+        }
+        assert_ne!(le, be);
+
+        let decode_all = |bytes: &[u8], ts| {
+            let mut reader = ByteReader::new(bytes);
+            let mut out = Vec::new();
+            while !reader.is_empty() {
+                out.push(decode_element(&mut reader, ts).expect("decodes"));
+            }
+            out
+        };
+        assert_eq!(decode_all(&le, EXPLICIT), elements);
+        assert_eq!(decode_all(&be, BIG_ENDIAN), elements);
     }
 
     #[test]

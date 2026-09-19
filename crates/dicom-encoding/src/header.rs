@@ -77,21 +77,23 @@ pub enum Header {
 /// or delimitation tag's.
 ///
 /// The item and delimitation tags are always encoded as tag plus 4-byte length with no VR field,
-/// whatever the transfer syntax (PS3.5 §7.5, Table 7.5-3); a delimitation item whose length is
-/// not zero is rejected with [`DecodeError::DelimiterWithLength`]. Everything else is a data
-/// element header, decoded as by [`decode_element_header`].
+/// whatever the transfer syntax (PS3.5 §7.5, Table 7.5-3), in the transfer syntax's byte order;
+/// a delimitation item whose length is not zero is rejected with
+/// [`DecodeError::DelimiterWithLength`]. Everything else is a data element header, decoded as by
+/// [`decode_element_header`].
 pub fn decode_header(
     reader: &mut ByteReader<'_>,
     transfer_syntax: TransferSyntax,
 ) -> Result<Header, DecodeError> {
-    let group = reader.read_u16()?;
-    let element = reader.read_u16()?;
+    let order = transfer_syntax.byte_order();
+    let group = reader.read_u16_with(order)?;
+    let element = reader.read_u16_with(order)?;
     let tag = Tag::new(group, element);
 
     match tag {
-        ITEM => Ok(Header::Item(Length::from_raw(reader.read_u32()?))),
+        ITEM => Ok(Header::Item(Length::from_raw(reader.read_u32_with(order)?))),
         ITEM_DELIMITATION_ITEM | SEQUENCE_DELIMITATION_ITEM => {
-            let length = reader.read_u32()?;
+            let length = reader.read_u32_with(order)?;
             if length != 0 {
                 return Err(DecodeError::DelimiterWithLength { tag, length });
             }
@@ -110,8 +112,9 @@ pub fn decode_header(
 ///
 /// With an explicit-VR transfer syntax the header is tag, VR, and a 2- or 4-byte length depending
 /// on the VR (PS3.5 §7.1.2). With an implicit-VR transfer syntax it is tag and a 4-byte length,
-/// and the VR is resolved with [`implicit_vr`] (PS3.5 §7.1.3). Item and delimitation tags are not
-/// recognized here; use [`decode_header`] for a stream that may contain sequences.
+/// and the VR is resolved with [`implicit_vr`] (PS3.5 §7.1.3). Tag and length are read in the
+/// transfer syntax's byte order (PS3.5 §7.3). Item and delimitation tags are not recognized here;
+/// use [`decode_header`] for a stream that may contain sequences.
 ///
 /// Whether `length` fits the remaining input is not checked here; the caller reads or skips the
 /// value and gets [`DecodeError::UnexpectedEof`] if it does not.
@@ -119,8 +122,9 @@ pub fn decode_element_header(
     reader: &mut ByteReader<'_>,
     transfer_syntax: TransferSyntax,
 ) -> Result<ElementHeader, DecodeError> {
-    let group = reader.read_u16()?;
-    let element = reader.read_u16()?;
+    let order = transfer_syntax.byte_order();
+    let group = reader.read_u16_with(order)?;
+    let element = reader.read_u16_with(order)?;
     decode_element_header_after_tag(reader, transfer_syntax, Tag::new(group, element))
 }
 
@@ -130,8 +134,9 @@ fn decode_element_header_after_tag(
     transfer_syntax: TransferSyntax,
     tag: Tag,
 ) -> Result<ElementHeader, DecodeError> {
+    let order = transfer_syntax.byte_order();
     if !transfer_syntax.is_explicit_vr() {
-        let length = Length::from_raw(reader.read_u32()?);
+        let length = Length::from_raw(reader.read_u32_with(order)?);
         return Ok(ElementHeader {
             tag,
             vr: implicit_vr(tag),
@@ -145,9 +150,9 @@ fn decode_element_header_after_tag(
 
     let length = if uses_long_length_form(vr) {
         let _reserved = reader.read_bytes(2)?;
-        Length::from_raw(reader.read_u32()?)
+        Length::from_raw(reader.read_u32_with(order)?)
     } else {
-        Length::Defined(u32::from(reader.read_u16()?))
+        Length::Defined(u32::from(reader.read_u16_with(order)?))
     };
 
     Ok(ElementHeader { tag, vr, length })
@@ -156,14 +161,16 @@ fn decode_element_header_after_tag(
 #[cfg(test)]
 mod tests {
     use super::{ElementHeader, Header, Length, decode_element_header, decode_header};
+    use crate::byte_order::ByteOrder;
     use crate::error::DecodeError;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
-    use dicom_core::Vr;
+    use dicom_core::{Tag, Vr};
     use dicom_dictionary::tags;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
+    const BIG_ENDIAN: TransferSyntax = TransferSyntax::ExplicitVrBigEndian;
 
     #[test]
     fn short_form_header_leaves_reader_at_value() {
@@ -218,6 +225,41 @@ mod tests {
         assert_eq!(
             decode_element_header(&mut reader, EXPLICIT),
             Err(DecodeError::UnknownVr(*b"ZZ"))
+        );
+    }
+
+    #[test]
+    fn big_endian_header_swaps_tag_and_both_length_forms() {
+        // Covers: REQ-ENC-0005
+        // (0028,0010) US, length 2 — short form, big endian.
+        let short = [0x00, 0x28, 0x00, 0x10, b'U', b'S', 0x00, 0x02];
+        let mut reader = ByteReader::new(&short);
+        assert_eq!(
+            decode_element_header(&mut reader, BIG_ENDIAN),
+            Ok(ElementHeader {
+                tag: tags::ROWS,
+                vr: Vr::Us,
+                length: Length::Defined(2),
+            })
+        );
+        // (7FE0,0010) OW, reserved, length 0x00010000 — long form, big endian.
+        let long = [
+            0x7F, 0xE0, 0x00, 0x10, b'O', b'W', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+        ];
+        let mut reader = ByteReader::new(&long);
+        assert_eq!(
+            decode_element_header(&mut reader, BIG_ENDIAN),
+            Ok(ElementHeader {
+                tag: tags::PIXEL_DATA,
+                vr: Vr::Ow,
+                length: Length::Defined(0x0001_0000),
+            })
+        );
+        // The same bytes read as little endian are a different tag: the order matters.
+        let mut reader = ByteReader::new(&short);
+        assert_eq!(
+            decode_element_header(&mut reader, EXPLICIT).map(|h| h.tag),
+            Ok(Tag::new(0x2800, 0x1000))
         );
     }
 
@@ -288,13 +330,27 @@ mod tests {
         );
     }
 
-    /// Tag plus 4-byte length, as items and delimiters are encoded in every transfer syntax.
-    fn tag_and_length(group: u16, element: u16, length: u32) -> Vec<u8> {
+    /// Tag plus 4-byte length, as items and delimiters are encoded in every transfer syntax, in
+    /// the byte order of `ts`.
+    fn tag_and_length_in(ts: TransferSyntax, group: u16, element: u16, length: u32) -> Vec<u8> {
         let mut buf = Vec::new();
-        buf.extend_from_slice(&group.to_le_bytes());
-        buf.extend_from_slice(&element.to_le_bytes());
-        buf.extend_from_slice(&length.to_le_bytes());
+        match ts.byte_order() {
+            ByteOrder::LittleEndian => {
+                buf.extend_from_slice(&group.to_le_bytes());
+                buf.extend_from_slice(&element.to_le_bytes());
+                buf.extend_from_slice(&length.to_le_bytes());
+            }
+            ByteOrder::BigEndian => {
+                buf.extend_from_slice(&group.to_be_bytes());
+                buf.extend_from_slice(&element.to_be_bytes());
+                buf.extend_from_slice(&length.to_be_bytes());
+            }
+        }
         buf
+    }
+
+    fn tag_and_length(group: u16, element: u16, length: u32) -> Vec<u8> {
+        tag_and_length_in(EXPLICIT, group, element, length)
     }
 
     /// Decodes the one header in `bytes`, checking that a successful decode consumes all of it.
@@ -309,25 +365,30 @@ mod tests {
 
     #[test]
     fn item_and_delimiter_headers_have_no_vr_field_in_any_transfer_syntax() {
-        // Covers: REQ-ENC-0006, REQ-ENC-0007
-        for ts in [EXPLICIT, IMPLICIT] {
+        // Covers: REQ-ENC-0005, REQ-ENC-0006, REQ-ENC-0007
+        for ts in [EXPLICIT, IMPLICIT, BIG_ENDIAN] {
             assert_eq!(
-                header_of(&tag_and_length(0xFFFE, 0xE000, 24), ts),
+                header_of(&tag_and_length_in(ts, 0xFFFE, 0xE000, 24), ts),
                 Ok(Header::Item(Length::Defined(24)))
             );
             assert_eq!(
-                header_of(&tag_and_length(0xFFFE, 0xE000, 0xFFFF_FFFF), ts),
+                header_of(&tag_and_length_in(ts, 0xFFFE, 0xE000, 0xFFFF_FFFF), ts),
                 Ok(Header::Item(Length::Undefined))
             );
             assert_eq!(
-                header_of(&tag_and_length(0xFFFE, 0xE00D, 0), ts),
+                header_of(&tag_and_length_in(ts, 0xFFFE, 0xE00D, 0), ts),
                 Ok(Header::ItemDelimiter)
             );
             assert_eq!(
-                header_of(&tag_and_length(0xFFFE, 0xE0DD, 0), ts),
+                header_of(&tag_and_length_in(ts, 0xFFFE, 0xE0DD, 0), ts),
                 Ok(Header::SequenceDelimiter)
             );
         }
+        // Big-endian item bytes are FF FE E0 00: the tag is in the transfer syntax's order too.
+        assert_eq!(
+            tag_and_length_in(BIG_ENDIAN, 0xFFFE, 0xE000, 24),
+            [0xFF, 0xFE, 0xE0, 0x00, 0x00, 0x00, 0x00, 0x18]
+        );
     }
 
     #[test]
