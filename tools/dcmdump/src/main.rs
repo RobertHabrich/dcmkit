@@ -126,7 +126,7 @@ const fn is_textual(vr: Vr) -> bool {
 mod tests {
     use super::format_file;
     use dicom_core::Vr;
-    use dicom_dictionary::tags;
+    use dicom_dictionary::{tags, uids};
     use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
 
     #[test]
@@ -136,7 +136,7 @@ mod tests {
         meta.insert(DataElement::bytes(
             tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
-            b"1.2.840.10008.1.2.1\0".to_vec(),
+            format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN).into_bytes(),
         ));
         let mut dataset = Dataset::new();
         dataset.insert(DataElement::bytes(
@@ -150,7 +150,7 @@ mod tests {
 
         assert!(text.contains("# File Meta Information"));
         assert!(text.contains("(0002,0010) UI"));
-        assert!(text.contains("[1.2.840.10008.1.2.1]"));
+        assert!(text.contains(&format!("[{}]", uids::EXPLICIT_VR_LITTLE_ENDIAN)));
         assert!(text.contains("# Data Set"));
         assert!(text.contains("(0010,0010) PN"));
         assert!(text.contains("[DOE^JOHN]"));

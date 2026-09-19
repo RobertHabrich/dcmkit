@@ -48,7 +48,7 @@ mod tests {
     use crate::dataset::Dataset;
     use crate::element::DataElement;
     use dicom_core::Vr;
-    use dicom_dictionary::tags;
+    use dicom_dictionary::{tags, uids};
     use dicom_encoding::TransferSyntax;
 
     #[test]
@@ -57,10 +57,13 @@ mod tests {
         elements.insert(DataElement::bytes(
             tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
-            b"1.2.840.10008.1.2.1\0".to_vec(),
+            format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN).into_bytes(),
         ));
         let meta = FileMeta::new(elements);
-        assert_eq!(meta.transfer_syntax_uid(), Some("1.2.840.10008.1.2.1"));
+        assert_eq!(
+            meta.transfer_syntax_uid(),
+            Some(uids::EXPLICIT_VR_LITTLE_ENDIAN)
+        );
         assert_eq!(
             meta.transfer_syntax(),
             Some(TransferSyntax::ExplicitVrLittleEndian)
