@@ -10,5 +10,15 @@ mod data_elements;
 #[rustfmt::skip]
 pub mod tags;
 
+#[rustfmt::skip]
+mod uid_registry;
+/// One `&str` constant per UID keyword of PS3.6 Table A-1, e.g. [`uids::EXPLICIT_VR_LITTLE_ENDIAN`]
+/// for `1.2.840.10008.1.2.1` or [`uids::CT_IMAGE_STORAGE`], named in `UPPER_SNAKE_CASE` by the
+/// same rule as [`tags`]. The source lists them in one block per UID type (transfer syntaxes,
+/// SOP Classes, …). Retired UIDs are included and say so in their documentation.
+#[rustfmt::skip]
+pub mod uids;
+
 pub use data_elements::EDITION;
 pub(crate) use data_elements::{DATA_ELEMENTS, KEYWORD_INDEX, REPEATING_ELEMENTS};
+pub(crate) use uid_registry::{UID_KEYWORD_INDEX, UIDS};

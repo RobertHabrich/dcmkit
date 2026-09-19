@@ -15,6 +15,10 @@ Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI).
   7-1 (File Meta elements), 8-1 (directory structuring elements).
 - `crates/dicom-dictionary/src/generated/tags.rs` — one `Tag` constant per keyword
   (`tags::PATIENT_NAME`).
+- `crates/dicom-dictionary/src/generated/uid_registry.rs` — PS3.6 Table A-1 (UID values: transfer
+  syntaxes, SOP Classes, well-known instances, …).
+- `crates/dicom-dictionary/src/generated/uids.rs` — one `&str` constant per UID keyword
+  (`uids::EXPLICIT_VR_LITTLE_ENDIAN`).
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.

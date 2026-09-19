@@ -1,11 +1,13 @@
 //! The DICOM data dictionary: the registry of data elements from PS3.6 §6 (Table 6-1), §7
-//! (Table 7-1, File Meta Information) and §8 (Table 8-1, directory structuring elements).
+//! (Table 7-1, File Meta Information) and §8 (Table 8-1, directory structuring elements), and
+//! the registry of UIDs from PS3.6 Annex A (Table A-1).
 //!
 //! The tables are **generated** from the vendored `DocBook` XML of a single, pinned edition of the
 //! standard (see [`EDITION`]) by `cargo xtask codegen`; nothing in them is hand-maintained.
 //!
 //! Every keyword also has a [`Tag`] constant in [`tags`] — `tags::PATIENT_NAME` rather than
-//! `Tag::new(0x0010, 0x0010)` or a keyword string that a typo turns into `None`.
+//! `Tag::new(0x0010, 0x0010)` or a keyword string that a typo turns into `None` — and every UID
+//! keyword a `&str` constant in [`uids`] — `uids::CT_IMAGE_STORAGE` rather than a dotted literal.
 //!
 //! # Examples
 //! ```
@@ -20,12 +22,28 @@
 //! assert_eq!(tags::PATIENT_NAME, Tag::new(0x0010, 0x0010));
 //! assert_eq!(by_keyword("TransferSyntaxUID").map(|e| e.tag), Some(tags::TRANSFER_SYNTAX_UID));
 //! ```
+//!
+//! ```
+//! use dicom_dictionary::{UidType, transfer_syntax, uid, uids};
+//!
+//! let ts = uid(uids::EXPLICIT_VR_LITTLE_ENDIAN).expect("registered");
+//! assert_eq!(ts.name, "Explicit VR Little Endian");
+//! assert_eq!(ts.kind, UidType::TransferSyntax);
+//!
+//! assert!(uid("1.2.840.10008.1.2.2").is_some_and(|e| e.retired), "Explicit VR Big Endian");
+//! assert!(transfer_syntax(uids::CT_IMAGE_STORAGE).is_none(), "a SOP Class, not a transfer syntax");
+//! ```
 
 mod generated;
+mod uid;
 mod vm;
 
 pub use generated::EDITION;
-pub use generated::tags;
+pub use generated::{tags, uids};
+pub use uid::{
+    UidEntry, UidType, sop_class, sop_classes, transfer_syntax, transfer_syntaxes, uid,
+    uid_by_keyword, uid_entries,
+};
 pub use vm::{Vm, VmMax};
 
 use dicom_core::{Tag, Vr};

@@ -22,7 +22,7 @@ that is vendored in the repository; the edition is recorded in the generated cra
 - statement: The dictionary shall include the File Meta Information elements (group 0002) and the Directory structuring elements (group 0004) with the same fields as the data element registry.
 
 ## REQ-DICT-0004 — UID registry
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.6 Annex A (Table A-1)
 - statement: The dictionary shall provide, for every UID of the pinned edition, its value, name, keyword, UID type (Transfer Syntax, SOP Class, Well-known SOP Instance, …), and retired flag, and shall provide lookups by value and by keyword.
