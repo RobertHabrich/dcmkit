@@ -16,12 +16,12 @@ mod token;
 pub use error::{ParseError, TokenError};
 pub use token::{Token, TokenReader};
 
-use dicom_core::{Tag, Vr};
+use dicom_core::Vr;
+use dicom_dictionary::tags;
 use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element};
 use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
 
 const PREAMBLE_LEN: usize = 128;
-const GROUP_LENGTH_TAG: Tag = Tag::new(0x0002, 0x0000);
 /// The File Meta Information is always Explicit VR Little Endian (PS3.10 §7.1).
 const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 
@@ -41,7 +41,7 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile, ParseError> {
     // File Meta Information Group Length (0002,0000): a UL whose value is the byte count of the
     // remainder of the group.
     let group_length_element = decode_element(&mut reader, META_TRANSFER_SYNTAX)?;
-    if group_length_element.tag != GROUP_LENGTH_TAG {
+    if group_length_element.tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
         return Err(ParseError::MissingGroupLength);
     }
     let group_length = u32_le(&group_length_element.value).ok_or(ParseError::MissingGroupLength)?;
@@ -196,6 +196,7 @@ fn u32_le(value: &[u8]) -> Option<u32> {
 mod tests {
     use super::{ParseError, TokenError, read_file};
     use dicom_core::{Tag, Vr};
+    use dicom_dictionary::tags;
     use dicom_encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
     use dicom_object::DataElement;
 
@@ -207,7 +208,7 @@ mod tests {
         }
         let group_length = u32::try_from(meta_buf.len()).expect("fits");
         let group_length_element = RawElement::new(
-            Tag::new(0x0002, 0x0000),
+            tags::FILE_META_INFORMATION_GROUP_LENGTH,
             Vr::Ul,
             group_length.to_le_bytes().to_vec(),
         );
@@ -224,7 +225,7 @@ mod tests {
 
     fn explicit_vr_le_meta() -> Vec<RawElement> {
         vec![RawElement::new(
-            Tag::new(0x0002, 0x0010),
+            tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
             b"1.2.840.10008.1.2.1\0".to_vec(),
         )]
@@ -234,8 +235,8 @@ mod tests {
     fn reads_minimal_part10_file() {
         // Covers: REQ-PARSE-0001, REQ-PARSE-0002
         let dataset = [
-            RawElement::new(Tag::new(0x0008, 0x0016), Vr::Ui, b"1.2.3\0".to_vec()),
-            RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
+            RawElement::new(tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0".to_vec()),
+            RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
         ];
         let bytes = build_file(&explicit_vr_le_meta(), &dataset);
 
@@ -246,7 +247,7 @@ mod tests {
         );
         assert_eq!(file.dataset.len(), 2);
         assert_eq!(
-            file.dataset.get(Tag::new(0x0010, 0x0010)).map(|e| e.vr),
+            file.dataset.get(tags::PATIENT_NAME).map(|e| e.vr),
             Some(Vr::Pn)
         );
     }
@@ -269,7 +270,7 @@ mod tests {
     fn rejects_unsupported_transfer_syntax() {
         // Covers: REQ-PARSE-0003
         let meta = [RawElement::new(
-            Tag::new(0x0002, 0x0010),
+            tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
             b"1.2.840.10008.1.2.2\0".to_vec(), // Explicit VR Big Endian — not supported yet (#19)
         )];
@@ -286,17 +287,17 @@ mod tests {
     fn reads_implicit_vr_le_dataset() {
         // Covers: REQ-ENC-0004, REQ-PARSE-0002
         let meta = [RawElement::new(
-            Tag::new(0x0002, 0x0010),
+            tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
             b"1.2.840.10008.1.2\0".to_vec(),
         )];
         let mut bytes = build_file(&meta, &[]);
         // Hand-built Implicit VR LE data set: tag, 4-byte length, value — no VR field.
         for (tag, value) in [
-            (Tag::new(0x0010, 0x0010), &b"DOE^JOHN"[..]),
+            (tags::PATIENT_NAME, &b"DOE^JOHN"[..]),
             (Tag::new(0x0009, 0x0010), b"ACME 1.0"),
             (Tag::new(0x0009, 0x1001), &[0xDE, 0xAD]),
-            (Tag::new(0x7FE0, 0x0010), &[0x00; 4]),
+            (tags::PIXEL_DATA, &[0x00; 4]),
         ] {
             bytes.extend_from_slice(&tag.group.to_le_bytes());
             bytes.extend_from_slice(&tag.element.to_le_bytes());
@@ -316,7 +317,7 @@ mod tests {
         assert_eq!(vr(0x7FE0, 0x0010), Some(Vr::Ow), "OB or OW resolves to OW");
         assert_eq!(
             file.dataset
-                .get(Tag::new(0x0010, 0x0010))
+                .get(tags::PATIENT_NAME)
                 .and_then(|el| el.value_bytes()),
             Some(&b"DOE^JOHN"[..])
         );
@@ -337,10 +338,10 @@ mod tests {
             } else {
                 u32::try_from(content.len()).unwrap()
             };
-            tag_len(Tag::new(0xFFFE, 0xE000), len, out);
+            tag_len(tags::ITEM, len, out);
             out.extend_from_slice(content);
             if undefined {
-                tag_len(Tag::new(0xFFFE, 0xE00D), 0, out);
+                tag_len(tags::ITEM_DELIMITATION_ITEM, 0, out);
             }
         }
         fn sequence(tag: Tag, items: &[u8], undefined: bool, out: &mut Vec<u8>) {
@@ -355,13 +356,13 @@ mod tests {
             out.extend_from_slice(&len.to_le_bytes());
             out.extend_from_slice(items);
             if undefined {
-                tag_len(Tag::new(0xFFFE, 0xE0DD), 0, out);
+                tag_len(tags::SEQUENCE_DELIMITATION_ITEM, 0, out);
             }
         }
         let uid = |text: &[u8]| {
             let mut out = Vec::new();
             encode_element(
-                &RawElement::new(Tag::new(0x0008, 0x1155), Vr::Ui, text.to_vec()),
+                &RawElement::new(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, text.to_vec()),
                 &mut out,
             )
             .expect("encodes");
@@ -373,7 +374,7 @@ mod tests {
         item(&uid(b"9.9\0"), undefined, &mut inner_items);
         let mut inner = Vec::new();
         sequence(
-            Tag::new(0x0008, 0x1140),
+            tags::REFERENCED_IMAGE_SEQUENCE,
             &inner_items,
             undefined,
             &mut inner,
@@ -387,7 +388,7 @@ mod tests {
         item(&uid(b"2.2\0"), undefined, &mut outer_items);
         let mut outer = Vec::new();
         sequence(
-            Tag::new(0x0008, 0x1140),
+            tags::REFERENCED_IMAGE_SEQUENCE,
             &outer_items,
             undefined,
             &mut outer,
@@ -398,8 +399,8 @@ mod tests {
     #[test]
     fn reads_nested_sequences_into_nested_data_sets() {
         // Covers: REQ-ENC-0006, REQ-ENC-0007, REQ-OBJ-0009
-        let sq = Tag::new(0x0008, 0x1140);
-        let uid = Tag::new(0x0008, 0x1155);
+        let sq = tags::REFERENCED_IMAGE_SEQUENCE;
+        let uid = tags::REFERENCED_SOP_INSTANCE_UID;
         for undefined in [false, true] {
             let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
             bytes.extend_from_slice(&nested_sequence(undefined));
@@ -445,7 +446,7 @@ mod tests {
         assert_eq!(element.vr, Vr::Un);
         let name = file
             .dataset
-            .get_path(&[(private, 0)], Tag::new(0x0010, 0x0010))
+            .get_path(&[(private, 0)], tags::PATIENT_NAME)
             .expect("nested element");
         assert_eq!(name.vr, Vr::Pn, "resolved from the dictionary");
         assert_eq!(name.value_bytes(), Some(&b"DOE "[..]));
@@ -489,7 +490,7 @@ mod tests {
     #[test]
     fn reads_encapsulated_pixel_data_as_offset_table_and_fragments() {
         // Covers: REQ-ENC-0008, REQ-OBJ-0010
-        let pixel_data = Tag::new(0x7FE0, 0x0010);
+        let pixel_data = tags::PIXEL_DATA;
         let frames: [&[u8]; 3] = [&[0xA1; 6], &[0xB2; 4], &[0xC3; 2]];
         for (table, number_of_frames) in [
             (&[][..], Some(3)),       // empty BOT, one fragment per frame
@@ -524,7 +525,7 @@ mod tests {
         let file = read_file(&bytes).expect("reads");
         let data = file
             .dataset
-            .get(Tag::new(0x7FE0, 0x0010))
+            .get(tags::PIXEL_DATA)
             .and_then(DataElement::encapsulated)
             .expect("encapsulated");
         assert_eq!(data.frame_count(None), Some(2));
@@ -557,7 +558,7 @@ mod tests {
     fn rejects_dataset_truncated_inside_a_value() {
         // Covers: REQ-PARSE-0005, REQ-PARSE-0006
         let dataset = [RawElement::new(
-            Tag::new(0x0010, 0x0010),
+            tags::PATIENT_NAME,
             Vr::Pn,
             b"DOE^JOHN".to_vec(),
         )];

@@ -527,6 +527,10 @@ mod tests {
     use super::{Token, TokenReader};
     use crate::error::TokenError;
     use dicom_core::{Tag, Vr};
+    use dicom_dictionary::tags::{
+        self, CONTENT_SEQUENCE, ITEM, ITEM_DELIMITATION_ITEM, PIXEL_DATA,
+        REFERENCED_IMAGE_SEQUENCE, REFERENCED_SOP_INSTANCE_UID, SEQUENCE_DELIMITATION_ITEM,
+    };
     use dicom_encoding::{DecodeError, Length, RawElement, TransferSyntax, encode_element};
     use proptest::prelude::*;
 
@@ -565,14 +569,7 @@ mod tests {
 
     // ---- Hand-built sequence fixtures (PS3.5 §7.5, Tables 7.5-1 to 7.5-3) ----
 
-    const ITEM: Tag = Tag::new(0xFFFE, 0xE000);
-    const ITEM_DELIMITER: Tag = Tag::new(0xFFFE, 0xE00D);
-    const SEQUENCE_DELIMITER: Tag = Tag::new(0xFFFE, 0xE0DD);
     const UNDEFINED: u32 = 0xFFFF_FFFF;
-
-    const REFERENCED_IMAGE_SEQUENCE: Tag = Tag::new(0x0008, 0x1140);
-    const REFERENCED_SOP_INSTANCE_UID: Tag = Tag::new(0x0008, 0x1155);
-    const CONTENT_SEQUENCE: Tag = Tag::new(0x0040, 0xA730);
 
     fn tag_and_length(tag: Tag, length: u32, out: &mut Vec<u8>) {
         out.extend_from_slice(&tag.group.to_le_bytes());
@@ -597,7 +594,7 @@ mod tests {
         let mut out = Vec::new();
         tag_and_length(ITEM, UNDEFINED, &mut out);
         out.extend_from_slice(content);
-        tag_and_length(ITEM_DELIMITER, 0, &mut out);
+        tag_and_length(ITEM_DELIMITATION_ITEM, 0, &mut out);
         out
     }
 
@@ -624,7 +621,7 @@ mod tests {
         let mut out = Vec::new();
         long_header(tag, vr, UNDEFINED, &mut out);
         out.extend_from_slice(items);
-        tag_and_length(SEQUENCE_DELIMITER, 0, &mut out);
+        tag_and_length(SEQUENCE_DELIMITATION_ITEM, 0, &mut out);
         out
     }
 
@@ -656,8 +653,6 @@ mod tests {
             .collect()
     }
 
-    const PIXEL_DATA: Tag = Tag::new(0x7FE0, 0x0010);
-
     /// Encapsulated Pixel Data (PS3.5 Annex A.4): an undefined-length OB element holding the
     /// offset table item, one item per fragment, and a Sequence Delimitation Item.
     fn encapsulated(offset_table: &[u32], fragments: &[&[u8]]) -> Vec<u8> {
@@ -668,7 +663,7 @@ mod tests {
         for fragment in fragments {
             out.extend_from_slice(&item_defined(fragment));
         }
-        tag_and_length(SEQUENCE_DELIMITER, 0, &mut out);
+        tag_and_length(SEQUENCE_DELIMITATION_ITEM, 0, &mut out);
         out
     }
 
@@ -688,7 +683,7 @@ mod tests {
             unreachable!()
         };
         assert_eq!(offset, 0);
-        assert_eq!(header.tag, Tag::new(0x0008, 0x0016));
+        assert_eq!(header.tag, tags::SOP_CLASS_UID);
         assert_eq!(header.length, Length::Defined(6));
         assert_eq!(tokens.read_value().expect("value"), b"1.2.3\0");
 
@@ -719,9 +714,9 @@ mod tests {
         // Hand-built Implicit VR LE: every header is tag + 4-byte length, 8 bytes.
         let mut bytes = Vec::new();
         for (tag, value) in [
-            (Tag::new(0x0010, 0x0010), &b"DOE^JOHN"[..]),
-            (Tag::new(0x0028, 0x0010), &[0x00, 0x02]),
-            (Tag::new(0x7FE0, 0x0010), &[0xAB; 6]),
+            (tags::PATIENT_NAME, &b"DOE^JOHN"[..]),
+            (tags::ROWS, &[0x00, 0x02]),
+            (tags::PIXEL_DATA, &[0xAB; 6]),
         ] {
             tag_and_length(tag, len_of(value), &mut bytes);
             bytes.extend_from_slice(value);
@@ -766,7 +761,7 @@ mod tests {
         let Token::Element { header, .. } = next_element(&mut tokens) else {
             unreachable!()
         };
-        assert_eq!(header.tag, Tag::new(0x0010, 0x0020));
+        assert_eq!(header.tag, tags::PATIENT_ID);
         tokens.skip_value().expect("skips");
         assert_eq!(tokens.read_value().expect("nothing pending"), b"");
         assert_eq!(tokens.next_token().expect("end"), None);
@@ -834,7 +829,7 @@ mod tests {
     fn undefined_length_is_rejected_outside_sq_un_and_pixel_data() {
         // Covers: REQ-PARSE-0005, REQ-PARSE-0006
         let mut bytes = Vec::new();
-        long_header(Tag::new(0x0042, 0x0011), *b"OB", UNDEFINED, &mut bytes); // Encapsulated Document
+        long_header(tags::ENCAPSULATED_DOCUMENT, *b"OB", UNDEFINED, &mut bytes); // Encapsulated Document
         let mut tokens = TokenReader::new(&bytes, EXPLICIT);
         assert_eq!(
             tokens.next_token(),
@@ -909,7 +904,7 @@ mod tests {
         // Covers: REQ-ENC-0008, REQ-ENC-0006
         // e.g. an Icon Image Sequence item carrying encapsulated pixel data.
         let inner = encapsulated(&[], &[&[0xC3; 2]]);
-        let bytes = sq_defined(Tag::new(0x0088, 0x0200), &item_defined(&inner));
+        let bytes = sq_defined(tags::ICON_IMAGE_SEQUENCE, &item_defined(&inner));
         let tokens = all_tokens(&bytes, EXPLICIT).expect("well-formed");
         assert_eq!(
             shape(&tokens),
@@ -955,7 +950,7 @@ mod tests {
         // No offset table at all: the delimiter comes first.
         let mut bytes = Vec::new();
         long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
-        tag_and_length(SEQUENCE_DELIMITER, 0, &mut bytes);
+        tag_and_length(SEQUENCE_DELIMITATION_ITEM, 0, &mut bytes);
         assert_eq!(
             all_tokens(&bytes, EXPLICIT),
             Err(TokenError::MissingOffsetTable { offset: 12 })
@@ -965,12 +960,12 @@ mod tests {
         let mut bytes = Vec::new();
         long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
         bytes.extend_from_slice(&item_defined(&[]));
-        tag_and_length(ITEM_DELIMITER, 0, &mut bytes);
+        tag_and_length(ITEM_DELIMITATION_ITEM, 0, &mut bytes);
         assert_eq!(
             all_tokens(&bytes, EXPLICIT),
             Err(TokenError::UnexpectedDelimiter {
                 offset: 20,
-                tag: ITEM_DELIMITER
+                tag: ITEM_DELIMITATION_ITEM
             })
         );
 
@@ -1219,12 +1214,12 @@ mod tests {
     fn stray_delimiters_are_errors_with_offsets() {
         // Covers: REQ-ENC-0006, REQ-PARSE-0006
         let mut top_level = uid_element();
-        tag_and_length(SEQUENCE_DELIMITER, 0, &mut top_level);
+        tag_and_length(SEQUENCE_DELIMITATION_ITEM, 0, &mut top_level);
         assert_eq!(
             all_tokens(&top_level, EXPLICIT),
             Err(TokenError::UnexpectedDelimiter {
                 offset: 14,
-                tag: SEQUENCE_DELIMITER
+                tag: SEQUENCE_DELIMITATION_ITEM
             })
         );
 
@@ -1237,25 +1232,25 @@ mod tests {
             &mut wrong_kind,
         );
         tag_and_length(ITEM, UNDEFINED, &mut wrong_kind);
-        tag_and_length(SEQUENCE_DELIMITER, 0, &mut wrong_kind);
+        tag_and_length(SEQUENCE_DELIMITATION_ITEM, 0, &mut wrong_kind);
         assert_eq!(
             all_tokens(&wrong_kind, EXPLICIT),
             Err(TokenError::UnexpectedDelimiter {
                 offset: 20,
-                tag: SEQUENCE_DELIMITER
+                tag: SEQUENCE_DELIMITATION_ITEM
             })
         );
 
         // An item delimiter inside a defined-length item.
         let mut defined_item = Vec::new();
         tag_and_length(ITEM, 8, &mut defined_item);
-        tag_and_length(ITEM_DELIMITER, 0, &mut defined_item);
+        tag_and_length(ITEM_DELIMITATION_ITEM, 0, &mut defined_item);
         let bytes = sq_defined(REFERENCED_IMAGE_SEQUENCE, &defined_item);
         assert_eq!(
             all_tokens(&bytes, EXPLICIT),
             Err(TokenError::UnexpectedDelimiter {
                 offset: 20,
-                tag: ITEM_DELIMITER
+                tag: ITEM_DELIMITATION_ITEM
             })
         );
 
@@ -1267,13 +1262,13 @@ mod tests {
             UNDEFINED,
             &mut with_length,
         );
-        tag_and_length(SEQUENCE_DELIMITER, 4, &mut with_length);
+        tag_and_length(SEQUENCE_DELIMITATION_ITEM, 4, &mut with_length);
         assert_eq!(
             all_tokens(&with_length, EXPLICIT),
             Err(TokenError::Decode {
                 offset: 12,
                 source: DecodeError::DelimiterWithLength {
-                    tag: SEQUENCE_DELIMITER,
+                    tag: SEQUENCE_DELIMITATION_ITEM,
                     length: 4
                 }
             })

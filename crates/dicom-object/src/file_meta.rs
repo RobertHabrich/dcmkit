@@ -1,10 +1,7 @@
-use dicom_core::Tag;
+use dicom_dictionary::tags;
 use dicom_encoding::TransferSyntax;
 
 use crate::dataset::Dataset;
-
-/// Tag of the Transfer Syntax UID element (0002,0010).
-const TRANSFER_SYNTAX_UID_TAG: Tag = Tag::new(0x0002, 0x0010);
 
 /// The File Meta Information: the group-0002 elements preceding the main data set (PS3.10 §7.1).
 ///
@@ -30,7 +27,10 @@ impl FileMeta {
     /// The Transfer Syntax UID (0002,0010) as text, with trailing padding trimmed.
     #[must_use]
     pub fn transfer_syntax_uid(&self) -> Option<&str> {
-        let value = self.elements.get(TRANSFER_SYNTAX_UID_TAG)?.value_bytes()?;
+        let value = self
+            .elements
+            .get(tags::TRANSFER_SYNTAX_UID)?
+            .value_bytes()?;
         let text = std::str::from_utf8(value).ok()?;
         Some(text.trim_end_matches(['\0', ' ']))
     }
@@ -47,14 +47,15 @@ mod tests {
     use super::FileMeta;
     use crate::dataset::Dataset;
     use crate::element::DataElement;
-    use dicom_core::{Tag, Vr};
+    use dicom_core::Vr;
+    use dicom_dictionary::tags;
     use dicom_encoding::TransferSyntax;
 
     #[test]
     fn resolves_transfer_syntax_from_uid_element() {
         let mut elements = Dataset::new();
         elements.insert(DataElement::bytes(
-            Tag::new(0x0002, 0x0010),
+            tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
             b"1.2.840.10008.1.2.1\0".to_vec(),
         ));

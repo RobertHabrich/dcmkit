@@ -159,7 +159,8 @@ mod tests {
     use crate::error::DecodeError;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
-    use dicom_core::{Tag, Vr};
+    use dicom_core::Vr;
+    use dicom_dictionary::tags;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -179,7 +180,7 @@ mod tests {
         assert_eq!(
             header,
             ElementHeader {
-                tag: Tag::new(0x0010, 0x0010),
+                tag: tags::PATIENT_NAME,
                 vr: Vr::Pn,
                 length: Length::Defined(4),
             }
@@ -234,7 +235,7 @@ mod tests {
         assert_eq!(
             header,
             ElementHeader {
-                tag: Tag::new(0x0010, 0x0010),
+                tag: tags::PATIENT_NAME,
                 vr: Vr::Pn,
                 length: Length::Defined(4),
             }
@@ -335,7 +336,7 @@ mod tests {
         assert_eq!(
             header_of(&tag_and_length(0xFFFE, 0xE0DD, 8), EXPLICIT),
             Err(DecodeError::DelimiterWithLength {
-                tag: Tag::new(0xFFFE, 0xE0DD),
+                tag: tags::SEQUENCE_DELIMITATION_ITEM,
                 length: 8,
             })
         );
@@ -357,7 +358,7 @@ mod tests {
         assert_eq!(
             header_of(&buf, EXPLICIT),
             Ok(Header::Element(ElementHeader {
-                tag: Tag::new(0x0008, 0x1140),
+                tag: tags::REFERENCED_IMAGE_SEQUENCE,
                 vr: Vr::Sq,
                 length: Length::Undefined,
             }))

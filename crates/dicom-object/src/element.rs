@@ -1,4 +1,5 @@
 use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags;
 use dicom_encoding::RawElement;
 
 use crate::dataset::Dataset;
@@ -55,7 +56,7 @@ impl DataElement {
     /// Creates an encapsulated Pixel Data (7FE0,0010) element with VR `OB` (PS3.5 Annex A.4).
     #[must_use]
     pub fn encapsulated_pixel_data(data: EncapsulatedPixelData) -> Self {
-        Self::new(Tag::new(0x7FE0, 0x0010), Vr::Ob, Value::Encapsulated(data))
+        Self::new(tags::PIXEL_DATA, Vr::Ob, Value::Encapsulated(data))
     }
 
     /// The raw value bytes, or `None` for a sequence or encapsulated pixel data.
@@ -97,7 +98,8 @@ mod tests {
     use super::{DataElement, Value};
     use crate::dataset::Dataset;
     use crate::encapsulated::EncapsulatedPixelData;
-    use dicom_core::{Tag, Vr};
+    use dicom_core::Vr;
+    use dicom_dictionary::tags;
     use dicom_encoding::RawElement;
 
     #[test]
@@ -105,10 +107,7 @@ mod tests {
         // Covers: REQ-OBJ-0010
         let data = EncapsulatedPixelData::new(vec![], vec![vec![1, 2], vec![3, 4]]);
         let element = DataElement::encapsulated_pixel_data(data.clone());
-        assert_eq!(
-            (element.tag, element.vr),
-            (Tag::new(0x7FE0, 0x0010), Vr::Ob)
-        );
+        assert_eq!((element.tag, element.vr), (tags::PIXEL_DATA, Vr::Ob));
         assert_eq!(element.encapsulated(), Some(&data));
         assert_eq!(element.value_bytes(), None);
         assert_eq!(element.items(), None);
@@ -117,9 +116,9 @@ mod tests {
     #[test]
     fn raw_element_converts_to_a_bytes_value() {
         // Covers: REQ-OBJ-0001
-        let raw = RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec());
+        let raw = RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec());
         let element = DataElement::from(raw);
-        assert_eq!(element.tag, Tag::new(0x0010, 0x0010));
+        assert_eq!(element.tag, tags::PATIENT_NAME);
         assert_eq!(element.vr, Vr::Pn);
         assert_eq!(element.value_bytes(), Some(&b"DOE^JOHN"[..]));
         assert_eq!(element.items(), None);
@@ -130,11 +129,11 @@ mod tests {
         // Covers: REQ-OBJ-0009
         let mut item = Dataset::new();
         item.insert(DataElement::bytes(
-            Tag::new(0x0008, 0x1150),
+            tags::REFERENCED_SOP_CLASS_UID,
             Vr::Ui,
             b"1.2\0".to_vec(),
         ));
-        let element = DataElement::sequence(Tag::new(0x0008, 0x1140), vec![item.clone()]);
+        let element = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item.clone()]);
         assert_eq!(element.vr, Vr::Sq);
         assert_eq!(element.items(), Some(&[item][..]));
         assert_eq!(element.value_bytes(), None);

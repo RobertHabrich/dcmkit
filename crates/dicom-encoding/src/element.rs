@@ -80,6 +80,7 @@ mod tests {
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
     use dicom_core::{Tag, Vr};
+    use dicom_dictionary::tags;
     use proptest::prelude::*;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
@@ -96,7 +97,7 @@ mod tests {
     #[test]
     fn short_vr_uses_two_byte_length() {
         // Covers: REQ-ENC-0002
-        let element = RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN ".to_vec());
+        let element = RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN ".to_vec());
         let mut buf = Vec::new();
         encode_element(&element, &mut buf).expect("encodes");
         assert_eq!(&buf[4..6], b"PN");
@@ -108,7 +109,7 @@ mod tests {
     #[test]
     fn long_vr_uses_reserved_plus_four_byte_length() {
         // Covers: REQ-ENC-0002
-        let element = RawElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ob, vec![0xAB; 6]);
+        let element = RawElement::new(tags::PIXEL_DATA, Vr::Ob, vec![0xAB; 6]);
         let mut buf = Vec::new();
         encode_element(&element, &mut buf).expect("encodes");
         assert_eq!(&buf[4..6], b"OB");
@@ -149,11 +150,15 @@ mod tests {
     fn implicit_vr_fixture_decodes_with_dictionary_vrs() {
         // Covers: REQ-ENC-0004
         let mut buf = Vec::new();
-        encode_implicit(Tag::new(0x0008, 0x0016), b"1.2.3\0", &mut buf); // SOP Class UID
-        encode_implicit(Tag::new(0x0010, 0x0010), b"DOE^JOHN", &mut buf); // Patient's Name
-        encode_implicit(Tag::new(0x0028, 0x0010), &512_u16.to_le_bytes(), &mut buf); // Rows
-        encode_implicit(Tag::new(0x0028, 0x0106), &0_u16.to_le_bytes(), &mut buf); // US or SS
-        encode_implicit(Tag::new(0x7FE0, 0x0010), &[0xAB; 8], &mut buf); // Pixel Data
+        encode_implicit(tags::SOP_CLASS_UID, b"1.2.3\0", &mut buf); // SOP Class UID
+        encode_implicit(tags::PATIENT_NAME, b"DOE^JOHN", &mut buf); // Patient's Name
+        encode_implicit(tags::ROWS, &512_u16.to_le_bytes(), &mut buf); // Rows
+        encode_implicit(
+            tags::SMALLEST_IMAGE_PIXEL_VALUE,
+            &0_u16.to_le_bytes(),
+            &mut buf,
+        ); // US or SS
+        encode_implicit(tags::PIXEL_DATA, &[0xAB; 8], &mut buf); // Pixel Data
 
         let mut reader = ByteReader::new(&buf);
         let mut decoded = Vec::new();
@@ -163,11 +168,11 @@ mod tests {
         assert_eq!(
             decoded,
             [
-                RawElement::new(Tag::new(0x0008, 0x0016), Vr::Ui, b"1.2.3\0".to_vec()),
-                RawElement::new(Tag::new(0x0010, 0x0010), Vr::Pn, b"DOE^JOHN".to_vec()),
-                RawElement::new(Tag::new(0x0028, 0x0010), Vr::Us, vec![0x00, 0x02]),
-                RawElement::new(Tag::new(0x0028, 0x0106), Vr::Us, vec![0x00, 0x00]),
-                RawElement::new(Tag::new(0x7FE0, 0x0010), Vr::Ow, vec![0xAB; 8]),
+                RawElement::new(tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0".to_vec()),
+                RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
+                RawElement::new(tags::ROWS, Vr::Us, vec![0x00, 0x02]),
+                RawElement::new(tags::SMALLEST_IMAGE_PIXEL_VALUE, Vr::Us, vec![0x00, 0x00]),
+                RawElement::new(tags::PIXEL_DATA, Vr::Ow, vec![0xAB; 8]),
             ]
         );
     }
@@ -199,7 +204,7 @@ mod tests {
         // Under Explicit VR a PN value is capped at 65535 bytes; Implicit VR always has 32 bits.
         let value = vec![b'A'; 0x1_0000];
         let mut buf = Vec::new();
-        encode_implicit(Tag::new(0x0010, 0x0010), &value, &mut buf);
+        encode_implicit(tags::PATIENT_NAME, &value, &mut buf);
         let mut reader = ByteReader::new(&buf);
         let decoded = decode_element(&mut reader, IMPLICIT).expect("decodes");
         assert_eq!(decoded.vr, Vr::Pn);
@@ -210,7 +215,7 @@ mod tests {
     fn implicit_vr_truncated_value_is_rejected() {
         // Covers: REQ-ENC-0004
         let mut buf = Vec::new();
-        encode_implicit(Tag::new(0x0010, 0x0010), b"DOE^JOHN", &mut buf);
+        encode_implicit(tags::PATIENT_NAME, b"DOE^JOHN", &mut buf);
         buf.truncate(buf.len() - 1);
         let mut reader = ByteReader::new(&buf);
         assert_eq!(
