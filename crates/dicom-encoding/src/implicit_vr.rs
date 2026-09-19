@@ -38,7 +38,7 @@ pub fn implicit_vr(tag: Tag) -> Vr {
         return Vr::Ul;
     }
     if tag.is_private() {
-        return if is_private_creator(tag) {
+        return if tag.is_private_creator() {
             Vr::Lo
         } else {
             Vr::Un
@@ -49,11 +49,6 @@ pub fn implicit_vr(tag: Tag) -> Vr {
         Some([first, ..]) => *first,
         Some([]) | None => Vr::Un,
     }
-}
-
-/// Returns `true` for a Private Creator Data Element `(gggg,0010–00FF)`, `gggg` odd (PS3.5 §7.8.1).
-const fn is_private_creator(tag: Tag) -> bool {
-    tag.is_private() && matches!(tag.element, 0x0010..=0x00FF)
 }
 
 #[cfg(test)]
