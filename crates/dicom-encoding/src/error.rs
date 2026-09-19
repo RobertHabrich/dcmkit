@@ -27,6 +27,16 @@ pub enum DecodeError {
         /// The length field's value.
         length: u32,
     },
+
+    /// The `deflate` stream of a Deflated Explicit VR Little Endian data set ended before its
+    /// final block (PS3.5 Annex A.5; RFC 1951).
+    #[error("deflate stream is truncated")]
+    TruncatedDeflateStream,
+
+    /// The data set of a Deflated Explicit VR Little Endian file is not a raw `deflate` stream
+    /// (PS3.5 Annex A.5; RFC 1951) — corrupt, or wrapped in zlib or gzip framing.
+    #[error("corrupt deflate stream")]
+    CorruptDeflateStream,
 }
 
 /// An error encoding DICOM data.
