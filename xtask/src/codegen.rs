@@ -465,10 +465,12 @@ fn fmt_pattern(tag: u32, mask: u32) -> String {
 }
 
 /// `PatientName` → `PATIENT_NAME`, `SOPClassUID` → `SOP_CLASS_UID`,
-/// `RTROIObservationsSequence` → `RTROI_OBSERVATIONS_SEQUENCE` (acronym runs stay joined).
+/// `RTROIObservationsSequence` → `RTROI_OBSERVATIONS_SEQUENCE` (acronym runs stay joined),
+/// `HTJ2KLossless` → `HTJ2K_LOSSLESS` (a digit inside an acronym run does not split it).
 ///
-/// A word boundary is inserted before an uppercase letter that follows a lowercase letter or a
-/// digit, and before the last letter of an uppercase run that is followed by a lowercase letter.
+/// A word boundary is inserted before an uppercase letter that follows a lowercase letter, and
+/// before an uppercase letter that starts a new word: one that follows a digit or an uppercase
+/// run and is itself followed by a lowercase letter.
 fn constant_name(keyword: &str) -> String {
     let chars: Vec<char> = keyword.chars().collect();
     let mut out = String::with_capacity(keyword.len() + 8);
@@ -477,8 +479,7 @@ fn constant_name(keyword: &str) -> String {
             let prev = chars[i - 1];
             let next_is_lower = chars.get(i + 1).is_some_and(char::is_ascii_lowercase);
             if prev.is_ascii_lowercase()
-                || prev.is_ascii_digit()
-                || (prev.is_ascii_uppercase() && next_is_lower)
+                || ((prev.is_ascii_digit() || prev.is_ascii_uppercase()) && next_is_lower)
             {
                 out.push('_');
             }
@@ -535,6 +536,18 @@ mod tests {
         assert_eq!(constant_name("Item"), "ITEM");
         assert_eq!(constant_name("SelectorAEValue"), "SELECTOR_AE_VALUE");
         assert_eq!(constant_name("ExposureInmAs"), "EXPOSURE_INM_AS");
+        assert_eq!(
+            constant_name("XRay3DAcquisitionSequence"),
+            "X_RAY3D_ACQUISITION_SEQUENCE"
+        );
+        // UID keywords.
+        assert_eq!(constant_name("CTImageStorage"), "CT_IMAGE_STORAGE");
+        assert_eq!(constant_name("JPEGBaseline8Bit"), "JPEG_BASELINE8_BIT");
+        assert_eq!(constant_name("JPEG2000Lossless"), "JPEG2000_LOSSLESS");
+        assert_eq!(constant_name("HTJ2KLossless"), "HTJ2K_LOSSLESS");
+        assert_eq!(constant_name("MPEG4HP41F"), "MPEG4HP41F");
+        assert_eq!(constant_name("dicomDeviceName"), "DICOM_DEVICE_NAME");
+        assert_eq!(constant_name("ITIS_TSN"), "ITIS_TSN");
     }
 
     #[test]

@@ -1679,7 +1679,7 @@ pub const CONTRIBUTION_DATE_TIME: Tag = Tag::new(0x0018, 0xA002);
 /// `(0018,A003)` Contribution Description — ST, VM 1.
 pub const CONTRIBUTION_DESCRIPTION: Tag = Tag::new(0x0018, 0xA003);
 /// `(300A,02D4)` Control Point 3D Position — DS, VM 3.
-pub const CONTROL_POINT3_D_POSITION: Tag = Tag::new(0x300A, 0x02D4);
+pub const CONTROL_POINT3D_POSITION: Tag = Tag::new(0x300A, 0x02D4);
 /// `(3008,0040)` Control Point Delivery Sequence — SQ, VM 1.
 pub const CONTROL_POINT_DELIVERY_SEQUENCE: Tag = Tag::new(0x3008, 0x0040);
 /// `(300A,0112)` Control Point Index — IS, VM 1.
@@ -3973,7 +3973,7 @@ pub const IMPLANT_SIZE: Tag = Tag::new(0x0068, 0x6210);
 /// `(0068,6230)` Implant Target Anatomy Sequence — SQ, VM 1.
 pub const IMPLANT_TARGET_ANATOMY_SEQUENCE: Tag = Tag::new(0x0068, 0x6230);
 /// `(0068,6350)` Implant Template 3D Model Surface Number — US, VM 1-n.
-pub const IMPLANT_TEMPLATE3_D_MODEL_SURFACE_NUMBER: Tag = Tag::new(0x0068, 0x6350);
+pub const IMPLANT_TEMPLATE3D_MODEL_SURFACE_NUMBER: Tag = Tag::new(0x0068, 0x6350);
 /// `(0078,0010)` Implant Template Group Description — ST, VM 1.
 pub const IMPLANT_TEMPLATE_GROUP_DESCRIPTION: Tag = Tag::new(0x0078, 0x0010);
 /// `(0078,0020)` Implant Template Group Issuer — LO, VM 1.
@@ -3983,7 +3983,7 @@ pub const IMPLANT_TEMPLATE_GROUP_MEMBERS_SEQUENCE: Tag = Tag::new(0x0078, 0x002A
 /// `(0078,002E)` Implant Template Group Member ID — US, VM 1.
 pub const IMPLANT_TEMPLATE_GROUP_MEMBER_ID: Tag = Tag::new(0x0078, 0x002E);
 /// `(0078,0070)` Implant Template Group Member Matching 2D Coordinates Sequence — SQ, VM 1.
-pub const IMPLANT_TEMPLATE_GROUP_MEMBER_MATCHING2_D_COORDINATES_SEQUENCE: Tag = Tag::new(0x0078, 0x0070);
+pub const IMPLANT_TEMPLATE_GROUP_MEMBER_MATCHING2D_COORDINATES_SEQUENCE: Tag = Tag::new(0x0078, 0x0070);
 /// `(0078,0001)` Implant Template Group Name — LO, VM 1.
 pub const IMPLANT_TEMPLATE_GROUP_NAME: Tag = Tag::new(0x0078, 0x0001);
 /// `(0078,0028)` Implant Template Group Target Anatomy Sequence — SQ, VM 1.
@@ -10539,11 +10539,11 @@ pub const X_FOCUS_CENTER: Tag = Tag::new(0x0018, 0x1183);
 /// `(0040,072A)` X Offset in Slide Coordinate System — DS, VM 1.
 pub const X_OFFSET_IN_SLIDE_COORDINATE_SYSTEM: Tag = Tag::new(0x0040, 0x072A);
 /// `(0018,9507)` X-Ray 3D Acquisition Sequence — SQ, VM 1.
-pub const X_RAY3_D_ACQUISITION_SEQUENCE: Tag = Tag::new(0x0018, 0x9507);
+pub const X_RAY3D_ACQUISITION_SEQUENCE: Tag = Tag::new(0x0018, 0x9507);
 /// `(0018,9504)` X-Ray 3D Frame Type Sequence — SQ, VM 1.
-pub const X_RAY3_D_FRAME_TYPE_SEQUENCE: Tag = Tag::new(0x0018, 0x9504);
+pub const X_RAY3D_FRAME_TYPE_SEQUENCE: Tag = Tag::new(0x0018, 0x9504);
 /// `(0018,9530)` X-Ray 3D Reconstruction Sequence — SQ, VM 1.
-pub const X_RAY3_D_RECONSTRUCTION_SEQUENCE: Tag = Tag::new(0x0018, 0x9530);
+pub const X_RAY3D_RECONSTRUCTION_SEQUENCE: Tag = Tag::new(0x0018, 0x9530);
 /// `(0018,9542)` X-Ray Acquisition Dose Sequence — SQ, VM 1.
 pub const X_RAY_ACQUISITION_DOSE_SEQUENCE: Tag = Tag::new(0x0018, 0x9542);
 /// `(0018,9371)` X-Ray Detector ID — UC, VM 1.
@@ -11448,7 +11448,7 @@ pub(crate) static ALL: [(&str, Tag); 5301] = [
     ("ContributingSourcesSequence", CONTRIBUTING_SOURCES_SEQUENCE),
     ("ContributionDateTime", CONTRIBUTION_DATE_TIME),
     ("ContributionDescription", CONTRIBUTION_DESCRIPTION),
-    ("ControlPoint3DPosition", CONTROL_POINT3_D_POSITION),
+    ("ControlPoint3DPosition", CONTROL_POINT3D_POSITION),
     ("ControlPointDeliverySequence", CONTROL_POINT_DELIVERY_SEQUENCE),
     ("ControlPointIndex", CONTROL_POINT_INDEX),
     ("ControlPointOrientation", CONTROL_POINT_ORIENTATION),
@@ -12595,12 +12595,12 @@ pub(crate) static ALL: [(&str, Tag); 5301] = [
     ("ImplantRegulatoryDisapprovalCodeSequence", IMPLANT_REGULATORY_DISAPPROVAL_CODE_SEQUENCE),
     ("ImplantSize", IMPLANT_SIZE),
     ("ImplantTargetAnatomySequence", IMPLANT_TARGET_ANATOMY_SEQUENCE),
-    ("ImplantTemplate3DModelSurfaceNumber", IMPLANT_TEMPLATE3_D_MODEL_SURFACE_NUMBER),
+    ("ImplantTemplate3DModelSurfaceNumber", IMPLANT_TEMPLATE3D_MODEL_SURFACE_NUMBER),
     ("ImplantTemplateGroupDescription", IMPLANT_TEMPLATE_GROUP_DESCRIPTION),
     ("ImplantTemplateGroupIssuer", IMPLANT_TEMPLATE_GROUP_ISSUER),
     ("ImplantTemplateGroupMembersSequence", IMPLANT_TEMPLATE_GROUP_MEMBERS_SEQUENCE),
     ("ImplantTemplateGroupMemberID", IMPLANT_TEMPLATE_GROUP_MEMBER_ID),
-    ("ImplantTemplateGroupMemberMatching2DCoordinatesSequence", IMPLANT_TEMPLATE_GROUP_MEMBER_MATCHING2_D_COORDINATES_SEQUENCE),
+    ("ImplantTemplateGroupMemberMatching2DCoordinatesSequence", IMPLANT_TEMPLATE_GROUP_MEMBER_MATCHING2D_COORDINATES_SEQUENCE),
     ("ImplantTemplateGroupName", IMPLANT_TEMPLATE_GROUP_NAME),
     ("ImplantTemplateGroupTargetAnatomySequence", IMPLANT_TEMPLATE_GROUP_TARGET_ANATOMY_SEQUENCE),
     ("ImplantTemplateGroupVariationDimensionName", IMPLANT_TEMPLATE_GROUP_VARIATION_DIMENSION_NAME),
@@ -15878,9 +15878,9 @@ pub(crate) static ALL: [(&str, Tag); 5301] = [
     ("XCoordinatesCenterPixelViewAngle", X_COORDINATES_CENTER_PIXEL_VIEW_ANGLE),
     ("XFocusCenter", X_FOCUS_CENTER),
     ("XOffsetInSlideCoordinateSystem", X_OFFSET_IN_SLIDE_COORDINATE_SYSTEM),
-    ("XRay3DAcquisitionSequence", X_RAY3_D_ACQUISITION_SEQUENCE),
-    ("XRay3DFrameTypeSequence", X_RAY3_D_FRAME_TYPE_SEQUENCE),
-    ("XRay3DReconstructionSequence", X_RAY3_D_RECONSTRUCTION_SEQUENCE),
+    ("XRay3DAcquisitionSequence", X_RAY3D_ACQUISITION_SEQUENCE),
+    ("XRay3DFrameTypeSequence", X_RAY3D_FRAME_TYPE_SEQUENCE),
+    ("XRay3DReconstructionSequence", X_RAY3D_RECONSTRUCTION_SEQUENCE),
     ("XRayAcquisitionDoseSequence", X_RAY_ACQUISITION_DOSE_SEQUENCE),
     ("XRayDetectorID", X_RAY_DETECTOR_ID),
     ("XRayDetectorIndex", X_RAY_DETECTOR_INDEX),
