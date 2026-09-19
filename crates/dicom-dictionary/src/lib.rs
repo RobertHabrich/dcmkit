@@ -9,6 +9,10 @@
 //! `Tag::new(0x0010, 0x0010)` or a keyword string that a typo turns into `None` — and every UID
 //! keyword a `&str` constant in [`uids`] — `uids::CT_IMAGE_STORAGE` rather than a dotted literal.
 //!
+//! [`get`] also resolves the repeating groups (PS3.5 §7.6): `(6002,3000)` is Overlay Data like
+//! `(6000,3000)`. Private data elements (PS3.5 §7.8) are not in the standard's dictionary; the
+//! [`PrivateDictionary`] trait is the hook for vendor dictionaries, keyed by private creator.
+//!
 //! # Examples
 //! ```
 //! use dicom_core::{Tag, Vr};
@@ -35,11 +39,13 @@
 //! ```
 
 mod generated;
+mod private;
 mod uid;
 mod vm;
 
 pub use generated::EDITION;
 pub use generated::{tags, uids};
+pub use private::{NoPrivateDictionary, PrivateDictionary, PrivateEntry};
 pub use uid::{
     UidEntry, UidType, sop_class, sop_classes, transfer_syntax, transfer_syntaxes, uid,
     uid_by_keyword, uid_entries,
