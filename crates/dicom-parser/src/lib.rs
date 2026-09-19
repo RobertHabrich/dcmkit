@@ -7,8 +7,9 @@
 //! bounded memory. Sequences are materialized as nested data sets (PS3.5 §7.5) and encapsulated
 //! Pixel Data as its offset table and fragments, never decoded (PS3.5 Annex A.4). The main data
 //! set is decoded in the transfer syntax named by (0002,0010): Explicit and Implicit VR Little
-//! Endian and the retired Explicit VR Big Endian, whose binary values are normalized to little
-//! endian so the resulting [`Dataset`] is the same either way; other transfer syntaxes are
+//! Endian, the retired Explicit VR Big Endian, whose binary values are normalized to little
+//! endian so the resulting [`Dataset`] is the same either way, and Deflated Explicit VR Little
+//! Endian, whose data set is inflated first (PS3.5 Annex A.5); other transfer syntaxes are
 //! rejected with [`ParseError::UnsupportedTransferSyntax`].
 
 mod error;
@@ -19,7 +20,7 @@ pub use token::{Token, TokenReader};
 
 use dicom_core::Vr;
 use dicom_dictionary::tags;
-use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element};
+use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element, inflate};
 use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
 
 const PREAMBLE_LEN: usize = 128;
@@ -64,10 +65,16 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile, ParseError> {
         ));
     };
 
-    // Main data set.
+    // Main data set. A deflated data set is inflated first; byte offsets in its errors then
+    // refer to positions within the inflated stream rather than the file.
     let dataset_offset = reader.position();
     let dataset_bytes = reader.read_bytes(reader.remaining())?;
-    let dataset = decode_dataset(dataset_bytes, transfer_syntax, dataset_offset)?;
+    let dataset = if transfer_syntax.is_deflated() {
+        let inflated = inflate(dataset_bytes)?;
+        decode_dataset(&inflated, transfer_syntax, 0)?
+    } else {
+        decode_dataset(dataset_bytes, transfer_syntax, dataset_offset)?
+    };
 
     Ok(DicomFile::new(meta, dataset))
 }
@@ -275,14 +282,127 @@ mod tests {
     #[test]
     fn rejects_unsupported_transfer_syntax() {
         // Covers: REQ-PARSE-0003
-        // Deflated Explicit VR Little Endian — not supported yet (#22).
-        let meta = meta_with_transfer_syntax(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN);
+        // JPEG Baseline — encapsulated syntaxes are not supported yet (#24).
+        let meta = meta_with_transfer_syntax(uids::JPEG_BASELINE8_BIT);
         let bytes = build_file(&meta, &[]);
         assert_eq!(
             read_file(&bytes),
             Err(ParseError::UnsupportedTransferSyntax(Some(
-                uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN.to_string()
+                uids::JPEG_BASELINE8_BIT.to_string()
             )))
+        );
+    }
+
+    /// Compresses `bytes` as one raw `deflate` stream (RFC 1951), as PS3.5 Annex A.5 specifies.
+    fn deflate(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Write as _;
+        let mut encoder =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    /// A Deflated Explicit VR LE file: uncompressed File Meta, deflated data set.
+    fn deflated_file(dataset: &[u8]) -> Vec<u8> {
+        let mut bytes = build_file(
+            &meta_with_transfer_syntax(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
+            &[],
+        );
+        bytes.extend_from_slice(&deflate(dataset));
+        bytes
+    }
+
+    #[test]
+    fn deflated_file_reads_to_the_same_dataset_as_its_uncompressed_twin() {
+        // Covers: REQ-ENC-0010
+        let dataset = twin_dataset(ByteOrder::LittleEndian);
+        let mut plain = build_file(&explicit_vr_le_meta(), &[]);
+        plain.extend_from_slice(&dataset);
+        let deflated = deflated_file(&dataset);
+        assert!(
+            deflated.len() < plain.len(),
+            "the fixture actually compresses"
+        );
+
+        let plain_file = read_file(&plain).expect("reads uncompressed");
+        let deflated_file = read_file(&deflated).expect("reads deflated");
+        assert_eq!(
+            deflated_file.meta.transfer_syntax(),
+            Some(TransferSyntax::DeflatedExplicitVrLittleEndian)
+        );
+        assert_eq!(deflated_file.dataset, plain_file.dataset);
+        assert_eq!(
+            deflated_file
+                .dataset
+                .get(tags::PATIENT_NAME)
+                .and_then(|e| e.value_bytes()),
+            Some(&b"DOE^JOHN"[..])
+        );
+    }
+
+    #[test]
+    fn deflated_file_with_empty_dataset_reads_as_empty() {
+        // Covers: REQ-ENC-0010
+        let file = read_file(&deflated_file(&[])).expect("reads");
+        assert!(file.dataset.is_empty());
+        // No stream at all after the File Meta Information is read the same way.
+        let bytes = build_file(
+            &meta_with_transfer_syntax(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
+            &[],
+        );
+        assert!(read_file(&bytes).expect("reads").dataset.is_empty());
+    }
+
+    #[test]
+    fn truncated_or_corrupt_deflate_stream_is_a_typed_error() {
+        // Covers: REQ-ENC-0010, REQ-PARSE-0003
+        let dataset = twin_dataset(ByteOrder::LittleEndian);
+        let file = deflated_file(&dataset);
+        let stream_start = build_file(
+            &meta_with_transfer_syntax(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
+            &[],
+        )
+        .len();
+        let truncated = &file[..stream_start + (file.len() - stream_start) / 2];
+        assert_eq!(
+            read_file(truncated),
+            Err(ParseError::Decode(DecodeError::TruncatedDeflateStream))
+        );
+
+        let mut corrupt = file[..stream_start].to_vec();
+        corrupt.extend_from_slice(&[0x07, 0xFF, 0xFF, 0xFF]); // reserved block type
+        assert_eq!(
+            read_file(&corrupt),
+            Err(ParseError::Decode(DecodeError::CorruptDeflateStream))
+        );
+
+        // Not deflated at all: the plain Explicit VR LE bytes under the deflated UID.
+        let mut plain_under_deflated_uid = file[..stream_start].to_vec();
+        plain_under_deflated_uid.extend_from_slice(&dataset);
+        assert!(matches!(
+            read_file(&plain_under_deflated_uid),
+            Err(ParseError::Decode(
+                DecodeError::CorruptDeflateStream | DecodeError::TruncatedDeflateStream
+            ))
+        ));
+    }
+
+    #[test]
+    fn errors_inside_a_deflated_dataset_report_inflated_offsets() {
+        // Covers: REQ-ENC-0010
+        // An Item at the top level, 8 bytes into the inflated data set.
+        let mut dataset = Vec::new();
+        put_element(
+            ByteOrder::LittleEndian,
+            tags::PATIENT_ID,
+            Vr::Lo,
+            b"42",
+            &mut dataset,
+        );
+        put_tag_length(ByteOrder::LittleEndian, tags::ITEM, 0, &mut dataset);
+        assert_eq!(
+            read_file(&deflated_file(&dataset)),
+            Err(ParseError::Token(TokenError::UnexpectedItem { offset: 10 }))
         );
     }
 
