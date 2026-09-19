@@ -1,10 +1,15 @@
 //! `cargo xtask codegen [--check]` — generate Rust tables from the vendored DICOM standard.
 //!
 //! Input: the single edition directory under `standard/` (e.g. `standard/2026c/part06.xml`).
-//! Output: `crates/dicom-dictionary/src/generated/data_elements.rs`, built from PS3.6 Tables 6-1
-//! (data elements), 7-1 (File Meta Information elements) and 8-1 (directory structuring
-//! elements). With `--check`, the file is regenerated in memory and compared to the checked-in
-//! one; a difference is an error (CI proves the tables are current).
+//! Output, under `crates/dicom-dictionary/src/generated/`:
+//! - `data_elements.rs` / `tags.rs` — PS3.6 Tables 6-1 (data elements), 7-1 (File Meta
+//!   Information elements) and 8-1 (directory structuring elements), and one `Tag` constant per
+//!   keyword.
+//! - `uid_registry.rs` / `uids.rs` — PS3.6 Table A-1 (UID values), and one `&str` constant per
+//!   keyword.
+//!
+//! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
+//! difference is an error (CI proves the tables are current).
 
 use std::fmt::Write as _;
 use std::fs;
@@ -17,6 +22,8 @@ const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 /// The DocBook tables to extract, in order. All share the column layout
 /// `Tag | Name | Keyword | VR | VM | [note]`.
 const ELEMENT_TABLES: &[&str] = &["table_6-1", "table_7-1", "table_8-1"];
+/// PS3.6 Annex A, Table A-1: `UID Value | UID Name | UID Keyword | UID Type | Part`.
+const UID_TABLE: &str = "table_A-1";
 
 pub(crate) fn run(root: &Path, check: bool) -> ExitCode {
     match generate(root, check) {
@@ -71,6 +78,17 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         }
     }
 
+    let mut uids = Vec::new();
+    for row in table_rows(find_table(&doc, UID_TABLE)?) {
+        uids.push(parse_uid_row(&row)?);
+    }
+    uids.sort_by(|a, b| a.value.cmp(&b.value));
+    for pair in uids.windows(2) {
+        if pair[0].value == pair[1].value {
+            return Err(format!("duplicate UID {}", pair[0].value));
+        }
+    }
+
     let generated_dir = root
         .join("crates")
         .join("dicom-dictionary")
@@ -84,6 +102,14 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         (
             generated_dir.join("tags.rs"),
             render_tags(&edition, &literal, &repeating)?,
+        ),
+        (
+            generated_dir.join("uid_registry.rs"),
+            render_uid_registry(&edition, &uids)?,
+        ),
+        (
+            generated_dir.join("uids.rs"),
+            render_uid_constants(&edition, &uids)?,
         ),
     ];
 
@@ -102,10 +128,11 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         }
     }
     println!(
-        "codegen {}: {} + {} entries, edition {edition}",
+        "codegen {}: {} + {} elements, {} UIDs, edition {edition}",
         if check { "OK" } else { "done" },
         literal.len(),
-        repeating.len()
+        repeating.len(),
+        uids.len()
     );
     Ok(())
 }
@@ -269,6 +296,86 @@ fn parse_vm(text: &str) -> Result<Option<Vm>, String> {
         let max: u32 = max.parse().map_err(|_| bad())?;
         Ok(Some(Vm::Range(min, max)))
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Uid {
+    value: String,
+    name: String,
+    keyword: String,
+    /// Index into [`UID_TYPES`].
+    kind: usize,
+    retired: bool,
+}
+
+impl Uid {
+    /// The `UID Type` column as written, e.g. `"SOP Class"`.
+    fn kind_name(&self) -> &'static str {
+        UID_TYPES[self.kind].0
+    }
+
+    /// The `dicom_dictionary::UidType` variant, e.g. `"SopClass"`.
+    fn kind_variant(&self) -> &'static str {
+        UID_TYPES[self.kind].1
+    }
+}
+
+/// The `UID Type` column values and their `dicom_dictionary::UidType` variants, in the enum's
+/// declaration order (which also orders the blocks of `uids.rs`). A value missing here is a
+/// codegen error, so that an edition bump surfaces a new type instead of silently dropping it.
+const UID_TYPES: &[(&str, &str)] = &[
+    ("Transfer Syntax", "TransferSyntax"),
+    ("SOP Class", "SopClass"),
+    ("Meta SOP Class", "MetaSopClass"),
+    ("Well-known SOP Instance", "WellKnownSopInstance"),
+    ("Service Class", "ServiceClass"),
+    ("Application Context Name", "ApplicationContextName"),
+    ("Coding Scheme", "CodingScheme"),
+    ("DICOM UIDs as a Coding Scheme", "DicomUidsAsCodingScheme"),
+    ("Application Hosting Model", "ApplicationHostingModel"),
+    ("Mapping Resource", "MappingResource"),
+    ("LDAP OID", "LdapOid"),
+    (
+        "Synchronization Frame of Reference",
+        "SynchronizationFrameOfReference",
+    ),
+];
+
+fn parse_uid_row(cells: &[String]) -> Result<Uid, String> {
+    // The trailing `Part` column is a cross-reference we do not need.
+    let [value, name, keyword, kind, ..] = cells else {
+        return Err(format!(
+            "{UID_TABLE}: row with {} cells: {cells:?}",
+            cells.len()
+        ));
+    };
+    if !is_valid_uid(value) {
+        return Err(format!("{UID_TABLE}: bad UID value {value:?}"));
+    }
+    let kind = UID_TYPES
+        .iter()
+        .position(|(name, _)| name == kind)
+        .ok_or_else(|| format!("{UID_TABLE}: {value}: unknown UID type {kind:?}"))?;
+    Ok(Uid {
+        value: value.clone(),
+        name: name.clone(),
+        keyword: keyword.clone(),
+        kind,
+        // Table A-1 has no note column; retirement is recorded in the name (and by setting the
+        // value in italics).
+        retired: name.ends_with("(Retired)"),
+    })
+}
+
+/// A UID is dot-separated decimal components without leading zeros, at most 64 characters
+/// (PS3.5 §9.1).
+fn is_valid_uid(value: &str) -> bool {
+    value.len() <= 64
+        && value.split('.').all(|component| {
+            !component.is_empty()
+                && component.bytes().all(|b| b.is_ascii_digit())
+                && (component == "0" || !component.starts_with('0'))
+        })
 }
 
 fn fmt_tag(tag: u32) -> String {
@@ -446,6 +553,137 @@ fn render_tags(
     Ok(out)
 }
 
+/// Renders `uid_registry.rs`: the UID table sorted by value, plus a keyword index.
+fn render_uid_registry(edition: &str, uids: &[Uid]) -> Result<String, String> {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml (DICOM PS3.6 {edition}).\n\
+         // Do not edit; regenerate instead.\n\
+         \n\
+         use crate::{{UidEntry, UidType}};\n\
+         \n\
+         /// PS3.6 Table A-1, sorted by UID value.\n\
+         pub(crate) static UIDS: [UidEntry; {}] = [",
+        uids.len()
+    );
+    for u in uids {
+        let _ = writeln!(
+            out,
+            "    UidEntry {{ value: {:?}, name: {:?}, keyword: {:?}, kind: UidType::{}, retired: {} }},",
+            u.value,
+            u.name,
+            u.keyword,
+            u.kind_variant(),
+            u.retired
+        );
+    }
+    out.push_str("];\n\n");
+
+    let mut index: Vec<(&str, usize)> = uids
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| !u.keyword.is_empty())
+        .map(|(i, u)| (u.keyword.as_str(), i))
+        .collect();
+    index.sort();
+    for pair in index.windows(2) {
+        if pair[0].0 == pair[1].0 {
+            return Err(format!(
+                "UID keyword {:?} is used by {} and {}",
+                pair[0].0, uids[pair[0].1].value, uids[pair[1].1].value
+            ));
+        }
+    }
+    let _ = writeln!(
+        out,
+        "/// Keyword → index into [`UIDS`], sorted by keyword; entries without a keyword are omitted.\n\
+         pub(crate) static UID_KEYWORD_INDEX: [(&str, u16); {}] = [",
+        index.len()
+    );
+    for (keyword, i) in index {
+        let _ = writeln!(out, "    ({keyword:?}, {i}),");
+    }
+    out.push_str("];\n");
+    Ok(out)
+}
+
+/// Renders `uids.rs`: one `&str` constant per UID keyword, named in `UPPER_SNAKE_CASE`, in one
+/// block per UID type (in [`UID_TYPES`] order), alphabetical within a block.
+fn render_uid_constants(edition: &str, uids: &[Uid]) -> Result<String, String> {
+    let mut consts: Vec<(String, &Uid)> = uids
+        .iter()
+        .filter(|u| !u.keyword.is_empty())
+        .map(|u| (constant_name(&u.keyword), u))
+        .collect();
+    consts.sort_by(|a, b| (a.1.kind, &a.0).cmp(&(b.1.kind, &b.0)));
+    let mut by_name: Vec<&str> = consts.iter().map(|(name, _)| name.as_str()).collect();
+    by_name.sort_unstable();
+    for pair in by_name.windows(2) {
+        if pair[0] == pair[1] {
+            let same: Vec<&str> = consts
+                .iter()
+                .filter(|(name, _)| name == pair[0])
+                .map(|(_, u)| u.keyword.as_str())
+                .collect();
+            return Err(format!(
+                "UID keywords {same:?} all map to constant {}",
+                pair[0]
+            ));
+        }
+    }
+    for (name, u) in &consts {
+        if !is_valid_identifier(name) {
+            return Err(format!(
+                "UID keyword {:?} yields invalid constant name {name:?}",
+                u.keyword
+            ));
+        }
+    }
+
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml (DICOM PS3.6 {edition}).\n\
+         // Do not edit; regenerate instead.\n\
+         //\n\
+         // One block per UID type, alphabetical within a block.\n\
+         \n\
+         // UID names are quoted from the standard; their casing is not Rust identifiers.\n\
+         #![allow(clippy::doc_markdown)]"
+    );
+    let mut current_kind = None;
+    for (name, u) in &consts {
+        if current_kind != Some(u.kind) {
+            current_kind = Some(u.kind);
+            let count = consts.iter().filter(|(_, o)| o.kind == u.kind).count();
+            let _ = writeln!(out, "\n// ---- {} ({count}) ----\n", u.kind_name());
+        }
+        let retired = if u.retired { " Retired." } else { "" };
+        let _ = writeln!(
+            out,
+            "/// `{}` {} — {}.{retired}\npub const {name}: &str = {:?};",
+            u.value,
+            u.name,
+            u.kind_name(),
+            u.value
+        );
+    }
+
+    let _ = writeln!(
+        out,
+        "\n/// Every constant above, in the same order, for consistency tests.\n\
+         #[cfg(test)]\n\
+         pub(crate) static ALL: [(&str, &str); {}] = [",
+        consts.len()
+    );
+    for (name, u) in &consts {
+        let _ = writeln!(out, "    ({:?}, {name}),", u.keyword);
+    }
+    out.push_str("];\n");
+    Ok(out)
+}
+
 /// `(gggg,eeee)` with `x` for the placeholder digits of `mask`.
 fn fmt_pattern(tag: u32, mask: u32) -> String {
     let digits: String = (0..8)
@@ -499,7 +737,9 @@ fn is_valid_identifier(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Vm, constant_name, fmt_pattern, parse_tag, parse_vm, parse_vrs};
+    use super::{
+        Vm, constant_name, fmt_pattern, is_valid_uid, parse_tag, parse_uid_row, parse_vm, parse_vrs,
+    };
 
     #[test]
     fn parses_literal_and_placeholder_tags() {
@@ -548,6 +788,52 @@ mod tests {
         assert_eq!(constant_name("MPEG4HP41F"), "MPEG4HP41F");
         assert_eq!(constant_name("dicomDeviceName"), "DICOM_DEVICE_NAME");
         assert_eq!(constant_name("ITIS_TSN"), "ITIS_TSN");
+    }
+
+    #[test]
+    fn parses_uid_rows_and_retirement() {
+        let row = |cells: &[&str]| cells.iter().map(|c| (*c).to_owned()).collect::<Vec<_>>();
+        let ts = parse_uid_row(&row(&[
+            "1.2.840.10008.1.2.2",
+            "Explicit VR Big Endian (Retired)",
+            "ExplicitVRBigEndian",
+            "Transfer Syntax",
+            "PS3.5",
+        ]))
+        .unwrap();
+        assert_eq!(ts.kind_variant(), "TransferSyntax");
+        assert_eq!(ts.kind_name(), "Transfer Syntax");
+        assert!(ts.retired);
+        assert_eq!(ts.name, "Explicit VR Big Endian (Retired)");
+
+        let sop = parse_uid_row(&row(&[
+            "1.2.840.10008.1.1",
+            "Verification SOP Class",
+            "Verification",
+            "SOP Class",
+            "PS3.4",
+        ]))
+        .unwrap();
+        assert_eq!(sop.kind_variant(), "SopClass");
+        assert!(!sop.retired);
+
+        assert!(parse_uid_row(&row(&["1.2.3", "X", "X", "Made-up Type", ""])).is_err());
+        assert!(parse_uid_row(&row(&["1.2.03", "X", "X", "SOP Class", ""])).is_err());
+        assert!(parse_uid_row(&row(&["1.2.3", "X", "X"])).is_err());
+        let ldap = parse_uid_row(&row(&["1.2.3", "X", "dicomX", "LDAP OID", ""])).unwrap();
+        assert_eq!(ldap.kind_variant(), "LdapOid");
+        assert!(ldap.kind > sop.kind, "blocks follow UID_TYPES order");
+    }
+
+    #[test]
+    fn validates_uid_syntax() {
+        assert!(is_valid_uid("1.2.840.10008.1.2"));
+        assert!(is_valid_uid("1.0.2"));
+        assert!(!is_valid_uid("1.2.02"), "leading zero");
+        assert!(!is_valid_uid("1..2"), "empty component");
+        assert!(!is_valid_uid("1.2."), "trailing dot");
+        assert!(!is_valid_uid("1.2.a"), "non-digit");
+        assert!(!is_valid_uid(&"1.".repeat(33)), "longer than 64 characters");
     }
 
     #[test]
