@@ -149,7 +149,8 @@ struct Frame {
 /// The reader decodes the explicit and implicit VR little-endian transfer syntaxes and the
 /// retired Explicit VR Big Endian. Values are lent out as encoded; for a big-endian stream
 /// [`read_value_le`](Self::read_value_le) converts binary values to the library's little-endian
-/// convention (PS3.5 §7.3).
+/// convention (PS3.5 §7.3). For Deflated Explicit VR Little Endian the reader expects the
+/// already inflated bytes (see [`dicom_encoding::inflate`]); it does not inflate.
 ///
 /// # Examples
 /// ```

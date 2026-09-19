@@ -99,6 +99,7 @@ dependencies = [
  "dicom-dictionary",
  "dicom-encoding",
  "dicom-object",
+ "flate2",
  "proptest",
  "thiserror",
 ]
