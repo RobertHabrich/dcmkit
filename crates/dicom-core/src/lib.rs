@@ -10,4 +10,4 @@ mod tag;
 mod vr;
 
 pub use tag::Tag;
-pub use vr::Vr;
+pub use vr::{CharacterRepertoire, ValueLength, Vr};

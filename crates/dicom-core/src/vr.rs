@@ -1,15 +1,25 @@
 /// A DICOM Value Representation (VR): the data type of an attribute's value (PS3.5 §6.2).
 ///
-/// Includes the binary/text VRs defined by the standard. Use [`Vr::code`] for the two-letter
-/// code and [`Vr::from_code`] to parse one.
+/// Every VR of PS3.5 Table 6.2-1. Use [`Vr::code`] for the two-letter code and [`Vr::from_code`]
+/// to parse one. The per-VR properties of the table — character repertoire, length of value and
+/// padding — are [`Vr::repertoire`], [`Vr::value_length`] and [`Vr::padding`].
 ///
 /// # Examples
 /// ```
-/// use dicom_core::Vr;
+/// use dicom_core::{CharacterRepertoire, ValueLength, Vr};
 ///
 /// assert_eq!(Vr::Pn.code(), "PN");
 /// assert_eq!(Vr::from_code(*b"UI"), Some(Vr::Ui));
 /// assert_eq!(Vr::from_code(*b"ZZ"), None);
+///
+/// assert_eq!(Vr::Pn.repertoire(), CharacterRepertoire::SpecificCharacterSet);
+/// assert!(Vr::Pn.uses_specific_character_set());
+/// assert_eq!(Vr::Pn.value_length(), ValueLength::MaxChars(64));
+/// assert_eq!(Vr::Pn.padding(), Some(b' '));
+///
+/// assert_eq!(Vr::Ui.padding(), Some(0));
+/// assert_eq!(Vr::Us.value_length(), ValueLength::Fixed(2));
+/// assert_eq!(Vr::Us.padding(), None);
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[non_exhaustive]
@@ -206,11 +216,167 @@ impl Vr {
         };
         Some(vr)
     }
+
+    /// The class of character repertoire the values of this VR are drawn from (PS3.5 Table 6.2-1,
+    /// "Character Repertoire").
+    #[must_use]
+    pub const fn repertoire(self) -> CharacterRepertoire {
+        match self {
+            // Binary values and sequences: "not applicable".
+            Vr::At
+            | Vr::Fd
+            | Vr::Fl
+            | Vr::Ob
+            | Vr::Od
+            | Vr::Of
+            | Vr::Ol
+            | Vr::Ov
+            | Vr::Ow
+            | Vr::Sl
+            | Vr::Sq
+            | Vr::Ss
+            | Vr::Sv
+            | Vr::Ul
+            | Vr::Un
+            | Vr::Us
+            | Vr::Uv => CharacterRepertoire::NotApplicable,
+            // "… of Default Character Repertoire" (a fixed subset of it).
+            Vr::Ae
+            | Vr::As
+            | Vr::Cs
+            | Vr::Da
+            | Vr::Ds
+            | Vr::Dt
+            | Vr::Is
+            | Vr::Tm
+            | Vr::Ui
+            | Vr::Ur => CharacterRepertoire::Default,
+            // "Default Character Repertoire and/or as defined by (0008,0005)".
+            Vr::Lo | Vr::Lt | Vr::Pn | Vr::Sh | Vr::St | Vr::Uc | Vr::Ut => {
+                CharacterRepertoire::SpecificCharacterSet
+            }
+        }
+    }
+
+    /// Returns `true` if values of this VR are decoded under Specific Character Set (0008,0005)
+    /// — that is, [`Vr::repertoire`] is [`CharacterRepertoire::SpecificCharacterSet`]
+    /// (PS3.5 §6.1.2.3): LO, LT, PN, SH, ST, UC and UT.
+    #[must_use]
+    pub const fn uses_specific_character_set(self) -> bool {
+        matches!(self.repertoire(), CharacterRepertoire::SpecificCharacterSet)
+    }
+
+    /// The length constraint on a single value of this VR (PS3.5 Table 6.2-1, "Length of Value").
+    ///
+    /// The maxima of DA, DT and TM are those of ordinary values; a Query with Range Matching
+    /// (PS3.4 §C.2.2.2.5) allows 18, 54 and 28 bytes respectively. PN's maximum applies per
+    /// component group.
+    #[must_use]
+    #[allow(
+        clippy::match_same_arms,
+        reason = "one arm per table row, in the table's order"
+    )]
+    pub const fn value_length(self) -> ValueLength {
+        match self {
+            Vr::Ae => ValueLength::MaxBytes(16),
+            Vr::As => ValueLength::Fixed(4),
+            Vr::At => ValueLength::Fixed(4),
+            Vr::Cs => ValueLength::MaxBytes(16),
+            Vr::Da => ValueLength::Fixed(8),
+            Vr::Ds => ValueLength::MaxBytes(16),
+            Vr::Dt => ValueLength::MaxBytes(26),
+            Vr::Fd => ValueLength::Fixed(8),
+            Vr::Fl => ValueLength::Fixed(4),
+            Vr::Is => ValueLength::MaxBytes(12),
+            Vr::Lo => ValueLength::MaxChars(64),
+            Vr::Lt => ValueLength::MaxChars(10240),
+            Vr::Ob => ValueLength::MaxBytes(u32::MAX - 1),
+            Vr::Od => ValueLength::MaxBytes(u32::MAX - 7),
+            Vr::Of => ValueLength::MaxBytes(u32::MAX - 3),
+            Vr::Ol => ValueLength::MaxBytes(u32::MAX - 3),
+            Vr::Ov => ValueLength::MaxBytes(u32::MAX - 7),
+            Vr::Ow => ValueLength::MaxBytes(u32::MAX - 1),
+            Vr::Pn => ValueLength::MaxChars(64),
+            Vr::Sh => ValueLength::MaxChars(16),
+            Vr::Sl => ValueLength::Fixed(4),
+            Vr::Sq => ValueLength::MaxBytes(u32::MAX - 1),
+            Vr::Ss => ValueLength::Fixed(2),
+            Vr::St => ValueLength::MaxChars(1024),
+            Vr::Sv => ValueLength::Fixed(8),
+            Vr::Tm => ValueLength::MaxBytes(14),
+            Vr::Uc => ValueLength::MaxBytes(u32::MAX - 1),
+            Vr::Ui => ValueLength::MaxBytes(64),
+            Vr::Ul => ValueLength::Fixed(4),
+            Vr::Un => ValueLength::Any,
+            Vr::Ur => ValueLength::MaxBytes(u32::MAX - 1),
+            Vr::Us => ValueLength::Fixed(2),
+            Vr::Ut => ValueLength::MaxBytes(u32::MAX - 1),
+            Vr::Uv => ValueLength::Fixed(8),
+        }
+    }
+
+    /// The byte that pads an odd-length value field to even length (PS3.5 §6.2): SPACE (`20H`)
+    /// for character-string VRs, NULL (`00H`) for UI and OB, and `None` for VRs whose values are
+    /// even-length by construction (fixed-size binary VRs, the word streams OW/OL/OV/OF/OD, and SQ).
+    ///
+    /// The standard names no padding byte for UN; as an octet stream whose encoding is unknown
+    /// (PS3.5 §6.2.2) it is padded like OB, with NULL.
+    #[must_use]
+    pub const fn padding(self) -> Option<u8> {
+        match self.repertoire() {
+            CharacterRepertoire::Default | CharacterRepertoire::SpecificCharacterSet => {
+                if matches!(self, Vr::Ui) {
+                    Some(0x00)
+                } else {
+                    Some(b' ')
+                }
+            }
+            CharacterRepertoire::NotApplicable => match self {
+                Vr::Ob | Vr::Un => Some(0x00),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// The class of character repertoire a VR's values are drawn from (PS3.5 §6.1, Table 6.2-1).
+///
+/// Only the class is modelled; the per-VR subsets of the Default Character Repertoire (digits for
+/// DA, uppercase and `_` for CS, …) and the control characters each VR excludes are documented in
+/// Table 6.2-1 and are the concern of value validation, not of the VR itself.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum CharacterRepertoire {
+    /// Not a character string: binary values and sequences.
+    NotApplicable,
+    /// The Default Character Repertoire (PS3.5 §6.1.2.1) or a fixed subset of it, unaffected by
+    /// Specific Character Set (0008,0005).
+    Default,
+    /// The Default Character Repertoire and/or the repertoire(s) selected by Specific Character
+    /// Set (0008,0005) (PS3.5 §6.1.2.3).
+    SpecificCharacterSet,
+}
+
+/// The length constraint on a single value of a VR (PS3.5 Table 6.2-1, "Length of Value").
+///
+/// The unit follows the table: bytes, except for the VRs whose repertoire Specific Character Set
+/// can extend, where the standard specifies characters "because the mapping from a character to
+/// the number of bytes used for that character's encoding may be dependent on the character set
+/// used" (PS3.5 §6.1.2.3).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ValueLength {
+    /// Exactly this many bytes.
+    Fixed(u32),
+    /// At most this many bytes.
+    MaxBytes(u32),
+    /// At most this many characters.
+    MaxChars(u32),
+    /// "Any length valid for any of the other DICOM Value Representations" (UN).
+    Any,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Vr;
+    use super::{CharacterRepertoire, ValueLength, Vr};
 
     #[test]
     fn code_from_code_round_trip_for_all_vrs() {
@@ -238,5 +404,125 @@ mod tests {
     fn unknown_code_is_none() {
         assert_eq!(Vr::from_code(*b"ZZ"), None);
         assert_eq!(Vr::from_code(*b"  "), None);
+    }
+
+    #[test]
+    fn every_vr_of_the_current_edition_is_defined() {
+        // Covers: REQ-CORE-0001
+        let expected = [
+            "AE", "AS", "AT", "CS", "DA", "DS", "DT", "FD", "FL", "IS", "LO", "LT", "OB", "OD",
+            "OF", "OL", "OV", "OW", "PN", "SH", "SL", "SQ", "SS", "ST", "SV", "TM", "UC", "UI",
+            "UL", "UN", "UR", "US", "UT", "UV",
+        ];
+        let actual: Vec<&str> = Vr::ALL.iter().map(|v| v.code()).collect();
+        assert_eq!(actual, expected);
+    }
+
+    /// PS3.5 2026c Table 6.2-1, transcribed row by row: (VR, repertoire, length, padding).
+    #[test]
+    fn property_table_matches_ps35_table_6_2_1() {
+        // Covers: REQ-CORE-0001
+        use CharacterRepertoire::{Default, NotApplicable, SpecificCharacterSet};
+        use ValueLength::{Any, Fixed, MaxBytes, MaxChars};
+        const SPACE: Option<u8> = Some(b' ');
+        const NULL: Option<u8> = Some(0x00);
+        let table = [
+            (Vr::Ae, Default, MaxBytes(16), SPACE),
+            (Vr::As, Default, Fixed(4), SPACE),
+            (Vr::At, NotApplicable, Fixed(4), None),
+            (Vr::Cs, Default, MaxBytes(16), SPACE),
+            (Vr::Da, Default, Fixed(8), SPACE),
+            (Vr::Ds, Default, MaxBytes(16), SPACE),
+            (Vr::Dt, Default, MaxBytes(26), SPACE),
+            (Vr::Fd, NotApplicable, Fixed(8), None),
+            (Vr::Fl, NotApplicable, Fixed(4), None),
+            (Vr::Is, Default, MaxBytes(12), SPACE),
+            (Vr::Lo, SpecificCharacterSet, MaxChars(64), SPACE),
+            (Vr::Lt, SpecificCharacterSet, MaxChars(10240), SPACE),
+            (Vr::Ob, NotApplicable, MaxBytes(0xFFFF_FFFE), NULL),
+            (Vr::Od, NotApplicable, MaxBytes(0xFFFF_FFF8), None),
+            (Vr::Of, NotApplicable, MaxBytes(0xFFFF_FFFC), None),
+            (Vr::Ol, NotApplicable, MaxBytes(0xFFFF_FFFC), None),
+            (Vr::Ov, NotApplicable, MaxBytes(0xFFFF_FFF8), None),
+            (Vr::Ow, NotApplicable, MaxBytes(0xFFFF_FFFE), None),
+            (Vr::Pn, SpecificCharacterSet, MaxChars(64), SPACE),
+            (Vr::Sh, SpecificCharacterSet, MaxChars(16), SPACE),
+            (Vr::Sl, NotApplicable, Fixed(4), None),
+            (Vr::Sq, NotApplicable, MaxBytes(0xFFFF_FFFE), None),
+            (Vr::Ss, NotApplicable, Fixed(2), None),
+            (Vr::St, SpecificCharacterSet, MaxChars(1024), SPACE),
+            (Vr::Sv, NotApplicable, Fixed(8), None),
+            (Vr::Tm, Default, MaxBytes(14), SPACE),
+            (Vr::Uc, SpecificCharacterSet, MaxBytes(0xFFFF_FFFE), SPACE),
+            (Vr::Ui, Default, MaxBytes(64), NULL),
+            (Vr::Ul, NotApplicable, Fixed(4), None),
+            (Vr::Un, NotApplicable, Any, NULL),
+            (Vr::Ur, Default, MaxBytes(0xFFFF_FFFE), SPACE),
+            (Vr::Us, NotApplicable, Fixed(2), None),
+            (Vr::Ut, SpecificCharacterSet, MaxBytes(0xFFFF_FFFE), SPACE),
+            (Vr::Uv, NotApplicable, Fixed(8), None),
+        ];
+        assert_eq!(table.len(), Vr::ALL.len(), "one row per VR");
+        for (vr, repertoire, length, padding) in table {
+            let code = vr.code();
+            assert_eq!(vr.repertoire(), repertoire, "{code} repertoire");
+            assert_eq!(vr.value_length(), length, "{code} length of value");
+            assert_eq!(vr.padding(), padding, "{code} padding");
+        }
+    }
+
+    #[test]
+    fn specific_character_set_applies_exactly_to_the_extensible_string_vrs() {
+        // Covers: REQ-CORE-0001
+        let sensitive: Vec<Vr> = Vr::ALL
+            .iter()
+            .copied()
+            .filter(|vr| vr.uses_specific_character_set())
+            .collect();
+        assert_eq!(
+            sensitive,
+            [Vr::Lo, Vr::Lt, Vr::Pn, Vr::Sh, Vr::St, Vr::Uc, Vr::Ut]
+        );
+        for vr in Vr::ALL {
+            assert_eq!(
+                vr.uses_specific_character_set(),
+                vr.repertoire() == CharacterRepertoire::SpecificCharacterSet
+            );
+        }
+    }
+
+    #[test]
+    fn property_invariants_hold_across_the_table() {
+        // Covers: REQ-CORE-0001
+        for &vr in Vr::ALL {
+            let code = vr.code();
+            let is_string = vr.repertoire() != CharacterRepertoire::NotApplicable;
+            // §6.2: character strings pad with SPACE, except UI with NULL.
+            match vr.padding() {
+                Some(b' ') => assert!(is_string, "{code}: SPACE padding on a non-string"),
+                Some(0x00) => assert!(
+                    matches!(vr, Vr::Ui | Vr::Ob | Vr::Un),
+                    "{code}: NULL padding only for UI, OB and UN"
+                ),
+                Some(other) => panic!("{code}: unexpected padding byte {other:#04x}"),
+                None => assert!(!is_string, "{code}: strings always have a padding byte"),
+            }
+            // Fixed-size values and word streams are even-length, so they need no padding.
+            if let ValueLength::Fixed(n) = vr.value_length() {
+                assert_eq!(n % 2, 0, "{code}: fixed size is even");
+                assert!(!is_string || vr.padding().is_some());
+            }
+            // Character maxima are only for the VRs whose repertoire can be extended.
+            if let ValueLength::MaxChars(_) = vr.value_length() {
+                assert!(
+                    vr.uses_specific_character_set(),
+                    "{code}: MaxChars implies Specific Character Set"
+                );
+            }
+            // Maximum byte lengths of the long-form VRs fit an even 32-bit length field.
+            if let ValueLength::MaxBytes(n) = vr.value_length() {
+                assert!(n < u32::MAX && n % 2 == 0, "{code}: {n:#x}");
+            }
+        }
     }
 }

@@ -1,7 +1,7 @@
 # Core requirements
 
 ## REQ-CORE-0001 — Complete Value Representation set
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.2 Table 6.2-1
 - statement: The library shall define every VR of the current edition (AE, AS, AT, CS, DA, DS, DT, FD, FL, IS, LO, LT, OB, OD, OF, OL, OV, OW, PN, SH, SL, SQ, SS, ST, SV, TM, UC, UI, UL, UN, UR, US, UT, UV) with its character repertoire class, fixed-size or maximum length, padding character, and whether it is subject to Specific Character Set.
