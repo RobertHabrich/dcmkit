@@ -13,25 +13,25 @@
 - statement: The object model shall expose the values of the binary VRs (AT, FD, FL, SL, SS, SV, UL, US, UV, OD, OF, OL, OV, OW) as typed values or slices with the transfer syntax's byte order applied, treating a value field whose length is not a multiple of the VR's fixed size as an error.
 
 ## REQ-OBJ-0003 — Multi-valued character strings
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.4, §6.2
 - statement: For the character-string VRs the object model shall split the value field on the backslash delimiter (5CH) into its individual values, strip the trailing padding character of the VR (SPACE, or NULL for UI), and report the value multiplicity.
 
 ## REQ-OBJ-0004 — Decimal String and Integer String parsing
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.2 Table 6.2-1 (DS, IS)
 - statement: The object model shall parse DS values (fixed-point or exponential notation, at most 16 bytes per value) to floating point and IS values (at most 12 bytes, within the range of a signed 32-bit integer) to integers, and expose the original text unchanged.
 
 ## REQ-OBJ-0005 — Date, Time, and Date Time parsing
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.2 Table 6.2-1 (DA, TM, DT)
 - statement: The object model shall parse DA (YYYYMMDD), TM (HHMMSS.FFFFFF with optional trailing components), and DT (YYYYMMDDHHMMSS.FFFFFF&ZZXX with optional trailing components and UTC offset) into structured values that preserve the precision actually present.
 
 ## REQ-OBJ-0006 — Person Name component groups and components
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.2 Table 6.2-1 (PN), §6.2.1
 - statement: The object model shall decompose a PN value into its alphabetic, ideographic, and phonetic component groups (delimited by "=") and each group into family, given, middle, prefix, and suffix components (delimited by "^"), tolerating omitted trailing delimiters.

@@ -93,6 +93,8 @@ dependencies = [
  "dicom-core",
  "dicom-dictionary",
  "dicom-encoding",
+ "proptest",
+ "thiserror",
 ]
 
 [[package]]
