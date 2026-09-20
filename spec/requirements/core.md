@@ -13,7 +13,7 @@
 - statement: The library shall identify tags with an odd group number as private, identify private creator elements (gggg,0010–00FF), and map a private element (gggg,xxyy) to its creator element (gggg,00xx) so that private dictionaries can be attached by creator string.
 
 ## REQ-CORE-0003 — UID syntax validation
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §9.1
 - statement: The library shall validate a UID as a sequence of numeric components separated by "." with a total length of at most 64 characters, where each component is a non-negative integer without leading zeros (a single "0" is permitted), and the first component is 0, 1, or 2.

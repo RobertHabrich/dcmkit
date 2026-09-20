@@ -12,7 +12,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 
 | Path | Contents |
 |------|----------|
-| `crates/dicom-core` | Primitives: data-element tags and Value Representations |
+| `crates/dicom-core` | Primitives: data-element tags, Value Representations and UIDs |
 | `crates/dicom-dictionary` | Data dictionary (PS3.6) generated from the vendored standard |
 | `crates/dicom-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dicom-object` | In-memory model: data sets, file meta, files |
