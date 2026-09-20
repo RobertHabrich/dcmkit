@@ -258,6 +258,20 @@ impl Vr {
         }
     }
 
+    /// Returns `true` if a value field of this VR holds multiple values separated by BACKSLASH
+    /// (`5CH`) (PS3.5 §6.4): the character-string VRs other than LT, ST, UR and UT, which always
+    /// have a Value Multiplicity of one and may contain the backslash as data. Binary VRs
+    /// concatenate their fixed-length values without a delimiter, and are `false` here too.
+    #[must_use]
+    pub const fn is_backslash_delimited(self) -> bool {
+        match self.repertoire() {
+            CharacterRepertoire::NotApplicable => false,
+            CharacterRepertoire::Default | CharacterRepertoire::SpecificCharacterSet => {
+                !matches!(self, Vr::Lt | Vr::St | Vr::Ur | Vr::Ut)
+            }
+        }
+    }
+
     /// Returns `true` if values of this VR are decoded under Specific Character Set (0008,0005)
     /// — that is, [`Vr::repertoire`] is [`CharacterRepertoire::SpecificCharacterSet`]
     /// (PS3.5 §6.1.2.3): LO, LT, PN, SH, ST, UC and UT.
@@ -336,6 +350,13 @@ impl Vr {
                 _ => None,
             },
         }
+    }
+}
+
+/// Formats the two-letter code, e.g. `PN`.
+impl core::fmt::Display for Vr {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.code())
     }
 }
 
@@ -489,6 +510,40 @@ mod tests {
                 vr.repertoire() == CharacterRepertoire::SpecificCharacterSet
             );
         }
+    }
+
+    #[test]
+    fn backslash_delimited_is_every_string_vr_but_the_four_single_valued_ones() {
+        // Covers: REQ-CORE-0001
+        let delimited: Vec<Vr> = Vr::ALL
+            .iter()
+            .copied()
+            .filter(|vr| vr.is_backslash_delimited())
+            .collect();
+        assert_eq!(
+            delimited,
+            [
+                Vr::Ae,
+                Vr::As,
+                Vr::Cs,
+                Vr::Da,
+                Vr::Ds,
+                Vr::Dt,
+                Vr::Is,
+                Vr::Lo,
+                Vr::Pn,
+                Vr::Sh,
+                Vr::Tm,
+                Vr::Uc,
+                Vr::Ui,
+            ]
+        );
+    }
+
+    #[test]
+    fn display_is_the_code() {
+        assert_eq!(Vr::Pn.to_string(), "PN");
+        assert_eq!(format!("{}", Vr::Ob), "OB");
     }
 
     #[test]
