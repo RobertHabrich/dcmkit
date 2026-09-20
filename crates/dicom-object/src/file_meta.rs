@@ -1,7 +1,9 @@
+use dicom_core::Vr;
 use dicom_dictionary::tags;
 use dicom_encoding::TransferSyntax;
 
 use crate::dataset::Dataset;
+use crate::text::trim_padding;
 
 /// The File Meta Information: the group-0002 elements preceding the main data set (PS3.10 §7.1).
 ///
@@ -31,15 +33,15 @@ impl<'a> FileMeta<'a> {
         FileMeta::new(self.elements.into_owned())
     }
 
-    /// The Transfer Syntax UID (0002,0010) as text, with trailing padding trimmed.
+    /// The Transfer Syntax UID (0002,0010) as text, with trailing padding trimmed. The element
+    /// is a UID whatever VR a (malformed) file gave it, so the UI padding rules apply.
     #[must_use]
     pub fn transfer_syntax_uid(&self) -> Option<&str> {
         let value = self
             .elements
             .get(tags::TRANSFER_SYNTAX_UID)?
             .value_bytes()?;
-        let text = std::str::from_utf8(value).ok()?;
-        Some(text.trim_end_matches(['\0', ' ']))
+        std::str::from_utf8(trim_padding(Vr::Ui, value)?).ok()
     }
 
     /// The resolved transfer syntax, or `None` if absent or unsupported.

@@ -11,6 +11,10 @@ description = "In-memory DICOM object model: data sets, file meta, and files."
 dicom-core = { path = "../dicom-core", version = "0.0.0" }
 dicom-dictionary = { path = "../dicom-dictionary", version = "0.0.0" }
 dicom-encoding = { path = "../dicom-encoding", version = "0.0.0" }
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
 
 [lints]
 workspace = true

@@ -5,19 +5,35 @@
 //! Data its offset table and fragments as [`EncapsulatedPixelData`] (PS3.5 Annex A.4).
 //! [`FileMeta`] is the group-0002 File Meta Information; [`DicomFile`] pairs the two (PS3.10 §7).
 //!
+//! Character-string values are read through the typed accessors of [`DataElement`] —
+//! [`strings`](DataElement::strings), [`decimals`](DataElement::decimals),
+//! [`dates`](DataElement::dates), [`person_names`](DataElement::person_names), … — built on the
+//! value types [`Date`], [`Time`], [`DateTime`] and [`PersonName`] and the parsers
+//! [`parse_decimal_string`] and [`parse_integer_string`], which are usable on their own.
+//!
 //! Every type carries the lifetime `'a` of the buffer its values may borrow from: the parser
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
 //! it must (byte-swapped binary values, deflated data sets). Call `into_owned()` on any of them
 //! to get a `'static` copy that outlives the buffer.
 
 mod dataset;
+mod date_time;
 mod element;
 mod encapsulated;
 mod file;
 mod file_meta;
+mod number;
+mod person_name;
+mod text;
 
 pub use dataset::Dataset;
-pub use element::{DataElement, Value};
+pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
+pub use element::{DataElement, Value, ValueError};
 pub use encapsulated::EncapsulatedPixelData;
 pub use file::DicomFile;
 pub use file_meta::FileMeta;
+pub use number::{
+    DS_MAX_LEN, IS_MAX_LEN, format_decimal_string, parse_decimal_string, parse_integer_string,
+};
+pub use person_name::{NameComponents, PersonName};
+pub use text::{TextError, split_values, trim_padding};
