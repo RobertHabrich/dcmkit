@@ -592,7 +592,7 @@ mod tests {
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
 
-    fn encode_all(elements: &[RawElement]) -> Vec<u8> {
+    fn encode_all(elements: &[RawElement<'_>]) -> Vec<u8> {
         let mut buf = Vec::new();
         for element in elements {
             encode_element(element, &mut buf).expect("encodes");
@@ -600,8 +600,8 @@ mod tests {
         buf
     }
 
-    fn element(group: u16, elem: u16, vr: Vr, value: &[u8]) -> RawElement {
-        RawElement::new(Tag::new(group, elem), vr, value.to_vec())
+    fn element(group: u16, elem: u16, vr: Vr, value: &[u8]) -> RawElement<'_> {
+        RawElement::new(Tag::new(group, elem), vr, value)
     }
 
     fn next_element(tokens: &mut TokenReader<'_>) -> Token {
@@ -1453,7 +1453,7 @@ mod tests {
         assert_eq!(tokens[4], Token::SequenceEnd { offset: 38 });
     }
 
-    fn arb_element() -> impl Strategy<Value = RawElement> {
+    fn arb_element() -> impl Strategy<Value = RawElement<'static>> {
         (
             // Group FFFE is reserved for items and delimiters; anything else is a data element.
             any::<u16>().prop_filter("not the item group", |g| *g != 0xFFFE),
@@ -1489,7 +1489,7 @@ mod tests {
                 prop_assert_eq!(header.vr, element.vr);
                 let value_len = u32::try_from(element.value.len()).expect("fits");
                 prop_assert_eq!(header.length, Length::Defined(value_len));
-                prop_assert_eq!(tokens.read_value()?, element.value.as_slice());
+                prop_assert_eq!(tokens.read_value()?, &element.value[..]);
 
                 let header_len = if element.vr == Vr::Ob { 12 } else { 8 };
                 expected_offset += header_len + u64::from(value_len);

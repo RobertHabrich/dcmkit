@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+
 use dicom_core::{Tag, Vr};
 
-use crate::byte_order::{ByteOrder, swap_value_bytes};
+use crate::byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
 use crate::error::{DecodeError, EncodeError};
 use crate::header::{Length, decode_element_header};
 use crate::length::uses_long_length_form;
@@ -13,44 +15,71 @@ use crate::transfer_syntax::TransferSyntax;
 /// binary values of a big-endian stream on the way in (PS3.5 §7.3). Sequences are not descended
 /// into and typed interpretation of the bytes is a higher layer's job (`dicom-object` builds its
 /// `DataElement` from this).
+///
+/// The value borrows from the input buffer (`'a`) whenever it can — [`decode_element`] copies
+/// only a value it has to byte-swap — so decoding a large element does not duplicate its bytes.
+/// A `RawElement<'static>` owns its value outright.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RawElement {
+pub struct RawElement<'a> {
     /// The element tag.
     pub tag: Tag,
     /// The value representation.
     pub vr: Vr,
     /// The raw value bytes. In a well-formed stream this length is always even.
-    pub value: Vec<u8>,
+    pub value: Cow<'a, [u8]>,
 }
 
-impl RawElement {
-    /// Creates a data element from its tag, VR, and raw value bytes.
+impl<'a> RawElement<'a> {
+    /// Creates a data element from its tag, VR, and raw value bytes — borrowed (`&[u8]`) or owned
+    /// (`Vec<u8>`).
     #[must_use]
-    pub fn new(tag: Tag, vr: Vr, value: Vec<u8>) -> Self {
-        Self { tag, vr, value }
+    pub fn new(tag: Tag, vr: Vr, value: impl Into<Cow<'a, [u8]>>) -> Self {
+        Self {
+            tag,
+            vr,
+            value: value.into(),
+        }
+    }
+
+    /// Detaches the element from the buffer it borrows from, copying the value if it was
+    /// borrowed.
+    #[must_use]
+    pub fn into_owned(self) -> RawElement<'static> {
+        RawElement {
+            tag: self.tag,
+            vr: self.vr,
+            value: Cow::Owned(self.value.into_owned()),
+        }
     }
 }
 
 /// Decodes one data element from `reader` in the given `transfer_syntax` (PS3.5 §7.1.2, §7.1.3).
 ///
-/// The value of a binary VR read from [`TransferSyntax::ExplicitVrBigEndian`] is byte-swapped to
-/// little endian (PS3.5 §7.3, [`swap_value_bytes`]), so the returned element does not depend on
-/// the transfer syntax it came from. Undefined-length values are rejected with
+/// The value borrows from the reader's buffer, except that the value of a binary VR read from
+/// [`TransferSyntax::ExplicitVrBigEndian`] is copied and byte-swapped to little endian (PS3.5
+/// §7.3, [`swap_value_bytes`]), so the returned element does not depend on the transfer syntax it
+/// came from. Undefined-length values are rejected with
 /// [`DecodeError::UndefinedLengthUnsupported`]; the streaming token reader in `dicom-parser` is
 /// where sequences and fragments are handled.
-pub fn decode_element(
-    reader: &mut ByteReader<'_>,
+pub fn decode_element<'a>(
+    reader: &mut ByteReader<'a>,
     transfer_syntax: TransferSyntax,
-) -> Result<RawElement, DecodeError> {
+) -> Result<RawElement<'a>, DecodeError> {
     let header = decode_element_header(reader, transfer_syntax)?;
     let length = match header.length {
         Length::Defined(n) => usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?,
         Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
     };
-    let mut value = reader.read_bytes(length)?.to_vec();
-    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
-        swap_value_bytes(header.vr, &mut value);
-    }
+    let bytes = reader.read_bytes(length)?;
+    let needs_swap =
+        transfer_syntax.byte_order() == ByteOrder::BigEndian && swap_word_size(header.vr) > 1;
+    let value = if needs_swap {
+        let mut owned = bytes.to_vec();
+        swap_value_bytes(header.vr, &mut owned);
+        Cow::Owned(owned)
+    } else {
+        Cow::Borrowed(bytes)
+    };
     Ok(RawElement::new(header.tag, header.vr, value))
 }
 
@@ -59,7 +88,7 @@ pub fn decode_element(
 /// syntax is retired and supported for reading only.
 ///
 /// Returns [`EncodeError::ValueTooLong`] if the value does not fit the element's length field.
-pub fn encode_element(element: &RawElement, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+pub fn encode_element(element: &RawElement<'_>, out: &mut Vec<u8>) -> Result<(), EncodeError> {
     out.extend_from_slice(&element.tag.group.to_le_bytes());
     out.extend_from_slice(&element.tag.element.to_le_bytes());
     out.extend_from_slice(element.vr.code().as_bytes());
@@ -86,12 +115,14 @@ pub fn encode_element(element: &RawElement, out: &mut Vec<u8>) -> Result<(), Enc
 #[cfg(test)]
 mod tests {
     use super::{RawElement, decode_element, encode_element};
+    use crate::byte_order::swap_word_size;
     use crate::error::DecodeError;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::tags;
     use proptest::prelude::*;
+    use std::borrow::Cow;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -240,6 +271,15 @@ mod tests {
         );
     }
 
+    fn decode_all(bytes: &[u8], ts: TransferSyntax) -> Vec<RawElement<'_>> {
+        let mut reader = ByteReader::new(bytes);
+        let mut out = Vec::new();
+        while !reader.is_empty() {
+            out.push(decode_element(&mut reader, ts).expect("decodes"));
+        }
+        out
+    }
+
     #[test]
     fn big_endian_twin_decodes_to_the_same_elements_as_little_endian() {
         // Covers: REQ-ENC-0005
@@ -254,29 +294,38 @@ mod tests {
                 [0x1234_u16, 0xABCD]
                     .iter()
                     .flat_map(|w| w.to_le_bytes())
-                    .collect(),
+                    .collect::<Vec<u8>>(),
             ),
         ];
         let mut le = Vec::new();
         let mut be = Vec::new();
         for element in &elements {
             encode_element(element, &mut le).expect("encodes");
-            let mut swapped = element.value.clone();
+            let mut swapped = element.value.to_vec();
             crate::swap_value_bytes(element.vr, &mut swapped);
             encode_big_endian(element.tag, element.vr, &swapped, &mut be);
         }
         assert_ne!(le, be);
 
-        let decode_all = |bytes: &[u8], ts| {
-            let mut reader = ByteReader::new(bytes);
-            let mut out = Vec::new();
-            while !reader.is_empty() {
-                out.push(decode_element(&mut reader, ts).expect("decodes"));
-            }
-            out
-        };
-        assert_eq!(decode_all(&le, EXPLICIT), elements);
-        assert_eq!(decode_all(&be, BIG_ENDIAN), elements);
+        let from_little = decode_all(&le, EXPLICIT);
+        assert_eq!(from_little, elements);
+        assert!(
+            from_little
+                .iter()
+                .all(|e| matches!(e.value, Cow::Borrowed(_))),
+            "little-endian values borrow from the input"
+        );
+        let from_big = decode_all(&be, BIG_ENDIAN);
+        assert_eq!(from_big, elements);
+        for element in &from_big {
+            let swapped = swap_word_size(element.vr) > 1;
+            assert_eq!(
+                matches!(element.value, Cow::Owned(_)),
+                swapped,
+                "{}: only byte-swapped values are copied",
+                element.vr.code()
+            );
+        }
     }
 
     #[test]
@@ -324,10 +373,10 @@ mod tests {
         let mut reader = ByteReader::new(&buf);
         let creator = decode_element(&mut reader, IMPLICIT).expect("decodes");
         assert_eq!(creator.vr, Vr::Lo);
-        assert_eq!(creator.value, b"ACME 1.0");
+        assert_eq!(&creator.value[..], b"ACME 1.0");
         let private = decode_element(&mut reader, IMPLICIT).expect("decodes");
         assert_eq!(private.vr, Vr::Un);
-        assert_eq!(private.value, [0x01, 0x02, 0x03, 0x04]);
+        assert_eq!(&private.value[..], [0x01, 0x02, 0x03, 0x04]);
         assert!(reader.is_empty());
     }
 

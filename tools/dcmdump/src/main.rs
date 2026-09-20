@@ -35,7 +35,7 @@ fn main() -> ExitCode {
 }
 
 /// Renders a file's File Meta group and data set as a human-readable listing.
-fn format_file(file: &DicomFile) -> String {
+fn format_file(file: &DicomFile<'_>) -> String {
     let mut out = String::from("# File Meta Information\n");
     format_dataset(file.meta.elements(), 0, &mut out);
     out.push_str("# Data Set\n");
@@ -45,13 +45,13 @@ fn format_file(file: &DicomFile) -> String {
 
 /// Appends one line per element of `set`, indented by `depth`; sequence items are listed
 /// beneath their element, one level deeper.
-fn format_dataset(set: &Dataset, depth: usize, out: &mut String) {
+fn format_dataset(set: &Dataset<'_>, depth: usize, out: &mut String) {
     for element in set {
         format_element(element, depth, out);
     }
 }
 
-fn format_element(element: &DataElement, depth: usize, out: &mut String) {
+fn format_element(element: &DataElement<'_>, depth: usize, out: &mut String) {
     let indent = "  ".repeat(depth);
     let tag = element.tag;
     let vr = element.vr.code();
@@ -70,7 +70,7 @@ fn format_element(element: &DataElement, depth: usize, out: &mut String) {
             }
         }
         Value::Encapsulated(data) => {
-            let total: usize = data.fragments.iter().map(Vec::len).sum();
+            let total: usize = data.fragments.iter().map(|fragment| fragment.len()).sum();
             let _ = writeln!(
                 out,
                 "{indent}{tag} {vr} (encapsulated: {} fragment{}, {total} bytes, offset table \

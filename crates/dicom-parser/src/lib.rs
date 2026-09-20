@@ -22,6 +22,8 @@ mod token;
 pub use error::{ParseError, TokenError};
 pub use token::{Token, TokenReader};
 
+use std::borrow::Cow;
+
 use dicom_core::Vr;
 use dicom_dictionary::tags;
 use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element, inflate};
@@ -32,7 +34,12 @@ const PREAMBLE_LEN: usize = 128;
 const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 
 /// Reads a Part-10 DICOM file from `bytes`.
-pub fn read_file(bytes: &[u8]) -> Result<DicomFile, ParseError> {
+///
+/// Values borrow from `bytes` rather than being copied, so the file cannot outlive the buffer;
+/// [`DicomFile::into_owned`] detaches it. Only what must be transformed is copied: binary values
+/// of an Explicit VR Big Endian data set (byte-swapped to little endian) and the data set of a
+/// deflated file (inflated into a buffer of its own).
+pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
     let mut reader = ByteReader::new(bytes);
 
     // Preamble + "DICM" magic (PS3.10 §7.1).
@@ -74,8 +81,9 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile, ParseError> {
     let dataset_offset = reader.position();
     let dataset_bytes = reader.read_bytes(reader.remaining())?;
     let dataset = if transfer_syntax.is_deflated() {
+        // The inflated buffer lives only here, so its data set is detached into owned values.
         let inflated = inflate(dataset_bytes)?;
-        decode_dataset(&inflated, transfer_syntax, 0)?
+        decode_dataset(&inflated, transfer_syntax, 0)?.into_owned()
     } else {
         decode_dataset(dataset_bytes, transfer_syntax, dataset_offset)?
     };
@@ -89,7 +97,7 @@ fn decode_dataset(
     bytes: &[u8],
     transfer_syntax: TransferSyntax,
     base_offset: usize,
-) -> Result<Dataset, ParseError> {
+) -> Result<Dataset<'_>, ParseError> {
     let mut tokens =
         TokenReader::with_base_offset(bytes, transfer_syntax, token::stream_offset(base_offset));
     read_dataset(&mut tokens, false)
@@ -97,7 +105,10 @@ fn decode_dataset(
 
 /// Reads elements into a data set until the input is spent or, inside an item, until the item
 /// ends. Sequences are descended into recursively; the token reader bounds the depth.
-fn read_dataset(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<Dataset, ParseError> {
+fn read_dataset<'a>(
+    tokens: &mut TokenReader<'a>,
+    in_item: bool,
+) -> Result<Dataset<'a>, ParseError> {
     let mut set = Dataset::new();
     loop {
         let Some(token) = tokens.next_token()? else {
@@ -123,7 +134,7 @@ fn read_dataset(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<Dataset, 
                 ));
             }
             Token::Element { header, .. } => {
-                let value = tokens.read_value_le()?.into_owned();
+                let value = tokens.read_value_le()?;
                 set.insert(DataElement::bytes(header.tag, header.vr, value));
             }
             Token::ItemEnd { .. } if in_item => return Ok(set),
@@ -142,7 +153,9 @@ fn read_dataset(tokens: &mut TokenReader<'_>, in_item: bool) -> Result<Dataset, 
 
 /// Reads the offset table and fragments of encapsulated Pixel Data whose element token was just
 /// yielded, up to its end (PS3.5 Annex A.4).
-fn read_encapsulated(tokens: &mut TokenReader<'_>) -> Result<EncapsulatedPixelData, ParseError> {
+fn read_encapsulated<'a>(
+    tokens: &mut TokenReader<'a>,
+) -> Result<EncapsulatedPixelData<'a>, ParseError> {
     let mut data = EncapsulatedPixelData::default();
     loop {
         match tokens.next_token()? {
@@ -157,7 +170,9 @@ fn read_encapsulated(tokens: &mut TokenReader<'_>) -> Result<EncapsulatedPixelDa
                     .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                     .collect();
             }
-            Some(Token::Fragment { .. }) => data.fragments.push(tokens.read_value()?.to_vec()),
+            Some(Token::Fragment { .. }) => {
+                data.fragments.push(Cow::Borrowed(tokens.read_value()?));
+            }
             Some(Token::SequenceEnd { .. }) => return Ok(data),
             Some(token) => {
                 return Err(ParseError::UnexpectedToken {
@@ -174,7 +189,7 @@ fn read_encapsulated(tokens: &mut TokenReader<'_>) -> Result<EncapsulatedPixelDa
 }
 
 /// Reads the items of a sequence whose element token was just yielded, up to its end.
-fn read_items(tokens: &mut TokenReader<'_>) -> Result<Vec<Dataset>, ParseError> {
+fn read_items<'a>(tokens: &mut TokenReader<'a>) -> Result<Vec<Dataset<'a>>, ParseError> {
     let mut items = Vec::new();
     loop {
         match tokens.next_token()? {
@@ -210,10 +225,11 @@ mod tests {
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
     use dicom_encoding::{ByteOrder, DecodeError, RawElement, TransferSyntax, encode_element};
-    use dicom_object::DataElement;
+    use dicom_object::{DataElement, Value};
+    use std::borrow::Cow;
 
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
-    fn build_file(meta: &[RawElement], dataset: &[RawElement]) -> Vec<u8> {
+    fn build_file(meta: &[RawElement<'_>], dataset: &[RawElement<'_>]) -> Vec<u8> {
         let mut meta_buf = Vec::new();
         for element in meta {
             encode_element(element, &mut meta_buf).expect("encodes meta");
@@ -236,7 +252,7 @@ mod tests {
     }
 
     /// A File Meta Information group naming `uid` as the transfer syntax (NUL-padded, PS3.5 §6.2).
-    fn meta_with_transfer_syntax(uid: &str) -> Vec<RawElement> {
+    fn meta_with_transfer_syntax(uid: &str) -> Vec<RawElement<'static>> {
         vec![RawElement::new(
             tags::TRANSFER_SYNTAX_UID,
             Vr::Ui,
@@ -244,7 +260,7 @@ mod tests {
         )]
     }
 
-    fn explicit_vr_le_meta() -> Vec<RawElement> {
+    fn explicit_vr_le_meta() -> Vec<RawElement<'static>> {
         meta_with_transfer_syntax(uids::EXPLICIT_VR_LITTLE_ENDIAN)
     }
 
@@ -353,7 +369,8 @@ mod tests {
     #[test]
     fn deflated_file_with_empty_dataset_reads_as_empty() {
         // Covers: REQ-ENC-0010
-        let file = read_file(&deflated_file(&[])).expect("reads");
+        let bytes = deflated_file(&[]);
+        let file = read_file(&bytes).expect("reads");
         assert!(file.dataset.is_empty());
         // No stream at all after the File Meta Information is read the same way.
         let bytes = build_file(
@@ -557,6 +574,118 @@ mod tests {
             &mut out,
         );
         out
+    }
+
+    /// Every byte value in `set`, recursively, paired with whether it is borrowed.
+    fn byte_values<'s, 'a>(set: &'s dicom_object::Dataset<'a>) -> Vec<(&'s Cow<'a, [u8]>, Vr)> {
+        let mut out = Vec::new();
+        for element in set {
+            match &element.value {
+                Value::Bytes(bytes) => out.push((bytes, element.vr)),
+                Value::Sequence(items) => items.iter().for_each(|i| out.extend(byte_values(i))),
+                Value::Encapsulated(data) => {
+                    out.extend(data.fragments.iter().map(|f| (f, element.vr)));
+                }
+            }
+        }
+        out
+    }
+
+    fn is_within(slice: &[u8], buffer: &[u8]) -> bool {
+        let range = buffer.as_ptr_range();
+        slice.is_empty()
+            || (range.contains(&slice.as_ptr()) && slice.as_ptr_range().end <= range.end)
+    }
+
+    #[test]
+    fn little_endian_values_borrow_from_the_input_buffer() {
+        let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+        bytes.extend_from_slice(&twin_dataset(ByteOrder::LittleEndian));
+        bytes.extend_from_slice(&encapsulated_pixel_data(&[], &[&[1; 6], &[2; 4]]));
+
+        let file = read_file(&bytes).expect("reads");
+        let values: Vec<_> = byte_values(file.meta.elements())
+            .into_iter()
+            .chain(byte_values(&file.dataset))
+            .collect();
+        assert!(
+            values.len() > 8,
+            "fixture covers meta, nested items and fragments"
+        );
+        for (value, vr) in values {
+            assert!(
+                matches!(value, Cow::Borrowed(slice) if is_within(slice, &bytes)),
+                "{}: {value:?} should borrow from the input",
+                vr.code()
+            );
+        }
+
+        // Detaching copies everything and the input can go away.
+        let owned = file.into_owned();
+        drop(bytes);
+        assert!(
+            byte_values(&owned.dataset)
+                .iter()
+                .all(|(value, _)| matches!(value, Cow::Owned(_)))
+        );
+    }
+
+    #[test]
+    fn big_endian_copies_only_the_values_it_byte_swaps() {
+        let mut be = build_file(
+            &meta_with_transfer_syntax(uids::EXPLICIT_VR_BIG_ENDIAN),
+            &[],
+        );
+        be.extend_from_slice(&twin_dataset(ByteOrder::BigEndian));
+
+        let file = read_file(&be).expect("reads");
+        let mut checked = 0;
+        for element in &file.dataset {
+            let values = match &element.value {
+                Value::Bytes(bytes) => vec![(bytes, element.vr)],
+                // Items of an SQ are encoded in the stream's byte order. Those of a UN sequence
+                // are Implicit VR Little Endian whatever the stream (PS3.5 §6.2.2), so nothing in
+                // them is swapped and everything is borrowed.
+                Value::Sequence(items) if element.vr == Vr::Sq => {
+                    items.iter().flat_map(byte_values).collect()
+                }
+                Value::Sequence(items) => {
+                    for (value, vr) in items.iter().flat_map(byte_values) {
+                        assert!(matches!(value, Cow::Borrowed(_)), "UN item {}", vr.code());
+                        checked += 1;
+                    }
+                    continue;
+                }
+                Value::Encapsulated(_) => unreachable!("fixture has no encapsulated pixel data"),
+            };
+            for (value, vr) in values {
+                let swapped = dicom_encoding::swap_word_size(vr) > 1;
+                assert_eq!(
+                    matches!(value, Cow::Owned(_)),
+                    swapped,
+                    "{}: {value:?}",
+                    vr.code()
+                );
+                checked += 1;
+            }
+        }
+        assert!(
+            checked >= 8,
+            "fixture covers strings, binary VRs, SQ and UN items"
+        );
+    }
+
+    #[test]
+    fn deflated_values_are_owned() {
+        let bytes = deflated_file(&twin_dataset(ByteOrder::LittleEndian));
+        let file = read_file(&bytes).expect("reads");
+        let values = byte_values(&file.dataset);
+        assert!(!values.is_empty());
+        assert!(
+            values
+                .iter()
+                .all(|(value, _)| matches!(value, Cow::Owned(_)))
+        );
     }
 
     #[test]
@@ -945,7 +1074,7 @@ mod tests {
             assert_eq!(data.frame_count(number_of_frames), Some(3));
             assert_eq!(
                 data.frame_fragments(1, number_of_frames),
-                Some(&[vec![0xB2; 4]][..])
+                Some(&[Cow::Borrowed(&[0xB2; 4][..])][..])
             );
         }
     }
@@ -968,9 +1097,12 @@ mod tests {
         assert_eq!(data.frame_count(None), Some(2));
         assert_eq!(
             data.frame_fragments(0, None),
-            Some(&[vec![1; 6], vec![2; 4]][..])
+            Some(&[Cow::Borrowed(&[1; 6][..]), Cow::Borrowed(&[2; 4][..])][..])
         );
-        assert_eq!(data.frame_fragments(1, None), Some(&[vec![3; 2]][..]));
+        assert_eq!(
+            data.frame_fragments(1, None),
+            Some(&[Cow::Borrowed(&[3; 2][..])][..])
+        );
     }
 
     #[test]
