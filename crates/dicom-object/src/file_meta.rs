@@ -7,21 +7,28 @@ use crate::dataset::Dataset;
 ///
 /// Always encoded as Explicit VR Little Endian, regardless of the data set's transfer syntax.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FileMeta {
-    elements: Dataset,
+pub struct FileMeta<'a> {
+    elements: Dataset<'a>,
 }
 
-impl FileMeta {
+impl<'a> FileMeta<'a> {
     /// Wraps a group-0002 data set as File Meta Information.
     #[must_use]
-    pub fn new(elements: Dataset) -> Self {
+    pub fn new(elements: Dataset<'a>) -> Self {
         Self { elements }
     }
 
     /// The underlying group-0002 elements.
     #[must_use]
-    pub fn elements(&self) -> &Dataset {
+    pub fn elements(&self) -> &Dataset<'a> {
         &self.elements
+    }
+
+    /// Detaches the File Meta Information from the buffer it borrows from, copying whatever was
+    /// borrowed.
+    #[must_use]
+    pub fn into_owned(self) -> FileMeta<'static> {
+        FileMeta::new(self.elements.into_owned())
     }
 
     /// The Transfer Syntax UID (0002,0010) as text, with trailing padding trimmed.

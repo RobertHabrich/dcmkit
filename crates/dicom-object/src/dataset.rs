@@ -11,12 +11,17 @@ use crate::element::DataElement;
 /// Sequence items are data sets too, nested inside a [`DataElement`] with a
 /// [`Value::Sequence`](crate::Value::Sequence) value; [`item`](Self::item) and
 /// [`get_path`](Self::get_path) reach into them.
+///
+/// Values borrow from the buffer the data set was read from where they can (see
+/// [`Value`](crate::Value)); the lifetime `'a` is that buffer's. A `Dataset<'static>` owns all its
+/// values — [`into_owned`](Self::into_owned) produces one, and so does building a data set from
+/// owned values.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Dataset {
-    elements: BTreeMap<Tag, DataElement>,
+pub struct Dataset<'a> {
+    elements: BTreeMap<Tag, DataElement<'a>>,
 }
 
-impl Dataset {
+impl<'a> Dataset<'a> {
     /// Creates an empty data set.
     #[must_use]
     pub fn new() -> Self {
@@ -24,14 +29,26 @@ impl Dataset {
     }
 
     /// Inserts `element`, returning the previous element with the same tag, if any.
-    pub fn insert(&mut self, element: DataElement) -> Option<DataElement> {
+    pub fn insert(&mut self, element: DataElement<'a>) -> Option<DataElement<'a>> {
         self.elements.insert(element.tag, element)
     }
 
     /// Returns the element with `tag`, if present.
     #[must_use]
-    pub fn get(&self, tag: Tag) -> Option<&DataElement> {
+    pub fn get(&self, tag: Tag) -> Option<&DataElement<'a>> {
         self.elements.get(&tag)
+    }
+
+    /// Detaches the data set from the buffer it borrows from, copying whatever was borrowed.
+    #[must_use]
+    pub fn into_owned(self) -> Dataset<'static> {
+        Dataset {
+            elements: self
+                .elements
+                .into_iter()
+                .map(|(tag, element)| (tag, element.into_owned()))
+                .collect(),
+        }
     }
 
     /// Returns item number `index` (zero-based) of the sequence element `tag`, if the element is
@@ -55,7 +72,7 @@ impl Dataset {
     /// assert!(set.item(REFERENCED_SERIES_SEQUENCE, 1).is_none());
     /// ```
     #[must_use]
-    pub fn item(&self, tag: Tag, index: usize) -> Option<&Dataset> {
+    pub fn item(&self, tag: Tag, index: usize) -> Option<&Dataset<'a>> {
         self.get(tag)?.items()?.get(index)
     }
 
@@ -86,7 +103,7 @@ impl Dataset {
     /// assert!(set.get_path(&empty_item, REFERENCED_SOP_INSTANCE_UID).is_none());
     /// ```
     #[must_use]
-    pub fn get_path(&self, path: &[(Tag, usize)], tag: Tag) -> Option<&DataElement> {
+    pub fn get_path(&self, path: &[(Tag, usize)], tag: Tag) -> Option<&DataElement<'a>> {
         path.iter()
             .try_fold(self, |set, &(sequence, index)| set.item(sequence, index))?
             .get(tag)
@@ -105,14 +122,14 @@ impl Dataset {
     }
 
     /// Iterates the elements in ascending tag order.
-    pub fn iter(&self) -> Values<'_, Tag, DataElement> {
+    pub fn iter(&self) -> Values<'_, Tag, DataElement<'a>> {
         self.elements.values()
     }
 }
 
-impl<'a> IntoIterator for &'a Dataset {
-    type Item = &'a DataElement;
-    type IntoIter = Values<'a, Tag, DataElement>;
+impl<'s, 'a> IntoIterator for &'s Dataset<'a> {
+    type Item = &'s DataElement<'a>;
+    type IntoIter = Values<'s, Tag, DataElement<'a>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.elements.values()
@@ -167,7 +184,7 @@ mod tests {
     }
 
     /// Referenced Series Sequence > Referenced Instance Sequence > Referenced SOP Instance UID.
-    fn nested_fixture() -> Dataset {
+    fn nested_fixture() -> Dataset<'static> {
         let mut instance = Dataset::new();
         instance.insert(DataElement::bytes(
             tags::REFERENCED_SOP_INSTANCE_UID,

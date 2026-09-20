@@ -1,26 +1,48 @@
+use std::borrow::Cow;
+
 /// Encapsulated Pixel Data (7FE0,0010): a Basic Offset Table and the compressed fragments, as
 /// read from an undefined-length Pixel Data element (PS3.5 Annex A.4, Tables A.4-1 and A.4-2).
 ///
 /// The fragments are kept as encoded; decoding the compressed bit stream is a codec's job. Frame
 /// boundaries are derived from the offset table, or from the fragment layout when the table is
 /// empty and the layout is unambiguous (see [`frame_fragments`](Self::frame_fragments)).
+///
+/// Fragments borrow from the buffer the data set was read from (`'a`) where the parser can
+/// arrange it; [`into_owned`](Self::into_owned) copies them out of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EncapsulatedPixelData {
+pub struct EncapsulatedPixelData<'a> {
     /// The Basic Offset Table: for each frame, the byte offset of the item tag of its first
     /// fragment, measured from the first byte of the first fragment's item tag. Empty when the
     /// table was empty.
     pub offset_table: Vec<u32>,
     /// The fragments, in order, each exactly as encoded.
-    pub fragments: Vec<Vec<u8>>,
+    pub fragments: Vec<Cow<'a, [u8]>>,
 }
 
-impl EncapsulatedPixelData {
-    /// Creates encapsulated pixel data from an offset table and fragments.
+impl<'a> EncapsulatedPixelData<'a> {
+    /// Creates encapsulated pixel data from an offset table and fragments, each borrowed
+    /// (`&[u8]`) or owned (`Vec<u8>`).
     #[must_use]
-    pub fn new(offset_table: Vec<u32>, fragments: Vec<Vec<u8>>) -> Self {
+    pub fn new<F>(offset_table: Vec<u32>, fragments: impl IntoIterator<Item = F>) -> Self
+    where
+        F: Into<Cow<'a, [u8]>>,
+    {
         Self {
             offset_table,
-            fragments,
+            fragments: fragments.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Detaches the fragments from the buffer they borrow from, copying whatever was borrowed.
+    #[must_use]
+    pub fn into_owned(self) -> EncapsulatedPixelData<'static> {
+        EncapsulatedPixelData {
+            offset_table: self.offset_table,
+            fragments: self
+                .fragments
+                .into_iter()
+                .map(|fragment| Cow::Owned(fragment.into_owned()))
+                .collect(),
         }
     }
 
@@ -52,7 +74,7 @@ impl EncapsulatedPixelData {
         &self,
         index: usize,
         number_of_frames: Option<usize>,
-    ) -> Option<&[Vec<u8>]> {
+    ) -> Option<&[Cow<'a, [u8]>]> {
         let starts = self.frame_starts(number_of_frames)?;
         let start = *starts.get(index)?;
         let end = starts
@@ -106,11 +128,12 @@ impl EncapsulatedPixelData {
 #[cfg(test)]
 mod tests {
     use super::EncapsulatedPixelData;
+    use std::borrow::Cow;
 
-    fn fragments(lens: &[usize]) -> Vec<Vec<u8>> {
+    fn fragments(lens: &[usize]) -> Vec<Cow<'static, [u8]>> {
         lens.iter()
             .enumerate()
-            .map(|(i, &len)| vec![u8::try_from(i).unwrap(); len])
+            .map(|(i, &len)| Cow::Owned(vec![u8::try_from(i).unwrap(); len]))
             .collect()
     }
 
@@ -125,8 +148,11 @@ mod tests {
             Some(2),
             "table wins over (0028,0008)"
         );
-        assert_eq!(data.frame_fragments(0, None).map(<[Vec<u8>]>::len), Some(2));
-        assert_eq!(data.frame_fragments(1, None), Some(&[vec![2, 2]][..]));
+        assert_eq!(data.frame_fragments(0, None).map(<[_]>::len), Some(2));
+        assert_eq!(
+            data.frame_fragments(1, None),
+            Some(&fragments(&[0, 0, 2])[2..])
+        );
         assert_eq!(data.frame_fragments(2, None), None);
     }
 
@@ -161,16 +187,16 @@ mod tests {
             Some(3),
             "one fragment per frame"
         );
-        assert_eq!(three.frame_fragments(2, Some(3)), Some(&[vec![2; 8]][..]));
+        assert_eq!(
+            three.frame_fragments(2, Some(3)),
+            Some(&fragments(&[0, 0, 8])[2..])
+        );
         assert_eq!(
             three.frame_count(Some(1)),
             Some(1),
             "one frame in three fragments"
         );
-        assert_eq!(
-            three.frame_fragments(0, Some(1)).map(<[Vec<u8>]>::len),
-            Some(3)
-        );
+        assert_eq!(three.frame_fragments(0, Some(1)).map(<[_]>::len), Some(3));
         assert_eq!(three.frame_count(None), Some(1));
         assert_eq!(three.frame_count(Some(2)), None, "ambiguous");
     }
