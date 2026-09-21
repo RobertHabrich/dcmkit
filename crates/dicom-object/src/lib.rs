@@ -9,23 +9,28 @@
 //! [`strings`](DataElement::strings), [`decimals`](DataElement::decimals),
 //! [`dates`](DataElement::dates), [`person_names`](DataElement::person_names), … — built on the
 //! value types [`Date`], [`Time`], [`DateTime`] and [`PersonName`] and the parsers
-//! [`parse_decimal_string`] and [`parse_integer_string`], which are usable on their own.
+//! [`parse_decimal_string`] and [`parse_integer_string`], which are usable on their own. The
+//! charset-sensitive VRs (LO, LT, PN, SH, ST, UC, UT) are decoded under the data set's
+//! [`SpecificCharacterSet`] through the `_in` variants: `element.strings_in(set.character_set())`.
 //!
 //! Every type carries the lifetime `'a` of the buffer its values may borrow from: the parser
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
 //! it must (byte-swapped binary values, deflated data sets). Call `into_owned()` on any of them
 //! to get a `'static` copy that outlives the buffer.
 
+mod charset;
 mod dataset;
 mod date_time;
 mod element;
 mod encapsulated;
 mod file;
 mod file_meta;
+mod generated;
 mod number;
 mod person_name;
 mod text;
 
+pub use charset::{CharsetError, SpecificCharacterSet};
 pub use dataset::Dataset;
 pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
 pub use element::{DataElement, Value, ValueError};

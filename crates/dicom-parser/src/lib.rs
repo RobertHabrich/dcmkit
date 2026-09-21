@@ -27,7 +27,9 @@ use std::borrow::Cow;
 use dicom_core::Vr;
 use dicom_dictionary::tags;
 use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element, inflate};
-use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
+use dicom_object::{
+    DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, SpecificCharacterSet, Value,
+};
 
 const PREAMBLE_LEN: usize = 128;
 /// The File Meta Information is always Explicit VR Little Endian (PS3.10 §7.1).
@@ -100,16 +102,16 @@ fn decode_dataset(
 ) -> Result<Dataset<'_>, ParseError> {
     let mut tokens =
         TokenReader::with_base_offset(bytes, transfer_syntax, token::stream_offset(base_offset));
-    read_dataset(&mut tokens, false)
+    read_dataset(&mut tokens, None)
 }
 
 /// Reads elements into a data set until the input is spent or, inside an item, until the item
 /// ends. Sequences are descended into recursively; the token reader bounds the depth.
 fn read_dataset<'a>(
     tokens: &mut TokenReader<'a>,
-    in_item: bool,
+    in_item: Option<SpecificCharacterSet>,
 ) -> Result<Dataset<'a>, ParseError> {
-    let mut set = Dataset::new();
+    let mut set = in_item.map_or_else(Dataset::new, Dataset::inheriting);
     loop {
         let Some(token) = tokens.next_token()? else {
             // The reader guarantees an open item is closed before the input ends.
@@ -117,7 +119,9 @@ fn read_dataset<'a>(
         };
         match token {
             Token::Element { header, .. } if is_sequence(&header) => {
-                let items = read_items(tokens)?;
+                // Items inherit this data set's Specific Character Set (PS3.3 §C.12.1.1.2);
+                // (0008,0005) sorts before any sequence a data set can hold, so it is in `set`.
+                let items = read_items(tokens, set.character_set())?;
                 set.insert(DataElement::new(
                     header.tag,
                     header.vr,
@@ -137,7 +141,7 @@ fn read_dataset<'a>(
                 let value = tokens.read_value_le()?;
                 set.insert(DataElement::bytes(header.tag, header.vr, value));
             }
-            Token::ItemEnd { .. } if in_item => return Ok(set),
+            Token::ItemEnd { .. } if in_item.is_some() => return Ok(set),
             Token::ItemStart { .. }
             | Token::ItemEnd { .. }
             | Token::SequenceEnd { .. }
@@ -188,12 +192,18 @@ fn read_encapsulated<'a>(
     }
 }
 
-/// Reads the items of a sequence whose element token was just yielded, up to its end.
-fn read_items<'a>(tokens: &mut TokenReader<'a>) -> Result<Vec<Dataset<'a>>, ParseError> {
+/// Reads the items of a sequence whose element token was just yielded, up to its end. Each item
+/// inherits `character_set` from the enclosing data set.
+fn read_items<'a>(
+    tokens: &mut TokenReader<'a>,
+    character_set: SpecificCharacterSet,
+) -> Result<Vec<Dataset<'a>>, ParseError> {
     let mut items = Vec::new();
     loop {
         match tokens.next_token()? {
-            Some(Token::ItemStart { .. }) => items.push(read_dataset(tokens, true)?),
+            Some(Token::ItemStart { .. }) => {
+                items.push(read_dataset(tokens, Some(character_set))?);
+            }
             Some(Token::SequenceEnd { .. }) => return Ok(items),
             Some(token) => {
                 return Err(ParseError::UnexpectedToken {
@@ -225,7 +235,7 @@ mod tests {
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
     use dicom_encoding::{ByteOrder, DecodeError, RawElement, TransferSyntax, encode_element};
-    use dicom_object::{DataElement, Value};
+    use dicom_object::{DataElement, SpecificCharacterSet, Value};
     use std::borrow::Cow;
 
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
@@ -1077,6 +1087,116 @@ mod tests {
                 Some(&[Cow::Borrowed(&[0xB2; 4][..])][..])
             );
         }
+    }
+
+    #[test]
+    fn sequence_items_inherit_the_specific_character_set_unless_they_have_their_own() {
+        // Covers: REQ-OBJ-0007 — PS3.3 §C.12.1.1.2
+        const UNDEFINED: u32 = 0xFFFF_FFFF;
+        let le = ByteOrder::LittleEndian;
+        let mut body = Vec::new();
+        put_element(
+            le,
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            b"ISO_IR 100",
+            &mut body,
+        );
+        put_element(le, tags::PATIENT_NAME, Vr::Pn, b"M\xFCller^Hans", &mut body);
+        put_element(le, tags::IMAGE_TYPE, Vr::Cs, b"ORIGINAL", &mut body);
+
+        // Item 0 inherits Latin-1; item 1 says Cyrillic; item 2 is nested inside item 1 and
+        // inherits Cyrillic from it.
+        put_sequence_header(
+            le,
+            tags::REFERENCED_STUDY_SEQUENCE,
+            Vr::Sq,
+            UNDEFINED,
+            &mut body,
+        );
+        put_tag_length(le, tags::ITEM, UNDEFINED, &mut body);
+        put_element(le, tags::PATIENT_ID, Vr::Lo, b"Andr\xE9", &mut body);
+        put_tag_length(le, tags::ITEM_DELIMITATION_ITEM, 0, &mut body);
+        put_tag_length(le, tags::ITEM, UNDEFINED, &mut body);
+        put_element(
+            le,
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            b"ISO_IR 144",
+            &mut body,
+        );
+        put_element(le, tags::PATIENT_ID, Vr::Lo, b"\xB8\xD2\xD0\xDD", &mut body);
+        put_sequence_header(
+            le,
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            UNDEFINED,
+            &mut body,
+        );
+        put_tag_length(le, tags::ITEM, UNDEFINED, &mut body);
+        put_element(le, tags::PATIENT_ID, Vr::Lo, b"\xB8\xD2\xD0\xDD", &mut body);
+        put_tag_length(le, tags::ITEM_DELIMITATION_ITEM, 0, &mut body);
+        put_tag_length(le, tags::SEQUENCE_DELIMITATION_ITEM, 0, &mut body);
+        put_tag_length(le, tags::ITEM_DELIMITATION_ITEM, 0, &mut body);
+        put_tag_length(le, tags::SEQUENCE_DELIMITATION_ITEM, 0, &mut body);
+
+        let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+        bytes.extend_from_slice(&body);
+        let file = read_file(&bytes).expect("reads");
+        let set = &file.dataset;
+        assert_eq!(set.character_set(), SpecificCharacterSet::IsoIr100);
+        assert_eq!(
+            file.meta.elements().character_set(),
+            SpecificCharacterSet::Default,
+            "File Meta Information is always in the default repertoire"
+        );
+
+        let name = set.get(tags::PATIENT_NAME).unwrap();
+        assert_eq!(
+            name.strings_in(set.character_set()).unwrap(),
+            ["Müller^Hans"]
+        );
+        assert!(
+            name.strings().is_err(),
+            "the default repertoire does not cover 0xFC"
+        );
+        let kind = set.get(tags::IMAGE_TYPE).unwrap();
+        assert_eq!(kind.strings_in(set.character_set()).unwrap(), ["ORIGINAL"]);
+
+        let item0 = set.item(tags::REFERENCED_STUDY_SEQUENCE, 0).unwrap();
+        assert_eq!(
+            item0.character_set(),
+            SpecificCharacterSet::IsoIr100,
+            "inherited"
+        );
+        let id0 = item0.get(tags::PATIENT_ID).unwrap();
+        assert_eq!(id0.strings_in(item0.character_set()).unwrap(), ["André"]);
+
+        let item1 = set.item(tags::REFERENCED_STUDY_SEQUENCE, 1).unwrap();
+        assert_eq!(
+            item1.character_set(),
+            SpecificCharacterSet::IsoIr144,
+            "its own"
+        );
+        let id1 = item1.get(tags::PATIENT_ID).unwrap();
+        assert_eq!(id1.strings_in(item1.character_set()).unwrap(), ["Иван"]);
+
+        let nested = item1.item(tags::REFERENCED_IMAGE_SEQUENCE, 0).unwrap();
+        assert_eq!(
+            nested.character_set(),
+            SpecificCharacterSet::IsoIr144,
+            "inherited from the item, not the top level"
+        );
+        let id2 = nested.get(tags::PATIENT_ID).unwrap();
+        assert_eq!(id2.strings_in(nested.character_set()).unwrap(), ["Иван"]);
+
+        // Detaching keeps the context.
+        let owned = file.into_owned();
+        let item0 = owned
+            .dataset
+            .item(tags::REFERENCED_STUDY_SEQUENCE, 0)
+            .unwrap();
+        assert_eq!(item0.character_set(), SpecificCharacterSet::IsoIr100);
     }
 
     #[test]
