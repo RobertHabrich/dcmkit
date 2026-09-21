@@ -2,7 +2,8 @@
 //!
 //! Commands:
 //! - `codegen [--check]` — generate `dicom-dictionary` tables from the vendored standard under
-//!   `standard/`. With `--check`, fails if the checked-in output is not what would be generated.
+//!   `standard/`, and `dicom-object`'s character-set tables from the vendored Unicode mapping
+//!   files. With `--check`, fails if the checked-in output is not what would be generated.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
 //!   and the `REQ-…` references in `crates/` and `tools/`. With `--check`, exits non-zero if an
 //!   `accepted`/`implemented` requirement has no covering reference, or a reference is undefined.
@@ -16,6 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod charsets;
 mod codegen;
 mod lint;
 
