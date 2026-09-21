@@ -8,6 +8,9 @@
 //! - `uid_registry.rs` / `uids.rs` — PS3.6 Table A-1 (UID values), and one `&str` constant per
 //!   keyword.
 //!
+//! Also `crates/dicom-object/src/generated/charset_tables.rs` from the Unicode mapping files under
+//! `standard/unicode-mappings/` (see [`crate::charsets`]).
+//!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
 
@@ -94,6 +97,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         .join("dicom-dictionary")
         .join("src")
         .join("generated");
+    let charset_tables = crate::charsets::render(&root.join("standard").join("unicode-mappings"))?;
     let outputs = [
         (
             generated_dir.join("data_elements.rs"),
@@ -111,39 +115,58 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
             generated_dir.join("uids.rs"),
             render_uid_constants(&edition, &uids)?,
         ),
+        (
+            root.join("crates")
+                .join("dicom-object")
+                .join("src")
+                .join("generated")
+                .join("charset_tables.rs"),
+            charset_tables,
+        ),
     ];
 
     for (target, output) in &outputs {
-        if check {
-            let current = fs::read_to_string(target).unwrap_or_default();
-            if current != *output {
-                return Err(format!(
-                    "{} is out of date; run `cargo xtask codegen`",
-                    target.display()
-                ));
-            }
-        } else {
-            fs::write(target, output).map_err(|e| format!("{}: {e}", target.display()))?;
-            println!("wrote {}", target.display());
-        }
+        write_or_check(target, output, check)?;
     }
     println!(
-        "codegen {}: {} + {} elements, {} UIDs, edition {edition}",
+        "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} character-set tables",
         if check { "OK" } else { "done" },
         literal.len(),
         repeating.len(),
-        uids.len()
+        uids.len(),
+        crate::charsets::TABLE_COUNT,
     );
     Ok(())
 }
 
-/// Exactly one edition directory must exist under `standard/`.
+/// Writes `output` to `target`, or with `check` compares it to what is there.
+fn write_or_check(target: &Path, output: &str, check: bool) -> Result<(), String> {
+    if check {
+        let current = fs::read_to_string(target).unwrap_or_default();
+        if current != output {
+            return Err(format!(
+                "{} is out of date; run `cargo xtask codegen`",
+                target.display()
+            ));
+        }
+    } else {
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        fs::write(target, output).map_err(|e| format!("{}: {e}", target.display()))?;
+        println!("wrote {}", target.display());
+    }
+    Ok(())
+}
+
+/// Exactly one edition directory — one holding `part06.xml` — must exist under `standard/`.
+/// Other directories there (the Unicode mapping files) are not editions.
 fn find_edition_dir(standard: &Path) -> Result<PathBuf, String> {
     let mut dirs: Vec<PathBuf> = fs::read_dir(standard)
         .map_err(|e| format!("{}: {e}", standard.display()))?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir())
+        .filter(|p| p.join("part06.xml").is_file())
         .collect();
     dirs.sort();
     match dirs.as_slice() {

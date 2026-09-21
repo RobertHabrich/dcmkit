@@ -10,6 +10,22 @@ change (replace the files, update `SHA256SUMS`, run `cargo xtask codegen`, revie
 
 Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI).
 
+## Unicode mapping files (`standard/unicode-mappings/`)
+Not the DICOM standard, but the same idea: the Unicode Consortium's byte-to-code-point mapping
+tables for the single-byte repertoires that Specific Character Set (0008,0005) can name (PS3.3
+§C.12.1.1.2 Table C.12-2), from `https://www.unicode.org/Public/MAPPINGS/` (fetched 2026-09-20).
+
+| File | Repertoire | Defined term |
+|------|------------|--------------|
+| `8859-1.TXT` … `8859-9.TXT`, `8859-15.TXT` | ISO 8859-1 … -9, -15 | `ISO_IR 100`, `101`, `109`, `110`, `144`, `127`, `126`, `138`, `148`, `203` |
+| `8859-11.TXT` | ISO 8859-11 (TIS 620-2533 plus NBSP) | `ISO_IR 166` |
+| `JIS0201.TXT` (`OBSOLETE/EASTASIA/JIS/`) | JIS X 0201 romaji + katakana | `ISO_IR 13` |
+
+They describe the *current* editions of each standard, which are supersets of the ISO-IR
+registrations DICOM cites (e.g. ISO 8859-7:2003 adds `€`, `₯`, `ͺ` to ISO-IR 126); the extra code
+points only affect bytes that would otherwise be decoding errors. Same integrity check
+(`SHA256SUMS`). The files are © Unicode, Inc., under the Unicode data-files license (permissive).
+
 ## What is generated from it
 - `crates/dicom-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
   7-1 (File Meta elements), 8-1 (directory structuring elements).
@@ -19,6 +35,8 @@ Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI).
   syntaxes, SOP Classes, well-known instances, …).
 - `crates/dicom-dictionary/src/generated/uids.rs` — one `&str` constant per UID keyword
   (`uids::EXPLICIT_VR_LITTLE_ENDIAN`).
+- `crates/dicom-object/src/generated/charset_tables.rs` — one `[u16; 256]` byte-to-code-point
+  table per single-byte repertoire, from `standard/unicode-mappings/`.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.
