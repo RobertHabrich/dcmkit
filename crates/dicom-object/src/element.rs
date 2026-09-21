@@ -4,6 +4,7 @@ use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 use dicom_encoding::RawElement;
 
+use crate::charset::{CharsetError, SpecificCharacterSet};
 use crate::dataset::Dataset;
 use crate::date_time::{Date, DateTime, Time};
 use crate::encapsulated::EncapsulatedPixelData;
@@ -32,12 +33,21 @@ pub enum ValueError {
         actual: Vr,
     },
 
-    /// Value number `index` is not valid text in the element's character set.
-    #[error("value {index} is not valid text")]
+    /// Value number `index` is not valid text in the character set it was decoded under: a byte
+    /// the repertoire does not define, a non-ASCII byte under the default repertoire, or
+    /// malformed UTF-8.
+    #[error("value {index} is not valid text: byte {offset} is not in the character set")]
     InvalidEncoding {
         /// The zero-based value number.
         index: usize,
+        /// The byte offset within that value.
+        offset: usize,
     },
+
+    /// The element is charset-sensitive and the data set's Specific Character Set is one this
+    /// library cannot decode (see [`SpecificCharacterSet::Unsupported`]).
+    #[error("the Specific Character Set is not supported")]
+    UnsupportedCharacterSet,
 
     /// Value number `index` does not parse as a value of the element's VR.
     #[error("value {index} is not a valid {vr} value: {source}")]
@@ -145,19 +155,33 @@ impl<'a> DataElement<'a> {
     /// The whole value field of a character-string VR as text, with its trailing padding
     /// stripped but not split into values (PS3.5 §6.2): `ORIGINAL\PRIMARY` for a two-valued CS.
     ///
+    /// Decoded under the default repertoire; use [`text_in`](Self::text_in) with the data set's
+    /// [`character_set`](Dataset::character_set) for LO, LT, PN, SH, ST, UC and UT.
+    ///
     /// Fails with [`ValueError::NotText`] for any other VR and [`ValueError::InvalidEncoding`]
     /// if the bytes are not valid text.
-    pub fn text(&self) -> Result<&str, ValueError> {
+    pub fn text(&self) -> Result<Cow<'_, str>, ValueError> {
+        self.text_in(SpecificCharacterSet::Default)
+    }
+
+    /// [`text`](Self::text) decoded under `charset` — the data set's
+    /// [`character_set`](Dataset::character_set) — when the VR is one Specific Character Set
+    /// applies to (PS3.5 §6.1.2.3); for any other VR `charset` is ignored and the default
+    /// repertoire applies. Borrows when the bytes already are the text.
+    pub fn text_in(&self, charset: SpecificCharacterSet) -> Result<Cow<'_, str>, ValueError> {
         let bytes = self
             .value_bytes()
             .ok_or(ValueError::NotText { vr: self.vr })?;
         let field = trim_padding(self.vr, bytes).ok_or(ValueError::NotText { vr: self.vr })?;
-        decode_text(field, 0)
+        decode_text(field, 0, self.charset_for(charset))
     }
 
     /// The individual values of a character-string VR (PS3.5 §6.4): split on the backslash for
     /// [multi-valued VRs](Vr::is_backslash_delimited), trailing padding stripped; see
     /// [`split_values`] for the rules. Empty for an empty value field.
+    ///
+    /// Decoded under the default repertoire; use [`strings_in`](Self::strings_in) with the data
+    /// set's [`character_set`](Dataset::character_set) for LO, LT, PN, SH, ST, UC and UT.
     ///
     /// Fails with [`ValueError::NotText`] for any other VR and [`ValueError::InvalidEncoding`]
     /// if a value is not valid text.
@@ -173,11 +197,39 @@ impl<'a> DataElement<'a> {
     /// assert_eq!(element.text()?, "ORIGINAL\\PRIMARY");
     /// # Ok::<(), dicom_object::ValueError>(())
     /// ```
-    pub fn strings(&self) -> Result<Vec<&str>, ValueError> {
+    pub fn strings(&self) -> Result<Vec<Cow<'_, str>>, ValueError> {
+        self.strings_in(SpecificCharacterSet::Default)
+    }
+
+    /// [`strings`](Self::strings) decoded under `charset` for the charset-sensitive VRs, as
+    /// [`text_in`](Self::text_in) describes. Each value is decoded on its own, as the standard's
+    /// code-extension rules require (PS3.5 §6.1.2.5.3).
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_object::{DataElement, SpecificCharacterSet};
+    ///
+    /// let latin1 = SpecificCharacterSet::from_value(b"ISO_IR 100");
+    /// let name = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"M\xFCller^Hans"[..]);
+    /// assert_eq!(name.strings_in(latin1)?, ["Müller^Hans"]);
+    /// assert!(name.strings().is_err(), "0xFC is not in the default repertoire");
+    ///
+    /// // A CS is never charset-decoded (PS3.5 §6.1.2.3), whatever the data set says.
+    /// let kind = DataElement::bytes(tags::IMAGE_TYPE, Vr::Cs, &b"\xFC"[..]);
+    /// assert!(kind.strings_in(latin1).is_err());
+    /// # Ok::<(), dicom_object::ValueError>(())
+    /// ```
+    pub fn strings_in(
+        &self,
+        charset: SpecificCharacterSet,
+    ) -> Result<Vec<Cow<'_, str>>, ValueError> {
+        let charset = self.charset_for(charset);
         self.raw_values()?
             .into_iter()
             .enumerate()
-            .map(|(index, value)| decode_text(value, index))
+            .map(|(index, value)| decode_text(value, index, charset))
             .collect()
     }
 
@@ -222,12 +274,23 @@ impl<'a> DataElement<'a> {
         self.parsed(Vr::Dt, str::parse)
     }
 
-    /// The values of a PN element as [`PersonName`]s, borrowing from the element.
+    /// The values of a PN element as [`PersonName`]s, borrowing from the element, decoded under
+    /// the default repertoire; use [`person_names_in`](Self::person_names_in) with the data
+    /// set's [`character_set`](Dataset::character_set).
     ///
     /// Fails with [`ValueError::VrMismatch`] for any other VR and [`ValueError::Parse`] for a
     /// value that is not a Person Name.
     pub fn person_names(&self) -> Result<Vec<PersonName<'_>>, ValueError> {
-        self.parsed(Vr::Pn, PersonName::parse)
+        self.person_names_in(SpecificCharacterSet::Default)
+    }
+
+    /// [`person_names`](Self::person_names) decoded under `charset`, as
+    /// [`text_in`](Self::text_in) describes.
+    pub fn person_names_in(
+        &self,
+        charset: SpecificCharacterSet,
+    ) -> Result<Vec<PersonName<'_>>, ValueError> {
+        self.parsed_in(Vr::Pn, charset, PersonName::parse)
     }
 
     /// The values of a character-string VR as bytes, split and stripped of padding.
@@ -238,11 +301,26 @@ impl<'a> DataElement<'a> {
         split_values(self.vr, bytes).ok_or(ValueError::NotText { vr: self.vr })
     }
 
-    /// The values of an element of VR `vr`, each run through `parse`.
+    /// The values of an element of a charset-insensitive VR `vr`, each run through `parse`.
     fn parsed<'s, T>(
         &'s self,
         vr: Vr,
         parse: impl Fn(&'s str) -> Result<T, TextError>,
+    ) -> Result<Vec<T>, ValueError> {
+        self.parsed_in(vr, SpecificCharacterSet::Default, |text| match text {
+            Cow::Borrowed(text) => parse(text),
+            // Never reached: a charset-insensitive VR is decoded as ASCII, which borrows.
+            Cow::Owned(_) => Err(TextError::InvalidFormat),
+        })
+    }
+
+    /// The values of an element of VR `vr`, decoded under `charset` if the VR is
+    /// charset-sensitive, each run through `parse`.
+    fn parsed_in<'s, T>(
+        &'s self,
+        vr: Vr,
+        charset: SpecificCharacterSet,
+        parse: impl Fn(Cow<'s, str>) -> Result<T, TextError>,
     ) -> Result<Vec<T>, ValueError> {
         if self.vr != vr {
             return Err(ValueError::VrMismatch {
@@ -250,17 +328,28 @@ impl<'a> DataElement<'a> {
                 actual: self.vr,
             });
         }
+        let charset = self.charset_for(charset);
         self.raw_values()?
             .into_iter()
             .enumerate()
             .map(|(index, value)| {
-                parse(decode_text(value, index)?).map_err(|source| ValueError::Parse {
+                parse(decode_text(value, index, charset)?).map_err(|source| ValueError::Parse {
                     index,
                     vr,
                     source,
                 })
             })
             .collect()
+    }
+
+    /// `charset` if this element's VR is one Specific Character Set applies to, otherwise the
+    /// default repertoire (PS3.5 §6.1.2.3).
+    fn charset_for(&self, charset: SpecificCharacterSet) -> SpecificCharacterSet {
+        if self.vr.uses_specific_character_set() {
+            charset
+        } else {
+            SpecificCharacterSet::Default
+        }
     }
 
     /// The sequence items, or `None` for a non-sequence value.
@@ -282,12 +371,16 @@ impl<'a> DataElement<'a> {
     }
 }
 
-/// The text of value number `index`.
-///
-/// Deferred (#29): decode according to Specific Character Set (0008,0005). Until then the bytes
-/// must be UTF-8, which covers the default repertoire (`ISO_IR 6`) and `ISO_IR 192`.
-fn decode_text(bytes: &[u8], index: usize) -> Result<&str, ValueError> {
-    std::str::from_utf8(bytes).map_err(|_| ValueError::InvalidEncoding { index })
+/// The text of value number `index` under `charset`.
+fn decode_text(
+    bytes: &[u8],
+    index: usize,
+    charset: SpecificCharacterSet,
+) -> Result<Cow<'_, str>, ValueError> {
+    charset.decode(bytes).map_err(|e| match e {
+        CharsetError::Unsupported => ValueError::UnsupportedCharacterSet,
+        CharsetError::InvalidByte { offset } => ValueError::InvalidEncoding { index, offset },
+    })
 }
 
 impl<'a> From<RawElement<'a>> for DataElement<'a> {
@@ -299,6 +392,7 @@ impl<'a> From<RawElement<'a>> for DataElement<'a> {
 #[cfg(test)]
 mod tests {
     use super::{DataElement, Value, ValueError};
+    use crate::charset::SpecificCharacterSet;
     use crate::dataset::Dataset;
     use crate::date_time::{Date, Time};
     use crate::encapsulated::EncapsulatedPixelData;
@@ -334,19 +428,19 @@ mod tests {
     fn strings_split_and_strip_while_text_keeps_the_field() {
         // Covers: REQ-OBJ-0003
         let element = DataElement::bytes(tags::IMAGE_TYPE, Vr::Cs, &b"ORIGINAL\\PRIMARY "[..]);
-        assert_eq!(element.strings(), Ok(vec!["ORIGINAL", "PRIMARY"]));
-        assert_eq!(element.text(), Ok("ORIGINAL\\PRIMARY"));
+        assert_eq!(element.strings().unwrap(), ["ORIGINAL", "PRIMARY"]);
+        assert_eq!(element.text().unwrap(), "ORIGINAL\\PRIMARY");
 
         let uid = DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, &b"1.2.3\0"[..]);
-        assert_eq!(uid.strings(), Ok(vec!["1.2.3"]));
-        assert_eq!(uid.text(), Ok("1.2.3"));
+        assert_eq!(uid.strings().unwrap(), ["1.2.3"]);
+        assert_eq!(uid.text().unwrap(), "1.2.3");
 
         let empty = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b""[..]);
-        assert_eq!(empty.strings(), Ok(vec![]));
-        assert_eq!(empty.text(), Ok(""));
+        assert!(empty.strings().unwrap().is_empty());
+        assert_eq!(empty.text().unwrap(), "");
 
         let text = DataElement::bytes(tags::IMAGE_COMMENTS, Vr::Lt, &b"a\\b "[..]);
-        assert_eq!(text.strings(), Ok(vec!["a\\b"]), "LT is single-valued");
+        assert_eq!(text.strings().unwrap(), ["a\\b"], "LT is single-valued");
     }
 
     #[test]
@@ -354,7 +448,7 @@ mod tests {
         // Covers: REQ-OBJ-0004, REQ-OBJ-0005, REQ-OBJ-0006
         let spacing = DataElement::bytes(tags::PIXEL_SPACING, Vr::Ds, &b"0.5\\0.25 "[..]);
         assert_eq!(spacing.decimals(), Ok(vec![0.5, 0.25]));
-        assert_eq!(spacing.strings(), Ok(vec!["0.5", "0.25"]), "original text");
+        assert_eq!(spacing.strings().unwrap(), ["0.5", "0.25"], "original text");
 
         let number = DataElement::bytes(tags::INSTANCE_NUMBER, Vr::Is, &b"-7 "[..]);
         assert_eq!(number.integers(), Ok(vec![-7]));
@@ -416,20 +510,84 @@ mod tests {
             })
         );
 
-        // Latin-1 "Müller": not UTF-8 until Specific Character Set decoding lands (#29).
+        // Latin-1 "Müller" is not in the default repertoire.
         let latin1 = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"M\xFCller"[..]);
         assert_eq!(
             latin1.strings(),
-            Err(ValueError::InvalidEncoding { index: 0 })
+            Err(ValueError::InvalidEncoding {
+                index: 0,
+                offset: 1
+            })
         );
         assert_eq!(
             latin1.person_names().unwrap_err(),
-            ValueError::InvalidEncoding { index: 0 }
+            ValueError::InvalidEncoding {
+                index: 0,
+                offset: 1
+            }
         );
         assert_eq!(
             latin1.decimals().unwrap_err().to_string(),
             "expected VR DS, found PN"
         );
+        assert_eq!(
+            latin1.strings_in(SpecificCharacterSet::Unsupported),
+            Err(ValueError::UnsupportedCharacterSet)
+        );
+    }
+
+    #[test]
+    fn charset_applies_to_the_sensitive_vrs_only() {
+        // Covers: REQ-OBJ-0007
+        let latin1 = SpecificCharacterSet::IsoIr100;
+        let name = DataElement::bytes(
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            &b"M\xFCller^Hans\\Andr\xE9 "[..],
+        );
+        assert_eq!(name.strings_in(latin1).unwrap(), ["Müller^Hans", "André"]);
+        assert_eq!(name.text_in(latin1).unwrap(), "Müller^Hans\\André");
+        let names = name.person_names_in(latin1).unwrap();
+        assert_eq!(names[0].alphabetic().family(), "Müller");
+        assert_eq!(names[1].alphabetic().family(), "André");
+        assert!(name.strings().is_err(), "default repertoire is ASCII");
+
+        // A CS with the same byte is never charset-decoded, whatever the data set says.
+        let code = DataElement::bytes(tags::IMAGE_TYPE, Vr::Cs, &b"\xFC"[..]);
+        assert_eq!(
+            code.strings_in(latin1),
+            Err(ValueError::InvalidEncoding {
+                index: 0,
+                offset: 0
+            })
+        );
+        // Nor an AE, DS, UI, …
+        for (vr, tag) in [
+            (Vr::Ae, tags::STATION_AE_TITLE),
+            (Vr::Ds, tags::PIXEL_SPACING),
+            (Vr::Ui, tags::SOP_CLASS_UID),
+            (Vr::Ur, tags::RETRIEVE_URL),
+        ] {
+            let element = DataElement::bytes(tag, vr, &b"\xFC"[..]);
+            assert!(element.strings_in(latin1).is_err(), "{vr}");
+        }
+        // But LO, SH, ST, LT, UT, UC are.
+        for (vr, tag) in [
+            (Vr::Lo, tags::MANUFACTURER),
+            (Vr::Sh, tags::ACCESSION_NUMBER),
+            (Vr::St, tags::INSTITUTION_ADDRESS),
+            (Vr::Lt, tags::IMAGE_COMMENTS),
+            (Vr::Ut, tags::TEXT_VALUE),
+            (Vr::Uc, tags::LONG_CODE_VALUE),
+        ] {
+            let element = DataElement::bytes(tag, vr, &b"\xFC"[..]);
+            assert_eq!(element.strings_in(latin1).unwrap(), ["ü"], "{vr}");
+        }
+
+        // UTF-8 values borrow.
+        let utf8 = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, "山田^太郎".as_bytes());
+        let values = utf8.strings_in(SpecificCharacterSet::IsoIr192).unwrap();
+        assert!(matches!(values[0], Cow::Borrowed("山田^太郎")));
     }
 
     #[test]

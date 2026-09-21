@@ -1,6 +1,7 @@
 //! Person Name (PN) values (PS3.5 Table 6.2-1, §6.2.1).
 
 use core::fmt;
+use std::borrow::Cow;
 
 use crate::text::TextError;
 
@@ -12,7 +13,9 @@ use crate::text::TextError;
 /// and [`Display`] writes the short form.
 ///
 /// The text is expected already decoded from its character set (Specific Character Set decides
-/// the repertoire of each group; the delimiters are always ASCII). Borrows from the text.
+/// the repertoire of each group; the delimiters are always ASCII). Borrows from the text when
+/// given a `&str`, owns its components when given a `String` — as a value decoded from a
+/// single-byte repertoire is — and [`into_owned`](Self::into_owned) converts the former.
 ///
 /// # Examples
 /// ```
@@ -35,7 +38,7 @@ use crate::text::TextError;
 /// ```
 ///
 /// [`Display`]: core::fmt::Display
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct PersonName<'a> {
     alphabetic: NameComponents<'a>,
     ideographic: NameComponents<'a>,
@@ -43,11 +46,19 @@ pub struct PersonName<'a> {
 }
 
 impl<'a> PersonName<'a> {
-    /// Parses the text of a PN value (padding already stripped).
+    /// Parses the text of a PN value (padding already stripped): a `&str` to borrow from, or an
+    /// owned `String`/`Cow` whose components the name then owns.
     ///
     /// Fails with [`TextError::TooManyComponents`] on more than three groups or more than five
     /// components in a group.
-    pub fn parse(text: &'a str) -> Result<Self, TextError> {
+    pub fn parse(text: impl Into<Cow<'a, str>>) -> Result<Self, TextError> {
+        match text.into() {
+            Cow::Borrowed(text) => Self::parse_borrowed(text),
+            Cow::Owned(text) => Ok(PersonName::parse_borrowed(&text)?.into_owned()),
+        }
+    }
+
+    fn parse_borrowed(text: &'a str) -> Result<Self, TextError> {
         let mut groups = text.split('=');
         let alphabetic = NameComponents::parse_group(groups.next().unwrap_or_default())?;
         let ideographic = NameComponents::parse_group(groups.next().unwrap_or_default())?;
@@ -60,6 +71,16 @@ impl<'a> PersonName<'a> {
             ideographic,
             phonetic,
         })
+    }
+
+    /// Detaches the name from the text it borrows from, copying its components.
+    #[must_use]
+    pub fn into_owned(self) -> PersonName<'static> {
+        PersonName {
+            alphabetic: self.alphabetic.into_owned(),
+            ideographic: self.ideographic.into_owned(),
+            phonetic: self.phonetic.into_owned(),
+        }
     }
 
     /// Assembles a name from its three component groups; any may be empty.
@@ -96,7 +117,7 @@ impl<'a> PersonName<'a> {
 
     /// Returns `true` if every group is empty.
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.alphabetic.is_empty() && self.ideographic.is_empty() && self.phonetic.is_empty()
     }
 }
@@ -122,27 +143,34 @@ impl fmt::Display for PersonName<'_> {
 /// One component group of a [`PersonName`]: the five components in their standard order
 /// (PS3.5 §6.2.1). For veterinary use the first two hold the responsible party and the
 /// patient's name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct NameComponents<'a> {
-    family: &'a str,
-    given: &'a str,
-    middle: &'a str,
-    prefix: &'a str,
-    suffix: &'a str,
+    family: Cow<'a, str>,
+    given: Cow<'a, str>,
+    middle: Cow<'a, str>,
+    prefix: Cow<'a, str>,
+    suffix: Cow<'a, str>,
 }
 
 impl<'a> NameComponents<'a> {
-    /// Assembles a group from its components; any may be empty. Fails with
+    /// Assembles a group from its components (`&str` or `String`); any may be empty. Fails with
     /// [`TextError::InvalidCharacter`] if a component contains a delimiter (`^`, `=`, `\`).
     pub fn new(
-        family: &'a str,
-        given: &'a str,
-        middle: &'a str,
-        prefix: &'a str,
-        suffix: &'a str,
+        family: impl Into<Cow<'a, str>>,
+        given: impl Into<Cow<'a, str>>,
+        middle: impl Into<Cow<'a, str>>,
+        prefix: impl Into<Cow<'a, str>>,
+        suffix: impl Into<Cow<'a, str>>,
     ) -> Result<Self, TextError> {
+        let group = Self {
+            family: family.into(),
+            given: given.into(),
+            middle: middle.into(),
+            prefix: prefix.into(),
+            suffix: suffix.into(),
+        };
         let mut offset = 0;
-        for component in [family, given, middle, prefix, suffix] {
+        for component in group.components() {
             if let Some(at) = component.find(['^', '=', '\\']) {
                 return Err(TextError::InvalidCharacter {
                     offset: offset + at,
@@ -150,18 +178,12 @@ impl<'a> NameComponents<'a> {
             }
             offset += component.len() + 1;
         }
-        Ok(Self {
-            family,
-            given,
-            middle,
-            prefix,
-            suffix,
-        })
+        Ok(group)
     }
 
     fn parse_group(text: &'a str) -> Result<Self, TextError> {
         let mut components = text.split('^');
-        let mut next = || components.next().unwrap_or_default();
+        let mut next = || Cow::Borrowed(components.next().unwrap_or_default());
         let group = Self {
             family: next(),
             given: next(),
@@ -175,56 +197,64 @@ impl<'a> NameComponents<'a> {
         Ok(group)
     }
 
+    /// Detaches the group from the text it borrows from, copying its components.
+    #[must_use]
+    pub fn into_owned(self) -> NameComponents<'static> {
+        NameComponents {
+            family: Cow::Owned(self.family.into_owned()),
+            given: Cow::Owned(self.given.into_owned()),
+            middle: Cow::Owned(self.middle.into_owned()),
+            prefix: Cow::Owned(self.prefix.into_owned()),
+            suffix: Cow::Owned(self.suffix.into_owned()),
+        }
+    }
+
     /// The family name complex.
     #[must_use]
-    pub const fn family(&self) -> &'a str {
-        self.family
+    pub fn family(&self) -> &str {
+        &self.family
     }
 
     /// The given name complex.
     #[must_use]
-    pub const fn given(&self) -> &'a str {
-        self.given
+    pub fn given(&self) -> &str {
+        &self.given
     }
 
     /// The middle name.
     #[must_use]
-    pub const fn middle(&self) -> &'a str {
-        self.middle
+    pub fn middle(&self) -> &str {
+        &self.middle
     }
 
     /// The name prefix.
     #[must_use]
-    pub const fn prefix(&self) -> &'a str {
-        self.prefix
+    pub fn prefix(&self) -> &str {
+        &self.prefix
     }
 
     /// The name suffix.
     #[must_use]
-    pub const fn suffix(&self) -> &'a str {
-        self.suffix
+    pub fn suffix(&self) -> &str {
+        &self.suffix
     }
 
     /// The components in order: family, given, middle, prefix, suffix.
     #[must_use]
-    pub const fn components(&self) -> [&'a str; 5] {
+    pub fn components(&self) -> [&str; 5] {
         [
-            self.family,
-            self.given,
-            self.middle,
-            self.prefix,
-            self.suffix,
+            &self.family,
+            &self.given,
+            &self.middle,
+            &self.prefix,
+            &self.suffix,
         ]
     }
 
     /// Returns `true` if every component is empty.
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.family.is_empty()
-            && self.given.is_empty()
-            && self.middle.is_empty()
-            && self.prefix.is_empty()
-            && self.suffix.is_empty()
+    pub fn is_empty(&self) -> bool {
+        self.components().iter().all(|c| c.is_empty())
     }
 }
 
@@ -372,9 +402,23 @@ mod tests {
         let group = NameComponents::new("Doe", "John", "", "Dr.", "").unwrap();
         assert_eq!(group.to_string(), "Doe^John^^Dr.");
         assert_eq!(
-            PersonName::new(group, NameComponents::default(), group).to_string(),
+            PersonName::new(group.clone(), NameComponents::default(), group).to_string(),
             "Doe^John^^Dr.==Doe^John^^Dr."
         );
+    }
+
+    #[test]
+    fn owned_text_gives_an_owned_name() {
+        // Covers: REQ-OBJ-0006
+        let owned: PersonName<'static> = {
+            let decoded = String::from("Müller^Hans=山田^太郎");
+            PersonName::parse(decoded).unwrap()
+        };
+        assert_eq!(owned.alphabetic().family(), "Müller");
+        assert_eq!(owned.ideographic().given(), "太郎");
+        let borrowed = PersonName::parse("Müller^Hans=山田^太郎").unwrap();
+        assert_eq!(owned, borrowed, "ownership does not affect equality");
+        assert_eq!(borrowed.clone().into_owned(), owned);
     }
 
     /// A component: any text without the delimiters, including spaces and non-ASCII.
@@ -403,16 +447,19 @@ mod tests {
         #[test]
         fn names_round_trip_through_their_canonical_text(parts in name()) {
             // Covers: REQ-OBJ-0006
-            let groups: Vec<NameComponents<'_>> = parts
+            let mut groups = parts
                 .iter()
-                .map(|g| NameComponents::new(&g[0], &g[1], &g[2], &g[3], &g[4]).unwrap())
-                .collect();
-            let name = PersonName::new(groups[0], groups[1], groups[2]);
+                .map(|g| NameComponents::new(&*g[0], &*g[1], &*g[2], &*g[3], &*g[4]).unwrap());
+            let name = PersonName::new(
+                groups.next().unwrap(),
+                groups.next().unwrap(),
+                groups.next().unwrap(),
+            );
             let text = name.to_string();
             prop_assert!(!text.ends_with(['^', '=']), "canonical text has no trailing delimiters: {}", text);
-            let parsed = PersonName::parse(&text).unwrap();
+            let parsed = PersonName::parse(&*text).unwrap();
+            prop_assert_eq!(&parsed.to_string(), &text);
             prop_assert_eq!(parsed, name);
-            prop_assert_eq!(parsed.to_string(), text);
         }
 
         #[test]
@@ -420,7 +467,7 @@ mod tests {
             // Covers: REQ-OBJ-0006
             let groups = text.matches('=').count();
             let carets_ok = text.split('=').all(|g| g.matches('^').count() <= 4);
-            let result = PersonName::parse(&text);
+            let result = PersonName::parse(&*text);
             prop_assert_eq!(result.is_ok(), groups <= 2 && carets_ok, "{}", text);
             if let Ok(name) = result {
                 // Re-parsing the canonical form gives the same name.

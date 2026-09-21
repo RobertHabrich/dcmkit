@@ -37,7 +37,7 @@
 - statement: The object model shall decompose a PN value into its alphabetic, ideographic, and phonetic component groups (delimited by "=") and each group into family, given, middle, prefix, and suffix components (delimited by "^"), tolerating omitted trailing delimiters.
 
 ## REQ-OBJ-0007 — Specific Character Set: single-byte and UTF-8
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.1.2, §6.1.2.3; PS3.3 §C.12.1.1.2
 - statement: The object model shall decode character-string values to Unicode according to (0008,0005) Specific Character Set for the default repertoire (ISO_IR 6), the ISO 8859 single-byte repertoires (ISO_IR 100, 101, 109, 110, 144, 127, 126, 138, 148, 203, 166, 13), and ISO_IR 192 (UTF-8), and shall not apply character-set decoding to VRs excluded from it (AE, AS, CS, DA, DS, DT, IS, TM, UI, UR).

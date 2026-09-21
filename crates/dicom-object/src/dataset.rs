@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Values;
 
 use dicom_core::Tag;
+use dicom_dictionary::tags;
 
+use crate::charset::SpecificCharacterSet;
 use crate::element::DataElement;
 
 /// An in-memory DICOM data set: data elements keyed by tag and iterated in ascending tag order
@@ -16,9 +18,22 @@ use crate::element::DataElement;
 /// [`Value`](crate::Value)); the lifetime `'a` is that buffer's. A `Dataset<'static>` owns all its
 /// values — [`into_owned`](Self::into_owned) produces one, and so does building a data set from
 /// owned values.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// A data set knows its [`character_set`](Self::character_set): its own Specific Character Set
+/// (0008,0005), or, for a sequence item without one, the enclosing data set's
+/// (PS3.3 §C.12.1.1.2). The inherited part is context the parser supplies
+/// ([`inheriting`](Self::inheriting)); equality compares the elements only.
+#[derive(Debug, Clone, Default, Eq)]
 pub struct Dataset<'a> {
     elements: BTreeMap<Tag, DataElement<'a>>,
+    /// The Specific Character Set of the enclosing data set, for an item without its own.
+    inherited_character_set: SpecificCharacterSet,
+}
+
+impl PartialEq for Dataset<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.elements == other.elements
+    }
 }
 
 impl<'a> Dataset<'a> {
@@ -26,6 +41,50 @@ impl<'a> Dataset<'a> {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates an empty sequence item whose values, unless it carries its own Specific Character
+    /// Set (0008,0005), are encoded in `character_set` — that of the enclosing data set
+    /// (PS3.3 §C.12.1.1.2).
+    #[must_use]
+    pub fn inheriting(character_set: SpecificCharacterSet) -> Self {
+        Self {
+            elements: BTreeMap::new(),
+            inherited_character_set: character_set,
+        }
+    }
+
+    /// The Specific Character Set the charset-sensitive string values of this data set are
+    /// encoded in: its own (0008,0005) if present, else the one it
+    /// [inherits](Self::inheriting) — the default repertoire for a top-level data set.
+    ///
+    /// Pass it to [`DataElement::strings_in`], [`DataElement::text_in`] and
+    /// [`DataElement::person_names_in`].
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_object::{DataElement, Dataset, SpecificCharacterSet};
+    ///
+    /// let mut set = Dataset::new();
+    /// assert_eq!(set.character_set(), SpecificCharacterSet::Default);
+    /// set.insert(DataElement::bytes(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, &b"ISO_IR 100"[..]));
+    /// set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"M\xFCller^Hans"[..]));
+    /// assert_eq!(set.character_set(), SpecificCharacterSet::IsoIr100);
+    ///
+    /// let name = set.get(tags::PATIENT_NAME).unwrap();
+    /// assert_eq!(name.strings_in(set.character_set())?, ["Müller^Hans"]);
+    /// # Ok::<(), dicom_object::ValueError>(())
+    /// ```
+    #[must_use]
+    pub fn character_set(&self) -> SpecificCharacterSet {
+        self.get(tags::SPECIFIC_CHARACTER_SET)
+            .and_then(DataElement::value_bytes)
+            .map_or(
+                self.inherited_character_set,
+                SpecificCharacterSet::from_value,
+            )
     }
 
     /// Inserts `element`, returning the previous element with the same tag, if any.
@@ -48,6 +107,7 @@ impl<'a> Dataset<'a> {
                 .into_iter()
                 .map(|(tag, element)| (tag, element.into_owned()))
                 .collect(),
+            inherited_character_set: self.inherited_character_set,
         }
     }
 
@@ -139,6 +199,7 @@ impl<'s, 'a> IntoIterator for &'s Dataset<'a> {
 #[cfg(test)]
 mod tests {
     use super::Dataset;
+    use crate::charset::SpecificCharacterSet;
     use crate::element::DataElement;
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::tags;
@@ -163,6 +224,48 @@ mod tests {
                 tags::SOP_INSTANCE_UID,
                 tags::PATIENT_NAME,
             ]
+        );
+    }
+
+    #[test]
+    fn character_set_is_own_element_or_inherited() {
+        // Covers: REQ-OBJ-0007
+        let top = Dataset::new();
+        assert_eq!(top.character_set(), SpecificCharacterSet::Default);
+
+        let mut item = Dataset::inheriting(SpecificCharacterSet::IsoIr100);
+        assert_eq!(item.character_set(), SpecificCharacterSet::IsoIr100);
+        item.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            &b"ISO_IR 144"[..],
+        ));
+        assert_eq!(
+            item.character_set(),
+            SpecificCharacterSet::IsoIr144,
+            "own element wins"
+        );
+        assert_eq!(
+            item.clone().into_owned().character_set(),
+            SpecificCharacterSet::IsoIr144
+        );
+
+        let mut empty_value = Dataset::inheriting(SpecificCharacterSet::IsoIr100);
+        empty_value.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            &b""[..],
+        ));
+        assert_eq!(
+            empty_value.character_set(),
+            SpecificCharacterSet::Default,
+            "an empty (0008,0005) means the default repertoire, not inheritance"
+        );
+
+        // Equality is over the elements; the inherited set is context.
+        assert_eq!(
+            Dataset::inheriting(SpecificCharacterSet::IsoIr100),
+            Dataset::new()
         );
     }
 
