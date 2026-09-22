@@ -236,6 +236,7 @@ mod tests {
     use dicom_dictionary::{tags, uids};
     use dicom_encoding::{ByteOrder, DecodeError, RawElement, TransferSyntax, encode_element};
     use dicom_object::{DataElement, SpecificCharacterSet, Value};
+    use proptest::prelude::*;
     use std::borrow::Cow;
 
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
@@ -1197,6 +1198,91 @@ mod tests {
             .item(tags::REFERENCED_STUDY_SEQUENCE, 0)
             .unwrap();
         assert_eq!(item0.character_set(), SpecificCharacterSet::IsoIr100);
+    }
+
+    /// A file in `order` holding one element of each binary VR with the given values.
+    fn numeric_file(
+        order: ByteOrder,
+        u16s: &[u16],
+        i32s: &[i32],
+        f64s: &[f64],
+        tags_: &[Tag],
+    ) -> Vec<u8> {
+        let le = |it: &mut dyn Iterator<Item = Vec<u8>>| it.flatten().collect::<Vec<u8>>();
+        let mut body = Vec::new();
+        put_element(
+            order,
+            tags::ROWS,
+            Vr::Us,
+            &le(&mut u16s.iter().map(|v| v.to_le_bytes().to_vec())),
+            &mut body,
+        );
+        put_element(
+            order,
+            tags::REFERENCE_PIXEL_X0,
+            Vr::Sl,
+            &le(&mut i32s.iter().map(|v| v.to_le_bytes().to_vec())),
+            &mut body,
+        );
+        put_element(
+            order,
+            tags::REAL_WORLD_VALUE_SLOPE,
+            Vr::Fd,
+            &le(&mut f64s.iter().map(|v| v.to_le_bytes().to_vec())),
+            &mut body,
+        );
+        put_element(
+            order,
+            tags::FRAME_INCREMENT_POINTER,
+            Vr::At,
+            &le(&mut tags_
+                .iter()
+                .map(|t| [t.group.to_le_bytes(), t.element.to_le_bytes()].concat())),
+            &mut body,
+        );
+        put_element(
+            order,
+            tags::PIXEL_DATA,
+            Vr::Ow,
+            &le(&mut u16s.iter().map(|v| v.to_le_bytes().to_vec())),
+            &mut body,
+        );
+        let meta = match order {
+            ByteOrder::LittleEndian => explicit_vr_le_meta(),
+            ByteOrder::BigEndian => meta_with_transfer_syntax(uids::EXPLICIT_VR_BIG_ENDIAN),
+        };
+        let mut bytes = build_file(&meta, &[]);
+        bytes.extend_from_slice(&body);
+        bytes
+    }
+
+    proptest! {
+        #[test]
+        fn binary_values_read_back_from_either_byte_order(
+            u16s in proptest::collection::vec(any::<u16>(), 0..16),
+            i32s in proptest::collection::vec(any::<i32>(), 0..8),
+            f64s in proptest::collection::vec(any::<f64>(), 0..8),
+            tag_words in proptest::collection::vec((any::<u16>(), any::<u16>()), 0..4),
+        ) {
+            // Covers: REQ-OBJ-0002
+            let expected_tags: Vec<Tag> = tag_words.iter().map(|&(g, e)| Tag::new(g, e)).collect();
+            for order in [ByteOrder::LittleEndian, ByteOrder::BigEndian] {
+                let bytes = numeric_file(order, &u16s, &i32s, &f64s, &expected_tags);
+                let file = read_file(&bytes).expect("reads");
+                let set = &file.dataset;
+                let rows = set.get(tags::ROWS).unwrap().as_u16s().unwrap();
+                prop_assert_eq!(rows.as_ref(), &u16s[..]);
+                let pixels = set.get(tags::PIXEL_DATA).unwrap().as_u16s().unwrap();
+                prop_assert_eq!(pixels.as_ref(), &u16s[..]);
+                let x0 = set.get(tags::REFERENCE_PIXEL_X0).unwrap().as_i32s().unwrap();
+                prop_assert_eq!(x0.as_ref(), &i32s[..]);
+                // NaN != NaN, so compare bit patterns.
+                let read_bits: Vec<u64> = set.get(tags::REAL_WORLD_VALUE_SLOPE).unwrap().as_f64s().unwrap().iter().map(|v| v.to_bits()).collect();
+                let want_bits: Vec<u64> = f64s.iter().map(|v| v.to_bits()).collect();
+                prop_assert_eq!(read_bits, want_bits);
+                prop_assert_eq!(set.get(tags::FRAME_INCREMENT_POINTER).unwrap().as_tags().unwrap(), expected_tags.clone());
+            }
+        }
     }
 
     #[test]

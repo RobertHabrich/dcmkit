@@ -12,6 +12,9 @@
 //! [`parse_decimal_string`] and [`parse_integer_string`], which are usable on their own. The
 //! charset-sensitive VRs (LO, LT, PN, SH, ST, UC, UT) are decoded under the data set's
 //! [`SpecificCharacterSet`] through the `_in` variants: `element.strings_in(set.character_set())`.
+//! The binary VRs are read as typed slices — [`as_u16s`](DataElement::as_u16s),
+//! [`as_f64s`](DataElement::as_f64s), [`as_tags`](DataElement::as_tags), … — borrowed from the
+//! value field where its alignment allows.
 //!
 //! Every type carries the lifetime `'a` of the buffer its values may borrow from: the parser
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
@@ -27,6 +30,7 @@ mod file;
 mod file_meta;
 mod generated;
 mod number;
+mod numeric;
 mod person_name;
 mod text;
 

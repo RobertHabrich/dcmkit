@@ -7,7 +7,7 @@
 - statement: A decoded data set shall present its elements in ascending tag order, matching the order required on encoding.
 
 ## REQ-OBJ-0002 — Typed access to binary numeric VRs
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §6.2 Table 6.2-1, §7.3
 - statement: The object model shall expose the values of the binary VRs (AT, FD, FL, SL, SS, SV, UL, US, UV, OD, OF, OL, OV, OW) as typed values or slices with the transfer syntax's byte order applied, treating a value field whose length is not a multiple of the VR's fixed size as an error.
