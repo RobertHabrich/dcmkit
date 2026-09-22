@@ -73,7 +73,7 @@
 - statement: The encoder shall encode data elements as Implicit VR Little Endian (tag, 4-byte length, value) such that decoding per REQ-ENC-0004 reproduces the element.
 
 ## REQ-ENC-0013 — Sequence encoding with defined or undefined length
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §7.5.1, §7.5.2
 - statement: The encoder shall encode SQ elements and their items with either defined lengths (computed from the encoded item contents) or undefined lengths with delimitation items, selectable by the caller, with defined lengths as the default.

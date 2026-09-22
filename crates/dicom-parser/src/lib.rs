@@ -15,12 +15,19 @@
 //! syntaxes that are not a Part-10 data set encoding (JPIP referenced, real-time video, the
 //! retired MIME/XML/Papyrus encodings) are rejected with
 //! [`ParseError::UnsupportedTransferSyntax`] — see [`TransferSyntax`].
+//!
+//! [`encode_dataset`] goes the other way, writing a [`Dataset`] back out in a chosen transfer
+//! syntax: sequences and their items in either length form, as [`EncodeOptions`](dicom_encoding::EncodeOptions) says, and
+//! encapsulated Pixel Data as its offset table and fragments. It writes a bare data set; the
+//! Part-10 preamble and File Meta Information around one are a file writer’s business.
 
 mod error;
 mod token;
+mod writer;
 
 pub use error::{ParseError, TokenError};
 pub use token::{Token, TokenReader};
+pub use writer::encode_dataset;
 
 use std::borrow::Cow;
 

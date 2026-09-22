@@ -1,7 +1,8 @@
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags::{ITEM, ITEM_DELIMITATION_ITEM, SEQUENCE_DELIMITATION_ITEM};
 
-use crate::error::DecodeError;
+use crate::byte_order::ByteOrder;
+use crate::error::{DecodeError, EncodeError};
 use crate::implicit_vr::implicit_vr;
 use crate::length::uses_long_length_form;
 use crate::reader::ByteReader;
@@ -158,15 +159,131 @@ fn decode_element_header_after_tag(
     Ok(ElementHeader { tag, vr, length })
 }
 
+/// Encodes `header` in `transfer_syntax`, appending to `out`. Inverse of [`decode_header`].
+///
+/// The item and delimitation tags are written as tag plus 4-byte length with no VR field,
+/// whatever the transfer syntax (PS3.5 §7.5, Table 7.5-3), and a delimitation item's length is
+/// always zero. Everything else is a data element header, written as by
+/// [`encode_element_header`]. No value follows: the caller writes an element's value bytes, an
+/// item's nested data set, or nothing.
+///
+/// # Errors
+/// [`EncodeError::ReadOnlyTransferSyntax`] for [`TransferSyntax::ExplicitVrBigEndian`], plus
+/// whatever [`encode_element_header`] rejects for a data element header.
+pub fn encode_header(
+    header: &Header,
+    transfer_syntax: TransferSyntax,
+    out: &mut Vec<u8>,
+) -> Result<(), EncodeError> {
+    let (tag, length) = match header {
+        Header::Element(element) => return encode_element_header(element, transfer_syntax, out),
+        Header::Item(length) => (ITEM, *length),
+        Header::ItemDelimiter => (ITEM_DELIMITATION_ITEM, Length::Defined(0)),
+        Header::SequenceDelimiter => (SEQUENCE_DELIMITATION_ITEM, Length::Defined(0)),
+    };
+    reject_big_endian(transfer_syntax)?;
+    // Items and delimiters have no VR, so no VR-dependent length limit applies; SQ names the
+    // 4-byte field they share with a sequence element.
+    let length = length_field(Vr::Sq, length)?;
+    out.extend_from_slice(&tag.group.to_le_bytes());
+    out.extend_from_slice(&tag.element.to_le_bytes());
+    out.extend_from_slice(&length.to_le_bytes());
+    Ok(())
+}
+
+/// Encodes one data element header in `transfer_syntax`, appending to `out`. Inverse of
+/// [`decode_element_header`]; the value bytes are the caller's to write.
+///
+/// With an explicit-VR transfer syntax the header is tag, VR, and a 2- or 4-byte length depending
+/// on the VR (PS3.5 §7.1.2); with Implicit VR Little Endian it is tag and a 4-byte length, the VR
+/// going unwritten because a reader resolves it from the data dictionary (PS3.5 §7.1.3).
+///
+/// # Errors
+/// - [`EncodeError::ReadOnlyTransferSyntax`] for [`TransferSyntax::ExplicitVrBigEndian`], which
+///   is retired and supported for reading only.
+/// - [`EncodeError::ValueTooLong`] if the length does not fit the field the VR uses: more than
+///   65534 bytes under a short-form VR, or the value `0xFFFFFFFF`, which a reader would take for
+///   an undefined length.
+/// - [`EncodeError::UndefinedLengthUnsupported`] for [`Length::Undefined`] under an explicit-VR
+///   transfer syntax with a short-form VR, which has no field wide enough to express it. The VRs
+///   that may carry an undefined length — SQ, UN and the OB of encapsulated Pixel Data (PS3.5
+///   §7.5, §6.2.2, Annex A.4) — all use the long form.
+pub fn encode_element_header(
+    header: &ElementHeader,
+    transfer_syntax: TransferSyntax,
+    out: &mut Vec<u8>,
+) -> Result<(), EncodeError> {
+    reject_big_endian(transfer_syntax)?;
+
+    out.extend_from_slice(&header.tag.group.to_le_bytes());
+    out.extend_from_slice(&header.tag.element.to_le_bytes());
+
+    if !transfer_syntax.is_explicit_vr() {
+        out.extend_from_slice(&length_field(header.vr, header.length)?.to_le_bytes());
+        return Ok(());
+    }
+
+    out.extend_from_slice(header.vr.code().as_bytes());
+    if uses_long_length_form(header.vr) {
+        out.extend_from_slice(&[0x00, 0x00]); // two reserved bytes
+        out.extend_from_slice(&length_field(header.vr, header.length)?.to_le_bytes());
+    } else {
+        let length = match header.length {
+            Length::Defined(n) => n,
+            Length::Undefined => {
+                return Err(EncodeError::UndefinedLengthUnsupported {
+                    vr: header.vr.code(),
+                });
+            }
+        };
+        let length = u16::try_from(length).map_err(|_| EncodeError::ValueTooLong {
+            vr: header.vr.code(),
+            length: length as usize,
+        })?;
+        out.extend_from_slice(&length.to_le_bytes());
+    }
+    Ok(())
+}
+
+/// The 4-byte length field for `length`, rejecting a defined length a reader would take for the
+/// undefined-length marker (PS3.5 §7.1.3).
+fn length_field(vr: Vr, length: Length) -> Result<u32, EncodeError> {
+    match length {
+        Length::Undefined => Ok(UNDEFINED_LENGTH),
+        Length::Defined(UNDEFINED_LENGTH) => Err(EncodeError::ValueTooLong {
+            vr: vr.code(),
+            length: UNDEFINED_LENGTH as usize,
+        }),
+        Length::Defined(n) => Ok(n),
+    }
+}
+
+/// Explicit VR Big Endian is retired and supported for reading only, so it is never written.
+fn reject_big_endian(transfer_syntax: TransferSyntax) -> Result<(), EncodeError> {
+    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
+        return Err(EncodeError::ReadOnlyTransferSyntax {
+            uid: transfer_syntax.uid(),
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ElementHeader, Header, Length, decode_element_header, decode_header};
+    use super::implicit_vr;
+    use super::{
+        ElementHeader, Header, Length, decode_element_header, decode_header, encode_element_header,
+        encode_header,
+    };
     use crate::byte_order::ByteOrder;
-    use crate::error::DecodeError;
+    use crate::error::{DecodeError, EncodeError};
+    use crate::length::uses_long_length_form;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::tags;
+    use dicom_dictionary::uids;
+    use proptest::prelude::*;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -430,6 +547,170 @@ mod tests {
             header_of(&item[..6], EXPLICIT),
             Err(DecodeError::UnexpectedEof)
         );
+    }
+
+    /// Encodes `header`, then decodes what was written, which must consume it all.
+    fn header_round_trip(header: Header, ts: TransferSyntax) -> Result<Header, EncodeError> {
+        let mut buf = Vec::new();
+        encode_header(&header, ts, &mut buf)?;
+        let mut reader = ByteReader::new(&buf);
+        let decoded = decode_header(&mut reader, ts).expect("decodes what was encoded");
+        assert!(
+            reader.is_empty(),
+            "the header did not consume its own bytes"
+        );
+        Ok(decoded)
+    }
+
+    #[test]
+    fn item_and_delimiter_headers_encode_without_a_vr_field() {
+        // Covers: REQ-ENC-0013
+        for ts in [EXPLICIT, IMPLICIT] {
+            let mut buf = Vec::new();
+            encode_header(&Header::Item(Length::Defined(24)), ts, &mut buf).expect("encodes");
+            assert_eq!(buf, [0xFE, 0xFF, 0x00, 0xE0, 24, 0, 0, 0]);
+
+            let mut buf = Vec::new();
+            encode_header(&Header::Item(Length::Undefined), ts, &mut buf).expect("encodes");
+            assert_eq!(buf, [0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF]);
+
+            let mut buf = Vec::new();
+            encode_header(&Header::ItemDelimiter, ts, &mut buf).expect("encodes");
+            assert_eq!(buf, [0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0]);
+
+            let mut buf = Vec::new();
+            encode_header(&Header::SequenceDelimiter, ts, &mut buf).expect("encodes");
+            assert_eq!(buf, [0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn delimiters_are_the_same_bytes_in_either_transfer_syntax() {
+        // Covers: REQ-ENC-0013
+        // Table 7.5-3: item and delimitation tags carry no VR in any transfer syntax.
+        for header in [
+            Header::Item(Length::Defined(8)),
+            Header::ItemDelimiter,
+            Header::SequenceDelimiter,
+        ] {
+            let mut explicit = Vec::new();
+            let mut implicit = Vec::new();
+            encode_header(&header, EXPLICIT, &mut explicit).expect("encodes");
+            encode_header(&header, IMPLICIT, &mut implicit).expect("encodes");
+            assert_eq!(explicit, implicit);
+            assert_eq!(header_round_trip(header, EXPLICIT), Ok(header));
+        }
+    }
+
+    #[test]
+    fn undefined_length_encodes_for_the_vrs_that_may_carry_one() {
+        // Covers: REQ-ENC-0013
+        // SQ, UN and the OB of encapsulated Pixel Data all use the long length form.
+        for vr in [Vr::Sq, Vr::Un, Vr::Ob] {
+            let header = Header::Element(ElementHeader {
+                tag: tags::REFERENCED_IMAGE_SEQUENCE,
+                vr,
+                length: Length::Undefined,
+            });
+            assert_eq!(
+                header_round_trip(header, EXPLICIT),
+                Ok(header),
+                "{}",
+                vr.code()
+            );
+        }
+    }
+
+    #[test]
+    fn undefined_length_is_rejected_for_a_short_form_vr() {
+        // Covers: REQ-ENC-0013
+        // A 2-byte length field has no room for the undefined-length marker.
+        let header = ElementHeader {
+            tag: tags::PATIENT_NAME,
+            vr: Vr::Pn,
+            length: Length::Undefined,
+        };
+        assert_eq!(
+            encode_element_header(&header, EXPLICIT, &mut Vec::new()),
+            Err(EncodeError::UndefinedLengthUnsupported { vr: "PN" })
+        );
+        // Under Implicit VR every length field is 4 bytes, so the same header is expressible —
+        // and is how a UN sequence's own items announce themselves (PS3.5 §6.2.2).
+        let mut buf = Vec::new();
+        encode_element_header(&header, IMPLICIT, &mut buf).expect("encodes");
+        assert_eq!(&buf[4..8], &0xFFFF_FFFF_u32.to_le_bytes());
+    }
+
+    #[test]
+    fn big_endian_headers_are_never_written() {
+        // Covers: REQ-ENC-0005
+        let expected = Err(EncodeError::ReadOnlyTransferSyntax {
+            uid: uids::EXPLICIT_VR_BIG_ENDIAN,
+        });
+        for header in [
+            Header::Item(Length::Defined(8)),
+            Header::ItemDelimiter,
+            Header::SequenceDelimiter,
+            Header::Element(ElementHeader {
+                tag: tags::ROWS,
+                vr: Vr::Us,
+                length: Length::Defined(2),
+            }),
+        ] {
+            let mut buf = Vec::new();
+            assert_eq!(encode_header(&header, BIG_ENDIAN, &mut buf), expected);
+            assert!(buf.is_empty(), "a rejected header writes nothing");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn encode_decode_header_round_trip(
+            // Covers: REQ-ENC-0013
+            group in any::<u16>(),
+            elem in any::<u16>(),
+            vr_index in any::<prop::sample::Index>(),
+            length in any::<u32>(),
+            undefined in any::<bool>(),
+            implicit in any::<bool>(),
+        ) {
+            let ts = if implicit { IMPLICIT } else { EXPLICIT };
+            let vr = *vr_index.get(Vr::ALL);
+            let tag = Tag::new(group, elem);
+            // Item and delimitation tags are structure, not elements; decode_header reads them
+            // as such whatever VR was asked for, so they are not element headers to round-trip.
+            prop_assume!(group != 0xFFFE);
+            let length = if undefined {
+                Length::Undefined
+            } else {
+                Length::Defined(length)
+            };
+            let header = Header::Element(ElementHeader { tag, vr, length });
+
+            let long_form = !ts.is_explicit_vr() || uses_long_length_form(vr);
+            let expressible = match length {
+                Length::Undefined => long_form,
+                Length::Defined(n) if long_form => n != 0xFFFF_FFFF,
+                Length::Defined(n) => u16::try_from(n).is_ok(),
+            };
+
+            let encoded = header_round_trip(header, ts);
+            if !expressible {
+                prop_assert!(encoded.is_err(), "{header:?} in {ts:?} should not encode");
+                return Ok(());
+            }
+            // Implicit VR does not write the VR: a reader recovers the dictionary's.
+            let expected = if ts.is_explicit_vr() {
+                header
+            } else {
+                Header::Element(ElementHeader {
+                    tag,
+                    vr: implicit_vr(tag),
+                    length,
+                })
+            };
+            prop_assert_eq!(encoded, Ok(expected));
+        }
     }
 
     #[test]
