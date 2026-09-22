@@ -4,8 +4,9 @@ use dicom_core::{Tag, Vr};
 
 use crate::byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
 use crate::error::{DecodeError, EncodeError};
-use crate::header::{Length, decode_element_header};
+use crate::header::{Length, UNDEFINED_LENGTH, decode_element_header};
 use crate::length::uses_long_length_form;
+use crate::padding::padding_for;
 use crate::reader::ByteReader;
 use crate::transfer_syntax::TransferSyntax;
 
@@ -83,44 +84,88 @@ pub fn decode_element<'a>(
     Ok(RawElement::new(header.tag, header.vr, value))
 }
 
-/// Encodes `element` as Explicit VR Little Endian, appending to `out`. Inverse of [`decode_element`]
-/// with [`TransferSyntax::ExplicitVrLittleEndian`]. There is no big-endian encoder: that transfer
-/// syntax is retired and supported for reading only.
+/// Encodes `element` in `transfer_syntax`, appending to `out`. Inverse of [`decode_element`].
 ///
-/// Returns [`EncodeError::ValueTooLong`] if the value does not fit the element's length field.
-pub fn encode_element(element: &RawElement<'_>, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+/// With an explicit-VR transfer syntax the element is written as tag, VR, and a 2- or 4-byte
+/// length depending on the VR (PS3.5 §7.1.2); with Implicit VR Little Endian as tag and a 4-byte
+/// length, the VR going unwritten because a reader resolves it from the data dictionary (PS3.5
+/// §7.1.3). An odd-length value is padded to even length with the padding byte of its VR before
+/// the length is computed, so the length written is always the padded one
+/// ([`padding_for`](crate::padding_for), PS3.5 §6.2, §7.1).
+///
+/// Values are written little endian, as [`RawElement`] holds them, for every transfer syntax this
+/// function accepts: Explicit VR Big Endian is retired and supported for reading only.
+///
+/// Encoding into an implicit-VR transfer syntax discards `element.vr`, keeping only its padding
+/// rule; a reader recovers the VR from the dictionary ([`implicit_vr`](crate::implicit_vr)), which
+/// reproduces the element only where the two agree.
+///
+/// # Errors
+/// - [`EncodeError::ValueTooLong`] if the padded value does not fit the element's length field:
+///   more than 65534 bytes under a short-form VR, or a length that would collide with the
+///   undefined-length marker `0xFFFFFFFF` under a long-form or implicit-VR one.
+/// - [`EncodeError::OddLengthValue`] if the value is of odd length and its VR has no padding byte.
+/// - [`EncodeError::ReadOnlyTransferSyntax`] for [`TransferSyntax::ExplicitVrBigEndian`].
+pub fn encode_element(
+    element: &RawElement<'_>,
+    transfer_syntax: TransferSyntax,
+    out: &mut Vec<u8>,
+) -> Result<(), EncodeError> {
+    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
+        return Err(EncodeError::ReadOnlyTransferSyntax {
+            uid: transfer_syntax.uid(),
+        });
+    }
+
+    let pad = padding_for(element.vr, element.value.len())?;
+    let length = element.value.len() + usize::from(pad.is_some());
+
     out.extend_from_slice(&element.tag.group.to_le_bytes());
     out.extend_from_slice(&element.tag.element.to_le_bytes());
-    out.extend_from_slice(element.vr.code().as_bytes());
 
-    let len = element.value.len();
-    if uses_long_length_form(element.vr) {
-        let len = u32::try_from(len).map_err(|_| EncodeError::ValueTooLong {
-            vr: element.vr.code(),
-            length: len,
-        })?;
-        out.extend_from_slice(&[0x00, 0x00]); // two reserved bytes
-        out.extend_from_slice(&len.to_le_bytes());
+    if transfer_syntax.is_explicit_vr() {
+        out.extend_from_slice(element.vr.code().as_bytes());
+        if uses_long_length_form(element.vr) {
+            out.extend_from_slice(&[0x00, 0x00]); // two reserved bytes
+            out.extend_from_slice(&long_length(element.vr, length)?.to_le_bytes());
+        } else {
+            let length = u16::try_from(length).map_err(|_| EncodeError::ValueTooLong {
+                vr: element.vr.code(),
+                length,
+            })?;
+            out.extend_from_slice(&length.to_le_bytes());
+        }
     } else {
-        let len = u16::try_from(len).map_err(|_| EncodeError::ValueTooLong {
-            vr: element.vr.code(),
-            length: len,
-        })?;
-        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&long_length(element.vr, length)?.to_le_bytes());
     }
+
     out.extend_from_slice(&element.value);
+    out.extend(pad);
     Ok(())
+}
+
+/// `length` as a 4-byte length field, rejecting a value so long that the field would read as the
+/// undefined-length marker (PS3.5 §7.1.3).
+fn long_length(vr: Vr, length: usize) -> Result<u32, EncodeError> {
+    match u32::try_from(length) {
+        Ok(n) if n != UNDEFINED_LENGTH => Ok(n),
+        _ => Err(EncodeError::ValueTooLong {
+            vr: vr.code(),
+            length,
+        }),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{RawElement, decode_element, encode_element};
     use crate::byte_order::swap_word_size;
-    use crate::error::DecodeError;
+    use crate::error::{DecodeError, EncodeError};
+    use crate::implicit_vr::implicit_vr;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
     use dicom_core::{Tag, Vr};
-    use dicom_dictionary::tags;
+    use dicom_dictionary::{tags, uids};
     use proptest::prelude::*;
     use std::borrow::Cow;
 
@@ -128,20 +173,19 @@ mod tests {
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
     const BIG_ENDIAN: TransferSyntax = TransferSyntax::ExplicitVrBigEndian;
 
-    /// Hand-encodes `(tag, value)` as Implicit VR Little Endian: tag, 4-byte length, value.
+    /// Encodes `(tag, value)` as Implicit VR Little Endian, taking the VR from the dictionary as
+    /// a reader will (PS3.5 §7.1.3).
     fn encode_implicit(tag: Tag, value: &[u8], out: &mut Vec<u8>) {
-        out.extend_from_slice(&tag.group.to_le_bytes());
-        out.extend_from_slice(&tag.element.to_le_bytes());
-        out.extend_from_slice(&u32::try_from(value.len()).expect("fits").to_le_bytes());
-        out.extend_from_slice(value);
+        let element = RawElement::new(tag, implicit_vr(tag), value);
+        encode_element(&element, IMPLICIT, out).expect("encodes");
     }
 
     #[test]
     fn short_vr_uses_two_byte_length() {
         // Covers: REQ-ENC-0002
-        let element = RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN ".to_vec());
+        let element = RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec());
         let mut buf = Vec::new();
-        encode_element(&element, &mut buf).expect("encodes");
+        encode_element(&element, EXPLICIT, &mut buf).expect("encodes");
         assert_eq!(&buf[4..6], b"PN");
         let len = usize::from(u16::from_le_bytes([buf[6], buf[7]]));
         assert_eq!(len, element.value.len());
@@ -153,7 +197,7 @@ mod tests {
         // Covers: REQ-ENC-0002
         let element = RawElement::new(tags::PIXEL_DATA, Vr::Ob, vec![0xAB; 6]);
         let mut buf = Vec::new();
-        encode_element(&element, &mut buf).expect("encodes");
+        encode_element(&element, EXPLICIT, &mut buf).expect("encodes");
         assert_eq!(&buf[4..6], b"OB");
         assert_eq!(&buf[6..8], &[0x00, 0x00], "reserved bytes");
         let len = usize::try_from(u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]])).unwrap();
@@ -300,7 +344,7 @@ mod tests {
         let mut le = Vec::new();
         let mut be = Vec::new();
         for element in &elements {
-            encode_element(element, &mut le).expect("encodes");
+            encode_element(element, EXPLICIT, &mut le).expect("encodes");
             let mut swapped = element.value.to_vec();
             crate::swap_value_bytes(element.vr, &mut swapped);
             encode_big_endian(element.tag, element.vr, &swapped, &mut be);
@@ -406,6 +450,142 @@ mod tests {
         );
     }
 
+    #[test]
+    fn implicit_vr_encoding_is_tag_and_four_byte_length() {
+        // Covers: REQ-ENC-0012
+        let element = RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec());
+        let mut buf = Vec::new();
+        encode_element(&element, IMPLICIT, &mut buf).expect("encodes");
+        assert_eq!(
+            buf,
+            [
+                &0x0010_u16.to_le_bytes()[..],
+                &0x0010_u16.to_le_bytes()[..],
+                &8_u32.to_le_bytes()[..],
+                b"DOE^JOHN",
+            ]
+            .concat(),
+            "no VR field, and a 4-byte length"
+        );
+    }
+
+    #[test]
+    fn implicit_vr_encoding_uses_the_four_byte_length_for_short_form_vrs() {
+        // Covers: REQ-ENC-0012
+        // Under Explicit VR a PN value is capped at 65535 bytes; Implicit VR always has 32 bits.
+        let value = vec![b'A'; 0x1_0000];
+        let element = RawElement::new(tags::PATIENT_NAME, Vr::Pn, value);
+
+        let mut buf = Vec::new();
+        encode_element(&element, IMPLICIT, &mut buf).expect("encodes");
+        assert_eq!(decode_all(&buf, IMPLICIT), std::slice::from_ref(&element));
+
+        assert_eq!(
+            encode_element(&element, EXPLICIT, &mut Vec::new()),
+            Err(EncodeError::ValueTooLong {
+                vr: "PN",
+                length: 0x1_0000,
+            })
+        );
+    }
+
+    #[test]
+    fn implicit_vr_encoding_ignores_the_elements_vr_but_not_its_padding() {
+        // Covers: REQ-ENC-0012, REQ-ENC-0014
+        // Nothing of the VR reaches the wire except the byte it pads with, so an element whose
+        // VR disagrees with the dictionary comes back with the dictionary's.
+        let element = RawElement::new(tags::PATIENT_NAME, Vr::Lo, b"WARD 3".to_vec());
+        let mut buf = Vec::new();
+        encode_element(&element, IMPLICIT, &mut buf).expect("encodes");
+        assert_eq!(
+            decode_all(&buf, IMPLICIT),
+            [RawElement::new(
+                tags::PATIENT_NAME,
+                Vr::Pn,
+                b"WARD 3".to_vec()
+            )]
+        );
+    }
+
+    #[test]
+    fn odd_length_values_are_padded_per_vr_in_both_transfer_syntaxes() {
+        // Covers: REQ-ENC-0014
+        // (VR, tag, value, the byte it must be padded with.)
+        let cases: [(Vr, Tag, &[u8], u8); 4] = [
+            (Vr::Ui, tags::SOP_CLASS_UID, b"1.2.3", 0x00),
+            (Vr::Pn, tags::PATIENT_NAME, b"DOE^JOHN^", b' '),
+            (Vr::Ob, tags::PIXEL_DATA, &[0xAB; 3], 0x00),
+            (Vr::Un, Tag::new(0x0009, 0x1001), &[0x01], 0x00),
+        ];
+        for (vr, tag, value, pad) in cases {
+            let element = RawElement::new(tag, vr, value);
+            let padded = [value, &[pad]].concat();
+            for ts in [EXPLICIT, IMPLICIT] {
+                let mut buf = Vec::new();
+                encode_element(&element, ts, &mut buf).expect("encodes");
+                let decoded = decode_all(&buf, ts);
+                assert_eq!(decoded.len(), 1, "{}", vr.code());
+                assert_eq!(
+                    &decoded[0].value[..],
+                    &padded[..],
+                    "{} decodes to the padded value",
+                    vr.code()
+                );
+                assert_eq!(
+                    decoded[0].value.len() % 2,
+                    0,
+                    "{}: the length field counts the padding",
+                    vr.code()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn odd_length_value_of_a_vr_without_padding_is_rejected() {
+        // Covers: REQ-ENC-0014
+        let element = RawElement::new(tags::PIXEL_DATA, Vr::Ow, vec![0x01, 0x02, 0x03]);
+        for ts in [EXPLICIT, IMPLICIT] {
+            let mut buf = Vec::new();
+            assert_eq!(
+                encode_element(&element, ts, &mut buf),
+                Err(EncodeError::OddLengthValue {
+                    vr: "OW",
+                    length: 3,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn big_endian_is_never_written() {
+        // Covers: REQ-ENC-0005
+        let element = RawElement::new(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec());
+        let mut buf = Vec::new();
+        assert_eq!(
+            encode_element(&element, BIG_ENDIAN, &mut buf),
+            Err(EncodeError::ReadOnlyTransferSyntax {
+                uid: uids::EXPLICIT_VR_BIG_ENDIAN,
+            })
+        );
+        assert!(buf.is_empty(), "a rejected element writes nothing");
+    }
+
+    #[test]
+    fn a_length_that_would_read_as_undefined_is_rejected() {
+        // Covers: REQ-ENC-0012
+        // 0xFFFFFFFF in the length field means "undefined" (PS3.5 7.1.3), so no value may be
+        // that long. Checked on the length field alone, without allocating one.
+        assert_eq!(
+            super::long_length(Vr::Ob, 0xFFFF_FFFF),
+            Err(EncodeError::ValueTooLong {
+                vr: "OB",
+                length: 0xFFFF_FFFF,
+            })
+        );
+        assert_eq!(super::long_length(Vr::Ob, 0xFFFF_FFFE), Ok(0xFFFF_FFFE));
+    }
+
     proptest! {
         #[test]
         fn encode_decode_round_trip(
@@ -424,12 +604,71 @@ mod tests {
             let original = RawElement::new(Tag::new(group, elem), vr, value);
 
             let mut buf = Vec::new();
-            encode_element(&original, &mut buf).expect("encodes");
+            encode_element(&original, EXPLICIT, &mut buf).expect("encodes");
 
             let mut reader = ByteReader::new(&buf);
             let decoded = decode_element(&mut reader, EXPLICIT).expect("decodes");
             prop_assert_eq!(decoded, original);
             prop_assert!(reader.is_empty());
+        }
+
+        #[test]
+        fn implicit_encode_decode_round_trip(
+            // Covers: REQ-ENC-0012
+            group in any::<u16>(),
+            elem in any::<u16>(),
+            value in proptest::collection::vec(any::<u8>(), 0..128),
+        ) {
+            // The VR is not written, so the element round-trips exactly when its VR is the one
+            // the dictionary gives the tag (PS3.5 7.1.3).
+            let tag = Tag::new(group, elem);
+            let mut value = value;
+            if value.len() % 2 == 1 {
+                value.push(0);
+            }
+            let original = RawElement::new(tag, implicit_vr(tag), value);
+
+            let mut buf = Vec::new();
+            encode_element(&original, IMPLICIT, &mut buf).expect("encodes");
+
+            let mut reader = ByteReader::new(&buf);
+            let decoded = decode_element(&mut reader, IMPLICIT).expect("decodes");
+            prop_assert_eq!(decoded, original);
+            prop_assert!(reader.is_empty());
+        }
+
+        #[test]
+        fn odd_values_round_trip_as_their_padded_selves(
+            // Covers: REQ-ENC-0014
+            vr_index in any::<prop::sample::Index>(),
+            group in any::<u16>(),
+            elem in any::<u16>(),
+            value in proptest::collection::vec(any::<u8>(), 1..128),
+        ) {
+            // Over every VR that has a padding byte; the rest reject an odd value outright.
+            let padded_vrs: Vec<Vr> = Vr::ALL
+                .iter()
+                .copied()
+                .filter(|vr| vr.padding().is_some())
+                .collect();
+            let vr = *vr_index.get(&padded_vrs);
+            let original = RawElement::new(Tag::new(group, elem), vr, value.clone());
+
+            let mut expected = value;
+            if expected.len() % 2 == 1 {
+                expected.push(vr.padding().expect("filtered to the VRs that have one"));
+            }
+
+            for ts in [EXPLICIT, IMPLICIT] {
+                let mut buf = Vec::new();
+                // A short-form VR caps the value at 65534 bytes under Explicit VR; 128 fits.
+                encode_element(&original, ts, &mut buf).expect("encodes");
+                let mut reader = ByteReader::new(&buf);
+                let decoded = decode_element(&mut reader, ts).expect("decodes");
+                prop_assert_eq!(&decoded.value[..], &expected[..]);
+                prop_assert_eq!(decoded.value.len() % 2, 0);
+                prop_assert!(reader.is_empty());
+            }
         }
     }
 }

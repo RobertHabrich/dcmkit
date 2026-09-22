@@ -8,7 +8,7 @@ use crate::reader::ByteReader;
 use crate::transfer_syntax::TransferSyntax;
 
 /// The 4-byte value used to signal an undefined length (PS3.5 §7.1.3).
-const UNDEFINED_LENGTH: u32 = 0xFFFF_FFFF;
+pub(crate) const UNDEFINED_LENGTH: u32 = 0xFFFF_FFFF;
 
 /// The length field of a data element or item (PS3.5 §7.1.3).
 ///

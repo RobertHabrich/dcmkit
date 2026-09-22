@@ -51,4 +51,23 @@ pub enum EncodeError {
         /// The value length in bytes.
         length: usize,
     },
+
+    /// The value is of odd length and its VR names no padding byte to round it up with (PS3.5
+    /// §6.2 Table 6.2-1) — the fixed-size binary VRs, the word-and-wider streams, and SQ, whose
+    /// values are even by construction. See [`padding_for`](crate::padding_for).
+    #[error("value of VR {vr} has odd length {length} and no padding byte is defined for it")]
+    OddLengthValue {
+        /// The VR code of the offending element.
+        vr: &'static str,
+        /// The value length in bytes.
+        length: usize,
+    },
+
+    /// The transfer syntax cannot be written. Explicit VR Big Endian (PS3.5 Annex A.3) is retired
+    /// and supported for reading only, so it is never produced.
+    #[error("transfer syntax {uid} is supported for reading only and cannot be written")]
+    ReadOnlyTransferSyntax {
+        /// The UID of the transfer syntax that was asked for.
+        uid: &'static str,
+    },
 }

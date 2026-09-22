@@ -67,7 +67,7 @@
 - statement: A data element with VR UN and undefined length shall be decoded as a sequence of items encoded in Implicit VR Little Endian, regardless of the enclosing transfer syntax.
 
 ## REQ-ENC-0012 — Implicit VR Little Endian encoding
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §7.1.3, Annex A.1
 - statement: The encoder shall encode data elements as Implicit VR Little Endian (tag, 4-byte length, value) such that decoding per REQ-ENC-0004 reproduces the element.
@@ -79,7 +79,7 @@
 - statement: The encoder shall encode SQ elements and their items with either defined lengths (computed from the encoded item contents) or undefined lengths with delimitation items, selectable by the caller, with defined lengths as the default.
 
 ## REQ-ENC-0014 — Value padding on encode
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §6.2 Table 6.2-1, §7.1
 - statement: The encoder shall pad every odd-length value to even length using the padding character of its VR: a trailing NULL (00H) for UI, OB, and UN, and a trailing SPACE (20H) for the character-string VRs.
