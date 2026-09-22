@@ -63,6 +63,23 @@ pub enum EncodeError {
         length: usize,
     },
 
+    /// An undefined length was asked for on an element whose header has no field wide enough to
+    /// express it: an explicit-VR short-form VR. Only SQ, UN and the OB of encapsulated Pixel
+    /// Data may carry one (PS3.5 §7.5, §6.2.2, Annex A.4), and all use the long form.
+    #[error("VR {vr} cannot express an undefined length")]
+    UndefinedLengthUnsupported {
+        /// The VR code of the offending element.
+        vr: &'static str,
+    },
+
+    /// A sequence value was given an element whose VR cannot hold items. Items belong to SQ, and
+    /// to UN of undefined length, which is an implicit VR sequence (PS3.5 §7.5, §6.2.2).
+    #[error("VR {vr} cannot hold sequence items")]
+    NotASequenceVr {
+        /// The VR code of the offending element.
+        vr: &'static str,
+    },
+
     /// The transfer syntax cannot be written. Explicit VR Big Endian (PS3.5 Annex A.3) is retired
     /// and supported for reading only, so it is never produced.
     #[error("transfer syntax {uid} is supported for reading only and cannot be written")]

@@ -4,8 +4,7 @@ use dicom_core::{Tag, Vr};
 
 use crate::byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
 use crate::error::{DecodeError, EncodeError};
-use crate::header::{Length, UNDEFINED_LENGTH, decode_element_header};
-use crate::length::uses_long_length_form;
+use crate::header::{ElementHeader, Length, decode_element_header, encode_element_header};
 use crate::padding::padding_for;
 use crate::reader::ByteReader;
 use crate::transfer_syntax::TransferSyntax;
@@ -106,61 +105,42 @@ pub fn decode_element<'a>(
 ///   undefined-length marker `0xFFFFFFFF` under a long-form or implicit-VR one.
 /// - [`EncodeError::OddLengthValue`] if the value is of odd length and its VR has no padding byte.
 /// - [`EncodeError::ReadOnlyTransferSyntax`] for [`TransferSyntax::ExplicitVrBigEndian`].
+///
+/// A [`RawElement`] always has a value, so its length is always defined; write a sequence or
+/// encapsulated Pixel Data with [`encode_element_header`] and the framing of
+/// [`encode_header`](crate::encode_header) instead.
 pub fn encode_element(
     element: &RawElement<'_>,
     transfer_syntax: TransferSyntax,
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
-    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
-        return Err(EncodeError::ReadOnlyTransferSyntax {
-            uid: transfer_syntax.uid(),
-        });
-    }
-
     let pad = padding_for(element.vr, element.value.len())?;
     let length = element.value.len() + usize::from(pad.is_some());
+    let length = u32::try_from(length).map_err(|_| EncodeError::ValueTooLong {
+        vr: element.vr.code(),
+        length,
+    })?;
 
-    out.extend_from_slice(&element.tag.group.to_le_bytes());
-    out.extend_from_slice(&element.tag.element.to_le_bytes());
-
-    if transfer_syntax.is_explicit_vr() {
-        out.extend_from_slice(element.vr.code().as_bytes());
-        if uses_long_length_form(element.vr) {
-            out.extend_from_slice(&[0x00, 0x00]); // two reserved bytes
-            out.extend_from_slice(&long_length(element.vr, length)?.to_le_bytes());
-        } else {
-            let length = u16::try_from(length).map_err(|_| EncodeError::ValueTooLong {
-                vr: element.vr.code(),
-                length,
-            })?;
-            out.extend_from_slice(&length.to_le_bytes());
-        }
-    } else {
-        out.extend_from_slice(&long_length(element.vr, length)?.to_le_bytes());
-    }
-
+    encode_element_header(
+        &ElementHeader {
+            tag: element.tag,
+            vr: element.vr,
+            length: Length::Defined(length),
+        },
+        transfer_syntax,
+        out,
+    )?;
     out.extend_from_slice(&element.value);
     out.extend(pad);
     Ok(())
 }
 
-/// `length` as a 4-byte length field, rejecting a value so long that the field would read as the
-/// undefined-length marker (PS3.5 §7.1.3).
-fn long_length(vr: Vr, length: usize) -> Result<u32, EncodeError> {
-    match u32::try_from(length) {
-        Ok(n) if n != UNDEFINED_LENGTH => Ok(n),
-        _ => Err(EncodeError::ValueTooLong {
-            vr: vr.code(),
-            length,
-        }),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{RawElement, decode_element, encode_element};
+    use super::{ElementHeader, Length, RawElement, decode_element, encode_element};
     use crate::byte_order::swap_word_size;
     use crate::error::{DecodeError, EncodeError};
+    use crate::header::encode_element_header;
     use crate::implicit_vr::implicit_vr;
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
@@ -575,15 +555,29 @@ mod tests {
     fn a_length_that_would_read_as_undefined_is_rejected() {
         // Covers: REQ-ENC-0012
         // 0xFFFFFFFF in the length field means "undefined" (PS3.5 7.1.3), so no value may be
-        // that long. Checked on the length field alone, without allocating one.
+        // that long. Checked on the header alone, without allocating a value that size.
+        let header = |length| ElementHeader {
+            tag: tags::PIXEL_DATA,
+            vr: Vr::Ob,
+            length,
+        };
         assert_eq!(
-            super::long_length(Vr::Ob, 0xFFFF_FFFF),
+            encode_element_header(
+                &header(Length::Defined(0xFFFF_FFFF)),
+                EXPLICIT,
+                &mut Vec::new()
+            ),
             Err(EncodeError::ValueTooLong {
                 vr: "OB",
                 length: 0xFFFF_FFFF,
             })
         );
-        assert_eq!(super::long_length(Vr::Ob, 0xFFFF_FFFE), Ok(0xFFFF_FFFE));
+        let mut buf = Vec::new();
+        assert!(
+            encode_element_header(&header(Length::Defined(0xFFFF_FFFE)), EXPLICIT, &mut buf)
+                .is_ok()
+        );
+        assert_eq!(&buf[8..12], &0xFFFF_FFFE_u32.to_le_bytes());
     }
 
     proptest! {
