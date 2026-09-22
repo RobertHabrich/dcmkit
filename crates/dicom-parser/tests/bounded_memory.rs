@@ -59,7 +59,7 @@ fn build_large_dataset(pixel_data_len: usize) -> Vec<u8> {
     ];
     let mut buf = Vec::with_capacity(pixel_data_len + 128);
     for element in &elements {
-        encode_element(element, &mut buf).expect("encodes");
+        encode_element(element, TransferSyntax::ExplicitVrLittleEndian, &mut buf).expect("encodes");
     }
     buf
 }

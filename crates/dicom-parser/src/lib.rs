@@ -231,7 +231,7 @@ fn u32_le(value: &[u8]) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ParseError, TokenError, read_file};
+    use super::{META_TRANSFER_SYNTAX, ParseError, TokenError, read_file};
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
     use dicom_encoding::{ByteOrder, DecodeError, RawElement, TransferSyntax, encode_element};
@@ -239,11 +239,13 @@ mod tests {
     use proptest::prelude::*;
     use std::borrow::Cow;
 
+    const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
+
     /// Builds a minimal Part-10 file: preamble + DICM + group-length element + meta + data set.
     fn build_file(meta: &[RawElement<'_>], dataset: &[RawElement<'_>]) -> Vec<u8> {
         let mut meta_buf = Vec::new();
         for element in meta {
-            encode_element(element, &mut meta_buf).expect("encodes meta");
+            encode_element(element, META_TRANSFER_SYNTAX, &mut meta_buf).expect("encodes meta");
         }
         let group_length = u32::try_from(meta_buf.len()).expect("fits");
         let group_length_element = RawElement::new(
@@ -254,10 +256,11 @@ mod tests {
 
         let mut file = vec![0_u8; 128];
         file.extend_from_slice(b"DICM");
-        encode_element(&group_length_element, &mut file).expect("encodes group length");
+        encode_element(&group_length_element, META_TRANSFER_SYNTAX, &mut file)
+            .expect("encodes group length");
         file.extend_from_slice(&meta_buf);
         for element in dataset {
-            encode_element(element, &mut file).expect("encodes data set");
+            encode_element(element, EXPLICIT, &mut file).expect("encodes data set");
         }
         file
     }
@@ -835,6 +838,7 @@ mod tests {
             let mut out = Vec::new();
             encode_element(
                 &RawElement::new(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, text.to_vec()),
+                EXPLICIT,
                 &mut out,
             )
             .expect("encodes");

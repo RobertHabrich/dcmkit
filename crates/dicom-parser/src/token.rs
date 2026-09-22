@@ -595,7 +595,7 @@ mod tests {
     fn encode_all(elements: &[RawElement<'_>]) -> Vec<u8> {
         let mut buf = Vec::new();
         for element in elements {
-            encode_element(element, &mut buf).expect("encodes");
+            encode_element(element, EXPLICIT, &mut buf).expect("encodes");
         }
         buf
     }
