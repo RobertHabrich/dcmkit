@@ -9,6 +9,7 @@ use crate::dataset::Dataset;
 use crate::date_time::{Date, DateTime, Time};
 use crate::encapsulated::EncapsulatedPixelData;
 use crate::number::{parse_decimal_string, parse_integer_string};
+use crate::numeric;
 use crate::person_name::PersonName;
 use crate::text::{TextError, split_values, trim_padding};
 
@@ -24,13 +25,25 @@ pub enum ValueError {
         vr: Vr,
     },
 
-    /// The accessor is for another VR than the element's.
-    #[error("expected VR {expected}, found {actual}")]
+    /// The accessor is for other VRs than the element's.
+    #[error("expected VR {}, found {actual}", expected_vrs(expected))]
     VrMismatch {
-        /// The VR the accessor reads.
-        expected: Vr,
+        /// The VRs the accessor reads.
+        expected: &'static [Vr],
         /// The element's VR.
         actual: Vr,
+    },
+
+    /// The value field of a binary VR is not a whole number of values: its length is not a
+    /// multiple of the VR's fixed size (PS3.5 Table 6.2-1).
+    #[error("value length {length} is not a multiple of the {vr} value size {size}")]
+    LengthNotMultiple {
+        /// The element's VR.
+        vr: Vr,
+        /// The value field's length.
+        length: usize,
+        /// The VR's fixed size in bytes.
+        size: usize,
     },
 
     /// Value number `index` is not valid text in the character set it was decoded under: a byte
@@ -239,7 +252,7 @@ impl<'a> DataElement<'a> {
     /// value that is not a Decimal String; the text of the values is always available through
     /// [`strings`](Self::strings).
     pub fn decimals(&self) -> Result<Vec<f64>, ValueError> {
-        self.parsed(Vr::Ds, parse_decimal_string)
+        self.parsed(&[Vr::Ds], parse_decimal_string)
     }
 
     /// The values of an IS element as integers ([`parse_integer_string`]).
@@ -247,7 +260,7 @@ impl<'a> DataElement<'a> {
     /// Fails with [`ValueError::VrMismatch`] for any other VR and [`ValueError::Parse`] for a
     /// value that is not an Integer String.
     pub fn integers(&self) -> Result<Vec<i32>, ValueError> {
-        self.parsed(Vr::Is, parse_integer_string)
+        self.parsed(&[Vr::Is], parse_integer_string)
     }
 
     /// The values of a DA element as [`Date`]s.
@@ -255,7 +268,7 @@ impl<'a> DataElement<'a> {
     /// Fails with [`ValueError::VrMismatch`] for any other VR and [`ValueError::Parse`] for a
     /// value that is not a Date.
     pub fn dates(&self) -> Result<Vec<Date>, ValueError> {
-        self.parsed(Vr::Da, str::parse)
+        self.parsed(&[Vr::Da], str::parse)
     }
 
     /// The values of a TM element as [`Time`]s.
@@ -263,7 +276,7 @@ impl<'a> DataElement<'a> {
     /// Fails with [`ValueError::VrMismatch`] for any other VR and [`ValueError::Parse`] for a
     /// value that is not a Time.
     pub fn times(&self) -> Result<Vec<Time>, ValueError> {
-        self.parsed(Vr::Tm, str::parse)
+        self.parsed(&[Vr::Tm], str::parse)
     }
 
     /// The values of a DT element as [`DateTime`]s.
@@ -271,7 +284,7 @@ impl<'a> DataElement<'a> {
     /// Fails with [`ValueError::VrMismatch`] for any other VR and [`ValueError::Parse`] for a
     /// value that is not a Date Time.
     pub fn date_times(&self) -> Result<Vec<DateTime>, ValueError> {
-        self.parsed(Vr::Dt, str::parse)
+        self.parsed(&[Vr::Dt], str::parse)
     }
 
     /// The values of a PN element as [`PersonName`]s, borrowing from the element, decoded under
@@ -290,7 +303,7 @@ impl<'a> DataElement<'a> {
         &self,
         charset: SpecificCharacterSet,
     ) -> Result<Vec<PersonName<'_>>, ValueError> {
-        self.parsed_in(Vr::Pn, charset, PersonName::parse)
+        self.parsed_in(&[Vr::Pn], charset, PersonName::parse)
     }
 
     /// The values of a character-string VR as bytes, split and stripped of padding.
@@ -301,31 +314,33 @@ impl<'a> DataElement<'a> {
         split_values(self.vr, bytes).ok_or(ValueError::NotText { vr: self.vr })
     }
 
-    /// The values of an element of a charset-insensitive VR `vr`, each run through `parse`.
+    /// The values of an element of the charset-insensitive VR `expected`, each run through
+    /// `parse`.
     fn parsed<'s, T>(
         &'s self,
-        vr: Vr,
+        expected: &'static [Vr],
         parse: impl Fn(&'s str) -> Result<T, TextError>,
     ) -> Result<Vec<T>, ValueError> {
-        self.parsed_in(vr, SpecificCharacterSet::Default, |text| match text {
+        self.parsed_in(expected, SpecificCharacterSet::Default, |text| match text {
             Cow::Borrowed(text) => parse(text),
             // Never reached: a charset-insensitive VR is decoded as ASCII, which borrows.
             Cow::Owned(_) => Err(TextError::InvalidFormat),
         })
     }
 
-    /// The values of an element of VR `vr`, decoded under `charset` if the VR is
+    /// The values of an element whose VR is `expected`, decoded under `charset` if the VR is
     /// charset-sensitive, each run through `parse`.
     fn parsed_in<'s, T>(
         &'s self,
-        vr: Vr,
+        expected: &'static [Vr],
         charset: SpecificCharacterSet,
         parse: impl Fn(Cow<'s, str>) -> Result<T, TextError>,
     ) -> Result<Vec<T>, ValueError> {
-        if self.vr != vr {
+        let vr = self.vr;
+        if !expected.contains(&vr) {
             return Err(ValueError::VrMismatch {
-                expected: vr,
-                actual: self.vr,
+                expected,
+                actual: vr,
             });
         }
         let charset = self.charset_for(charset);
@@ -369,6 +384,118 @@ impl<'a> DataElement<'a> {
             Value::Bytes(_) | Value::Sequence(_) => None,
         }
     }
+
+    /// The values of a US or OW element as `u16`s.
+    ///
+    /// The value field is the values in little-endian order whatever transfer syntax the data
+    /// set came from (PS3.5 §7.3; the parser normalizes big-endian streams), so this borrows
+    /// the field as a `[u16]` when it is 2-byte aligned on a little-endian host and copies the
+    /// values out otherwise — an even-length OW Pixel Data is normally borrowed.
+    ///
+    /// A `US or SS` element that Implicit VR resolved to US (e.g. Smallest Image Pixel Value)
+    /// holds signed values when Pixel Representation (0028,0103) is 1; cast the `u16`s `as i16`
+    /// in that case, the bit pattern is the same.
+    ///
+    /// Fails with [`ValueError::VrMismatch`] for any other VR and
+    /// [`ValueError::LengthNotMultiple`] for an odd-length field.
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_object::DataElement;
+    ///
+    /// let rows = DataElement::bytes(tags::ROWS, Vr::Us, &[0x00, 0x02][..]);
+    /// assert_eq!(rows.as_u16s()?.first(), Some(&512));
+    /// assert!(rows.as_f64s().is_err(), "US, not FD");
+    /// # Ok::<(), dicom_object::ValueError>(())
+    /// ```
+    pub fn as_u16s(&self) -> Result<Cow<'_, [u16]>, ValueError> {
+        self.numeric(&[Vr::Us, Vr::Ow])
+    }
+
+    /// The values of an SS element as `i16`s; see [`as_u16s`](Self::as_u16s) for the rules.
+    pub fn as_i16s(&self) -> Result<Cow<'_, [i16]>, ValueError> {
+        self.numeric(&[Vr::Ss])
+    }
+
+    /// The values of a UL or OL element as `u32`s; see [`as_u16s`](Self::as_u16s) for the rules.
+    pub fn as_u32s(&self) -> Result<Cow<'_, [u32]>, ValueError> {
+        self.numeric(&[Vr::Ul, Vr::Ol])
+    }
+
+    /// The values of an SL element as `i32`s; see [`as_u16s`](Self::as_u16s) for the rules.
+    pub fn as_i32s(&self) -> Result<Cow<'_, [i32]>, ValueError> {
+        self.numeric(&[Vr::Sl])
+    }
+
+    /// The values of a UV or OV element as `u64`s; see [`as_u16s`](Self::as_u16s) for the rules.
+    pub fn as_u64s(&self) -> Result<Cow<'_, [u64]>, ValueError> {
+        self.numeric(&[Vr::Uv, Vr::Ov])
+    }
+
+    /// The values of an SV element as `i64`s; see [`as_u16s`](Self::as_u16s) for the rules.
+    pub fn as_i64s(&self) -> Result<Cow<'_, [i64]>, ValueError> {
+        self.numeric(&[Vr::Sv])
+    }
+
+    /// The values of an FL or OF element as `f32`s; see [`as_u16s`](Self::as_u16s) for the
+    /// rules. Every bit pattern is permitted, including NaN and infinities (PS3.5 Table 6.2-1).
+    pub fn as_f32s(&self) -> Result<Cow<'_, [f32]>, ValueError> {
+        self.numeric(&[Vr::Fl, Vr::Of])
+    }
+
+    /// The values of an FD or OD element as `f64`s; see [`as_u16s`](Self::as_u16s) for the
+    /// rules. Every bit pattern is permitted, including NaN and infinities (PS3.5 Table 6.2-1).
+    pub fn as_f64s(&self) -> Result<Cow<'_, [f64]>, ValueError> {
+        self.numeric(&[Vr::Fd, Vr::Od])
+    }
+
+    /// The values of an AT element as [`Tag`]s: each is a `(group, element)` pair of `u16`s
+    /// (PS3.5 Table 6.2-1).
+    ///
+    /// Fails with [`ValueError::VrMismatch`] for any other VR and
+    /// [`ValueError::LengthNotMultiple`] for a field that is not a multiple of 4 bytes.
+    pub fn as_tags(&self) -> Result<Vec<Tag>, ValueError> {
+        let halves = self.numeric::<u16>(&[Vr::At])?;
+        if !halves.len().is_multiple_of(2) {
+            return Err(ValueError::LengthNotMultiple {
+                vr: self.vr,
+                length: halves.len() * 2,
+                size: 4,
+            });
+        }
+        Ok(halves
+            .chunks_exact(2)
+            .map(|pair| Tag::new(pair[0], pair[1]))
+            .collect())
+    }
+
+    /// The value field of an element whose VR is one of `vrs` as little-endian `T`s.
+    fn numeric<T: numeric::LeValue>(&self, vrs: &'static [Vr]) -> Result<Cow<'_, [T]>, ValueError> {
+        let bytes = match &self.value {
+            Value::Bytes(bytes) if vrs.contains(&self.vr) => bytes,
+            _ => {
+                return Err(ValueError::VrMismatch {
+                    expected: vrs,
+                    actual: self.vr,
+                });
+            }
+        };
+        numeric::values(bytes).ok_or(ValueError::LengthNotMultiple {
+            vr: self.vr,
+            length: bytes.len(),
+            size: size_of::<T>(),
+        })
+    }
+}
+
+/// `US`, `US or OW`, … for error messages.
+fn expected_vrs(vrs: &[Vr]) -> String {
+    vrs.iter()
+        .map(|vr| vr.code())
+        .collect::<Vec<_>>()
+        .join(" or ")
 }
 
 /// The text of value number `index` under `charset`.
@@ -483,7 +610,7 @@ mod tests {
         assert_eq!(
             rows.integers(),
             Err(ValueError::VrMismatch {
-                expected: Vr::Is,
+                expected: &[Vr::Is],
                 actual: Vr::Us
             })
         );
@@ -495,7 +622,7 @@ mod tests {
         assert_eq!(
             name.decimals(),
             Err(ValueError::VrMismatch {
-                expected: Vr::Ds,
+                expected: &[Vr::Ds],
                 actual: Vr::Pn
             })
         );
@@ -533,6 +660,145 @@ mod tests {
         assert_eq!(
             latin1.strings_in(SpecificCharacterSet::Unsupported),
             Err(ValueError::UnsupportedCharacterSet)
+        );
+    }
+
+    #[test]
+    fn numeric_accessors_read_each_binary_vr() {
+        // Covers: REQ-OBJ-0002
+        let rows = DataElement::bytes(tags::ROWS, Vr::Us, &[0x00, 0x02, 0x01, 0x00][..]);
+        assert_eq!(rows.as_u16s().unwrap().as_ref(), [512, 1]);
+        let pixels = DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, &[0xFF, 0x0F, 0x00, 0x80][..]);
+        assert_eq!(
+            pixels.as_u16s().unwrap().as_ref(),
+            [0x0FFF, 0x8000],
+            "OW reads as u16 too"
+        );
+        let signed =
+            DataElement::bytes(tags::SMALLEST_IMAGE_PIXEL_VALUE, Vr::Ss, &[0xFE, 0xFF][..]);
+        assert_eq!(signed.as_i16s().unwrap().as_ref(), [-2]);
+        let length = DataElement::bytes(
+            tags::FILE_META_INFORMATION_GROUP_LENGTH,
+            Vr::Ul,
+            &[0xC8, 0, 0, 0][..],
+        );
+        assert_eq!(length.as_u32s().unwrap().as_ref(), [200]);
+        let other_long = DataElement::bytes(
+            tags::LONG_PRIMITIVE_POINT_INDEX_LIST,
+            Vr::Ol,
+            &[1, 0, 0, 0, 2, 0, 0, 0][..],
+        );
+        assert_eq!(other_long.as_u32s().unwrap().as_ref(), [1, 2]);
+        let sl = DataElement::bytes(
+            tags::REFERENCE_PIXEL_X0,
+            Vr::Sl,
+            (-7_i32).to_le_bytes().to_vec(),
+        );
+        assert_eq!(sl.as_i32s().unwrap().as_ref(), [-7]);
+        let uv = DataElement::bytes(
+            tags::EXTENDED_OFFSET_TABLE,
+            Vr::Ov,
+            u64::MAX.to_le_bytes().to_vec(),
+        );
+        assert_eq!(uv.as_u64s().unwrap().as_ref(), [u64::MAX]);
+        let sv = DataElement::bytes(
+            tags::SELECTOR_SV_VALUE,
+            Vr::Sv,
+            i64::MIN.to_le_bytes().to_vec(),
+        );
+        assert_eq!(sv.as_i64s().unwrap().as_ref(), [i64::MIN]);
+        let fl = DataElement::bytes(
+            tags::SELECTOR_FL_VALUE,
+            Vr::Fl,
+            f32::INFINITY.to_le_bytes().to_vec(),
+        );
+        assert_eq!(fl.as_f32s().unwrap().as_ref(), [f32::INFINITY]);
+        let fd = DataElement::bytes(
+            tags::REAL_WORLD_VALUE_SLOPE,
+            Vr::Fd,
+            1.5_f64.to_le_bytes().to_vec(),
+        );
+        assert_eq!(fd.as_f64s().unwrap().as_ref(), [1.5]);
+        let od = DataElement::bytes(tags::VOLUMETRIC_CURVE_UP_DIRECTIONS, Vr::Od, &[0; 16][..]);
+        assert_eq!(od.as_f64s().unwrap().as_ref(), [0.0, 0.0]);
+        let nan = DataElement::bytes(
+            tags::SELECTOR_FD_VALUE,
+            Vr::Fd,
+            f64::NAN.to_le_bytes().to_vec(),
+        );
+        assert!(
+            nan.as_f64s().unwrap()[0].is_nan(),
+            "NaN is a permitted value"
+        );
+
+        // AT: (0018,1063) then (0028,0010), each as two little-endian u16s.
+        let at = DataElement::bytes(
+            tags::FRAME_INCREMENT_POINTER,
+            Vr::At,
+            &[0x18, 0x00, 0x63, 0x10, 0x28, 0x00, 0x10, 0x00][..],
+        );
+        assert_eq!(at.as_tags().unwrap(), [tags::FRAME_TIME, tags::ROWS]);
+        let empty = DataElement::bytes(tags::ROWS, Vr::Us, &[][..]);
+        assert!(empty.as_u16s().unwrap().is_empty());
+    }
+
+    #[test]
+    fn numeric_accessors_reject_other_vrs_and_ragged_lengths() {
+        // Covers: REQ-OBJ-0002
+        let rows = DataElement::bytes(tags::ROWS, Vr::Us, &[0x00, 0x02][..]);
+        assert_eq!(
+            rows.as_i16s(),
+            Err(ValueError::VrMismatch {
+                expected: &[Vr::Ss],
+                actual: Vr::Us
+            })
+        );
+        assert_eq!(
+            rows.as_f64s().unwrap_err().to_string(),
+            "expected VR FD or OD, found US"
+        );
+        let name = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"Doe"[..]);
+        assert!(matches!(name.as_u16s(), Err(ValueError::VrMismatch { .. })));
+        let sequence = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![]);
+        assert!(matches!(
+            sequence.as_u32s(),
+            Err(ValueError::VrMismatch { .. })
+        ));
+        let encapsulated = DataElement::encapsulated_pixel_data(EncapsulatedPixelData::new(
+            vec![],
+            vec![vec![1, 2]],
+        ));
+        assert!(matches!(
+            encapsulated.as_u16s(),
+            Err(ValueError::VrMismatch { .. })
+        ));
+
+        let ragged = DataElement::bytes(tags::ROWS, Vr::Us, &[0x00, 0x02, 0x01][..]);
+        assert_eq!(
+            ragged.as_u16s(),
+            Err(ValueError::LengthNotMultiple {
+                vr: Vr::Us,
+                length: 3,
+                size: 2
+            })
+        );
+        let ragged_fd = DataElement::bytes(tags::REAL_WORLD_VALUE_SLOPE, Vr::Fd, &[0; 12][..]);
+        assert!(matches!(
+            ragged_fd.as_f64s(),
+            Err(ValueError::LengthNotMultiple {
+                size: 8,
+                length: 12,
+                ..
+            })
+        ));
+        let half_tag = DataElement::bytes(tags::FRAME_INCREMENT_POINTER, Vr::At, &[0x18, 0x00][..]);
+        assert_eq!(
+            half_tag.as_tags(),
+            Err(ValueError::LengthNotMultiple {
+                vr: Vr::At,
+                length: 2,
+                size: 4
+            })
         );
     }
 
