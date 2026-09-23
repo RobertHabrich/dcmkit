@@ -1,0 +1,97 @@
+# Conformance corpus
+
+Real DICOM files from public sample sets, used to check the library against what exists in the
+wild. The decision behind it — which sources, on what terms, how files are distributed — is
+[ADR 0001](../docs/decisions/0001-conformance-corpus.md). This directory holds the manifest and
+the harness; the files themselves are never committed.
+
+## Running it
+
+```sh
+cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
+cargo xtask corpus test               # parse checks
+cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
+cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
+cargo xtask corpus test charset       # ... or that list the feature "charset"
+cargo xtask corpus test --report      # print what each file actually did; never fails
+```
+
+- **Cache:** files are stored by SHA-256 under `target/corpus/`, or `$CORPUS_DIR` if set.
+  `fetch` needs `curl` and `tar` on the PATH (both ship with Linux, macOS and Windows 10+).
+- **DCMTK:** `--parity` runs `dcmdump` from the PATH, or `$DCMTK_DCMDUMP`. Expectations are
+  calibrated against **DCMTK 3.7.0**, the official OFFIS build that CI uses; another version
+  may print differently.
+
+## The manifest
+
+[`manifest.toml`](manifest.toml) lists every file, grouped by source. Each source is pinned to
+an immutable revision and records the publisher's terms. Each file has:
+
+| Field | Meaning |
+|---|---|
+| `id` | `<source>/<path>`, unique; used in every report |
+| `path` | within the source; a `.zst` path is zstd-compressed upstream and unpacked on fetch; for an archive source, the archive member |
+| `sha256` | of the file as tested, after unpacking; the same content is listed only once |
+| `class` | `good` — conformant, every harness should succeed; `bad` — knowingly non-conformant |
+| `transfer_syntax` | keyword (PS3.6 Table A-1) the file must declare; required when it parses |
+| `features` | free-form tags for selecting subsets |
+| `note` | why the file is here, or what is wrong with it |
+| `expect.parse` | `"ok"`, or `{ error = "<variant path>", issue = N }` |
+| `expect.dump` | `"parity"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
+
+Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
+fails to parse must reference the issue tracking it; every skip says why. A skip is checked
+anyway: when parity starts to hold, the run fails until the skip is replaced with `"parity"`.
+
+Error names are the variant path of `dicom_parser::ParseError`: `MissingMagic`,
+`Token.UnexpectedItem`, `Decode.UnexpectedEof`.
+
+Categories by transfer syntax and codec are not stored: they follow from `transfer_syntax`, and
+the harness checks that each file really declares it. Under an encapsulated transfer syntax, a
+good file's Pixel Data must read as fragments.
+
+### Adding a file
+
+1. Add the entry with `class`, `transfer_syntax` and `expect.parse = "ok"`, and its SHA-256
+   (`sha256sum`, after unpacking a `.zst`).
+2. `cargo xtask corpus fetch <id>` — the hash check confirms the pin.
+3. `cargo xtask corpus test --parity --report <id>` shows what the file actually does; set
+   `expect` from it, and class the file `bad` (with a `note`) if the difference is the file's
+   fault.
+
+## dcmdump parity: normalization rules
+
+Both listings — ours from `dcmdump::format_file`, DCMTK's from `dcmdump -q +L -Un` — are reduced
+to records of *(path, tag, VR, body)*, where the path names the enclosing sequence items and the
+body is a value's length and, for textual VRs, its text; a sequence's item count; or encapsulated
+Pixel Data's fragment count, total bytes and offset-table entries. Records are compared in order;
+the first difference is reported with both sides.
+
+What is ignored, because it is presentation rather than content:
+
+- DCMTK's section headers, `# Used TransferSyntax`, and the `#  offset=$…` comments it prints
+  inside a DICOMDIR; its keyword and VM columns; its item and delimitation lines, whose
+  information is in the item count; defined versus undefined lengths of sequences and items.
+- File Meta Information Group Length (0002,0000), which our listing omits: it describes the
+  encoding, which reading consumes.
+- Trailing spaces and NULs of text values, which the tools trim differently, and CRs; a text
+  value spanning several lines (both tools print CR/LF as they are) is joined back into one.
+- Binary values are compared by length only; neither tool's rendering of numbers is compared.
+- Case of hexadecimal tags.
+
+Where the two may name a VR differently for the same bytes:
+
+- DCMTK's internal VRs: `XS` matches US or SS, `OX` OB or OW, `??` (no VR known) UN, `UP` (its
+  "unsigned pointer" in a DICOMDIR) UL, and `LT` for LUT Data matches US or OW where the
+  dictionary does not list LT for the element.
+- An element the dictionary gives several VRs ("US or SS") may resolve to either under Implicit
+  VR: DCMTK decides from other elements, we take the first.
+- A private element we read as UN under Implicit VR may be typed by DCMTK's private dictionary.
+
+In each of these the length must still agree.
+
+**Only for `bad` files**, because they exist to allow for DCMTK *repairing* non-conformant
+data as it loads it; in a `good` file they are reported as differences:
+
+- DCMTK pads an odd-length value (PS3.5 §7.1.1) or fragment to even length.
+- DCMTK removes spaces from inside a UID (PS3.5 §9.1).

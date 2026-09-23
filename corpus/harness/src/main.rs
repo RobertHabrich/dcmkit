@@ -1,0 +1,240 @@
+//! Conformance corpus harness (ADR 0001), run as `cargo xtask corpus <command>`.
+//!
+//! Commands:
+//! - `fetch [FILTER]` — download every file of `corpus/manifest.toml` missing from the cache,
+//!   verifying each SHA-256. The cache is `$CORPUS_DIR`, or `target/corpus` under the workspace
+//!   root.
+//! - `test [--parity] [--report] [FILTER]` — check every file against its expectations.
+//!   `--parity` also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else
+//!   `dcmdump` on the PATH). `--report` prints what each file actually did, for writing or
+//!   reviewing manifest entries, and never fails.
+//!
+//! FILTER selects the files whose id contains it, or that list it among their features.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+mod check;
+mod fetch;
+mod manifest;
+mod parity;
+
+use check::Outcome;
+use manifest::{Class, DumpExpect, Entry, Manifest};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let root = workspace_root();
+    let manifest = match Manifest::load(&root.join("corpus").join("manifest.toml")) {
+        Ok(manifest) => manifest,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let dir = std::env::var_os("CORPUS_DIR")
+        .map_or_else(|| root.join("target").join("corpus"), PathBuf::from);
+
+    let filter = args.iter().skip(1).find(|a| !a.starts_with("--")).cloned();
+    let wanted = |entry: &Entry| {
+        filter
+            .as_ref()
+            .is_none_or(|f| entry.id.contains(f.as_str()) || entry.features.contains(f))
+    };
+
+    match args.first().map(String::as_str) {
+        Some("fetch") => match fetch::run(&manifest, &dir, wanted) {
+            Ok(fetched) => {
+                println!("corpus: {fetched} file(s) fetched into {}", dir.display());
+                ExitCode::SUCCESS
+            }
+            Err(errors) => {
+                eprintln!("corpus fetch failed for {} file(s):", errors.len());
+                for e in errors {
+                    eprintln!("  - {e}");
+                }
+                ExitCode::FAILURE
+            }
+        },
+        Some("test") => {
+            let options = TestOptions {
+                parity: args.iter().any(|a| a == "--parity"),
+                report: args.iter().any(|a| a == "--report"),
+                dcmdump: std::env::var("DCMTK_DCMDUMP").unwrap_or_else(|_| "dcmdump".into()),
+            };
+            test(&manifest, &dir, wanted, &options)
+        }
+        _ => {
+            eprintln!(
+                "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--report] [FILTER]>"
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn workspace_root() -> PathBuf {
+    // The harness lives at <root>/corpus/harness.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("the harness is nested two levels under the workspace root")
+        .to_path_buf()
+}
+
+struct TestOptions {
+    parity: bool,
+    report: bool,
+    dcmdump: String,
+}
+
+fn test(
+    manifest: &Manifest,
+    dir: &Path,
+    wanted: impl Fn(&Entry) -> bool,
+    options: &TestOptions,
+) -> ExitCode {
+    let entries: Vec<&Entry> = manifest.files.iter().filter(|e| wanted(e)).collect();
+
+    let mut failures: Vec<(String, Vec<String>)> = Vec::new();
+    let mut tally = Tally::default();
+    for entry in &entries {
+        let path = fetch::cached(dir, &entry.sha256);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) if fetch::sha256_hex(&bytes) == entry.sha256 => bytes,
+            _ => {
+                failures.push((
+                    entry.id.clone(),
+                    vec!["not in the cache (or corrupt): run `cargo xtask corpus fetch`".into()],
+                ));
+                continue;
+            }
+        };
+        let outcome = check::read(&bytes);
+        let mut problems = if options.report {
+            Vec::new()
+        } else {
+            check::check(entry, &outcome)
+        };
+
+        let dump = if options.parity {
+            dump_parity(entry, &outcome, &path, options, &mut problems)
+        } else {
+            None
+        };
+        if options.report {
+            report(entry, &outcome, dump.as_ref());
+        }
+        tally.count(entry, &outcome, problems.is_empty());
+        if !problems.is_empty() {
+            failures.push((entry.id.clone(), problems));
+        }
+    }
+
+    tally.print(entries.len());
+    if failures.is_empty() {
+        println!("corpus OK: {} file(s)", entries.len());
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("\ncorpus failures ({}):", failures.len());
+        for (id, problems) in &failures {
+            eprintln!("  {id}");
+            for p in problems {
+                eprintln!("    - {p}");
+            }
+        }
+        ExitCode::FAILURE
+    }
+}
+
+/// Compares our listing with DCMTK's where the entry asks, or for the report. Returns the
+/// comparison's result when it ran.
+fn dump_parity(
+    entry: &Entry,
+    outcome: &Outcome<'_>,
+    path: &Path,
+    options: &TestOptions,
+    problems: &mut Vec<String>,
+) -> Option<Result<(), String>> {
+    let Outcome::Parsed(file) = outcome else {
+        return None;
+    };
+    if entry.expect.dump.is_none() && !options.report {
+        return None;
+    }
+    let corrections = match entry.class {
+        Class::Good => parity::Corrections::None,
+        Class::Bad => parity::Corrections::Allowed,
+    };
+    let result = parity::dcmtk_dump(&options.dcmdump, path)
+        .and_then(|theirs| parity::compare(&dcmdump::format_file(file), &theirs, corrections));
+    if !options.report {
+        match (&entry.expect.dump, &result) {
+            (Some(DumpExpect::Parity(_)), Err(diff)) => {
+                problems.push(format!("dump parity: {diff}"));
+            }
+            (Some(DumpExpect::Skip { .. }), Ok(())) => {
+                problems.push("dump parity now holds: replace the skip with \"parity\"".into());
+            }
+            _ => {}
+        }
+    }
+    Some(result)
+}
+
+/// One line per file of what it did, as manifest fields.
+fn report(entry: &Entry, outcome: &Outcome<'_>, dump: Option<&Result<(), String>>) {
+    let transfer_syntax = match outcome {
+        Outcome::Parsed(file) => check::transfer_syntax_keyword(file).unwrap_or("?"),
+        Outcome::Failed(_, message) => message,
+    };
+    let dump = match dump {
+        None => "-".to_owned(),
+        Some(Ok(())) => "parity".to_owned(),
+        Some(Err(diff)) => format!("differs: {}", diff.replace('\n', " | ")),
+    };
+    println!(
+        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}",
+        entry.id,
+        outcome.describe()
+    );
+}
+
+/// Counts by the categories ADR 0001 §5 derives from the transfer syntax.
+#[derive(Default)]
+struct Tally {
+    rows: std::collections::BTreeMap<String, (usize, usize)>,
+}
+
+impl Tally {
+    fn count(&mut self, entry: &Entry, outcome: &Outcome<'_>, passed: bool) {
+        let category = match (entry.class, outcome) {
+            (Class::Bad, _) => "known-bad".to_owned(),
+            (Class::Good, Outcome::Parsed(file)) => match file.meta.transfer_syntax() {
+                Some(ts) if ts.is_encapsulated() => format!("encapsulated {}", ts.uid()),
+                Some(ts) if ts.is_deflated() => "deflated".to_owned(),
+                Some(_) => "uncompressed".to_owned(),
+                None => "unsupported transfer syntax".to_owned(),
+            },
+            (Class::Good, Outcome::Failed(..)) => "good, known limitation".to_owned(),
+        };
+        let row = self.rows.entry(category).or_default();
+        row.0 += 1;
+        row.1 += usize::from(passed);
+    }
+
+    fn print(&self, total: usize) {
+        println!("{:<44} {:>6} {:>6}", "category", "files", "as expected");
+        for (category, (files, passed)) in &self.rows {
+            let name = match category.strip_prefix("encapsulated ") {
+                Some(uid) => format!(
+                    "encapsulated: {}",
+                    dicom_dictionary::uid(uid).map_or(uid, |e| e.keyword)
+                ),
+                None => category.clone(),
+            };
+            println!("{name:<44} {files:>6} {passed:>6}");
+        }
+        println!("{:<44} {total:>6}", "total");
+    }
+}

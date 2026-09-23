@@ -7,6 +7,12 @@ license.workspace = true
 authors.workspace = true
 description = "CLI that prints the elements of a Part-10 DICOM file."
 
+# The library shares the binary's name; only the library is documented.
+[[bin]]
+name = "dcmdump"
+path = "src/main.rs"
+doc = false
+
 [dependencies]
 dicom-core = { path = "../../crates/dicom-core", version = "0.0.0" }
 dicom-object = { path = "../../crates/dicom-object", version = "0.0.0" }
