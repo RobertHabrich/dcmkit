@@ -78,6 +78,43 @@ jobs:
       - run: cargo nextest run --all-targets
       - run: cargo test --doc
 
+  # Conformance corpus (docs/decisions/0001-conformance-corpus.md, corpus/README.md): every file
+  # of corpus/manifest.toml reads as listed, and our dcmdump matches DCMTK's. The files are
+  # fetched from their pinned sources and cached by manifest hash; DCMTK is the official OFFIS
+  # build the parity expectations were calibrated against, pinned by SHA-256.
+  corpus:
+    name: corpus
+    runs-on: ubuntu-latest
+    env:
+      CORPUS_DIR: ${{ github.workspace }}/../corpus-cache
+      DCMTK_VERSION: 3.7.0
+      DCMTK_SHA256: e350c3641ad84a88e40eea361ea81f33c9a2fb40ce0101c84a8a983c18dcf488
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache corpus files
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CORPUS_DIR }}
+          key: corpus-${{ hashFiles('corpus/manifest.toml') }}
+          restore-keys: corpus-
+      - name: Install DCMTK (official OFFIS build)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/dcmtk.tar.bz2" \
+            "https://dicom.offis.de/download/dcmtk/release/bin/dcmtk-$DCMTK_VERSION-linux-x86_64.tar.bz2"
+          echo "$DCMTK_SHA256  $RUNNER_TEMP/dcmtk.tar.bz2" | sha256sum --check
+          tar -xjf "$RUNNER_TEMP/dcmtk.tar.bz2" -C "$RUNNER_TEMP"
+          home="$RUNNER_TEMP/dcmtk-$DCMTK_VERSION-linux-x86_64"
+          echo "DCMTK_DCMDUMP=$home/bin/dcmdump" >> "$GITHUB_ENV"
+          # The Linux build reads its dictionaries from files; the public and private ones match
+          # the dictionary the Windows build has built in.
+          echo "DCMDICTPATH=$home/share/dcmtk-$DCMTK_VERSION/dicom.dic:$home/share/dcmtk-$DCMTK_VERSION/private.dic" >> "$GITHUB_ENV"
+      - run: '"$DCMTK_DCMDUMP" --version'
+      - run: cargo xtask corpus fetch
+      - run: cargo xtask corpus test --parity
+
   # Cross-platform legs run only on pushes to `main` (post-merge) to limit private-repo Actions
   # minutes (macOS 10x, Windows 2x). Not part of the required PR checks.
   test-cross:

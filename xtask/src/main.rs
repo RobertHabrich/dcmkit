@@ -11,6 +11,9 @@
 //!   for tags that have a generated `dicom_dictionary::tags` constant.
 //! - `lint-uids` — likewise for `"1.2.840.10008.…"` string literals of UIDs that have a generated
 //!   `dicom_dictionary::uids` constant.
+//! - `corpus <fetch | test …>` — the conformance corpus harness (`corpus/README.md`). It lives in
+//!   its own crate, `corpus-harness`, because it links the library crates, which `codegen`
+//!   must be able to regenerate even when they do not compile; this only runs it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -29,8 +32,27 @@ fn main() -> ExitCode {
         Some("codegen") => codegen::run(&repo_root(), check),
         Some("lint-tags") => lint::tags::run(&repo_root()),
         Some("lint-uids") => lint::uids::run(&repo_root()),
+        Some("corpus") => run_corpus(&args[1..]),
         _ => {
-            eprintln!("usage: cargo xtask <trace|codegen|lint-tags|lint-uids> [--check]");
+            eprintln!("usage: cargo xtask <trace|codegen|lint-tags|lint-uids|corpus> [--check]");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Runs the corpus harness with `args`, passing its exit status through.
+fn run_corpus(args: &[String]) -> ExitCode {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = std::process::Command::new(cargo)
+        .args(["run", "--quiet", "--package", "corpus-harness", "--"])
+        .args(args)
+        .current_dir(repo_root())
+        .status();
+    match status {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("cannot run the corpus harness: {e}");
             ExitCode::FAILURE
         }
     }

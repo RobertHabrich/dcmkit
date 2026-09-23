@@ -1,0 +1,4361 @@
+# Conformance corpus manifest — see docs/decisions/0001-conformance-corpus.md and README.md.
+#
+# Every file is fetched from its pinned source by `cargo xtask corpus fetch` and identified by
+# SHA-256; nothing here is vendored. `cargo xtask corpus test [--parity]` checks each file
+# against `expect`. Edit by hand; keep entries grouped by source and sorted by path.
+
+schema = 1
+
+[sources.pydicom]
+repo = "https://github.com/pydicom/pydicom"
+commit = "60cebd027861e0dd4dfac12431679cb49e0156c3"
+url = "https://raw.githubusercontent.com/pydicom/pydicom/{commit}/src/pydicom/data/test_files/{path}"
+terms = "Repository MIT except where noted; the files are third-party samples credited file by file in test_files/README.txt (NEMA WG04, GDCM under BSD-3, dclunie, TCIA, IHE MESA, ...), whose author states he believes there is no restriction on using them for testing, and that real-looking names were binary-edited out."
+
+[sources.pydicom-data]
+repo = "https://github.com/pydicom/pydicom-data"
+commit = "abc42b90985fb6cf385aa4af766d2c9c94a257a4"
+url = "https://raw.githubusercontent.com/pydicom/pydicom-data/{commit}/data_store/data/{path}"
+terms = "Repository MIT (the packager's grant); the files are the same third-party samples as pydicom's test_files, published for testing."
+
+[sources.wg04]
+repo = "https://github.com/robyoung/dicom-test-files"
+commit = "6279c96a8a9d4ed2cfba89ac67ebcf669c4471f9"
+url = "https://raw.githubusercontent.com/robyoung/dicom-test-files/{commit}/data/WG04/{path}"
+terms = "NEMA WG04 compression test set, published for testing; no explicit terms found. The NEMA original (medical.nema.org/MEDICAL/Dicom/DataSets/WG04/) returned 404 in 2026-09, so this mirror is used; its MIT license explicitly excludes the DICOM files. REF/*.zst are zstd-compressed by the mirror."
+
+[sources.gdcm]
+repo = "https://github.com/malaterre/gdcmdata"
+commit = "9b38ac7a8baee4e943505ab3c56fb7d19d54754f"
+url = "https://raw.githubusercontent.com/malaterre/gdcmdata/{commit}/{path}"
+terms = "GDCM test data (the GDCM author's mirror of git.code.sf.net/p/gdcm/gdcmdata); no license file in the data repository, GDCM itself is BSD-3-Clause. Many files are deliberately or historically non-conformant."
+
+[sources.dclunie-charset]
+url = "http://www.dclunie.com/images/charset/{path}"
+archive = { path = "charsettests.20070405.tar.bz2", sha256 = "45b75ac57c4e77ae6ee52dd0ad1970e335990ee7ade2974f846f79284b4d94f2" }
+terms = "Character-set test images published by David Clunie; no explicit terms found."
+
+
+# --- pydicom ---------------------------------------------------------------------------------
+
+[[file]]
+id = "pydicom/693_J2KI.dcm"
+source = "pydicom"
+path = "693_J2KI.dcm"
+sha256 = "8d5d503fd46b9a59c628762d71d7391ea1a2a5fd8d339ac82ef9e281a15ef65f"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/CT_small.dcm"
+source = "pydicom"
+path = "CT_small.dcm"
+sha256 = "3dd31e5cc835b3f2cdd46c9da1982f59251e78518fefa8163d914631c66437d6"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/ExplVR_BigEnd.dcm"
+source = "pydicom"
+path = "ExplVR_BigEnd.dcm"
+sha256 = "42eb61ea5650f1064e52d48019cd87b118e52cf4dfbc8fa57427ed2ed4c036ea"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/ExplVR_BigEndNoMeta.dcm"
+source = "pydicom"
+path = "ExplVR_BigEndNoMeta.dcm"
+sha256 = "a56be8c8c52f0d1cf55d7c2ced6abc6f22b799cbf556b84b856055a7a7565949"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom/ExplVR_LitEndNoMeta.dcm"
+source = "pydicom"
+path = "ExplVR_LitEndNoMeta.dcm"
+sha256 = "008e9302975d34899d89b4e3f044f8637b16acde25242eb0b36a1ffc034b9b42"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom/GDCMJ2K_TextGBR.dcm"
+source = "pydicom"
+path = "GDCMJ2K_TextGBR.dcm"
+sha256 = "69f5fb9e92e57a0b2ae176c891e809c3349d5af2d71f5553231847e6343439db"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/J2K_pixelrep_mismatch.dcm"
+source = "pydicom"
+path = "J2K_pixelrep_mismatch.dcm"
+sha256 = "2df92c523d36639e4d88f892f47e4f6616c48ab017a445a6241ffe38b2d07bbf"
+class = "bad"
+transfer_syntax = "JPEG2000Lossless"
+note = "Pixel Representation disagrees with the JPEG 2000 codestream (pydicom README)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/JPEG-lossy.dcm"
+source = "pydicom"
+path = "JPEG-lossy.dcm"
+sha256 = "c425608e2fcda8332c75d33f890bfe3bae32700608b719046b3d9e789374c292"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/JPEG2000-embedded-sequence-delimiter.dcm"
+source = "pydicom"
+path = "JPEG2000-embedded-sequence-delimiter.dcm"
+sha256 = "b1fd9301d9d0cbe03ee35843b1c192d040eee7dc43bf97bb1e96ba3ad602d87f"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/JPEG2000.dcm"
+source = "pydicom"
+path = "JPEG2000.dcm"
+sha256 = "5be539024e6803029a7b73c0f8e72e88d032e3a0bc05922c0c047344780aa8e1"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/JPEGLSNearLossless_08.dcm"
+source = "pydicom"
+path = "JPEGLSNearLossless_08.dcm"
+sha256 = "9dc95a64bc671d410dce98da56832c2424ecfae2c1712735142e595567763bee"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/JPEGLSNearLossless_16.dcm"
+source = "pydicom"
+path = "JPEGLSNearLossless_16.dcm"
+sha256 = "dcefcc3f6b95688027ebc1d432d06aee639b6c0fddb2b35f80cd2cf1ec3c4e80"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/JPGExtended.dcm"
+source = "pydicom"
+path = "JPGExtended.dcm"
+sha256 = "13d217617fcadc22c069ec7b18e94731d346c5d83703bc152f692877cab5085f"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small.dcm"
+source = "pydicom"
+path = "MR_small.dcm"
+sha256 = "3f27d1c22f1a66e80d7bb7c911e8610fd0bb70325a76746a7adb1c0ddefcf2bb"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small_RLE.dcm"
+source = "pydicom"
+path = "MR_small_RLE.dcm"
+sha256 = "2e5cb60878dc0acc494298ccdad28fce2cf14c51096e5d8cedab40248ea02e6c"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small_bigendian.dcm"
+source = "pydicom"
+path = "MR_small_bigendian.dcm"
+sha256 = "3e4c8c9fe70de4f3be149bbd673fa56f211c8e8e2ff9bac63f70f9dc31b5d108"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small_expb.dcm"
+source = "pydicom"
+path = "MR_small_expb.dcm"
+sha256 = "8b3846771e1dbb4b36daf3eabbd331090a4735d2930174540458c51ec0808aeb"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small_implicit.dcm"
+source = "pydicom"
+path = "MR_small_implicit.dcm"
+sha256 = "6077442c42a56fc7fcc7db8411a657dded9fc109e6d3275765c4de358292b299"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small_jp2klossless.dcm"
+source = "pydicom"
+path = "MR_small_jp2klossless.dcm"
+sha256 = "4c0049e0355b560c8c846538d827afbdae5311b20fc5e5a93a3892e109bb140d"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small_jpeg_ls_lossless.dcm"
+source = "pydicom"
+path = "MR_small_jpeg_ls_lossless.dcm"
+sha256 = "b2b69dd2ae854bf7dfada6745709cd5d8a4573ea12387adbbdc56e8be6056206"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_small_padded.dcm"
+source = "pydicom"
+path = "MR_small_padded.dcm"
+sha256 = "b46e32d8430f1e86e7fc03b9542e06ffc40a591890a3acc644c301d6a2f0e57f"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/MR_truncated.dcm"
+source = "pydicom"
+path = "MR_truncated.dcm"
+sha256 = "a3f26c279dd214951d32a1548362df3c93f9730135fa893a01552c0e632f587f"
+class = "bad"
+note = "Deliberately truncated (pydicom README)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "pydicom/SC_jpeg_no_color_transform.dcm"
+source = "pydicom"
+path = "SC_jpeg_no_color_transform.dcm"
+sha256 = "0c9a6d9fea4e4bef22daedd3ab1bfbabebeec18c3296c7e0c8ec3f6a9f42474b"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_jpeg_no_color_transform_2.dcm"
+source = "pydicom"
+path = "SC_jpeg_no_color_transform_2.dcm"
+sha256 = "17f1a680703d86dc337ededf4412157163b041aa6f9f55b77c715d1b4f494344"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_dcmtk_+eb+cr.dcm"
+source = "pydicom"
+path = "SC_rgb_dcmtk_+eb+cr.dcm"
+sha256 = "d16092b526e46328897a18cb0adc5c582bbfe953d6dcb2d12bb9270d398f6c41"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_dcmtk_+eb+cy+n1.dcm"
+source = "pydicom"
+path = "SC_rgb_dcmtk_+eb+cy+n1.dcm"
+sha256 = "aedfe7e31480e75bb6a64cf96b6a1048a8b24e9135954872fba4a28b60941a60"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_dcmtk_+eb+cy+n2.dcm"
+source = "pydicom"
+path = "SC_rgb_dcmtk_+eb+cy+n2.dcm"
+sha256 = "d5a1d71257e2763c63371ab74acaece759696850077a88bcf45e97e0a84f7065"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_dcmtk_+eb+cy+np.dcm"
+source = "pydicom"
+path = "SC_rgb_dcmtk_+eb+cy+np.dcm"
+sha256 = "5467c2e97efcae6b462f59fcf1d626f4f1ac99c7ea83c2596ce6e7aaf2083ac6"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_dcmtk_+eb+cy+s2.dcm"
+source = "pydicom"
+path = "SC_rgb_dcmtk_+eb+cy+s2.dcm"
+sha256 = "44d80da71ae3be6048ed7333a1b6f4c1098be2310ca4981f6870f0fed2fe74ed"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_dcmtk_+eb+cy+s4.dcm"
+source = "pydicom"
+path = "SC_rgb_dcmtk_+eb+cy+s4.dcm"
+sha256 = "f2ed4012809e6d32bb552638221b440808b263d98f51515e6816bad7fcd9fd7b"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_gdcm_KY.dcm"
+source = "pydicom"
+path = "SC_rgb_gdcm_KY.dcm"
+sha256 = "bd0fdd97841431dd8e3a76a4842cf6d378285254a273f7884c0a7a8ddb9622d8"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_jls_lossy_line.dcm"
+source = "pydicom"
+path = "SC_rgb_jls_lossy_line.dcm"
+sha256 = "34fc0ba5adab81baf72ee509d468f8aecdff0d24069ac7be62db074420f18a54"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_jls_lossy_sample.dcm"
+source = "pydicom"
+path = "SC_rgb_jls_lossy_sample.dcm"
+sha256 = "c487f2ac9bf0efc0af85ccc43f4a6296e4e90722678650c63a34bcd7ffba29eb"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_jpeg.dcm"
+source = "pydicom"
+path = "SC_rgb_jpeg.dcm"
+sha256 = "868ec7a87827844f66be5fd25c01dc76d3a87dd72b69e06c4651c28aac9ade5f"
+class = "bad"
+note = "Data set written in Implicit VR under an explicit-VR transfer syntax."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "pydicom/SC_rgb_jpeg_dcmd.dcm"
+source = "pydicom"
+path = "SC_rgb_jpeg_dcmd.dcm"
+sha256 = "1d22b5d7bc796dedc78624f724121afd7773f709209ee16a72d5896afc21d475"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_jpeg_dcmtk.dcm"
+source = "pydicom"
+path = "SC_rgb_jpeg_dcmtk.dcm"
+sha256 = "6548a45a0800626cf70a59766146ff3b790a393ee0c9fca359f92c70f370b382"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_jpeg_gdcm.dcm"
+source = "pydicom"
+path = "SC_rgb_jpeg_gdcm.dcm"
+sha256 = "a492ed4a120c51a076126a6021e8cab1acb0172da3d42c62843b2a34a8ddd252"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_jpeg_lossy_gdcm.dcm"
+source = "pydicom"
+path = "SC_rgb_jpeg_lossy_gdcm.dcm"
+sha256 = "327ac8c71549da3e146f8438c783d92bcabb1a0cd67233d99bade7915bd07f86"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_rle.dcm"
+source = "pydicom"
+path = "SC_rgb_rle.dcm"
+sha256 = "3f98ee352e75b10ccd6d279ca30b0cb1e363a0c9dde318803f0ec660111327d6"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_rle_16bit.dcm"
+source = "pydicom"
+path = "SC_rgb_rle_16bit.dcm"
+sha256 = "86504bea4a8cea36ef4f65e687495cea800e7012546a3202a7944b4f06b376b5"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_rle_16bit_2frame.dcm"
+source = "pydicom"
+path = "SC_rgb_rle_16bit_2frame.dcm"
+sha256 = "d71390a0ad9c66017271d4dc16c3a45fc2ad4808a5a8efdf5badf01274dcf602"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_rle_2frame.dcm"
+source = "pydicom"
+path = "SC_rgb_rle_2frame.dcm"
+sha256 = "cc9cd098ab099b5f7a18c4599f2858d2f3f3471590ff8a14d4cf7c834692d9f0"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_rle_32bit.dcm"
+source = "pydicom"
+path = "SC_rgb_rle_32bit.dcm"
+sha256 = "222c7060be1697a24e6659bd97ef17fe9c8596ee41bba2a89768854eec00e383"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_rle_32bit_2frame.dcm"
+source = "pydicom"
+path = "SC_rgb_rle_32bit_2frame.dcm"
+sha256 = "5c9aa606982eadb1d8aa445fbe87318ad2fa984615e14d9c2c46bd4497cdf2c3"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_small_odd.dcm"
+source = "pydicom"
+path = "SC_rgb_small_odd.dcm"
+sha256 = "fd4b944846665e82ff27ee9f9bec91a21a2de26005f532e82dffc8e848c3c7a0"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_small_odd_big_endian.dcm"
+source = "pydicom"
+path = "SC_rgb_small_odd_big_endian.dcm"
+sha256 = "b316df65a66d9ea7e49fba9f3d43c524c4924bd2f4f0ff1f08a00236b9128d7f"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_rgb_small_odd_jpeg.dcm"
+source = "pydicom"
+path = "SC_rgb_small_odd_jpeg.dcm"
+sha256 = "ffb5219ca45a2b492ce5e5a6fc7a5f5ad5a667716a2e5b859eba323376adf439"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/SC_ybr_full_422_uncompressed.dcm"
+source = "pydicom"
+path = "SC_ybr_full_422_uncompressed.dcm"
+sha256 = "08f6f4935ae225282d8481f297d37b1cf33be8c3d99028f310a9a3f9e8aaf284"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/UN_sequence.dcm"
+source = "pydicom"
+path = "UN_sequence.dcm"
+sha256 = "09f033e0d40a18c4ade0b08b8d318ab6deb684a84f503d4ec4f00908883dd431"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/badVR.dcm"
+source = "pydicom"
+path = "badVR.dcm"
+sha256 = "d12583df0cf66146256238b4cada266956a317c0546c7516cb36f56982ce85b2"
+class = "bad"
+transfer_syntax = "ExplicitVRLittleEndian"
+note = "An element with an invalid VR (pydicom README)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/empty_charset_LEI.dcm"
+source = "pydicom"
+path = "empty_charset_LEI.dcm"
+sha256 = "7fd2082a76e9a97cb1306f1da389bafe32ec2f874262a9c6c78b7c475acffb4d"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/examples_jpeg2k.dcm"
+source = "pydicom"
+path = "examples_jpeg2k.dcm"
+sha256 = "2427fdc82d90cd4ce8a69b5157eecb37549902dce138ac15c6456a7eae70b83d"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/examples_overlay.dcm"
+source = "pydicom"
+path = "examples_overlay.dcm"
+sha256 = "112539bc17c0e281987397e827dff9e99890109866d570f08761f83b8f55c277"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/examples_palette.dcm"
+source = "pydicom"
+path = "examples_palette.dcm"
+sha256 = "c6f5b60e1711d6009f7a944873969d4c8d4fcbd6ad96099a3a1a20f32a95a2bb"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/examples_rgb_color.dcm"
+source = "pydicom"
+path = "examples_rgb_color.dcm"
+sha256 = "bdd7f166ccef2dbd7ea9fc601ac25811f45aa623493b86cec0979b47109b83d4"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/examples_ybr_color.dcm"
+source = "pydicom"
+path = "examples_ybr_color.dcm"
+sha256 = "6fa3a087d3c631b43216a8abec8aac8d2d73751c5bf5885708d1150b09283f72"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/image_dfl.dcm"
+source = "pydicom"
+path = "image_dfl.dcm"
+sha256 = "0029ebbba17e7c6f081408d433cd28b5d1cfee0eeb4cff509b4d972ffa9daf27"
+class = "good"
+transfer_syntax = "DeflatedExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/liver_1frame.dcm"
+source = "pydicom"
+path = "liver_1frame.dcm"
+sha256 = "8ac3546185d0c18c193438b47b16c4ef323f0ebe0e8fd071ee1e6d43edef1978"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/liver_expb_1frame.dcm"
+source = "pydicom"
+path = "liver_expb_1frame.dcm"
+sha256 = "2429258dec0f9c444b69d9d7326b442bd27c66a2ba1d6f68804005d27df6af13"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/meta_missing_tsyntax.dcm"
+source = "pydicom"
+path = "meta_missing_tsyntax.dcm"
+sha256 = "075dc51483951bb651ddafd77e803101fcee21ab656ca87d6e531eaeaeb440f2"
+class = "bad"
+note = "File Meta Information without Transfer Syntax UID (0002,0010)."
+expect = { parse = { error = "UnsupportedTransferSyntax" } }
+
+[[file]]
+id = "pydicom/nested_priv_SQ.dcm"
+source = "pydicom"
+path = "nested_priv_SQ.dcm"
+sha256 = "5cc694964c10cb02b501f02585909a7f4ef4656c07a89e603d1833629919c5c6"
+class = "bad"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "Elements in group 0001, which is reserved (PS3.5 §7.1), one of them odd-length (PS3.5 §7.1.1)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/no_meta.dcm"
+source = "pydicom"
+path = "no_meta.dcm"
+sha256 = "52912b9950f457ac7618efaad0cdd91b52354e07fbc25abee895bd86beebf9bc"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom/no_meta_group_length.dcm"
+source = "pydicom"
+path = "no_meta_group_length.dcm"
+sha256 = "76c6af82b4246285f6e5b53f150af44b9b7e2afe7ae25e1b604c549ba3d16733"
+class = "bad"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
+expect = { parse = { error = "MissingGroupLength" } }
+
+[[file]]
+id = "pydicom/priv_SQ.dcm"
+source = "pydicom"
+path = "priv_SQ.dcm"
+sha256 = "025ea791cd965b7977a3f1394d64bd3617e73dbc796627c989bdcbb0641270a2"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/reportsi.dcm"
+source = "pydicom"
+path = "reportsi.dcm"
+sha256 = "59ca5f4fbf524bd542a907f8f29028be510e9d907239dbe2f1c82ffc5088538b"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/reportsi_with_empty_number_tags.dcm"
+source = "pydicom"
+path = "reportsi_with_empty_number_tags.dcm"
+sha256 = "fd8a8a5dc3eaa053d08974981f70ce4837f4a1676288b9f059d660f7c4701a92"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtdose.dcm"
+source = "pydicom"
+path = "rtdose.dcm"
+sha256 = "1d6cc092146d093e086a6bcccef4ebb7d097941343f5cd3b6395d157b64e37e4"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtdose_1frame.dcm"
+source = "pydicom"
+path = "rtdose_1frame.dcm"
+sha256 = "6685273e1661562f38dbe2b1c6284b9c950c7dbcf080a71c14305d623d0b6090"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtdose_expb.dcm"
+source = "pydicom"
+path = "rtdose_expb.dcm"
+sha256 = "fe40ee7ed0cd63d1e76b51b42d4e68b764bd5f8a9ad59ce9fab9487158c550b8"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtdose_expb_1frame.dcm"
+source = "pydicom"
+path = "rtdose_expb_1frame.dcm"
+sha256 = "a96cfd3c8d4ca70f2a8d1b85bc22b47d7bbd609d7d21ea2fe821314a0cd36746"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtdose_rle.dcm"
+source = "pydicom"
+path = "rtdose_rle.dcm"
+sha256 = "2f83e3a2ef0de355570c38860b233fc2fa6c37626c81ad080d8661c03a413522"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtdose_rle_1frame.dcm"
+source = "pydicom"
+path = "rtdose_rle_1frame.dcm"
+sha256 = "f4e7a3b7aeb386ca1a2d7460b0c49771d923f6fd8abba08c1d4c7bc5c25cfc27"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtplan.dcm"
+source = "pydicom"
+path = "rtplan.dcm"
+sha256 = "18585dbbd6f7c5d1b7e749d6976d72251802ad89d65bccd31c03006f95aab89b"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/rtplan_truncated.dcm"
+source = "pydicom"
+path = "rtplan_truncated.dcm"
+sha256 = "15009ec7713dc53b95adfd4e1a692885240ddd34a0f18f52c0327a05cacbfd53"
+class = "bad"
+note = "Deliberately truncated (pydicom README)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "pydicom/rtstruct.dcm"
+source = "pydicom"
+path = "rtstruct.dcm"
+sha256 = "40c41bdf871fd8553396b02476a66024ed23c04927c0dc53fd10ecd3472cd0d3"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom/test-SR.dcm"
+source = "pydicom"
+path = "test-SR.dcm"
+sha256 = "eebf00a37e97503b5a65022f9c2f89db6e8dac4cc632682aa3456aee1b6c177e"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom/waveform_ecg.dcm"
+source = "pydicom"
+path = "waveform_ecg.dcm"
+sha256 = "72f1cb0e65e8023321acdaa5425c44125cd507f5aaa148f7fe10516e1d2e688a"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+# --- pydicom-data ----------------------------------------------------------------------------
+
+[[file]]
+id = "pydicom-data/693_J2KR.dcm"
+source = "pydicom-data"
+path = "693_J2KR.dcm"
+sha256 = "c392d8bd1f952ed2d9387d5143d34c5a29ac9d74566688169731a50ac6a82aa2"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/693_UNCI.dcm"
+source = "pydicom-data"
+path = "693_UNCI.dcm"
+sha256 = "42d6c33d6666bf569a53951211be6fca2ab04956db43c3f75a9720d976ab128c"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/693_UNCR.dcm"
+source = "pydicom-data"
+path = "693_UNCR.dcm"
+sha256 = "cc4cdd599231922ecf63de2ddacf03d51c4588805c9154c2eef1ff49c23b32be"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/HTJ2KLossless_08_RGB.dcm"
+source = "pydicom-data"
+path = "HTJ2KLossless_08_RGB.dcm"
+sha256 = "38f8e8adf46b928a12f1905df1405bc8a32c10286733c47562c75be84ceae00e"
+class = "good"
+transfer_syntax = "HTJ2KLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/HTJ2K_08_RGB.dcm"
+source = "pydicom-data"
+path = "HTJ2K_08_RGB.dcm"
+sha256 = "9a7ae1960f18315c4d58876c2a8333a704e89ca3697edd5b69f600773220eb90"
+class = "good"
+transfer_syntax = "HTJ2K"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/JLSL_08_07_0_1F.dcm"
+source = "pydicom-data"
+path = "JLSL_08_07_0_1F.dcm"
+sha256 = "308fb028c8fbdd1e9a93e731978ea4da6b15cb55b40451cf6f21e7c9ba35dd8a"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/JLSL_16_15_1_1F.dcm"
+source = "pydicom-data"
+path = "JLSL_16_15_1_1F.dcm"
+sha256 = "61f38f250a7dc82c44529c0face2eeab3ffd02ca8b9dfc756dd818eb252104b6"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/JLSL_RGB_ILV0.dcm"
+source = "pydicom-data"
+path = "JLSL_RGB_ILV0.dcm"
+sha256 = "f8836a650728f4f1b014a52905e321490f3eefcc0f71ac27fd2c1bd7fc5bbcc4"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom-data/JLSL_RGB_ILV1.dcm"
+source = "pydicom-data"
+path = "JLSL_RGB_ILV1.dcm"
+sha256 = "281610d528d8e22bd52e79d17261ef0c238ef8cfc50696a2d9875a933108864e"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom-data/JLSL_RGB_ILV2.dcm"
+source = "pydicom-data"
+path = "JLSL_RGB_ILV2.dcm"
+sha256 = "f8d670e9988cbca207d3367d916aff3cb508c076495211a0d132692266e9546d"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom-data/JLSN_RGB_ILV0.dcm"
+source = "pydicom-data"
+path = "JLSN_RGB_ILV0.dcm"
+sha256 = "a377750d24bd3413d21faa343662dfff997db9acf65c0b095c5d8a95beb866fa"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom-data/JPEG-LL.dcm"
+source = "pydicom-data"
+path = "JPEG-LL.dcm"
+sha256 = "c9d000c75d92b143ce1c0421471a7e9a69c8996d98b2589e533e311615a10079"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/JPEG2000_UNC.dcm"
+source = "pydicom-data"
+path = "JPEG2000_UNC.dcm"
+sha256 = "645ff302c7f7ee6c402d74c7c9e3cb5efdb861a828959cc2adc8775a8260688d"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/JPGLosslessP14SV1_1s_1f_8b.dcm"
+source = "pydicom-data"
+path = "JPGLosslessP14SV1_1s_1f_8b.dcm"
+sha256 = "1978d4f058e52d3239fae33f261b3dc74605fdd9f89031fffd57bea6218d0dbf"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/MR-SIEMENS-DICOM-WithOverlays.dcm"
+source = "pydicom-data"
+path = "MR-SIEMENS-DICOM-WithOverlays.dcm"
+sha256 = "094faf56c63bff84c30567e29de0c67d7c5a8ae05cf880ac12175491b6b645d2"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/MR2_J2KI.dcm"
+source = "pydicom-data"
+path = "MR2_J2KI.dcm"
+sha256 = "8319846e6ad6dc70dbbaf61748b1987a6807fd02db3da24e7989fd5a5ce19e4e"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/MR2_J2KR.dcm"
+source = "pydicom-data"
+path = "MR2_J2KR.dcm"
+sha256 = "707f0a1b648b79f17b61e241af31fb9edea7fe596681a4bcab6cce890300a9a5"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/MR2_UNCI.dcm"
+source = "pydicom-data"
+path = "MR2_UNCI.dcm"
+sha256 = "7f79ac33e1ab32e1a8ca10ce62f18e5a2372e78c8a6684af17302b1a0171fc46"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/MR2_UNCR.dcm"
+source = "pydicom-data"
+path = "MR2_UNCR.dcm"
+sha256 = "c14c7f0c6e25bd4dfbb822fe264e540fc7142bf1c9d15d4c652ec8f5f97fa9e8"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/OBXXXX1A.dcm"
+source = "pydicom-data"
+path = "OBXXXX1A.dcm"
+sha256 = "164a460bebdc15fbe391ad4bfe4c84672eb2bad57adfe7dad372fd7367b0f63e"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/OBXXXX1A_2frame.dcm"
+source = "pydicom-data"
+path = "OBXXXX1A_2frame.dcm"
+sha256 = "6627f6e46dbf8c16292fb1eaff8807439bcd233dc68099c07f0b83c4093256b1"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/OBXXXX1A_expb.dcm"
+source = "pydicom-data"
+path = "OBXXXX1A_expb.dcm"
+sha256 = "0cf6b4b04a1f239755fe9aef2b093b3004a290c262ec2567f555212d6c679c83"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/OBXXXX1A_expb_2frame.dcm"
+source = "pydicom-data"
+path = "OBXXXX1A_expb_2frame.dcm"
+sha256 = "2ccd16a61d680e85ad82fe1d60c4c50496a91309aa2fd27157fc9660291d6ba5"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/OBXXXX1A_rle.dcm"
+source = "pydicom-data"
+path = "OBXXXX1A_rle.dcm"
+sha256 = "aaf57785817dbe35503c6175d677d2efa811f90e931fc5017611ba9ff4c7f92a"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/OBXXXX1A_rle_2frame.dcm"
+source = "pydicom-data"
+path = "OBXXXX1A_rle_2frame.dcm"
+sha256 = "65bee869c507f535edea93a446a26e941fb9cbc3819e4d73395f11eef56d4687"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/OT-PAL-8-face.dcm"
+source = "pydicom-data"
+path = "OT-PAL-8-face.dcm"
+sha256 = "d5560470077f77ef6a0a52d22f9f61e803436d2b468a9550a4d12c5675ee0a97"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "pydicom-data/RG1_J2KI.dcm"
+source = "pydicom-data"
+path = "RG1_J2KI.dcm"
+sha256 = "744d01372fdda4e21b507bb7f97329065de961f4f263342079b369b430064d65"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/RG1_J2KR.dcm"
+source = "pydicom-data"
+path = "RG1_J2KR.dcm"
+sha256 = "7fbfd29360af806770102fd7c4ffcb2a133075bd00920a4bb63460d516f67ac4"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/RG1_UNCI.dcm"
+source = "pydicom-data"
+path = "RG1_UNCI.dcm"
+sha256 = "3561020824868615a93a51078671b3ff73bb2578c966f76def99b4d982897e75"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/RG1_UNCR.dcm"
+source = "pydicom-data"
+path = "RG1_UNCR.dcm"
+sha256 = "946f28f48b9fbf360196a9b835c8fce83b0c654bf85a5107663c8a61df02e498"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/RG3_J2KI.dcm"
+source = "pydicom-data"
+path = "RG3_J2KI.dcm"
+sha256 = "c90c915c0c373eb6d244151f9476b05e50623c303ac20334ca9ce4aab0dddf19"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/RG3_J2KR.dcm"
+source = "pydicom-data"
+path = "RG3_J2KR.dcm"
+sha256 = "ffde92ba154a7d5ed2ab70b7cd37892772f8bef63fb26f9080327c6a089c205b"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/RG3_UNCI.dcm"
+source = "pydicom-data"
+path = "RG3_UNCI.dcm"
+sha256 = "9ef0260919de89774da90336ad16c03a5be899a8bb663bbaea52b6d0769bec78"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/RG3_UNCR.dcm"
+source = "pydicom-data"
+path = "RG3_UNCR.dcm"
+sha256 = "6babfc42dd404213e1758d6dbb93648c248783cc23f593103fff4295c3374dfb"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb.dcm"
+source = "pydicom-data"
+path = "SC_rgb.dcm"
+sha256 = "b0f868d6a689a0ff96c39b459caf1b628eacd74134114ce84549573321231138"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_16bit.dcm"
+source = "pydicom-data"
+path = "SC_rgb_16bit.dcm"
+sha256 = "3dc969768431d1cb2695dcd3f190588b02413798dab8420418d2fbb9cb4d4075"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_16bit_2frame.dcm"
+source = "pydicom-data"
+path = "SC_rgb_16bit_2frame.dcm"
+sha256 = "f251a296e1aa5dde37423a9aacba7f31b0b4869328caa6e42bf6b110f007c401"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_2frame.dcm"
+source = "pydicom-data"
+path = "SC_rgb_2frame.dcm"
+sha256 = "9b5c0306679675c688c2044d97878a6a14ce9976ecdf022309e5f6e9ceaffd9c"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_32bit.dcm"
+source = "pydicom-data"
+path = "SC_rgb_32bit.dcm"
+sha256 = "c3dac5c807ab27227c0d36b7cd34bb776103bb08d230ff74e62259eeeef0769a"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_32bit_2frame.dcm"
+source = "pydicom-data"
+path = "SC_rgb_32bit_2frame.dcm"
+sha256 = "33f78c27519f23e0410e9c5d24f55380a431255f00ff95e12a26fd45765a7920"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_dcmtk_ebcr_dcmd.dcm"
+source = "pydicom-data"
+path = "SC_rgb_dcmtk_ebcr_dcmd.dcm"
+sha256 = "e183a37c833c78da6c516aed9920527d80d7f1bbaf805a92530024e1aa2e74ff"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_dcmtk_ebcyn1_dcmd.dcm"
+source = "pydicom-data"
+path = "SC_rgb_dcmtk_ebcyn1_dcmd.dcm"
+sha256 = "a963683216b270b788682dc132a65965406a3100722c2d0c2fd2219a0ea53c66"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_dcmtk_ebcyn2_dcmd.dcm"
+source = "pydicom-data"
+path = "SC_rgb_dcmtk_ebcyn2_dcmd.dcm"
+sha256 = "2692a16f99b879c742398f3a5b4b9508165d4fe6b056eaa85642ff6bed80ff62"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_dcmtk_ebcynp_dcmd.dcm"
+source = "pydicom-data"
+path = "SC_rgb_dcmtk_ebcynp_dcmd.dcm"
+sha256 = "6324aa7eb90e57299087a70ff6875b10f4d17b8e359ee2f20f1eaaf3d0876993"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_dcmtk_ebcys2_dcmd.dcm"
+source = "pydicom-data"
+path = "SC_rgb_dcmtk_ebcys2_dcmd.dcm"
+sha256 = "f6334492b38d4494b0e8929c4f6b34e9decba9b2dae4e01749263bf254a8c096"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_dcmtk_ebcys4_dcmd.dcm"
+source = "pydicom-data"
+path = "SC_rgb_dcmtk_ebcys4_dcmd.dcm"
+sha256 = "9fb6b7e5dd1f1097ecb23fcd2afafeee9c5233f75680b0922b723f2f1b7b09ab"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_expb.dcm"
+source = "pydicom-data"
+path = "SC_rgb_expb.dcm"
+sha256 = "e92997e0cf83407693478ca6f2ce44f42f50f73751f11c355ce555ef86dc8e84"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_expb_16bit.dcm"
+source = "pydicom-data"
+path = "SC_rgb_expb_16bit.dcm"
+sha256 = "5e8e2340ba9698deba857f76e0ee007c1acb88de84841519425afe76b5b25c11"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_expb_16bit_2frame.dcm"
+source = "pydicom-data"
+path = "SC_rgb_expb_16bit_2frame.dcm"
+sha256 = "fb88f409d21ca9c08672f32f756d0ba0d57de91f8240cf807971085a600e866b"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_expb_2frame.dcm"
+source = "pydicom-data"
+path = "SC_rgb_expb_2frame.dcm"
+sha256 = "b8b9adb32b2c3ce33c3136620a9b00c2440e047574305e76d176e28ad374134f"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_expb_32bit.dcm"
+source = "pydicom-data"
+path = "SC_rgb_expb_32bit.dcm"
+sha256 = "5153bb5df191a2b1ec40f592d433a097523a2979ee2ec22ae47ad2bf823bebd3"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_expb_32bit_2frame.dcm"
+source = "pydicom-data"
+path = "SC_rgb_expb_32bit_2frame.dcm"
+sha256 = "cb4e18465d10d4c60afcf8e591b44687ffac8cfd63ab9ca3b6ad45ec25dc2175"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_rgb_gdcm2k_uncompressed.dcm"
+source = "pydicom-data"
+path = "SC_rgb_gdcm2k_uncompressed.dcm"
+sha256 = "abf72c420b8bb97a29b93cb5d63a633271b65038d8323e28d71334bc56ef1a2b"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/SC_ybr_full_uncompressed.dcm"
+source = "pydicom-data"
+path = "SC_ybr_full_uncompressed.dcm"
+sha256 = "3c9f4b2b82a3f88ce5340cb07ce14782dcbb09840938e4489e8c21eac1f02dd6"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/US1_J2KI.dcm"
+source = "pydicom-data"
+path = "US1_J2KI.dcm"
+sha256 = "22340375674ff253196ce8a147acf0458bea3f105ff2c6af81f0eb119729605b"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/US1_UNCI.dcm"
+source = "pydicom-data"
+path = "US1_UNCI.dcm"
+sha256 = "b7556a5414d5ed6bd0359b8222eda10efcce81762428848d9a3ac6be5b55cb6c"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/US1_UNCR.dcm"
+source = "pydicom-data"
+path = "US1_UNCR.dcm"
+sha256 = "af5a66e40cd49d15dfbf7b78c850eba0662bdc7339339c3fa13f123a57e812cb"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/bad_sequence.dcm"
+source = "pydicom-data"
+path = "bad_sequence.dcm"
+sha256 = "0677915e5c3e8c98498eb3d1b726ccf38ba0d8ada657c8ca7fe1b8b9b5890f4f"
+class = "bad"
+transfer_syntax = "JPEGLosslessSV1"
+note = "Malformed sequence (pydicom-data)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/color-pl.dcm"
+source = "pydicom-data"
+path = "color-pl.dcm"
+sha256 = "16bfc3134e59d789985efddfc70d924420b16e1c6d1f21c960bb4544c9e9dbf9"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/color-px.dcm"
+source = "pydicom-data"
+path = "color-px.dcm"
+sha256 = "bf10a89f277743ea337b7c4741efa0709a086f0161e1ff2b94cff01e428047e4"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/color3d_jpeg_baseline.dcm"
+source = "pydicom-data"
+path = "color3d_jpeg_baseline.dcm"
+sha256 = "c8798b8abf8ae0a18e8c9952e7c7f75f3cc8465234b1b63f9e3ba3bebb9d5625"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/eCT_Supplemental.dcm"
+source = "pydicom-data"
+path = "eCT_Supplemental.dcm"
+sha256 = "0a4c3aa02d1b0b4826daa5ffe85ef13be83c1433842a9a98b901e075136dd86f"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/emri_small.dcm"
+source = "pydicom-data"
+path = "emri_small.dcm"
+sha256 = "151233ec63f64ebb63b979df51aa827cd612a53422c073f6ef341770c7bc9a56"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/emri_small_RLE.dcm"
+source = "pydicom-data"
+path = "emri_small_RLE.dcm"
+sha256 = "93c19bca3fb6b7202dcd067de8d16cb6b3f7c6e9a0632e474aab81175ee45266"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/emri_small_big_endian.dcm"
+source = "pydicom-data"
+path = "emri_small_big_endian.dcm"
+sha256 = "8e18ed3542bc4df70dc6acda87eab5095b19e2b4c1b7fb72ba457e7c217b1ab7"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/emri_small_jpeg_2k_lossless.dcm"
+source = "pydicom-data"
+path = "emri_small_jpeg_2k_lossless.dcm"
+sha256 = "b2b4063359a08ed3b0afa9f4e4f72f84af79e5116515b446d9a30da9dc7f1888"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/emri_small_jpeg_2k_lossless_too_short.dcm"
+source = "pydicom-data"
+path = "emri_small_jpeg_2k_lossless_too_short.dcm"
+sha256 = "8742a49b7d02dedb11e7926d30900a415c42efeff02a64a0aa0f0873cf6da582"
+class = "bad"
+note = "Deliberately truncated inside the Pixel Data (pydicom-data)."
+expect = { parse = { error = "Token.UnterminatedPixelData" } }
+
+[[file]]
+id = "pydicom-data/emri_small_jpeg_ls_lossless.dcm"
+source = "pydicom-data"
+path = "emri_small_jpeg_ls_lossless.dcm"
+sha256 = "24de03c9c0f8b5aa75d7fbcc894f94e612b66702175b4936589a0849ec9f87b4"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/explicit_VR-UN.dcm"
+source = "pydicom-data"
+path = "explicit_VR-UN.dcm"
+sha256 = "28c4a61022d7dbebec97e2f1bbdad0ed097bee2c62727c26a3f3720248c9c6e7"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/gdcm-US-ALOKA-16.dcm"
+source = "pydicom-data"
+path = "gdcm-US-ALOKA-16.dcm"
+sha256 = "f1a2d5f7c4ffe87dc589b12738084099fe44a436f6980f5d7e96a026ad356d65"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/gdcm-US-ALOKA-16_big.dcm"
+source = "pydicom-data"
+path = "gdcm-US-ALOKA-16_big.dcm"
+sha256 = "2a801cbd7bd04ed28b9c14c7a8edb04b43384e38f00574e27c0fab8f4aa62db4"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver.dcm"
+source = "pydicom-data"
+path = "liver.dcm"
+sha256 = "4f8fb316b6df067bdf2ef7bc2385fd571ad5be67e171aed3ed902a71293d9d5c"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_deflate.dcm"
+source = "pydicom-data"
+path = "liver_deflate.dcm"
+sha256 = "125601ebad68bed95b2e726557a3732397604b171ad84e808818b92019b13e42"
+class = "good"
+transfer_syntax = "DeflatedImageFrameCompression"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_expb.dcm"
+source = "pydicom-data"
+path = "liver_expb.dcm"
+sha256 = "fe3323f3f4a2166e4c5305a2380a035a66504197f3f01a6e2b50bbd9814721d5"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_j2k.dcm"
+source = "pydicom-data"
+path = "liver_j2k.dcm"
+sha256 = "49f63dc1dd039d6cb535021b54d1c20791ac5aa24ec138bf309fa1728c1ec98c"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_nonbyte_aligned.dcm"
+source = "pydicom-data"
+path = "liver_nonbyte_aligned.dcm"
+sha256 = "9f45d4a7775834180c5dc19ad141de1dc2439d26f3ac1f9aa869ccb91296a8ec"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_nonbyte_aligned_deflate.dcm"
+source = "pydicom-data"
+path = "liver_nonbyte_aligned_deflate.dcm"
+sha256 = "986863c4472c8d3d3a421b04fc9b526aebc15db827f2f497dbcb7e544eb78dc3"
+class = "good"
+transfer_syntax = "DeflatedImageFrameCompression"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_nonbyte_aligned_j2k.dcm"
+source = "pydicom-data"
+path = "liver_nonbyte_aligned_j2k.dcm"
+sha256 = "9e249e56499594b64b75662f950a02e1e84a012830980c65eb9263fe63c06070"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_nonbyte_aligned_rle.dcm"
+source = "pydicom-data"
+path = "liver_nonbyte_aligned_rle.dcm"
+sha256 = "6fb99a01647f3872b09a901b9bb6c06bf0c0ec11311eca46d792ee25ad29c256"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/liver_rle.dcm"
+source = "pydicom-data"
+path = "liver_rle.dcm"
+sha256 = "33c04d95bdbfd05c56812f9d0a8705ad038acbe1a61c740f3cac2b6af2de4fbb"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/mlut_18.dcm"
+source = "pydicom-data"
+path = "mlut_18.dcm"
+sha256 = "9c65b39df55dc46a4670f76e0ec1093d097206ed46c2d7e23b8051c87ef0228b"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/parametric_map_double_float.dcm"
+source = "pydicom-data"
+path = "parametric_map_double_float.dcm"
+sha256 = "a41e0b78b05e543a2448e22435858f9ca8d5f94807d7b391b93b4bca80e23a22"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/parametric_map_float.dcm"
+source = "pydicom-data"
+path = "parametric_map_float.dcm"
+sha256 = "957f34397c26d82f7a90cad7a653ce0f7238f4be6aa9dfa9a33bae5dc2ce7e23"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "pydicom-data/vlut_04.dcm"
+source = "pydicom-data"
+path = "vlut_04.dcm"
+sha256 = "64f54c0f490ce3fa2faac0a90a7ca0166caa025f8fdcfbe181906387a7867c27"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+# --- wg04 ------------------------------------------------------------------------------------
+
+[[file]]
+id = "wg04/J2KI/CT1_J2KI"
+source = "wg04"
+path = "J2KI/CT1_J2KI"
+sha256 = "ee5cb9fa931ac6d31a67cd8b58d05d7e6d5212f4666ba41c2b3ece9a069c2738"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/CT2_J2KI"
+source = "wg04"
+path = "J2KI/CT2_J2KI"
+sha256 = "5807c6f052944339d06ef387208a5512a5a69692c814b7fb33006a7ceac99071"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/MG1_J2KI"
+source = "wg04"
+path = "J2KI/MG1_J2KI"
+sha256 = "e7539dd3014746890e9c2341149523fbb1a8dfef4b6f8ae2927a070091464257"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/MR1_J2KI"
+source = "wg04"
+path = "J2KI/MR1_J2KI"
+sha256 = "ee43a6b22c478a5707515119449cc2a03e43376066468cc1ff9cbc3cc215d7e4"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/MR3_J2KI"
+source = "wg04"
+path = "J2KI/MR3_J2KI"
+sha256 = "f9c5cee35a52494d060176a1fddb287445a9822e18fb554982dd42afd3044a10"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/MR4_J2KI"
+source = "wg04"
+path = "J2KI/MR4_J2KI"
+sha256 = "34314e1b6c43940e7621244288b8d3287080ea5a5a0e9f84ab2eab994ce43828"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/NM1_J2KI"
+source = "wg04"
+path = "J2KI/NM1_J2KI"
+sha256 = "236806a555c0ccc9dc3310ff45512176e4ca4db59be44174c1b8d1fd80e2a7aa"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/RG2_J2KI"
+source = "wg04"
+path = "J2KI/RG2_J2KI"
+sha256 = "71ecab3798eeb3dc3a4c4c644f6d426c7f13674ec0fb700605c0b3115383fc71"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/SC1_J2KI"
+source = "wg04"
+path = "J2KI/SC1_J2KI"
+sha256 = "d766e76d21670a7bbbd683dc908ac41e4b2c4fc3e5d37ced88925a834cfca587"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/VL1_J2KI"
+source = "wg04"
+path = "J2KI/VL1_J2KI"
+sha256 = "0affe7a7ebe8438548f5105f5a5f5776796e138e0b772817c06c1f8afb537854"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/VL2_J2KI"
+source = "wg04"
+path = "J2KI/VL2_J2KI"
+sha256 = "dd57aef4882e008bfea74bfc86aed15a6a5b7313ff3cc809bf6202159ebc3a4b"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/VL3_J2KI"
+source = "wg04"
+path = "J2KI/VL3_J2KI"
+sha256 = "aec99f1e212b9d1ce320a56d419bf2efdf1307f0c5d8b76fddcd5c33c6249378"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/VL4_J2KI"
+source = "wg04"
+path = "J2KI/VL4_J2KI"
+sha256 = "2beab0612f82bbf690fd22bd71efc91a7f01ca2bb3a43b25fa63a2b282662148"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/VL5_J2KI"
+source = "wg04"
+path = "J2KI/VL5_J2KI"
+sha256 = "b1ce311af7dfe6194929328b6988082d67cae6fa71ef4235f2885f0eace7a6d6"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/VL6_J2KI"
+source = "wg04"
+path = "J2KI/VL6_J2KI"
+sha256 = "dea4fa96af7140da2766d689e1f1d159e0cdc1631564a6b49a2909959caf1c3a"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KI/XA1_J2KI"
+source = "wg04"
+path = "J2KI/XA1_J2KI"
+sha256 = "24fa42e4a19ccb8f32115969fe413d5e440bcc239eb3c1da7b3b8900530890f9"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/CT1_J2KR"
+source = "wg04"
+path = "J2KR/CT1_J2KR"
+sha256 = "121f77705f8e26eefaacafe0d7becc8dd42c9b5553e3dcb904283d9a96c9f16a"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/CT2_J2KR"
+source = "wg04"
+path = "J2KR/CT2_J2KR"
+sha256 = "95620ff3d0e506226853507d4a44c4b7ac6dc49fd1dd13460ed97a47e184ad03"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/MG1_J2KR"
+source = "wg04"
+path = "J2KR/MG1_J2KR"
+sha256 = "1caf511a11d5c592785b442f0a925fdefb670b4286deb01b9ab81f97bf620a33"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/MR1_J2KR"
+source = "wg04"
+path = "J2KR/MR1_J2KR"
+sha256 = "7cc23fdb217dc81ec14aecbe6e8e0837fa2fb3710f1873417de5afe876cf4245"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/MR3_J2KR"
+source = "wg04"
+path = "J2KR/MR3_J2KR"
+sha256 = "d0def9effbec263a4b2d301ba907a1d62969dde6757927cc1a0c5f4906c16cfb"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/MR4_J2KR"
+source = "wg04"
+path = "J2KR/MR4_J2KR"
+sha256 = "d2f50d4f54df409c12dc50f15b4ea6f135c687e0457e2fd2ed6a0982e6c022e0"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/NM1_J2KR"
+source = "wg04"
+path = "J2KR/NM1_J2KR"
+sha256 = "24552c24921274d59b0218e86d1f6c1e6ebb2a5b7716d15229ff98edc50a4ab4"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/RG2_J2KR"
+source = "wg04"
+path = "J2KR/RG2_J2KR"
+sha256 = "fb86f947211873ddf6caa3b46204ad64987d9a498885d19258e072c9cee32998"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/SC1_J2KR"
+source = "wg04"
+path = "J2KR/SC1_J2KR"
+sha256 = "6b58681001784c2bd46bd7442f9557e51b7fa1dc912c50622e8b7c3623638a20"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/VL1_J2KR"
+source = "wg04"
+path = "J2KR/VL1_J2KR"
+sha256 = "eee914f936a63b9040f0955e31c284a39a97e70fa2d454a86f61e0352ede8515"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/VL2_J2KR"
+source = "wg04"
+path = "J2KR/VL2_J2KR"
+sha256 = "42bd2775fcaf1401ebc71e84056b5c6a7d257e62044e3cf0344dde8ce1ada3d0"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/VL3_J2KR"
+source = "wg04"
+path = "J2KR/VL3_J2KR"
+sha256 = "29720969dc6b5d090ae370488590db41af6d204b20a8d64cacb1194ec39a7cec"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/VL4_J2KR"
+source = "wg04"
+path = "J2KR/VL4_J2KR"
+sha256 = "2febdb153413f2e635a7000fafb2724725336005e2e02b58bb7123110870bc58"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/VL5_J2KR"
+source = "wg04"
+path = "J2KR/VL5_J2KR"
+sha256 = "f5b32747b47a1c2eb0cd1b554a25273aa6a0760d0937ecfb2e7ebd1721b90be5"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/VL6_J2KR"
+source = "wg04"
+path = "J2KR/VL6_J2KR"
+sha256 = "1d19d411e953b6715e3da6f5dbd173a113bf5d46f075263badb4fe1d7f3c21cc"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/J2KR/XA1_J2KR"
+source = "wg04"
+path = "J2KR/XA1_J2KR"
+sha256 = "5f0539e8963b842915e22f819ec738547c4835acf128e55b19a3dea2ffe08d8c"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/CT1_JLSL"
+source = "wg04"
+path = "JLSL/CT1_JLSL"
+sha256 = "9d848ee70d48e43924eb821bb28e5bbd94035473db7aad6d6e86a37d48f98ae3"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/CT2_JLSL"
+source = "wg04"
+path = "JLSL/CT2_JLSL"
+sha256 = "a7da533cf2f0910b5de6cdb611a1404fd07929b0c3f6aed875dbdf5d0a17e100"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/MG1_JLSL"
+source = "wg04"
+path = "JLSL/MG1_JLSL"
+sha256 = "0ebf776c9a3a4b1dbdcd46c5ce41a6c3ed883eab4ae0d3c966d951581b247141"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/MR1_JLSL"
+source = "wg04"
+path = "JLSL/MR1_JLSL"
+sha256 = "4a3dea4fb4eff1faf01e93caed1832d7f9f0ea7e826d2a6dd50559da3f441d6b"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/MR2_JLSL"
+source = "wg04"
+path = "JLSL/MR2_JLSL"
+sha256 = "abce0865143bd15936a9c4dd86c752a0ee55a54ae84a988d76641a4abf7ef129"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/MR3_JLSL"
+source = "wg04"
+path = "JLSL/MR3_JLSL"
+sha256 = "481217d8ba42b8eafd7321316ffb8ca3cc60d2b226aa05e68c8169253f848570"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/MR4_JLSL"
+source = "wg04"
+path = "JLSL/MR4_JLSL"
+sha256 = "4c5c63ec7b3877e2ed5227217aff133fc0bc5dc8bdfae94aedc0604255eb108b"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/NM1_JLSL"
+source = "wg04"
+path = "JLSL/NM1_JLSL"
+sha256 = "b38d1dd5d714f318490bee83060b58296e82099d9d338007db8b6c79af68b1a0"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/RG1_JLSL"
+source = "wg04"
+path = "JLSL/RG1_JLSL"
+sha256 = "ab2e7eb94e53f68352ed4d4569417cf07917c96ec7deb1710c381a5f607e0ce1"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/RG2_JLSL"
+source = "wg04"
+path = "JLSL/RG2_JLSL"
+sha256 = "34e9a853fdf326d0cc89b2ae132c2b04a0384da7c37a4b3a9c98d9dcb725b009"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/RG3_JLSL"
+source = "wg04"
+path = "JLSL/RG3_JLSL"
+sha256 = "4d3b746958119ab0b84f7789ea2830e141b5ba8835b3df147d4a9f19c132d476"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/SC1_JLSL"
+source = "wg04"
+path = "JLSL/SC1_JLSL"
+sha256 = "4b743d0b3d82a62c3950d68d4bcefa01b17e3ab06be1436aede8ef5143b9c54f"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSL/XA1_JLSL"
+source = "wg04"
+path = "JLSL/XA1_JLSL"
+sha256 = "2296005f4a4d57b757e164755f5baccf3ef6577d7fba6fdf06fcf5d193653c49"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/CT1_JLSN"
+source = "wg04"
+path = "JLSN/CT1_JLSN"
+sha256 = "98dee161acfc65a65987f5066cd3cbe9d7f8d182645f2417f9564c262066f144"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/CT2_JLSN"
+source = "wg04"
+path = "JLSN/CT2_JLSN"
+sha256 = "d9176e6d639ad835aaddd65c0d9198a296b0edf02f85b6fb62adcee9e752da66"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/MG1_JLSN"
+source = "wg04"
+path = "JLSN/MG1_JLSN"
+sha256 = "74d908d8bc960c7b6f2d96a54b95288c7165e00835334bcabf867dad082f672c"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/MR1_JLSN"
+source = "wg04"
+path = "JLSN/MR1_JLSN"
+sha256 = "1c0725a47387de92b32ad498cc910bcf3307756ad618901e7a8a4cd008f48ef2"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/MR2_JLSN"
+source = "wg04"
+path = "JLSN/MR2_JLSN"
+sha256 = "4202ebf23ecb47cb74fac538a9365f1e511edce4f7c515e93f6dfbb4c524ea33"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/MR3_JLSN"
+source = "wg04"
+path = "JLSN/MR3_JLSN"
+sha256 = "2a4ac9d2dde60831991e565d83738b4a638f0bd4ccfb592ee07904acc9ab96a9"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/MR4_JLSN"
+source = "wg04"
+path = "JLSN/MR4_JLSN"
+sha256 = "c2b5e6dce8eb8be2b20073613bece70d39c16ca13b516d6ddd689bff40987d1c"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/NM1_JLSN"
+source = "wg04"
+path = "JLSN/NM1_JLSN"
+sha256 = "3c974270eca06e332277d159f4353e6b0ebbd787ffd8ee04dc4556526c90f5c9"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/RG1_JLSN"
+source = "wg04"
+path = "JLSN/RG1_JLSN"
+sha256 = "e04e2bdd3b433d7f76f63c60d50bb5ad9564c3cddcf2e8fcb6efb8801806af4e"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/RG2_JLSN"
+source = "wg04"
+path = "JLSN/RG2_JLSN"
+sha256 = "af270ba7b1c8a221110f1eee33ef25717e763732b21621ee857fa2b8a99fd7e4"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/RG3_JLSN"
+source = "wg04"
+path = "JLSN/RG3_JLSN"
+sha256 = "63f877b43c3b4d8ff557b39b39d0890e493a8b9f8d1ffae3eb2b2e5fcf5c854f"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/SC1_JLSN"
+source = "wg04"
+path = "JLSN/SC1_JLSN"
+sha256 = "acc5b413b9b0cd6cdb658ffbdb8fe5d074e4d0cbc7e9635637cb104727431e1a"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JLSN/XA1_JLSN"
+source = "wg04"
+path = "JLSN/XA1_JLSN"
+sha256 = "b78c433ca4445bbd47981d110114020b99b5c041301e3348b8af4a5123ebdc3f"
+class = "good"
+transfer_syntax = "JPEGLSNearLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/CT1_JPLL"
+source = "wg04"
+path = "JPLL/CT1_JPLL"
+sha256 = "cd3adca021b00a3556c8089d12bfaa7b2640419153c77961f4745125dd7219fc"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/CT2_JPLL"
+source = "wg04"
+path = "JPLL/CT2_JPLL"
+sha256 = "0db74e1c44d1f1bfd54f777a8a5a3f9ecf48b3f5811fbd904160d7df32d34bea"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/MG1_JPLL"
+source = "wg04"
+path = "JPLL/MG1_JPLL"
+sha256 = "74e4b966f2982194b062ad8fbf6e26ec358519df85c2e85ffcc5a7417ec340ad"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/MR1_JPLL"
+source = "wg04"
+path = "JPLL/MR1_JPLL"
+sha256 = "c45e6f2a88e8d7ee343f4d7ea1d13666cb3111da43e6b5aa013e20764d4a1e87"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/MR2_JPLL"
+source = "wg04"
+path = "JPLL/MR2_JPLL"
+sha256 = "43e93052b96bbfb44a7a429b189e0abee0cd146d4d362deb0c0403ed8ae5c383"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/MR3_JPLL"
+source = "wg04"
+path = "JPLL/MR3_JPLL"
+sha256 = "cd00960524708cfb9517f1f4abf65e784c587aadd99ad11cfcdb34d04eb224b5"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/MR4_JPLL"
+source = "wg04"
+path = "JPLL/MR4_JPLL"
+sha256 = "a01eff905b351a408f0458932440ec9979da3277bfed94f909cf82bf2abb3051"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/RG1_JPLL"
+source = "wg04"
+path = "JPLL/RG1_JPLL"
+sha256 = "466a7fdf51f048102140fd36efff56db30e2099d424783d50e92615469abd85d"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/RG2_JPLL"
+source = "wg04"
+path = "JPLL/RG2_JPLL"
+sha256 = "a147786db235221421522c9172d50b437741f0d713f2ad6252f673d453d1dbb4"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/RG3_JPLL"
+source = "wg04"
+path = "JPLL/RG3_JPLL"
+sha256 = "446803e262feb66afbfe97ba60452d6726aba9b968fe5b3005f5f595cb3da762"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/SC1_JPLL"
+source = "wg04"
+path = "JPLL/SC1_JPLL"
+sha256 = "949ab5b4dafd41cc3ed20aad6a1e979a516751947b879adebf1bb9e9fdb16ac8"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLL/XA1_JPLL"
+source = "wg04"
+path = "JPLL/XA1_JPLL"
+sha256 = "94f21a860a274b9df68d2cfdafe5d5a2c93a123a369f1b7c352ba16c259af129"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/MG1_JPLY"
+source = "wg04"
+path = "JPLY/MG1_JPLY"
+sha256 = "cfbccc760ad9ff851e87842b0f090caa38ca0ba623919d26a48462eb69654bb5"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/MR1_JPLY"
+source = "wg04"
+path = "JPLY/MR1_JPLY"
+sha256 = "3a6d42cf5c973b0523558c0322afd135eb7d1d332a4f718bfe8549dce1399014"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/MR2_JPLY"
+source = "wg04"
+path = "JPLY/MR2_JPLY"
+sha256 = "1e7c43a80392f52596a32dd5dd8bb0f7717b16a7e75e96962b8a0e6cb5776530"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/MR3_JPLY"
+source = "wg04"
+path = "JPLY/MR3_JPLY"
+sha256 = "d259cdeeb7534325143344af1d6da7f215e14862f27aa5251f4b9acd75b8c154"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/MR4_JPLY"
+source = "wg04"
+path = "JPLY/MR4_JPLY"
+sha256 = "ec73206c6dc99648ea43cd8a006ae226a82e11078ef14945e666021359783ba7"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/RG2_JPLY"
+source = "wg04"
+path = "JPLY/RG2_JPLY"
+sha256 = "65c2f33d35968b4a59e6aa11e7c4c169674b5ed626a7b79f4bf042a8007fe54d"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/RG3_JPLY"
+source = "wg04"
+path = "JPLY/RG3_JPLY"
+sha256 = "f26b5ef74e8b66d5221d69a46251e387f15ff9ba8a8d9e5bd5093216843c0eb5"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/SC1_JPLY"
+source = "wg04"
+path = "JPLY/SC1_JPLY"
+sha256 = "a0c55225e496cbd71255e433b3f3292fe393d72664028563bfee60b99f6b803a"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/JPLY/XA1_JPLY"
+source = "wg04"
+path = "JPLY/XA1_JPLY"
+sha256 = "816cdcb324a326cbe792e5fdfbe866977bb612089c6fbb589ecc5e36344fdfd3"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/CT1_UNC"
+source = "wg04"
+path = "REF/CT1_UNC.zst"
+sha256 = "bc92908fb936c20b29582a3db31dd0b787246d5213bb8822dc964a45d6a65d9a"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/CT2_UNC"
+source = "wg04"
+path = "REF/CT2_UNC.zst"
+sha256 = "21419e47daa53f1b8cc12e301cf7a35f7c3284857fae287eed167a2bbba32ce2"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/MG1_UNC"
+source = "wg04"
+path = "REF/MG1_UNC.zst"
+sha256 = "4d0a56a41b3196877f01f7706bb09dee9a3c096b780ebd80c8fefd134068bd18"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/MR1_UNC"
+source = "wg04"
+path = "REF/MR1_UNC.zst"
+sha256 = "86d90934f913d06232136ad1812681fb25d0695fb99ab673187203b4d93063f2"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/MR3_UNC"
+source = "wg04"
+path = "REF/MR3_UNC.zst"
+sha256 = "cbf01511482dcef93d749a3a940a48956b236a0ea2a2b6422990422f7f5fae98"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/MR4_UNC"
+source = "wg04"
+path = "REF/MR4_UNC.zst"
+sha256 = "0b8dc433fd658aab18426e83e069c4dac25ac1e16db210e29b5afc3844310a23"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/NM1_UNC"
+source = "wg04"
+path = "REF/NM1_UNC.zst"
+sha256 = "7eaf7a4ce14005a724a581da37572d8288d3ee8d821bc6dfe05779590a7e140a"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/RG2_UNC"
+source = "wg04"
+path = "REF/RG2_UNC.zst"
+sha256 = "eb3450c8f37d1b4ee38c8587b9fd17ce423bc27bd55636cf99d141097866891f"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/SC1_UNC"
+source = "wg04"
+path = "REF/SC1_UNC.zst"
+sha256 = "0589dd81c55b632c845327860aee3884f1fffe4a24a607aeb09e5f234f3d78a6"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/VL1_UNC"
+source = "wg04"
+path = "REF/VL1_UNC.zst"
+sha256 = "19848d1cf6ca3ae66c167929b8ddade91d576bf4d21ab686057c253815d54a19"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/VL2_UNC"
+source = "wg04"
+path = "REF/VL2_UNC.zst"
+sha256 = "71d9d5f321c67c020d90b493c3f4378ba53723f147af9f3de93bcbbc74ad7c97"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/VL3_UNC"
+source = "wg04"
+path = "REF/VL3_UNC.zst"
+sha256 = "9093e6aebae451194e2bdca67b6d910fe0e1c4e5d687106e04e65a9d30983552"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/VL4_UNC"
+source = "wg04"
+path = "REF/VL4_UNC.zst"
+sha256 = "80d888624a2ac567350de1150ea238966302816886aa56b734e31707b8eb3376"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/VL5_UNC"
+source = "wg04"
+path = "REF/VL5_UNC.zst"
+sha256 = "1a751748e5b91b31fca77484640afebcdb09583bd18c1739c28efb9f0720aa3f"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/VL6_UNC"
+source = "wg04"
+path = "REF/VL6_UNC.zst"
+sha256 = "5f45e8e4ca404bd7e4f55f3b95a899cf3a14012ce5229ef6f82223940e8e695e"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/REF/XA1_UNC"
+source = "wg04"
+path = "REF/XA1_UNC.zst"
+sha256 = "3b3b719e241f2365e9dfb585426f0e378db47aa5e0c42476aba43144b5656fb8"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/CT1_RLE"
+source = "wg04"
+path = "RLE/CT1_RLE"
+sha256 = "d87ebd3e2e728ff8257f083d0629134f5e1e5d155bafb6fa0ef4840af1d90f01"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/CT2_RLE"
+source = "wg04"
+path = "RLE/CT2_RLE"
+sha256 = "8df23792fec23d6d5e6fb9e2f8548ef5f8f7c10a0e4b8b63cedd72c340ffead3"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/MG1_RLE"
+source = "wg04"
+path = "RLE/MG1_RLE"
+sha256 = "7c867028dfb05b2bdfc596d0966298243a47354c72c302e227b8939670bbe2a9"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/MR1_RLE"
+source = "wg04"
+path = "RLE/MR1_RLE"
+sha256 = "c40c2da8d6f8d8815c0ff67bf519e71a4202d975d4d76fd3d719222010da2b57"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/MR2_RLE"
+source = "wg04"
+path = "RLE/MR2_RLE"
+sha256 = "8afb8568563895a81da870695ba2a2c54b80a1f57950c6e2507dca77891285e5"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/MR3_RLE"
+source = "wg04"
+path = "RLE/MR3_RLE"
+sha256 = "c0fc8a81a8f0fd5b352b457302f915d5bc157cb09ac4f480811d5282b3f7b7aa"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/MR4_RLE"
+source = "wg04"
+path = "RLE/MR4_RLE"
+sha256 = "c50da475afc366dd2bd194d65315731cd99665bbffe37891927d3715efcb99db"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/NM1_RLE"
+source = "wg04"
+path = "RLE/NM1_RLE"
+sha256 = "550bcb521853cf0791130de4268448c3158bd786a11f3dc6dd54b66d1de2ed77"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/RG1_RLE"
+source = "wg04"
+path = "RLE/RG1_RLE"
+sha256 = "4d3366fad1ef9bd9a1b44841d0148c40c4e2e45d16948e8642aae214c65d0dd9"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/RG2_RLE"
+source = "wg04"
+path = "RLE/RG2_RLE"
+sha256 = "d80dab6c9d05a6925d388b07093cff75284171d0cefcbcd04201a0423051aadc"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/RG3_RLE"
+source = "wg04"
+path = "RLE/RG3_RLE"
+sha256 = "6d63f282b70a964e8fb4aa084978a36305a892640314553547021baf991f58be"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/SC1_RLE"
+source = "wg04"
+path = "RLE/SC1_RLE"
+sha256 = "d9ffae0840edbd57f99da12c83237a60231c6332ebe2d952b40a0c05b97f34ba"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/US1_RLE"
+source = "wg04"
+path = "RLE/US1_RLE"
+sha256 = "6e44f53c164a4cfb79c1d14f3a1bd085f9ba36f5d696ce1730137f5bf7ddbbc3"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/VL1_RLE"
+source = "wg04"
+path = "RLE/VL1_RLE"
+sha256 = "670ded567a804996060fb3f0c4c483f4363cbbaa42b53f958914fce079c3434b"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/VL2_RLE"
+source = "wg04"
+path = "RLE/VL2_RLE"
+sha256 = "a36ac72ffd480a0345530bb3a7999ef6037102e96d257b60789b8a87092513fe"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/VL3_RLE"
+source = "wg04"
+path = "RLE/VL3_RLE"
+sha256 = "425b1d34dea09a7f7826d7a0814b8184df646f4440d9838b2776554e42a30965"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/VL4_RLE"
+source = "wg04"
+path = "RLE/VL4_RLE"
+sha256 = "ab690160de273c844bb11eacbd80a00e86e8ffadca65afdda654a89d20d8cd47"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/VL5_RLE"
+source = "wg04"
+path = "RLE/VL5_RLE"
+sha256 = "f635d329eac85313450c48bd00cff3de77e8c83a12619321996ac311ee40f4eb"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/VL6_RLE"
+source = "wg04"
+path = "RLE/VL6_RLE"
+sha256 = "5c096e6322fe97e10d08c7301c658a76f28f6184700794f10e816ebb8bb010f1"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "wg04/RLE/XA1_RLE"
+source = "wg04"
+path = "RLE/XA1_RLE"
+sha256 = "e9c89f2bb83c73f545d4962b2de9b0f0d01771255a9f93dccfd55746f7c4384d"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+# --- gdcm ------------------------------------------------------------------------------------
+
+[[file]]
+id = "gdcm/00191113.dcm"
+source = "gdcm"
+path = "00191113.dcm"
+sha256 = "75bb1d54b5293ff3d9e2076999b08e3d1e5fed7ce1e7a6a29388e05e03f252c7"
+class = "bad"
+transfer_syntax = "JPEGLosslessSV1"
+note = "An odd-length Pixel Data fragment (PS3.5 Annex A.4 requires even lengths)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/012345.002.050.dcm"
+source = "gdcm"
+path = "012345.002.050.dcm"
+sha256 = "2f590b380040aec57657f1a0087a923bed486d5c5f8410011f814317a85254c8"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/05115014-mr-siemens-avanto-syngo-with-palette-icone.dcm"
+source = "gdcm"
+path = "05115014-mr-siemens-avanto-syngo-with-palette-icone.dcm"
+sha256 = "740f70a68325e9f01a7bd29fad183a872d98f942f10bf2f8d7bed17b4042dbff"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/05148044-mr-siemens-avanto-syngo.dcm"
+source = "gdcm"
+path = "05148044-mr-siemens-avanto-syngo.dcm"
+sha256 = "1e5ec4cf5ac8fe5d729b18d050259c77db428c12cd8782b615ce4f6274e1b3d3"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/3E768EB7.dcm"
+source = "gdcm"
+path = "3E768EB7.dcm"
+sha256 = "8da60eac742c8bf6699ba6084a57e22b904d72a5d6c214b5ee9d4649324f02ef"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/ACUSON-24-YBR_FULL-RLE-b.dcm"
+source = "gdcm"
+path = "ACUSON-24-YBR_FULL-RLE-b.dcm"
+sha256 = "0e1185e78921f6288044fc4872e9b8ad261dbcff519eab8c40c7bfbaf8459317"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/ACUSON-24-YBR_FULL-RLE.dcm"
+source = "gdcm"
+path = "ACUSON-24-YBR_FULL-RLE.dcm"
+sha256 = "d7fdd5eae02404674de17ab6148d277c583cc3000e359a3e31ba798857fe3f85"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/ALOKA_SSD-8-MONO2-RLE-SQ.dcm"
+source = "gdcm"
+path = "ALOKA_SSD-8-MONO2-RLE-SQ.dcm"
+sha256 = "f1bb7f705d7446054cd82b01392bc36792b3e0e743da78722381ee63b324543b"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/AMIInvalidPrivateDefinedLengthSQasUN.dcm"
+source = "gdcm"
+path = "AMIInvalidPrivateDefinedLengthSQasUN.dcm"
+sha256 = "15ae29fa61caa2db6f05f46a0bee9045bcb3ad56fe97f2a9444cf53fd8b2bcb0"
+class = "bad"
+transfer_syntax = "ExplicitVRLittleEndian"
+note = "Private defined-length SQ written as UN (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/BugGDCM2_UndefItemWrongVL.dcm"
+source = "gdcm"
+path = "BugGDCM2_UndefItemWrongVL.dcm"
+sha256 = "f99fe81a59d583731fb5f76afd316a7e2bc4fc885714abee67d838ebef33299e"
+class = "bad"
+note = "File Meta Information not in Explicit VR Little Endian; undefined-length item with a wrong VL (per GDCM file name)."
+expect = { parse = { error = "Decode.UnknownVr" } }
+
+[[file]]
+id = "gdcm/Bug_Siemens_PrivateIconNoItem.dcm"
+source = "gdcm"
+path = "Bug_Siemens_PrivateIconNoItem.dcm"
+sha256 = "8727ad01ff3810ced96d44a6848589eeb63c1fd8a723cb30a7f455f0ec2d3059"
+class = "bad"
+note = "Private icon sequence without its Item (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/CR-MONO1-10-chest.dcm"
+source = "gdcm"
+path = "CR-MONO1-10-chest.dcm"
+sha256 = "ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/CT-MONO2-12-lomb-an2.acr"
+source = "gdcm"
+path = "CT-MONO2-12-lomb-an2.acr"
+sha256 = "f1c73d480044694d28ef6ccf910805ef871bfb972d0f5a35257d60bda02b033e"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/CT-MONO2-16-ankle.dcm"
+source = "gdcm"
+path = "CT-MONO2-16-ankle.dcm"
+sha256 = "731269508545fcec507484bc60c6dd5935698c8828397dd2413c8bb025959053"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/CT-MONO2-16-brain.dcm"
+source = "gdcm"
+path = "CT-MONO2-16-brain.dcm"
+sha256 = "0a2c2a3f5dde073597739a95ac88ad839d78dc847a4759fd50c4f8cbc2982cb8"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/CT-MONO2-16-chest.dcm"
+source = "gdcm"
+path = "CT-MONO2-16-chest.dcm"
+sha256 = "ec8bff8dd3a255280b3832d04e4f272e807b95258fcf292190f1230ed4c8f04a"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/CT-MONO2-16-ort.dcm"
+source = "gdcm"
+path = "CT-MONO2-16-ort.dcm"
+sha256 = "c71800ed570444cd56ecfe9d5bc76ebfbc4454b2517f23436ff7e22014806197"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/CT-MONO2-8-abdo.dcm"
+source = "gdcm"
+path = "CT-MONO2-8-abdo.dcm"
+sha256 = "aaf3ad5402430bcf31d4c2436f966aad420cc03a5cfff2326596950f44f54284"
+class = "bad"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "Spaces inside a UID value (PS3.5 §9.1)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/CT-SIEMENS-Icone-With-PaletteColor.dcm"
+source = "gdcm"
+path = "CT-SIEMENS-Icone-With-PaletteColor.dcm"
+sha256 = "62b67a10dbf572cf94289a151e384ea568c616b7074f49e9dbfb434feddbd34d"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/CT-SIEMENS-MissingPixelDataInIconSQ.dcm"
+source = "gdcm"
+path = "CT-SIEMENS-MissingPixelDataInIconSQ.dcm"
+sha256 = "2ae0cea21d91abc5fd4813294cf36627126f06ce9dacf660b53959dcbd96d955"
+class = "bad"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "Icon Image Sequence item without Pixel Data (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/CT_16b_signed-UsedBits13.dcm"
+source = "gdcm"
+path = "CT_16b_signed-UsedBits13.dcm"
+sha256 = "d593f8ff08c99d0a451751e73c9db99b51e6e076bc2b50307fad214cb302767f"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/DCMTK_JPEGExt_12Bits.dcm"
+source = "gdcm"
+path = "DCMTK_JPEGExt_12Bits.dcm"
+sha256 = "733b4901d663ae4c36a3f9a0f7cf2934912a350d7a0bb384e198360436bee9e1"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/DICOMDIR"
+source = "gdcm"
+path = "DICOMDIR"
+sha256 = "08f60807b01268bf96ee6fc5ab37854df5ce5c6d2c003ab51b523ce2a1dcefbe"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/DICOMDIR-Philips-EasyVision-4200-Entries"
+source = "gdcm"
+path = "DICOMDIR-Philips-EasyVision-4200-Entries"
+sha256 = "a55ac49ef4b4548562119d246953916f590f615c43ad4ce0b6c29042431267c4"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/DICOMDIR_MR_B_VA12A"
+source = "gdcm"
+path = "DICOMDIR_MR_B_VA12A"
+sha256 = "a4e58f1ba12aaa1b744d04960b45d52b24c8bad27c8ae305902ef4c6366d5a81"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/DMCPACS_ExplicitImplicit_BogusIOP.dcm"
+source = "gdcm"
+path = "DMCPACS_ExplicitImplicit_BogusIOP.dcm"
+sha256 = "f77949fd96ec0a68809302244f1b825ebc821381d5b1540be3d7ad027003ad7c"
+class = "bad"
+note = "Switches from Explicit to Implicit VR mid data set (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/DX_GE_FALCON_SNOWY-VOI.dcm"
+source = "gdcm"
+path = "DX_GE_FALCON_SNOWY-VOI.dcm"
+sha256 = "ff03a7c36eacedb1d5f3f97fdd5a98cd0f1592d8a13696477679095614db0fde"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/DX_J2K_0Padding.dcm"
+source = "gdcm"
+path = "DX_J2K_0Padding.dcm"
+sha256 = "27076d1bd19b54efc7bf1aa49913d5c1ee3055aebd1ba37be3d2a82edaed4620"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/D_CLUNIE_NM1_JPLY.dcm"
+source = "gdcm"
+path = "D_CLUNIE_NM1_JPLY.dcm"
+sha256 = "5a3933771d914fd87699c387b21f77c67d4215b11df703461f09e546ef386f94"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/D_CLUNIE_RG3_JPLY.dcm"
+source = "gdcm"
+path = "D_CLUNIE_RG3_JPLY.dcm"
+sha256 = "8ab5115cdf94349d4279d6e4ef0c88cfdebd991459fe4070857b4098d9c13c10"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/DermaColorLossLess.dcm"
+source = "gdcm"
+path = "DermaColorLossLess.dcm"
+sha256 = "5e8e5cfd305e1598a2bc2e1f2a9db1d882f5cea03f0a09c62a5a407e2d8245c3"
+class = "bad"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
+expect = { parse = { error = "MissingGroupLength" } }
+
+[[file]]
+id = "gdcm/ELSCINT1_JP2vsJ2K.dcm"
+source = "gdcm"
+path = "ELSCINT1_JP2vsJ2K.dcm"
+sha256 = "aae4c32a21bbc1cedc68eb63469c5983fb383945a29c3238a92959e6f2e660eb"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/ELSCINT1_LOSSLESS_RICE.dcm"
+source = "gdcm"
+path = "ELSCINT1_LOSSLESS_RICE.dcm"
+sha256 = "314e8918c02fe6476a5b100a9242a272189e7375fc889ccfa719362b485181fe"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/ELSCINT1_PMSCT_RLE1.dcm"
+source = "gdcm"
+path = "ELSCINT1_PMSCT_RLE1.dcm"
+sha256 = "faddf9cb0d42c5fec6700f5a4452b8d8064be9de39d02b2fba38ef04e2568b1f"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/EmptyIcon_Bug417.dcm"
+source = "gdcm"
+path = "EmptyIcon_Bug417.dcm"
+sha256 = "3c1f533fde67f16995d22b3dffa645b0b2b2bb0f44abf714fc74eca3e5b32afb"
+class = "bad"
+transfer_syntax = "ExplicitVRLittleEndian"
+note = "Empty icon (GDCM bug 417)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/EnhancedWithIPPPerFrameIOPShared.dcm"
+source = "gdcm"
+path = "EnhancedWithIPPPerFrameIOPShared.dcm"
+sha256 = "535679f02f157f78072ad8cb5eec20705db616924b6634bca67c28e419789cc8"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm"
+source = "gdcm"
+path = "ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm"
+sha256 = "90a03cb556b00f9c589ece185696c190d7b9f5c0e0e553674af3f2c4de83614e"
+class = "bad"
+note = "Implicit VR private elements inside an Explicit VR data set (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/FUJI-10-MONO1-ACR_NEMA_2.dcm"
+source = "gdcm"
+path = "FUJI-10-MONO1-ACR_NEMA_2.dcm"
+sha256 = "3616dd4d996410717195175d6efbdd3f66e42e721ab9f861b61f701a1a2c57eb"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/FUJI-ffff-MONO1-J2K.dcm"
+source = "gdcm"
+path = "FUJI-ffff-MONO1-J2K.dcm"
+sha256 = "5b8c2675765c368c86b13488d2c9e61d7e7a277a80c5be73898fe33d2a959f1b"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_CT_With_Private_compressed-icon.dcm"
+source = "gdcm"
+path = "GE_CT_With_Private_compressed-icon.dcm"
+sha256 = "35f21ac56b6f7544fa3d179ff848db7ad22c5624e6a219948b2ecb7d33c717cc"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_DLX-8-MONO2-Multiframe-Jpeg_Lossless.dcm"
+source = "gdcm"
+path = "GE_DLX-8-MONO2-Multiframe-Jpeg_Lossless.dcm"
+sha256 = "e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_DLX-8-MONO2-Multiframe.dcm"
+source = "gdcm"
+path = "GE_DLX-8-MONO2-Multiframe.dcm"
+sha256 = "4da06d2f41c7bbae906e39b93e4c8665d59d8eeafeb533ee9eb4dd7b94f2896c"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_DLX-8-MONO2-PrivateSyntax.dcm"
+source = "gdcm"
+path = "GE_DLX-8-MONO2-PrivateSyntax.dcm"
+sha256 = "f0d94c193a26133fa8c0976c1a1503f87145c2ebe54265d3a3285d801e7ac8bd"
+class = "bad"
+note = "File Meta Information not in Explicit VR Little Endian (PS3.10 §7.1)."
+expect = { parse = { error = "Decode.UnknownVr" } }
+
+[[file]]
+id = "gdcm/GE_GENESIS-16-MONO2-Uncompressed-UnusualVR.dcm"
+source = "gdcm"
+path = "GE_GENESIS-16-MONO2-Uncompressed-UnusualVR.dcm"
+sha256 = "56bcc18dd0179d3804002e84e65a691a7a540112b5dd3d79d703c00a309d3cf4"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_GENESIS-16-MONO2-WrongLengthItem.dcm"
+source = "gdcm"
+path = "GE_GENESIS-16-MONO2-WrongLengthItem.dcm"
+sha256 = "cb7cbe81f5ceaf617d7589122606be13fab6357ba42432703c88191ff64e7258"
+class = "bad"
+note = "Item with a wrong length (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/GE_LOGIQBook-8-RGB-HugePreview.dcm"
+source = "gdcm"
+path = "GE_LOGIQBook-8-RGB-HugePreview.dcm"
+sha256 = "3837e76e5557542e3fee919ccdc00e23f218a0ee4456d241e3625031510ad7a2"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_MR_0025xx1bProtocolDataBlock.dcm"
+source = "gdcm"
+path = "GE_MR_0025xx1bProtocolDataBlock.dcm"
+sha256 = "102defe51d3147407d923e4d5c93777d6990a0163b420c09341481716491e30a"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_MR_0025xx1bProtocolDataBlockXML.dcm"
+source = "gdcm"
+path = "GE_MR_0025xx1bProtocolDataBlockXML.dcm"
+sha256 = "7cd2d187ff26f9d8e282c7f0b082db26595dc1595705a1d2eaa9fbc347e4f4a1"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/GE_RHAPSODE-16-MONO2-JPEG-Fragments.dcm"
+source = "gdcm"
+path = "GE_RHAPSODE-16-MONO2-JPEG-Fragments.dcm"
+sha256 = "0f8fce6a491bf8c43862868add9cdc0c85408296fa784a2f88c20d1c8e225edd"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/HardcopyColor_YBR_RCT_J2K_PC1.dcm"
+source = "gdcm"
+path = "HardcopyColor_YBR_RCT_J2K_PC1.dcm"
+sha256 = "6486939b132916b0d29df11a5fdc6f49481974968f4201db49f5c90fb1f3faed"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/IM-0001-0066.CommandTag00.dcm"
+source = "gdcm"
+path = "IM-0001-0066.CommandTag00.dcm"
+sha256 = "00105146ed3f34b78adc93369a9ebff90acc3400bc761d80401ae6b2cbb8007a"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/IM-0001-0066.dcm"
+source = "gdcm"
+path = "IM-0001-0066.dcm"
+sha256 = "3af4f9b443ae038f172d752fb7e5fde1ec0357729ab6e9d2aeb2a615cd019510"
+class = "bad"
+note = "Trailing bytes (UTF-16 text) after the last element."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/ITK_GDCM124_MultiframeSecondaryCaptureInvalid.dcm"
+source = "gdcm"
+path = "ITK_GDCM124_MultiframeSecondaryCaptureInvalid.dcm"
+sha256 = "7641f6153fa232379fe1255840cba5607da1a51e21eb9df43123aa9434db1805"
+class = "bad"
+transfer_syntax = "ExplicitVRLittleEndian"
+note = "Invalid multi-frame Secondary Capture written by ITK/GDCM 1.2.4 (per file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/IllegalGroup2ImplicitTS.dcm"
+source = "gdcm"
+path = "IllegalGroup2ImplicitTS.dcm"
+sha256 = "f080d578ba4845fa5691e273fed1ddbec225503a1376a4bf3125f92b56eb7199"
+class = "bad"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "Group 0002 present in an Implicit VR data set (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JDDICOM_Sample2-dcmdjpeg.dcm"
+source = "gdcm"
+path = "JDDICOM_Sample2-dcmdjpeg.dcm"
+sha256 = "6d4d0075e123f2575fce97171bb883c5615bcaf3482df16a653d23fa907ff3fc"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JDDICOM_Sample2.dcm"
+source = "gdcm"
+path = "JDDICOM_Sample2.dcm"
+sha256 = "f8e2d45fa1a85d812b62ea026b404520b3f18b1d98c24f15129eb9591e21c066"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEGDefinedLengthSequenceOfFragments.dcm"
+source = "gdcm"
+path = "JPEGDefinedLengthSequenceOfFragments.dcm"
+sha256 = "ece20c1461547f502bab7f2cd5bb6fd754cc372dcdac691ae3f15abb372eb1aa"
+class = "bad"
+transfer_syntax = "JPEGLosslessSV1"
+note = "Encapsulated Pixel Data with a defined length, which PS3.5 Annex A.4 does not allow; read as one opaque value."
+expect = { parse = "ok", dump = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length." } }
+
+[[file]]
+id = "gdcm/JPEGInvalidSecondFrag.dcm"
+source = "gdcm"
+path = "JPEGInvalidSecondFrag.dcm"
+sha256 = "f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0"
+class = "bad"
+note = "Invalid second fragment (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/JPEGLS_CharLS_10742.dcm"
+source = "gdcm"
+path = "JPEGLS_CharLS_10742.dcm"
+sha256 = "aac017cbeed94db49cd3e6b805df2ffaf9ecf318baac194eab88e1ab7eb76e07"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEGLosslessSeNonZero.dcm"
+source = "gdcm"
+path = "JPEGLosslessSeNonZero.dcm"
+sha256 = "ebc4c79229f80a282e181cd05eda436287c89cdec9e66a765e06b278164aa6b7"
+class = "bad"
+transfer_syntax = "JPEGLosslessSV1"
+note = "JPEG lossless stream with a non-zero Se (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEGLosslessYBR_FULL_422.dcm"
+source = "gdcm"
+path = "JPEGLosslessYBR_FULL_422.dcm"
+sha256 = "60eeb235fe980e8dc8310e280819659fb71656592c12c5fe1307233aea20adab"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEGNote_bogus.dcm"
+source = "gdcm"
+path = "JPEGNote_bogus.dcm"
+sha256 = "efe816d5d3a859f4e980d336aa21ff0ad7c85c5eec3e62f944d182115a2a368a"
+class = "bad"
+transfer_syntax = "JPEGBaseline8Bit"
+note = "Bogus JPEG stream note (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEGNote_empty.dcm"
+source = "gdcm"
+path = "JPEGNote_empty.dcm"
+sha256 = "bc0c378192396b4732ca38a2517ca2f94d8018c8e2f3cabc53b15427b75efcc4"
+class = "bad"
+transfer_syntax = "JPEGBaseline8Bit"
+note = "Empty JPEG stream note (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEGNote_missing.dcm"
+source = "gdcm"
+path = "JPEGNote_missing.dcm"
+sha256 = "a5a2c2ec542827d71b7cb9bd6cfe24b86af6d9f5bbea59fd571ce21bb7c26c67"
+class = "bad"
+transfer_syntax = "JPEGBaseline8Bit"
+note = "Missing JPEG stream note (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEG_LS_InvalidEscapeSequence_COM_padding.dcm"
+source = "gdcm"
+path = "JPEG_LS_InvalidEscapeSequence_COM_padding.dcm"
+sha256 = "f5073d7cd2fa77ddec964dfcdb89f387b523a55fa17686d709fa32d401477ef3"
+class = "bad"
+transfer_syntax = "JPEGLSLossless"
+note = "JPEG-LS stream with an invalid escape sequence in COM padding (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/JPEG_LossyYBR.dcm"
+source = "gdcm"
+path = "JPEG_LossyYBR.dcm"
+sha256 = "dbdc57a1ea91813c5b6383a4611d7f3d31c0c9f2f00acca50d240f2dcbee9384"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/KODAK-12-MONO1-Odd_Terminated_Sequence.dcm"
+source = "gdcm"
+path = "KODAK-12-MONO1-Odd_Terminated_Sequence.dcm"
+sha256 = "d72140a44d75d10a325488e602bbf5a3f9c0f68b09a943d13644fd2a6544f79a"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/KODAK_CompressedIcon.dcm"
+source = "gdcm"
+path = "KODAK_CompressedIcon.dcm"
+sha256 = "940a41e5da892458fe9887f21eee8d8f409e226128bb537feaa1ed990a7126e8"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-JpegLossless.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-16-MONO2-JpegLossless.dcm"
+sha256 = "6ee8b7ddccf6f0c35f67d30de0192b02df8b121251d2b040ca163d1f502e1e28"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-RLE.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-16-MONO2-RLE.dcm"
+sha256 = "36642fc4111ca75c44342060d65125b4ad7ad679150a2ba397a292831e5d39c8"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-Uncompressed.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-16-MONO2-Uncompressed.dcm"
+sha256 = "42713f66177f657926b2587d5fb9c506eade48be8284f4379dc3d5c5638ea022"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-JpegLossless.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-24-RGB-JpegLossless.dcm"
+sha256 = "2f8b3822faa88dd60c2ba702514ca7ff23a11574be1286cdabbc9e292671becb"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-JpegLossy.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-24-RGB-JpegLossy.dcm"
+sha256 = "85abba26bc85930f7f0853e16e44a8abb3d4d2472248d53db84de366e47d0ab2"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-Uncompressed.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-24-RGB-Uncompressed.dcm"
+sha256 = "c89dda036deffbf4af478b465605f9e54ab03406a6831ae5b06306992fc67f8e"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-JpegLossy.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-8-MONO2-JpegLossy.dcm"
+sha256 = "f82a35573af7d5df350afacd67439925abe647be638054dbe435f402c27598a8"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-RLE.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-8-MONO2-RLE.dcm"
+sha256 = "5fa35dea02c6e5e9c44836f458dab5cb5aa957e746d7d8f3ef6d97fa5a4059a0"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-Uncompressed.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-8-MONO2-Uncompressed.dcm"
+sha256 = "da5f62ca4b2341b3843b1698b579f5ae7bcdefb5a23624ac2e1b1e44125d1b16"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-8-PAL-RLE.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-8-PAL-RLE.dcm"
+sha256 = "b21508a5911676f2f8b180accf7d7d7199e2ab751aab640481474d5c0b4cc0a7"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LEADTOOLS_FLOWERS-8-PAL-Uncompressed.dcm"
+source = "gdcm"
+path = "LEADTOOLS_FLOWERS-8-PAL-Uncompressed.dcm"
+sha256 = "423b1bc85537c6a72b69fb1403b08dbe148f3f8a0a3c49dd4775b72ed17c7f90"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LIBIDO-16-ACR_NEMA-Volume.dcm"
+source = "gdcm"
+path = "LIBIDO-16-ACR_NEMA-Volume.dcm"
+sha256 = "b09a42623279bb2a2016412f0f361b581dedbf975a342f32f1a2ab74c736aacb"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/LIBIDO-24-ACR_NEMA-Rectangle.dcm"
+source = "gdcm"
+path = "LIBIDO-24-ACR_NEMA-Rectangle.dcm"
+sha256 = "f7f27915763646d8af7b87b2750884727a71099984740a1d9a9431ea8e7c8719"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/LIBIDO-8-ACR_NEMA-Lena_128_128.acr"
+source = "gdcm"
+path = "LIBIDO-8-ACR_NEMA-Lena_128_128.acr"
+sha256 = "62c75c553303781ba986c12650f3bc75f3669de55544035d1006c715e4460c31"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/LJPEG_BuginGDCM12.dcm"
+source = "gdcm"
+path = "LJPEG_BuginGDCM12.dcm"
+sha256 = "8781b0ec11a746aabe08e53a732d0b5d6b9411dbef9dcbc89e6defd228aff323"
+class = "bad"
+transfer_syntax = "JPEGLosslessSV1"
+note = "Lossless JPEG written by a buggy GDCM 1.2 (per file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/LengthOfItemLarger.dcm"
+source = "gdcm"
+path = "LengthOfItemLarger.dcm"
+sha256 = "a3fc1463e3aea3df3a45295fa211df9c073db7646f81fb5ac5eb5fbfcc7eea8b"
+class = "bad"
+note = "Item length larger than its content (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/MARCONI_MxTWin-12-MONO2-JpegLossless-ZeroLengthSQ.dcm"
+source = "gdcm"
+path = "MARCONI_MxTWin-12-MONO2-JpegLossless-ZeroLengthSQ.dcm"
+sha256 = "f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36"
+class = "bad"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
+expect = { parse = { error = "MissingGroupLength" } }
+
+[[file]]
+id = "gdcm/MAROTECH_CT_JP2Lossy.dcm"
+source = "gdcm"
+path = "MAROTECH_CT_JP2Lossy.dcm"
+sha256 = "3b1195f823c34bcc92d12c6a4eb3cd8d9a14e861718ce59037abfdfc58b1b66f"
+class = "good"
+transfer_syntax = "JPEG2000"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MEDILABInvalidCP246_EVRLESQasUN.dcm"
+source = "gdcm"
+path = "MEDILABInvalidCP246_EVRLESQasUN.dcm"
+sha256 = "a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f"
+class = "bad"
+transfer_syntax = "JPEGLosslessSV1"
+note = "SQ written as UN against CP-246 (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MEDILABValidCP246_EVRLESQasOB.dcm"
+source = "gdcm"
+path = "MEDILABValidCP246_EVRLESQasOB.dcm"
+sha256 = "3dc3661737823762be11da19ad87988f1721191d39412c60614dbdb8be865069"
+class = "good"
+transfer_syntax = "JPEGLSLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MITRA_CORNELL.dcm"
+source = "gdcm"
+path = "MITRA_CORNELL.dcm"
+sha256 = "43e42d00a1f91785760a60c6ae093dd1879ce05cba68091e41e34747b814f51f"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR-Brucker-CineTagging-NonSquarePixels.dcm"
+source = "gdcm"
+path = "MR-Brucker-CineTagging-NonSquarePixels.dcm"
+sha256 = "a5bfa5e9cb9feb113c4751aa01aa713ad6297f0b46748164dae697f773f6b7b0"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR-MONO2-12-an2.acr"
+source = "gdcm"
+path = "MR-MONO2-12-an2.acr"
+sha256 = "72af163bd50ff9af42e3e76aade1f180ce8b59d3c4e4ac79dc7fbe719795be3d"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/MR-MONO2-12-angio-an1.acr"
+source = "gdcm"
+path = "MR-MONO2-12-angio-an1.acr"
+sha256 = "57e48e8566a04e06465c621869f7ca82a451424b14dd41f41095cb2c667082cd"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/MR-MONO2-12-shoulder.dcm"
+source = "gdcm"
+path = "MR-MONO2-12-shoulder.dcm"
+sha256 = "8733d36f1937e3b58fe016c51eab2e098e89e4ba5854384bdede6c2844686225"
+class = "good"
+transfer_syntax = "JPEGLossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR-MONO2-16-head.dcm"
+source = "gdcm"
+path = "MR-MONO2-16-head.dcm"
+sha256 = "b4ef46ad89a82a603f6a79995845b5864cac0101880f7f556d46897f10640d1d"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR-MONO2-8-16x-heart.dcm"
+source = "gdcm"
+path = "MR-MONO2-8-16x-heart.dcm"
+sha256 = "56949c82cf49d9e26acc0a4330336d7898ef8cfde01ea51c7bda73e385d496ee"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR-SIEMENS-DICOM-WithOverlays-extracted-overlays.dcm"
+source = "gdcm"
+path = "MR-SIEMENS-DICOM-WithOverlays-extracted-overlays.dcm"
+sha256 = "cfbe2547abdf63c002eb3389f7067b3cfa3d19b8f79b38c0e9058def18f10586"
+class = "bad"
+note = "Item Delimitation Item with length FFFFFFFFH instead of 0 (PS3.5 §7.5.2)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/MR16BitsAllocated_8BitsStored.dcm"
+source = "gdcm"
+path = "MR16BitsAllocated_8BitsStored.dcm"
+sha256 = "5d281f054d9f9b1bad914116fdd523e159c84671d54ca2865564dde34572b8dc"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR_ELSCINT1_00e1_1042_SQ_feff_00e0_Item.dcm"
+source = "gdcm"
+path = "MR_ELSCINT1_00e1_1042_SQ_feff_00e0_Item.dcm"
+sha256 = "bfc18f8ba1435a64fdd6838f544dfbf1347331fcf233e0bf4f5b8acbfcb7f8df"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/MR_GE_with_Private_Compressed_Icon_0009_1110.dcm"
+source = "gdcm"
+path = "MR_GE_with_Private_Compressed_Icon_0009_1110.dcm"
+sha256 = "22d830eb6f11d88351942c1c148bfbdf0259355439c89d24e1b59cb057d9c5a9"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR_Philips-Intera_BreaksNOSHADOW.dcm"
+source = "gdcm"
+path = "MR_Philips-Intera_BreaksNOSHADOW.dcm"
+sha256 = "d5c190849e6cda4f2944b310e2c7cdf5dd0071976daa1c69212c3304d0a38663"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR_Philips_Intera_No_PrivateSequenceImplicitVR.dcm"
+source = "gdcm"
+path = "MR_Philips_Intera_No_PrivateSequenceImplicitVR.dcm"
+sha256 = "88f8c43409e648e834493292b9f953bf7bc0e76d2eb70cb65d705fe3c1c71ee4"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR_Philips_Intera_PrivateSequenceExplicitVR_in_SQ_2001_e05f_item_wrong_lgt_use_NOSHADOWSEQ.dcm"
+source = "gdcm"
+path = "MR_Philips_Intera_PrivateSequenceExplicitVR_in_SQ_2001_e05f_item_wrong_lgt_use_NOSHADOWSEQ.dcm"
+sha256 = "015bc29d8e965a582d4f8181c35f41a70111319a84af3e42af439ac992cb4cc1"
+class = "bad"
+note = "Private sequence item with a wrong length (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/MR_Philips_Intera_PrivateSequenceImplicitVR.dcm"
+source = "gdcm"
+path = "MR_Philips_Intera_PrivateSequenceImplicitVR.dcm"
+sha256 = "6b9a2cb9a436c294cf50c62f7429f03e04dae6207c474be1c7148e65fedb50ac"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/MR_Philips_Intera_SwitchIndianess_noLgtSQItem_in_trueLgtSeq.dcm"
+source = "gdcm"
+path = "MR_Philips_Intera_SwitchIndianess_noLgtSQItem_in_trueLgtSeq.dcm"
+sha256 = "c2e7559174aff6e2b384279f6ef40cb50cac026c35d6fddb084d2f97f80abf53"
+class = "bad"
+note = "Switches byte order inside a sequence (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/MR_SIEMENS_forceLoad29-1010_29-1020.dcm"
+source = "gdcm"
+path = "MR_SIEMENS_forceLoad29-1010_29-1020.dcm"
+sha256 = "88556f745816b8321958ecf16d251af34859c8a1b02cffdb5570ab58a7ed6265"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/MR_Spectroscopy_SIEMENS_OF.dcm"
+source = "gdcm"
+path = "MR_Spectroscopy_SIEMENS_OF.dcm"
+sha256 = "283291ea044f38da034c22e3bc84a55bf6b9a0089a28be50e05bd825302348fc"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/NM-MONO2-16-13x-heart.dcm"
+source = "gdcm"
+path = "NM-MONO2-16-13x-heart.dcm"
+sha256 = "9ff871ebe764bb9e4e1a71ad183888982a0ef362326d56e05fef9afab7f291c8"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/NM-PAL-16-PixRep1.dcm"
+source = "gdcm"
+path = "NM-PAL-16-PixRep1.dcm"
+sha256 = "19cc6337ac8fc0c557ffa544808b43186d4ec566f9d882dd6489ae2abc740bb9"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/NM_Kakadu44_SOTmarkerincons.dcm"
+source = "gdcm"
+path = "NM_Kakadu44_SOTmarkerincons.dcm"
+sha256 = "f57571a153d22cc0ce8c66177f52466a0a3f3aaeff427f5225ada3364c9ab8dd"
+class = "bad"
+transfer_syntax = "JPEG2000Lossless"
+note = "Encapsulated Pixel Data declared OW (PS3.5 Annex A.4 requires OB) with an odd-length fragment; inconsistent JPEG 2000 SOT markers (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/OT-MONO2-8-a7.dcm"
+source = "gdcm"
+path = "OT-MONO2-8-a7.dcm"
+sha256 = "8bcc80f0628e4f88eef81a8defdc6e0ab299455e9bc861e571f3d77860efbf07"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/Osirix10vs8BitsStored.dcm"
+source = "gdcm"
+path = "Osirix10vs8BitsStored.dcm"
+sha256 = "58ba6daef4082789339b0b47f8ec65094fbf8576a0f2e01b77aa930f6cd9cf9b"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/OsirixFake16BitsStoredFakeSpacing.dcm"
+source = "gdcm"
+path = "OsirixFake16BitsStoredFakeSpacing.dcm"
+sha256 = "b37b7a1e6c2def1060f3daddb64b82596c2bf6ba162df1b7fffadb7243b6efdf"
+class = "bad"
+transfer_syntax = "JPEG2000"
+note = "Bits Stored and spacing that do not match the pixel data (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PET-GE-dicomwrite-PixelDataSQUN.dcm"
+source = "gdcm"
+path = "PET-GE-dicomwrite-PixelDataSQUN.dcm"
+sha256 = "57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PET-GE-dicomwrite-PixelDataSQUNv2.dcm"
+source = "gdcm"
+path = "PET-GE-dicomwrite-PixelDataSQUNv2.dcm"
+sha256 = "512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PET-GE-dicomwrite-PixelDataSQUNv3.dcm"
+source = "gdcm"
+path = "PET-GE-dicomwrite-PixelDataSQUNv3.dcm"
+sha256 = "0426ef218a9e7bbd47c7e7a352e321b5ed04208ade94415b88fba5a34bbe772b"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PET-cardio-Multiframe-Papyrus.dcm"
+source = "gdcm"
+path = "PET-cardio-Multiframe-Papyrus.dcm"
+sha256 = "ded61f92cc464e7f9e40632b71766c2b03b4b64d67711dc5381a648b04a709b6"
+class = "bad"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "Spaces inside the Implementation Class UID (PS3.5 §9.1)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PHILIPS_Brilliance_ExtraBytesInOverlay.dcm"
+source = "gdcm"
+path = "PHILIPS_Brilliance_ExtraBytesInOverlay.dcm"
+sha256 = "8f839d0d6c05c1f42ab1111f762c03402e3b05d74073abd380470f54e077ae3b"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PHILIPS_GDCM12xBug.dcm"
+source = "gdcm"
+path = "PHILIPS_GDCM12xBug.dcm"
+sha256 = "0a38203ec40251934c4c62c0fc76b288a8913968e531b3e85923f5a646fbd57f"
+class = "bad"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "Written by a buggy GDCM 1.2.x (per file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PHILIPS_GDCM12xBug2.dcm"
+source = "gdcm"
+path = "PHILIPS_GDCM12xBug2.dcm"
+sha256 = "81f2a8caf3c21845161c5e8e2f19ac9afcc494d0ee819ab52a155f29e65a09e2"
+class = "bad"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "Written by a buggy GDCM 1.2.x (per file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PHILIPS_Gyroscan-12-Jpeg_Extended_Process_2_4.dcm"
+source = "gdcm"
+path = "PHILIPS_Gyroscan-12-Jpeg_Extended_Process_2_4.dcm"
+sha256 = "2c511f92c97388df91c74ed31377441b94c0a2fbfcd74a320ca6b3398bbeb3aa"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PHILIPS_Gyroscan-12-MONO2-Jpeg_Lossless.dcm"
+source = "gdcm"
+path = "PHILIPS_Gyroscan-12-MONO2-Jpeg_Lossless.dcm"
+sha256 = "15a983e6f296e1b60b13400a7c791b96624778cf4b9c2bcc63945e24f4448a7b"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PHILIPS_Gyroscan-8-MONO2-Odd_Sequence.dcm"
+source = "gdcm"
+path = "PHILIPS_Gyroscan-8-MONO2-Odd_Sequence.dcm"
+sha256 = "8434469ae34d609d8f8093645ef6a51b416275f4349e0c690059a47507977cb9"
+class = "bad"
+note = "Malformed sequence (per GDCM file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/PHILIPS_Intera-16-MONO2-Uncompress.dcm"
+source = "gdcm"
+path = "PHILIPS_Intera-16-MONO2-Uncompress.dcm"
+sha256 = "d3c220c35a7df3d39c60b20c6b5f5d5ced0a5046da24b4ea99406ec61fb5a70e"
+class = "bad"
+note = "Same Philips private-sequence defect as MR_Philips_Intera_SwitchIndianess_*."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/PICKER-16-MONO2-Nested_icon.dcm"
+source = "gdcm"
+path = "PICKER-16-MONO2-Nested_icon.dcm"
+sha256 = "59f7251b3be3f4e4ead251aad85992df0d213ed23dd1528ca4c9cf80ac9af06a"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/PICKER-16-MONO2-No_DicomV3_Preamble.dcm"
+source = "gdcm"
+path = "PICKER-16-MONO2-No_DicomV3_Preamble.dcm"
+sha256 = "75735f95d0964ba4b3d69d9cd181452d2296f1ade510d73e2d2c6760eeb87743"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/PhilipsInteraSeqTermInvLen.dcm"
+source = "gdcm"
+path = "PhilipsInteraSeqTermInvLen.dcm"
+sha256 = "164c0a6e3cd58c8d54249b6a85680465345209907481fef7ff8311bd3515007a"
+class = "bad"
+note = "Sequence Delimitation Item after a defined-length sequence (per GDCM file name)."
+expect = { parse = { error = "Token.UnexpectedDelimiter" } }
+
+[[file]]
+id = "gdcm/PrivateGEImplicitVRBigEndianTransferSyntax16Bits.dcm"
+source = "gdcm"
+path = "PrivateGEImplicitVRBigEndianTransferSyntax16Bits.dcm"
+sha256 = "46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03"
+class = "bad"
+note = "File Meta Information not in Explicit VR Little Endian (PS3.10 §7.1)."
+expect = { parse = { error = "Decode.UnknownVr" } }
+
+[[file]]
+id = "gdcm/RLEDebianBug816607Orig.dcm"
+source = "gdcm"
+path = "RLEDebianBug816607Orig.dcm"
+sha256 = "0da14d462ea860a27215f2698feccd16aa0c9cbb42cc006fc092ce03c0b4fba7"
+class = "bad"
+transfer_syntax = "RLELossless"
+note = "RLE stream from Debian bug 816607 (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/RadBWLossLess.dcm"
+source = "gdcm"
+path = "RadBWLossLess.dcm"
+sha256 = "9168051d62df2c6dac086d09464aca85bd03c5625b7a939963e721dc6bb3a867"
+class = "bad"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
+expect = { parse = { error = "MissingGroupLength" } }
+
+[[file]]
+id = "gdcm/SC16BitsAllocated_8BitsStoredJ2K.dcm"
+source = "gdcm"
+path = "SC16BitsAllocated_8BitsStoredJ2K.dcm"
+sha256 = "b27afbb7735cf18df7fe6e9d347cc0f41556ef37e981105b8b361d629d975999"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SC16BitsAllocated_8BitsStoredJPEG.dcm"
+source = "gdcm"
+path = "SC16BitsAllocated_8BitsStoredJPEG.dcm"
+sha256 = "0378051471e04e7994045ccd451a9e1a96a8196423cd87261c0463f0ede4c53d"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS-12-Jpeg_Process_2_4-Lossy-a.dcm"
+source = "gdcm"
+path = "SIEMENS-12-Jpeg_Process_2_4-Lossy-a.dcm"
+sha256 = "fda4f59503e99b9326f371642f12399f24f11b1d93e4de94f432e43b183622a0"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS-MR-RGB-16Bits.dcm"
+source = "gdcm"
+path = "SIEMENS-MR-RGB-16Bits.dcm"
+sha256 = "69ffe0c629a5632534c70b7f6e8cf896e5998b80e38290499d82b5b73dbffca9"
+class = "bad"
+note = "Item Delimitation Item with length FFFFFFFFH instead of 0 (PS3.5 §7.5.2)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/SIEMENS_CSA2.dcm"
+source = "gdcm"
+path = "SIEMENS_CSA2.dcm"
+sha256 = "14295b5ce022a94ea716900b0c0e15eb1173f8bcf67a500f246d5e6ba4120fd6"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1-ULis2Bytes.dcm"
+source = "gdcm"
+path = "SIEMENS_GBS_III-16-ACR_NEMA_1-ULis2Bytes.dcm"
+sha256 = "35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
+source = "gdcm"
+path = "SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
+sha256 = "fa00ac867dbbe342f07a5ea798a24b5d5d7edfbb27b3488481ac11199dc6b252"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/SIEMENS_ImageLocationUN.dcm"
+source = "gdcm"
+path = "SIEMENS_ImageLocationUN.dcm"
+sha256 = "f98902b394fdf75dd022498d0c21ba365815c4c1c4bdc256bb3456fddea54f1c"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-ACR_NEMA_2-Modern.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-ACR_NEMA_2-Modern.dcm"
+sha256 = "062063ef195eb78137be2437a79a011f08885bbe586aa4aa59b027f9fd1b7cbc"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-FileSeq0.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-MONO2-FileSeq0.dcm"
+sha256 = "845f55907934f34b9ec0f6c727d68bc50b5be6238d73da321bdd63cbfc86be99"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-FileSeq1.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-MONO2-FileSeq1.dcm"
+sha256 = "0115c135ac409ae086e992edb810cad74adb49a013499fecd97e163798bd2f39"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-FileSeq2.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-MONO2-FileSeq2.dcm"
+sha256 = "d018ae3619a3120b45e3fb4a8ed60ac9441998ab03a84c114d2b4259153b3164"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-FileSeq3.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-MONO2-FileSeq3.dcm"
+sha256 = "efeb912a195afe879d99cfc50b364a0e8006348153c2f61af326bea5d6919452"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-GDCM12-VRUN.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-MONO2-GDCM12-VRUN.dcm"
+sha256 = "66bb320bcbba058aad9002ea515ac4dcf2c575e9741613ef72cdfd13bc9e5aba"
+class = "bad"
+note = "Values rewritten as UN with wrong lengths by GDCM 1.2 (per file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
+sha256 = "a2b0238d18bd8047cc9a197c750063a45a524eeb6c58ee06d1525456640bbb71"
+class = "bad"
+note = "Data set encoding does not match the declared transfer syntax."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-VRUN.dcm"
+source = "gdcm"
+path = "SIEMENS_MAGNETOM-12-MONO2-VRUN.dcm"
+sha256 = "741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_MOSAIC_12BitsStored-16BitsJPEG.dcm"
+source = "gdcm"
+path = "SIEMENS_MOSAIC_12BitsStored-16BitsJPEG.dcm"
+sha256 = "7054019f73f127b2d13f7796ad6211fee829d321d275637851d05521f6b3a43f"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_SOMATOM-12-ACR_NEMA-ZeroLengthUs.acr"
+source = "gdcm"
+path = "SIEMENS_SOMATOM-12-ACR_NEMA-ZeroLengthUs.acr"
+sha256 = "7c5d280657e3e61f55befb400e6c66fe134215457391482b367e2af8b28f4063"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/SIEMENS_SYNGO-12-MONO2-LUTWrongLength512.dcm"
+source = "gdcm"
+path = "SIEMENS_SYNGO-12-MONO2-LUTWrongLength512.dcm"
+sha256 = "ed0adbfb2faa9edfe66de0b9aa43705c71a3c2e7d8cc2e9e9ef2daae669e9b9d"
+class = "bad"
+transfer_syntax = "ExplicitVRLittleEndian"
+note = "LUT data of the wrong length (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_Sonata-12-MONO2-SQ.dcm"
+source = "gdcm"
+path = "SIEMENS_Sonata-12-MONO2-SQ.dcm"
+sha256 = "27782cf1d9705046bf85b3064a0af4ac10e1d3fe598cfae68f537bf5937f77a1"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SIEMENS_Sonata-16-MONO2-Value_Multiplicity.dcm"
+source = "gdcm"
+path = "SIEMENS_Sonata-16-MONO2-Value_Multiplicity.dcm"
+sha256 = "fd42b657a44279028e5cbb282a9c389796c115aa767da85b36d805a052cbe64a"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/SignedShortLosslessBug.dcm"
+source = "gdcm"
+path = "SignedShortLosslessBug.dcm"
+sha256 = "ca326514457dfbf21c3ed9f2046e4f52d5d0e8f0beecd2ecc1c06cb12407a907"
+class = "bad"
+transfer_syntax = "JPEGLossless"
+note = "Signed lossless JPEG written with a known encoder bug (per GDCM file name)."
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/TG18-CH-2k-01.dcm"
+source = "gdcm"
+path = "TG18-CH-2k-01.dcm"
+sha256 = "6ebdee86a2d647ba698465bf909db9f799a2a1013b9964d9fc2fd671efe962bd"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/THERALYS-12-MONO2-Uncompressed-Even_Length_Tag.dcm"
+source = "gdcm"
+path = "THERALYS-12-MONO2-Uncompressed-Even_Length_Tag.dcm"
+sha256 = "c9c122bf82be735bba22ff10854ac97af16a4e1bc72375e5744c4cfe1e554ef4"
+class = "bad"
+note = "File Meta Information not in Explicit VR Little Endian (PS3.10 §7.1)."
+expect = { parse = { error = "Decode.UnknownVr" } }
+
+[[file]]
+id = "gdcm/TOSHIBA_J2K_OpenJPEGv2Regression.dcm"
+source = "gdcm"
+path = "TOSHIBA_J2K_OpenJPEGv2Regression.dcm"
+sha256 = "259b1bc2e2f9a450434f8a371cbe7b93160312bd0c462bc882c5d75a38c13eea"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/TOSHIBA_J2K_SIZ0_PixRep1.dcm"
+source = "gdcm"
+path = "TOSHIBA_J2K_SIZ0_PixRep1.dcm"
+sha256 = "fc74884b8691ed22be88817ed8d3593c0c875c7f0e3de2510a0fe22a24caa48f"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/TOSHIBA_J2K_SIZ1_PixRep0.dcm"
+source = "gdcm"
+path = "TOSHIBA_J2K_SIZ1_PixRep0.dcm"
+sha256 = "e18ef9fab4a455ea1db89443a30a87bcf692f5eeb754d16be72a60aa58b79230"
+class = "good"
+transfer_syntax = "JPEG2000Lossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/TOSHIBA_MRT150-16-MONO2-ACR_NEMA_2.dcm"
+source = "gdcm"
+path = "TOSHIBA_MRT150-16-MONO2-ACR_NEMA_2.dcm"
+sha256 = "66c9b67ec575219afa83073a0d2471e82cd47dd7b5229d3f61b4716c22ca8df0"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/TheralysGDCM120Bug.dcm"
+source = "gdcm"
+path = "TheralysGDCM120Bug.dcm"
+sha256 = "a2ee66402d19c38b21524f67adda1c7e5c31e91d2625f076f206ce8286d0e2f5"
+class = "bad"
+note = "Written by a buggy GDCM 1.2.0 (per file name)."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/US-GE-4AICL142.dcm"
+source = "gdcm"
+path = "US-GE-4AICL142.dcm"
+sha256 = "9e6e5d026c2f8ac6f6b30bbf2385641dfbf827b280030671dc2aaa1a0dcfa574"
+class = "good"
+transfer_syntax = "JPEGBaseline8Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/US-IRAD-NoPreambleStartWith0003.dcm"
+source = "gdcm"
+path = "US-IRAD-NoPreambleStartWith0003.dcm"
+sha256 = "6d5f4339711e440049e417a3ebc10b34c8f5b2b2115edd591974036bcbf84604"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/US-IRAD-NoPreambleStartWith0005.dcm"
+source = "gdcm"
+path = "US-IRAD-NoPreambleStartWith0005.dcm"
+sha256 = "43331f8a65763c1a99150ff9c2bd2f5c77e99b3b21d644c7c956ea861b263283"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/US-MONO2-8-8x-execho.dcm"
+source = "gdcm"
+path = "US-MONO2-8-8x-execho.dcm"
+sha256 = "7d3f54806d0315c6cfc8b7371649a242b5ef8f31e0d20221971dd8087f2ff1ea"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/US-PAL-8-10x-echo.dcm"
+source = "gdcm"
+path = "US-PAL-8-10x-echo.dcm"
+sha256 = "4a1623b3a82a1ae4f5a78eaf20198bde56ebde07a5c7d94e0748d38ed50be44c"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/US-RGB-8-epicard.dcm"
+source = "gdcm"
+path = "US-RGB-8-epicard.dcm"
+sha256 = "10204a2cb948fe1841f5787f56a17f79d5197c582428d28e93b19cfc26806971"
+class = "good"
+transfer_syntax = "ExplicitVRBigEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/US-RGB-8-esopecho.dcm"
+source = "gdcm"
+path = "US-RGB-8-esopecho.dcm"
+sha256 = "ee373ed715da6d7a4d55451126671cd5b4e43d56c785499593aac3e8049c86ab"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/US-YBR_FULL_422-EVRLE.dcm"
+source = "gdcm"
+path = "US-YBR_FULL_422-EVRLE.dcm"
+sha256 = "8482c22d7980e5b74a813cfc4bdaf22783b1ece412aa65867116727b8cca1f0d"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/UnexpectedSequenceDelimiterInFixedLengthSequence.dcm"
+source = "gdcm"
+path = "UnexpectedSequenceDelimiterInFixedLengthSequence.dcm"
+sha256 = "b34a7d9392dc15a647cc8b82bc8a882292d8da6f3336b7c107c8cb2d930b8bfe"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/XA-MONO2-8-12x-catheter.dcm"
+source = "gdcm"
+path = "XA-MONO2-8-12x-catheter.dcm"
+sha256 = "abba54b308ef8f606285b744572ab708b125f33acf726b58530879e0dc4edf42"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/dicomdir_Acusson_WithPrivate_WithSR"
+source = "gdcm"
+path = "dicomdir_Acusson_WithPrivate_WithSR"
+sha256 = "64d14590e54a97ad7c86a82f4ee56222a3f8db0352196502150bdff837d17d58"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/dicomdir_Pms_WithVisit_WithPrivate_WithStudyComponents"
+source = "gdcm"
+path = "dicomdir_Pms_WithVisit_WithPrivate_WithStudyComponents"
+sha256 = "766278d24269bf602cd79af8ea8bd5a630a45ed38a2c3e737826bb25ca1c78eb"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/dicomdir_Pms_With_heavy_embedded_sequence"
+source = "gdcm"
+path = "dicomdir_Pms_With_heavy_embedded_sequence"
+sha256 = "f3561b3fb72d6dafe96e05d8d597349a43eb9626f05f36aace101c624dd086e9"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/dicomdir_With_embedded_icons"
+source = "gdcm"
+path = "dicomdir_With_embedded_icons"
+sha256 = "d702473c33b64ae4d0a3794f28f1fc92ed10d6c5a7c0de3b0470350d2d5d6ae3"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/fffc0000UN.dcm"
+source = "gdcm"
+path = "fffc0000UN.dcm"
+sha256 = "692dd560a3cc872670433fbd0b342c7f1da7b3db31a3ab97ee6ddfb4e4a22106"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/gdcm-ACR-LibIDO.acr"
+source = "gdcm"
+path = "gdcm-ACR-LibIDO.acr"
+sha256 = "e89bf6f71395f67d1b953e6a400ea82e9127811e6eec39ca8ac81c2ee40f2e97"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/gdcm-CR-DCMTK-16-NonSamplePerPix.dcm"
+source = "gdcm"
+path = "gdcm-CR-DCMTK-16-NonSamplePerPix.dcm"
+sha256 = "cbc2da70fd364c77d891c5c0fd36b1710cee21883129af1a55318da81debf6a1"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/gdcm-JPEG-Extended.dcm"
+source = "gdcm"
+path = "gdcm-JPEG-Extended.dcm"
+sha256 = "44921d0df18be8ae1374d2008cdfef33a805889f36c205fd67cdba29045d1c97"
+class = "good"
+transfer_syntax = "JPEGExtended12Bit"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/gdcm-JPEG-LossLess3a.dcm"
+source = "gdcm"
+path = "gdcm-JPEG-LossLess3a.dcm"
+sha256 = "356d7d692f62eb159245d30be7cd480579a29a84769dce6d99e64026bde3aa9d"
+class = "bad"
+note = "(0002,0000) too small: (0002,0016) runs past the File Meta group it declares."
+expect = { parse = { error = "Token.Decode" } }
+
+[[file]]
+id = "gdcm/gdcm-JPEG-LossLessThoravision.dcm"
+source = "gdcm"
+path = "gdcm-JPEG-LossLessThoravision.dcm"
+sha256 = "9746a02952839501f0d8a657ee8935898f059cee528aa801fa3c94d4da90b3d7"
+class = "good"
+transfer_syntax = "JPEGLosslessSV1"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/gdcm-MR-PHILIPS-16-Multi-Seq.dcm"
+source = "gdcm"
+path = "gdcm-MR-PHILIPS-16-Multi-Seq.dcm"
+sha256 = "9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5"
+class = "bad"
+note = "An (FFFE,0000) group length and an Item directly inside an Item."
+expect = { parse = { error = "Token.UnexpectedItem" } }
+
+[[file]]
+id = "gdcm/gdcm-MR-PHILIPS-16-NonSquarePixels.dcm"
+source = "gdcm"
+path = "gdcm-MR-PHILIPS-16-NonSquarePixels.dcm"
+sha256 = "84e5487fc8d66f9f7bc91cab2af79c9aac98da0f330bd62b9fde6e0f7de70fad"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/gdcm-US-ALOKA-16.dcm"
+source = "gdcm"
+path = "gdcm-US-ALOKA-16.dcm"
+sha256 = "56aadf32d4f39a7386a7e9f67c82b242aadf2c49026939a3c96f630ca34f7188"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/libido1.0-vol.acr"
+source = "gdcm"
+path = "libido1.0-vol.acr"
+sha256 = "b8da0ea7fbe3f46bac63e7d048ba0028cec473a21a583e73f0b8214d07e8a189"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/rle16loo.dcm"
+source = "gdcm"
+path = "rle16loo.dcm"
+sha256 = "e34374219ce09b8063172498cad00625f1c814791295383e6c6344e26dadf63c"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/rle16sti.dcm"
+source = "gdcm"
+path = "rle16sti.dcm"
+sha256 = "18290e25897ca6068e137736f470aae66e4653d2aa3c1d335ba524f341f3fc7c"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/simpleImageWithIcon.dcm"
+source = "gdcm"
+path = "simpleImageWithIcon.dcm"
+sha256 = "2ab94f7af003ddef5416a8f0af606912757e85231b5daa38270c09516e3e122b"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "gdcm/test.acr"
+source = "gdcm"
+path = "test.acr"
+sha256 = "2a61666b4edbc65f0368534224e6a8c52563cd6ca1f8ccfa903bb1b6d3edc0a4"
+class = "bad"
+note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
+expect = { parse = { error = "MissingMagic", issue = 25 } }
+
+[[file]]
+id = "gdcm/undefined_length_un_vr.dcm"
+source = "gdcm"
+path = "undefined_length_un_vr.dcm"
+sha256 = "171c96d4978722b79b1ccde5e4f1bfc0c59d147d632c45ef49a6a6e048ab61dd"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = { parse = "ok", dump = "parity" }
+
+# --- dclunie-charset -------------------------------------------------------------------------
+
+[[file]]
+id = "dclunie-charset/charsettests/DICOMDIR"
+source = "dclunie-charset"
+path = "charsettests/DICOMDIR"
+sha256 = "6a29028f8b6833e04b28211c9f22360b34f533131c66017b27392a2d71b3d37f"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSARAB"
+source = "dclunie-charset"
+path = "charsettests/SCSARAB"
+sha256 = "a4a05404c08d65639a72d39a5d2aeed7bf996092b4c2eb2175f8aba0769e6560"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSFREN"
+source = "dclunie-charset"
+path = "charsettests/SCSFREN"
+sha256 = "0c5f3c1431c40f93f7bfca304d3097c9b109d9cb5d7705d2a974db9c2b7106d9"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSGERM"
+source = "dclunie-charset"
+path = "charsettests/SCSGERM"
+sha256 = "1ccf6c1f8cb2bb2fb9e170fd28b3a80268f0740535641db1c385243b2e2f936b"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSGREEK"
+source = "dclunie-charset"
+path = "charsettests/SCSGREEK"
+sha256 = "05e7d4f4d6a2e4ff668855ac9e658c12a5f93640f2a4b7e3186c9bff7a7e3a5c"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSH31"
+source = "dclunie-charset"
+path = "charsettests/SCSH31"
+sha256 = "5563d3fd7b12f4ce543a5b9d6d73bb88c9f37003373e426a359310d2fe5efb43"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSH32"
+source = "dclunie-charset"
+path = "charsettests/SCSH32"
+sha256 = "f2b46c8d02d4c05c8e3c0cba0bd6235dcc084d65ca67886dfe753d0380a99e85"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSHBRW"
+source = "dclunie-charset"
+path = "charsettests/SCSHBRW"
+sha256 = "0012dde8ed80dec9eaad25cfb9c7384fb9aa6b7a5cf4e47518be763ed46981ce"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSI2"
+source = "dclunie-charset"
+path = "charsettests/SCSI2"
+sha256 = "9d847481fb05649fa409f80cff0250c6d9237970be3c204d65867911a397461e"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSRUSS"
+source = "dclunie-charset"
+path = "charsettests/SCSRUSS"
+sha256 = "58bdc825e8c577a49da5e57017a1491d74f0e8262a1fcbdc681464898e313082"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSX1"
+source = "dclunie-charset"
+path = "charsettests/SCSX1"
+sha256 = "1af1adde8b6d6c6e36ac988790bd8e7867e9f639e3f41e5212ebb576c7fee51b"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }
+
+[[file]]
+id = "dclunie-charset/charsettests/SCSX2"
+source = "dclunie-charset"
+path = "charsettests/SCSX2"
+sha256 = "c289bb5fcd6e8bfb1c7091aa7d72c1c8f5268c6215dc66549bd69894f4e2beee"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+features = ["charset"]
+expect = { parse = "ok", dump = "parity" }

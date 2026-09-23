@@ -1,0 +1,24 @@
+[package]
+name = "corpus-harness"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Conformance corpus harness: fetch the manifest's files, check parsing and dcmdump parity."
+
+# Internal tooling (see docs/decisions/0001-conformance-corpus.md), run through
+# `cargo xtask corpus`. Kept out of xtask so that xtask never depends on the crates it generates
+# code for. Like xtask, uses default clippy rather than the workspace pedantic set.
+
+[dependencies]
+dcmdump = { path = "../../tools/dcmdump", version = "0.0.0" }
+dicom-core = { path = "../../crates/dicom-core", version = "0.0.0" }
+dicom-dictionary = { path = "../../crates/dicom-dictionary", version = "0.0.0" }
+dicom-object = { path = "../../crates/dicom-object", version = "0.0.0" }
+dicom-parser = { path = "../../crates/dicom-parser", version = "0.0.0" }
+ruzstd = "0.9"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+toml = "1"
