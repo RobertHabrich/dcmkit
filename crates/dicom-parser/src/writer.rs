@@ -1,14 +1,161 @@
-//! Encoding an in-memory data set back to a byte stream (PS3.5 §7.1, §7.5, Annex A.4).
+//! Encoding an in-memory data set back to a byte stream (PS3.5 §7.1, §7.5, Annex A.4), and a
+//! whole Part-10 file around one (PS3.10 §7.1).
 
 use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags;
 use dicom_encoding::{
-    ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement, SequenceLength,
-    TransferSyntax, encode_element, encode_element_header, encode_header, padding_for,
+    ByteOrder, ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement,
+    SequenceLength, TransferSyntax, deflate, encode_element, encode_element_header, encode_header,
+    padding_for,
 };
-use dicom_object::{Dataset, EncapsulatedPixelData, Value};
+use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
+
+use crate::error::WriteError;
+use crate::{META_TRANSFER_SYNTAX, PREAMBLE_LEN};
 
 /// The width of the 4-byte length field an item or a long-form element header ends with.
 const LENGTH_FIELD: usize = 4;
+
+/// The Implementation Class UID this library writes into (0002,0012) (PS3.10 §7.1, PS3.7
+/// Annex D.3.3.2). A UUID-derived UID (PS3.5 §B.2), so it needs no registered root.
+pub const IMPLEMENTATION_CLASS_UID: &str = "2.25.261757437358883793638742052668518817176";
+
+/// The Implementation Version Name this library writes into (0002,0013) (PS3.10 §7.1): an SH of
+/// at most 16 characters naming this release.
+pub const IMPLEMENTATION_VERSION_NAME: &str = concat!("DICOM_", env!("CARGO_PKG_VERSION"));
+
+// SH holds at most 16 characters (PS3.5 Table 6.2-1).
+const _: () = assert!(IMPLEMENTATION_VERSION_NAME.len() <= 16);
+
+/// File Meta Information Version (0002,0001): OB 00H 01H, version 1 (PS3.10 Table 7.1-1).
+const FILE_META_VERSION: [u8; 2] = [0x00, 0x01];
+
+/// The group-0002 elements [`write_file`] computes rather than carries over from the input.
+const COMPUTED_META: [Tag; 7] = [
+    tags::FILE_META_INFORMATION_GROUP_LENGTH,
+    tags::FILE_META_INFORMATION_VERSION,
+    tags::MEDIA_STORAGE_SOP_CLASS_UID,
+    tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+    tags::TRANSFER_SYNTAX_UID,
+    tags::IMPLEMENTATION_CLASS_UID,
+    tags::IMPLEMENTATION_VERSION_NAME,
+];
+
+/// Writes `file` as a Part-10 file with its data set in `transfer_syntax` (PS3.10 §7.1).
+///
+/// The output is a 128-byte zero preamble, the `DICM` magic, the File Meta Information in
+/// Explicit VR Little Endian, and the data set encoded by [`encode_dataset`] with `options` —
+/// deflated for [`TransferSyntax::DeflatedExplicitVrLittleEndian`] (PS3.5 Annex A.5).
+///
+/// The writer owns the File Meta Information elements whose values follow from what it writes
+/// (PS3.10 Table 7.1-1): the group length (0002,0000), computed from the encoded group; the
+/// version (0002,0001); the Media Storage SOP Class and Instance UIDs (0002,0002)/(0002,0003),
+/// copied from the data set's SOP Class and Instance UIDs; the Transfer Syntax UID (0002,0010),
+/// `transfer_syntax`; and the implementation identity (0002,0012)/(0002,0013),
+/// [`IMPLEMENTATION_CLASS_UID`] and [`IMPLEMENTATION_VERSION_NAME`]. Whatever `file.meta` holds
+/// for these is replaced. Its other group-0002 elements — the optional Source Application Entity
+/// Title and the like — are carried over as they are.
+///
+/// # Errors
+/// - [`WriteError::MissingSopClassUid`] / [`WriteError::MissingSopInstanceUid`] if the data set
+///   lacks the UID the File Meta Information copies.
+/// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects, including
+///   [`TransferSyntax::ExplicitVrBigEndian`], which is retired and never written.
+pub fn write_file(
+    file: &DicomFile<'_>,
+    transfer_syntax: TransferSyntax,
+    options: EncodeOptions,
+) -> Result<Vec<u8>, WriteError> {
+    // Refused up front: the File Meta Information alone is Explicit VR Little Endian and would
+    // encode, so an empty data set would otherwise slip a big-endian file through.
+    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
+        return Err(EncodeError::ReadOnlyTransferSyntax {
+            uid: transfer_syntax.uid(),
+        }
+        .into());
+    }
+    let sop_class =
+        sop_uid(&file.dataset, tags::SOP_CLASS_UID).ok_or(WriteError::MissingSopClassUid)?;
+    let sop_instance =
+        sop_uid(&file.dataset, tags::SOP_INSTANCE_UID).ok_or(WriteError::MissingSopInstanceUid)?;
+
+    let mut meta = Dataset::new();
+    for element in file.meta.elements() {
+        if element.tag.group == 0x0002 && !COMPUTED_META.contains(&element.tag) {
+            meta.insert(element.clone());
+        }
+    }
+    let computed = [
+        (
+            tags::FILE_META_INFORMATION_VERSION,
+            Vr::Ob,
+            &FILE_META_VERSION[..],
+        ),
+        (tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, sop_class),
+        (tags::MEDIA_STORAGE_SOP_INSTANCE_UID, Vr::Ui, sop_instance),
+        (
+            tags::TRANSFER_SYNTAX_UID,
+            Vr::Ui,
+            transfer_syntax.uid().as_bytes(),
+        ),
+        (
+            tags::IMPLEMENTATION_CLASS_UID,
+            Vr::Ui,
+            IMPLEMENTATION_CLASS_UID.as_bytes(),
+        ),
+        (
+            tags::IMPLEMENTATION_VERSION_NAME,
+            Vr::Sh,
+            IMPLEMENTATION_VERSION_NAME.as_bytes(),
+        ),
+    ];
+    for (tag, vr, value) in computed {
+        meta.insert(DataElement::bytes(tag, vr, value));
+    }
+
+    let mut group = Vec::new();
+    encode_dataset(
+        &meta,
+        META_TRANSFER_SYNTAX,
+        EncodeOptions::new(),
+        &mut group,
+    )?;
+    let group_length = u32::try_from(group.len()).map_err(|_| EncodeError::ValueTooLong {
+        vr: Vr::Ul.code(),
+        length: group.len(),
+    })?;
+
+    let mut out = vec![0; PREAMBLE_LEN];
+    out.extend_from_slice(b"DICM");
+    let group_length = group_length.to_le_bytes();
+    let group_length = RawElement::new(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        Vr::Ul,
+        &group_length[..],
+    );
+    encode_element(&group_length, META_TRANSFER_SYNTAX, &mut out)?;
+    out.extend_from_slice(&group);
+
+    if transfer_syntax.is_deflated() {
+        let mut dataset = Vec::new();
+        encode_dataset(&file.dataset, transfer_syntax, options, &mut dataset)?;
+        out.extend_from_slice(&deflate(&dataset));
+    } else {
+        encode_dataset(&file.dataset, transfer_syntax, options, &mut out)?;
+    }
+    Ok(out)
+}
+
+/// The value of the UID element `tag` of `dataset` with its padding trimmed, or `None` if it is
+/// absent, not a plain value, or empty. The writer pads it again (PS3.5 §6.2).
+fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
+    let value = dataset.get(tag)?.value_bytes()?;
+    let end = value
+        .iter()
+        .rposition(|&b| b != 0 && b != b' ')
+        .map_or(0, |last| last + 1);
+    Some(&value[..end]).filter(|uid| !uid.is_empty())
+}
 
 /// Encodes `dataset` in `transfer_syntax`, appending to `out`. Inverse of the decoding side of
 /// [`read_file`](crate::read_file).
@@ -225,12 +372,14 @@ impl Backpatch {
 
 #[cfg(test)]
 mod tests {
-    use super::encode_dataset;
-    use crate::decode_dataset;
+    use super::{
+        IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, encode_dataset, write_file,
+    };
+    use crate::{WriteError, decode_dataset, read_file};
     use dicom_core::{Tag, Vr};
-    use dicom_dictionary::tags;
+    use dicom_dictionary::{tags, uids};
     use dicom_encoding::{EncodeError, EncodeOptions, SequenceLength, TransferSyntax, implicit_vr};
-    use dicom_object::{DataElement, Dataset, EncapsulatedPixelData, Value};
+    use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
     use proptest::prelude::*;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
@@ -609,6 +758,329 @@ mod tests {
                 decode_dataset(&defined, EXPLICIT, 0).expect("decodes"),
                 decode_dataset(&undefined, EXPLICIT, 0).expect("decodes")
             );
+        }
+    }
+
+    // --- Part-10 files ---------------------------------------------------------------------
+
+    const SOP_CLASS: &str = "1.2.840.99.1";
+    const SOP_INSTANCE: &str = "1.2.840.99.1.2.3";
+    const DEFLATED: TransferSyntax = TransferSyntax::DeflatedExplicitVrLittleEndian;
+
+    /// `set` with the SOP Class and Instance UIDs the File Meta Information copies.
+    fn with_sop_uids(mut set: Dataset<'static>) -> Dataset<'static> {
+        for (tag, uid) in [
+            (tags::SOP_CLASS_UID, SOP_CLASS),
+            (tags::SOP_INSTANCE_UID, SOP_INSTANCE),
+        ] {
+            let mut value = uid.as_bytes().to_vec();
+            if value.len() % 2 == 1 {
+                value.push(0);
+            }
+            set.insert(DataElement::bytes(tag, Vr::Ui, value));
+        }
+        set
+    }
+
+    fn instance(elements: Vec<DataElement<'static>>) -> DicomFile<'static> {
+        DicomFile::new(FileMeta::default(), with_sop_uids(dataset(elements)))
+    }
+
+    /// The value of the File Meta element `tag` of a written file, as read back.
+    fn meta_value(file: &DicomFile<'_>, tag: Tag) -> Vec<u8> {
+        file.meta
+            .elements()
+            .get(tag)
+            .and_then(DataElement::value_bytes)
+            .unwrap_or_else(|| panic!("{tag} present"))
+            .to_vec()
+    }
+
+    /// `text` padded to even length with `pad`, as it is on the wire (PS3.5 §6.2).
+    fn padded(text: &str, pad: u8) -> Vec<u8> {
+        let mut value = text.as_bytes().to_vec();
+        if value.len() % 2 == 1 {
+            value.push(pad);
+        }
+        value
+    }
+
+    #[test]
+    fn written_file_has_preamble_magic_and_reads_back() {
+        // Covers: REQ-PARSE-0008
+        let file = instance(vec![patient_name()]);
+        let bytes = write_file(&file, EXPLICIT, DEFINED).expect("writes");
+        assert_eq!(&bytes[..128], &[0; 128], "zero preamble");
+        assert_eq!(&bytes[128..132], b"DICM");
+
+        let read = read_file(&bytes).expect("re-parses");
+        assert_eq!(read.dataset, file.dataset);
+        assert_eq!(read.meta.transfer_syntax(), Some(EXPLICIT));
+    }
+
+    #[test]
+    fn file_meta_fields_are_written_as_table_7_1_1_requires() {
+        // Covers: REQ-PARSE-0008
+        let file = instance(vec![patient_name()]);
+        let bytes = write_file(&file, IMPLICIT, DEFINED).expect("writes");
+        let read = read_file(&bytes).expect("re-parses");
+
+        // (0002,0000) UL, Explicit VR LE: tag, "UL", 2-byte length 4, then the value — the byte
+        // count from the end of this element to the first byte of the data set.
+        assert_eq!(
+            &bytes[132..140],
+            &[0x02, 0x00, 0x00, 0x00, b'U', b'L', 4, 0]
+        );
+        let group_length = u32::from_le_bytes(bytes[140..144].try_into().unwrap()) as usize;
+        let mut dataset = Vec::new();
+        encode_dataset(&file.dataset, IMPLICIT, DEFINED, &mut dataset).expect("encodes");
+        assert_eq!(144 + group_length, bytes.len() - dataset.len());
+        assert_eq!(&bytes[144 + group_length..], &dataset[..]);
+
+        assert_eq!(
+            meta_value(&read, tags::FILE_META_INFORMATION_VERSION),
+            [0x00, 0x01]
+        );
+        assert_eq!(
+            meta_value(&read, tags::MEDIA_STORAGE_SOP_CLASS_UID),
+            padded(SOP_CLASS, 0)
+        );
+        assert_eq!(
+            meta_value(&read, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
+            padded(SOP_INSTANCE, 0)
+        );
+        assert_eq!(
+            meta_value(&read, tags::TRANSFER_SYNTAX_UID),
+            padded(uids::IMPLICIT_VR_LITTLE_ENDIAN, 0)
+        );
+        assert_eq!(
+            meta_value(&read, tags::IMPLEMENTATION_CLASS_UID),
+            padded(IMPLEMENTATION_CLASS_UID, 0)
+        );
+        assert_eq!(
+            meta_value(&read, tags::IMPLEMENTATION_VERSION_NAME),
+            padded(IMPLEMENTATION_VERSION_NAME, b' ')
+        );
+        let vrs: Vec<_> = read.meta.elements().iter().map(|e| (e.tag, e.vr)).collect();
+        assert_eq!(
+            vrs,
+            [
+                (tags::FILE_META_INFORMATION_VERSION, Vr::Ob),
+                (tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui),
+                (tags::MEDIA_STORAGE_SOP_INSTANCE_UID, Vr::Ui),
+                (tags::TRANSFER_SYNTAX_UID, Vr::Ui),
+                (tags::IMPLEMENTATION_CLASS_UID, Vr::Ui),
+                (tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh),
+            ],
+            "exactly the required elements, in tag order"
+        );
+    }
+
+    #[test]
+    fn implementation_identity_is_a_valid_uid_and_short_string() {
+        // Covers: REQ-PARSE-0008
+        assert!(dicom_core::Uid::new(IMPLEMENTATION_CLASS_UID).is_ok());
+        assert!(IMPLEMENTATION_VERSION_NAME.len() <= 16);
+        assert!(
+            IMPLEMENTATION_VERSION_NAME
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && b != b'\\')
+        );
+    }
+
+    #[test]
+    fn sop_uids_are_copied_without_their_padding_and_padded_again() {
+        // Covers: REQ-PARSE-0008
+        // A SOP Instance UID space-padded in the data set (wrong for UI, but seen in the wild)
+        // is NUL-padded in the File Meta Information.
+        let mut file = instance(vec![]);
+        file.dataset.insert(DataElement::bytes(
+            tags::SOP_INSTANCE_UID,
+            Vr::Ui,
+            b"1.2.3 ".to_vec(),
+        ));
+        let bytes = write_file(&file, EXPLICIT, DEFINED).expect("writes");
+        let read = read_file(&bytes).expect("re-parses");
+        assert_eq!(
+            meta_value(&read, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
+            b"1.2.3\0"
+        );
+    }
+
+    #[test]
+    fn missing_sop_uids_are_typed_errors() {
+        // Covers: REQ-PARSE-0008
+        let without = |tag| {
+            let mut kept = Dataset::new();
+            for element in &with_sop_uids(dataset(vec![patient_name()])) {
+                if element.tag != tag {
+                    kept.insert(element.clone());
+                }
+            }
+            DicomFile::new(FileMeta::default(), kept)
+        };
+        assert_eq!(
+            write_file(&without(tags::SOP_CLASS_UID), EXPLICIT, DEFINED),
+            Err(WriteError::MissingSopClassUid)
+        );
+        assert_eq!(
+            write_file(&without(tags::SOP_INSTANCE_UID), EXPLICIT, DEFINED),
+            Err(WriteError::MissingSopInstanceUid)
+        );
+
+        // Present but empty, or only padding: still nothing to copy into a Type 1 element.
+        for value in [&b""[..], b"\0\0", b"  "] {
+            let mut file = instance(vec![]);
+            file.dataset
+                .insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, value));
+            assert_eq!(
+                write_file(&file, EXPLICIT, DEFINED),
+                Err(WriteError::MissingSopClassUid),
+                "{value:?}"
+            );
+        }
+
+        // Present, but holding items rather than a value.
+        let mut file = instance(vec![]);
+        file.dataset.insert(DataElement::new(
+            tags::SOP_INSTANCE_UID,
+            Vr::Ui,
+            Value::Sequence(vec![]),
+        ));
+        assert_eq!(
+            write_file(&file, EXPLICIT, DEFINED),
+            Err(WriteError::MissingSopInstanceUid)
+        );
+    }
+
+    #[test]
+    fn computed_meta_replaces_the_input_and_optional_elements_are_kept() {
+        // Covers: REQ-PARSE-0008
+        let mut meta = Dataset::new();
+        for (tag, vr, value) in [
+            // Stale values the writer must not trust: a wrong group length, a transfer syntax
+            // other than the one written, someone else's implementation identity.
+            (
+                tags::FILE_META_INFORMATION_GROUP_LENGTH,
+                Vr::Ul,
+                &[7, 0, 0, 0][..],
+            ),
+            (
+                tags::TRANSFER_SYNTAX_UID,
+                Vr::Ui,
+                uids::EXPLICIT_VR_BIG_ENDIAN.as_bytes(),
+            ),
+            (tags::IMPLEMENTATION_CLASS_UID, Vr::Ui, b"1.2.3.4\0"),
+            (tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"OTHER 1 "),
+            // Optional, and not the writer's to decide.
+            (tags::SOURCE_APPLICATION_ENTITY_TITLE, Vr::Ae, b"MODALITY"),
+        ] {
+            meta.insert(DataElement::bytes(tag, vr, value));
+        }
+        // Not group 0002 at all, so not File Meta Information.
+        meta.insert(patient_name());
+        let file = DicomFile::new(FileMeta::new(meta), with_sop_uids(Dataset::new()));
+
+        let bytes = write_file(&file, IMPLICIT, DEFINED).expect("writes");
+        let read = read_file(&bytes).expect("re-parses");
+        assert_eq!(read.meta.transfer_syntax(), Some(IMPLICIT));
+        assert_eq!(
+            meta_value(&read, tags::IMPLEMENTATION_CLASS_UID),
+            padded(IMPLEMENTATION_CLASS_UID, 0)
+        );
+        assert_eq!(
+            meta_value(&read, tags::IMPLEMENTATION_VERSION_NAME),
+            padded(IMPLEMENTATION_VERSION_NAME, b' ')
+        );
+        assert_eq!(
+            meta_value(&read, tags::SOURCE_APPLICATION_ENTITY_TITLE),
+            b"MODALITY"
+        );
+        assert!(read.meta.elements().get(tags::PATIENT_NAME).is_none());
+        assert!(read.dataset.get(tags::PATIENT_NAME).is_none());
+    }
+
+    #[test]
+    fn every_writable_transfer_syntax_round_trips_through_a_file() {
+        // Covers: REQ-PARSE-0008
+        let jpeg = TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT).expect("registered");
+        let pixels = EncapsulatedPixelData::new(vec![0], [vec![0xFF, 0xD8, 0xFF, 0xD9]]);
+        let sequence = DataElement::sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            vec![dataset(vec![patient_name()])],
+        );
+        for (ts, file) in [
+            (IMPLICIT, instance(vec![patient_name(), sequence.clone()])),
+            (EXPLICIT, instance(vec![patient_name(), sequence.clone()])),
+            (DEFLATED, instance(vec![patient_name(), sequence.clone()])),
+            (
+                jpeg,
+                instance(vec![
+                    sequence.clone(),
+                    DataElement::encapsulated_pixel_data(pixels.clone()),
+                ]),
+            ),
+        ] {
+            for options in [DEFINED, UNDEFINED] {
+                let bytes = write_file(&file, ts, options).expect("writes");
+                let read = read_file(&bytes).unwrap_or_else(|e| panic!("{ts:?}: {e}"));
+                assert_eq!(read.meta.transfer_syntax(), Some(ts));
+                assert_eq!(read.dataset, file.dataset, "{ts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn deflated_file_carries_the_deflated_explicit_vr_data_set() {
+        // Covers: REQ-PARSE-0008, REQ-ENC-0010
+        // Enough repetition that deflating visibly shrinks it.
+        let items = (0..32).map(|_| dataset(vec![patient_name()])).collect();
+        let file = instance(vec![DataElement::sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            items,
+        )]);
+        let deflated = write_file(&file, DEFLATED, DEFINED).expect("writes");
+        let plain = write_file(&file, EXPLICIT, DEFINED).expect("writes");
+        assert!(deflated.len() < plain.len());
+
+        // Past the File Meta Information, the rest is the deflated Explicit VR LE data set.
+        let meta_end = 144 + u32::from_le_bytes(deflated[140..144].try_into().unwrap()) as usize;
+        let mut explicit = Vec::new();
+        encode_dataset(&file.dataset, EXPLICIT, DEFINED, &mut explicit).expect("encodes");
+        assert_eq!(
+            dicom_encoding::inflate(&deflated[meta_end..]).expect("inflates"),
+            explicit
+        );
+    }
+
+    #[test]
+    fn big_endian_files_are_never_written() {
+        // Covers: REQ-ENC-0005, REQ-PARSE-0008
+        // Not even an empty data set, which would otherwise encode nothing to refuse.
+        let file = instance(vec![]);
+        assert_eq!(
+            write_file(&file, BIG_ENDIAN, DEFINED),
+            Err(WriteError::Encode(EncodeError::ReadOnlyTransferSyntax {
+                uid: uids::EXPLICIT_VR_BIG_ENDIAN
+            }))
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn written_files_read_back_to_the_same_data_set(
+            // Covers: REQ-PARSE-0008
+            set in arbitrary_dataset(),
+        ) {
+            let file = DicomFile::new(FileMeta::default(), with_sop_uids(set));
+            for ts in [EXPLICIT, IMPLICIT, DEFLATED] {
+                for options in [DEFINED, UNDEFINED] {
+                    let bytes = write_file(&file, ts, options).expect("writes");
+                    let read = read_file(&bytes).expect("re-parses");
+                    prop_assert_eq!(read.meta.transfer_syntax(), Some(ts));
+                    prop_assert_eq!(&read.dataset, &file.dataset);
+                }
+            }
         }
     }
 }

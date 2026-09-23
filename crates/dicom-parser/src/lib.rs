@@ -16,18 +16,21 @@
 //! retired MIME/XML/Papyrus encodings) are rejected with
 //! [`ParseError::UnsupportedTransferSyntax`] — see [`TransferSyntax`].
 //!
-//! [`encode_dataset`] goes the other way, writing a [`Dataset`] back out in a chosen transfer
-//! syntax: sequences and their items in either length form, as [`EncodeOptions`](dicom_encoding::EncodeOptions) says, and
-//! encapsulated Pixel Data as its offset table and fragments. It writes a bare data set; the
-//! Part-10 preamble and File Meta Information around one are a file writer’s business.
+//! [`write_file`] goes the other way, writing a [`DicomFile`] as a Part-10 file in a chosen
+//! transfer syntax, with a File Meta Information group it computes from the data set. The data
+//! set inside is written by [`encode_dataset`]: sequences and their items in either length form,
+//! as [`EncodeOptions`](dicom_encoding::EncodeOptions) says, and encapsulated Pixel Data as its
+//! offset table and fragments.
 
 mod error;
 mod token;
 mod writer;
 
-pub use error::{ParseError, TokenError};
+pub use error::{ParseError, TokenError, WriteError};
 pub use token::{Token, TokenReader};
-pub use writer::encode_dataset;
+pub use writer::{
+    IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, encode_dataset, write_file,
+};
 
 use std::borrow::Cow;
 

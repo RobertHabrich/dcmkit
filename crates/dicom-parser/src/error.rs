@@ -1,5 +1,5 @@
 use dicom_core::Tag;
-use dicom_encoding::DecodeError;
+use dicom_encoding::{DecodeError, EncodeError};
 
 /// An error in the structure of a data-set byte stream, reported by [`TokenReader`] with the byte
 /// offset where it was detected (PS3.5 §7.5). Reading never panics on malformed input.
@@ -157,4 +157,23 @@ pub enum ParseError {
     /// The data-set structure is malformed.
     #[error(transparent)]
     Token(#[from] TokenError),
+}
+
+/// An error writing a Part-10 DICOM file (PS3.10 §7).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum WriteError {
+    /// The data set has no SOP Class UID (0008,0016) — absent, empty, or not a plain value — to
+    /// copy into Media Storage SOP Class UID (0002,0002), which is Type 1 (PS3.10 Table 7.1-1).
+    #[error("data set has no SOP Class UID (0008,0016) for the File Meta Information")]
+    MissingSopClassUid,
+
+    /// The data set has no SOP Instance UID (0008,0018) — absent, empty, or not a plain value — to
+    /// copy into Media Storage SOP Instance UID (0002,0003), which is Type 1 (PS3.10 Table 7.1-1).
+    #[error("data set has no SOP Instance UID (0008,0018) for the File Meta Information")]
+    MissingSopInstanceUid,
+
+    /// The File Meta Information or the data set could not be encoded.
+    #[error(transparent)]
+    Encode(#[from] EncodeError),
 }
