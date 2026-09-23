@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Reading Part-10 DICOM files into the object model."
+description = "Reading and writing Part-10 DICOM files."
 
 [dependencies]
 dicom-core = { path = "../dicom-core", version = "0.0.0" }

@@ -43,7 +43,7 @@
 - statement: The reader shall detect input lacking the 128-byte preamble and "DICM" magic and, on explicit opt-in, decode it as a bare data set, inferring the transfer syntax (implicit/explicit VR, byte order) from the first elements and reporting the inference in the result.
 
 ## REQ-PARSE-0008 — Part-10 file writer
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.10 §7.1 (Table 7.1-1)
 - statement: The writer shall emit a 128-byte preamble, the "DICM" magic, and a File Meta Information group encoded as Explicit VR Little Endian containing (0002,0000) group length computed from the encoded group, (0002,0001) version 00H 01H, (0002,0002) and (0002,0003) copied from the data set's SOP Class and SOP Instance UIDs, (0002,0010) the chosen transfer syntax, and (0002,0012)/(0002,0013) identifying this implementation, followed by the data set in that transfer syntax.

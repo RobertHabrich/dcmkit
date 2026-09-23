@@ -1,7 +1,10 @@
 //! Deflated Explicit VR Little Endian (PS3.5 Annex A.5): the data set after the File Meta
 //! Information is one raw `deflate` stream (RFC 1951, no zlib or gzip framing).
 
-use flate2::{Decompress, FlushDecompress, Status};
+use std::io::Write as _;
+
+use flate2::write::DeflateEncoder;
+use flate2::{Compression, Decompress, FlushDecompress, Status};
 
 use crate::error::DecodeError;
 
@@ -63,6 +66,25 @@ pub fn inflate(deflated: &[u8]) -> Result<Vec<u8>, DecodeError> {
     }
 }
 
+/// Deflates `bytes` — an Explicit VR Little Endian data set — into the raw `deflate` stream
+/// (RFC 1951, no zlib or gzip framing) that a [`TransferSyntax::DeflatedExplicitVrLittleEndian`]
+/// file carries after its File Meta Information (PS3.5 Annex A.5). The inverse of [`inflate`].
+///
+/// # Panics
+/// Never: the stream is written into memory, which cannot fail.
+///
+/// [`TransferSyntax::DeflatedExplicitVrLittleEndian`]: crate::TransferSyntax::DeflatedExplicitVrLittleEndian
+#[must_use]
+pub fn deflate(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(bytes)
+        .expect("writing into a Vec<u8> cannot fail");
+    encoder
+        .finish()
+        .expect("writing into a Vec<u8> cannot fail")
+}
+
 /// Bytes of input the decoder has consumed so far.
 fn total_in(decoder: &Decompress) -> usize {
     usize::try_from(decoder.total_in()).unwrap_or(usize::MAX)
@@ -70,16 +92,29 @@ fn total_in(decoder: &Decompress) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::inflate;
+    use super::{deflate, inflate};
     use crate::error::DecodeError;
     use flate2::Compression;
-    use flate2::write::{DeflateEncoder, ZlibEncoder};
+    use flate2::write::ZlibEncoder;
+    use proptest::prelude::*;
     use std::io::Write as _;
 
-    fn deflate(bytes: &[u8]) -> Vec<u8> {
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(bytes).unwrap();
-        encoder.finish().unwrap()
+    proptest! {
+        #[test]
+        fn deflate_is_undone_by_inflate(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
+            // Covers: REQ-PARSE-0008
+            prop_assert_eq!(inflate(&deflate(&bytes)).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn deflate_writes_a_raw_stream_without_zlib_framing() {
+        // Covers: REQ-PARSE-0008
+        // A zlib stream opens with CMF 0x78 (deflate, 32 KiB window); a raw stream opens with a
+        // block header instead, and a zlib-only reader would reject it.
+        let stream = deflate(b"DICOM");
+        assert_ne!(stream[0], 0x78);
+        assert_eq!(inflate(&stream).unwrap(), b"DICOM");
     }
 
     #[test]
