@@ -19,8 +19,11 @@ cargo xtask corpus test --report      # print what each file actually did; never
 - **Cache:** files are stored by SHA-256 under `target/corpus/`, or `$CORPUS_DIR` if set.
   `fetch` needs `curl` and `tar` on the PATH (both ship with Linux, macOS and Windows 10+).
 - **DCMTK:** `--parity` runs `dcmdump` from the PATH, or `$DCMTK_DCMDUMP`. Expectations are
-  calibrated against **DCMTK 3.7.0**, the official OFFIS build that CI uses; another version
-  may print differently.
+  calibrated against **DCMTK 3.7.0**, the official OFFIS build that CI uses, with the public
+  data dictionary only — no private dictionary, which the library does not have either (a
+  private dictionary makes DCMTK parse some private elements as sequences). The Windows build
+  has exactly that built in; on Linux, set `DCMDICTPATH` to its `share/dcmtk-3.7.0/dicom.dic`.
+  Another version or dictionary may print differently.
 
 ## The manifest
 

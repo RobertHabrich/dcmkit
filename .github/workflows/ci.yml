@@ -108,9 +108,10 @@ jobs:
           tar -xjf "$RUNNER_TEMP/dcmtk.tar.bz2" -C "$RUNNER_TEMP"
           home="$RUNNER_TEMP/dcmtk-$DCMTK_VERSION-linux-x86_64"
           echo "DCMTK_DCMDUMP=$home/bin/dcmdump" >> "$GITHUB_ENV"
-          # The Linux build reads its dictionaries from files; the public and private ones match
-          # the dictionary the Windows build has built in.
-          echo "DCMDICTPATH=$home/share/dcmtk-$DCMTK_VERSION/dicom.dic:$home/share/dcmtk-$DCMTK_VERSION/private.dic" >> "$GITHUB_ENV"
+          # The Linux build reads its dictionary from a file. The public one only, as built into
+          # the Windows build and as we read: a private dictionary makes DCMTK parse some private
+          # elements as sequences that we, without one, keep as UN.
+          echo "DCMDICTPATH=$home/share/dcmtk-$DCMTK_VERSION/dicom.dic" >> "$GITHUB_ENV"
       - run: '"$DCMTK_DCMDUMP" --version'
       - run: cargo xtask corpus fetch
       - run: cargo xtask corpus test --parity
