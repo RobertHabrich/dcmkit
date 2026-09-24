@@ -69,6 +69,7 @@ dependencies = [
  "dcmdump",
  "dicom-core",
  "dicom-dictionary",
+ "dicom-encoding",
  "dicom-object",
  "dicom-parser",
  "ruzstd",

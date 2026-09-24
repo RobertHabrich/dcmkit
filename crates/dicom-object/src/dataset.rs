@@ -3,6 +3,7 @@ use std::collections::btree_map::Values;
 
 use dicom_core::Tag;
 use dicom_dictionary::tags;
+use dicom_encoding::SequenceLength;
 
 use crate::charset::SpecificCharacterSet;
 use crate::element::DataElement;
@@ -23,11 +24,17 @@ use crate::element::DataElement;
 /// (0008,0005), or, for a sequence item without one, the enclosing data set's
 /// (PS3.3 §C.12.1.1.2). The inherited part is context the parser supplies
 /// ([`inheriting`](Self::inheriting)); equality compares the elements only.
+///
+/// A sequence item read from a file also records the length form it was encoded with
+/// ([`item_length`](Self::item_length)), so that a writer can reproduce it. That is a fact about
+/// the encoding, not the data, and equality ignores it too.
 #[derive(Debug, Clone, Default, Eq)]
 pub struct Dataset<'a> {
     elements: BTreeMap<Tag, DataElement<'a>>,
     /// The Specific Character Set of the enclosing data set, for an item without its own.
     inherited_character_set: SpecificCharacterSet,
+    /// For a sequence item read from a stream: whether its length was defined or undefined.
+    item_length: Option<SequenceLength>,
 }
 
 impl PartialEq for Dataset<'_> {
@@ -51,7 +58,21 @@ impl<'a> Dataset<'a> {
         Self {
             elements: BTreeMap::new(),
             inherited_character_set: character_set,
+            item_length: None,
         }
+    }
+
+    /// The length form this sequence item was read with (PS3.5 §7.5.1), or `None` for a data
+    /// set that was not read as an item — built in memory, or a top-level data set.
+    #[must_use]
+    pub fn item_length(&self) -> Option<SequenceLength> {
+        self.item_length
+    }
+
+    /// Records the length form this item was read with; the parser calls this, and a writer
+    /// that keeps read lengths reproduces it.
+    pub fn set_item_length(&mut self, form: Option<SequenceLength>) {
+        self.item_length = form;
     }
 
     /// The Specific Character Set the charset-sensitive string values of this data set are
@@ -108,6 +129,7 @@ impl<'a> Dataset<'a> {
                 .map(|(tag, element)| (tag, element.into_owned()))
                 .collect(),
             inherited_character_set: self.inherited_character_set,
+            item_length: self.item_length,
         }
     }
 

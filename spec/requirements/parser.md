@@ -49,10 +49,10 @@
 - statement: The writer shall emit a 128-byte preamble, the "DICM" magic, and a File Meta Information group encoded as Explicit VR Little Endian containing (0002,0000) group length computed from the encoded group, (0002,0001) version 00H 01H, (0002,0002) and (0002,0003) copied from the data set's SOP Class and SOP Instance UIDs, (0002,0010) the chosen transfer syntax, and (0002,0012)/(0002,0013) identifying this implementation, followed by the data set in that transfer syntax.
 
 ## REQ-PARSE-0009 — Byte-exact round trip
-- status: draft
+- status: implemented
 - milestone: 0.2
-- reference: PS3.10 §7; PS3.5 §7
-- statement: Reading a conformant Part-10 file and writing it back in the same transfer syntax, with the same length-form choices, shall reproduce the original bytes exactly.
+- reference: PS3.10 §7; PS3.5 §7, §7.5, Annex A.5
+- statement: Reading a conformant Part-10 file in a transfer syntax the library writes and writing it back in that transfer syntax, keeping its File Preamble, implementation identity, and the length form of each sequence and item as read, shall reproduce the original bytes exactly — for Deflated Explicit VR Little Endian, the bytes up to the data set and the inflated data set, the compressed stream being the compressor's choice.
 
 ## REQ-PARSE-0010 — Transcoding among uncompressed transfer syntaxes
 - status: draft

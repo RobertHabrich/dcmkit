@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks
+cargo xtask corpus test               # parse checks and byte-exact round trips
 cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
@@ -41,10 +41,12 @@ an immutable revision and records the publisher's terms. Each file has:
 | `note` | why the file is here, or what is wrong with it |
 | `expect.parse` | `"ok"`, or `{ error = "<variant path>", issue = N }` |
 | `expect.dump` | `"parity"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
+| `expect.roundtrip` | `"exact"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
 fails to parse must reference the issue tracking it; every skip says why. A skip is checked
-anyway: when parity starts to hold, the run fails until the skip is replaced with `"parity"`.
+anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
+with `"parity"` or `"exact"`.
 
 Error names are the variant path of `dicom_parser::ParseError`: `MissingMagic`,
 `Token.UnexpectedItem`, `Decode.UnexpectedEof`.
@@ -61,6 +63,19 @@ good file's Pixel Data must read as fragments.
 3. `cargo xtask corpus test --parity --report <id>` shows what the file actually does; set
    `expect` from it, and class the file `bad` (with a `note`) if the difference is the file's
    fault.
+
+## Byte-exact round trip
+
+`roundtrip = "exact"` means: read, then written back with `WriteOptions::pass_through()` in the
+transfer syntax it was read in, the file reproduces its bytes (REQ-PARSE-0009). Pass-through
+keeps what reading records: the File Preamble, the implementation identity, and the length form
+of every sequence and item. Under Deflated Explicit VR Little Endian the compressed stream is the
+compressor's choice, so everything up to the data set must match and the data set must match
+once inflated.
+
+Every good file in a transfer syntax the library writes round-trips exactly. The skips are the
+good files in Explicit VR Big Endian, which is retired and never written, and bad files, which
+the writer writes conformantly and so not byte for byte.
 
 ## dcmdump parity: normalization rules
 

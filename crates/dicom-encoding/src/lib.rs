@@ -22,7 +22,7 @@ pub use header::{
 };
 pub use implicit_vr::implicit_vr;
 pub use length::uses_long_length_form;
-pub use options::{EncodeOptions, SequenceLength};
+pub use options::{EncodeOptions, ReadLengths, SequenceLength};
 pub use padding::padding_for;
 pub use reader::ByteReader;
 pub use transfer_syntax::{ENCAPSULATED, TransferSyntax};

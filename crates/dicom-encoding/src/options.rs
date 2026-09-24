@@ -14,8 +14,11 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct EncodeOptions {
-    /// Which length form sequences and their items are written with.
+    /// Which length form sequences and their items are written with — all of them, or, with
+    /// [`ReadLengths::Keep`], those that do not record the form they were read with.
     pub sequence_length: SequenceLength,
+    /// Whether the length forms a data set records from being read are written back.
+    pub read_lengths: ReadLengths,
 }
 
 impl Default for EncodeOptions {
@@ -30,6 +33,7 @@ impl EncodeOptions {
     pub const fn new() -> Self {
         Self {
             sequence_length: SequenceLength::Defined,
+            read_lengths: ReadLengths::Ignore,
         }
     }
 
@@ -39,6 +43,28 @@ impl EncodeOptions {
         self.sequence_length = sequence_length;
         self
     }
+
+    /// Returns these options with `read_lengths` replaced.
+    #[must_use]
+    pub const fn with_read_lengths(mut self, read_lengths: ReadLengths) -> Self {
+        self.read_lengths = read_lengths;
+        self
+    }
+}
+
+/// Whether an encoder writes each sequence and item in the length form it was read with.
+///
+/// A reader records the form of every sequence and item it decodes. A file whose sequences mix
+/// the forms — an undefined-length sequence of defined-length items is common — is reproduced
+/// byte for byte only if those forms are kept (PS3.5 §7.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReadLengths {
+    /// Write every sequence and item in [`EncodeOptions::sequence_length`].
+    #[default]
+    Ignore,
+    /// Write each sequence and item in the form it records; one that records none — built in
+    /// memory rather than read — in [`EncodeOptions::sequence_length`].
+    Keep,
 }
 
 /// The length form an encoder writes sequences and their items with (PS3.5 §7.5.1, §7.5.2).

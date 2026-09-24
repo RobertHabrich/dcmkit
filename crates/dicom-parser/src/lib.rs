@@ -21,7 +21,10 @@
 //! implementation identity set by [`WriteOptions`]. The data
 //! set inside is written by [`encode_dataset`]: sequences and their items in either length form,
 //! as [`EncodeOptions`](dicom_encoding::EncodeOptions) says, and encapsulated Pixel Data as its
-//! offset table and fragments.
+//! offset table and fragments. Reading records what writing needs to reproduce a file — its File
+//! Preamble and the length form of every sequence and item — and
+//! [`WriteOptions::pass_through`] writes it all back: a conformant file read and written in the
+//! same transfer syntax comes out byte for byte.
 
 mod error;
 mod implementation;
@@ -33,13 +36,15 @@ pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };
 pub use token::{Token, TokenReader};
-pub use writer::{IdentityPolicy, WriteOptions, encode_dataset, write_file};
+pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
 
 use std::borrow::Cow;
 
 use dicom_core::Vr;
 use dicom_dictionary::tags;
-use dicom_encoding::{ByteReader, ElementHeader, Length, TransferSyntax, decode_element, inflate};
+use dicom_encoding::{
+    ByteReader, ElementHeader, Length, SequenceLength, TransferSyntax, decode_element, inflate,
+};
 use dicom_object::{
     DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, SpecificCharacterSet, Value,
 };
@@ -58,9 +63,12 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
     let mut reader = ByteReader::new(bytes);
 
     // Preamble + "DICM" magic (PS3.10 §7.1).
-    reader
-        .read_bytes(PREAMBLE_LEN)
-        .map_err(|_| ParseError::Truncated)?;
+    let mut preamble = [0; PREAMBLE_LEN];
+    preamble.copy_from_slice(
+        reader
+            .read_bytes(PREAMBLE_LEN)
+            .map_err(|_| ParseError::Truncated)?,
+    );
     let magic = reader.read_bytes(4).map_err(|_| ParseError::Truncated)?;
     if magic != b"DICM" {
         return Err(ParseError::MissingMagic);
@@ -103,7 +111,7 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
         decode_dataset(dataset_bytes, transfer_syntax, dataset_offset)?
     };
 
-    Ok(DicomFile::new(meta, dataset))
+    Ok(DicomFile::new(meta, dataset).with_preamble(preamble))
 }
 
 /// Materializes a whole element stream into a [`Dataset`], token by token until the input is
@@ -135,11 +143,10 @@ fn read_dataset<'a>(
                 // Items inherit this data set's Specific Character Set (PS3.3 §C.12.1.1.2);
                 // (0008,0005) sorts before any sequence a data set can hold, so it is in `set`.
                 let items = read_items(tokens, set.character_set())?;
-                set.insert(DataElement::new(
-                    header.tag,
-                    header.vr,
-                    Value::Sequence(items),
-                ));
+                set.insert(
+                    DataElement::new(header.tag, header.vr, Value::Sequence(items))
+                        .with_sequence_length(Some(length_form(header.length))),
+                );
             }
             Token::Element { header, .. } if header.length == Length::Undefined => {
                 // The reader admits undefined length only for sequences and Pixel Data.
@@ -214,8 +221,10 @@ fn read_items<'a>(
     let mut items = Vec::new();
     loop {
         match tokens.next_token()? {
-            Some(Token::ItemStart { .. }) => {
-                items.push(read_dataset(tokens, Some(character_set))?);
+            Some(Token::ItemStart { length, .. }) => {
+                let mut item = read_dataset(tokens, Some(character_set))?;
+                item.set_item_length(Some(length_form(length)));
+                items.push(item);
             }
             Some(Token::SequenceEnd { .. }) => return Ok(items),
             Some(token) => {
@@ -229,6 +238,14 @@ fn read_items<'a>(
                 });
             }
         }
+    }
+}
+
+/// The form a sequence or item was encoded with, as the writer's options name it.
+fn length_form(length: Length) -> SequenceLength {
+    match length {
+        Length::Defined(_) => SequenceLength::Defined,
+        Length::Undefined => SequenceLength::Undefined,
     }
 }
 
@@ -1344,6 +1361,214 @@ mod tests {
                 offset: table_offset
             })
         );
+    }
+
+    /// Pads a UID to even length with a NUL (PS3.5 §6.2).
+    fn ui(text: &str) -> Vec<u8> {
+        let mut value = text.as_bytes().to_vec();
+        if value.len() % 2 == 1 {
+            value.push(0);
+        }
+        value
+    }
+
+    /// The File Meta Information of [`file_from_elsewhere`]: another implementation's identity,
+    /// and an optional element.
+    fn elsewhere_meta() -> Vec<RawElement<'static>> {
+        vec![
+            RawElement::new(
+                tags::FILE_META_INFORMATION_VERSION,
+                Vr::Ob,
+                vec![0x00, 0x01],
+            ),
+            RawElement::new(
+                tags::MEDIA_STORAGE_SOP_CLASS_UID,
+                Vr::Ui,
+                ui(uids::CT_IMAGE_STORAGE),
+            ),
+            RawElement::new(
+                tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+                Vr::Ui,
+                ui("1.2.3.4.5"),
+            ),
+            RawElement::new(
+                tags::TRANSFER_SYNTAX_UID,
+                Vr::Ui,
+                ui(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ),
+            RawElement::new(tags::IMPLEMENTATION_CLASS_UID, Vr::Ui, ui("1.2.826.0.1.99")),
+            RawElement::new(
+                tags::IMPLEMENTATION_VERSION_NAME,
+                Vr::Sh,
+                b"OTHER_1 ".to_vec(),
+            ),
+            RawElement::new(
+                tags::SOURCE_APPLICATION_ENTITY_TITLE,
+                Vr::Ae,
+                b"MODALITY".to_vec(),
+            ),
+        ]
+    }
+
+    /// A file as another implementation might write it: a used preamble, its own identity, and
+    /// sequences whose length forms mix — an undefined-length sequence of a defined-length and an
+    /// undefined-length item, a defined-length sequence holding an undefined-length item, and an
+    /// undefined-length UN whose item has a defined length (PS3.5 §7.5, §6.2.2).
+    fn file_from_elsewhere() -> Vec<u8> {
+        const UNDEFINED: u32 = 0xFFFF_FFFF;
+        let le = ByteOrder::LittleEndian;
+        let mut bytes = build_file(&elsewhere_meta(), &[]);
+        bytes[..4].copy_from_slice(b"II*\0"); // a TIFF header in the preamble (PS3.10 §7.1)
+
+        let mut body = Vec::new();
+        put_element(
+            le,
+            tags::SOP_CLASS_UID,
+            Vr::Ui,
+            &ui(uids::CT_IMAGE_STORAGE),
+            &mut body,
+        );
+        put_element(
+            le,
+            tags::SOP_INSTANCE_UID,
+            Vr::Ui,
+            &ui("1.2.3.4.5"),
+            &mut body,
+        );
+
+        // Undefined-length sequence: a defined-length item, then an undefined-length one.
+        put_sequence_header(
+            le,
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            UNDEFINED,
+            &mut body,
+        );
+        let mut item = Vec::new();
+        put_element(
+            le,
+            tags::REFERENCED_SOP_INSTANCE_UID,
+            Vr::Ui,
+            &ui("9.9"),
+            &mut item,
+        );
+        put_tag_length(
+            le,
+            tags::ITEM,
+            u32::try_from(item.len()).unwrap(),
+            &mut body,
+        );
+        body.extend_from_slice(&item);
+        put_tag_length(le, tags::ITEM, UNDEFINED, &mut body);
+        put_element(
+            le,
+            tags::REFERENCED_SOP_INSTANCE_UID,
+            Vr::Ui,
+            &ui("8.8"),
+            &mut body,
+        );
+        put_tag_length(le, tags::ITEM_DELIMITATION_ITEM, 0, &mut body);
+        put_tag_length(le, tags::SEQUENCE_DELIMITATION_ITEM, 0, &mut body);
+
+        // Defined-length sequence holding one undefined-length item.
+        let mut seq = Vec::new();
+        put_tag_length(le, tags::ITEM, UNDEFINED, &mut seq);
+        put_element(
+            le,
+            tags::REFERENCED_SOP_INSTANCE_UID,
+            Vr::Ui,
+            &ui("7.7"),
+            &mut seq,
+        );
+        put_tag_length(le, tags::ITEM_DELIMITATION_ITEM, 0, &mut seq);
+        put_sequence_header(
+            le,
+            tags::SOURCE_IMAGE_SEQUENCE,
+            Vr::Sq,
+            u32::try_from(seq.len()).unwrap(),
+            &mut body,
+        );
+        body.extend_from_slice(&seq);
+
+        // UN of undefined length whose item has a defined length (Implicit VR LE inside).
+        put_sequence_header(le, Tag::new(0x0009, 0x1010), Vr::Un, UNDEFINED, &mut body);
+        put_tag_length(le, tags::ITEM, 10, &mut body);
+        put_tag_length(le, tags::ROWS, 2, &mut body);
+        body.extend_from_slice(&64_u16.to_le_bytes());
+        put_tag_length(le, tags::SEQUENCE_DELIMITATION_ITEM, 0, &mut body);
+
+        bytes.extend_from_slice(&body);
+        bytes
+    }
+
+    #[test]
+    fn reading_records_the_preamble_and_every_length_form() {
+        // Covers: REQ-PARSE-0009
+        use dicom_encoding::SequenceLength::{Defined, Undefined};
+        let bytes = file_from_elsewhere();
+        let file = read_file(&bytes).expect("reads");
+        assert_eq!(&file.preamble[..4], b"II*\0");
+        assert_eq!(&file.preamble[4..], &[0; 124][..]);
+
+        let set = &file.dataset;
+        let forms = |tag| {
+            let element = set.get(tag).expect("present");
+            let items = element.items().expect("a sequence");
+            (
+                element.sequence_length(),
+                items
+                    .iter()
+                    .map(dicom_object::Dataset::item_length)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            forms(tags::REFERENCED_IMAGE_SEQUENCE),
+            (Some(Undefined), vec![Some(Defined), Some(Undefined)])
+        );
+        assert_eq!(
+            forms(tags::SOURCE_IMAGE_SEQUENCE),
+            (Some(Defined), vec![Some(Undefined)])
+        );
+        assert_eq!(
+            forms(Tag::new(0x0009, 0x1010)),
+            (Some(Undefined), vec![Some(Defined)])
+        );
+    }
+
+    #[test]
+    fn length_forms_are_encoding_not_content() {
+        // Covers: REQ-PARSE-0009
+        // The same data set read in either form compares equal, though each records its own.
+        let read = |undefined| {
+            let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
+            bytes.extend_from_slice(&nested_sequence(undefined));
+            read_file(&bytes).expect("reads").into_owned()
+        };
+        let (defined, undefined) = (read(false), read(true));
+        assert_eq!(defined.dataset, undefined.dataset);
+        let form = |file: &dicom_object::DicomFile<'_>| {
+            file.dataset
+                .get(tags::REFERENCED_IMAGE_SEQUENCE)
+                .and_then(DataElement::sequence_length)
+        };
+        assert_ne!(form(&defined), form(&undefined));
+    }
+
+    #[test]
+    fn a_file_written_back_as_read_reproduces_its_bytes() {
+        // Covers: REQ-PARSE-0009
+        let bytes = file_from_elsewhere();
+        let file = read_file(&bytes).expect("reads");
+        let written = crate::write_file(&file, EXPLICIT, crate::WriteOptions::pass_through())
+            .expect("writes");
+        assert_eq!(written, bytes);
+
+        // Without pass-through, each of the three things it keeps is lost.
+        let default =
+            crate::write_file(&file, EXPLICIT, crate::WriteOptions::new()).expect("writes");
+        assert_ne!(default, bytes);
+        assert_eq!(&default[..128], &[0; 128][..], "preamble zeroed by default");
     }
 
     #[test]
