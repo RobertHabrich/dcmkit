@@ -1368,7 +1368,7 @@ mod tests {
 
     #[test]
     fn deflated_file_carries_the_deflated_explicit_vr_data_set() {
-        // Covers: REQ-PARSE-0008, REQ-ENC-0010
+        // Covers: REQ-ENC-0015, REQ-PARSE-0008, REQ-ENC-0010
         // Enough repetition that deflating visibly shrinks it.
         let items = (0..32).map(|_| dataset(vec![patient_name()])).collect();
         let file = instance(vec![DataElement::sequence(
@@ -1379,8 +1379,18 @@ mod tests {
         let plain = write_file(&file, EXPLICIT, file_options(DEFINED)).expect("writes");
         assert!(deflated.len() < plain.len());
 
-        // Past the File Meta Information, the rest is the deflated Explicit VR LE data set.
+        // The File Meta Information stays uncompressed: its group reads as plain bytes and names
+        // the deflated transfer syntax (PS3.5 Annex A.5).
         let meta_end = 144 + u32::from_le_bytes(deflated[140..144].try_into().unwrap()) as usize;
+        let transfer_syntax = padded(DEFLATED.uid(), 0);
+        assert!(
+            deflated[144..meta_end]
+                .windows(transfer_syntax.len())
+                .any(|w| w == transfer_syntax),
+            "the Transfer Syntax UID is readable in the uncompressed group"
+        );
+
+        // Past the File Meta Information, the rest is the deflated Explicit VR LE data set.
         let mut explicit = Vec::new();
         encode_dataset(&file.dataset, EXPLICIT, DEFINED, &mut explicit).expect("encodes");
         assert_eq!(
@@ -1581,7 +1591,7 @@ mod tests {
     proptest! {
         #[test]
         fn written_files_read_back_to_the_same_data_set(
-            // Covers: REQ-PARSE-0008
+            // Covers: REQ-PARSE-0008, REQ-ENC-0015
             set in arbitrary_dataset(),
         ) {
             let file = DicomFile::new(FileMeta::default(), with_sop_uids(set));

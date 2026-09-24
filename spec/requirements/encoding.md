@@ -85,7 +85,7 @@
 - statement: The encoder shall pad every odd-length value to even length using the padding character of its VR: a trailing NULL (00H) for UI, OB, and UN, and a trailing SPACE (20H) for the character-string VRs.
 
 ## REQ-ENC-0015 — Deflated Explicit VR Little Endian encoding
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 Annex A.5
 - statement: The encoder shall produce a Deflated Explicit VR Little Endian data set by encoding as Explicit VR Little Endian and deflating the result (RFC 1951), leaving the File Meta Information uncompressed.

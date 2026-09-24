@@ -102,14 +102,14 @@ mod tests {
     proptest! {
         #[test]
         fn deflate_is_undone_by_inflate(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
-            // Covers: REQ-PARSE-0008
+            // Covers: REQ-ENC-0015
             prop_assert_eq!(inflate(&deflate(&bytes)).unwrap(), bytes);
         }
     }
 
     #[test]
     fn deflate_writes_a_raw_stream_without_zlib_framing() {
-        // Covers: REQ-PARSE-0008
+        // Covers: REQ-ENC-0015
         // A zlib stream opens with CMF 0x78 (deflate, 32 KiB window); a raw stream opens with a
         // block header instead, and a zlib-only reader would reject it.
         let stream = deflate(b"DICOM");
