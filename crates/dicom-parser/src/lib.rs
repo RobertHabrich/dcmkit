@@ -17,20 +17,23 @@
 //! [`ParseError::UnsupportedTransferSyntax`] — see [`TransferSyntax`].
 //!
 //! [`write_file`] goes the other way, writing a [`DicomFile`] as a Part-10 file in a chosen
-//! transfer syntax, with a File Meta Information group it computes from the data set. The data
+//! transfer syntax, with a File Meta Information group it computes from the data set and an
+//! implementation identity set by [`WriteOptions`]. The data
 //! set inside is written by [`encode_dataset`]: sequences and their items in either length form,
 //! as [`EncodeOptions`](dicom_encoding::EncodeOptions) says, and encapsulated Pixel Data as its
 //! offset table and fragments.
 
 mod error;
+mod implementation;
 mod token;
 mod writer;
 
 pub use error::{ParseError, TokenError, WriteError};
-pub use token::{Token, TokenReader};
-pub use writer::{
-    IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, encode_dataset, write_file,
+pub use implementation::{
+    IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };
+pub use token::{Token, TokenReader};
+pub use writer::{IdentityPolicy, WriteOptions, encode_dataset, write_file};
 
 use std::borrow::Cow;
 
