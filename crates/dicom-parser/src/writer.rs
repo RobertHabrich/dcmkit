@@ -11,50 +11,128 @@ use dicom_encoding::{
 use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
 
 use crate::error::WriteError;
+use crate::implementation::Implementation;
 use crate::{META_TRANSFER_SYNTAX, PREAMBLE_LEN};
 
 /// The width of the 4-byte length field an item or a long-form element header ends with.
 const LENGTH_FIELD: usize = 4;
 
-/// The Implementation Class UID this library writes into (0002,0012) (PS3.10 §7.1, PS3.7
-/// Annex D.3.3.2). A UUID-derived UID (PS3.5 §B.2), so it needs no registered root.
-pub const IMPLEMENTATION_CLASS_UID: &str = "2.25.261757437358883793638742052668518817176";
-
-/// The Implementation Version Name this library writes into (0002,0013) (PS3.10 §7.1): an SH of
-/// at most 16 characters naming this release.
-pub const IMPLEMENTATION_VERSION_NAME: &str = concat!("DICOM_", env!("CARGO_PKG_VERSION"));
-
-// SH holds at most 16 characters (PS3.5 Table 6.2-1).
-const _: () = assert!(IMPLEMENTATION_VERSION_NAME.len() <= 16);
-
 /// File Meta Information Version (0002,0001): OB 00H 01H, version 1 (PS3.10 Table 7.1-1).
 const FILE_META_VERSION: [u8; 2] = [0x00, 0x01];
 
-/// The group-0002 elements [`write_file`] computes rather than carries over from the input.
-const COMPUTED_META: [Tag; 7] = [
+/// The group-0002 elements [`write_file`] always computes rather than carries over.
+const COMPUTED_META: [Tag; 5] = [
     tags::FILE_META_INFORMATION_GROUP_LENGTH,
     tags::FILE_META_INFORMATION_VERSION,
     tags::MEDIA_STORAGE_SOP_CLASS_UID,
     tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
     tags::TRANSFER_SYNTAX_UID,
-    tags::IMPLEMENTATION_CLASS_UID,
-    tags::IMPLEMENTATION_VERSION_NAME,
 ];
+
+/// How [`write_file`] writes a file: the data set's encoding choices, and the implementation
+/// identity it declares.
+///
+/// The default identity is this library's. An application with its own conformance statement
+/// declares its own, once, as a `const` — see [Declaring your application's identity][declaring].
+///
+/// [declaring]: Implementation#declaring-your-applications-identity
+///
+/// # Examples
+/// ```
+/// use dicom_encoding::{EncodeOptions, SequenceLength};
+/// use dicom_parser::{IdentityPolicy, Implementation, WriteOptions};
+///
+/// let options = WriteOptions::new()
+///     .with_encoding(EncodeOptions::new().with_sequence_length(SequenceLength::Undefined))
+///     .with_implementation(Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1")?)
+///     .with_identity(IdentityPolicy::Stamp);
+/// assert_eq!(options.implementation.version_name(), "ACME_2.1");
+/// assert_eq!(WriteOptions::default().implementation, Implementation::LIBRARY);
+/// # Ok::<(), dicom_parser::ImplementationError>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WriteOptions {
+    /// How the data set is encoded: see [`EncodeOptions`].
+    pub encoding: EncodeOptions,
+    /// The identity written into (0002,0012)/(0002,0013), unless `identity` preserves the
+    /// input's.
+    pub implementation: Implementation,
+    /// Whose identity the file declares.
+    pub identity: IdentityPolicy,
+}
+
+impl WriteOptions {
+    /// The defaults, usable in a `const` context: default encoding, this library's identity,
+    /// stamped.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            encoding: EncodeOptions::new(),
+            implementation: Implementation::LIBRARY,
+            identity: IdentityPolicy::Stamp,
+        }
+    }
+
+    /// These options with the data set encoded as `encoding` says.
+    #[must_use]
+    pub const fn with_encoding(mut self, encoding: EncodeOptions) -> Self {
+        self.encoding = encoding;
+        self
+    }
+
+    /// These options declaring `implementation`.
+    #[must_use]
+    pub const fn with_implementation(mut self, implementation: Implementation) -> Self {
+        self.implementation = implementation;
+        self
+    }
+
+    /// These options with `identity` deciding whose identity the file declares.
+    #[must_use]
+    pub const fn with_identity(mut self, identity: IdentityPolicy) -> Self {
+        self.identity = identity;
+        self
+    }
+}
+
+impl Default for WriteOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Whose implementation identity a written file declares in (0002,0012)/(0002,0013)
+/// (PS3.10 §7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum IdentityPolicy {
+    /// The writer's: [`WriteOptions::implementation`] replaces whatever the input declares.
+    /// Right for an application that creates or changes the file.
+    #[default]
+    Stamp,
+    /// The input's: when `file.meta` has an Implementation Class UID, it and the Implementation
+    /// Version Name — or its absence — are kept byte for byte; only a file without one is
+    /// stamped with [`WriteOptions::implementation`]. Right for a tool that passes files through
+    /// unchanged, such as a byte-exact round trip.
+    Preserve,
+}
 
 /// Writes `file` as a Part-10 file with its data set in `transfer_syntax` (PS3.10 §7.1).
 ///
 /// The output is a 128-byte zero preamble, the `DICM` magic, the File Meta Information in
-/// Explicit VR Little Endian, and the data set encoded by [`encode_dataset`] with `options` —
-/// deflated for [`TransferSyntax::DeflatedExplicitVrLittleEndian`] (PS3.5 Annex A.5).
+/// Explicit VR Little Endian, and the data set encoded by [`encode_dataset`] with
+/// `options.encoding` — deflated for [`TransferSyntax::DeflatedExplicitVrLittleEndian`]
+/// (PS3.5 Annex A.5).
 ///
 /// The writer owns the File Meta Information elements whose values follow from what it writes
 /// (PS3.10 Table 7.1-1): the group length (0002,0000), computed from the encoded group; the
 /// version (0002,0001); the Media Storage SOP Class and Instance UIDs (0002,0002)/(0002,0003),
-/// copied from the data set's SOP Class and Instance UIDs; the Transfer Syntax UID (0002,0010),
-/// `transfer_syntax`; and the implementation identity (0002,0012)/(0002,0013),
-/// [`IMPLEMENTATION_CLASS_UID`] and [`IMPLEMENTATION_VERSION_NAME`]. Whatever `file.meta` holds
-/// for these is replaced. Its other group-0002 elements — the optional Source Application Entity
-/// Title and the like — are carried over as they are.
+/// copied from the data set's SOP Class and Instance UIDs; and the Transfer Syntax UID
+/// (0002,0010), `transfer_syntax`. Whatever `file.meta` holds for these is replaced. The
+/// implementation identity (0002,0012)/(0002,0013) is decided by `options.identity`. The other
+/// group-0002 elements of `file.meta` — the optional Source Application Entity Title and the
+/// like — are carried over as they are.
 ///
 /// # Errors
 /// - [`WriteError::MissingSopClassUid`] / [`WriteError::MissingSopInstanceUid`] if the data set
@@ -64,7 +142,7 @@ const COMPUTED_META: [Tag; 7] = [
 pub fn write_file(
     file: &DicomFile<'_>,
     transfer_syntax: TransferSyntax,
-    options: EncodeOptions,
+    options: WriteOptions,
 ) -> Result<Vec<u8>, WriteError> {
     // Refused up front: the File Meta Information alone is Explicit VR Little Endian and would
     // encode, so an empty data set would otherwise slip a big-endian file through.
@@ -79,9 +157,24 @@ pub fn write_file(
     let sop_instance =
         sop_uid(&file.dataset, tags::SOP_INSTANCE_UID).ok_or(WriteError::MissingSopInstanceUid)?;
 
+    // Keep the input's identity only as a pair: a class UID with another implementation's
+    // version name would misidentify both.
+    let preserve = options.identity == IdentityPolicy::Preserve
+        && file
+            .meta
+            .elements()
+            .get(tags::IMPLEMENTATION_CLASS_UID)
+            .is_some();
     let mut meta = Dataset::new();
     for element in file.meta.elements() {
-        if element.tag.group == 0x0002 && !COMPUTED_META.contains(&element.tag) {
+        let identity = matches!(
+            element.tag,
+            tags::IMPLEMENTATION_CLASS_UID | tags::IMPLEMENTATION_VERSION_NAME
+        );
+        if element.tag.group == 0x0002
+            && !COMPUTED_META.contains(&element.tag)
+            && (preserve || !identity)
+        {
             meta.insert(element.clone());
         }
     }
@@ -98,19 +191,22 @@ pub fn write_file(
             Vr::Ui,
             transfer_syntax.uid().as_bytes(),
         ),
-        (
-            tags::IMPLEMENTATION_CLASS_UID,
-            Vr::Ui,
-            IMPLEMENTATION_CLASS_UID.as_bytes(),
-        ),
-        (
-            tags::IMPLEMENTATION_VERSION_NAME,
-            Vr::Sh,
-            IMPLEMENTATION_VERSION_NAME.as_bytes(),
-        ),
     ];
     for (tag, vr, value) in computed {
         meta.insert(DataElement::bytes(tag, vr, value));
+    }
+    if !preserve {
+        let identity = options.implementation;
+        meta.insert(DataElement::bytes(
+            tags::IMPLEMENTATION_CLASS_UID,
+            Vr::Ui,
+            identity.class_uid().as_bytes().to_vec(),
+        ));
+        meta.insert(DataElement::bytes(
+            tags::IMPLEMENTATION_VERSION_NAME,
+            Vr::Sh,
+            identity.version_name().as_bytes().to_vec(),
+        ));
     }
 
     let mut group = Vec::new();
@@ -138,10 +234,15 @@ pub fn write_file(
 
     if transfer_syntax.is_deflated() {
         let mut dataset = Vec::new();
-        encode_dataset(&file.dataset, transfer_syntax, options, &mut dataset)?;
+        encode_dataset(
+            &file.dataset,
+            transfer_syntax,
+            options.encoding,
+            &mut dataset,
+        )?;
         out.extend_from_slice(&deflate(&dataset));
     } else {
-        encode_dataset(&file.dataset, transfer_syntax, options, &mut out)?;
+        encode_dataset(&file.dataset, transfer_syntax, options.encoding, &mut out)?;
     }
     Ok(out)
 }
@@ -372,10 +473,11 @@ impl Backpatch {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, encode_dataset, write_file,
+    use super::{IdentityPolicy, WriteOptions, encode_dataset, write_file};
+    use crate::{
+        IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, WriteError,
+        decode_dataset, read_file,
     };
-    use crate::{WriteError, decode_dataset, read_file};
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
     use dicom_encoding::{EncodeError, EncodeOptions, SequenceLength, TransferSyntax, implicit_vr};
@@ -763,6 +865,11 @@ mod tests {
 
     // --- Part-10 files ---------------------------------------------------------------------
 
+    /// File options that encode the data set as `encoding` says, with the default identity.
+    fn file_options(encoding: EncodeOptions) -> WriteOptions {
+        WriteOptions::new().with_encoding(encoding)
+    }
+
     const SOP_CLASS: &str = "1.2.840.99.1";
     const SOP_INSTANCE: &str = "1.2.840.99.1.2.3";
     const DEFLATED: TransferSyntax = TransferSyntax::DeflatedExplicitVrLittleEndian;
@@ -809,7 +916,7 @@ mod tests {
     fn written_file_has_preamble_magic_and_reads_back() {
         // Covers: REQ-PARSE-0008
         let file = instance(vec![patient_name()]);
-        let bytes = write_file(&file, EXPLICIT, DEFINED).expect("writes");
+        let bytes = write_file(&file, EXPLICIT, file_options(DEFINED)).expect("writes");
         assert_eq!(&bytes[..128], &[0; 128], "zero preamble");
         assert_eq!(&bytes[128..132], b"DICM");
 
@@ -822,7 +929,7 @@ mod tests {
     fn file_meta_fields_are_written_as_table_7_1_1_requires() {
         // Covers: REQ-PARSE-0008
         let file = instance(vec![patient_name()]);
-        let bytes = write_file(&file, IMPLICIT, DEFINED).expect("writes");
+        let bytes = write_file(&file, IMPLICIT, file_options(DEFINED)).expect("writes");
         let read = read_file(&bytes).expect("re-parses");
 
         // (0002,0000) UL, Explicit VR LE: tag, "UL", 2-byte length 4, then the value — the byte
@@ -877,18 +984,6 @@ mod tests {
     }
 
     #[test]
-    fn implementation_identity_is_a_valid_uid_and_short_string() {
-        // Covers: REQ-PARSE-0008
-        assert!(dicom_core::Uid::new(IMPLEMENTATION_CLASS_UID).is_ok());
-        assert!(IMPLEMENTATION_VERSION_NAME.len() <= 16);
-        assert!(
-            IMPLEMENTATION_VERSION_NAME
-                .bytes()
-                .all(|b| b.is_ascii_graphic() && b != b'\\')
-        );
-    }
-
-    #[test]
     fn sop_uids_are_copied_without_their_padding_and_padded_again() {
         // Covers: REQ-PARSE-0008
         // A SOP Instance UID space-padded in the data set (wrong for UI, but seen in the wild)
@@ -899,7 +994,7 @@ mod tests {
             Vr::Ui,
             b"1.2.3 ".to_vec(),
         ));
-        let bytes = write_file(&file, EXPLICIT, DEFINED).expect("writes");
+        let bytes = write_file(&file, EXPLICIT, file_options(DEFINED)).expect("writes");
         let read = read_file(&bytes).expect("re-parses");
         assert_eq!(
             meta_value(&read, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
@@ -920,11 +1015,19 @@ mod tests {
             DicomFile::new(FileMeta::default(), kept)
         };
         assert_eq!(
-            write_file(&without(tags::SOP_CLASS_UID), EXPLICIT, DEFINED),
+            write_file(
+                &without(tags::SOP_CLASS_UID),
+                EXPLICIT,
+                file_options(DEFINED)
+            ),
             Err(WriteError::MissingSopClassUid)
         );
         assert_eq!(
-            write_file(&without(tags::SOP_INSTANCE_UID), EXPLICIT, DEFINED),
+            write_file(
+                &without(tags::SOP_INSTANCE_UID),
+                EXPLICIT,
+                file_options(DEFINED)
+            ),
             Err(WriteError::MissingSopInstanceUid)
         );
 
@@ -934,7 +1037,7 @@ mod tests {
             file.dataset
                 .insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, value));
             assert_eq!(
-                write_file(&file, EXPLICIT, DEFINED),
+                write_file(&file, EXPLICIT, file_options(DEFINED)),
                 Err(WriteError::MissingSopClassUid),
                 "{value:?}"
             );
@@ -948,7 +1051,7 @@ mod tests {
             Value::Sequence(vec![]),
         ));
         assert_eq!(
-            write_file(&file, EXPLICIT, DEFINED),
+            write_file(&file, EXPLICIT, file_options(DEFINED)),
             Err(WriteError::MissingSopInstanceUid)
         );
     }
@@ -981,7 +1084,7 @@ mod tests {
         meta.insert(patient_name());
         let file = DicomFile::new(FileMeta::new(meta), with_sop_uids(Dataset::new()));
 
-        let bytes = write_file(&file, IMPLICIT, DEFINED).expect("writes");
+        let bytes = write_file(&file, IMPLICIT, file_options(DEFINED)).expect("writes");
         let read = read_file(&bytes).expect("re-parses");
         assert_eq!(read.meta.transfer_syntax(), Some(IMPLICIT));
         assert_eq!(
@@ -998,6 +1101,164 @@ mod tests {
         );
         assert!(read.meta.elements().get(tags::PATIENT_NAME).is_none());
         assert!(read.dataset.get(tags::PATIENT_NAME).is_none());
+    }
+
+    /// A file whose File Meta Information declares another implementation's identity, as
+    /// read from disk: odd-length values already padded, the version name with its trailing
+    /// space.
+    fn file_from_elsewhere(version_name: Option<&'static [u8]>) -> DicomFile<'static> {
+        let mut meta = Dataset::new();
+        meta.insert(DataElement::bytes(
+            tags::IMPLEMENTATION_CLASS_UID,
+            Vr::Ui,
+            &b"1.2.3.4\0"[..],
+        ));
+        if let Some(name) = version_name {
+            meta.insert(DataElement::bytes(
+                tags::IMPLEMENTATION_VERSION_NAME,
+                Vr::Sh,
+                name,
+            ));
+        }
+        DicomFile::new(
+            FileMeta::new(meta),
+            with_sop_uids(dataset(vec![patient_name()])),
+        )
+    }
+
+    /// The raw bytes of `tag`'s value in a written file's File Meta Information, or `None`.
+    fn written_meta(bytes: &[u8], tag: Tag) -> Option<Vec<u8>> {
+        let read = read_file(bytes).expect("re-parses");
+        read.meta
+            .elements()
+            .get(tag)
+            .and_then(DataElement::value_bytes)
+            .map(<[u8]>::to_vec)
+    }
+
+    #[test]
+    fn a_caller_supplied_identity_is_written() {
+        // Covers: REQ-PARSE-0011
+        let ours = Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1").expect("valid");
+        let options = WriteOptions::new().with_implementation(ours);
+        for input in [instance(vec![]), file_from_elsewhere(Some(b"OTHER 1 "))] {
+            let bytes = write_file(&input, EXPLICIT, options).expect("writes");
+            assert_eq!(
+                written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
+                Some(padded("1.2.826.0.1.3680043.9.9999", 0))
+            );
+            assert_eq!(
+                written_meta(&bytes, tags::IMPLEMENTATION_VERSION_NAME),
+                Some(b"ACME_2.1".to_vec())
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_identity_is_the_library_s() {
+        // Covers: REQ-PARSE-0011
+        assert_eq!(
+            WriteOptions::default().implementation,
+            Implementation::LIBRARY
+        );
+        assert_eq!(WriteOptions::default().identity, IdentityPolicy::Stamp);
+        let bytes = write_file(
+            &file_from_elsewhere(Some(b"OTHER 1 ")),
+            EXPLICIT,
+            WriteOptions::new(),
+        )
+        .expect("writes");
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
+            Some(padded(IMPLEMENTATION_CLASS_UID, 0))
+        );
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_VERSION_NAME),
+            Some(padded(IMPLEMENTATION_VERSION_NAME, b' '))
+        );
+    }
+
+    #[test]
+    fn preserve_keeps_the_input_identity_byte_for_byte() {
+        // Covers: REQ-PARSE-0011
+        let preserve = WriteOptions::new().with_identity(IdentityPolicy::Preserve);
+        let input = file_from_elsewhere(Some(b"OTHER 1 "));
+        let bytes = write_file(&input, EXPLICIT, preserve).expect("writes");
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
+            Some(b"1.2.3.4\0".to_vec())
+        );
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_VERSION_NAME),
+            Some(b"OTHER 1 ".to_vec())
+        );
+        // The whole group re-reads to the input's elements plus what the writer computes.
+        let read = read_file(&bytes).expect("re-parses");
+        for element in input.meta.elements() {
+            assert_eq!(read.meta.elements().get(element.tag), Some(element));
+        }
+    }
+
+    #[test]
+    fn preserve_keeps_an_absent_version_name_absent() {
+        // Covers: REQ-PARSE-0011
+        // (0002,0013) is Type 3: the input's class UID must not be paired with our name.
+        let preserve = WriteOptions::new().with_identity(IdentityPolicy::Preserve);
+        let bytes = write_file(&file_from_elsewhere(None), EXPLICIT, preserve).expect("writes");
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
+            Some(b"1.2.3.4\0".to_vec())
+        );
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_VERSION_NAME),
+            None
+        );
+    }
+
+    #[test]
+    fn preserve_stamps_a_file_that_declares_no_identity() {
+        // Covers: REQ-PARSE-0011
+        // A file built in memory has no File Meta Information yet; (0002,0012) is Type 1.
+        let ours = Implementation::new("1.2.3.99", "ACME_2.1").expect("valid");
+        let options = WriteOptions::new()
+            .with_identity(IdentityPolicy::Preserve)
+            .with_implementation(ours);
+        let bytes = write_file(&instance(vec![]), EXPLICIT, options).expect("writes");
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
+            Some(b"1.2.3.99".to_vec())
+        );
+        assert_eq!(
+            written_meta(&bytes, tags::IMPLEMENTATION_VERSION_NAME),
+            Some(b"ACME_2.1".to_vec())
+        );
+    }
+
+    #[test]
+    fn preserve_still_computes_the_rest_of_the_group() {
+        // Covers: REQ-PARSE-0011, REQ-PARSE-0008
+        // The transfer syntax and SOP UIDs follow the file written, whatever the input says.
+        let mut input = file_from_elsewhere(Some(b"OTHER 1 "));
+        let mut meta = input.meta.elements().clone();
+        meta.insert(DataElement::bytes(
+            tags::TRANSFER_SYNTAX_UID,
+            Vr::Ui,
+            padded(uids::EXPLICIT_VR_LITTLE_ENDIAN, 0),
+        ));
+        meta.insert(DataElement::bytes(
+            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+            Vr::Ui,
+            &b"9.9\0"[..],
+        ));
+        input.meta = FileMeta::new(meta);
+        let preserve = WriteOptions::new().with_identity(IdentityPolicy::Preserve);
+        let bytes = write_file(&input, IMPLICIT, preserve).expect("writes");
+        let read = read_file(&bytes).expect("re-parses");
+        assert_eq!(read.meta.transfer_syntax(), Some(IMPLICIT));
+        assert_eq!(
+            meta_value(&read, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
+            padded(SOP_INSTANCE, 0)
+        );
     }
 
     #[test]
@@ -1022,7 +1283,7 @@ mod tests {
             ),
         ] {
             for options in [DEFINED, UNDEFINED] {
-                let bytes = write_file(&file, ts, options).expect("writes");
+                let bytes = write_file(&file, ts, file_options(options)).expect("writes");
                 let read = read_file(&bytes).unwrap_or_else(|e| panic!("{ts:?}: {e}"));
                 assert_eq!(read.meta.transfer_syntax(), Some(ts));
                 assert_eq!(read.dataset, file.dataset, "{ts:?}");
@@ -1039,8 +1300,8 @@ mod tests {
             tags::REFERENCED_IMAGE_SEQUENCE,
             items,
         )]);
-        let deflated = write_file(&file, DEFLATED, DEFINED).expect("writes");
-        let plain = write_file(&file, EXPLICIT, DEFINED).expect("writes");
+        let deflated = write_file(&file, DEFLATED, file_options(DEFINED)).expect("writes");
+        let plain = write_file(&file, EXPLICIT, file_options(DEFINED)).expect("writes");
         assert!(deflated.len() < plain.len());
 
         // Past the File Meta Information, the rest is the deflated Explicit VR LE data set.
@@ -1059,7 +1320,7 @@ mod tests {
         // Not even an empty data set, which would otherwise encode nothing to refuse.
         let file = instance(vec![]);
         assert_eq!(
-            write_file(&file, BIG_ENDIAN, DEFINED),
+            write_file(&file, BIG_ENDIAN, file_options(DEFINED)),
             Err(WriteError::Encode(EncodeError::ReadOnlyTransferSyntax {
                 uid: uids::EXPLICIT_VR_BIG_ENDIAN
             }))
@@ -1075,7 +1336,7 @@ mod tests {
             let file = DicomFile::new(FileMeta::default(), with_sop_uids(set));
             for ts in [EXPLICIT, IMPLICIT, DEFLATED] {
                 for options in [DEFINED, UNDEFINED] {
-                    let bytes = write_file(&file, ts, options).expect("writes");
+                    let bytes = write_file(&file, ts, file_options(options)).expect("writes");
                     let read = read_file(&bytes).expect("re-parses");
                     prop_assert_eq!(read.meta.transfer_syntax(), Some(ts));
                     prop_assert_eq!(&read.dataset, &file.dataset);
