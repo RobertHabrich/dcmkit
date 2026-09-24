@@ -4,10 +4,11 @@
 //! - `fetch [FILTER]` — download every file of `corpus/manifest.toml` missing from the cache,
 //!   verifying each SHA-256. The cache is `$CORPUS_DIR`, or `target/corpus` under the workspace
 //!   root.
-//! - `test [--parity] [--report] [FILTER]` — check every file against its expectations.
-//!   `--parity` also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else
-//!   `dcmdump` on the PATH). `--report` prints what each file actually did, for writing or
-//!   reviewing manifest entries, and never fails.
+//! - `test [--parity] [--report] [FILTER]` — check every file against its expectations: that
+//!   it parses as listed and, where listed, that it is written back byte for byte. `--parity`
+//!   also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else `dcmdump` on the
+//!   PATH). `--report` prints what each file actually did, for writing or reviewing manifest
+//!   entries, and never fails.
 //!
 //! FILTER selects the files whose id contains it, or that list it among their features.
 
@@ -18,9 +19,10 @@ mod check;
 mod fetch;
 mod manifest;
 mod parity;
+mod roundtrip;
 
 use check::Outcome;
-use manifest::{Class, DumpExpect, Entry, Manifest};
+use manifest::{Class, DumpExpect, Entry, Manifest, RoundTripExpect};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -117,13 +119,14 @@ fn test(
             check::check(entry, &outcome)
         };
 
+        let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems);
         let dump = if options.parity {
             dump_parity(entry, &outcome, &path, options, &mut problems)
         } else {
             None
         };
         if options.report {
-            report(entry, &outcome, dump.as_ref());
+            report(entry, &outcome, roundtrip.as_ref(), dump.as_ref());
         }
         tally.count(entry, &outcome, problems.is_empty());
         if !problems.is_empty() {
@@ -145,6 +148,36 @@ fn test(
         }
         ExitCode::FAILURE
     }
+}
+
+/// Writes the file back where the entry asks, or for the report (REQ-PARSE-0009). Returns the
+/// outcome when it ran.
+fn round_trip(
+    entry: &Entry,
+    outcome: &Outcome<'_>,
+    bytes: &[u8],
+    options: &TestOptions,
+    problems: &mut Vec<String>,
+) -> Option<roundtrip::Outcome> {
+    let Outcome::Parsed(file) = outcome else {
+        return None;
+    };
+    if entry.expect.roundtrip.is_none() && !options.report {
+        return None;
+    }
+    let result = roundtrip::run(bytes, file);
+    if !options.report {
+        match (&entry.expect.roundtrip, &result) {
+            (Some(RoundTripExpect::Exact(_)), result) if *result != roundtrip::Outcome::Exact => {
+                problems.push(format!("round trip: {}", result.describe()));
+            }
+            (Some(RoundTripExpect::Skip { .. }), roundtrip::Outcome::Exact) => {
+                problems.push("round trip now exact: replace the skip with \"exact\"".into());
+            }
+            _ => {}
+        }
+    }
+    Some(result)
 }
 
 /// Compares our listing with DCMTK's where the entry asks, or for the report. Returns the
@@ -183,7 +216,12 @@ fn dump_parity(
 }
 
 /// One line per file of what it did, as manifest fields.
-fn report(entry: &Entry, outcome: &Outcome<'_>, dump: Option<&Result<(), String>>) {
+fn report(
+    entry: &Entry,
+    outcome: &Outcome<'_>,
+    roundtrip: Option<&roundtrip::Outcome>,
+    dump: Option<&Result<(), String>>,
+) {
     let transfer_syntax = match outcome {
         Outcome::Parsed(file) => check::transfer_syntax_keyword(file).unwrap_or("?"),
         Outcome::Failed(_, message) => message,
@@ -193,8 +231,9 @@ fn report(entry: &Entry, outcome: &Outcome<'_>, dump: Option<&Result<(), String>
         Some(Ok(())) => "parity".to_owned(),
         Some(Err(diff)) => format!("differs: {}", diff.replace('\n', " | ")),
     };
+    let roundtrip = roundtrip.map_or_else(|| "-".to_owned(), roundtrip::Outcome::describe);
     println!(
-        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}",
+        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}",
         entry.id,
         outcome.describe()
     );

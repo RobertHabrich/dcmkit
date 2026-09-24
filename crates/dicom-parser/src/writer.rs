@@ -4,7 +4,7 @@
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 use dicom_encoding::{
-    ByteOrder, ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement,
+    ByteOrder, ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement, ReadLengths,
     SequenceLength, TransferSyntax, deflate, encode_element, encode_element_header, encode_header,
     padding_for,
 };
@@ -60,6 +60,8 @@ pub struct WriteOptions {
     pub implementation: Implementation,
     /// Whose identity the file declares.
     pub identity: IdentityPolicy,
+    /// What the 128-byte File Preamble holds.
+    pub preamble: PreamblePolicy,
 }
 
 impl WriteOptions {
@@ -71,7 +73,27 @@ impl WriteOptions {
             encoding: EncodeOptions::new(),
             implementation: Implementation::LIBRARY,
             identity: IdentityPolicy::Stamp,
+            preamble: PreamblePolicy::Zero,
         }
+    }
+
+    /// Options that write a file back as it was read: its File Preamble, its implementation
+    /// identity, and each sequence and item in the length form it was read with. Read in a
+    /// transfer syntax this library writes, and written back in the same one, a conformant file
+    /// comes out byte for byte (REQ-PARSE-0009).
+    #[must_use]
+    pub const fn pass_through() -> Self {
+        Self::new()
+            .with_encoding(EncodeOptions::new().with_read_lengths(ReadLengths::Keep))
+            .with_identity(IdentityPolicy::Preserve)
+            .with_preamble(PreamblePolicy::Preserve)
+    }
+
+    /// These options with `preamble` deciding what the File Preamble holds.
+    #[must_use]
+    pub const fn with_preamble(mut self, preamble: PreamblePolicy) -> Self {
+        self.preamble = preamble;
+        self
     }
 
     /// These options with the data set encoded as `encoding` says.
@@ -102,6 +124,20 @@ impl Default for WriteOptions {
     }
 }
 
+/// What a written file's 128-byte File Preamble holds (PS3.10 §7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum PreamblePolicy {
+    /// Zeros, as PS3.10 asks when the preamble is not used — whatever the input held. The safe
+    /// default: a preamble can make a copy of the file readable as something else, such as a TIFF
+    /// image or a Windows executable.
+    #[default]
+    Zero,
+    /// The input's [`DicomFile::preamble`], as it was read. Right for a tool that passes files
+    /// through unchanged.
+    Preserve,
+}
+
 /// Whose implementation identity a written file declares in (0002,0012)/(0002,0013)
 /// (PS3.10 §7.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -128,15 +164,18 @@ pub enum IdentityPolicy {
 /// The writer owns the File Meta Information elements whose values follow from what it writes
 /// (PS3.10 Table 7.1-1): the group length (0002,0000), computed from the encoded group; the
 /// version (0002,0001); the Media Storage SOP Class and Instance UIDs (0002,0002)/(0002,0003),
-/// copied from the data set's SOP Class and Instance UIDs; and the Transfer Syntax UID
+/// copied from the data set's SOP Class and Instance UIDs — or, for a data set that has none,
+/// such as a DICOMDIR's, kept from `file.meta`; and the Transfer Syntax UID
 /// (0002,0010), `transfer_syntax`. Whatever `file.meta` holds for these is replaced. The
 /// implementation identity (0002,0012)/(0002,0013) is decided by `options.identity`. The other
 /// group-0002 elements of `file.meta` — the optional Source Application Entity Title and the
 /// like — are carried over as they are.
 ///
 /// # Errors
-/// - [`WriteError::MissingSopClassUid`] / [`WriteError::MissingSopInstanceUid`] if the data set
-///   lacks the UID the File Meta Information copies.
+/// - [`WriteError::MissingSopClassUid`] / [`WriteError::MissingSopInstanceUid`] if neither the
+///   data set nor `file.meta` has the UID.
+///
+/// The File Preamble is zeros unless `options.preamble` preserves the input's.
 /// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects, including
 ///   [`TransferSyntax::ExplicitVrBigEndian`], which is retired and never written.
 pub fn write_file(
@@ -152,10 +191,15 @@ pub fn write_file(
         }
         .into());
     }
-    let sop_class =
-        sop_uid(&file.dataset, tags::SOP_CLASS_UID).ok_or(WriteError::MissingSopClassUid)?;
-    let sop_instance =
-        sop_uid(&file.dataset, tags::SOP_INSTANCE_UID).ok_or(WriteError::MissingSopInstanceUid)?;
+    // A Media Storage Directory (DICOMDIR) has no SOP Common Module, so its data set names no
+    // SOP Instance (PS3.3 Annex F): the File Meta Information is where its UIDs live.
+    let meta = file.meta.elements();
+    let sop_class = sop_uid(&file.dataset, tags::SOP_CLASS_UID)
+        .or_else(|| sop_uid(meta, tags::MEDIA_STORAGE_SOP_CLASS_UID))
+        .ok_or(WriteError::MissingSopClassUid)?;
+    let sop_instance = sop_uid(&file.dataset, tags::SOP_INSTANCE_UID)
+        .or_else(|| sop_uid(meta, tags::MEDIA_STORAGE_SOP_INSTANCE_UID))
+        .ok_or(WriteError::MissingSopInstanceUid)?;
 
     // Keep the input's identity only as a pair: a class UID with another implementation's
     // version name would misidentify both.
@@ -221,7 +265,10 @@ pub fn write_file(
         length: group.len(),
     })?;
 
-    let mut out = vec![0; PREAMBLE_LEN];
+    let mut out = match options.preamble {
+        PreamblePolicy::Zero => vec![0; PREAMBLE_LEN],
+        PreamblePolicy::Preserve => file.preamble.to_vec(),
+    };
     out.extend_from_slice(b"DICM");
     let group_length = group_length.to_le_bytes();
     let group_length = RawElement::new(
@@ -292,6 +339,7 @@ pub fn encode_dataset(
             Value::Sequence(items) => encode_sequence(
                 element.tag,
                 element.vr,
+                form(element.sequence_length(), options),
                 items,
                 transfer_syntax,
                 options,
@@ -305,33 +353,58 @@ pub fn encode_dataset(
     Ok(())
 }
 
-/// Encodes a sequence element and its items (PS3.5 §7.5.1, §7.5.2).
+/// The form to write a sequence or item in: the one it was read with, if `options` keep read
+/// lengths and it records one, else `options.sequence_length`.
+fn form(read: Option<SequenceLength>, options: EncodeOptions) -> SequenceLength {
+    match (options.read_lengths, read) {
+        (ReadLengths::Keep, Some(read)) => read,
+        _ => options.sequence_length,
+    }
+}
+
+/// Encodes a sequence element in `length_form`, and its items (PS3.5 §7.5.1, §7.5.2).
 ///
 /// An element with VR UN that holds items is a sequence whose items are Implicit VR Little Endian
 /// and which has no defined-length form (PS3.5 §6.2.2), so it is written with an undefined length
-/// whatever `options` says — the shape a reader turns back into the same items.
+/// whatever `length_form` says — the shape a reader turns back into the same items. Each item is
+/// written in its own form: see [`form`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the recursion's state, passed down unchanged"
+)]
 fn encode_sequence(
     tag: Tag,
     vr: Vr,
+    length_form: SequenceLength,
     items: &[Dataset<'_>],
     transfer_syntax: TransferSyntax,
     options: EncodeOptions,
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
     let (item_syntax, length_form) = match vr {
-        Vr::Sq => (transfer_syntax, options.sequence_length),
+        Vr::Sq => (transfer_syntax, length_form),
         Vr::Un => (
             TransferSyntax::ImplicitVrLittleEndian,
             SequenceLength::Undefined,
         ),
         other => return Err(EncodeError::NotASequenceVr { vr: other.code() }),
     };
+    // An item of a UN sequence has no form but the one it was read with, or undefined: the
+    // sequence's own form is not an option for it.
+    let item_default = match vr {
+        Vr::Un => SequenceLength::Undefined,
+        _ => length_form,
+    };
+    let item_form = |item: &Dataset<'_>| match options.read_lengths {
+        ReadLengths::Keep => item.item_length().unwrap_or(item_default),
+        ReadLengths::Ignore => item_default,
+    };
 
     match length_form {
         SequenceLength::Undefined => {
             encode_element_header(&undefined(tag, vr), transfer_syntax, out)?;
             for item in items {
-                encode_item(item, item_syntax, options, length_form, out)?;
+                encode_item(item, item_syntax, options, item_form(item), out)?;
             }
             encode_header(&Header::SequenceDelimiter, transfer_syntax, out)?;
         }
@@ -342,7 +415,7 @@ fn encode_sequence(
             encode_element_header(&defined(tag, vr, 0), transfer_syntax, out)?;
             let content = backpatch_from(out);
             for item in items {
-                encode_item(item, item_syntax, options, length_form, out)?;
+                encode_item(item, item_syntax, options, item_form(item), out)?;
             }
             content.finish(vr, out)?;
         }
@@ -473,14 +546,16 @@ impl Backpatch {
 
 #[cfg(test)]
 mod tests {
-    use super::{IdentityPolicy, WriteOptions, encode_dataset, write_file};
+    use super::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
     use crate::{
         IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, WriteError,
         decode_dataset, read_file,
     };
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
-    use dicom_encoding::{EncodeError, EncodeOptions, SequenceLength, TransferSyntax, implicit_vr};
+    use dicom_encoding::{
+        EncodeError, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax, implicit_vr,
+    };
     use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
     use proptest::prelude::*;
 
@@ -1325,6 +1400,182 @@ mod tests {
                 uid: uids::EXPLICIT_VR_BIG_ENDIAN
             }))
         );
+    }
+
+    /// `set` with every sequence and item recording a length form, taken from `forms` in turn
+    /// (cycling) as the walk goes depth-first; `next` counts the forms used so far.
+    fn with_forms(
+        set: &Dataset<'static>,
+        forms: &[SequenceLength],
+        next: &mut usize,
+    ) -> Dataset<'static> {
+        let mut out = Dataset::new();
+        for element in set {
+            let element = match &element.value {
+                Value::Sequence(items) => {
+                    let form = forms[*next % forms.len()];
+                    *next += 1;
+                    let items = items
+                        .iter()
+                        .map(|item| {
+                            let mut item = with_forms(item, forms, next);
+                            item.set_item_length(Some(forms[*next % forms.len()]));
+                            *next += 1;
+                            item
+                        })
+                        .collect();
+                    DataElement::new(element.tag, element.vr, Value::Sequence(items))
+                        .with_sequence_length(Some(form))
+                }
+                _ => element.clone(),
+            };
+            out.insert(element);
+        }
+        out
+    }
+
+    const KEEP: EncodeOptions = EncodeOptions::new().with_read_lengths(ReadLengths::Keep);
+
+    #[test]
+    fn kept_read_lengths_override_the_uniform_form_and_ignored_ones_do_not() {
+        // Covers: REQ-PARSE-0009, REQ-ENC-0013
+        let item = {
+            let mut item = dataset(vec![patient_name()]);
+            item.set_item_length(Some(SequenceLength::Defined));
+            item
+        };
+        let set = dataset(vec![
+            DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item])
+                .with_sequence_length(Some(SequenceLength::Undefined)),
+        ]);
+        // Kept: an undefined-length sequence holding a defined-length item, whatever the
+        // uniform form says.
+        for uniform in [SequenceLength::Defined, SequenceLength::Undefined] {
+            let bytes =
+                encode(&set, EXPLICIT, KEEP.with_sequence_length(uniform)).expect("encodes");
+            assert_eq!(
+                &bytes[8..12],
+                &0xFFFF_FFFF_u32.to_le_bytes(),
+                "sequence undefined"
+            );
+            assert_eq!(
+                &bytes[16..20],
+                &16_u32.to_le_bytes(),
+                "item defined: the PN element"
+            );
+            assert!(bytes.ends_with(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]));
+            assert!(
+                !bytes.windows(4).any(|w| w == [0xFE, 0xFF, 0x0D, 0xE0]),
+                "no item delimiter"
+            );
+        }
+        // Ignored (the default): every sequence and item in the uniform form.
+        let bytes = encode(&set, EXPLICIT, DEFINED).expect("encodes");
+        assert_eq!(&bytes[8..12], &24_u32.to_le_bytes(), "sequence defined");
+        // A sequence built in memory records nothing and takes the uniform form either way.
+        let built = dataset(vec![DataElement::sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            vec![dataset(vec![patient_name()])],
+        )]);
+        assert_eq!(
+            encode(&built, EXPLICIT, KEEP),
+            encode(&built, EXPLICIT, DEFINED)
+        );
+    }
+
+    #[test]
+    fn a_defined_length_sequence_counts_its_undefined_length_items() {
+        // Covers: REQ-PARSE-0009, REQ-ENC-0013
+        let mut item = dataset(vec![patient_name()]);
+        item.set_item_length(Some(SequenceLength::Undefined));
+        let set = dataset(vec![
+            DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item])
+                .with_sequence_length(Some(SequenceLength::Defined)),
+        ]);
+        let bytes = encode(&set, EXPLICIT, KEEP).expect("encodes");
+        // Item header (8) + PN element (16) + Item Delimitation Item (8).
+        assert_eq!(&bytes[8..12], &32_u32.to_le_bytes());
+        assert_eq!(bytes.len(), 12 + 32);
+        round_trip(&set, EXPLICIT, KEEP);
+    }
+
+    #[test]
+    fn a_file_without_a_sop_instance_takes_its_uids_from_the_file_meta() {
+        // Covers: REQ-PARSE-0008
+        // A DICOMDIR's data set has no SOP Common Module (PS3.3 Annex F).
+        let mut meta = Dataset::new();
+        meta.insert(DataElement::bytes(
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            Vr::Ui,
+            padded(uids::MEDIA_STORAGE_DIRECTORY_STORAGE, 0),
+        ));
+        meta.insert(DataElement::bytes(
+            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+            Vr::Ui,
+            padded("1.2.3.99", 0),
+        ));
+        let directory = dataset(vec![DataElement::bytes(
+            tags::FILE_SET_ID,
+            Vr::Cs,
+            b"DISK1 ".to_vec(),
+        )]);
+        let file = DicomFile::new(FileMeta::new(meta), directory);
+        let bytes = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+        assert_eq!(
+            written_meta(&bytes, tags::MEDIA_STORAGE_SOP_CLASS_UID),
+            Some(padded(uids::MEDIA_STORAGE_DIRECTORY_STORAGE, 0))
+        );
+        assert_eq!(
+            written_meta(&bytes, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
+            Some(padded("1.2.3.99", 0))
+        );
+        // The data set's own UIDs win where both exist.
+        let mut both = instance(vec![]);
+        both.meta = file.meta.clone();
+        let bytes = write_file(&both, EXPLICIT, WriteOptions::new()).expect("writes");
+        assert_eq!(
+            written_meta(&bytes, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
+            Some(padded(SOP_INSTANCE, 0))
+        );
+    }
+
+    #[test]
+    fn the_preamble_is_zeroed_unless_preserved() {
+        // Covers: REQ-PARSE-0009, REQ-PARSE-0008
+        let mut preamble = [0; 128];
+        preamble[..4].copy_from_slice(b"MZ\x90\0"); // what a PE executable begins with
+        let file = instance(vec![patient_name()]).with_preamble(preamble);
+        let zeroed = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+        assert_eq!(&zeroed[..128], &[0; 128][..]);
+        let kept = write_file(
+            &file,
+            EXPLICIT,
+            WriteOptions::new().with_preamble(PreamblePolicy::Preserve),
+        )
+        .expect("writes");
+        assert_eq!(&kept[..128], &preamble[..]);
+        assert_eq!(read_file(&kept).expect("re-parses").preamble, preamble);
+    }
+
+    proptest! {
+        #[test]
+        fn kept_length_forms_survive_a_write_and_read(
+            // Covers: REQ-PARSE-0009
+            set in arbitrary_dataset(),
+            forms in proptest::collection::vec(
+                prop::sample::select(&[SequenceLength::Defined, SequenceLength::Undefined][..]),
+                1..8,
+            ),
+        ) {
+            let set = with_forms(&set, &forms, &mut 0);
+            for ts in [EXPLICIT, IMPLICIT] {
+                let bytes = encode(&set, ts, KEEP).expect("encodes");
+                let decoded = decode_dataset(&bytes, ts, 0).expect("decodes");
+                // Read back, the forms are the ones written: writing again is byte-identical.
+                prop_assert_eq!(&decoded, &set);
+                prop_assert_eq!(encode(&decoded, ts, KEEP).expect("encodes"), bytes);
+            }
+        }
     }
 
     proptest! {

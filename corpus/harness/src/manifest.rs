@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +83,7 @@ pub enum Class {
 pub struct Expect {
     pub parse: ParseExpect,
     pub dump: Option<DumpExpect>,
+    pub roundtrip: Option<RoundTripExpect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -119,6 +120,21 @@ pub enum DumpExpect {
 pub enum ParityMarker {
     #[serde(rename = "parity")]
     Parity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum RoundTripExpect {
+    /// `roundtrip = "exact"`: written back as read, the file reproduces its bytes.
+    Exact(ExactMarker),
+    /// `roundtrip = { skip = "why", issue = N }`: known not to. Checked anyway, like a dump skip.
+    Skip { skip: String, issue: Option<u32> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub enum ExactMarker {
+    #[serde(rename = "exact")]
+    Exact,
 }
 
 impl Manifest {
@@ -202,15 +218,25 @@ impl Manifest {
                              must reference its issue"
                         ));
                     }
-                    if entry.expect.dump.is_some() {
+                    if entry.expect.dump.is_some() || entry.expect.roundtrip.is_some() {
                         problems.push(format!(
-                            "{id}: no dump expectation for a file that fails to parse"
+                            "{id}: no dump or roundtrip expectation for a file that fails to parse"
                         ));
                     }
                 }
             }
-            if let Some(DumpExpect::Skip { skip, .. }) = &entry.expect.dump
-                && skip.trim().is_empty()
+            let dump_skip = match &entry.expect.dump {
+                Some(DumpExpect::Skip { skip, .. }) => Some(skip),
+                _ => None,
+            };
+            let roundtrip_skip = match &entry.expect.roundtrip {
+                Some(RoundTripExpect::Skip { skip, .. }) => Some(skip),
+                _ => None,
+            };
+            if dump_skip
+                .into_iter()
+                .chain(roundtrip_skip)
+                .any(|s| s.trim().is_empty())
             {
                 problems.push(format!("{id}: a skip must say why"));
             }
@@ -225,7 +251,7 @@ pub fn is_sha256(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DumpExpect, Manifest, ParseExpect};
+    use super::{DumpExpect, Manifest, ParseExpect, RoundTripExpect};
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -242,7 +268,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 1
+            r#"schema = 2
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -263,7 +289,7 @@ sha256 = "{HASH_A}"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["x"]
-expect = {{ parse = "ok", dump = "parity" }}
+expect = {{ parse = "ok", dump = "parity", roundtrip = "exact" }}
 
 [[file]]
 id = "s/bad.dcm"
@@ -280,6 +306,10 @@ expect = {{ parse = {{ error = "MissingMagic" }} }}
         assert!(matches!(
             manifest.files[0].expect.dump,
             Some(DumpExpect::Parity(_))
+        ));
+        assert!(matches!(
+            manifest.files[0].expect.roundtrip,
+            Some(RoundTripExpect::Exact(_))
         ));
         assert_eq!(
             manifest.files[1].expect.parse,
@@ -345,7 +375,7 @@ source = "nope"
 path = "b.dcm"
 sha256 = "{HASH_A}"
 class = "bad"
-expect = {{ parse = {{ error = "X" }}, dump = {{ skip = " " }} }}
+expect = {{ parse = {{ error = "X" }}, roundtrip = {{ skip = " " }} }}
 "#
         ));
         let err = parse(&text).unwrap_err();
@@ -354,7 +384,7 @@ expect = {{ parse = {{ error = "X" }}, dump = {{ skip = " " }} }}
             "duplicate id",
             "unknown source nope",
             "same content as",
-            "no dump expectation",
+            "no dump or roundtrip expectation",
             "a skip must say why",
         ] {
             assert!(err.contains(expected), "missing {expected:?} in:\n{err}");

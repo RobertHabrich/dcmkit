@@ -16,6 +16,7 @@ description = "Conformance corpus harness: fetch the manifest's files, check par
 dcmdump = { path = "../../tools/dcmdump", version = "0.0.0" }
 dicom-core = { path = "../../crates/dicom-core", version = "0.0.0" }
 dicom-dictionary = { path = "../../crates/dicom-dictionary", version = "0.0.0" }
+dicom-encoding = { path = "../../crates/dicom-encoding", version = "0.0.0" }
 dicom-object = { path = "../../crates/dicom-object", version = "0.0.0" }
 dicom-parser = { path = "../../crates/dicom-parser", version = "0.0.0" }
 ruzstd = "0.9"

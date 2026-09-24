@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
-use dicom_encoding::RawElement;
+use dicom_encoding::{RawElement, SequenceLength};
 
 use crate::charset::{CharsetError, SpecificCharacterSet};
 use crate::dataset::Dataset;
@@ -115,7 +115,11 @@ impl Value<'_> {
 /// a sequence (PS3.5 §6.2.2) and keeps its VR `UN`.
 ///
 /// The lifetime `'a` is that of the buffer the value may borrow from; see [`Value`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// A sequence element read from a file also records the length form it was encoded with
+/// ([`sequence_length`](Self::sequence_length)), so that a writer can reproduce it. That is a
+/// fact about the encoding, not the data: equality compares tag, VR and value only.
+#[derive(Debug, Clone, Eq)]
 pub struct DataElement<'a> {
     /// The element tag.
     pub tag: Tag,
@@ -123,13 +127,41 @@ pub struct DataElement<'a> {
     pub vr: Vr,
     /// The value.
     pub value: Value<'a>,
+    /// For a sequence read from a stream: whether its length was defined or undefined.
+    sequence_length: Option<SequenceLength>,
+}
+
+impl PartialEq for DataElement<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.tag == other.tag && self.vr == other.vr && self.value == other.value
+    }
 }
 
 impl<'a> DataElement<'a> {
     /// Creates a data element from its tag, VR, and value.
     #[must_use]
     pub fn new(tag: Tag, vr: Vr, value: Value<'a>) -> Self {
-        Self { tag, vr, value }
+        Self {
+            tag,
+            vr,
+            value,
+            sequence_length: None,
+        }
+    }
+
+    /// The length form this sequence element was read with (PS3.5 §7.5.2), or `None` if it is
+    /// not a sequence read from a stream.
+    #[must_use]
+    pub fn sequence_length(&self) -> Option<SequenceLength> {
+        self.sequence_length
+    }
+
+    /// This element, recording the length form its sequence was read with; the parser calls
+    /// this, and a writer that keeps read lengths reproduces it.
+    #[must_use]
+    pub fn with_sequence_length(mut self, form: Option<SequenceLength>) -> Self {
+        self.sequence_length = form;
+        self
     }
 
     /// Creates a data element with a raw byte value — borrowed (`&[u8]`) or owned (`Vec<u8>`).
@@ -154,6 +186,7 @@ impl<'a> DataElement<'a> {
     #[must_use]
     pub fn into_owned(self) -> DataElement<'static> {
         DataElement::new(self.tag, self.vr, self.value.into_owned())
+            .with_sequence_length(self.sequence_length)
     }
 
     /// The raw value bytes, or `None` for a sequence or encapsulated pixel data.
