@@ -4,7 +4,7 @@
 # SHA-256; nothing here is vendored. `cargo xtask corpus test [--parity]` checks each file
 # against `expect`. Edit by hand; keep entries grouped by source and sorted by path.
 
-schema = 2
+schema = 3
 
 [sources.pydicom]
 repo = "https://github.com/pydicom/pydicom"
@@ -71,8 +71,10 @@ source = "pydicom"
 path = "ExplVR_BigEndNoMeta.dcm"
 sha256 = "a56be8c8c52f0d1cf55d7c2ced6abc6f22b799cbf556b84b856055a7a7565949"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ExplicitVRBigEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom/ExplVR_LitEndNoMeta.dcm"
@@ -80,8 +82,10 @@ source = "pydicom"
 path = "ExplVR_LitEndNoMeta.dcm"
 sha256 = "008e9302975d34899d89b4e3f044f8637b16acde25242eb0b36a1ffc034b9b42"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ExplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom/GDCMJ2K_TextGBR.dcm"
@@ -597,8 +601,9 @@ source = "pydicom"
 path = "no_meta.dcm"
 sha256 = "52912b9950f457ac7618efaad0cdd91b52354e07fbc25abee895bd86beebf9bc"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+note = "No Part-10 header, and a stray 0x20 byte before the first element: from byte 1 on it is an Explicit VR Little Endian data set, but nothing reads it from byte 0."
+expect = { parse = { error = "UnrecognizedEncoding" } }
 
 [[file]]
 id = "pydicom/no_meta_group_length.dcm"
@@ -717,8 +722,10 @@ source = "pydicom"
 path = "rtstruct.dcm"
 sha256 = "40c41bdf871fd8553396b02476a66024ed23c04927c0dc53fd10ecd3472cd0d3"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom/test-SR.dcm"
@@ -809,8 +816,10 @@ source = "pydicom-data"
 path = "JLSL_RGB_ILV0.dcm"
 sha256 = "f8836a650728f4f1b014a52905e321490f3eefcc0f71ac27fd2c1bd7fc5bbcc4"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "JPEGLSLossless"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom-data/JLSL_RGB_ILV1.dcm"
@@ -818,8 +827,10 @@ source = "pydicom-data"
 path = "JLSL_RGB_ILV1.dcm"
 sha256 = "281610d528d8e22bd52e79d17261ef0c238ef8cfc50696a2d9875a933108864e"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "JPEGLSLossless"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom-data/JLSL_RGB_ILV2.dcm"
@@ -827,8 +838,10 @@ source = "pydicom-data"
 path = "JLSL_RGB_ILV2.dcm"
 sha256 = "f8d670e9988cbca207d3367d916aff3cb508c076495211a0d132692266e9546d"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "JPEGLSLossless"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom-data/JLSN_RGB_ILV0.dcm"
@@ -836,8 +849,10 @@ source = "pydicom-data"
 path = "JLSN_RGB_ILV0.dcm"
 sha256 = "a377750d24bd3413d21faa343662dfff997db9acf65c0b095c5d8a95beb866fa"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "JPEGLSNearLossless"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom-data/JPEG-LL.dcm"
@@ -971,8 +986,10 @@ source = "pydicom-data"
 path = "OT-PAL-8-face.dcm"
 sha256 = "d5560470077f77ef6a0a52d22f9f61e803436d2b468a9550a4d12c5675ee0a97"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "pydicom-data/RG1_J2KI.dcm"
@@ -2643,8 +2660,10 @@ source = "gdcm"
 path = "CR-MONO1-10-chest.dcm"
 sha256 = "ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/CT-MONO2-12-lomb-an2.acr"
@@ -2652,8 +2671,10 @@ source = "gdcm"
 path = "CT-MONO2-12-lomb-an2.acr"
 sha256 = "f1c73d480044694d28ef6ccf910805ef871bfb972d0f5a35257d60bda02b033e"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/CT-MONO2-16-ankle.dcm"
@@ -2883,8 +2904,10 @@ source = "gdcm"
 path = "FUJI-10-MONO1-ACR_NEMA_2.dcm"
 sha256 = "3616dd4d996410717195175d6efbdd3f66e42e721ab9f861b61f701a1a2c57eb"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/FUJI-ffff-MONO1-J2K.dcm"
@@ -3155,8 +3178,10 @@ source = "gdcm"
 path = "KODAK-12-MONO1-Odd_Terminated_Sequence.dcm"
 sha256 = "d72140a44d75d10a325488e602bbf5a3f9c0f68b09a943d13644fd2a6544f79a"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/KODAK_CompressedIcon.dcm"
@@ -3283,8 +3308,9 @@ source = "gdcm"
 path = "LIBIDO-16-ACR_NEMA-Volume.dcm"
 sha256 = "b09a42623279bb2a2016412f0f361b581dedbf975a342f32f1a2ab74c736aacb"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+note = "ACR-NEMA file in implicit VR big endian, which no DICOM transfer syntax is (PS3.5 §10): not a data set in any encoding a bare data set is inferred in."
+expect = { parse = { error = "UnrecognizedEncoding" } }
 
 [[file]]
 id = "gdcm/LIBIDO-24-ACR_NEMA-Rectangle.dcm"
@@ -3292,8 +3318,10 @@ source = "gdcm"
 path = "LIBIDO-24-ACR_NEMA-Rectangle.dcm"
 sha256 = "f7f27915763646d8af7b87b2750884727a71099984740a1d9a9431ea8e7c8719"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/LIBIDO-8-ACR_NEMA-Lena_128_128.acr"
@@ -3301,8 +3329,10 @@ source = "gdcm"
 path = "LIBIDO-8-ACR_NEMA-Lena_128_128.acr"
 sha256 = "62c75c553303781ba986c12650f3bc75f3669de55544035d1006c715e4460c31"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/LJPEG_BuginGDCM12.dcm"
@@ -3384,8 +3414,10 @@ source = "gdcm"
 path = "MR-MONO2-12-an2.acr"
 sha256 = "72af163bd50ff9af42e3e76aade1f180ce8b59d3c4e4ac79dc7fbe719795be3d"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/MR-MONO2-12-angio-an1.acr"
@@ -3393,8 +3425,10 @@ source = "gdcm"
 path = "MR-MONO2-12-angio-an1.acr"
 sha256 = "57e48e8566a04e06465c621869f7ca82a451424b14dd41f41095cb2c667082cd"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/MR-MONO2-12-shoulder.dcm"
@@ -3447,8 +3481,10 @@ source = "gdcm"
 path = "MR_ELSCINT1_00e1_1042_SQ_feff_00e0_Item.dcm"
 sha256 = "bfc18f8ba1435a64fdd6838f544dfbf1347331fcf233e0bf4f5b8acbfcb7f8df"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/MR_GE_with_Private_Compressed_Icon_0009_1110.dcm"
@@ -3511,8 +3547,10 @@ source = "gdcm"
 path = "MR_SIEMENS_forceLoad29-1010_29-1020.dcm"
 sha256 = "88556f745816b8321958ecf16d251af34859c8a1b02cffdb5570ab58a7ed6265"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/MR_Spectroscopy_SIEMENS_OF.dcm"
@@ -3558,8 +3596,10 @@ source = "gdcm"
 path = "OT-MONO2-8-a7.dcm"
 sha256 = "8bcc80f0628e4f88eef81a8defdc6e0ab299455e9bc861e571f3d77860efbf07"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/Osirix10vs8BitsStored.dcm"
@@ -3698,8 +3738,10 @@ source = "gdcm"
 path = "PICKER-16-MONO2-No_DicomV3_Preamble.dcm"
 sha256 = "75735f95d0964ba4b3d69d9cd181452d2296f1ade510d73e2d2c6760eeb87743"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/PhilipsInteraSeqTermInvLen.dcm"
@@ -3790,8 +3832,10 @@ source = "gdcm"
 path = "SIEMENS_GBS_III-16-ACR_NEMA_1-ULis2Bytes.dcm"
 sha256 = "35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ExplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
@@ -3799,8 +3843,10 @@ source = "gdcm"
 path = "SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
 sha256 = "fa00ac867dbbe342f07a5ea798a24b5d5d7edfbb27b3488481ac11199dc6b252"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/SIEMENS_ImageLocationUN.dcm"
@@ -3817,8 +3863,10 @@ source = "gdcm"
 path = "SIEMENS_MAGNETOM-12-ACR_NEMA_2-Modern.dcm"
 sha256 = "062063ef195eb78137be2437a79a011f08885bbe586aa4aa59b027f9fd1b7cbc"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-FileSeq0.dcm"
@@ -3903,8 +3951,10 @@ source = "gdcm"
 path = "SIEMENS_SOMATOM-12-ACR_NEMA-ZeroLengthUs.acr"
 sha256 = "7c5d280657e3e61f55befb400e6c66fe134215457391482b367e2af8b28f4063"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/SIEMENS_SYNGO-12-MONO2-LUTWrongLength512.dcm"
@@ -3996,8 +4046,10 @@ source = "gdcm"
 path = "TOSHIBA_MRT150-16-MONO2-ACR_NEMA_2.dcm"
 sha256 = "66c9b67ec575219afa83073a0d2471e82cd47dd7b5229d3f61b4716c22ca8df0"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/TheralysGDCM120Bug.dcm"
@@ -4023,8 +4075,10 @@ source = "gdcm"
 path = "US-IRAD-NoPreambleStartWith0003.dcm"
 sha256 = "6d5f4339711e440049e417a3ebc10b34c8f5b2b2115edd591974036bcbf84604"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/US-IRAD-NoPreambleStartWith0005.dcm"
@@ -4032,8 +4086,10 @@ source = "gdcm"
 path = "US-IRAD-NoPreambleStartWith0005.dcm"
 sha256 = "43331f8a65763c1a99150ff9c2bd2f5c77e99b3b21d644c7c956ea861b263283"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/US-MONO2-8-8x-execho.dcm"
@@ -4150,8 +4206,10 @@ source = "gdcm"
 path = "gdcm-ACR-LibIDO.acr"
 sha256 = "e89bf6f71395f67d1b953e6a400ea82e9127811e6eec39ca8ac81c2ee40f2e97"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/gdcm-CR-DCMTK-16-NonSamplePerPix.dcm"
@@ -4224,8 +4282,10 @@ source = "gdcm"
 path = "libido1.0-vol.acr"
 sha256 = "b8da0ea7fbe3f46bac63e7d048ba0028cec473a21a583e73f0b8214d07e8a189"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/rle16loo.dcm"
@@ -4260,8 +4320,10 @@ source = "gdcm"
 path = "test.acr"
 sha256 = "2a61666b4edbc65f0368534224e6a8c52563cd6ca1f8ccfa903bb1b6d3edc0a4"
 class = "bad"
-note = "No Part-10 header: no 128-byte preamble and DICM magic (ACR-NEMA or a bare data set)."
-expect = { parse = { error = "MissingMagic", issue = 25 } }
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/undefined_length_un_vr.dcm"

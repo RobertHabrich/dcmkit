@@ -16,6 +16,12 @@
 //! retired MIME/XML/Papyrus encodings) are rejected with
 //! [`ParseError::UnsupportedTransferSyntax`] — see [`TransferSyntax`].
 //!
+//! [`read_file_with`] takes [`ReadOptions`]. With [`ReadOptions::allow_raw`] it also reads a bare
+//! data set lacking the Part-10 header — an ACR-NEMA file, or one written without PS3.10 —
+//! inferring its encoding from its first elements and recording that in
+//! [`DicomFile::origin`](dicom_object::DicomFile::origin); input that does not read as a data
+//! set in exactly one encoding is rejected, never guessed at.
+//!
 //! [`write_file`] goes the other way, writing a [`DicomFile`] as a Part-10 file in a chosen
 //! transfer syntax, with a File Meta Information group it computes from the data set and an
 //! implementation identity set by [`WriteOptions`]. The data
@@ -28,6 +34,7 @@
 
 mod error;
 mod implementation;
+mod raw;
 mod token;
 mod writer;
 
@@ -35,6 +42,7 @@ pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };
+pub use raw::ReadOptions;
 pub use token::{Token, TokenReader};
 pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
 
@@ -59,7 +67,59 @@ const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEnd
 /// [`DicomFile::into_owned`] detaches it. Only what must be transformed is copied: binary values
 /// of an Explicit VR Big Endian data set (byte-swapped to little endian) and the data set of a
 /// deflated file (inflated into a buffer of its own).
+///
+/// Strict: input without the File Preamble and `DICM` magic is an error. Use [`read_file_with`]
+/// to read bare data sets as well.
 pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
+    read_file_with(bytes, ReadOptions::new())
+}
+
+/// Reads a DICOM file from `bytes` as `options` say: like [`read_file`], and with
+/// [`ReadOptions::allow_raw`] also a bare data set that lacks the Part-10 header.
+///
+/// Input with the `DICM` magic after its 128-byte preamble is read as a Part-10 file either way.
+/// Other input, when `allow_raw` is set, is read as a bare data set: its encoding — Implicit VR
+/// Little Endian, Explicit VR Little Endian or Explicit VR Big Endian — is inferred from its first
+/// elements, and the result's [`origin`](DicomFile::origin) is
+/// [`Origin::Raw`](dicom_object::Origin::Raw), naming it. A leading group-0002 File Meta group,
+/// as some such files have, becomes the File Meta Information, and a transfer syntax it names is
+/// the one the data set is read in; otherwise the reader adds a Transfer Syntax UID (0002,0010)
+/// naming the encoding it inferred for the data set, so that [`FileMeta::transfer_syntax`] names
+/// the data set's transfer syntax whatever the input was.
+///
+/// # Errors
+/// Those of [`read_file`], and, for a bare data set,
+/// [`ParseError::UnrecognizedEncoding`] if its first elements do not read as a data set in
+/// exactly one of the three encodings — as garbage does not in any.
+///
+/// # Examples
+/// ```
+/// use dicom_dictionary::tags;
+/// use dicom_encoding::TransferSyntax;
+/// use dicom_object::Origin;
+/// use dicom_parser::{ParseError, ReadOptions, read_file, read_file_with};
+///
+/// // Patient's Name (0010,0010) "DOE^JOHN", Implicit VR Little Endian, with no header at all.
+/// let bytes = [&[0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0][..], b"DOE^JOHN"].concat();
+/// assert_eq!(read_file(&bytes), Err(ParseError::Truncated));
+///
+/// let file = read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))?;
+/// let implicit = TransferSyntax::ImplicitVrLittleEndian;
+/// assert!(matches!(file.origin, Origin::Raw { inferred, .. } if inferred == implicit));
+/// assert_eq!(file.meta.transfer_syntax(), Some(implicit));
+/// assert!(file.dataset.get(tags::PATIENT_NAME).is_some());
+/// # Ok::<(), ParseError>(())
+/// ```
+pub fn read_file_with(bytes: &[u8], options: ReadOptions) -> Result<DicomFile<'_>, ParseError> {
+    let has_header = bytes.get(PREAMBLE_LEN..PREAMBLE_LEN + 4) == Some(b"DICM");
+    if options.allow_raw && !has_header {
+        return raw::read_raw(bytes);
+    }
+    read_part10(bytes)
+}
+
+/// Reads `bytes` as a Part-10 file: preamble, magic, File Meta Information, data set.
+fn read_part10(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
     let mut reader = ByteReader::new(bytes);
 
     // Preamble + "DICM" magic (PS3.10 §7.1).
@@ -99,19 +159,28 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
         ));
     };
 
-    // Main data set. A deflated data set is inflated first; byte offsets in its errors then
-    // refer to positions within the inflated stream rather than the file.
     let dataset_offset = reader.position();
     let dataset_bytes = reader.read_bytes(reader.remaining())?;
-    let dataset = if transfer_syntax.is_deflated() {
-        // The inflated buffer lives only here, so its data set is detached into owned values.
-        let inflated = inflate(dataset_bytes)?;
-        decode_dataset(&inflated, transfer_syntax, 0)?.into_owned()
-    } else {
-        decode_dataset(dataset_bytes, transfer_syntax, dataset_offset)?
-    };
+    let dataset = decode_main_dataset(dataset_bytes, transfer_syntax, dataset_offset)?;
 
     Ok(DicomFile::new(meta, dataset).with_preamble(preamble))
+}
+
+/// Decodes the main data set, found at `base_offset` in the file, in `transfer_syntax`. A
+/// deflated data set is inflated first; byte offsets in its errors then refer to positions within
+/// the inflated stream rather than the file.
+fn decode_main_dataset(
+    bytes: &[u8],
+    transfer_syntax: TransferSyntax,
+    base_offset: usize,
+) -> Result<Dataset<'_>, ParseError> {
+    if transfer_syntax.is_deflated() {
+        // The inflated buffer lives only here, so its data set is detached into owned values.
+        let inflated = inflate(bytes)?;
+        Ok(decode_dataset(&inflated, transfer_syntax, 0)?.into_owned())
+    } else {
+        decode_dataset(bytes, transfer_syntax, base_offset)
+    }
 }
 
 /// Materializes a whole element stream into a [`Dataset`], token by token until the input is

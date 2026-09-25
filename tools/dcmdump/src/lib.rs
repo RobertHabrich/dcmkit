@@ -4,13 +4,36 @@
 use std::fmt::Write as _;
 
 use dicom_core::Vr;
-use dicom_object::{DataElement, Dataset, DicomFile, Value};
+use dicom_dictionary::tags;
+use dicom_object::{DataElement, Dataset, DicomFile, Origin, Value};
 
 /// Renders a file's File Meta group and data set as a human-readable listing.
+///
+/// Only what the input holds is listed: for a bare data set, a comment names the inferred
+/// encoding, and the Transfer Syntax UID the reader added to the File Meta Information is left
+/// out (see [`Origin::Raw`]).
 #[must_use]
 pub fn format_file(file: &DicomFile<'_>) -> String {
     let mut out = String::from("# File Meta Information\n");
-    format_dataset(file.meta.elements(), 0, &mut out);
+    let mut added_transfer_syntax = false;
+    if let Origin::Raw {
+        inferred,
+        transfer_syntax_declared,
+        ..
+    } = file.origin
+    {
+        let _ = writeln!(
+            out,
+            "# No Part-10 header; encoding inferred: {}",
+            inferred.uid()
+        );
+        added_transfer_syntax = !transfer_syntax_declared;
+    }
+    for element in file.meta.elements() {
+        if !(added_transfer_syntax && element.tag == tags::TRANSFER_SYNTAX_UID) {
+            format_element(element, 0, &mut out);
+        }
+    }
     out.push_str("# Data Set\n");
     format_dataset(&file.dataset, 0, &mut out);
     out
@@ -173,5 +196,35 @@ mod tests {
             ),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_bare_data_set_lists_only_what_the_input_holds() {
+        // Covers: REQ-TOOL-0001, REQ-PARSE-0007
+        use dicom_parser::{ReadOptions, read_file_with};
+        let raw = ReadOptions::new().with_allow_raw(true);
+        let patient_name = [&[0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0][..], b"DOE^JOHN"].concat();
+
+        // Implicit VR LE, no File Meta group: the Transfer Syntax UID the reader adds is not listed.
+        let file = read_file_with(&patient_name, raw).expect("reads raw");
+        let text = format_file(&file);
+        assert!(
+            text.contains(&format!(
+                "# No Part-10 header; encoding inferred: {}",
+                uids::IMPLICIT_VR_LITTLE_ENDIAN
+            )),
+            "{text}"
+        );
+        assert!(!text.contains("(0002,0010)"), "{text}");
+        assert!(text.contains("(0010,0010) PN"), "{text}");
+
+        // A File Meta group declaring it, in Explicit VR LE: listed as read.
+        let mut declared = vec![0x02, 0x00, 0x10, 0x00, b'U', b'I', 18, 0];
+        declared.extend_from_slice(uids::IMPLICIT_VR_LITTLE_ENDIAN.as_bytes());
+        declared.push(0);
+        declared.extend_from_slice(&patient_name);
+        let text = format_file(&read_file_with(&declared, raw).expect("reads raw"));
+        assert!(text.contains("(0002,0010) UI"), "{text}");
+        assert!(text.contains("(0010,0010) PN"), "{text}");
     }
 }

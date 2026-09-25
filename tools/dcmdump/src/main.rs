@@ -1,10 +1,12 @@
-//! `dcmdump` — print the elements of a Part-10 DICOM file.
+//! `dcmdump` — print the elements of a DICOM file.
 //!
-//! Usage: `dcmdump <file.dcm>`.
+//! Usage: `dcmdump <file.dcm>`. A Part-10 file is read as such; input without the Part-10 header
+//! is read as a bare data set whose encoding is inferred, as DCMTK's `dcmdump` does by default.
 
 use std::process::ExitCode;
 
 use dcmdump::format_file;
+use dicom_parser::ReadOptions;
 
 fn main() -> ExitCode {
     let Some(path) = std::env::args_os().nth(1) else {
@@ -20,7 +22,7 @@ fn main() -> ExitCode {
         }
     };
 
-    match dicom_parser::read_file(&bytes) {
+    match dicom_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true)) {
         Ok(file) => {
             print!("{}", format_file(&file));
             ExitCode::SUCCESS

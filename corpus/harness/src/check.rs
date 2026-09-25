@@ -2,10 +2,10 @@
 //! listed under, and — under an encapsulated transfer syntax — yields its Pixel Data as fragments.
 
 use dicom_dictionary::tags;
-use dicom_object::{DicomFile, Value};
-use dicom_parser::ParseError;
+use dicom_object::{DicomFile, Origin, Value};
+use dicom_parser::{ParseError, ReadOptions};
 
-use crate::manifest::{Class, Entry, ParseExpect};
+use crate::manifest::{Class, Entry, ParseExpect, ReadMode};
 
 /// What reading a file actually did.
 pub enum Outcome<'a> {
@@ -24,8 +24,10 @@ impl Outcome<'_> {
     }
 }
 
-pub fn read(bytes: &[u8]) -> Outcome<'_> {
-    match dicom_parser::read_file(bytes) {
+/// Reads `bytes` as the entry's `read` says.
+pub fn read(bytes: &[u8], mode: ReadMode) -> Outcome<'_> {
+    let options = ReadOptions::new().with_allow_raw(mode == ReadMode::Raw);
+    match dicom_parser::read_file_with(bytes, options) {
         Ok(file) => Outcome::Parsed(file),
         Err(error) => Outcome::Failed(error_name(&error), error.to_string()),
     }
@@ -60,12 +62,19 @@ fn variant_path(debug: &str) -> String {
     names.join(".")
 }
 
-/// Checks one file against its entry. Returns the problems, empty when it behaves as listed.
-pub fn check(entry: &Entry, outcome: &Outcome<'_>) -> Vec<String> {
+/// Checks one file, whose content is `bytes`, against its entry. Returns the problems, empty when
+/// it behaves as listed.
+pub fn check(entry: &Entry, bytes: &[u8], outcome: &Outcome<'_>) -> Vec<String> {
     let mut problems = Vec::new();
+    if entry.read == ReadMode::Raw && dicom_parser::read_file(bytes).is_ok() {
+        problems.push("listed as read = \"raw\", but strict read_file accepts it".to_owned());
+    }
     match (&entry.expect.parse, outcome) {
         (ParseExpect::Ok(_), Outcome::Parsed(file)) => {
             problems.extend(check_transfer_syntax(entry, file));
+            if entry.read == ReadMode::Raw && !matches!(file.origin, Origin::Raw { .. }) {
+                problems.push("listed as read = \"raw\", but read as a Part-10 file".to_owned());
+            }
             if entry.class == Class::Good {
                 problems.extend(check_fragments(file));
             }

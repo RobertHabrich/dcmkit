@@ -37,7 +37,7 @@
 - statement: For any input byte sequence the parser shall either produce a data set or return a typed error carrying the byte offset of the failure; it shall never panic, loop indefinitely, or allocate memory unbounded by the input size (lengths are validated against the remaining input before allocation).
 
 ## REQ-PARSE-0007 — Raw data sets without a Part-10 header
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.10 §7.1 (informative: non-conformant legacy files)
 - statement: The reader shall detect input lacking the 128-byte preamble and "DICM" magic and, on explicit opt-in, decode it as a bare data set, inferring the transfer syntax (implicit/explicit VR, byte order) from the first elements and reporting the inference in the result.

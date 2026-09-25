@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,6 +58,9 @@ pub struct Entry {
     /// Of the file as tested, after unpacking.
     pub sha256: String,
     pub class: Class,
+    /// How the file is read: as a Part-10 file (the default), or as a bare data set.
+    #[serde(default)]
+    pub read: ReadMode,
     /// Keyword of the transfer syntax reading must report (PS3.6 Table A-1). Required when the
     /// file parses.
     pub transfer_syntax: Option<String>,
@@ -67,6 +70,18 @@ pub struct Entry {
     #[allow(dead_code)]
     pub note: Option<String>,
     pub expect: Expect,
+}
+
+/// `read = "part10" | "raw"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReadMode {
+    /// With `read_file`: strict Part-10.
+    #[default]
+    Part10,
+    /// With `ReadOptions::allow_raw`: the file has no Part-10 header, and is read as a bare data
+    /// set whose encoding is inferred (REQ-PARSE-0007). Strict reading must reject it.
+    Raw,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -225,6 +240,12 @@ impl Manifest {
                     }
                 }
             }
+            if entry.read == ReadMode::Raw && entry.expect.roundtrip.is_some() {
+                problems.push(format!(
+                    "{id}: a bare data set has no Part-10 header to reproduce, so no roundtrip \
+                     expectation"
+                ));
+            }
             let dump_skip = match &entry.expect.dump {
                 Some(DumpExpect::Skip { skip, .. }) => Some(skip),
                 _ => None,
@@ -251,7 +272,7 @@ pub fn is_sha256(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DumpExpect, Manifest, ParseExpect, RoundTripExpect};
+    use super::{DumpExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect};
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -268,7 +289,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 2
+            r#"schema = 3
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -318,6 +339,30 @@ expect = {{ parse = {{ error = "MissingMagic" }} }}
                 issue: None
             }
         );
+        assert_eq!(manifest.files[0].read, ReadMode::Part10, "the default");
+    }
+
+    #[test]
+    fn a_raw_file_is_read_raw_and_never_round_tripped() {
+        let raw = |expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/raw.dcm"
+source = "s"
+path = "raw.dcm"
+sha256 = "{HASH_A}"
+class = "bad"
+read = "raw"
+transfer_syntax = "ImplicitVRLittleEndian"
+expect = {{ {expect} }}
+"#
+            ))
+        };
+        let manifest = parse(&raw(r#"parse = "ok", dump = "parity""#)).expect("valid");
+        assert_eq!(manifest.files[0].read, ReadMode::Raw);
+        let err = parse(&raw(r#"parse = "ok", roundtrip = { skip = "x" }"#)).unwrap_err();
+        assert!(err.contains("no Part-10 header to reproduce"), "{err}");
     }
 
     #[test]

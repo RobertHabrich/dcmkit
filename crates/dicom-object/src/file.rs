@@ -1,3 +1,5 @@
+use dicom_encoding::TransferSyntax;
+
 use crate::dataset::Dataset;
 use crate::file_meta::FileMeta;
 
@@ -6,7 +8,13 @@ const PREAMBLE_LEN: usize = 128;
 
 /// A parsed Part-10 DICOM file: its File Meta Information and the main data set (PS3.10 §7).
 ///
+/// A bare data set without the Part-10 header, read on request, is one too: its [`origin`] says
+/// so and which encoding was inferred, and its File Meta Information holds whatever group-0002
+/// elements it began with plus the Transfer Syntax UID its data set was read in.
+///
 /// Values borrow from the file's bytes (`'a`) where they can; see [`Dataset`].
+///
+/// [`origin`]: DicomFile::origin
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DicomFile<'a> {
     /// The 128-byte File Preamble (PS3.10 §7.1): zeros unless an application gave it a use, such
@@ -18,6 +26,34 @@ pub struct DicomFile<'a> {
     pub meta: FileMeta<'a>,
     /// The main data set, encoded in the transfer syntax named by [`FileMeta::transfer_syntax`].
     pub dataset: Dataset<'a>,
+    /// What the input was: a Part-10 file, or a bare data set whose encoding was inferred.
+    pub origin: Origin,
+}
+
+/// What a [`DicomFile`] was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Origin {
+    /// A Part-10 file: File Preamble, `DICM` magic and File Meta Information (PS3.10 §7.1). Also
+    /// what a file built in memory is.
+    #[default]
+    Part10,
+    /// A bare data set without the File Preamble and `DICM` magic, as legacy (ACR-NEMA) and
+    /// non-conformant files are, read on explicit request. Its encoding was inferred from its
+    /// first elements; the File Meta Information names the transfer syntax the data set was
+    /// read in either way, as if the file had declared it.
+    Raw {
+        /// The encoding inferred from the first elements — implicit or explicit VR, and byte
+        /// order — of the File Meta group the input began with, or else of the data set.
+        inferred: TransferSyntax,
+        /// Whether the input began with a group-0002 File Meta group, read (in `inferred`) into
+        /// [`DicomFile::meta`].
+        meta_group: bool,
+        /// Whether that group declared the Transfer Syntax UID (0002,0010), naming the data
+        /// set's transfer syntax. If not — always so without a group — the reader added one
+        /// naming the encoding it inferred for the data set, and it is not in the input.
+        transfer_syntax_declared: bool,
+    },
 }
 
 impl<'a> DicomFile<'a> {
@@ -31,7 +67,15 @@ impl<'a> DicomFile<'a> {
             preamble: [0; PREAMBLE_LEN],
             meta,
             dataset,
+            origin: Origin::Part10,
         }
+    }
+
+    /// This file with `origin` recording what it was read from.
+    #[must_use]
+    pub fn with_origin(mut self, origin: Origin) -> Self {
+        self.origin = origin;
+        self
     }
 
     /// This file with `preamble` as its File Preamble.
@@ -46,5 +90,6 @@ impl<'a> DicomFile<'a> {
     pub fn into_owned(self) -> DicomFile<'static> {
         DicomFile::new(self.meta.into_owned(), self.dataset.into_owned())
             .with_preamble(self.preamble)
+            .with_origin(self.origin)
     }
 }
