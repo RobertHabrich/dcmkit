@@ -3,7 +3,8 @@
 //! [`Dataset`] holds [`DataElement`]s keyed and iterated in ascending tag order; a sequence
 //! element's [`Value`] holds its items as nested data sets (PS3.5 §7.5), and encapsulated Pixel
 //! Data its offset table and fragments as [`EncapsulatedPixelData`] (PS3.5 Annex A.4).
-//! [`FileMeta`] is the group-0002 File Meta Information; [`DicomFile`] pairs the two (PS3.10 §7).
+//! [`FileMeta`] is the group-0002 File Meta Information; [`DicomFile`] pairs the two (PS3.10 §7)
+//! and records its [`Origin`]: a Part-10 file, or a bare data set whose encoding was inferred.
 //!
 //! Character-string values are read through the typed accessors of [`DataElement`] —
 //! [`strings`](DataElement::strings), [`decimals`](DataElement::decimals),
@@ -39,7 +40,7 @@ pub use dataset::Dataset;
 pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
 pub use element::{DataElement, Value, ValueError};
 pub use encapsulated::EncapsulatedPixelData;
-pub use file::DicomFile;
+pub use file::{DicomFile, Origin};
 pub use file_meta::FileMeta;
 pub use number::{
     DS_MAX_LEN, IS_MAX_LEN, format_decimal_string, parse_decimal_string, parse_integer_string,

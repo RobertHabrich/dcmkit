@@ -36,6 +36,7 @@ an immutable revision and records the publisher's terms. Each file has:
 | `path` | within the source; a `.zst` path is zstd-compressed upstream and unpacked on fetch; for an archive source, the archive member |
 | `sha256` | of the file as tested, after unpacking; the same content is listed only once |
 | `class` | `good` — conformant, every harness should succeed; `bad` — knowingly non-conformant |
+| `read` | `"part10"` (the default) — strict `read_file`; `"raw"` — no Part-10 header: read with `ReadOptions::allow_raw`, the encoding inferred (REQ-PARSE-0007) |
 | `transfer_syntax` | keyword (PS3.6 Table A-1) the file must declare; required when it parses |
 | `features` | free-form tags for selecting subsets |
 | `note` | why the file is here, or what is wrong with it |
@@ -44,12 +45,14 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.roundtrip` | `"exact"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
-fails to parse must reference the issue tracking it; every skip says why. A skip is checked
+fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
+has no `roundtrip` expectation, since there is no Part-10 header to reproduce. A raw file must
+also be rejected by strict `read_file`, and, when it parses, read as a bare data set. A skip is checked
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
 with `"parity"` or `"exact"`.
 
 Error names are the variant path of `dicom_parser::ParseError`: `MissingMagic`,
-`Token.UnexpectedItem`, `Decode.UnexpectedEof`.
+`UnrecognizedEncoding`, `Token.UnexpectedItem`, `Decode.UnexpectedEof`.
 
 Categories by transfer syntax and codec are not stored: they follow from `transfer_syntax`, and
 the harness checks that each file really declares it. Under an encapsulated transfer syntax, a

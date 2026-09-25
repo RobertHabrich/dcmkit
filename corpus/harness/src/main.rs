@@ -5,7 +5,8 @@
 //!   verifying each SHA-256. The cache is `$CORPUS_DIR`, or `target/corpus` under the workspace
 //!   root.
 //! - `test [--parity] [--report] [FILTER]` — check every file against its expectations: that
-//!   it parses as listed and, where listed, that it is written back byte for byte. `--parity`
+//!   it parses as listed — a file listed `read = "raw"` as a bare data set, which strict reading
+//!   must reject — and, where listed, that it is written back byte for byte. `--parity`
 //!   also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else `dcmdump` on the
 //!   PATH). `--report` prints what each file actually did, for writing or reviewing manifest
 //!   entries, and never fails.
@@ -22,7 +23,7 @@ mod parity;
 mod roundtrip;
 
 use check::Outcome;
-use manifest::{Class, DumpExpect, Entry, Manifest, RoundTripExpect};
+use manifest::{Class, DumpExpect, Entry, Manifest, ReadMode, RoundTripExpect};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -112,11 +113,11 @@ fn test(
                 continue;
             }
         };
-        let outcome = check::read(&bytes);
+        let outcome = check::read(&bytes, entry.read);
         let mut problems = if options.report {
             Vec::new()
         } else {
-            check::check(entry, &outcome)
+            check::check(entry, &bytes, &outcome)
         };
 
         let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems);
@@ -162,7 +163,8 @@ fn round_trip(
     let Outcome::Parsed(file) = outcome else {
         return None;
     };
-    if entry.expect.roundtrip.is_none() && !options.report {
+    // A bare data set has no Part-10 header to reproduce.
+    if entry.read == ReadMode::Raw || (entry.expect.roundtrip.is_none() && !options.report) {
         return None;
     }
     let result = roundtrip::run(bytes, file);

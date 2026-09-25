@@ -1,0 +1,643 @@
+//! Bare data sets without the Part-10 header (REQ-PARSE-0007).
+//!
+//! ACR-NEMA files, and files written by applications that skipped PS3.10, begin directly with the
+//! data set's first element: no 128-byte File Preamble, no `DICM` magic, and often no File Meta
+//! Information, so nothing declares the transfer syntax. On request ([`ReadOptions::allow_raw`])
+//! the reader infers it from the first elements instead: each of Implicit VR Little Endian,
+//! Explicit VR Little Endian and Explicit VR Big Endian is tried, and the input is read only if
+//! exactly one of them decodes its first elements as a well-formed data set (PS3.5 §7.1, §7.5).
+//! Anything else — garbage, or input that reads plausibly more than one way — is rejected with
+//! [`ParseError::UnrecognizedEncoding`] rather than guessed at.
+
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags;
+use dicom_encoding::{ByteOrder, ElementHeader, Length, TransferSyntax};
+use dicom_object::{DataElement, DicomFile, FileMeta, Origin};
+
+use crate::error::{ParseError, TokenError};
+use crate::token::{Token, TokenReader};
+use crate::{decode_dataset, decode_main_dataset};
+
+/// How [`read_file_with`](crate::read_file_with) reads its input.
+///
+/// # Examples
+/// ```
+/// use dicom_parser::ReadOptions;
+///
+/// let options = ReadOptions::new().with_allow_raw(true);
+/// assert!(options.allow_raw);
+/// assert!(!ReadOptions::default().allow_raw, "strict by default");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct ReadOptions {
+    /// Whether input without the 128-byte File Preamble and `DICM` magic is read as a bare data
+    /// set, its encoding inferred from its first elements (see [`Origin::Raw`]). Off by default:
+    /// such input is then [`ParseError::MissingMagic`] (or [`ParseError::Truncated`], if shorter
+    /// than the preamble and magic).
+    pub allow_raw: bool,
+}
+
+impl ReadOptions {
+    /// The defaults, usable in a `const` context: Part-10 input only.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { allow_raw: false }
+    }
+
+    /// These options with bare data sets accepted or not, as `allow_raw` says.
+    #[must_use]
+    pub const fn with_allow_raw(mut self, allow_raw: bool) -> Self {
+        self.allow_raw = allow_raw;
+        self
+    }
+}
+
+/// The encodings a bare data set may be in: those of PS3.5 §10 that are not deflated, since the
+/// first elements of a deflated stream are not readable as elements at all.
+const CANDIDATES: [TransferSyntax; 3] = [
+    TransferSyntax::ImplicitVrLittleEndian,
+    TransferSyntax::ExplicitVrLittleEndian,
+    TransferSyntax::ExplicitVrBigEndian,
+];
+
+/// How many top-level elements must read well in a candidate encoding. Fewer suffice when the
+/// input holds fewer.
+const PROBE_ELEMENTS: usize = 8;
+
+/// The group of the File Meta Information elements (PS3.10 §7.1).
+const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
+
+/// Reads `bytes`, which lack the Part-10 header, as a bare data set in the encoding its first
+/// elements are found to be in.
+///
+/// A leading group-0002 File Meta group is read as File Meta Information, in the encoding
+/// inferred for it. As in a Part-10 file, the data set that follows need not share that
+/// encoding: it is read in the transfer syntax the group names or, if the group names none, in
+/// the encoding inferred from its own first elements.
+pub(crate) fn read_raw(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
+    let inferred = infer(bytes).ok_or(ParseError::UnrecognizedEncoding)?;
+
+    let meta_len = meta_group_len(bytes, inferred)?;
+    let (meta_bytes, dataset_bytes) = bytes.split_at(meta_len);
+    let mut meta = decode_dataset(meta_bytes, inferred, 0)?;
+    let declared = FileMeta::new(meta.clone())
+        .transfer_syntax_uid()
+        .map(str::to_owned);
+    let transfer_syntax = match &declared {
+        Some(uid) => TransferSyntax::from_uid(uid)
+            .ok_or_else(|| ParseError::UnsupportedTransferSyntax(declared.clone()))?,
+        None if meta_len == 0 || dataset_bytes.is_empty() => inferred,
+        None => infer(dataset_bytes).ok_or(ParseError::UnrecognizedEncoding)?,
+    };
+    if declared.is_none() {
+        meta.insert(transfer_syntax_uid_element(transfer_syntax));
+    }
+
+    let dataset = decode_main_dataset(dataset_bytes, transfer_syntax, meta_len)?;
+    Ok(
+        DicomFile::new(FileMeta::new(meta), dataset).with_origin(Origin::Raw {
+            inferred,
+            meta_group: meta_len > 0,
+            transfer_syntax_declared: declared.is_some(),
+        }),
+    )
+}
+
+/// The one candidate encoding in which the first elements of `bytes` read as a data set, if
+/// exactly one does.
+fn infer(bytes: &[u8]) -> Option<TransferSyntax> {
+    let mut plausible = CANDIDATES
+        .into_iter()
+        .filter(|&transfer_syntax| probe(bytes, transfer_syntax));
+    let first = plausible.next()?;
+    plausible.next().is_none().then_some(first)
+}
+
+/// Whether the first [`PROBE_ELEMENTS`] top-level elements of `bytes` — all of them, if fewer —
+/// read as a data set in `transfer_syntax`, with any sequences among them well-formed. A leading
+/// File Meta group is probed to its end only, since the data set after it may be encoded
+/// differently.
+///
+/// The token reader checks the structure: valid VR codes under explicit VR, lengths that fit the
+/// input, items only inside sequences, delimiters where they belong. On top of that, the elements
+/// must look like a stored data set's (see [`plausible_next`]). Garbage fails one of these checks
+/// within a few elements; a wrong byte order or VR form fails them at the first element, whose
+/// length then reads as another, almost always impossible, number.
+fn probe(bytes: &[u8], transfer_syntax: TransferSyntax) -> bool {
+    let mut tokens = TokenReader::new(bytes, transfer_syntax);
+    let mut previous = None;
+    let mut seen = 0;
+    while seen < PROBE_ELEMENTS {
+        let top_level = tokens.depth() == 0;
+        if top_level && previous.is_some_and(|previous: Tag| previous.group == META_GROUP) {
+            match group_ahead(&mut tokens, bytes) {
+                Ok(Some((_, group))) if group != META_GROUP => break,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        match tokens.next_token() {
+            Ok(None) => break,
+            Ok(Some(Token::Element { header, .. })) if top_level => {
+                if !plausible_next(previous, &header) {
+                    return false;
+                }
+                previous = Some(header.tag);
+                seen += 1;
+            }
+            // Inside a sequence: the reader has validated the token.
+            Ok(Some(_)) => {}
+            Err(_) => return false,
+        }
+    }
+    seen > 0
+}
+
+/// Whether `header` can follow the element tagged `previous` at the top level of a stored data
+/// set: tags strictly ascending (PS3.5 §7.1); no Command group 0000, which belongs to a DIMSE
+/// message rather than a stored data set (PS3.7 §6.3), nor group FFFF, which no element may use
+/// (PS3.5 §7.1); a group length (gggg,0000) a single UL of 4 bytes (PS3.5 §7.2); and a defined
+/// value length even (PS3.5 §7.1.1).
+fn plausible_next(previous: Option<Tag>, header: &ElementHeader) -> bool {
+    let tag = header.tag;
+    let ascending = previous.is_none_or(|previous| previous < tag);
+    let group_allowed = tag.group != 0x0000 && tag.group != 0xFFFF;
+    let length_plausible = match header.length {
+        Length::Defined(n) if tag.element == 0x0000 => n == 4,
+        Length::Defined(n) => n % 2 == 0,
+        Length::Undefined => true,
+    };
+    ascending && group_allowed && length_plausible
+}
+
+/// The byte length of the group-0002 elements `bytes` begins with, read in `transfer_syntax`:
+/// up to the first top-level element of another group, whose header is left undecoded since it
+/// may be in another encoding. Zero when it begins with another group.
+fn meta_group_len(bytes: &[u8], transfer_syntax: TransferSyntax) -> Result<usize, ParseError> {
+    let mut tokens = TokenReader::new(bytes, transfer_syntax);
+    loop {
+        if tokens.depth() == 0
+            && let Some((position, group)) = group_ahead(&mut tokens, bytes)?
+            && group != META_GROUP
+        {
+            return Ok(position);
+        }
+        if tokens.next_token()?.is_none() {
+            return Ok(bytes.len());
+        }
+    }
+}
+
+/// The position in `bytes` of the next tag `tokens` will read, once any pending value is
+/// skipped, and that tag's group, read in the reader's byte order without decoding the rest of
+/// the header. `None` if fewer than two bytes are left.
+fn group_ahead(
+    tokens: &mut TokenReader<'_>,
+    bytes: &[u8],
+) -> Result<Option<(usize, u16)>, TokenError> {
+    tokens.skip_value()?;
+    let Ok(position) = usize::try_from(tokens.position()) else {
+        return Ok(None);
+    };
+    let Some(pair) = bytes
+        .get(position..position.saturating_add(2))
+        .and_then(|pair| <[u8; 2]>::try_from(pair).ok())
+    else {
+        return Ok(None);
+    };
+    let group = match tokens.transfer_syntax().byte_order() {
+        ByteOrder::LittleEndian => u16::from_le_bytes(pair),
+        ByteOrder::BigEndian => u16::from_be_bytes(pair),
+    };
+    Ok(Some((position, group)))
+}
+
+/// A Transfer Syntax UID (0002,0010) naming `transfer_syntax`, NUL-padded to even length
+/// (PS3.5 §6.2, VR UI).
+fn transfer_syntax_uid_element(transfer_syntax: TransferSyntax) -> DataElement<'static> {
+    let mut value = transfer_syntax.uid().as_bytes().to_vec();
+    if value.len() % 2 == 1 {
+        value.push(0);
+    }
+    DataElement::bytes(tags::TRANSFER_SYNTAX_UID, Vr::Ui, value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PROBE_ELEMENTS, ReadOptions};
+    use crate::{ParseError, read_file, read_file_with};
+    use dicom_core::{Tag, Vr};
+    use dicom_dictionary::tags;
+    use dicom_encoding::{
+        ByteOrder, TransferSyntax, implicit_vr, swap_value_bytes, uses_long_length_form,
+    };
+    use dicom_object::{DicomFile, Origin};
+    use proptest::prelude::*;
+    use std::collections::BTreeMap;
+
+    const IMPLICIT_LE: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
+    const EXPLICIT_LE: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
+    const EXPLICIT_BE: TransferSyntax = TransferSyntax::ExplicitVrBigEndian;
+    const ENCODINGS: [TransferSyntax; 3] = [IMPLICIT_LE, EXPLICIT_LE, EXPLICIT_BE];
+    const RAW: ReadOptions = ReadOptions::new().with_allow_raw(true);
+
+    fn put_u16(order: ByteOrder, value: u16, out: &mut Vec<u8>) {
+        out.extend_from_slice(&match order {
+            ByteOrder::LittleEndian => value.to_le_bytes(),
+            ByteOrder::BigEndian => value.to_be_bytes(),
+        });
+    }
+
+    fn put_u32(order: ByteOrder, value: u32, out: &mut Vec<u8>) {
+        out.extend_from_slice(&match order {
+            ByteOrder::LittleEndian => value.to_le_bytes(),
+            ByteOrder::BigEndian => value.to_be_bytes(),
+        });
+    }
+
+    /// An element header in `ts`: tag, then the VR and a 2- or 4-byte length under explicit VR
+    /// (PS3.5 §7.1.2), or a 4-byte length under implicit VR (PS3.5 §7.1.3).
+    fn put_header(ts: TransferSyntax, tag: Tag, vr: Vr, length: u32, out: &mut Vec<u8>) {
+        let order = ts.byte_order();
+        put_u16(order, tag.group, out);
+        put_u16(order, tag.element, out);
+        if !ts.is_explicit_vr() {
+            put_u32(order, length, out);
+        } else if uses_long_length_form(vr) {
+            out.extend_from_slice(vr.code().as_bytes());
+            out.extend_from_slice(&[0, 0]);
+            put_u32(order, length, out);
+        } else {
+            out.extend_from_slice(vr.code().as_bytes());
+            put_u16(order, u16::try_from(length).expect("fits"), out);
+        }
+    }
+
+    /// One element in `ts`, its VR the dictionary's. `value` is in the library's little-endian
+    /// convention, swapped on the way out for a big-endian stream.
+    fn put(ts: TransferSyntax, tag: Tag, value: &[u8], out: &mut Vec<u8>) {
+        let vr = implicit_vr(tag);
+        put_header(ts, tag, vr, u32::try_from(value.len()).expect("fits"), out);
+        let mut value = value.to_vec();
+        if ts.byte_order() == ByteOrder::BigEndian {
+            swap_value_bytes(vr, &mut value);
+        }
+        out.extend_from_slice(&value);
+    }
+
+    /// A data set in `ts` with a group length, text and binary elements, a defined-length
+    /// sequence of one item, and Pixel Data: 64 bytes of it, so the whole is longer than a
+    /// Part-10 preamble and magic.
+    fn sample(ts: TransferSyntax) -> Vec<u8> {
+        let mut out = Vec::new();
+        put(
+            ts,
+            Tag::new(0x0008, 0x0000),
+            &26_u32.to_le_bytes(),
+            &mut out,
+        );
+        put(ts, tags::SPECIFIC_CHARACTER_SET, b"ISO_IR 100", &mut out);
+        let mut item = Vec::new();
+        put(
+            ts,
+            tags::REFERENCED_SOP_INSTANCE_UID,
+            b"1.2.3.4\0",
+            &mut item,
+        );
+        let mut sequence = Vec::new();
+        // An item header is tag and 4-byte length in any encoding (PS3.5 §7.5).
+        put_u16(ts.byte_order(), tags::ITEM.group, &mut sequence);
+        put_u16(ts.byte_order(), tags::ITEM.element, &mut sequence);
+        put_u32(ts.byte_order(), len(&item), &mut sequence);
+        sequence.extend_from_slice(&item);
+        put_header(
+            ts,
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            len(&sequence),
+            &mut out,
+        );
+        out.extend_from_slice(&sequence);
+        put(ts, tags::PATIENT_NAME, b"DOE^JOHN", &mut out);
+        put(ts, tags::ROWS, &512_u16.to_le_bytes(), &mut out);
+        put(ts, tags::PIXEL_DATA, &[0xA5; 64], &mut out);
+        out
+    }
+
+    fn len(bytes: &[u8]) -> u32 {
+        u32::try_from(bytes.len()).expect("fits")
+    }
+
+    /// `ts` as a NUL-padded UI value (PS3.5 §6.2).
+    fn uid_value(ts: TransferSyntax) -> Vec<u8> {
+        let mut value = ts.uid().as_bytes().to_vec();
+        if value.len() % 2 == 1 {
+            value.push(0);
+        }
+        value
+    }
+
+    /// `dataset`, encoded in `ts`, wrapped in a Part-10 header that declares `ts`.
+    fn part10(ts: TransferSyntax, dataset: &[u8]) -> Vec<u8> {
+        let mut meta = Vec::new();
+        put(
+            EXPLICIT_LE,
+            tags::TRANSFER_SYNTAX_UID,
+            &uid_value(ts),
+            &mut meta,
+        );
+        let mut out = vec![0; DicomFile::PREAMBLE_LEN];
+        out.extend_from_slice(b"DICM");
+        put(
+            EXPLICIT_LE,
+            tags::FILE_META_INFORMATION_GROUP_LENGTH,
+            &len(&meta).to_le_bytes(),
+            &mut out,
+        );
+        out.extend_from_slice(&meta);
+        out.extend_from_slice(dataset);
+        out
+    }
+
+    fn raw_origin(inferred: TransferSyntax, meta_group: bool, declared: bool) -> Origin {
+        Origin::Raw {
+            inferred,
+            meta_group,
+            transfer_syntax_declared: declared,
+        }
+    }
+
+    #[test]
+    fn each_encoding_of_a_bare_data_set_is_inferred_and_reads_like_its_part10_twin() {
+        // Covers: REQ-PARSE-0007
+        for ts in ENCODINGS {
+            let bytes = sample(ts);
+            let file = read_file_with(&bytes, RAW).expect("reads raw");
+            assert_eq!(file.origin, raw_origin(ts, false, false), "{ts:?}");
+            assert_eq!(file.meta.transfer_syntax(), Some(ts), "{ts:?}");
+            assert_eq!(file.meta.elements().len(), 1, "only the added UID");
+
+            let twin = part10(ts, &bytes);
+            let twin = read_file(&twin).expect("reads Part-10");
+            assert_eq!(file.dataset, twin.dataset, "{ts:?}");
+            assert_eq!(twin.origin, Origin::Part10);
+        }
+    }
+
+    #[test]
+    fn strict_reading_still_rejects_a_bare_data_set() {
+        // Covers: REQ-PARSE-0007
+        for ts in ENCODINGS {
+            let bytes = sample(ts);
+            assert_eq!(read_file(&bytes), Err(ParseError::MissingMagic), "{ts:?}");
+            assert_eq!(
+                read_file_with(&bytes, ReadOptions::default()),
+                Err(ParseError::MissingMagic)
+            );
+        }
+    }
+
+    #[test]
+    fn a_part10_file_reads_as_part10_when_raw_is_allowed() {
+        // Covers: REQ-PARSE-0007
+        let bytes = part10(EXPLICIT_LE, &sample(EXPLICIT_LE));
+        let file = read_file_with(&bytes, RAW).expect("reads");
+        assert_eq!(file.origin, Origin::Part10);
+        assert_eq!(Ok(file), read_file(&bytes));
+    }
+
+    #[test]
+    fn a_leading_meta_group_is_file_meta_and_names_the_data_set_transfer_syntax() {
+        // Covers: REQ-PARSE-0007
+        // As some legacy writers did: a File Meta group in Implicit VR LE, with its group length,
+        // declaring Explicit VR LE for the data set that follows.
+        let mut meta = Vec::new();
+        put(
+            IMPLICIT_LE,
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            b"1.2.3\0",
+            &mut meta,
+        );
+        put(
+            IMPLICIT_LE,
+            tags::TRANSFER_SYNTAX_UID,
+            &uid_value(EXPLICIT_LE),
+            &mut meta,
+        );
+        let mut bytes = Vec::new();
+        put(
+            IMPLICIT_LE,
+            tags::FILE_META_INFORMATION_GROUP_LENGTH,
+            &len(&meta).to_le_bytes(),
+            &mut bytes,
+        );
+        bytes.extend_from_slice(&meta);
+        bytes.extend_from_slice(&sample(EXPLICIT_LE));
+
+        let file = read_file_with(&bytes, RAW).expect("reads raw");
+        assert_eq!(file.origin, raw_origin(IMPLICIT_LE, true, true));
+        assert_eq!(file.meta.transfer_syntax(), Some(EXPLICIT_LE));
+        assert_eq!(file.meta.elements().len(), 3, "as read, nothing added");
+        let twin = part10(EXPLICIT_LE, &sample(EXPLICIT_LE));
+        assert_eq!(file.dataset, read_file(&twin).expect("reads").dataset);
+    }
+
+    #[test]
+    fn a_meta_group_without_a_transfer_syntax_is_followed_by_a_data_set_inferred_on_its_own() {
+        // Covers: REQ-PARSE-0007
+        // The group in Explicit VR LE, the data set after it in Implicit VR LE: each encoding is
+        // inferred on its own.
+        let mut bytes = Vec::new();
+        put(
+            EXPLICIT_LE,
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            b"1.2.3\0",
+            &mut bytes,
+        );
+        bytes.extend_from_slice(&sample(IMPLICIT_LE));
+
+        let file = read_file_with(&bytes, RAW).expect("reads raw");
+        assert_eq!(file.origin, raw_origin(EXPLICIT_LE, true, false));
+        assert_eq!(file.meta.transfer_syntax(), Some(IMPLICIT_LE));
+        assert_eq!(file.meta.elements().len(), 2);
+        let twin = part10(IMPLICIT_LE, &sample(IMPLICIT_LE));
+        assert_eq!(file.dataset, read_file(&twin).expect("reads").dataset);
+    }
+
+    #[test]
+    fn a_meta_group_naming_an_unsupported_transfer_syntax_is_rejected() {
+        let mut bytes = Vec::new();
+        put(
+            EXPLICIT_LE,
+            tags::TRANSFER_SYNTAX_UID,
+            b"1.2.3.4\0",
+            &mut bytes,
+        );
+        bytes.extend_from_slice(&sample(EXPLICIT_LE));
+        assert_eq!(
+            read_file_with(&bytes, RAW),
+            Err(ParseError::UnsupportedTransferSyntax(Some(
+                "1.2.3.4".into()
+            )))
+        );
+    }
+
+    #[test]
+    fn garbage_is_rejected_never_read() {
+        // Covers: REQ-PARSE-0007
+        let shifted = [&[0x20][..], &sample(EXPLICIT_LE)].concat();
+        let mut out_of_order = Vec::new();
+        put(
+            IMPLICIT_LE,
+            tags::PATIENT_NAME,
+            b"DOE^JOHN",
+            &mut out_of_order,
+        );
+        put(
+            IMPLICIT_LE,
+            tags::SPECIFIC_CHARACTER_SET,
+            b"ISO_IR 100",
+            &mut out_of_order,
+        );
+        let mut command = Vec::new();
+        put(
+            IMPLICIT_LE,
+            Tag::new(0x0000, 0x0002),
+            b"1.2.3\0",
+            &mut command,
+        );
+        let mut short_group_length = Vec::new();
+        put(
+            IMPLICIT_LE,
+            Tag::new(0x0008, 0x0000),
+            &[0, 0],
+            &mut short_group_length,
+        );
+        put(
+            IMPLICIT_LE,
+            tags::SPECIFIC_CHARACTER_SET,
+            b"ISO_IR 100",
+            &mut short_group_length,
+        );
+        let mut odd_length = Vec::new();
+        put(IMPLICIT_LE, tags::PATIENT_NAME, b"DOE", &mut odd_length);
+        // ACR-NEMA's implicit VR big endian, which no transfer syntax is.
+        let implicit_big_endian = {
+            let mut out = Vec::new();
+            for (tag, value) in [
+                (tags::SPECIFIC_CHARACTER_SET, &b"ISO_IR 100"[..]),
+                (tags::PATIENT_NAME, b"DOE^JOHN"),
+            ] {
+                put_u16(ByteOrder::BigEndian, tag.group, &mut out);
+                put_u16(ByteOrder::BigEndian, tag.element, &mut out);
+                put_u32(ByteOrder::BigEndian, len(value), &mut out);
+                out.extend_from_slice(value);
+            }
+            out
+        };
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x01\0\0\0\x01\0\x08\x02\0\0\0";
+        let text = b"Patient: DOE^JOHN\nStudy: CT chest\n".repeat(8);
+
+        for (name, bytes) in [
+            ("empty", &[][..]),
+            ("zeros", &[0; 1024][..]),
+            ("ones", &[0xFF; 256][..]),
+            ("PNG", &png[..]),
+            ("text", &text),
+            ("a stray byte before the data set", &shifted),
+            ("tags out of order", &out_of_order),
+            ("a command-group element", &command),
+            ("a group length that is not 4 bytes", &short_group_length),
+            ("an odd value length", &odd_length),
+            ("implicit VR big endian", &implicit_big_endian),
+        ] {
+            assert_eq!(
+                read_file_with(bytes, RAW),
+                Err(ParseError::UnrecognizedEncoding),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn input_that_reads_more_than_one_way_is_rejected() {
+        // Covers: REQ-PARSE-0007
+        // Empty values in Explicit VR: (0008,0020) DA and (0010,0010) PN read equally well
+        // byte-swapped, as (0800,2000) and (1000,1000). Nothing tells the byte order.
+        let mut bytes = Vec::new();
+        put(EXPLICIT_LE, tags::STUDY_DATE, b"", &mut bytes);
+        put(EXPLICIT_LE, tags::PATIENT_NAME, b"", &mut bytes);
+        assert_eq!(
+            read_file_with(&bytes, RAW),
+            Err(ParseError::UnrecognizedEncoding)
+        );
+    }
+
+    #[test]
+    fn past_the_probed_elements_the_data_set_must_still_read() {
+        // Covers: REQ-PARSE-0007
+        let mut bytes = Vec::new();
+        for element in 0..=u16::try_from(PROBE_ELEMENTS).expect("fits") {
+            put(
+                IMPLICIT_LE,
+                Tag::new(0x0009, 0x1000 + element),
+                b"ab",
+                &mut bytes,
+            );
+        }
+        let complete = bytes.len();
+        assert!(read_file_with(&bytes, RAW).is_ok());
+        let truncated = read_file_with(&bytes[..complete - 1], RAW);
+        assert!(
+            matches!(truncated, Err(ParseError::Token(_))),
+            "{truncated:?}"
+        );
+    }
+
+    /// Dictionary tags of short-form VRs and Pixel Data (OW), so that a value's bytes are
+    /// valid in every encoding.
+    const TAGS: &[Tag] = &[
+        tags::SPECIFIC_CHARACTER_SET,
+        tags::SOP_CLASS_UID,
+        tags::STUDY_DATE,
+        tags::PATIENT_NAME,
+        tags::SLICE_THICKNESS,
+        tags::ROWS,
+        tags::COLUMNS,
+        tags::PIXEL_DATA,
+    ];
+
+    /// A flat data set of 1 to 6 elements with even values of 2 to 40 bytes. Kept small, the
+    /// first value's length read in the wrong encoding exceeds the input, so every such data set
+    /// reads one way only.
+    fn flat_dataset() -> impl Strategy<Value = BTreeMap<Tag, Vec<u8>>> {
+        let value =
+            (1_usize..=20).prop_flat_map(|words| prop::collection::vec(any::<u8>(), words * 2));
+        prop::collection::btree_map(prop::sample::select(TAGS), value, 1..=6)
+    }
+
+    proptest! {
+        #[test]
+        fn a_bare_data_set_is_read_in_the_encoding_it_was_written_in(
+            elements in flat_dataset(),
+            ts in prop::sample::select(&ENCODINGS[..]),
+        ) {
+            // Covers: REQ-PARSE-0007
+            let mut bytes = Vec::new();
+            for (tag, value) in &elements {
+                put(ts, *tag, value, &mut bytes);
+            }
+            let file = read_file_with(&bytes, RAW).expect("reads raw");
+            prop_assert_eq!(file.origin, raw_origin(ts, false, false));
+            let twin = part10(ts, &bytes);
+            prop_assert_eq!(file.dataset, read_file(&twin).expect("reads").dataset);
+        }
+
+        #[test]
+        fn random_bytes_are_rejected(bytes in prop::collection::vec(any::<u8>(), 0..512)) {
+            // Covers: REQ-PARSE-0007, REQ-PARSE-0006
+            prop_assert_eq!(read_file_with(&bytes, RAW), Err(ParseError::UnrecognizedEncoding));
+        }
+    }
+}

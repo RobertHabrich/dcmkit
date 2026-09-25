@@ -127,6 +127,12 @@ pub enum ParseError {
     #[error("missing 'DICM' magic after the 128-byte preamble")]
     MissingMagic,
 
+    /// Input without the Part-10 header, read as a bare data set on request, whose first
+    /// elements do not read as a data set in exactly one of Implicit VR Little Endian, Explicit
+    /// VR Little Endian and Explicit VR Big Endian: it is no data set, or not recognizably one.
+    #[error("no Part-10 header, and the input does not read as a data set in any one encoding")]
+    UnrecognizedEncoding,
+
     /// The File Meta Information Group Length (0002,0000) was absent or malformed.
     #[error("missing or malformed File Meta Information Group Length (0002,0000)")]
     MissingGroupLength,
