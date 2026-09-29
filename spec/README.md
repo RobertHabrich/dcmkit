@@ -15,8 +15,8 @@ Each requirement is a Markdown block under `spec/requirements/<area>.md`:
 - statement: The … shall …
 ```
 
-- **AREA** ∈ `CORE`, `DICT`, `ENC`, `PARSE`, `OBJ`, `VAL`, `NET`, `SVC`, `CODEC`, `WEB`, `TOOL`,
-  `DOC` — one file per area under `spec/requirements/`.
+- **AREA** ∈ `CORE`, `DICT`, `ENC`, `PARSE`, `OBJ`, `VAL`, `NET`, `SVC`, `CODEC`, `DEID`, `WEB`,
+  `TOOL`, `DOC` — one file per area under `spec/requirements/`.
 - **status**: `draft` (not yet built — coverage optional), `accepted`/`implemented` (must be covered
   by at least one test). A requirement is written as `draft` when its milestone is planned and
   promoted to `implemented` by the task that lands it with its covering tests.
