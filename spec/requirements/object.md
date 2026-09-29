@@ -65,3 +65,21 @@
 - milestone: 0.2
 - reference: PS3.5 §6.2, §6.4, §7.1
 - statement: The object model shall support inserting, replacing, and removing elements and items, with typed setters that encode values (numeric, string, date/time, person name, UID, sequences) into correctly delimited and padded value fields, using the dictionary VR when the caller does not specify one.
+
+## REQ-OBJ-0012 — Data set rendering
+- status: draft
+- milestone: 0.1
+- reference: PS3.5 §7 (informative); PS3.6 §6
+- statement: The library shall provide, as public API, a human-readable rendering of a data set — one line per element with tag, VR, value length, dictionary keyword, and a value preview; sequences and items indented by nesting depth; private and unknown tags marked; encapsulated Pixel Data as its fragment list — so that `dcmdump` and other consumers share one implementation.
+
+## REQ-OBJ-0013 — DICOM JSON Model
+- status: draft
+- milestone: 0.2
+- reference: PS3.18 Annex F
+- statement: The library shall encode a data set as the DICOM JSON Model and decode the model back into a data set, covering person names by component group, multi-valued and empty values, sequences, and private elements, with bulk values either inline (InlineBinary) or replaced by a caller-supplied BulkDataURI.
+
+## REQ-OBJ-0014 — DICOMDIR directory model
+- status: draft
+- milestone: 0.2
+- reference: PS3.3 Annex F; PS3.10 §8
+- statement: The library shall expose the directory records of a DICOMDIR as a tree by following the Offset of the First Directory Record of the Root Directory Entity, Offset of the Next Directory Record, and Offset of Referenced Lower-Level Directory Entity, giving each record's type, Referenced File ID, and referenced SOP Class, SOP Instance, and Transfer Syntax UIDs; offsets that point outside the file or at no record, cycles, and records unreachable from the root shall be reported as diagnostics alongside the records that could be resolved, not as a failure.

@@ -7,7 +7,7 @@ disposable **tasks** (the *how/when*, the execution units).
 - The normative statements the library must satisfy. Live in `spec/`. Reviewed for **correctness
   against the standard**, and long-lived.
 - **ID:** `REQ-<AREA>-<NNNN>`. AREA ∈ `CORE`, `DICT`, `ENC`, `PARSE`, `OBJ`, `VAL`, `NET`, `SVC`,
-  `CODEC`, `WEB`, `TOOL`, `DOC`.
+  `CODEC`, `DEID`, `WEB`, `TOOL`, `DOC`.
 - **Fields:** title; statement ("… shall …"); **PS3.x citation(s)**; rationale; acceptance
   criteria; status (`draft` | `accepted` | `implemented`); **milestone** (the
   [roadmap](../roadmap.md) version it is scheduled for); links to covering tests.

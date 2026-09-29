@@ -65,3 +65,27 @@
 - milestone: 0.2
 - reference: PS3.10 §7.1 (Table 7.1-1); PS3.7 Annex D.3.3.2, D.3.3.3; PS3.5 §9.1, Table 6.2-1
 - statement: The writer shall declare in (0002,0012)/(0002,0013) an implementation identity supplied by the caller, defaulting to the library's own, validated on construction as a UID of at most 64 characters and an SH of 1 to 16 characters of the basic G0 set without backslash; and, on request, shall instead keep the input's Implementation Class UID and Implementation Version Name, or the latter's absence, byte for byte.
+
+## REQ-PARSE-0012 — Recovering read of malformed input
+- status: draft
+- milestone: 0.1
+- reference: PS3.5 §7.1, §7.5; PS3.10 §7.1
+- statement: On explicit opt-in, when the reader meets a defect it shall return the data set decoded so far together with a list of diagnostics, each carrying a stable error code, the byte offset, and the tag path of the element being decoded; it shall continue past a defect confined to the value of an element whose length is known, and stop at a defect that leaves the following structure unknowable (e.g. a value length exceeding the remaining input), recording where it stopped. The strict read of REQ-PARSE-0006 stays the default.
+
+## REQ-PARSE-0013 — Deferred reading of bulk values
+- status: draft
+- milestone: 0.1
+- reference: PS3.5 §7.1, Annex A.4; PS3.10 §7
+- statement: The reader shall offer to leave values longer than a caller-given threshold, and the fragments of encapsulated Pixel Data, unread, recording each one's byte offset and length in the source so the value can be read on demand, while decoding the rest of the data set as usual; it shall also offer to stop reading before a given tag (e.g. Pixel Data).
+
+## REQ-PARSE-0014 — Minimal-change value edit
+- status: draft
+- milestone: 0.2
+- reference: PS3.5 §7.1, §7.2, §7.5
+- statement: The library shall replace or remove element values of a read data set and write it back such that every byte outside the changed elements is identical to the input, except the lengths enclosing a change — defined-length sequences and items, and Group Length elements if present — which are adjusted by the change in size; non-conformant encodings elsewhere (e.g. odd value lengths, unexpected VRs) are preserved, and an edit that cannot meet this is refused with a typed error.
+
+## REQ-PARSE-0015 — DICOMDIR writing
+- status: draft
+- milestone: 0.5
+- reference: PS3.10 §8; PS3.3 Annex F; PS3.11
+- statement: The library shall write a DICOMDIR for a set of files: assign File IDs conforming to PS3.10 (at most eight components of at most eight characters from uppercase letters, digits, and underscore), build patient, study, series, and instance-level directory records carrying the keys the Basic Directory IOD requires, compute the record offsets, and reference each file without changing its content.

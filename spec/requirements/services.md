@@ -35,3 +35,9 @@
 - milestone: 0.5
 - reference: PS3.7 Annex D.3 (negotiation policy); design constraint
 - statement: SCP and SCU behavior shall be supplied through asynchronous traits (association acceptance policy, presentation-context selection, per-service handlers) with batteries-included default implementations, such that the common case is a few lines of configuration and any behavior can be replaced without forking the library.
+
+## REQ-SVC-0007 — Sending stored data sets unchanged
+- status: draft
+- milestone: 0.5
+- reference: PS3.4 Annex B; PS3.7 §9.1.1; PS3.8 §9.3.2.2
+- statement: The Storage SCU shall send a data set read from a file as its encoded bytes, without decoding and re-encoding, when the file's transfer syntax is accepted for a presentation context of its SOP Class, taking the Affected SOP Class and Instance UIDs from the File Meta Information, and including content that is not conformant; when no suitable presentation context was accepted it shall report that instead of converting silently.
