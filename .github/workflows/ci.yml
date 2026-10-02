@@ -3,8 +3,7 @@
 # Design:
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny).
 #   - `test` runs on Linux for every PR and push (a required check).
-#   - `test-cross` runs Windows + macOS only on pushes to `main` (post-merge), because private-repo
-#     Actions minutes bill at macOS 10x / Windows 2x. Not a required PR check.
+#   - Windows and macOS run in cross.yml: after merge, and on PRs labelled `ci:cross`.
 #   - `coverage` produces an lcov artifact (wire up Codecov later if desired) and fails below a
 #     line-coverage floor, ratcheted up by hand as coverage grows.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
@@ -119,27 +118,6 @@ jobs:
       - run: '"$DCMTK_DCMDUMP" --version'
       - run: cargo xtask corpus fetch
       - run: cargo xtask corpus test --parity
-
-  # Cross-platform legs run only on pushes to `main` (post-merge) to limit private-repo Actions
-  # minutes (macOS 10x, Windows 2x). Not part of the required PR checks.
-  test-cross:
-    name: test (${{ matrix.os }})
-    if: github.event_name == 'push'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Install pinned toolchain
-        run: rustup show
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
-        with:
-          tool: cargo-nextest
-      - run: cargo nextest run --all-targets
-      - run: cargo test --doc
 
   coverage:
     name: coverage (lcov)

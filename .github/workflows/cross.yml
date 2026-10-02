@@ -1,0 +1,55 @@
+# Windows and macOS test legs (#7).
+#
+# Private-repo Actions minutes bill at Windows 2x and macOS 10x, so these legs do not run on every
+# PR push. They run:
+#   - on every push to `main`, after merge, so a platform break shows up at once;
+#   - on a PR labelled `ci:cross`, for a change that is platform-sensitive (paths, file I/O, line
+#     endings, `cfg(windows)`/`cfg(unix)`, the corpus fetcher), so it is caught before merge.
+#     Adding the label starts a run; later pushes run again while the label stays on.
+#
+# Kept out of ci.yml so that labelling a PR does not re-run the Linux jobs. A run triggered by
+# some other label is skipped before any runner starts, so it costs nothing.
+
+name: Cross-platform
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  test-cross:
+    name: test (${{ matrix.os }})
+    if: >-
+      github.event_name == 'push' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci:cross') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'ci:cross'))
+    # At job level, so a skipped run (another label) never cancels a real one.
+    concurrency:
+      group: cross-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --all-targets
+      - run: cargo test --doc
+

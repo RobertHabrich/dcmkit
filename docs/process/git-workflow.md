@@ -48,6 +48,10 @@ For each commit in the plan, in order:
   you commit), re-pushes; then re-checks and merges on green. **No force-push** to a branch under
   review unless you ask.
 - If `main` advanced, Claude **rebases the branch on `main`** before merge to keep history linear.
+- **Windows/macOS** run after merge, not on every PR, to save billed minutes
+  (`.github/workflows/cross.yml`). For a platform-sensitive change (paths, file I/O, line
+  endings, `cfg(windows)`/`cfg(unix)`), Claude adds the **`ci:cross`** label to the PR, which runs
+  them before merge; merge then also waits for those checks.
 - After merge: delete the branch, close the issue, confirm `main`'s CI is green.
 
 ## Guardrails (Claude will not, without asking)
