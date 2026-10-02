@@ -53,6 +53,35 @@ MVP plus **codecs** (0.6) and **browser tools phase 1** (0.7), hardened (0.8), a
 - **Documentation:** every public item documented; an mdBook guide covering read/write, validate,
   SCU/SCP with custom handlers, and the browser tools.
 
+## Driving consumer: Medical Test DB
+
+**Medical Test DB** (separate repository, `RobertHabrich/medical-test-db`) is a self-hosted
+application that stores, searches, and serves test files for the verification of medical
+products: mostly DICOM, including deliberately corrupt files, at a scale of tens of millions of
+files. It links the library crates directly (never the CLI tools) and is the library's first real
+consumer, so its needs test the API against a real workload and set priorities.
+
+**Rule:** an app need enters the library only as a standard-anchored requirement that makes sense
+to any user of the library. The app gets no private hook and no app-specific API; what does not
+meet that bar stays in the app. An app change that needs a library change lands here first, as
+its own task.
+
+| App need | Library requirement | Milestone |
+|---|---|---|
+| Ingest corrupt files, recording where and why | `REQ-PARSE-0012` recovering read | 0.1 |
+| Index millions of files without reading pixel data | `REQ-PARSE-0013` deferred bulk values | 0.1 |
+| Show a file's dump in the web UI | `REQ-OBJ-0012` data set rendering | 0.1 |
+| Store and search metadata | `REQ-OBJ-0013` DICOM JSON Model | 0.2 |
+| Keep media sets, flag stale DICOMDIRs | `REQ-OBJ-0014` DICOMDIR directory model | 0.2 |
+| De-identify without repairing defects | `REQ-PARSE-0014`; `REQ-DEID-0001…0005` | 0.2, 0.3 |
+| Flag files by validation findings | `REQ-VAL-0007` (existing) | 0.3 |
+| Send test data to products as stored, non-conformant content included | `REQ-SVC-0007` | 0.5 |
+| Serve query/retrieve from the app's own database | `REQ-SVC-0003…0006` (existing) | 0.5 |
+| Media-ready export | `REQ-PARSE-0015` DICOMDIR writing | 0.5 |
+| Image preview | codecs (0.6) | 0.6 |
+
+The app's foundation milestone needs library 0.1, and its MVP needs library 0.2.
+
 ## Milestones
 
 ### 0.1 — Read anything uncompressed
@@ -76,10 +105,15 @@ MVP plus **codecs** (0.6) and **browser tools phase 1** (0.7), hardened (0.8), a
 - Zero-copy values (#10); parser fuzz target (#4); CI hardening (#2, #3, #7).
 - Conformance corpus: source decision + CI harness; `dcmdump` parity with DCMTK.
 - `dcmdump`: all supported transfer syntaxes, nested sequences, dictionary names (`REQ-TOOL-0002`).
+- For the driving consumer: recovering read with located diagnostics, deferred reading of bulk
+  values, and data-set rendering as a library API that `dcmdump` uses (`REQ-PARSE-0012/0013`,
+  `REQ-OBJ-0012`).
 
 **Exit criteria**
 - Every uncompressed file in the corpus parses; `dcmdump` output matches DCMTK's `dcmdump`
   (after normalization) on that corpus.
+- A recovering read of a conformant corpus file truncated or corrupted at a random offset returns
+  the data set up to the defect and a diagnostic located at it (property-tested).
 - Fuzz smoke run on the parser is clean; no `unwrap`/`panic` reachable from input.
 - Coverage gate active and ratcheted at least once.
 
@@ -98,16 +132,21 @@ MVP plus **codecs** (0.6) and **browser tools phase 1** (0.7), hardened (0.8), a
   (`REQ-CORE-0004`); ISO 2022 multi-character-set support (`REQ-OBJ-0008`).
 - `dcmconv` CLI (`REQ-TOOL-0003`).
 - Docs: mdBook skeleton with the read/write guide; docs CI stage + Pages (#6).
+- DICOM JSON Model encode/decode (`REQ-OBJ-0013`); DICOMDIR directory model (`REQ-OBJ-0014`);
+  minimal-change value edit (`REQ-PARSE-0014`).
 
 **Exit criteria**
 - Read→write in the same transfer syntax reproduces the original bytes for conformant corpus files
   (property-tested).
 - DCMTK and pydicom read every file we write; transcoded files validate against the originals.
+- Data set → JSON Model → data set is lossless over the corpus (property-tested).
+- Editing one value of a corpus file changes only that value and the lengths enclosing it, also
+  for inputs with non-conformant encodings (property-tested).
 
-### 0.3 — Validate
+### 0.3 — Validate and de-identify
 [GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/3)
 
-**Theme:** the file-side verification tool.
+**Theme:** the file-side verification tool, and de-identification that keeps test data intact.
 
 **Scope**
 - IOD/module/attribute tables generated from vendored PS3.3; SOP Class → IOD mapping from PS3.4
@@ -116,11 +155,18 @@ MVP plus **codecs** (0.6) and **browser tools phase 1** (0.7), hardened (0.8), a
   enumerated values; structured findings with rule id, severity, tag path, and citation
   (`REQ-VAL-0003…0007`).
 - `dcmvalidate` CLI with human and JSON output (`REQ-TOOL-0004`).
+- De-identification: profile tables generated from vendored PS3.15, the Basic Profile with its
+  attribute-level options, consistent replacement through a replaceable mapping, the method
+  recorded in the data set, and defect preservation through the minimal-change edit
+  (`REQ-DEID-0001…0005`).
 
 **Exit criteria**
 - The known-bad corpus is flagged with the expected findings; zero false positives on the
   known-good corpus.
 - Every validation rule is itself traced to the PS3.3/PS3.5 clause it enforces.
+- De-identified corpus files contain no original value of an attribute the selected profile
+  removes or replaces, keep every relationship between instances, and keep every defect outside
+  the changed attributes.
 
 ### 0.4 — Network foundation
 [GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/4)
@@ -149,11 +195,16 @@ MVP plus **codecs** (0.6) and **browser tools phase 1** (0.7), hardened (0.8), a
   the standard information models; SCP behavior as async traits with default implementations;
   association-acceptance and presentation-context policies as hooks (`REQ-SVC-0002…0006`).
 - `storescu`, `storescp`, `findscu`, `movescu`; association probe tool (`REQ-TOOL-0006/0007`).
+- Storage SCU sends stored data sets unchanged (`REQ-SVC-0007`); DICOMDIR writing
+  (`REQ-PARSE-0015`).
 
 **Exit criteria**
 - Store / find / move / get interoperate with DCMTK and Orthanc in CI, both roles.
 - A custom C-STORE handler (e.g. write-to-directory with a rename policy) is a few lines and is
   the worked example in the guide.
+- A non-conformant corpus file sent as stored arrives at the receiving SCP with a byte-identical
+  data set.
+- DCMTK reads the DICOMDIRs we write, and our directory model reports no diagnostics for them.
 
 ### 0.6 — Pixel data and codecs
 [GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/6)
