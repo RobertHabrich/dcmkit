@@ -5,7 +5,8 @@
 #   - `test` runs on Linux for every PR and push (a required check).
 #   - `test-cross` runs Windows + macOS only on pushes to `main` (post-merge), because private-repo
 #     Actions minutes bill at macOS 10x / Windows 2x. Not a required PR check.
-#   - `coverage` produces an lcov artifact (wire up Codecov later if desired).
+#   - `coverage` produces an lcov artifact (wire up Codecov later if desired) and fails below a
+#     line-coverage floor, ratcheted up by hand as coverage grows.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 #   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
 #     so a moved or compromised tag cannot change what runs. Dependabot (.github/dependabot.yml)
@@ -143,6 +144,10 @@ jobs:
   coverage:
     name: coverage (lcov)
     runs-on: ubuntu-latest
+    env:
+      # Minimum line coverage, in percent. Ratchet it up as coverage grows (e.g. at each
+      # milestone), never down to make a PR pass: add the missing tests instead.
+      COVERAGE_MIN_LINES: 85
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain + llvm-tools
@@ -152,9 +157,11 @@ jobs:
         with:
           tool: cargo-llvm-cov,cargo-nextest
       - run: cargo llvm-cov --no-report nextest
-      - run: cargo llvm-cov report --summary-only
       - run: cargo llvm-cov report --lcov --output-path lcov.info
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-lcov
           path: lcov.info
+      # Last, so the lcov artifact is there to look at when the floor is missed.
+      - name: Line coverage at least ${{ env.COVERAGE_MIN_LINES }}%
+        run: cargo llvm-cov report --summary-only --fail-under-lines "$COVERAGE_MIN_LINES"
