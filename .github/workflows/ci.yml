@@ -7,6 +7,9 @@
 #     Actions minutes bill at macOS 10x / Windows 2x. Not a required PR check.
 #   - `coverage` produces an lcov artifact (wire up Codecov later if desired).
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
+#   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
+#     so a moved or compromised tag cannot change what runs. Dependabot (.github/dependabot.yml)
+#     proposes the bumps.
 
 name: CI
 
@@ -32,7 +35,7 @@ jobs:
     name: check (fmt, clippy, deny)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: No untracked TODO/FIXME markers
         # Deferred work lives in GitHub issues. Any TODO/FIXME/XXX in code/config must reference an
         # issue (#NN). The markers must stand alone (boundary char classes) so that incidental runs
@@ -46,8 +49,8 @@ jobs:
           fi
       - name: Install pinned toolchain + components
         run: rustup show && rustup component add rustfmt clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
         with:
           tool: cargo-deny
       - run: cargo fmt --all --check
@@ -68,11 +71,11 @@ jobs:
     name: test (ubuntu)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain
         run: rustup show
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
         with:
           tool: cargo-nextest
       - run: cargo nextest run --all-targets
@@ -90,12 +93,12 @@ jobs:
       DCMTK_VERSION: 3.7.0
       DCMTK_SHA256: e350c3641ad84a88e40eea361ea81f33c9a2fb40ce0101c84a8a983c18dcf488
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain
         run: rustup show
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Cache corpus files
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.CORPUS_DIR }}
           key: corpus-${{ hashFiles('corpus/manifest.toml') }}
@@ -127,11 +130,11 @@ jobs:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain
         run: rustup show
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
         with:
           tool: cargo-nextest
       - run: cargo nextest run --all-targets
@@ -141,17 +144,17 @@ jobs:
     name: coverage (lcov)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain + llvm-tools
         run: rustup show && rustup component add llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
         with:
           tool: cargo-llvm-cov,cargo-nextest
       - run: cargo llvm-cov --no-report nextest
       - run: cargo llvm-cov report --summary-only
       - run: cargo llvm-cov report --lcov --output-path lcov.info
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-lcov
           path: lcov.info
