@@ -1,4 +1,4 @@
-use dicom_encoding::TransferSyntax;
+use dicom_encoding::{ConformanceWarning, TransferSyntax};
 
 use crate::dataset::Dataset;
 use crate::file_meta::FileMeta;
@@ -28,6 +28,10 @@ pub struct DicomFile<'a> {
     pub dataset: Dataset<'a>,
     /// What the input was: a Part-10 file, or a bare data set whose encoding was inferred.
     pub origin: Origin,
+    /// The departures from the encoding rules that reading accepted, in input order: empty for a
+    /// conformant file, and for one built in memory. Not kept in step with later changes to the
+    /// file, and ignored by the writer, which always writes conformantly.
+    pub warnings: Vec<ConformanceWarning>,
 }
 
 /// What a [`DicomFile`] was read from.
@@ -68,7 +72,15 @@ impl<'a> DicomFile<'a> {
             meta,
             dataset,
             origin: Origin::Part10,
+            warnings: Vec::new(),
         }
+    }
+
+    /// This file with `warnings` recording what reading accepted.
+    #[must_use]
+    pub fn with_warnings(mut self, warnings: Vec<ConformanceWarning>) -> Self {
+        self.warnings = warnings;
+        self
     }
 
     /// This file with `origin` recording what it was read from.
@@ -91,5 +103,6 @@ impl<'a> DicomFile<'a> {
         DicomFile::new(self.meta.into_owned(), self.dataset.into_owned())
             .with_preamble(self.preamble)
             .with_origin(self.origin)
+            .with_warnings(self.warnings)
     }
 }

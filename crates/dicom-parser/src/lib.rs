@@ -22,6 +22,12 @@
 //! [`DicomFile::origin`](dicom_object::DicomFile::origin); input that does not read as a data
 //! set in exactly one encoding is rejected, never guessed at.
 //!
+//! Reading is lenient about departures from the encoding rules that it can work around, such as
+//! odd value lengths (PS3.5 §7.1.1): each is recorded as a
+//! [`dicom_encoding::ConformanceWarning`] in
+//! [`DicomFile::warnings`](dicom_object::DicomFile::warnings), with its byte offset and tag, and
+//! reading goes on. [`ReadOptions::strict`] makes it [`ParseError::NonConformant`] instead.
+//!
 //! [`write_file`] goes the other way, writing a [`DicomFile`] as a Part-10 file in a chosen
 //! transfer syntax, with a File Meta Information group it computes from the data set and an
 //! implementation identity set by [`WriteOptions`]. The data
@@ -34,6 +40,7 @@
 
 mod error;
 mod implementation;
+mod options;
 mod raw;
 mod token;
 mod writer;
@@ -42,7 +49,7 @@ pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };
-pub use raw::ReadOptions;
+pub use options::ReadOptions;
 pub use token::{Token, TokenReader};
 pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
 
@@ -51,7 +58,8 @@ use std::borrow::Cow;
 use dicom_core::Vr;
 use dicom_dictionary::tags;
 use dicom_encoding::{
-    ByteReader, ElementHeader, Length, SequenceLength, TransferSyntax, decode_element, inflate,
+    ByteReader, ConformanceWarning, ElementHeader, Length, SequenceLength, TransferSyntax,
+    decode_element, inflate,
 };
 use dicom_object::{
     DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, SpecificCharacterSet, Value,
@@ -112,14 +120,17 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
 /// ```
 pub fn read_file_with(bytes: &[u8], options: ReadOptions) -> Result<DicomFile<'_>, ParseError> {
     let has_header = bytes.get(PREAMBLE_LEN..PREAMBLE_LEN + 4) == Some(b"DICM");
-    if options.allow_raw && !has_header {
-        return raw::read_raw(bytes);
-    }
-    read_part10(bytes)
+    let mut decoder = Decoder::new(options);
+    let file = if options.allow_raw && !has_header {
+        raw::read_raw(bytes, &mut decoder)?
+    } else {
+        read_part10(bytes, &mut decoder)?
+    };
+    Ok(file.with_warnings(decoder.warnings))
 }
 
 /// Reads `bytes` as a Part-10 file: preamble, magic, File Meta Information, data set.
-fn read_part10(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
+fn read_part10<'a>(bytes: &'a [u8], decoder: &mut Decoder) -> Result<DicomFile<'a>, ParseError> {
     let mut reader = ByteReader::new(bytes);
 
     // Preamble + "DICM" magic (PS3.10 §7.1).
@@ -146,11 +157,7 @@ fn read_part10(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
     // The rest of the File Meta group.
     let meta_offset = reader.position();
     let meta_bytes = reader.read_bytes(group_length)?;
-    let meta = FileMeta::new(decode_dataset(
-        meta_bytes,
-        META_TRANSFER_SYNTAX,
-        meta_offset,
-    )?);
+    let meta = FileMeta::new(decoder.dataset(meta_bytes, META_TRANSFER_SYNTAX, meta_offset)?);
 
     // Resolve the transfer syntax the data set is encoded in.
     let Some(transfer_syntax) = meta.transfer_syntax() else {
@@ -161,38 +168,73 @@ fn read_part10(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
 
     let dataset_offset = reader.position();
     let dataset_bytes = reader.read_bytes(reader.remaining())?;
-    let dataset = decode_main_dataset(dataset_bytes, transfer_syntax, dataset_offset)?;
+    let dataset = decoder.main_dataset(dataset_bytes, transfer_syntax, dataset_offset)?;
 
     Ok(DicomFile::new(meta, dataset).with_preamble(preamble))
 }
 
-/// Decodes the main data set, found at `base_offset` in the file, in `transfer_syntax`. A
-/// deflated data set is inflated first; byte offsets in its errors then refer to positions within
-/// the inflated stream rather than the file.
-fn decode_main_dataset(
-    bytes: &[u8],
-    transfer_syntax: TransferSyntax,
-    base_offset: usize,
-) -> Result<Dataset<'_>, ParseError> {
-    if transfer_syntax.is_deflated() {
-        // The inflated buffer lives only here, so its data set is detached into owned values.
-        let inflated = inflate(bytes)?;
-        Ok(decode_dataset(&inflated, transfer_syntax, 0)?.into_owned())
-    } else {
-        decode_dataset(bytes, transfer_syntax, base_offset)
-    }
-}
-
-/// Materializes a whole element stream into a [`Dataset`], token by token until the input is
-/// spent. `base_offset` is the position of `bytes` within the file, for offsets in errors.
+/// Decodes one element stream leniently, as the writer's tests check their output with.
+#[cfg(test)]
 fn decode_dataset(
     bytes: &[u8],
     transfer_syntax: TransferSyntax,
     base_offset: usize,
 ) -> Result<Dataset<'_>, ParseError> {
-    let mut tokens =
-        TokenReader::with_base_offset(bytes, transfer_syntax, token::stream_offset(base_offset));
-    read_dataset(&mut tokens, None)
+    Decoder::new(ReadOptions::new()).dataset(bytes, transfer_syntax, base_offset)
+}
+
+/// Decodes the element streams of one file — File Meta group, data set — as [`ReadOptions`]
+/// say, collecting the conformance warnings of all of them.
+struct Decoder {
+    strict: bool,
+    warnings: Vec<ConformanceWarning>,
+}
+
+impl Decoder {
+    fn new(options: ReadOptions) -> Self {
+        Self {
+            strict: options.strict,
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Decodes the main data set, found at `base_offset` in the file, in `transfer_syntax`. A
+    /// deflated data set is inflated first; byte offsets in its errors and warnings then refer
+    /// to positions within the inflated stream rather than the file.
+    fn main_dataset<'b>(
+        &mut self,
+        bytes: &'b [u8],
+        transfer_syntax: TransferSyntax,
+        base_offset: usize,
+    ) -> Result<Dataset<'b>, ParseError> {
+        if transfer_syntax.is_deflated() {
+            // The inflated buffer lives only here, so its data set is detached into owned values.
+            let inflated = inflate(bytes)?;
+            Ok(self.dataset(&inflated, transfer_syntax, 0)?.into_owned())
+        } else {
+            self.dataset(bytes, transfer_syntax, base_offset)
+        }
+    }
+
+    /// Materializes a whole element stream into a [`Dataset`], token by token until the input
+    /// is spent. `base_offset` is the position of `bytes` within the file, for offsets in errors
+    /// and warnings.
+    fn dataset<'b>(
+        &mut self,
+        bytes: &'b [u8],
+        transfer_syntax: TransferSyntax,
+        base_offset: usize,
+    ) -> Result<Dataset<'b>, ParseError> {
+        let mut tokens = TokenReader::with_base_offset(
+            bytes,
+            transfer_syntax,
+            token::stream_offset(base_offset),
+        )
+        .with_strict(self.strict);
+        let set = read_dataset(&mut tokens, None)?;
+        self.warnings.append(&mut tokens.take_warnings());
+        Ok(set)
+    }
 }
 
 /// Reads elements into a data set until the input is spent or, inside an item, until the item
@@ -330,10 +372,15 @@ fn u32_le(value: &[u8]) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{META_TRANSFER_SYNTAX, ParseError, TokenError, read_file};
+    use super::{
+        META_TRANSFER_SYNTAX, ParseError, ReadOptions, TokenError, read_file, read_file_with,
+    };
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
-    use dicom_encoding::{ByteOrder, DecodeError, RawElement, TransferSyntax, encode_element};
+    use dicom_encoding::{
+        ByteOrder, ConformanceWarning, DecodeError, RawElement, TransferSyntax, WarningKind,
+        encode_element,
+    };
     use dicom_object::{DataElement, SpecificCharacterSet, Value};
     use proptest::prelude::*;
     use std::borrow::Cow;
@@ -396,6 +443,106 @@ mod tests {
             file.dataset.get(tags::PATIENT_NAME).map(|e| e.vr),
             Some(Vr::Pn)
         );
+    }
+
+    /// A Part-10 file whose data set holds Patient's Name "DOE", odd-length as a non-conformant
+    /// producer writes it, between two even elements. Returns the file and the name's offset.
+    fn odd_length_file() -> (Vec<u8>, u64) {
+        let mut bytes = build_file(
+            &explicit_vr_le_meta(),
+            &[RawElement::new(
+                tags::SOP_CLASS_UID,
+                Vr::Ui,
+                b"1.2.3\0".to_vec(),
+            )],
+        );
+        let offset = u64::try_from(bytes.len()).expect("fits");
+        bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, b'P', b'N', 3, 0]);
+        bytes.extend_from_slice(b"DOE");
+        encode_element(
+            &RawElement::new(tags::PATIENT_ID, Vr::Lo, b"12".to_vec()),
+            EXPLICIT,
+            &mut bytes,
+        )
+        .expect("encodes");
+        (bytes, offset)
+    }
+
+    #[test]
+    fn odd_length_value_reads_with_exactly_one_warning() {
+        // Covers: REQ-ENC-0009
+        let (bytes, offset) = odd_length_file();
+        let file = read_file(&bytes).expect("reads leniently");
+        let name = file.dataset.get(tags::PATIENT_NAME).expect("present");
+        assert_eq!(name.value_bytes(), Some(&b"DOE"[..]), "read as it is");
+        assert_eq!(
+            file.dataset
+                .get(tags::PATIENT_ID)
+                .and_then(|e| e.value_bytes()),
+            Some(&b"12"[..]),
+            "and the next element after it"
+        );
+        let warning = ConformanceWarning::new(
+            offset,
+            tags::PATIENT_NAME,
+            WarningKind::OddLength { length: 3 },
+        );
+        assert_eq!(file.warnings, [warning]);
+        assert_eq!(
+            file.clone().into_owned().warnings,
+            [warning],
+            "kept when detached"
+        );
+    }
+
+    #[test]
+    fn strict_reading_rejects_an_odd_length_value() {
+        // Covers: REQ-ENC-0009
+        let (bytes, offset) = odd_length_file();
+        assert_eq!(
+            read_file_with(&bytes, ReadOptions::new().with_strict(true)),
+            Err(ParseError::NonConformant(ConformanceWarning::new(
+                offset,
+                tags::PATIENT_NAME,
+                WarningKind::OddLength { length: 3 }
+            )))
+        );
+    }
+
+    #[test]
+    fn a_conformant_file_reads_without_warnings_in_either_mode() {
+        // Covers: REQ-ENC-0009
+        let bytes = build_file(
+            &explicit_vr_le_meta(),
+            &[RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE".to_vec())], // padded to "DOE "
+        );
+        assert!(read_file(&bytes).expect("reads").warnings.is_empty());
+        assert!(read_file_with(&bytes, ReadOptions::new().with_strict(true)).is_ok());
+    }
+
+    #[test]
+    fn a_bare_data_set_collects_its_warnings_too() {
+        // Covers: REQ-ENC-0009, REQ-PARSE-0007
+        // Implicit VR LE, no header: an even element, then an odd one at offset 18.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&[0x08, 0x00, 0x05, 0x00, 10, 0, 0, 0]);
+        bytes.extend_from_slice(b"ISO_IR 100");
+        bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, 3, 0, 0, 0]);
+        bytes.extend_from_slice(b"DOE");
+        let raw = ReadOptions::new().with_allow_raw(true);
+        let file = read_file_with(&bytes, raw).expect("reads raw");
+        assert_eq!(
+            file.warnings,
+            [ConformanceWarning::new(
+                18,
+                tags::PATIENT_NAME,
+                WarningKind::OddLength { length: 3 }
+            )]
+        );
+        assert!(matches!(
+            read_file_with(&bytes, raw.with_strict(true)),
+            Err(ParseError::NonConformant(_))
+        ));
     }
 
     #[test]

@@ -14,44 +14,9 @@ use dicom_dictionary::tags;
 use dicom_encoding::{ByteOrder, ElementHeader, Length, TransferSyntax};
 use dicom_object::{DataElement, DicomFile, FileMeta, Origin};
 
+use crate::Decoder;
 use crate::error::{ParseError, TokenError};
 use crate::token::{Token, TokenReader};
-use crate::{decode_dataset, decode_main_dataset};
-
-/// How [`read_file_with`](crate::read_file_with) reads its input.
-///
-/// # Examples
-/// ```
-/// use dicom_parser::ReadOptions;
-///
-/// let options = ReadOptions::new().with_allow_raw(true);
-/// assert!(options.allow_raw);
-/// assert!(!ReadOptions::default().allow_raw, "strict by default");
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub struct ReadOptions {
-    /// Whether input without the 128-byte File Preamble and `DICM` magic is read as a bare data
-    /// set, its encoding inferred from its first elements (see [`Origin::Raw`]). Off by default:
-    /// such input is then [`ParseError::MissingMagic`] (or [`ParseError::Truncated`], if shorter
-    /// than the preamble and magic).
-    pub allow_raw: bool,
-}
-
-impl ReadOptions {
-    /// The defaults, usable in a `const` context: Part-10 input only.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self { allow_raw: false }
-    }
-
-    /// These options with bare data sets accepted or not, as `allow_raw` says.
-    #[must_use]
-    pub const fn with_allow_raw(mut self, allow_raw: bool) -> Self {
-        self.allow_raw = allow_raw;
-        self
-    }
-}
 
 /// The encodings a bare data set may be in: those of PS3.5 §10 that are not deflated, since the
 /// first elements of a deflated stream are not readable as elements at all.
@@ -75,12 +40,15 @@ const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 /// inferred for it. As in a Part-10 file, the data set that follows need not share that
 /// encoding: it is read in the transfer syntax the group names or, if the group names none, in
 /// the encoding inferred from its own first elements.
-pub(crate) fn read_raw(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
+pub(crate) fn read_raw<'a>(
+    bytes: &'a [u8],
+    decoder: &mut Decoder,
+) -> Result<DicomFile<'a>, ParseError> {
     let inferred = infer(bytes).ok_or(ParseError::UnrecognizedEncoding)?;
 
     let meta_len = meta_group_len(bytes, inferred)?;
     let (meta_bytes, dataset_bytes) = bytes.split_at(meta_len);
-    let mut meta = decode_dataset(meta_bytes, inferred, 0)?;
+    let mut meta = decoder.dataset(meta_bytes, inferred, 0)?;
     let declared = FileMeta::new(meta.clone())
         .transfer_syntax_uid()
         .map(str::to_owned);
@@ -94,7 +62,7 @@ pub(crate) fn read_raw(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
         meta.insert(transfer_syntax_uid_element(transfer_syntax));
     }
 
-    let dataset = decode_main_dataset(dataset_bytes, transfer_syntax, meta_len)?;
+    let dataset = decoder.main_dataset(dataset_bytes, transfer_syntax, meta_len)?;
     Ok(
         DicomFile::new(FileMeta::new(meta), dataset).with_origin(Origin::Raw {
             inferred,
@@ -157,17 +125,15 @@ fn probe(bytes: &[u8], transfer_syntax: TransferSyntax) -> bool {
 /// Whether `header` can follow the element tagged `previous` at the top level of a stored data
 /// set: tags strictly ascending (PS3.5 §7.1); no Command group 0000, which belongs to a DIMSE
 /// message rather than a stored data set (PS3.7 §6.3), nor group FFFF, which no element may use
-/// (PS3.5 §7.1); a group length (gggg,0000) a single UL of 4 bytes (PS3.5 §7.2); and a defined
-/// value length even (PS3.5 §7.1.1).
+/// (PS3.5 §7.1); and a group length (gggg,0000) a single UL of 4 bytes (PS3.5 §7.2).
+///
+/// An odd value length does not count against a candidate: reading accepts it with a warning
+/// (REQ-ENC-0009), so a bare data set with one reads as a Part-10 file with one does.
 fn plausible_next(previous: Option<Tag>, header: &ElementHeader) -> bool {
     let tag = header.tag;
     let ascending = previous.is_none_or(|previous| previous < tag);
     let group_allowed = tag.group != 0x0000 && tag.group != 0xFFFF;
-    let length_plausible = match header.length {
-        Length::Defined(n) if tag.element == 0x0000 => n == 4,
-        Length::Defined(n) => n % 2 == 0,
-        Length::Undefined => true,
-    };
+    let length_plausible = tag.element != 0x0000 || header.length == Length::Defined(4);
     ascending && group_allowed && length_plausible
 }
 
@@ -225,7 +191,8 @@ fn transfer_syntax_uid_element(transfer_syntax: TransferSyntax) -> DataElement<'
 
 #[cfg(test)]
 mod tests {
-    use super::{PROBE_ELEMENTS, ReadOptions};
+    use super::PROBE_ELEMENTS;
+    use crate::ReadOptions;
     use crate::{ParseError, read_file, read_file_with};
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::tags;
@@ -520,8 +487,6 @@ mod tests {
             b"ISO_IR 100",
             &mut short_group_length,
         );
-        let mut odd_length = Vec::new();
-        put(IMPLICIT_LE, tags::PATIENT_NAME, b"DOE", &mut odd_length);
         // ACR-NEMA's implicit VR big endian, which no transfer syntax is.
         let implicit_big_endian = {
             let mut out = Vec::new();
@@ -549,7 +514,6 @@ mod tests {
             ("tags out of order", &out_of_order),
             ("a command-group element", &command),
             ("a group length that is not 4 bytes", &short_group_length),
-            ("an odd value length", &odd_length),
             ("implicit VR big endian", &implicit_big_endian),
         ] {
             assert_eq!(

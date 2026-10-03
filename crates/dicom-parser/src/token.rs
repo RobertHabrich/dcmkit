@@ -3,10 +3,12 @@
 use std::borrow::Cow;
 
 use dicom_core::{Tag, Vr};
-use dicom_dictionary::tags::{ITEM_DELIMITATION_ITEM, PIXEL_DATA, SEQUENCE_DELIMITATION_ITEM};
+use dicom_dictionary::tags::{
+    ITEM, ITEM_DELIMITATION_ITEM, PIXEL_DATA, SEQUENCE_DELIMITATION_ITEM,
+};
 use dicom_encoding::{
-    ByteOrder, ByteReader, DecodeError, ElementHeader, Header, Length, TransferSyntax,
-    decode_header, swap_value_bytes, swap_word_size,
+    ByteOrder, ByteReader, ConformanceWarning, DecodeError, ElementHeader, Header, Length,
+    TransferSyntax, WarningKind, decode_header, swap_value_bytes, swap_word_size,
 };
 
 use crate::error::TokenError;
@@ -180,6 +182,10 @@ pub struct TokenReader<'a> {
     pending_value: Option<PendingValue>,
     /// The open sequences and items, innermost last.
     frames: Vec<Frame>,
+    /// Whether a departure from the encoding rules is an error rather than a warning.
+    strict: bool,
+    /// The departures accepted so far, in input order.
+    warnings: Vec<ConformanceWarning>,
 }
 
 impl<'a> TokenReader<'a> {
@@ -212,7 +218,51 @@ impl<'a> TokenReader<'a> {
             base_offset,
             pending_value: None,
             frames: Vec::new(),
+            strict: false,
+            warnings: Vec::new(),
         }
+    }
+
+    /// This reader failing with [`TokenError::NonConformant`] on a departure from the encoding
+    /// rules, such as an odd value length, if `strict`; by default it records a
+    /// [`ConformanceWarning`] and reads on.
+    #[must_use]
+    pub const fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    /// The departures from the encoding rules accepted so far, in input order. Each is recorded
+    /// when the token it concerns is yielded.
+    #[must_use]
+    pub fn warnings(&self) -> &[ConformanceWarning] {
+        &self.warnings
+    }
+
+    /// Takes the warnings recorded so far, leaving none.
+    pub fn take_warnings(&mut self) -> Vec<ConformanceWarning> {
+        std::mem::take(&mut self.warnings)
+    }
+
+    /// Records a departure from the encoding rules, or fails with it when strict.
+    fn nonconformant(&mut self, warning: ConformanceWarning) -> Result<(), TokenError> {
+        if self.strict {
+            return Err(TokenError::NonConformant(warning));
+        }
+        self.warnings.push(warning);
+        Ok(())
+    }
+
+    /// Checks that a defined value length is even (PS3.5 §7.1.1, Annex A.4).
+    fn check_even(&mut self, offset: u64, tag: Tag, length: u32) -> Result<(), TokenError> {
+        if length.is_multiple_of(2) {
+            return Ok(());
+        }
+        self.nonconformant(ConformanceWarning::new(
+            offset,
+            tag,
+            WarningKind::OddLength { length },
+        ))
     }
 
     /// The transfer syntax the top-level stream is decoded in.
@@ -326,10 +376,9 @@ impl<'a> TokenReader<'a> {
                 let Length::Defined(length) = length else {
                     return Err(TokenError::FragmentWithUndefinedLength { offset });
                 };
-                self.pending_value = Some(PendingValue {
-                    len: self.checked_content_length(offset, length)?,
-                    vr: None,
-                });
+                let len = self.checked_content_length(offset, length)?;
+                self.check_even(offset, ITEM, length)?;
+                self.pending_value = Some(PendingValue { len, vr: None });
                 if offset_table_seen {
                     Ok(Token::Fragment { offset, length })
                 } else {
@@ -378,10 +427,9 @@ impl<'a> TokenReader<'a> {
                 )?;
             }
             (vr, Length::Defined(n)) => {
-                self.pending_value = Some(PendingValue {
-                    len: self.checked_content_length(offset, n)?,
-                    vr: Some(vr),
-                });
+                let len = self.checked_content_length(offset, n)?;
+                self.check_even(offset, header.tag, n)?;
+                self.pending_value = Some(PendingValue { len, vr: Some(vr) });
             }
             // Undefined-length Pixel Data is encapsulated (PS3.5 Annex A.4).
             (_, Length::Undefined) if header.tag == PIXEL_DATA => {
@@ -586,7 +634,10 @@ mod tests {
         self, CONTENT_SEQUENCE, ITEM, ITEM_DELIMITATION_ITEM, PIXEL_DATA,
         REFERENCED_IMAGE_SEQUENCE, REFERENCED_SOP_INSTANCE_UID, SEQUENCE_DELIMITATION_ITEM,
     };
-    use dicom_encoding::{DecodeError, Length, RawElement, TransferSyntax, encode_element};
+    use dicom_encoding::{
+        ConformanceWarning, DecodeError, Length, RawElement, TransferSyntax, WarningKind,
+        encode_element,
+    };
     use proptest::prelude::*;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
@@ -1517,5 +1568,139 @@ mod tests {
                 prop_assert_eq!(reading.position(), skipping.position());
             }
         }
+    }
+
+    // ---- Odd value lengths (PS3.5 §7.1.1, Annex A.4; REQ-ENC-0009) ----
+
+    /// An Explicit VR LE element in the short length form with `value` as it is, odd or not:
+    /// what a non-conformant producer writes, which `encode_element` would pad.
+    fn unpadded(tag: Tag, vr: [u8; 2], value: &[u8], out: &mut Vec<u8>) {
+        out.extend_from_slice(&tag.group.to_le_bytes());
+        out.extend_from_slice(&tag.element.to_le_bytes());
+        out.extend_from_slice(&vr);
+        out.extend_from_slice(&u16::try_from(value.len()).expect("fits").to_le_bytes());
+        out.extend_from_slice(value);
+    }
+
+    fn odd(offset: u64, tag: Tag, length: u32) -> ConformanceWarning {
+        ConformanceWarning::new(offset, tag, WarningKind::OddLength { length })
+    }
+
+    #[test]
+    fn odd_value_length_is_read_as_is_with_a_warning() {
+        // Covers: REQ-ENC-0009
+        let mut bytes = Vec::new();
+        unpadded(tags::PATIENT_NAME, *b"PN", b"DOE", &mut bytes); // offset 0, odd
+        unpadded(tags::PATIENT_ID, *b"LO", b"12", &mut bytes); // offset 11, even
+
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        next_element(&mut tokens);
+        assert_eq!(tokens.read_value().expect("value"), b"DOE");
+        assert_eq!(tokens.warnings(), [odd(0, tags::PATIENT_NAME, 3)]);
+        next_element(&mut tokens);
+        assert_eq!(tokens.read_value().expect("value"), b"12");
+        assert_eq!(tokens.next_token(), Ok(None));
+        assert_eq!(tokens.take_warnings(), [odd(0, tags::PATIENT_NAME, 3)]);
+        assert!(tokens.warnings().is_empty(), "taken");
+    }
+
+    #[test]
+    fn a_strict_reader_fails_on_an_odd_value_length() {
+        // Covers: REQ-ENC-0009
+        let mut bytes = Vec::new();
+        unpadded(tags::PATIENT_ID, *b"LO", b"12", &mut bytes);
+        unpadded(tags::PATIENT_NAME, *b"PN", b"DOE", &mut bytes); // offset 10
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT).with_strict(true);
+        next_element(&mut tokens);
+        assert_eq!(
+            tokens.next_token(),
+            Err(TokenError::NonConformant(odd(10, tags::PATIENT_NAME, 3)))
+        );
+    }
+
+    #[test]
+    fn odd_fragments_and_offset_table_warn_under_the_item_tag() {
+        // Covers: REQ-ENC-0009
+        // OB header 12 bytes, offset table item 8 + 3 bytes, fragment item at 23.
+        let mut bytes = Vec::new();
+        long_header(PIXEL_DATA, *b"OB", UNDEFINED, &mut bytes);
+        bytes.extend_from_slice(&item_defined(&[1, 2, 3]));
+        bytes.extend_from_slice(&item_defined(&[4, 5, 6, 7, 8]));
+        tag_and_length(SEQUENCE_DELIMITATION_ITEM, 0, &mut bytes);
+
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        while tokens.next_token().expect("token").is_some() {}
+        assert_eq!(tokens.warnings(), [odd(12, ITEM, 3), odd(23, ITEM, 5)]);
+
+        // Even fragments do not warn.
+        let even = encapsulated(&[0], &[&[1, 2], &[3, 4, 5, 6]]);
+        let mut tokens = TokenReader::new(&even, EXPLICIT);
+        while tokens.next_token().expect("token").is_some() {}
+        assert!(tokens.warnings().is_empty());
+    }
+
+    #[test]
+    fn odd_lengths_inside_items_and_implicit_vr_streams_warn_too() {
+        // Covers: REQ-ENC-0009
+        // Implicit VR LE: tag and 4-byte length, here inside an undefined-length UN sequence,
+        // whose items are Implicit VR LE whatever the enclosing encoding.
+        let mut content = Vec::new();
+        tag_and_length(tags::PATIENT_NAME, 3, &mut content);
+        content.extend_from_slice(b"DOE");
+        let bytes = undefined(Tag::new(0x0009, 0x1010), *b"UN", &item_undefined(&content));
+
+        let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+        while tokens.next_token().expect("token").is_some() {}
+        // UN header 12 bytes, item header 8: the element's tag is at 20.
+        assert_eq!(tokens.warnings(), [odd(20, tags::PATIENT_NAME, 3)]);
+    }
+
+    /// Short-form VRs, so `unpadded` can write any of them.
+    const SHORT_VRS: &[(Tag, [u8; 2])] = &[
+        (tags::SPECIFIC_CHARACTER_SET, *b"CS"),
+        (tags::STUDY_DATE, *b"DA"),
+        (tags::PATIENT_NAME, *b"PN"),
+        (tags::PATIENT_ID, *b"LO"),
+        (tags::SLICE_THICKNESS, *b"DS"),
+        (tags::ROWS, *b"US"),
+    ];
+
+    proptest! {
+        #[test]
+        fn every_odd_length_warns_once_and_strict_rejects_iff_any(
+            lengths in proptest::collection::vec(0_usize..9, SHORT_VRS.len()),
+        ) {
+            // Covers: REQ-ENC-0009
+            let mut bytes = Vec::new();
+            let mut expected = Vec::new();
+            for (&(tag, vr), &len) in SHORT_VRS.iter().zip(&lengths) {
+                let offset = u64::try_from(bytes.len()).expect("fits");
+                if len % 2 == 1 {
+                    expected.push(odd(offset, tag, u32::try_from(len).expect("fits")));
+                }
+                unpadded(tag, vr, &vec![b'7'; len], &mut bytes);
+            }
+
+            let mut tokens = TokenReader::new(&bytes, EXPLICIT);
+            while let Some(token) = tokens.next_token().expect("token") {
+                if let Token::Element { header, .. } = token {
+                    let value = tokens.read_value().expect("value");
+                    prop_assert_eq!(header.length, Length::Defined(len_of(value)), "read as is");
+                }
+            }
+            prop_assert_eq!(tokens.warnings(), &expected[..]);
+
+            let strict = all_tokens_strict(&bytes);
+            match expected.first() {
+                None => prop_assert!(strict.is_ok()),
+                Some(first) => prop_assert_eq!(strict, Err(TokenError::NonConformant(*first))),
+            }
+        }
+    }
+
+    fn all_tokens_strict(bytes: &[u8]) -> Result<(), TokenError> {
+        let mut tokens = TokenReader::new(bytes, EXPLICIT).with_strict(true);
+        while tokens.next_token()?.is_some() {}
+        Ok(())
     }
 }

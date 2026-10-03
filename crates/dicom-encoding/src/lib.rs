@@ -1,6 +1,7 @@
 //! DICOM data-element encoding and decoding.
 
 mod byte_order;
+mod conformance;
 mod deflate;
 mod element;
 mod error;
@@ -13,6 +14,7 @@ mod reader;
 mod transfer_syntax;
 
 pub use byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
+pub use conformance::{ConformanceWarning, WarningKind};
 pub use deflate::{deflate, inflate};
 pub use element::{RawElement, decode_element, encode_element};
 pub use error::{DecodeError, EncodeError};

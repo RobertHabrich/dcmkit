@@ -49,7 +49,7 @@
 - statement: The decoder shall decode undefined-length Pixel Data (7FE0,0010) as a Basic Offset Table item followed by one or more fragment items delimited by a Sequence Delimitation Item, exposing the offset table and each fragment's bytes without decoding the compressed bit stream.
 
 ## REQ-ENC-0009 — Lenient odd-length values on input
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.1 (even-length rule); §6.2 Table 6.2-1
 - statement: When reading, the decoder shall accept a value field of odd length from a non-conformant producer and record a conformance warning rather than failing; when writing, values shall always be padded to even length (see REQ-ENC-0014).
