@@ -4,6 +4,9 @@
 //! A counting global allocator measures every byte allocated while the token loop runs; the loop
 //! must stay far below the size of the values it walks past.
 
+// A global allocator can only be written with `unsafe`; it forwards to `System` unchanged.
+#![allow(unsafe_code)]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
