@@ -1,5 +1,5 @@
 use dicom_core::Tag;
-use dicom_encoding::{DecodeError, EncodeError};
+use dicom_encoding::{ConformanceWarning, DecodeError, EncodeError};
 
 /// An error in the structure of a data-set byte stream, reported by [`TokenReader`] with the byte
 /// offset where it was detected (PS3.5 §7.5). Reading never panics on malformed input.
@@ -106,6 +106,12 @@ pub enum TokenError {
         opened_at: u64,
     },
 
+    /// A departure from the encoding rules, met by a reader set to be strict
+    /// ([`TokenReader::with_strict`](crate::TokenReader::with_strict)); a lenient one records it
+    /// as a warning instead.
+    #[error("not conformant: {0}")]
+    NonConformant(ConformanceWarning),
+
     /// Sequences are nested deeper than the reader supports (see
     /// [`TokenReader::MAX_DEPTH`](crate::TokenReader::MAX_DEPTH)).
     #[error("sequences nested too deeply at byte offset {offset}")]
@@ -160,9 +166,26 @@ pub enum ParseError {
     #[error(transparent)]
     Decode(#[from] DecodeError),
 
+    /// A departure from the encoding rules, read with
+    /// [`ReadOptions::strict`](crate::ReadOptions::strict); lenient reading records it in
+    /// [`DicomFile::warnings`](dicom_object::DicomFile::warnings) instead.
+    #[error("not conformant: {0}")]
+    NonConformant(ConformanceWarning),
+
     /// The data-set structure is malformed.
     #[error(transparent)]
-    Token(#[from] TokenError),
+    Token(TokenError),
+}
+
+impl From<TokenError> for ParseError {
+    /// Wraps a token error, except that a strict reader's departure from the encoding rules is
+    /// the parse error of its own, [`ParseError::NonConformant`].
+    fn from(error: TokenError) -> Self {
+        match error {
+            TokenError::NonConformant(warning) => Self::NonConformant(warning),
+            error => Self::Token(error),
+        }
+    }
 }
 
 /// An error writing a Part-10 DICOM file (PS3.10 §7).

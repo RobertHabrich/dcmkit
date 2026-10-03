@@ -2,6 +2,8 @@
 //!
 //! Usage: `dcmdump <file.dcm>`. A Part-10 file is read as such; input without the Part-10 header
 //! is read as a bare data set whose encoding is inferred, as DCMTK's `dcmdump` does by default.
+//! Departures from the encoding rules that reading accepted, such as odd value lengths, are
+//! reported on stderr as warnings.
 
 use std::process::ExitCode;
 
@@ -24,6 +26,10 @@ fn main() -> ExitCode {
 
     match dicom_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true)) {
         Ok(file) => {
+            // On stderr, so the listing itself stays comparable with DCMTK's.
+            for warning in &file.warnings {
+                eprintln!("dcmdump: warning: {warning}");
+            }
             print!("{}", format_file(&file));
             ExitCode::SUCCESS
         }

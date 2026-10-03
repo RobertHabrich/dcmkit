@@ -234,8 +234,13 @@ fn report(
         Some(Err(diff)) => format!("differs: {}", diff.replace('\n', " | ")),
     };
     let roundtrip = roundtrip.map_or_else(|| "-".to_owned(), roundtrip::Outcome::describe);
+    // How many conformance warnings reading accepted (REQ-ENC-0009).
+    let warnings = match outcome {
+        Outcome::Parsed(file) => file.warnings.len().to_string(),
+        Outcome::Failed(..) => "-".to_owned(),
+    };
     println!(
-        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}",
+        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}\t{warnings}",
         entry.id,
         outcome.describe()
     );

@@ -13,7 +13,7 @@ cargo xtask corpus test               # parse checks and byte-exact round trips
 cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
-cargo xtask corpus test --report      # print what each file actually did; never fails
+cargo xtask corpus test --report      # print what each file actually did, warnings counted; never fails
 ```
 
 - **Cache:** files are stored by SHA-256 under `target/corpus/`, or `$CORPUS_DIR` if set.
