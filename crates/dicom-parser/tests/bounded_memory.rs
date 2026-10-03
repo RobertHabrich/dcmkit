@@ -70,7 +70,12 @@ fn build_large_dataset(pixel_data_len: usize) -> Vec<u8> {
 #[test]
 fn skipping_values_allocates_nothing_proportional_to_their_size() {
     // Covers: REQ-PARSE-0005
-    const PIXEL_DATA_LEN: usize = 64 * 1024 * 1024; // 64 MiB
+    // 64 MiB; under Miri 64 KiB, still far above the 4 KiB allocation bound.
+    const PIXEL_DATA_LEN: usize = if cfg!(miri) {
+        64 * 1024
+    } else {
+        64 * 1024 * 1024
+    };
     let bytes = build_large_dataset(PIXEL_DATA_LEN);
 
     let before = allocated_bytes();
@@ -102,7 +107,12 @@ fn skipping_values_allocates_nothing_proportional_to_their_size() {
 #[test]
 fn reading_values_borrows_instead_of_copying() {
     // Covers: REQ-PARSE-0005
-    const PIXEL_DATA_LEN: usize = 16 * 1024 * 1024; // 16 MiB
+    // 16 MiB; under Miri 16 KiB, still far above the 4 KiB allocation bound.
+    const PIXEL_DATA_LEN: usize = if cfg!(miri) {
+        16 * 1024
+    } else {
+        16 * 1024 * 1024
+    };
     let bytes = build_large_dataset(PIXEL_DATA_LEN);
 
     let before = allocated_bytes();
