@@ -7,7 +7,9 @@
 # first `unsafe` the library takes on.
 #
 # Miri is slow, so it runs weekly and on demand rather than per PR, and on a PR only when this
-# workflow changes. Property tests run with few cases under it.
+# workflow changes. Property tests run with few cases under it, and a test that works on megabytes
+# of data sizes it down under `cfg!(miri)` (one 40 MiB inflate took 84 minutes), keeping what it
+# proves: a buffer that must grow, values far larger than an allocation bound.
 #
 # Not here yet, by decision on #4: sanitizers (ASan) — with no `unsafe` and no FFI there is
 # nothing for them to find beyond what Miri checks; add them with the first FFI. Fuzz smoke runs

@@ -127,10 +127,17 @@ mod tests {
         assert!(deflated.len() < original.len());
         assert_eq!(inflate(&deflated).unwrap(), original);
 
-        // A stream that expands well past the initial buffer exercises the growth loop.
-        let big = vec![0x5A_u8; 40 * 1024 * 1024];
+        // A stream that expands well past the initial buffer exercises the growth loop. Under
+        // Miri a smaller one still grows the 4 KiB initial buffer several times, at a fraction of
+        // the interpretation time.
+        let big_len = if cfg!(miri) {
+            256 * 1024
+        } else {
+            40 * 1024 * 1024
+        };
+        let big = vec![0x5A_u8; big_len];
         let deflated = deflate(&big);
-        assert!(deflated.len() < 1024 * 1024);
+        assert!(deflated.len() < big_len / 32);
         assert_eq!(inflate(&deflated).unwrap(), big);
     }
 
