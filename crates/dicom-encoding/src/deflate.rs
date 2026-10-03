@@ -159,7 +159,10 @@ mod tests {
     #[test]
     fn truncated_stream_is_a_typed_error() {
         // Covers: REQ-ENC-0010
-        let original: Vec<u8> = (0..5_000_u32).flat_map(u32::to_le_bytes).collect();
+        // Compressing this input is the slow part under Miri (36 minutes at 5,000 values); a few
+        // hundred values still give a stream to cut at its start, middle and end.
+        let values = if cfg!(miri) { 500 } else { 5_000_u32 };
+        let original: Vec<u8> = (0..values).flat_map(u32::to_le_bytes).collect();
         let deflated = deflate(&original);
         for cut in [1, deflated.len() / 2, deflated.len() - 1] {
             assert_eq!(
