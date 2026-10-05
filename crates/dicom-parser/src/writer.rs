@@ -1394,7 +1394,7 @@ mod tests {
         let mut explicit = Vec::new();
         encode_dataset(&file.dataset, EXPLICIT, DEFINED, &mut explicit).expect("encodes");
         assert_eq!(
-            dicom_encoding::inflate(&deflated[meta_end..]).expect("inflates"),
+            dicom_encoding::inflate(&deflated[meta_end..], usize::MAX).expect("inflates"),
             explicit
         );
     }

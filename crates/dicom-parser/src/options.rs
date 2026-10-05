@@ -27,6 +27,8 @@ pub struct ReadOptions {
     /// recorded in [`DicomFile::warnings`](dicom_object::DicomFile::warnings) and reading goes
     /// on. Independent of `allow_raw`, which is a choice of input format.
     pub strict: bool,
+    /// Bounds on the resources hostile input can claim.
+    pub limits: Limits,
 }
 
 impl ReadOptions {
@@ -36,6 +38,7 @@ impl ReadOptions {
         Self {
             allow_raw: false,
             strict: false,
+            limits: Limits::new(),
         }
     }
 
@@ -51,5 +54,67 @@ impl ReadOptions {
     pub const fn with_strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
+    }
+
+    /// These options with `limits` bounding what reading may claim.
+    #[must_use]
+    pub const fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+}
+
+/// Bounds on the resources reading may claim, so that hostile input fails with a typed error
+/// instead of exhausting memory (REQ-PARSE-0006, REQ-PARSE-0016).
+///
+/// The input itself bounds most of what reading allocates: values borrow from it, and every
+/// length is checked against what remains of it. The exceptions are bounded here, and by
+/// [`TokenReader::MAX_DEPTH`](crate::TokenReader::MAX_DEPTH) for the nesting of sequences.
+///
+/// # Examples
+/// ```
+/// use dicom_parser::{Limits, ReadOptions};
+///
+/// // A service that accepts large deflated multi-frame images.
+/// let limits = Limits::new().with_max_inflated_len(2 * 1024 * 1024 * 1024);
+/// let options = ReadOptions::new().with_limits(limits);
+/// assert_eq!(Limits::default().max_inflated_len, Limits::DEFAULT_MAX_INFLATED_LEN);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Limits {
+    /// The most bytes the data set of a Deflated Explicit VR Little Endian file may inflate to
+    /// (PS3.5 Annex A.5). `deflate` reaches ratios beyond 1000:1, so without a bound a few
+    /// kilobytes could claim gigabytes; past it, reading fails with
+    /// [`DecodeError::InflatedSizeExceeded`](dicom_encoding::DecodeError::InflatedSizeExceeded).
+    /// Default: [`Limits::DEFAULT_MAX_INFLATED_LEN`].
+    pub max_inflated_len: usize,
+}
+
+impl Limits {
+    /// The default [`max_inflated_len`](Limits::max_inflated_len): 256 MiB. Deflate is used for
+    /// structured reports, RT objects and small images, far below it; raise it for large
+    /// deflated multi-frame images.
+    pub const DEFAULT_MAX_INFLATED_LEN: usize = 256 * 1024 * 1024;
+
+    /// The defaults, usable in a `const` context.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            max_inflated_len: Self::DEFAULT_MAX_INFLATED_LEN,
+        }
+    }
+
+    /// These limits with `max_inflated_len` bytes as the most a deflated data set may inflate to.
+    #[must_use]
+    pub const fn with_max_inflated_len(mut self, max_inflated_len: usize) -> Self {
+        self.max_inflated_len = max_inflated_len;
+        self
+    }
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self::new()
     }
 }

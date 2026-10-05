@@ -60,7 +60,12 @@ pub fn run(original: &[u8], file: &DicomFile<'_>) -> Outcome {
         if written.get(..end) != original.get(..end) {
             return differs(&written, original);
         }
-        return match (inflate(&written[end..]), inflate(&original[end..])) {
+        // The reader's default bound: these files were read under it already.
+        let limit = dicom_parser::Limits::DEFAULT_MAX_INFLATED_LEN;
+        return match (
+            inflate(&written[end..], limit),
+            inflate(&original[end..], limit),
+        ) {
             (Ok(ours), Ok(theirs)) if ours == theirs => Outcome::Exact,
             (Ok(ours), Ok(theirs)) => {
                 // Offsets are within the inflated streams.

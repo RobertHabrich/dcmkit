@@ -37,6 +37,14 @@ pub enum DecodeError {
     /// (PS3.5 Annex A.5; RFC 1951) — corrupt, or wrapped in zlib or gzip framing.
     #[error("corrupt deflate stream")]
     CorruptDeflateStream,
+
+    /// The `deflate` stream of a Deflated Explicit VR Little Endian data set inflates to more
+    /// than the caller's limit; inflation stopped there, without allocating further.
+    #[error("deflate stream inflates to more than the limit of {limit} bytes")]
+    InflatedSizeExceeded {
+        /// The limit, in bytes of inflated data set.
+        limit: usize,
+    },
 }
 
 /// An error encoding DICOM data.

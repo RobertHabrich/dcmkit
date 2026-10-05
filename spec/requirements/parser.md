@@ -89,3 +89,9 @@
 - milestone: 0.5
 - reference: PS3.10 §8; PS3.3 Annex F; PS3.11
 - statement: The library shall write a DICOMDIR for a set of files: assign File IDs conforming to PS3.10 (at most eight components of at most eight characters from uppercase letters, digits, and underscore), build patient, study, series, and instance-level directory records carrying the keys the Basic Directory IOD requires, compute the record offsets, and reference each file without changing its content.
+
+## REQ-PARSE-0016 — Bounded inflation of deflated data sets
+- status: implemented
+- milestone: 0.1
+- reference: PS3.5 Annex A.5; RFC 1951
+- statement: When reading a Deflated Explicit VR Little Endian data set, the reader shall inflate it to at most a caller-configurable number of bytes, by default 256 MiB, and shall fail with a typed error naming the limit as soon as the inflated data set would exceed it, without allocating more than the limit plus a constant.

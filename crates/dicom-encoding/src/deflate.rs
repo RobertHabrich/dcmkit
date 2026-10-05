@@ -22,24 +22,35 @@ const INITIAL_CAPACITY_CAP: usize = 16 * 1024 * 1024;
 /// [`DecodeError::CorruptDeflateStream`]. Bytes after the end of the stream are ignored. Empty
 /// input is an empty data set.
 ///
+/// The output is at most `max_len` bytes. A stream that inflates to more — a few kilobytes of
+/// `deflate` can encode gigabytes, a "deflate bomb" — is [`DecodeError::InflatedSizeExceeded`]
+/// as soon as its output passes `max_len`: the buffer never grows beyond `max_len + 1` bytes, so
+/// hostile input cannot claim more memory than the caller allows.
+///
 /// [`TransferSyntax::DeflatedExplicitVrLittleEndian`]: crate::TransferSyntax::DeflatedExplicitVrLittleEndian
-pub fn inflate(deflated: &[u8]) -> Result<Vec<u8>, DecodeError> {
+pub fn inflate(deflated: &[u8], max_len: usize) -> Result<Vec<u8>, DecodeError> {
     if deflated.is_empty() {
         return Ok(Vec::new());
     }
+    // One byte past the limit tells a stream of exactly `max_len` bytes from a longer one.
+    let ceiling = max_len.saturating_add(1);
+    let exceeded = || DecodeError::InflatedSizeExceeded { limit: max_len };
     // `false`: raw deflate, no zlib header.
     let mut decoder = Decompress::new(false);
     let mut out = Vec::with_capacity(
         deflated
             .len()
             .saturating_mul(4)
-            .clamp(4096, INITIAL_CAPACITY_CAP),
+            .clamp(4096, INITIAL_CAPACITY_CAP)
+            .min(ceiling),
     );
     loop {
         let consumed = total_in(&decoder);
         let produced = out.len();
         if produced == out.capacity() {
-            out.reserve(out.capacity());
+            // Doubling, up to the ceiling.
+            let grown = out.capacity().saturating_mul(2).min(ceiling);
+            out.reserve_exact(grown - produced);
         }
         // `None`, not `Finish`: `Finish` on the first call demands an output buffer that fits
         // the whole stream and poisons the decoder otherwise. The end of the stream is signalled
@@ -47,6 +58,9 @@ pub fn inflate(deflated: &[u8]) -> Result<Vec<u8>, DecodeError> {
         let status = decoder
             .decompress_vec(&deflated[consumed..], &mut out, FlushDecompress::None)
             .map_err(|_| DecodeError::CorruptDeflateStream)?;
+        if out.len() > max_len {
+            return Err(exceeded());
+        }
         match status {
             Status::StreamEnd => return Ok(out),
             Status::Ok | Status::BufError => {
@@ -92,7 +106,12 @@ fn total_in(decoder: &Decompress) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{deflate, inflate};
+    use super::deflate;
+
+    /// Inflates without a size limit, for the tests about something else.
+    fn inflate(deflated: &[u8]) -> Result<Vec<u8>, DecodeError> {
+        super::inflate(deflated, usize::MAX)
+    }
     use crate::error::DecodeError;
     use flate2::Compression;
     use flate2::write::ZlibEncoder;
@@ -189,5 +208,91 @@ mod tests {
             inflate(&zlib),
             Err(DecodeError::CorruptDeflateStream | DecodeError::TruncatedDeflateStream)
         ));
+    }
+
+    /// A deflate bomb: one fixed-Huffman block (RFC 1951 §3.2.6) holding a literal zero byte and
+    /// then `copies` back-references of length 258 at distance 1, so 1 + 258 × `copies` zero
+    /// bytes from 13 bits per copy.
+    fn zero_bomb(copies: usize) -> Vec<u8> {
+        struct Bits {
+            out: Vec<u8>,
+            acc: u32,
+            n: u32,
+        }
+        impl Bits {
+            /// Appends the `n` low bits of `value`, least significant first (RFC 1951 §3.1.1).
+            fn put(&mut self, value: u32, n: u32) {
+                for i in 0..n {
+                    self.acc |= ((value >> i) & 1) << self.n;
+                    self.n += 1;
+                    if self.n == 8 {
+                        self.out.push(u8::try_from(self.acc).expect("one byte"));
+                        self.acc = 0;
+                        self.n = 0;
+                    }
+                }
+            }
+            /// Appends an `n`-bit Huffman code, most significant bit first.
+            fn code(&mut self, code: u32, n: u32) {
+                for i in (0..n).rev() {
+                    self.put(code >> i, 1);
+                }
+            }
+        }
+        let mut bits = Bits {
+            out: Vec::with_capacity(copies * 13 / 8 + 8),
+            acc: 0,
+            n: 0,
+        };
+        bits.put(1, 1); // BFINAL
+        bits.put(1, 2); // BTYPE 01: fixed Huffman codes
+        bits.code(0b0011_0000, 8); // literal 0
+        for _ in 0..copies {
+            bits.code(0b1100_0101, 8); // length code 285: 258, no extra bits
+            bits.code(0, 5); // distance code 0: 1, no extra bits
+        }
+        bits.code(0, 7); // end of block (256)
+        bits.put(0, 7); // pad to a whole byte
+        bits.out
+    }
+
+    #[test]
+    fn inflation_stops_with_a_typed_error_past_the_limit() {
+        // Covers: REQ-PARSE-0016
+        let bomb = zero_bomb(1000);
+        let len = 1 + 258 * 1000;
+        assert_eq!(
+            super::inflate(&bomb, len),
+            Ok(vec![0; len]),
+            "exactly the limit"
+        );
+        assert_eq!(
+            super::inflate(&bomb, len - 1),
+            Err(DecodeError::InflatedSizeExceeded { limit: len - 1 })
+        );
+        assert_eq!(
+            super::inflate(&bomb, 4096),
+            Err(DecodeError::InflatedSizeExceeded { limit: 4096 }),
+            "well below the stream's size"
+        );
+        assert_eq!(
+            super::inflate(&deflate(b"DICOM"), 0),
+            Err(DecodeError::InflatedSizeExceeded { limit: 0 })
+        );
+    }
+
+    #[test]
+    // 256 MiB of output is hours of interpretation under Miri; the small bombs above cover the
+    // same code there.
+    #[cfg_attr(miri, ignore)]
+    fn a_two_megabyte_bomb_stops_at_a_256_mib_limit() {
+        // Covers: REQ-PARSE-0016
+        const LIMIT: usize = 256 * 1024 * 1024; // the reader's default
+        let bomb = zero_bomb(LIMIT / 258 + 1000);
+        assert!(bomb.len() < 2 * 1024 * 1024, "{} bytes", bomb.len());
+        assert_eq!(
+            super::inflate(&bomb, LIMIT),
+            Err(DecodeError::InflatedSizeExceeded { limit: LIMIT })
+        );
     }
 }
