@@ -9,11 +9,12 @@
 //! set is decoded in the transfer syntax named by (0002,0010): Explicit and Implicit VR Little
 //! Endian, the retired Explicit VR Big Endian, whose binary values are normalized to little
 //! endian so the resulting [`Dataset`] is the same either way, Deflated Explicit VR Little
-//! Endian, whose data set is inflated first (PS3.5 Annex A.5), and every encapsulated transfer
-//! syntax of PS3.5 Annex A.4 (JPEG, JPEG-LS, JPEG 2000, RLE, MPEG/HEVC video, …), whose data
-//! elements are Explicit VR Little Endian and whose Pixel Data is kept as fragments. Transfer
-//! syntaxes that are not a Part-10 data set encoding (JPIP referenced, real-time video, the
-//! retired MIME/XML/Papyrus encodings) are rejected with
+//! Endian, whose data set is inflated first (PS3.5 Annex A.5) — to at most
+//! [`Limits::max_inflated_len`], so a "deflate bomb" fails with a typed error — and every
+//! encapsulated transfer syntax of PS3.5 Annex A.4 (JPEG, JPEG-LS, JPEG 2000, RLE, MPEG/HEVC
+//! video, …), whose data elements are Explicit VR Little Endian and whose Pixel Data is kept as
+//! fragments. Transfer syntaxes that are not a Part-10 data set encoding (JPIP referenced,
+//! real-time video, the retired MIME/XML/Papyrus encodings) are rejected with
 //! [`ParseError::UnsupportedTransferSyntax`] — see [`TransferSyntax`].
 //!
 //! [`read_file_with`] takes [`ReadOptions`]. With [`ReadOptions::allow_raw`] it also reads a bare
@@ -49,7 +50,7 @@ pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };
-pub use options::ReadOptions;
+pub use options::{Limits, ReadOptions};
 pub use token::{Token, TokenReader};
 pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
 
@@ -187,6 +188,7 @@ fn decode_dataset(
 /// say, collecting the conformance warnings of all of them.
 struct Decoder {
     strict: bool,
+    limits: Limits,
     warnings: Vec<ConformanceWarning>,
 }
 
@@ -194,6 +196,7 @@ impl Decoder {
     fn new(options: ReadOptions) -> Self {
         Self {
             strict: options.strict,
+            limits: options.limits,
             warnings: Vec::new(),
         }
     }
@@ -209,7 +212,7 @@ impl Decoder {
     ) -> Result<Dataset<'b>, ParseError> {
         if transfer_syntax.is_deflated() {
             // The inflated buffer lives only here, so its data set is detached into owned values.
-            let inflated = inflate(bytes)?;
+            let inflated = inflate(bytes, self.limits.max_inflated_len)?;
             Ok(self.dataset(&inflated, transfer_syntax, 0)?.into_owned())
         } else {
             self.dataset(bytes, transfer_syntax, base_offset)
@@ -373,7 +376,8 @@ fn u32_le(value: &[u8]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        META_TRANSFER_SYNTAX, ParseError, ReadOptions, TokenError, read_file, read_file_with,
+        Limits, META_TRANSFER_SYNTAX, ParseError, ReadOptions, TokenError, read_file,
+        read_file_with,
     };
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
@@ -596,6 +600,36 @@ mod tests {
         );
         bytes.extend_from_slice(&deflate(dataset));
         bytes
+    }
+
+    #[test]
+    fn a_deflated_data_set_past_the_limit_is_a_typed_error() {
+        // Covers: REQ-PARSE-0016
+        // 64 KiB of Pixel Data that deflates to a few hundred bytes.
+        let mut dataset = Vec::new();
+        encode_element(
+            &RawElement::new(tags::PIXEL_DATA, Vr::Ob, vec![0; 64 * 1024]),
+            EXPLICIT,
+            &mut dataset,
+        )
+        .expect("encodes");
+        let bytes = deflated_file(&dataset);
+        let limited =
+            |max| ReadOptions::new().with_limits(Limits::new().with_max_inflated_len(max));
+
+        assert_eq!(
+            read_file_with(&bytes, limited(16 * 1024)),
+            Err(ParseError::Decode(DecodeError::InflatedSizeExceeded {
+                limit: 16 * 1024
+            }))
+        );
+        let file = read_file_with(&bytes, limited(dataset.len())).expect("exactly the limit");
+        assert_eq!(file.dataset.len(), 1);
+        assert!(read_file(&bytes).is_ok(), "far below the default");
+        assert_eq!(
+            ReadOptions::default().limits.max_inflated_len,
+            256 * 1024 * 1024
+        );
     }
 
     #[test]
