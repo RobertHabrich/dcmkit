@@ -14,6 +14,8 @@
 //! - `corpus <fetch | test …>` — the conformance corpus harness (`corpus/README.md`). It lives in
 //!   its own crate, `corpus-harness`, because it links the library crates, which `codegen`
 //!   must be able to regenerate even when they do not compile; this only runs it.
+//! - `fuzz-seeds` — regenerate the fuzzers' seed inputs in `fuzz/seeds/` (`fuzz/README.md`), with
+//!   the `fuzz_seeds` example of `dicom-parser`, which links the library for the same reason.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -33,8 +35,11 @@ fn main() -> ExitCode {
         Some("lint-tags") => lint::tags::run(&repo_root()),
         Some("lint-uids") => lint::uids::run(&repo_root()),
         Some("corpus") => run_corpus(&args[1..]),
+        Some("fuzz-seeds") => run_fuzz_seeds(),
         _ => {
-            eprintln!("usage: cargo xtask <trace|codegen|lint-tags|lint-uids|corpus> [--check]");
+            eprintln!(
+                "usage: cargo xtask <trace|codegen|lint-tags|lint-uids|corpus|fuzz-seeds> [--check]"
+            );
             ExitCode::FAILURE
         }
     }
@@ -42,9 +47,34 @@ fn main() -> ExitCode {
 
 /// Runs the corpus harness with `args`, passing its exit status through.
 fn run_corpus(args: &[String]) -> ExitCode {
+    let mut command = vec!["run", "--quiet", "--package", "corpus-harness", "--"];
+    command.extend(args.iter().map(String::as_str));
+    run_cargo(&command, "the corpus harness")
+}
+
+/// Regenerates `fuzz/seeds/` with the `fuzz_seeds` example.
+fn run_fuzz_seeds() -> ExitCode {
+    let dir = repo_root().join("fuzz").join("seeds");
+    let dir = dir.to_string_lossy();
+    run_cargo(
+        &[
+            "run",
+            "--quiet",
+            "--package",
+            "dicom-parser",
+            "--example",
+            "fuzz_seeds",
+            "--",
+            &dir,
+        ],
+        "the fuzz seed generator",
+    )
+}
+
+/// Runs `cargo` with `args` from the repository root, passing its exit status through.
+fn run_cargo(args: &[&str], what: &str) -> ExitCode {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let status = std::process::Command::new(cargo)
-        .args(["run", "--quiet", "--package", "corpus-harness", "--"])
         .args(args)
         .current_dir(repo_root())
         .status();
@@ -52,7 +82,7 @@ fn run_corpus(args: &[String]) -> ExitCode {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(_) => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("cannot run the corpus harness: {e}");
+            eprintln!("cannot run {what}: {e}");
             ExitCode::FAILURE
         }
     }
