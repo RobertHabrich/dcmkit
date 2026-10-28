@@ -9,7 +9,8 @@
 //!   must reject — and, where listed, that it is written back byte for byte. `--parity`
 //!   also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else `dcmdump` on the
 //!   PATH). `--report` prints what each file actually did, for writing or reviewing manifest
-//!   entries, and never fails.
+//!   entries, and never fails. Every good Part-10 file is also cut short and damaged at a few
+//!   offsets, and must read up to the defect with a recovering read (REQ-PARSE-0012).
 //!
 //! FILTER selects the files whose id contains it, or that list it among their features.
 
@@ -20,6 +21,7 @@ mod check;
 mod fetch;
 mod manifest;
 mod parity;
+mod recover;
 mod roundtrip;
 
 use check::Outcome;
@@ -119,6 +121,13 @@ fn test(
         } else {
             check::check(entry, &bytes, &outcome)
         };
+        if let Outcome::Parsed(file) = &outcome
+            && !options.report
+            && entry.class == Class::Good
+            && entry.read == ReadMode::Part10
+        {
+            problems.extend(recover::check(&bytes, file, &entry.sha256));
+        }
 
         let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems);
         let dump = if options.parity {

@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks and byte-exact round trips
+cargo xtask corpus test               # parse checks, byte-exact round trips, recovering reads
 cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
@@ -79,6 +79,18 @@ once inflated.
 Every good file in a transfer syntax the library writes round-trips exactly. The skips are the
 good files in Explicit VR Big Endian, which is retired and never written, and bad files, which
 the writer writes conformantly and so not byte for byte.
+
+## Recovering reads of damaged copies
+
+Every good Part-10 file whose data set is not deflated is also cut short at four offsets in its
+data set and, separately, has one byte damaged at four others — offsets drawn from its SHA-256,
+so the same on every run — and each copy is read with `read_file_recovering` (REQ-PARSE-0012).
+A copy cut short must read up to the cut, with one diagnostic, located at the cut, unless the
+cut falls between two top-level elements, which leaves a shorter conformant file. A damaged copy
+must keep every top-level element before the damaged one, find no defect before it, and agree
+with `read_file`: no diagnostic if that reads it, and the first diagnostic of that one's error
+if not. A deflated data set is inflated as a whole before it is read, so it is not read in part
+and is left out. No manifest field: every eligible file must pass.
 
 ## dcmdump parity: normalization rules
 
