@@ -39,6 +39,7 @@
 //! [`WriteOptions::pass_through`] writes it all back: a conformant file read and written in the
 //! same transfer syntax comes out byte for byte.
 
+mod diagnostic;
 mod error;
 mod implementation;
 mod materialize;
@@ -47,6 +48,7 @@ mod raw;
 mod token;
 mod writer;
 
+pub use diagnostic::ErrorCode;
 pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
