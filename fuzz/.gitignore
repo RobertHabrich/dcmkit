@@ -1,0 +1,5 @@
+# cargo-fuzz working directories: the evolving corpus, crash artifacts, coverage data.
+target/
+corpus/
+artifacts/
+coverage/

@@ -31,7 +31,7 @@
 - statement: The library shall provide a streaming reader that yields data-set tokens (element header and value, item start/end, sequence end, pixel-data fragment) from a byte stream without materializing the whole data set, so that arbitrarily large files and network-received data sets can be processed with bounded memory.
 
 ## REQ-PARSE-0006 — Robustness on untrusted input
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7 (structural rules)
 - statement: For any input byte sequence the parser shall either produce a data set or return a typed error carrying the byte offset of the failure; it shall never panic, loop indefinitely, or allocate memory unbounded by the input size (lengths are validated against the remaining input before allocation).
