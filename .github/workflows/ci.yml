@@ -105,8 +105,10 @@ jobs:
           restore-keys: corpus-
       - name: Install DCMTK (official OFFIS build)
         run: |
+          # From the folder of this release (dcmtk370 for 3.7.0), which stays put; `release/`
+          # holds only the newest release and drops the pinned one when the next comes out.
           curl -fsSL -o "$RUNNER_TEMP/dcmtk.tar.bz2" \
-            "https://dicom.offis.de/download/dcmtk/release/bin/dcmtk-$DCMTK_VERSION-linux-x86_64.tar.bz2"
+            "https://dicom.offis.de/download/dcmtk/dcmtk${DCMTK_VERSION//./}/bin/dcmtk-$DCMTK_VERSION-linux-x86_64.tar.bz2"
           echo "$DCMTK_SHA256  $RUNNER_TEMP/dcmtk.tar.bz2" | sha256sum --check
           tar -xjf "$RUNNER_TEMP/dcmtk.tar.bz2" -C "$RUNNER_TEMP"
           home="$RUNNER_TEMP/dcmtk-$DCMTK_VERSION-linux-x86_64"
