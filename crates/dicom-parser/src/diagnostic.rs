@@ -1,14 +1,18 @@
-//! Stable codes for the defects reading can meet (REQ-PARSE-0012), by which errors are
-//! classified.
+//! What a recovering read reports (REQ-PARSE-0012): each defect with a stable code, the byte
+//! offset it is at, and the path of the element that was being decoded.
 
 use std::fmt;
 
+use dicom_core::Tag;
+use dicom_dictionary::tags::{ITEM, ITEM_DELIMITATION_ITEM, SEQUENCE_DELIMITATION_ITEM};
 use dicom_encoding::{DecodeError, WarningKind};
+use dicom_object::DicomFile;
 
 use crate::error::{ParseError, TokenError};
+use crate::materialize::{Stream, StreamKind};
 
-/// The stable code of a defect that reading can meet: what [`ParseError::code`] classifies an
-/// error as.
+/// The stable code of a defect that reading can meet: what a [`Diagnostic`] reports, and what
+/// [`ParseError::code`] classifies an error as.
 ///
 /// Every code has a number that does not change: a code is never renumbered and a number is
 /// never reused, so a code stored today means the same to a later version of the library. Its
@@ -158,7 +162,8 @@ impl ErrorCode {
     /// Whether the defect is input that ends too soon: before what a header, a length or an
     /// undefined-length sequence or item says is still to come, as a truncated file's does. The
     /// "input" may also be the File Meta Information group, as long as (0002,0000) declares it,
-    /// or the inflated data set of a deflated file.
+    /// or the inflated data set of a deflated file. A [`Diagnostic`] of such a code is located
+    /// where that input ends.
     #[must_use]
     pub const fn is_end_of_input(self) -> bool {
         matches!(
@@ -242,10 +247,235 @@ impl TokenError {
     }
 }
 
+/// Where in a data set's tree of sequences and items something is: the steps from the top level
+/// down to it, written as DCMTK writes paths — `(0008,1140)[1].(0008,1155)` is Referenced SOP
+/// Instance UID in the second item of Referenced Image Sequence. Items count from zero. The
+/// items of encapsulated Pixel Data are its Basic Offset Table, item 0, and then its fragments
+/// (PS3.5 Annex A.4).
+///
+/// A [`Diagnostic`]'s path names what was being decoded. That is usually a data element, but may
+/// be an item (a path ending in `[n]`), a stray item or delimitation tag (a path ending in
+/// `(FFFE,E000)` or the like), or, where the input ended before a tag, the sequence or item it
+/// ended in. The empty path is the data set as a whole.
+///
+/// # Examples
+/// ```
+/// use dicom_dictionary::tags;
+/// use dicom_parser::{PathStep, TagPath};
+///
+/// let path = TagPath::new(vec![
+///     PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+///     PathStep::Item(1),
+///     PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+/// ]);
+/// assert_eq!(path.to_string(), "(0008,1140)[1].(0008,1155)");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct TagPath {
+    steps: Vec<PathStep>,
+}
+
+/// One step of a [`TagPath`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PathStep {
+    /// The data element with this tag, in the data set or item the steps before lead to.
+    Tag(Tag),
+    /// The item with this index, from zero, of the sequence or encapsulated Pixel Data the step
+    /// before names.
+    Item(usize),
+}
+
+impl TagPath {
+    /// The path of `steps`, outermost first.
+    #[must_use]
+    pub const fn new(steps: Vec<PathStep>) -> Self {
+        Self { steps }
+    }
+
+    /// The steps, outermost first.
+    #[must_use]
+    pub fn steps(&self) -> &[PathStep] {
+        &self.steps
+    }
+
+    /// Whether the path has no steps: the data set as a whole.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+
+    /// What the last step names, for a diagnostic's message.
+    fn innermost(&self) -> String {
+        match self.steps.last() {
+            Some(PathStep::Tag(tag)) if *tag == ITEM => "an item".to_owned(),
+            Some(PathStep::Tag(tag))
+                if *tag == ITEM_DELIMITATION_ITEM || *tag == SEQUENCE_DELIMITATION_ITEM =>
+            {
+                "a delimitation item".to_owned()
+            }
+            Some(PathStep::Tag(tag)) => format!("data element {tag}"),
+            Some(PathStep::Item(_)) => "an item".to_owned(),
+            None => "an element".to_owned(),
+        }
+    }
+}
+
+impl FromIterator<PathStep> for TagPath {
+    fn from_iter<I: IntoIterator<Item = PathStep>>(steps: I) -> Self {
+        Self::new(steps.into_iter().collect())
+    }
+}
+
+impl fmt::Display for TagPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, step) in self.steps.iter().enumerate() {
+            match step {
+                PathStep::Tag(tag) if index == 0 => write!(f, "{tag}")?,
+                PathStep::Tag(tag) => write!(f, ".{tag}")?,
+                PathStep::Item(item) => write!(f, "[{item}]")?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A defect met by [`read_file_recovering`](crate::read_file_recovering): what it is, where in
+/// the input, and what was being decoded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Diagnostic {
+    /// What is wrong.
+    pub code: ErrorCode,
+    /// Where: the byte offset of the element, item or delimiter at fault — or, when the input
+    /// ends too soon ([`ErrorCode::is_end_of_input`]), the offset where it ends, so a truncated
+    /// file's diagnostic is located where it was cut. Within a deflated data set, a position in
+    /// the inflated stream (PS3.5 Annex A.5), as for [`ParseError::offset`].
+    pub offset: u64,
+    /// What was being decoded.
+    pub path: TagPath,
+    /// A description for people, naming the offsets involved. Its wording may change; the
+    /// `code` is what to match on.
+    pub message: String,
+}
+
+impl Diagnostic {
+    /// The diagnostic of `error`, met in `stream` while decoding what `path` names.
+    pub(crate) fn of(error: &ParseError, path: TagPath, stream: Stream) -> Self {
+        let code = error.code();
+        let offset = if code.is_end_of_input() {
+            stream.end
+        } else {
+            error.offset()
+        };
+        let message = message(error, &path, stream);
+        Self {
+            code,
+            offset,
+            path,
+            message,
+        }
+    }
+}
+
+/// The message of `error`'s diagnostic: the error's own, except that input ending too soon is
+/// described from where it ends.
+fn message(error: &ParseError, path: &TagPath, stream: Stream) -> String {
+    if !error.code().is_end_of_input() {
+        return error.to_string();
+    }
+    let input = match stream.kind {
+        StreamKind::Input => "the input",
+        StreamKind::MetaGroup => "the File Meta Information group",
+        StreamKind::Inflated => "the inflated data set",
+    };
+    let ends = format!("{input} ends at byte offset {}", stream.end);
+    match error {
+        // Only the File Meta Information is read as a whole rather than token by token.
+        ParseError::Decode {
+            offset,
+            source: DecodeError::UnexpectedEof,
+        } if path.is_empty() => {
+            format!("{ends}, inside the File Meta Information group at byte offset {offset}")
+        }
+        ParseError::Decode {
+            offset,
+            source: DecodeError::TruncatedDeflateStream,
+        } => format!("{ends}, inside the deflated data set at byte offset {offset}"),
+        ParseError::Decode { offset, .. }
+        | ParseError::Token(TokenError::Decode { offset, .. }) => {
+            format!(
+                "{ends}, inside {} at byte offset {offset}",
+                path.innermost()
+            )
+        }
+        ParseError::Token(TokenError::UnterminatedSequence { opened_at }) => format!(
+            "{ends}, inside the undefined-length sequence opened at byte offset {opened_at}"
+        ),
+        ParseError::Token(TokenError::UnterminatedItem { opened_at }) => {
+            format!("{ends}, inside the undefined-length item opened at byte offset {opened_at}")
+        }
+        ParseError::Token(TokenError::UnterminatedPixelData { opened_at }) => {
+            format!("{ends}, inside the encapsulated pixel data opened at byte offset {opened_at}")
+        }
+        _ => format!("{ends}: {error}"),
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.path.is_empty() {
+            write!(f, "{}: {}", self.code, self.message)
+        } else {
+            write!(f, "{} {}: {}", self.code, self.path, self.message)
+        }
+    }
+}
+
+/// What [`read_file_recovering`](crate::read_file_recovering) read: the file as far as it is
+/// readable, and what is wrong with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RecoveredFile<'a> {
+    /// The file, decoded up to the defect reading stopped at, if it stopped. A sequence or
+    /// encapsulated Pixel Data that reading stopped inside is kept with the items or fragments
+    /// decoded before the defect, and the item it stopped inside with the elements decoded before
+    /// it; an element whose own header or value is at fault is left out. Defects read past leave
+    /// no trace in the file except where their diagnostic says.
+    pub file: DicomFile<'a>,
+    /// The defects met, in the order met, which is input order: each one read past, then, if
+    /// reading stopped, the one it stopped at. Empty when the input reads without a defect, as
+    /// it does with [`read_file_with`](crate::read_file_with), which then returns the same file.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Where reading stopped, if it did: the byte offset of the first input not decoded into
+    /// [`file`](Self::file) — of the element, item or delimiter at fault, or where the input
+    /// ended inside an undefined-length sequence or item. Within a deflated data set, a position
+    /// in the inflated stream. `None` when reading went on to the end.
+    pub stopped_at: Option<u64>,
+}
+
+impl RecoveredFile<'_> {
+    /// Whether reading went on to the end of the input, reading past any defects.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.stopped_at.is_none()
+    }
+
+    /// Detaches the result from the buffer it was read from, copying whatever was borrowed.
+    #[must_use]
+    pub fn into_owned(self) -> RecoveredFile<'static> {
+        RecoveredFile {
+            file: self.file.into_owned(),
+            diagnostics: self.diagnostics,
+            stopped_at: self.stopped_at,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ErrorCode;
+    use super::{ErrorCode, PathStep, TagPath};
     use crate::error::{ParseError, TokenError};
+    use dicom_core::Tag;
     use dicom_dictionary::tags;
     use dicom_encoding::{ConformanceWarning, DecodeError, WarningKind};
 
@@ -376,5 +606,39 @@ mod tests {
             token(TokenError::NonConformant(warning)).code(),
             ErrorCode::OddLength
         );
+    }
+
+    #[test]
+    fn paths_are_written_as_dcmtk_writes_them() {
+        // Covers: REQ-PARSE-0012
+        let sequence = tags::REFERENCED_IMAGE_SEQUENCE;
+        let path: TagPath = [
+            PathStep::Tag(sequence),
+            PathStep::Item(0),
+            PathStep::Tag(sequence),
+            PathStep::Item(12),
+            PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            path.to_string(),
+            "(0008,1140)[0].(0008,1140)[12].(0008,1155)"
+        );
+        assert_eq!(
+            TagPath::new(vec![PathStep::Tag(tags::PIXEL_DATA), PathStep::Item(0)]).to_string(),
+            "(7FE0,0010)[0]"
+        );
+        assert_eq!(
+            TagPath::new(vec![
+                PathStep::Tag(sequence),
+                PathStep::Tag(Tag::new(0x0009, 0x1001))
+            ])
+            .to_string(),
+            "(0008,1140).(0009,1001)",
+            "an element found directly inside a sequence"
+        );
+        assert_eq!(TagPath::default().to_string(), "");
+        assert!(TagPath::default().is_empty());
     }
 }

@@ -67,7 +67,7 @@
 - statement: The writer shall declare in (0002,0012)/(0002,0013) an implementation identity supplied by the caller, defaulting to the library's own, validated on construction as a UID of at most 64 characters and an SH of 1 to 16 characters of the basic G0 set without backslash; and, on request, shall instead keep the input's Implementation Class UID and Implementation Version Name, or the latter's absence, byte for byte.
 
 ## REQ-PARSE-0012 — Recovering read of malformed input
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.1, §7.5; PS3.10 §7.1
 - statement: On explicit opt-in, when the reader meets a defect it shall return the data set decoded so far together with a list of diagnostics, each carrying a stable error code, the byte offset, and the tag path of the element being decoded; it shall continue past a defect confined to the value of an element whose length is known, and stop at a defect that leaves the following structure unknowable (e.g. a value length exceeding the remaining input), recording where it stopped. The strict read of REQ-PARSE-0006 stays the default.

@@ -12,9 +12,11 @@
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 use dicom_encoding::{ByteOrder, ElementHeader, Length, TransferSyntax};
-use dicom_object::{DataElement, DicomFile, FileMeta, Origin};
+use dicom_object::{DataElement, Dataset, DicomFile, FileMeta, Origin};
 
+use crate::diagnostic::{PathStep, TagPath};
 use crate::error::{ParseError, TokenError};
+use crate::materialize::{Stop, Stopped, Stream, StreamKind};
 use crate::token::{Token, TokenReader};
 use crate::{Decoder, token};
 
@@ -33,8 +35,8 @@ const PROBE_ELEMENTS: usize = 8;
 /// The group of the File Meta Information elements (PS3.10 §7.1).
 const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 
-/// Reads `bytes`, which lack the Part-10 header, as a bare data set in the encoding its first
-/// elements are found to be in.
+/// Reads `bytes`, which lack the Part-10 header, as a bare data set whose first elements are in
+/// the encoding `inferred`.
 ///
 /// A leading group-0002 File Meta group is read as File Meta Information, in the encoding
 /// inferred for it. As in a Part-10 file, the data set that follows need not share that
@@ -42,45 +44,95 @@ const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 /// the encoding inferred from its own first elements.
 pub(crate) fn read_raw<'a>(
     bytes: &'a [u8],
+    inferred: TransferSyntax,
     decoder: &mut Decoder,
-) -> Result<DicomFile<'a>, ParseError> {
-    let inferred = infer(bytes).ok_or(ParseError::UnrecognizedEncoding { offset: 0 })?;
+) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
+    let file = |meta: Dataset<'a>, dataset, meta_group, declared| {
+        DicomFile::new(FileMeta::new(meta), dataset).with_origin(Origin::Raw {
+            inferred,
+            meta_group,
+            transfer_syntax_declared: declared,
+        })
+    };
+    // Whether File Meta Information decoded only in part declares the transfer syntax.
+    let names_transfer_syntax =
+        |meta: &Dataset<'_>| FileMeta::new(meta.clone()).transfer_syntax_uid().is_some();
+    let input = Stream::input(bytes.len());
 
-    let meta_len = meta_group_len(bytes, inferred)?;
+    let meta_len = match meta_group_len(bytes, inferred) {
+        Ok(len) => len,
+        Err(error) => {
+            // A defect among the leading group-0002 elements. Decoding the input from its start
+            // meets it after the elements before it, the File Meta Information so far: so a
+            // recovering read does. A read that does not recover fails with it as found.
+            let at = error.offset();
+            let partial_meta = if decoder.recovering {
+                decoder.dataset(bytes, inferred, 0, StreamKind::Input).err()
+            } else {
+                None
+            };
+            let stopped = partial_meta.unwrap_or_else(|| {
+                let stop = Stop::new(error, TagPath::default(), at, input);
+                Stopped::new(Dataset::new(), stop)
+            });
+            return Err(Box::new(stopped.map(|meta| {
+                let declared = names_transfer_syntax(&meta);
+                file(meta, Dataset::new(), true, declared)
+            })));
+        }
+    };
     let (meta_bytes, dataset_bytes) = bytes.split_at(meta_len);
-    let mut meta = decoder.dataset(meta_bytes, inferred, 0)?;
+    let mut meta = match decoder.dataset(meta_bytes, inferred, 0, StreamKind::Input) {
+        Ok(meta) => meta,
+        Err(stopped) => {
+            return Err(Box::new(stopped.map(|meta| {
+                let declared = names_transfer_syntax(&meta);
+                file(meta, Dataset::new(), meta_len > 0, declared)
+            })));
+        }
+    };
     let declared = FileMeta::new(meta.clone())
         .transfer_syntax_uid()
         .map(str::to_owned);
+    let meta_end = token::stream_offset(meta_len);
     let transfer_syntax = match &declared {
-        Some(uid) => {
-            TransferSyntax::from_uid(uid).ok_or_else(|| ParseError::UnsupportedTransferSyntax {
+        Some(uid) => TransferSyntax::from_uid(uid).ok_or_else(|| {
+            let error = ParseError::UnsupportedTransferSyntax {
                 offset: 0,
                 uid: declared.clone(),
-            })?
+            };
+            (error, vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)])
+        }),
+        None if meta_len == 0 || dataset_bytes.is_empty() => Ok(inferred),
+        None => infer(dataset_bytes).ok_or((
+            ParseError::UnrecognizedEncoding { offset: meta_end },
+            Vec::new(),
+        )),
+    };
+    let transfer_syntax = match transfer_syntax {
+        Ok(transfer_syntax) => transfer_syntax,
+        Err((error, path)) => {
+            let partial = file(meta, Dataset::new(), meta_len > 0, declared.is_some());
+            let stop = Stop::new(error, TagPath::new(path), meta_end, input);
+            return Err(Box::new(Stopped::new(partial, stop)));
         }
-        None if meta_len == 0 || dataset_bytes.is_empty() => inferred,
-        None => infer(dataset_bytes).ok_or(ParseError::UnrecognizedEncoding {
-            offset: token::stream_offset(meta_len),
-        })?,
     };
     if declared.is_none() {
         meta.insert(transfer_syntax_uid_element(transfer_syntax));
     }
 
-    let dataset = decoder.main_dataset(dataset_bytes, transfer_syntax, meta_len)?;
-    Ok(
-        DicomFile::new(FileMeta::new(meta), dataset).with_origin(Origin::Raw {
-            inferred,
-            meta_group: meta_len > 0,
-            transfer_syntax_declared: declared.is_some(),
-        }),
-    )
+    let (meta_group, declared) = (meta_len > 0, declared.is_some());
+    match decoder.main_dataset(dataset_bytes, transfer_syntax, meta_len) {
+        Ok(dataset) => Ok(file(meta, dataset, meta_group, declared)),
+        Err(stopped) => Err(Box::new(
+            stopped.map(|dataset| file(meta, dataset, meta_group, declared)),
+        )),
+    }
 }
 
 /// The one candidate encoding in which the first elements of `bytes` read as a data set, if
 /// exactly one does.
-fn infer(bytes: &[u8]) -> Option<TransferSyntax> {
+pub(crate) fn infer(bytes: &[u8]) -> Option<TransferSyntax> {
     let mut plausible = CANDIDATES
         .into_iter()
         .filter(|&transfer_syntax| probe(bytes, transfer_syntax));

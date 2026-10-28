@@ -505,7 +505,7 @@ impl<'a> TokenReader<'a> {
     }
 
     /// The transfer syntax of the innermost open frame, or of the top level.
-    fn current_transfer_syntax(&self) -> TransferSyntax {
+    pub(crate) fn current_transfer_syntax(&self) -> TransferSyntax {
         self.frames
             .last()
             .map_or(self.transfer_syntax, |frame| frame.transfer_syntax)

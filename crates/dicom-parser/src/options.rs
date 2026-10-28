@@ -25,7 +25,9 @@ pub struct ReadOptions {
     /// value length, fails the read with
     /// [`ParseError::NonConformant`](crate::ParseError::NonConformant). Off by default: it is
     /// recorded in [`DicomFile::warnings`](dicom_object::DicomFile::warnings) and reading goes
-    /// on. Independent of `allow_raw`, which is a choice of input format.
+    /// on. Independent of `allow_raw`, which is a choice of input format. A
+    /// [recovering read](crate::read_file_recovering) reports each such departure as a
+    /// [`Diagnostic`](crate::Diagnostic) instead, and reads on.
     pub strict: bool,
     /// Bounds on the resources hostile input can claim.
     pub limits: Limits,
