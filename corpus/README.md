@@ -51,8 +51,8 @@ also be rejected by strict `read_file`, and, when it parses, read as a bare data
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
 with `"parity"` or `"exact"`.
 
-Error names are the variant path of `dicom_parser::ParseError`: `MissingMagic`,
-`UnrecognizedEncoding`, `Token.UnexpectedItem`, `Decode.UnexpectedEof`.
+Error names are the variant path of `dicom_parser::ParseError`, down through any error it wraps:
+`MissingMagic`, `UnrecognizedEncoding`, `Token.UnexpectedItem`, `Token.Decode.UnexpectedEof`.
 
 Categories by transfer syntax and codec are not stored: they follow from `transfer_syntax`, and
 the harness checks that each file really declares it. Under an encapsulated transfer syntax, a

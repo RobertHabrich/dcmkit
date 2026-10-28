@@ -14,9 +14,9 @@ use dicom_dictionary::tags;
 use dicom_encoding::{ByteOrder, ElementHeader, Length, TransferSyntax};
 use dicom_object::{DataElement, DicomFile, FileMeta, Origin};
 
-use crate::Decoder;
 use crate::error::{ParseError, TokenError};
 use crate::token::{Token, TokenReader};
+use crate::{Decoder, token};
 
 /// The encodings a bare data set may be in: those of PS3.5 §10 that are not deflated, since the
 /// first elements of a deflated stream are not readable as elements at all.
@@ -44,7 +44,7 @@ pub(crate) fn read_raw<'a>(
     bytes: &'a [u8],
     decoder: &mut Decoder,
 ) -> Result<DicomFile<'a>, ParseError> {
-    let inferred = infer(bytes).ok_or(ParseError::UnrecognizedEncoding)?;
+    let inferred = infer(bytes).ok_or(ParseError::UnrecognizedEncoding { offset: 0 })?;
 
     let meta_len = meta_group_len(bytes, inferred)?;
     let (meta_bytes, dataset_bytes) = bytes.split_at(meta_len);
@@ -53,10 +53,16 @@ pub(crate) fn read_raw<'a>(
         .transfer_syntax_uid()
         .map(str::to_owned);
     let transfer_syntax = match &declared {
-        Some(uid) => TransferSyntax::from_uid(uid)
-            .ok_or_else(|| ParseError::UnsupportedTransferSyntax(declared.clone()))?,
+        Some(uid) => {
+            TransferSyntax::from_uid(uid).ok_or_else(|| ParseError::UnsupportedTransferSyntax {
+                offset: 0,
+                uid: declared.clone(),
+            })?
+        }
         None if meta_len == 0 || dataset_bytes.is_empty() => inferred,
-        None => infer(dataset_bytes).ok_or(ParseError::UnrecognizedEncoding)?,
+        None => infer(dataset_bytes).ok_or(ParseError::UnrecognizedEncoding {
+            offset: token::stream_offset(meta_len),
+        })?,
     };
     if declared.is_none() {
         meta.insert(transfer_syntax_uid_element(transfer_syntax));
@@ -357,10 +363,11 @@ mod tests {
         // Covers: REQ-PARSE-0007
         for ts in ENCODINGS {
             let bytes = sample(ts);
-            assert_eq!(read_file(&bytes), Err(ParseError::MissingMagic), "{ts:?}");
+            let missing_magic = Err(ParseError::MissingMagic { offset: 128 });
+            assert_eq!(read_file(&bytes), missing_magic, "{ts:?}");
             assert_eq!(
                 read_file_with(&bytes, ReadOptions::default()),
-                Err(ParseError::MissingMagic)
+                missing_magic
             );
         }
     }
@@ -444,9 +451,10 @@ mod tests {
         bytes.extend_from_slice(&sample(EXPLICIT_LE));
         assert_eq!(
             read_file_with(&bytes, RAW),
-            Err(ParseError::UnsupportedTransferSyntax(Some(
-                "1.2.3.4".into()
-            )))
+            Err(ParseError::UnsupportedTransferSyntax {
+                offset: 0,
+                uid: Some("1.2.3.4".into())
+            })
         );
     }
 
@@ -518,7 +526,7 @@ mod tests {
         ] {
             assert_eq!(
                 read_file_with(bytes, RAW),
-                Err(ParseError::UnrecognizedEncoding),
+                Err(ParseError::UnrecognizedEncoding { offset: 0 }),
                 "{name}"
             );
         }
@@ -534,7 +542,7 @@ mod tests {
         put(EXPLICIT_LE, tags::PATIENT_NAME, b"", &mut bytes);
         assert_eq!(
             read_file_with(&bytes, RAW),
-            Err(ParseError::UnrecognizedEncoding)
+            Err(ParseError::UnrecognizedEncoding { offset: 0 })
         );
     }
 
@@ -601,7 +609,10 @@ mod tests {
         #[test]
         fn random_bytes_are_rejected(bytes in prop::collection::vec(any::<u8>(), 0..512)) {
             // Covers: REQ-PARSE-0007, REQ-PARSE-0006
-            prop_assert_eq!(read_file_with(&bytes, RAW), Err(ParseError::UnrecognizedEncoding));
+            prop_assert_eq!(
+                read_file_with(&bytes, RAW),
+                Err(ParseError::UnrecognizedEncoding { offset: 0 })
+            );
         }
     }
 }
