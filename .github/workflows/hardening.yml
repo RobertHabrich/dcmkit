@@ -113,7 +113,10 @@ jobs:
           if [ "${{ matrix.target }}" = read_file ]; then
             seeds=(seeds regressions "$CORPUS_DIR")
           fi
-          cargo "+$NIGHTLY_TOOLCHAIN" fuzz run "${{ matrix.target }}" \
+          # cargo-fuzz defaults to the target it was itself built for, and the prebuilt binary is
+          # musl, which has no standard library here and no AddressSanitizer: build for the host.
+          host="$(rustc "+$NIGHTLY_TOOLCHAIN" -vV | sed -n 's/^host: //p')"
+          cargo "+$NIGHTLY_TOOLCHAIN" fuzz run --target "$host" "${{ matrix.target }}" \
             "corpus/${{ matrix.target }}" "${seeds[@]}" \
             -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
       - name: Keep the finding
