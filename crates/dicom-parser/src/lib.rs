@@ -59,8 +59,8 @@ use std::borrow::Cow;
 use dicom_core::Vr;
 use dicom_dictionary::tags;
 use dicom_encoding::{
-    ByteReader, ConformanceWarning, ElementHeader, Length, SequenceLength, TransferSyntax,
-    decode_element, inflate,
+    ByteReader, ConformanceWarning, DecodeError, ElementHeader, Length, SequenceLength,
+    TransferSyntax, decode_element, inflate,
 };
 use dicom_object::{
     DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, SpecificCharacterSet, Value,
@@ -110,7 +110,7 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
 ///
 /// // Patient's Name (0010,0010) "DOE^JOHN", Implicit VR Little Endian, with no header at all.
 /// let bytes = [&[0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0][..], b"DOE^JOHN"].concat();
-/// assert_eq!(read_file(&bytes), Err(ParseError::Truncated));
+/// assert_eq!(read_file(&bytes), Err(ParseError::Truncated { offset: 16 }));
 ///
 /// let file = read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))?;
 /// let implicit = TransferSyntax::ImplicitVrLittleEndian;
@@ -135,40 +135,54 @@ fn read_part10<'a>(bytes: &'a [u8], decoder: &mut Decoder) -> Result<DicomFile<'
     let mut reader = ByteReader::new(bytes);
 
     // Preamble + "DICM" magic (PS3.10 §7.1).
+    let truncated = ParseError::Truncated {
+        offset: token::stream_offset(bytes.len()),
+    };
     let mut preamble = [0; PREAMBLE_LEN];
     preamble.copy_from_slice(
         reader
             .read_bytes(PREAMBLE_LEN)
-            .map_err(|_| ParseError::Truncated)?,
+            .map_err(|_| truncated.clone())?,
     );
-    let magic = reader.read_bytes(4).map_err(|_| ParseError::Truncated)?;
+    let magic = reader.read_bytes(4).map_err(|_| truncated)?;
     if magic != b"DICM" {
-        return Err(ParseError::MissingMagic);
+        return Err(ParseError::MissingMagic {
+            offset: token::stream_offset(PREAMBLE_LEN),
+        });
     }
 
     // File Meta Information Group Length (0002,0000): a UL whose value is the byte count of the
     // remainder of the group.
-    let group_length_element = decode_element(&mut reader, META_TRANSFER_SYNTAX)?;
+    let group_length_offset = reader.position();
+    let missing_group_length = || ParseError::MissingGroupLength {
+        offset: token::stream_offset(group_length_offset),
+    };
+    let group_length_element = decode_element(&mut reader, META_TRANSFER_SYNTAX)
+        .map_err(decode_error_at(group_length_offset))?;
     if group_length_element.tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
-        return Err(ParseError::MissingGroupLength);
+        return Err(missing_group_length());
     }
-    let group_length = u32_le(&group_length_element.value).ok_or(ParseError::MissingGroupLength)?;
-    let group_length = usize::try_from(group_length).map_err(|_| ParseError::MissingGroupLength)?;
+    let group_length = u32_le(&group_length_element.value).ok_or_else(missing_group_length)?;
+    let group_length = usize::try_from(group_length).map_err(|_| missing_group_length())?;
 
     // The rest of the File Meta group.
     let meta_offset = reader.position();
-    let meta_bytes = reader.read_bytes(group_length)?;
+    let meta_bytes = reader
+        .read_bytes(group_length)
+        .map_err(decode_error_at(meta_offset))?;
     let meta = FileMeta::new(decoder.dataset(meta_bytes, META_TRANSFER_SYNTAX, meta_offset)?);
 
     // Resolve the transfer syntax the data set is encoded in.
     let Some(transfer_syntax) = meta.transfer_syntax() else {
-        return Err(ParseError::UnsupportedTransferSyntax(
-            meta.transfer_syntax_uid().map(str::to_owned),
-        ));
+        return Err(ParseError::UnsupportedTransferSyntax {
+            offset: token::stream_offset(group_length_offset),
+            uid: meta.transfer_syntax_uid().map(str::to_owned),
+        });
     };
 
+    // The rest of the input is the data set.
     let dataset_offset = reader.position();
-    let dataset_bytes = reader.read_bytes(reader.remaining())?;
+    let dataset_bytes = bytes.get(dataset_offset..).unwrap_or_default();
     let dataset = decoder.main_dataset(dataset_bytes, transfer_syntax, dataset_offset)?;
 
     Ok(DicomFile::new(meta, dataset).with_preamble(preamble))
@@ -212,7 +226,8 @@ impl Decoder {
     ) -> Result<Dataset<'b>, ParseError> {
         if transfer_syntax.is_deflated() {
             // The inflated buffer lives only here, so its data set is detached into owned values.
-            let inflated = inflate(bytes, self.limits.max_inflated_len)?;
+            let inflated = inflate(bytes, self.limits.max_inflated_len)
+                .map_err(decode_error_at(base_offset))?;
             Ok(self.dataset(&inflated, transfer_syntax, 0)?.into_owned())
         } else {
             self.dataset(bytes, transfer_syntax, base_offset)
@@ -366,6 +381,14 @@ fn length_form(length: Length) -> SequenceLength {
 /// Whether an element token opens a sequence: VR SQ, or UN with undefined length (PS3.5 §6.2.2).
 fn is_sequence(header: &ElementHeader) -> bool {
     header.vr == Vr::Sq || (header.vr == Vr::Un && header.length == Length::Undefined)
+}
+
+/// Wraps a decoding error with `offset`, the position in the input of what was being decoded.
+fn decode_error_at(offset: usize) -> impl FnOnce(DecodeError) -> ParseError {
+    move |source| ParseError::Decode {
+        offset: token::stream_offset(offset),
+        source,
+    }
 }
 
 fn u32_le(value: &[u8]) -> Option<u32> {
@@ -552,7 +575,10 @@ mod tests {
     #[test]
     fn rejects_truncated_input() {
         // Covers: REQ-PARSE-0001
-        assert_eq!(read_file(&[0_u8; 10]), Err(ParseError::Truncated));
+        assert_eq!(
+            read_file(&[0_u8; 10]),
+            Err(ParseError::Truncated { offset: 10 })
+        );
     }
 
     #[test]
@@ -560,7 +586,10 @@ mod tests {
         // Covers: REQ-PARSE-0001
         let mut bytes = vec![0_u8; 132];
         bytes[128..132].copy_from_slice(b"XXXX");
-        assert_eq!(read_file(&bytes), Err(ParseError::MissingMagic));
+        assert_eq!(
+            read_file(&bytes),
+            Err(ParseError::MissingMagic { offset: 128 })
+        );
     }
 
     #[test]
@@ -571,15 +600,16 @@ mod tests {
         let bytes = build_file(&meta, &[]);
         assert_eq!(
             read_file(&bytes),
-            Err(ParseError::UnsupportedTransferSyntax(Some(
-                uids::JPIP_REFERENCED.to_string()
-            )))
+            Err(ParseError::UnsupportedTransferSyntax {
+                offset: 132,
+                uid: Some(uids::JPIP_REFERENCED.to_string())
+            })
         );
         // A UID that is not a transfer syntax at all.
         let meta = meta_with_transfer_syntax(uids::CT_IMAGE_STORAGE);
         assert!(matches!(
             read_file(&build_file(&meta, &[])),
-            Err(ParseError::UnsupportedTransferSyntax(Some(_)))
+            Err(ParseError::UnsupportedTransferSyntax { uid: Some(_), .. })
         ));
     }
 
@@ -590,6 +620,12 @@ mod tests {
             flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
         encoder.write_all(bytes).unwrap();
         encoder.finish().unwrap()
+    }
+
+    /// Where the deflated data set of a [`deflated_file`] starts.
+    fn deflated_stream_start() -> u64 {
+        let meta = meta_with_transfer_syntax(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN);
+        u64::try_from(build_file(&meta, &[]).len()).expect("fits")
     }
 
     /// A Deflated Explicit VR LE file: uncompressed File Meta, deflated data set.
@@ -619,9 +655,10 @@ mod tests {
 
         assert_eq!(
             read_file_with(&bytes, limited(16 * 1024)),
-            Err(ParseError::Decode(DecodeError::InflatedSizeExceeded {
-                limit: 16 * 1024
-            }))
+            Err(ParseError::Decode {
+                offset: deflated_stream_start(),
+                source: DecodeError::InflatedSizeExceeded { limit: 16 * 1024 }
+            })
         );
         let file = read_file_with(&bytes, limited(dataset.len())).expect("exactly the limit");
         assert_eq!(file.dataset.len(), 1);
@@ -687,14 +724,20 @@ mod tests {
         let truncated = &file[..stream_start + (file.len() - stream_start) / 2];
         assert_eq!(
             read_file(truncated),
-            Err(ParseError::Decode(DecodeError::TruncatedDeflateStream))
+            Err(ParseError::Decode {
+                offset: stream_start as u64,
+                source: DecodeError::TruncatedDeflateStream
+            })
         );
 
         let mut corrupt = file[..stream_start].to_vec();
         corrupt.extend_from_slice(&[0x07, 0xFF, 0xFF, 0xFF]); // reserved block type
         assert_eq!(
             read_file(&corrupt),
-            Err(ParseError::Decode(DecodeError::CorruptDeflateStream))
+            Err(ParseError::Decode {
+                offset: stream_start as u64,
+                source: DecodeError::CorruptDeflateStream
+            })
         );
 
         // Not deflated at all: the plain Explicit VR LE bytes under the deflated UID.
@@ -702,9 +745,10 @@ mod tests {
         plain_under_deflated_uid.extend_from_slice(&dataset);
         assert!(matches!(
             read_file(&plain_under_deflated_uid),
-            Err(ParseError::Decode(
-                DecodeError::CorruptDeflateStream | DecodeError::TruncatedDeflateStream
-            ))
+            Err(ParseError::Decode {
+                source: DecodeError::CorruptDeflateStream | DecodeError::TruncatedDeflateStream,
+                ..
+            })
         ));
     }
 
@@ -1540,7 +1584,54 @@ mod tests {
         bytes
     }
 
+    /// Valid files to damage: Explicit VR LE with sequences of both length forms and
+    /// encapsulated Pixel Data, Explicit VR BE, and Implicit VR LE.
+    fn damageable_files() -> Vec<Vec<u8>> {
+        let mut explicit = build_file(&explicit_vr_le_meta(), &[]);
+        explicit.extend_from_slice(&nested_sequence(true));
+        explicit.extend_from_slice(&encapsulated_pixel_data(&[0], &[b"ab", b"cdef"]));
+        let mut big_endian = build_file(
+            &meta_with_transfer_syntax(uids::EXPLICIT_VR_BIG_ENDIAN),
+            &[],
+        );
+        big_endian.extend_from_slice(&twin_dataset(ByteOrder::BigEndian));
+        let mut implicit = build_file(
+            &meta_with_transfer_syntax(uids::IMPLICIT_VR_LITTLE_ENDIAN),
+            &[],
+        );
+        implicit.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0]);
+        implicit.extend_from_slice(b"DOE^JOHN");
+        vec![explicit, big_endian, implicit]
+    }
+
     proptest! {
+        #[test]
+        fn errors_on_damaged_files_point_into_the_input(
+            which in 0_usize..3,
+            edits in proptest::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 0..6),
+            cut in any::<prop::sample::Index>(),
+            truncate in any::<bool>(),
+            raw in any::<bool>(),
+        ) {
+            // Covers: REQ-PARSE-0006
+            let mut bytes = damageable_files().swap_remove(which);
+            for (at, byte) in edits {
+                let at = at.index(bytes.len());
+                bytes[at] = byte;
+            }
+            if truncate {
+                bytes.truncate(cut.index(bytes.len() + 1));
+            }
+            let options = ReadOptions::new().with_allow_raw(raw).with_strict(true);
+            if let Err(error) = read_file_with(&bytes, options) {
+                prop_assert!(
+                    error.offset() <= u64::try_from(bytes.len()).expect("fits"),
+                    "{error:?} points past the {} input bytes",
+                    bytes.len()
+                );
+            }
+        }
+
         #[test]
         fn binary_values_read_back_from_either_byte_order(
             u16s in proptest::collection::vec(any::<u16>(), 0..16),

@@ -121,31 +121,55 @@ pub enum TokenError {
     },
 }
 
-/// An error reading a Part-10 DICOM file. Reading never panics on malformed input.
+/// An error reading a DICOM file. Reading never panics on malformed input, and every error
+/// carries the byte offset in the input where it was detected: see [`ParseError::offset`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ParseError {
     /// The input is too short to contain the 128-byte preamble and "DICM" magic.
-    #[error("input is too short for a Part-10 preamble and magic")]
-    Truncated,
+    #[error("input ends at byte offset {offset}, too short for a Part-10 preamble and magic")]
+    Truncated {
+        /// The input's length: where it ends.
+        offset: u64,
+    },
 
     /// The four bytes after the preamble were not "DICM".
-    #[error("missing 'DICM' magic after the 128-byte preamble")]
-    MissingMagic,
+    #[error("missing 'DICM' magic at byte offset {offset}, after the 128-byte preamble")]
+    MissingMagic {
+        /// Where the magic belongs: byte 128.
+        offset: u64,
+    },
 
     /// Input without the Part-10 header, read as a bare data set on request, whose first
     /// elements do not read as a data set in exactly one of Implicit VR Little Endian, Explicit
     /// VR Little Endian and Explicit VR Big Endian: it is no data set, or not recognizably one.
-    #[error("no Part-10 header, and the input does not read as a data set in any one encoding")]
-    UnrecognizedEncoding,
+    #[error(
+        "no Part-10 header, and the input at byte offset {offset} does not read as a data set \
+         in any one encoding"
+    )]
+    UnrecognizedEncoding {
+        /// Where the unrecognized data set starts: 0, or the end of a leading File Meta group.
+        offset: u64,
+    },
 
     /// The File Meta Information Group Length (0002,0000) was absent or malformed.
-    #[error("missing or malformed File Meta Information Group Length (0002,0000)")]
-    MissingGroupLength,
+    #[error(
+        "missing or malformed File Meta Information Group Length (0002,0000) at byte offset \
+         {offset}"
+    )]
+    MissingGroupLength {
+        /// Where the group length belongs: byte 132, after the magic.
+        offset: u64,
+    },
 
-    /// The declared transfer syntax is missing or not supported yet. Carries the UID, if present.
-    #[error("unsupported or missing transfer syntax: {0:?}")]
-    UnsupportedTransferSyntax(Option<String>),
+    /// The declared transfer syntax is missing or not supported yet.
+    #[error("unsupported or missing transfer syntax {uid:?}, declared at byte offset {offset}")]
+    UnsupportedTransferSyntax {
+        /// Where the File Meta Information that declares it, or lacks it, starts.
+        offset: u64,
+        /// The Transfer Syntax UID (0002,0010), if present.
+        uid: Option<String>,
+    },
 
     /// A token appeared where the data-set structure does not allow it.
     #[error("unexpected token at byte offset {offset}")]
@@ -162,9 +186,14 @@ pub enum ParseError {
         offset: u64,
     },
 
-    /// A data element could not be decoded.
-    #[error(transparent)]
-    Decode(#[from] DecodeError),
+    /// A data element, or a deflated data set, could not be decoded.
+    #[error("{source} at byte offset {offset}")]
+    Decode {
+        /// Where the element starts, or the deflated data set.
+        offset: u64,
+        /// The underlying decoding error.
+        source: DecodeError,
+    },
 
     /// A departure from the encoding rules, read with
     /// [`ReadOptions::strict`](crate::ReadOptions::strict); lenient reading records it in
@@ -175,6 +204,49 @@ pub enum ParseError {
     /// The data-set structure is malformed.
     #[error(transparent)]
     Token(TokenError),
+}
+
+impl ParseError {
+    /// The byte offset in the input where the error was detected. Within a deflated data set,
+    /// structural errors give positions within the inflated stream (PS3.5 Annex A.5), and an
+    /// error inflating it the position of the deflated stream.
+    #[must_use]
+    pub fn offset(&self) -> u64 {
+        match self {
+            Self::Truncated { offset }
+            | Self::MissingMagic { offset }
+            | Self::UnrecognizedEncoding { offset }
+            | Self::MissingGroupLength { offset }
+            | Self::UnsupportedTransferSyntax { offset, .. }
+            | Self::UnexpectedToken { offset }
+            | Self::InvalidOffsetTable { offset }
+            | Self::Decode { offset, .. } => *offset,
+            Self::NonConformant(warning) => warning.offset,
+            Self::Token(error) => error.offset(),
+        }
+    }
+}
+
+impl TokenError {
+    /// The byte offset in the input where the error was detected.
+    #[must_use]
+    pub fn offset(&self) -> u64 {
+        match self {
+            Self::Decode { offset, .. }
+            | Self::UnexpectedItem { offset }
+            | Self::UnexpectedDelimiter { offset, .. }
+            | Self::ElementInSequence { offset, .. }
+            | Self::ElementInPixelData { offset, .. }
+            | Self::FragmentWithUndefinedLength { offset }
+            | Self::MissingOffsetTable { offset }
+            | Self::ExceedsEnclosingLength { offset, .. }
+            | Self::NestingTooDeep { offset } => *offset,
+            Self::UnterminatedSequence { opened_at }
+            | Self::UnterminatedItem { opened_at }
+            | Self::UnterminatedPixelData { opened_at } => *opened_at,
+            Self::NonConformant(warning) => warning.offset,
+        }
+    }
 }
 
 impl From<TokenError> for ParseError {

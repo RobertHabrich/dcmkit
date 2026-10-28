@@ -40,8 +40,10 @@ pub fn error_name(error: &ParseError) -> String {
 }
 
 /// Reads the chain of variant names off a `Debug` rendering: `Token(UnexpectedItem { offset: 1 })`
-/// gives `Token.UnexpectedItem`. Descends through tuple variants only, and stops at `Some`/`None`,
-/// which carry data rather than name a variant.
+/// gives `Token.UnexpectedItem`, and `Token(Decode { offset: 3, source: UnexpectedEof })` gives
+/// `Token.Decode.UnexpectedEof`. Descends through tuple variants and through a struct variant's
+/// `source` field, the error it wraps; stops at `Some`/`None`, which carry data rather than name
+/// a variant.
 fn variant_path(debug: &str) -> String {
     let mut names = Vec::new();
     let mut rest = debug;
@@ -54,7 +56,13 @@ fn variant_path(debug: &str) -> String {
             break;
         }
         names.push(name);
-        match rest[end..].strip_prefix('(') {
+        let after = &rest[end..];
+        let wrapped = after.strip_prefix('(').or_else(|| {
+            let body = after.strip_prefix(" {")?;
+            body.find("source: ")
+                .map(|at| &body[at + "source: ".len()..])
+        });
+        match wrapped {
             Some(inner) => rest = inner,
             None => break,
         }
@@ -142,14 +150,18 @@ mod tests {
         );
         assert_eq!(
             variant_path("Token(Decode { offset: 3, source: UnexpectedEof })"),
-            "Token.Decode"
+            "Token.Decode.UnexpectedEof"
         );
         assert_eq!(
-            variant_path(r#"UnsupportedTransferSyntax(Some("1.2.3"))"#),
-            "UnsupportedTransferSyntax"
+            variant_path("Decode { offset: 132, source: UnknownVr([0, 0]) }"),
+            "Decode.UnknownVr"
         );
         assert_eq!(
-            variant_path("UnsupportedTransferSyntax(None)"),
+            variant_path("Token(ExceedsEnclosingLength { offset: 7, end: 9 })"),
+            "Token.ExceedsEnclosingLength"
+        );
+        assert_eq!(
+            variant_path(r#"UnsupportedTransferSyntax { offset: 132, uid: Some("1.2.3") }"#),
             "UnsupportedTransferSyntax"
         );
     }

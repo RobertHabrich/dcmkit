@@ -239,7 +239,7 @@ path = "MR_truncated.dcm"
 sha256 = "a3f26c279dd214951d32a1548362df3c93f9730135fa893a01552c0e632f587f"
 class = "bad"
 note = "Deliberately truncated (pydicom README)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "pydicom/SC_jpeg_no_color_transform.dcm"
@@ -347,7 +347,7 @@ path = "SC_rgb_jpeg.dcm"
 sha256 = "868ec7a87827844f66be5fd25c01dc76d3a87dd72b69e06c4651c28aac9ade5f"
 class = "bad"
 note = "Data set written in Implicit VR under an explicit-VR transfer syntax."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "pydicom/SC_rgb_jpeg_dcmd.dcm"
@@ -714,7 +714,7 @@ path = "rtplan_truncated.dcm"
 sha256 = "15009ec7713dc53b95adfd4e1a692885240ddd34a0f18f52c0327a05cacbfd53"
 class = "bad"
 note = "Deliberately truncated (pydicom README)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "pydicom/rtstruct.dcm"
@@ -2652,7 +2652,7 @@ path = "Bug_Siemens_PrivateIconNoItem.dcm"
 sha256 = "8727ad01ff3810ced96d44a6848589eeb63c1fd8a723cb30a7f455f0ec2d3059"
 class = "bad"
 note = "Private icon sequence without its Item (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/CR-MONO1-10-chest.dcm"
@@ -2795,7 +2795,7 @@ path = "DMCPACS_ExplicitImplicit_BogusIOP.dcm"
 sha256 = "f77949fd96ec0a68809302244f1b825ebc821381d5b1540be3d7ad027003ad7c"
 class = "bad"
 note = "Switches from Explicit to Implicit VR mid data set (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/DX_GE_FALCON_SNOWY-VOI.dcm"
@@ -2896,7 +2896,7 @@ path = "ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm"
 sha256 = "90a03cb556b00f9c589ece185696c190d7b9f5c0e0e553674af3f2c4de83614e"
 class = "bad"
 note = "Implicit VR private elements inside an Explicit VR data set (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/FUJI-10-MONO1-ACR_NEMA_2.dcm"
@@ -2972,7 +2972,7 @@ path = "GE_GENESIS-16-MONO2-WrongLengthItem.dcm"
 sha256 = "cb7cbe81f5ceaf617d7589122606be13fab6357ba42432703c88191ff64e7258"
 class = "bad"
 note = "Item with a wrong length (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "gdcm/GE_LOGIQBook-8-RGB-HugePreview.dcm"
@@ -3035,7 +3035,7 @@ path = "IM-0001-0066.dcm"
 sha256 = "3af4f9b443ae038f172d752fb7e5fde1ec0357729ab6e9d2aeb2a615cd019510"
 class = "bad"
 note = "Trailing bytes (UTF-16 text) after the last element."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "gdcm/ITK_GDCM124_MultiframeSecondaryCaptureInvalid.dcm"
@@ -3093,7 +3093,7 @@ path = "JPEGInvalidSecondFrag.dcm"
 sha256 = "f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0"
 class = "bad"
 note = "Invalid second fragment (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "gdcm/JPEGLS_CharLS_10742.dcm"
@@ -3351,7 +3351,7 @@ path = "LengthOfItemLarger.dcm"
 sha256 = "a3fc1463e3aea3df3a45295fa211df9c073db7646f81fb5ac5eb5fbfcc7eea8b"
 class = "bad"
 note = "Item length larger than its content (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/MARCONI_MxTWin-12-MONO2-JpegLossless-ZeroLengthSQ.dcm"
@@ -3464,7 +3464,7 @@ path = "MR-SIEMENS-DICOM-WithOverlays-extracted-overlays.dcm"
 sha256 = "cfbe2547abdf63c002eb3389f7067b3cfa3d19b8f79b38c0e9058def18f10586"
 class = "bad"
 note = "Item Delimitation Item with length FFFFFFFFH instead of 0 (PS3.5 §7.5.2)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.DelimiterWithLength" } }
 
 [[file]]
 id = "gdcm/MR16BitsAllocated_8BitsStored.dcm"
@@ -3521,7 +3521,7 @@ path = "MR_Philips_Intera_PrivateSequenceExplicitVR_in_SQ_2001_e05f_item_wrong_l
 sha256 = "015bc29d8e965a582d4f8181c35f41a70111319a84af3e42af439ac992cb4cc1"
 class = "bad"
 note = "Private sequence item with a wrong length (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/MR_Philips_Intera_PrivateSequenceImplicitVR.dcm"
@@ -3539,7 +3539,7 @@ path = "MR_Philips_Intera_SwitchIndianess_noLgtSQItem_in_trueLgtSeq.dcm"
 sha256 = "c2e7559174aff6e2b384279f6ef40cb50cac026c35d6fddb084d2f97f80abf53"
 class = "bad"
 note = "Switches byte order inside a sequence (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/MR_SIEMENS_forceLoad29-1010_29-1020.dcm"
@@ -3712,7 +3712,7 @@ path = "PHILIPS_Gyroscan-8-MONO2-Odd_Sequence.dcm"
 sha256 = "8434469ae34d609d8f8093645ef6a51b416275f4349e0c690059a47507977cb9"
 class = "bad"
 note = "Malformed sequence (per GDCM file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "gdcm/PHILIPS_Intera-16-MONO2-Uncompress.dcm"
@@ -3721,7 +3721,7 @@ path = "PHILIPS_Intera-16-MONO2-Uncompress.dcm"
 sha256 = "d3c220c35a7df3d39c60b20c6b5f5d5ced0a5046da24b4ea99406ec61fb5a70e"
 class = "bad"
 note = "Same Philips private-sequence defect as MR_Philips_Intera_SwitchIndianess_*."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/PICKER-16-MONO2-Nested_icon.dcm"
@@ -3815,7 +3815,7 @@ path = "SIEMENS-MR-RGB-16Bits.dcm"
 sha256 = "69ffe0c629a5632534c70b7f6e8cf896e5998b80e38290499d82b5b73dbffca9"
 class = "bad"
 note = "Item Delimitation Item with length FFFFFFFFH instead of 0 (PS3.5 §7.5.2)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.DelimiterWithLength" } }
 
 [[file]]
 id = "gdcm/SIEMENS_CSA2.dcm"
@@ -3915,7 +3915,7 @@ path = "SIEMENS_MAGNETOM-12-MONO2-GDCM12-VRUN.dcm"
 sha256 = "66bb320bcbba058aad9002ea515ac4dcf2c575e9741613ef72cdfd13bc9e5aba"
 class = "bad"
 note = "Values rewritten as UN with wrong lengths by GDCM 1.2 (per file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
@@ -3924,7 +3924,7 @@ path = "SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
 sha256 = "a2b0238d18bd8047cc9a197c750063a45a524eeb6c58ee06d1525456640bbb71"
 class = "bad"
 note = "Data set encoding does not match the declared transfer syntax."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-VRUN.dcm"
@@ -4058,7 +4058,7 @@ path = "TheralysGDCM120Bug.dcm"
 sha256 = "a2ee66402d19c38b21524f67adda1c7e5c31e91d2625f076f206ce8286d0e2f5"
 class = "bad"
 note = "Written by a buggy GDCM 1.2.0 (per file name)."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/US-GE-4AICL142.dcm"
@@ -4237,7 +4237,7 @@ path = "gdcm-JPEG-LossLess3a.dcm"
 sha256 = "356d7d692f62eb159245d30be7cd480579a29a84769dce6d99e64026bde3aa9d"
 class = "bad"
 note = "(0002,0000) too small: (0002,0016) runs past the File Meta group it declares."
-expect = { parse = { error = "Token.Decode" } }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" } }
 
 [[file]]
 id = "gdcm/gdcm-JPEG-LossLessThoravision.dcm"
