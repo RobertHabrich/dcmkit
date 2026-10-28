@@ -29,6 +29,12 @@
 //! [`DicomFile::warnings`](dicom_object::DicomFile::warnings), with its byte offset and tag, and
 //! reading goes on. [`ReadOptions::strict`] makes it [`ParseError::NonConformant`] instead.
 //!
+//! Malformed input fails the read with the first defect, an error that carries its byte offset
+//! and a stable [`ErrorCode`] ([`ParseError::code`]). [`read_file_recovering`] reads such input as
+//! far as it is readable instead: it returns the data set decoded up to the defect, and a
+//! [`Diagnostic`] for each defect — its code, byte offset, the [`TagPath`] of what was being
+//! decoded, and a message — reading past a defect confined to a value whose length is known.
+//!
 //! [`write_file`] goes the other way, writing a [`DicomFile`] as a Part-10 file in a chosen
 //! transfer syntax, with a File Meta Information group it computes from the data set and an
 //! implementation identity set by [`WriteOptions`]. The data
@@ -48,7 +54,7 @@ mod raw;
 mod token;
 mod writer;
 
-pub use diagnostic::ErrorCode;
+pub use diagnostic::{Diagnostic, ErrorCode, PathStep, RecoveredFile, TagPath};
 pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
@@ -59,11 +65,15 @@ pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, w
 
 use dicom_dictionary::tags;
 use dicom_encoding::{
-    ByteReader, ConformanceWarning, DecodeError, TransferSyntax, decode_element, inflate,
+    ByteOrder, ByteReader, ConformanceWarning, DecodeError, TransferSyntax, decode_element, inflate,
 };
 use dicom_object::{Dataset, DicomFile, FileMeta};
 
+use materialize::{Stop, Stopped, Stream, StreamKind, Walk};
+
 const PREAMBLE_LEN: usize = 128;
+/// Where the `DICM` magic after the File Preamble ends, and the File Meta Information starts.
+const MAGIC_END: usize = PREAMBLE_LEN + 4;
 /// The File Meta Information is always Explicit VR Little Endian (PS3.10 §7.1).
 const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 
@@ -117,72 +127,220 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
 /// # Ok::<(), ParseError>(())
 /// ```
 pub fn read_file_with(bytes: &[u8], options: ReadOptions) -> Result<DicomFile<'_>, ParseError> {
-    let has_header = bytes.get(PREAMBLE_LEN..PREAMBLE_LEN + 4) == Some(b"DICM");
-    let mut decoder = Decoder::new(options);
-    let file = if options.allow_raw && !has_header {
-        raw::read_raw(bytes, &mut decoder)?
-    } else {
-        read_part10(bytes, &mut decoder)?
-    };
+    let format = recognize(bytes, options.allow_raw)?;
+    let mut decoder = Decoder::new(options, false);
+    let file = decoder
+        .read(bytes, format)
+        .map_err(|stopped| stopped.stop.error)?;
     Ok(file.with_warnings(decoder.warnings))
 }
 
-/// Reads `bytes` as a Part-10 file: preamble, magic, File Meta Information, data set.
-fn read_part10<'a>(bytes: &'a [u8], decoder: &mut Decoder) -> Result<DicomFile<'a>, ParseError> {
-    let mut reader = ByteReader::new(bytes);
-
-    // Preamble + "DICM" magic (PS3.10 §7.1).
-    let truncated = ParseError::Truncated {
-        offset: token::stream_offset(bytes.len()),
+/// Reads a DICOM file from `bytes` as far as it is readable, as `options` say (REQ-PARSE-0012):
+/// where [`read_file_with`] fails at the first defect, this returns the file decoded up to the
+/// defect that stopped it, and a [`Diagnostic`] for each defect met — its stable
+/// [`ErrorCode`], byte offset, the [`TagPath`] of what was being decoded, and a message.
+///
+/// A defect confined to the value of an element whose length is known is read past: a Basic
+/// Offset Table that is not a whole number of entries (read as empty), and, with
+/// [`ReadOptions::strict`], each departure from the encoding rules (the value read as it is). A
+/// defect that leaves the structure after it unknowable stops reading: a length beyond the
+/// remaining input, a header that does not decode, items and delimiters out of place, a File
+/// Meta Information group that does not end where (0002,0000) says, a transfer syntax that is
+/// missing or unsupported, a deflated data set that does not inflate. The input after it is not
+/// guessed at, and nothing is repaired: an element whose own header or value is at fault is
+/// left out, while a sequence, item or encapsulated Pixel Data that reading stopped inside is
+/// kept with what was decoded of it. [`RecoveredFile::stopped_at`] records where reading stopped.
+///
+/// A diagnostic is located at the element, item or delimiter at fault, except that input that
+/// ends too soon is located where it ends ([`ErrorCode::is_end_of_input`]): the diagnostic of a
+/// truncated file is at the truncation point.
+///
+/// Input without a defect reads as it does with [`read_file_with`], with no diagnostics.
+///
+/// # Errors
+/// Only when the input is not recognizably DICOM, so that there is nothing to recover: as with
+/// [`read_file_with`], [`ParseError::Truncated`] or [`ParseError::MissingMagic`] for input
+/// without the File Preamble and `DICM` magic, or, with [`ReadOptions::allow_raw`],
+/// [`ParseError::UnrecognizedEncoding`] at offset 0 for one whose first elements do not read as
+/// a data set.
+///
+/// # Examples
+/// ```
+/// use dicom_core::Vr;
+/// use dicom_dictionary::{tags, uids};
+/// use dicom_encoding::TransferSyntax;
+/// use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
+/// use dicom_parser::{
+///     ErrorCode, PathStep, ReadOptions, TagPath, WriteOptions, read_file_recovering, write_file,
+/// };
+///
+/// // A file whose Pixel Data is cut short, as an interrupted transfer leaves it.
+/// let mut dataset = Dataset::new();
+/// dataset.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0".to_vec()));
+/// dataset.insert(DataElement::bytes(tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2.3.4\0".to_vec()));
+/// dataset.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()));
+/// dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 1024]));
+/// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
+/// let ts = TransferSyntax::ExplicitVrLittleEndian;
+/// let mut bytes = write_file(&file, ts, WriteOptions::new())?;
+/// bytes.truncate(bytes.len() - 100);
+///
+/// let read = read_file_recovering(&bytes, ReadOptions::new())?;
+/// assert!(read.file.dataset.get(tags::PATIENT_NAME).is_some(), "kept");
+/// assert!(read.file.dataset.get(tags::PIXEL_DATA).is_none(), "cut short");
+/// let [diagnostic] = &read.diagnostics[..] else { panic!("one defect") };
+/// let cut = u64::try_from(bytes.len())?;
+/// assert_eq!(diagnostic.code, ErrorCode::UnexpectedEof);
+/// assert_eq!(diagnostic.offset, cut, "where the file was cut");
+/// assert_eq!(diagnostic.path, TagPath::new(vec![PathStep::Tag(tags::PIXEL_DATA)]));
+/// // Pixel Data starts 12 header bytes and 1024 - 100 value bytes before the cut.
+/// assert_eq!(read.stopped_at, Some(cut - (12 + 1024 - 100)), "at Pixel Data");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn read_file_recovering(
+    bytes: &[u8],
+    options: ReadOptions,
+) -> Result<RecoveredFile<'_>, ParseError> {
+    let format = recognize(bytes, options.allow_raw)?;
+    let mut decoder = Decoder::new(options, true);
+    let (file, stopped_at) = match decoder.read(bytes, format) {
+        Ok(file) => (file, None),
+        Err(stopped) => {
+            let Stopped { partial, stop } = *stopped;
+            decoder.diagnostics.push(stop.diagnostic);
+            (partial, Some(stop.stopped_at))
+        }
     };
-    let mut preamble = [0; PREAMBLE_LEN];
-    preamble.copy_from_slice(
-        reader
-            .read_bytes(PREAMBLE_LEN)
-            .map_err(|_| truncated.clone())?,
-    );
-    let magic = reader.read_bytes(4).map_err(|_| truncated)?;
-    if magic != b"DICM" {
-        return Err(ParseError::MissingMagic {
+    Ok(RecoveredFile {
+        file: file.with_warnings(decoder.warnings),
+        diagnostics: decoder.diagnostics,
+        stopped_at,
+    })
+}
+
+/// How input is read: as a Part-10 file, or as a bare data set in the encoding inferred from its
+/// first elements.
+#[derive(Debug, Clone, Copy)]
+enum Format {
+    Part10,
+    Raw(TransferSyntax),
+}
+
+/// Recognizes `bytes` as DICOM: a Part-10 file if it has the `DICM` magic after its File
+/// Preamble, and otherwise, if `allow_raw`, a bare data set whose encoding its first elements
+/// show. Anything else is no DICOM input at all.
+fn recognize(bytes: &[u8], allow_raw: bool) -> Result<Format, ParseError> {
+    if bytes.get(PREAMBLE_LEN..MAGIC_END) == Some(b"DICM") {
+        Ok(Format::Part10)
+    } else if allow_raw {
+        raw::infer(bytes)
+            .map(Format::Raw)
+            .ok_or(ParseError::UnrecognizedEncoding { offset: 0 })
+    } else if bytes.len() < MAGIC_END {
+        Err(ParseError::Truncated {
+            offset: token::stream_offset(bytes.len()),
+        })
+    } else {
+        Err(ParseError::MissingMagic {
             offset: token::stream_offset(PREAMBLE_LEN),
-        });
+        })
     }
+}
+
+/// Reads `bytes`, recognized as a Part-10 file: File Meta Information, then the data set.
+fn read_part10<'a>(
+    bytes: &'a [u8],
+    decoder: &mut Decoder,
+) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
+    // `recognize` found the File Preamble and the `DICM` magic in place (PS3.10 §7.1).
+    let mut preamble = [0; PREAMBLE_LEN];
+    if let Some(read) = bytes.get(..PREAMBLE_LEN) {
+        preamble.copy_from_slice(read);
+    }
+    let file = |meta: FileMeta<'a>, dataset| DicomFile::new(meta, dataset).with_preamble(preamble);
+    let no_meta = |stop| {
+        let partial = file(FileMeta::new(Dataset::new()), Dataset::new());
+        Box::new(Stopped::new(partial, stop))
+    };
+    let input = Stream::input(bytes.len());
 
     // File Meta Information Group Length (0002,0000): a UL whose value is the byte count of the
     // remainder of the group.
-    let group_length_offset = reader.position();
-    let missing_group_length = || ParseError::MissingGroupLength {
-        offset: token::stream_offset(group_length_offset),
+    let at_group_length = |error| {
+        let path = materialize::tag_at(bytes, MAGIC_END, ByteOrder::LittleEndian)
+            .map(PathStep::Tag)
+            .into_iter()
+            .collect();
+        no_meta(Stop::new(
+            error,
+            path,
+            token::stream_offset(MAGIC_END),
+            input,
+        ))
     };
+    let missing_group_length = || ParseError::MissingGroupLength {
+        offset: token::stream_offset(MAGIC_END),
+    };
+    let mut reader = ByteReader::new(bytes.get(MAGIC_END..).unwrap_or_default());
     let group_length_element = decode_element(&mut reader, META_TRANSFER_SYNTAX)
-        .map_err(decode_error_at(group_length_offset))?;
+        .map_err(|source| at_group_length(decode_error_at(MAGIC_END)(source)))?;
     if group_length_element.tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
-        return Err(missing_group_length());
+        return Err(at_group_length(missing_group_length()));
     }
-    let group_length = u32_le(&group_length_element.value).ok_or_else(missing_group_length)?;
-    let group_length = usize::try_from(group_length).map_err(|_| missing_group_length())?;
+    let group_length = u32_le(&group_length_element.value)
+        .and_then(|length| usize::try_from(length).ok())
+        .ok_or_else(|| at_group_length(missing_group_length()))?;
 
-    // The rest of the File Meta group.
-    let meta_offset = reader.position();
-    let meta_bytes = reader
-        .read_bytes(group_length)
-        .map_err(decode_error_at(meta_offset))?;
-    let meta = FileMeta::new(decoder.dataset(meta_bytes, META_TRANSFER_SYNTAX, meta_offset)?);
+    // The rest of the File Meta group. A recovering read decodes as much of a group that runs
+    // past the end of the input as is there.
+    let meta_offset = MAGIC_END + reader.position();
+    let meta_end = meta_offset.saturating_add(group_length);
+    let truncated = meta_end > bytes.len();
+    let meta_truncated = || {
+        let error = decode_error_at(meta_offset)(DecodeError::UnexpectedEof);
+        Stop::new(error, TagPath::default(), input.end, input)
+    };
+    if truncated && !decoder.recovering {
+        return Err(no_meta(meta_truncated()));
+    }
+    let meta_bytes = bytes
+        .get(meta_offset..meta_end.min(bytes.len()))
+        .unwrap_or_default();
+    let kind = if truncated {
+        StreamKind::Input
+    } else {
+        StreamKind::MetaGroup
+    };
+    let meta = match decoder.dataset(meta_bytes, META_TRANSFER_SYNTAX, meta_offset, kind) {
+        Ok(meta) => FileMeta::new(meta),
+        Err(stopped) => {
+            return Err(Box::new(
+                stopped.map(|meta| file(FileMeta::new(meta), Dataset::new())),
+            ));
+        }
+    };
+    if truncated {
+        let partial = file(meta, Dataset::new());
+        return Err(Box::new(Stopped::new(partial, meta_truncated())));
+    }
 
     // Resolve the transfer syntax the data set is encoded in.
     let Some(transfer_syntax) = meta.transfer_syntax() else {
-        return Err(ParseError::UnsupportedTransferSyntax {
-            offset: token::stream_offset(group_length_offset),
+        let error = ParseError::UnsupportedTransferSyntax {
+            offset: token::stream_offset(MAGIC_END),
             uid: meta.transfer_syntax_uid().map(str::to_owned),
-        });
+        };
+        let path = TagPath::new(vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)]);
+        let stop = Stop::new(error, path, token::stream_offset(meta_end), input);
+        return Err(Box::new(Stopped::new(file(meta, Dataset::new()), stop)));
     };
 
     // The rest of the input is the data set.
-    let dataset_offset = reader.position();
-    let dataset_bytes = bytes.get(dataset_offset..).unwrap_or_default();
-    let dataset = decoder.main_dataset(dataset_bytes, transfer_syntax, dataset_offset)?;
-
-    Ok(DicomFile::new(meta, dataset).with_preamble(preamble))
+    let dataset_bytes = bytes.get(meta_end..).unwrap_or_default();
+    match decoder.main_dataset(dataset_bytes, transfer_syntax, meta_end) {
+        Ok(dataset) => Ok(file(meta, dataset)),
+        Err(stopped) => Err(Box::new(stopped.map(|dataset| file(meta, dataset)))),
+    }
 }
 
 /// Decodes one element stream leniently, as the writer's tests check their output with.
@@ -192,23 +350,43 @@ fn decode_dataset(
     transfer_syntax: TransferSyntax,
     base_offset: usize,
 ) -> Result<Dataset<'_>, ParseError> {
-    Decoder::new(ReadOptions::new()).dataset(bytes, transfer_syntax, base_offset)
+    Decoder::new(ReadOptions::new(), false)
+        .dataset(bytes, transfer_syntax, base_offset, StreamKind::Input)
+        .map_err(|stopped| stopped.stop.error)
 }
 
 /// Decodes the element streams of one file — File Meta group, data set — as [`ReadOptions`]
-/// say, collecting the conformance warnings of all of them.
+/// say, collecting the conformance warnings of all of them, and, when recovering, the defects
+/// read past.
 struct Decoder {
     strict: bool,
+    /// Whether defects that can be read past are, recorded in `diagnostics`.
+    recovering: bool,
     limits: Limits,
     warnings: Vec<ConformanceWarning>,
+    diagnostics: Vec<Diagnostic>,
 }
 
 impl Decoder {
-    fn new(options: ReadOptions) -> Self {
+    fn new(options: ReadOptions, recovering: bool) -> Self {
         Self {
             strict: options.strict,
+            recovering,
             limits: options.limits,
             warnings: Vec::new(),
+            diagnostics: Vec::new(),
+        }
+    }
+
+    /// Reads `bytes`, recognized as `format`.
+    fn read<'a>(
+        &mut self,
+        bytes: &'a [u8],
+        format: Format,
+    ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
+        match format {
+            Format::Part10 => read_part10(bytes, self),
+            Format::Raw(inferred) => raw::read_raw(bytes, inferred, self),
         }
     }
 
@@ -220,35 +398,45 @@ impl Decoder {
         bytes: &'b [u8],
         transfer_syntax: TransferSyntax,
         base_offset: usize,
-    ) -> Result<Dataset<'b>, ParseError> {
-        if transfer_syntax.is_deflated() {
-            // The inflated buffer lives only here, so its data set is detached into owned values.
-            let inflated = inflate(bytes, self.limits.max_inflated_len)
-                .map_err(decode_error_at(base_offset))?;
-            Ok(self.dataset(&inflated, transfer_syntax, 0)?.into_owned())
-        } else {
-            self.dataset(bytes, transfer_syntax, base_offset)
+    ) -> Result<Dataset<'b>, Stopped<Dataset<'b>>> {
+        if !transfer_syntax.is_deflated() {
+            return self.dataset(bytes, transfer_syntax, base_offset, StreamKind::Input);
         }
+        let inflated = inflate(bytes, self.limits.max_inflated_len).map_err(|source| {
+            let error = decode_error_at(base_offset)(source);
+            let at = error.offset();
+            let stream = Stream::input(base_offset + bytes.len());
+            Stopped::new(
+                Dataset::new(),
+                Stop::new(error, TagPath::default(), at, stream),
+            )
+        })?;
+        // The inflated buffer lives only here, so its data set is detached into owned values.
+        self.dataset(&inflated, transfer_syntax, 0, StreamKind::Inflated)
+            .map(Dataset::into_owned)
+            .map_err(|stopped| stopped.map(Dataset::into_owned))
     }
 
     /// Materializes a whole element stream into a [`Dataset`], token by token until the input
-    /// is spent. `base_offset` is the position of `bytes` within the file, for offsets in errors
-    /// and warnings.
+    /// is spent or reading stops at a defect. `base_offset` is the position of `bytes` within the
+    /// file, for offsets in errors and warnings; `kind` says what the stream is.
     fn dataset<'b>(
         &mut self,
         bytes: &'b [u8],
         transfer_syntax: TransferSyntax,
         base_offset: usize,
-    ) -> Result<Dataset<'b>, ParseError> {
-        let mut tokens = TokenReader::with_base_offset(
-            bytes,
-            transfer_syntax,
-            token::stream_offset(base_offset),
-        )
-        .with_strict(self.strict);
-        let set = materialize::read_dataset(&mut tokens, None)?;
+        kind: StreamKind,
+    ) -> Result<Dataset<'b>, Stopped<Dataset<'b>>> {
+        let base_offset = token::stream_offset(base_offset);
+        // A recovering read takes departures from the encoding rules for defects it reads past,
+        // so its token reader never fails on one.
+        let mut tokens = TokenReader::with_base_offset(bytes, transfer_syntax, base_offset)
+            .with_strict(self.strict && !self.recovering);
+        let read_past = self.recovering.then_some(&mut self.diagnostics);
+        let mut walk = Walk::new(bytes, base_offset, kind, read_past, self.strict);
+        let set = materialize::read_dataset(&mut tokens, None, &mut walk);
         self.warnings.append(&mut tokens.take_warnings());
-        Ok(set)
+        set
     }
 }
 
