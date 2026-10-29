@@ -245,3 +245,112 @@ impl Random {
         u8::try_from(self.next() % 255).unwrap_or(0) + 1
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+    use std::path::Path;
+
+    use dicom_core::Vr;
+    use dicom_object::{DataElement, DicomFile, Value};
+    use dicom_parser::read_file;
+
+    use super::{Extent, check, check_cut, check_damage, dataset_start, extents};
+    use crate::fetch::sha256_hex;
+
+    /// The fuzzers' committed seeds that are Part-10 files, as the corpus run checks only those;
+    /// the `raw-*` seeds have no File Preamble. `cargo xtask fuzz-seeds` regenerates them.
+    fn part10_seeds() -> Vec<(String, Vec<u8>)> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/seeds");
+        let entries = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        let mut seeds: Vec<(String, Vec<u8>)> = entries
+            .map(|entry| entry.expect("a seed").path())
+            .filter_map(|path| {
+                let name = path.file_name()?.to_str()?.to_owned();
+                let bytes = std::fs::read(&path).expect("a readable seed");
+                (!name.starts_with("raw-")).then_some((name, bytes))
+            })
+            .collect();
+        assert!(!seeds.is_empty(), "no seeds: run `cargo xtask fuzz-seeds`");
+        seeds.sort();
+        seeds
+    }
+
+    fn seed(name: &str) -> Vec<u8> {
+        let (_, bytes) = part10_seeds()
+            .into_iter()
+            .find(|(seed, _)| seed == name)
+            .unwrap_or_else(|| panic!("no seed {name}"));
+        bytes
+    }
+
+    /// The top-level elements of the data set of `bytes`, which read as `file`.
+    fn layout(bytes: &[u8], file: &DicomFile<'_>) -> Vec<Extent> {
+        let start = dataset_start(bytes).expect("a File Meta Information Group Length");
+        let transfer_syntax = file.meta.transfer_syntax().expect("a transfer syntax");
+        extents(bytes, start, transfer_syntax).expect("a data set that tokenizes")
+    }
+
+    /// The check the corpus run makes passes on every seed, cut and damaged where its hash says.
+    #[test]
+    fn damaged_copies_of_every_seed_pass() {
+        for (name, bytes) in &part10_seeds() {
+            let file = read_file(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let problems = check(bytes, &file, &sha256_hex(bytes));
+            assert!(problems.is_empty(), "{name}: {problems:?}");
+        }
+    }
+
+    /// A cut that falls between two elements, which a cut drawn at random rarely does, reads
+    /// without a diagnostic.
+    #[test]
+    fn a_cut_between_elements_passes() {
+        for (name, bytes) in &part10_seeds() {
+            let file = read_file(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+            if file
+                .meta
+                .transfer_syntax()
+                .is_none_or(|ts| ts.is_deflated())
+            {
+                continue;
+            }
+            let extents = layout(bytes, &file);
+            for extent in &extents {
+                let cut = usize::try_from(extent.start).expect("an offset within the seed");
+                if let Err(problem) = check_cut(bytes, &file, &extents, cut) {
+                    panic!("{name}, cut at {cut}: {problem}");
+                }
+            }
+        }
+    }
+
+    /// A read unlike the file it should be part of is a problem, so the checks can fail.
+    #[test]
+    fn a_read_unlike_the_original_is_a_problem() {
+        let bytes = seed("explicit-le.dcm");
+        let file = read_file(&bytes).expect("the seed reads");
+        let extents = layout(&bytes, &file);
+        let &[first, .., last] = &extents[..] else {
+            panic!("fewer than two elements: {extents:?}");
+        };
+        let into_last = usize::try_from(last.start).expect("an offset within the seed") + 1;
+
+        // An element before the cut differs from the original's.
+        let mut original = file.clone();
+        let element = DataElement::new(first.tag, Vr::Un, Value::Bytes(Cow::Borrowed(b"??")));
+        original.dataset.insert(element);
+        let problem = check_cut(&bytes, &original, &extents, into_last).expect_err("differs");
+        assert!(problem.contains("differs"), "{problem}");
+
+        // The original is another file altogether.
+        let other = seed("implicit-le.dcm");
+        let other = read_file(&other).expect("the seed reads");
+        let mut damaged = bytes.clone();
+        damaged[into_last] ^= 0xFF;
+        let problem = check_damage(&damaged, &other, &extents, into_last).expect_err("differs");
+        assert!(
+            problem.contains("File Meta Information differs"),
+            "{problem}"
+        );
+    }
+}
