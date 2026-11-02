@@ -21,7 +21,8 @@ commit; Claude handles push/PR/merge under the standing rules below.**
 - Claude maintains a **commit plan**: an ordered list of logical commits (the paths/hunks each
   covers + a proposed Conventional Commit message), kept current as work proceeds.
 - The **Definition of Done** (see `CLAUDE.md`) must be green before review: `fmt --check`,
-  `clippy -D warnings`, tests, public-API docs, `cargo deny check`.
+  `clippy -D warnings`, tests, public-API docs, `cargo deny check`. `cargo xtask check` runs these
+  with the rest of a PR's CI checks (`xtask/src/check.rs`), and names any it had to skip.
 - Optional quality gate: Claude runs `/code-review` on the working diff and addresses findings
   before handing over.
 
@@ -44,6 +45,9 @@ For each commit in the plan, in order:
   **no further approval needed** (your standing rule: "merge once CI is green"). GitHub's own
   auto-merge is unavailable on the free private plan (see Repository setup), so this is done
   manually rather than armed ahead of time.
+- **When CI cannot run** (the month's Actions minutes are used up): Claude runs `cargo xtask check`
+  and merges only with your explicit OK, naming what it could not check (a skipped step, Miri,
+  Windows/macOS).
 - **Failing checks:** Claude diagnoses, prepares follow-up fix commits (same commit-phase process —
   you commit), re-pushes; then re-checks and merges on green. **No force-push** to a branch under
   review unless you ask.

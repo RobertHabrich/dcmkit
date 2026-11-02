@@ -1,11 +1,12 @@
 //! Source lints (`cargo xtask lint-tags`, `cargo xtask lint-uids`): the crates above
 //! `dicom-dictionary` name standard tags and UIDs through its generated constants, never as
-//! literals.
+//! literals. And [`todo`] (`cargo xtask lint-todo`): deferred-work markers name their issue.
 //!
-//! Both lints scan every crate under `crates/` and `tools/` — present and future — and read the
-//! generated tables textually, so they have no dependency on the crate they police.
+//! The tag and UID lints scan every crate under `crates/` and `tools/` — present and future — and
+//! read the generated tables textually, so they have no dependency on the crate they police.
 
 pub mod tags;
+pub mod todo;
 pub mod uids;
 
 use std::fs;
