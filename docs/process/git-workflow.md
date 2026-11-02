@@ -47,7 +47,10 @@ For each commit in the plan, in order:
 - **Failing checks:** Claude diagnoses, prepares follow-up fix commits (same commit-phase process —
   you commit), re-pushes; then re-checks and merges on green. **No force-push** to a branch under
   review unless you ask.
-- If `main` advanced, Claude **rebases the branch on `main`** before merge to keep history linear.
+- If `main` advanced, Claude **rebases the branch on `main`** before merge to keep history linear,
+  and merges only once CI is green on the rebased branch: CI does not run again on `main` after a
+  merge (#109), so the tree that lands must be the tree that was tested. A weekly scheduled run on
+  `main` catches what changes without a commit (new advisories, moved downloads).
 - **Windows/macOS** run monthly and on demand, not on every PR or merge, to save billed minutes
   (`.github/workflows/cross.yml`, #109). For a platform-sensitive change (paths, file I/O, line
   endings, `cfg(windows)`/`cfg(unix)`), Claude adds the **`ci:cross`** label to the PR, which runs
@@ -56,7 +59,7 @@ For each commit in the plan, in order:
   (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
   merge then also waits for it.
-- After merge: delete the branch, close the issue, confirm `main`'s CI is green.
+- After merge: delete the branch, close the issue, and confirm `main` holds the tested tree.
 
 ## Guardrails (Claude will not, without asking)
 - Never `git commit`, never merge with failing/pending checks, never force-push a branch under review.
