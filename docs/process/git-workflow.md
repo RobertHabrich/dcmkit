@@ -52,6 +52,10 @@ For each commit in the plan, in order:
   (`.github/workflows/cross.yml`, #109). For a platform-sensitive change (paths, file I/O, line
   endings, `cfg(windows)`/`cfg(unix)`), Claude adds the **`ci:cross`** label to the PR, which runs
   them before merge; merge then also waits for those checks.
+- **Miri** runs monthly, on demand, and after `Cargo.lock` changes on `main`, never on a PR
+  (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
+  the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
+  merge then also waits for it.
 - After merge: delete the branch, close the issue, confirm `main`'s CI is green.
 
 ## Guardrails (Claude will not, without asking)
