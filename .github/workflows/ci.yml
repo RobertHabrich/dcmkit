@@ -4,6 +4,8 @@
 #   - Runs on every PR, and weekly on `main` for what changes without a commit: a new RustSec
 #     advisory for cargo-deny, a moved download (#103). Not after a merge (#109): a PR is brought
 #     up to date with `main` before it merges, so `main` then holds the tree its run tested.
+#   - The jobs run the steps of the local gate `cargo xtask check` (xtask/src/check.rs), split
+#     into jobs and steps for readable logs. A step added to one is added to the other.
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny).
 #   - `test` runs the test suite once, on Linux, instrumented by cargo-llvm-cov under nextest, then
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
@@ -41,23 +43,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: No untracked TODO/FIXME markers
-        # Deferred work lives in GitHub issues. Any TODO/FIXME/XXX in code/config must reference an
-        # issue (#NN). The markers must stand alone (boundary char classes) so that incidental runs
-        # like the bytes b"XXXX" are not flagged. Markdown prose and this workflow file are excluded.
-        run: |
-          offenders="$(git grep -nIE '(^|[^[:alnum:]_])(TODO|FIXME|XXX)([^[:alnum:]_]|$)' -- ':!.github/workflows/ci.yml' ':!*.md' | grep -vE '#[0-9]+' || true)"
-          if [ -n "$offenders" ]; then
-            printf '%s\n' "$offenders"
-            echo "::error::TODO/FIXME/XXX without an issue reference (#NN). Track deferred work as a GitHub issue."
-            exit 1
-          fi
       - name: Install pinned toolchain + components
         run: rustup show && rustup component add rustfmt clippy
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
         with:
           tool: cargo-deny
+      # Deferred work lives in GitHub issues: every marker of it references one (#NN).
+      - name: Deferred-work markers reference an issue
+        run: cargo xtask lint-todo
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo deny check
@@ -117,7 +111,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Minimum line coverage, in percent. Ratchet it up as coverage grows (e.g. at each
-      # milestone), never down to make a PR pass: add the missing tests instead.
+      # milestone), never down to make a PR pass: add the missing tests instead. `cargo xtask
+      # check` reads it from this line.
       COVERAGE_MIN_LINES: 85
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

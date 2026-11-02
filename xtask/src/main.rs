@@ -16,6 +16,8 @@
 //!   must be able to regenerate even when they do not compile; this only runs it.
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs in `fuzz/seeds/` (`fuzz/README.md`), with
 //!   the `fuzz_seeds` example of `dicom-parser`, which links the library for the same reason.
+//! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
+//! - `check` — the local gate: every check of a pull request's CI, in one command (`check.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -23,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod charsets;
+mod check;
 mod codegen;
 mod lint;
 
@@ -30,15 +33,18 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let check = args.iter().any(|a| a == "--check");
     match args.first().map(String::as_str) {
+        Some("check") => check::run(&repo_root()),
         Some("trace") => run_trace(check),
         Some("codegen") => codegen::run(&repo_root(), check),
         Some("lint-tags") => lint::tags::run(&repo_root()),
         Some("lint-uids") => lint::uids::run(&repo_root()),
+        Some("lint-todo") => lint::todo::run(&repo_root()),
         Some("corpus") => run_corpus(&args[1..]),
         Some("fuzz-seeds") => run_fuzz_seeds(),
         _ => {
             eprintln!(
-                "usage: cargo xtask <trace|codegen|lint-tags|lint-uids|corpus|fuzz-seeds> [--check]"
+                "usage: cargo xtask \
+                 <check|trace|codegen|lint-tags|lint-uids|lint-todo|corpus|fuzz-seeds> [--check]"
             );
             ExitCode::FAILURE
         }

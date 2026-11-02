@@ -25,6 +25,8 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 5. `cargo deny check` passes for any new dependency.
 6. If the change implements a requirement, its `spec/` entry and traceability link are updated.
 
+`cargo xtask check` runs 1–3 and 5 with the rest of a PR's CI checks, in one command.
+
 ## Conventions
 - Errors: typed error enums (`thiserror`), never `unwrap()`/`panic!` on parser input (untrusted).
 - Parsing: prefer zero-copy (borrow from the input buffer) where it doesn't hurt clarity.
