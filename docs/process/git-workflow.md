@@ -74,7 +74,7 @@ For each commit in the plan, in order:
   (they need GitHub Pro or a public repo). So `main` is not GitHub-enforced-protected; the
   "merge only on green" rule is enforced **by convention** (Claude never merges with failing/pending
   checks). If the repo is upgraded to Pro or made public, add real branch protection (require
-  `check`/`test`/`coverage`, linear history, no direct pushes) and switch to GitHub auto-merge.
+  `check`/`test`/`corpus`, linear history, no direct pushes) and switch to GitHub auto-merge.
 
 ## Until the GitHub repository exists
 Push / PR / merge steps are deferred. Locally we still branch per task and prepare commits the same

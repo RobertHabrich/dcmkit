@@ -5,10 +5,11 @@
 #     advisory for cargo-deny, a moved download (#103). Not after a merge (#109): a PR is brought
 #     up to date with `main` before it merges, so `main` then holds the tree its run tested.
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny).
-#   - `test` runs on Linux for every PR (a required check).
+#   - `test` runs the test suite once, on Linux, instrumented by cargo-llvm-cov under nextest, then
+#     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
+#     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
+#     coverage grows. One job, not a test job and a coverage job running the same tests (#109).
 #   - Windows and macOS run in cross.yml: monthly, on demand, and on PRs labelled `ci:cross`.
-#   - `coverage` produces an lcov artifact (wire up Codecov later if desired) and fails below a
-#     line-coverage floor, ratcheted up by hand as coverage grows.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 #   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
 #     so a moved or compromised tag cannot change what runs. Dependabot (.github/dependabot.yml)
@@ -71,20 +72,6 @@ jobs:
       - name: Standard UIDs come from the dictionary
         run: cargo xtask lint-uids
 
-  test:
-    name: test (ubuntu)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Install pinned toolchain
-        run: rustup show
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
-        with:
-          tool: cargo-nextest
-      - run: cargo nextest run --all-targets
-      - run: cargo test --doc
-
   # Conformance corpus (docs/decisions/0001-conformance-corpus.md, corpus/README.md): every file
   # of corpus/manifest.toml reads as listed, and our dcmdump matches DCMTK's. The files are
   # fetched from their pinned sources and cached by manifest hash; DCMTK is the official OFFIS
@@ -125,8 +112,8 @@ jobs:
       - run: cargo xtask corpus fetch
       - run: cargo xtask corpus test --parity
 
-  coverage:
-    name: coverage (lcov)
+  test:
+    name: test (ubuntu, with coverage)
     runs-on: ubuntu-latest
     env:
       # Minimum line coverage, in percent. Ratchet it up as coverage grows (e.g. at each
@@ -136,11 +123,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain + llvm-tools
         run: rustup show && rustup component add llvm-tools-preview
+      # A key of its own, so that its cache holds both builds, instrumented and plain (for the doc
+      # tests): rust-cache never saves over a key it restored in full, and the entries of the
+      # former `test` job, whose key this job's id would match, hold only the plain build.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: with-coverage
       - uses: taiki-e/install-action@9983c65e42da123ff25d1f78505eb6de315aa172 # v2.87.20
         with:
           tool: cargo-llvm-cov,cargo-nextest
+      # nextest's default targets are those of `--all-targets` here: the workspace has no
+      # benchmarks, and its example no tests.
       - run: cargo llvm-cov --no-report nextest
+      - run: cargo test --doc
       - run: cargo llvm-cov report --lcov --output-path lcov.info
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
