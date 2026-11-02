@@ -1,11 +1,12 @@
 # Windows and macOS test legs (#7).
 #
-# Private-repo Actions minutes bill at Windows 2x and macOS 10x, so these legs do not run on every
-# PR push. They run:
-#   - on every push to `main`, after merge, so a platform break shows up at once;
+# Private-repo Actions minutes bill at Windows 2x and macOS 10x, and per job rounded up to the
+# minute: a 30-second macOS leg bills 10 minutes (#109). So these legs run only:
+#   - monthly on `main`, and on demand (before a milestone release, say);
 #   - on a PR labelled `ci:cross`, for a change that is platform-sensitive (paths, file I/O, line
 #     endings, `cfg(windows)`/`cfg(unix)`, the corpus fetcher), so it is caught before merge.
 #     Adding the label starts a run; later pushes run again while the label stays on.
+# Windows is also the development platform, so every local test run is a Windows run.
 #
 # Kept out of ci.yml so that labelling a PR does not re-run the Linux jobs. A run triggered by
 # some other label is skipped before any runner starts, so it costs nothing.
@@ -13,8 +14,9 @@
 name: Cross-platform
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "17 5 1 * *" # the 1st of each month, 05:17 UTC
+  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
 
@@ -30,7 +32,7 @@ jobs:
   test-cross:
     name: test (${{ matrix.os }})
     if: >-
-      github.event_name == 'push' ||
+      github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'ci:cross') &&
        (github.event.action != 'labeled' || github.event.label.name == 'ci:cross'))
     # At job level, so a skipped run (another label) never cancels a real one.

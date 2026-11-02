@@ -3,7 +3,7 @@
 # Design:
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny).
 #   - `test` runs on Linux for every PR and push (a required check).
-#   - Windows and macOS run in cross.yml: after merge, and on PRs labelled `ci:cross`.
+#   - Windows and macOS run in cross.yml: monthly, on demand, and on PRs labelled `ci:cross`.
 #   - `coverage` produces an lcov artifact (wire up Codecov later if desired) and fails below a
 #     line-coverage floor, ratcheted up by hand as coverage grows.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
