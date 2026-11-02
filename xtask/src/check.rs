@@ -12,6 +12,9 @@
 //!
 //! Miri, the fuzz smoke and the Windows and macOS legs are not part of a pull request's CI
 //! (`.github/workflows/hardening.yml`, `cross.yml`), and not of this gate.
+//!
+//! The steps ask a [`Machine`] to do their work and whether it has a tool, so that the tests check
+//! the order of the steps and what is skipped without running them.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,8 +29,13 @@ const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 const FLOOR_VARIABLE: &str = "COVERAGE_MIN_LINES:";
 
 pub fn run(root: &Path) -> ExitCode {
+    run_on(root, &mut Local { root })
+}
+
+/// Runs the gate on `machine`, and prints its summary.
+fn run_on(root: &Path, machine: &mut impl Machine) -> ExitCode {
     let mut gate = Gate::default();
-    match steps(root, &mut gate) {
+    match steps(root, machine, &mut gate) {
         Ok(()) => {
             println!("\ncheck OK: {} step(s) passed", gate.passed);
             if !gate.skipped.is_empty() {
@@ -46,80 +54,75 @@ pub fn run(root: &Path) -> ExitCode {
 }
 
 /// The steps of the gate, in the order of the CI jobs' steps, cheapest first.
-fn steps(root: &Path, gate: &mut Gate) -> Result<(), String> {
-    gate.step("deferred-work markers", || lint::todo::run(root))?;
-    gate.step("format", || {
-        run_cargo(&["fmt", "--all", "--check"], "rustfmt")
-    })?;
-    gate.step("clippy", || {
-        run_cargo(
-            &[
-                "clippy",
-                "--all-targets",
-                "--all-features",
-                "--",
-                "-D",
-                "warnings",
-            ],
+fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(), String> {
+    gate.step(machine, "deferred-work markers", Task::Markers)?;
+    gate.step(machine, "format", cargo(&["fmt", "--all", "--check"]))?;
+    gate.step(
+        machine,
+        "clippy",
+        cargo(&[
             "clippy",
-        )
-    })?;
-    gate.step("licenses and advisories", || {
-        run_cargo(&["deny", "check"], "cargo-deny")
-    })?;
-    gate.step("traceability", || run_trace(true))?;
-    if runs("sha256sum", &["--version"]) {
+            "--all-targets",
+            "--all-features",
+            "--",
+            "-D",
+            "warnings",
+        ]),
+    )?;
+    gate.step(
+        machine,
+        "licenses and advisories",
+        cargo(&["deny", "check"]),
+    )?;
+    gate.step(machine, "traceability", Task::Trace)?;
+    if machine.has(Need::Sha256sum) {
         for edition in standard_editions(root) {
             let name = edition.file_name().unwrap_or_default().to_string_lossy();
-            gate.step(&format!("vendored standard {name}"), || checksums(&edition))?;
+            let name = format!("vendored standard {name}");
+            gate.step(machine, &name, Task::Checksums(edition))?;
         }
     } else {
         gate.skip("the vendored standard's checksums: needs sha256sum on the PATH");
     }
-    gate.step("generated tables", || codegen::run(root, true))?;
-    gate.step("standard tags", || lint::tags::run(root))?;
-    gate.step("standard UIDs", || lint::uids::run(root))?;
+    gate.step(machine, "generated tables", Task::Codegen)?;
+    gate.step(machine, "standard tags", Task::Tags)?;
+    gate.step(machine, "standard UIDs", Task::Uids)?;
 
-    if runs(&cargo(), &["llvm-cov", "--version"]) {
+    if machine.has(Need::LlvmCov) {
         let floor = coverage_floor(root)?;
-        gate.step("tests, instrumented", || {
-            run_cargo(
-                &["llvm-cov", "--no-report", "--workspace"],
-                "cargo-llvm-cov",
-            )
-        })?;
-        gate.step("doc tests", || {
-            run_cargo(&["test", "--workspace", "--doc"], "the doc tests")
-        })?;
-        gate.step(&format!("line coverage at least {floor}%"), || {
-            run_cargo(
-                &[
-                    "llvm-cov",
-                    "report",
-                    "--summary-only",
-                    "--fail-under-lines",
-                    &floor,
-                ],
-                "cargo-llvm-cov",
-            )
-        })?;
+        let instrumented = cargo(&["llvm-cov", "--no-report", "--workspace"]);
+        gate.step(machine, "tests, instrumented", instrumented)?;
+        gate.step(
+            machine,
+            "doc tests",
+            cargo(&["test", "--workspace", "--doc"]),
+        )?;
+        let report = cargo(&[
+            "llvm-cov",
+            "report",
+            "--summary-only",
+            "--fail-under-lines",
+            &floor,
+        ]);
+        gate.step(machine, &format!("line coverage at least {floor}%"), report)?;
     } else {
-        gate.step("tests", || {
-            run_cargo(&["test", "--workspace", "--all-targets"], "the tests")
-        })?;
-        gate.step("doc tests", || {
-            run_cargo(&["test", "--workspace", "--doc"], "the doc tests")
-        })?;
+        let tests = cargo(&["test", "--workspace", "--all-targets"]);
+        gate.step(machine, "tests", tests)?;
+        gate.step(
+            machine,
+            "doc tests",
+            cargo(&["test", "--workspace", "--doc"]),
+        )?;
         gate.skip("the coverage floor: needs cargo-llvm-cov (`cargo install cargo-llvm-cov`)");
     }
 
-    if corpus_dir(root).is_dir() {
-        let parity = std::env::var_os("DCMTK_DCMDUMP").is_some();
+    if machine.has(Need::CorpusCache) {
+        let parity = machine.has(Need::Dcmtk);
         let mut args = vec!["test".to_string()];
         if parity {
             args.push("--parity".into());
         }
-        gate.step("conformance corpus", || run_corpus(&args))?;
+        gate.step(machine, "conformance corpus", Task::Corpus(args))?;
         if !parity {
             gate.skip(
                 "the corpus's dcmdump parity with DCMTK: needs DCMTK_DCMDUMP, the dcmdump of \
@@ -132,6 +135,74 @@ fn steps(root: &Path, gate: &mut Gate) -> Result<(), String> {
     Ok(())
 }
 
+/// The work of one step.
+#[derive(Debug, Clone, PartialEq)]
+enum Task {
+    /// `cargo` with these arguments.
+    Cargo(Vec<String>),
+    Markers,
+    Trace,
+    /// The files of one edition of `standard/` against its `SHA256SUMS`.
+    Checksums(PathBuf),
+    Codegen,
+    Tags,
+    Uids,
+    /// The corpus harness with these arguments.
+    Corpus(Vec<String>),
+}
+
+fn cargo(args: &[&str]) -> Task {
+    Task::Cargo(args.iter().map(|arg| (*arg).to_string()).collect())
+}
+
+/// A tool or data that a step needs and a machine may lack.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Need {
+    Sha256sum,
+    LlvmCov,
+    CorpusCache,
+    /// DCMTK's `dcmdump`, named in `DCMTK_DCMDUMP`.
+    Dcmtk,
+}
+
+/// The machine the gate runs on: what it does for a step, and what it has.
+trait Machine {
+    fn run(&mut self, task: &Task) -> ExitCode;
+    fn has(&self, need: Need) -> bool;
+}
+
+/// This machine, with the repository at `root`.
+struct Local<'a> {
+    root: &'a Path,
+}
+
+impl Machine for Local<'_> {
+    fn run(&mut self, task: &Task) -> ExitCode {
+        match task {
+            Task::Cargo(args) => {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                run_cargo(&args, &format!("cargo {}", args.join(" ")))
+            }
+            Task::Markers => lint::todo::run(self.root),
+            Task::Trace => run_trace(true),
+            Task::Checksums(edition) => checksums(edition),
+            Task::Codegen => codegen::run(self.root, true),
+            Task::Tags => lint::tags::run(self.root),
+            Task::Uids => lint::uids::run(self.root),
+            Task::Corpus(args) => run_corpus(args),
+        }
+    }
+
+    fn has(&self, need: Need) -> bool {
+        match need {
+            Need::Sha256sum => runs("sha256sum", &["--version"]),
+            Need::LlvmCov => runs(&cargo_program(), &["llvm-cov", "--version"]),
+            Need::CorpusCache => corpus_dir(self.root).is_dir(),
+            Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some(),
+        }
+    }
+}
+
 /// The steps passed so far, and those skipped, each with what it needs.
 #[derive(Default)]
 struct Gate {
@@ -140,10 +211,10 @@ struct Gate {
 }
 
 impl Gate {
-    /// Runs one step; its failure fails the gate, with the step's name.
-    fn step(&mut self, name: &str, run: impl FnOnce() -> ExitCode) -> Result<(), String> {
+    /// Runs one step on `machine`; its failure fails the gate, with the step's name.
+    fn step(&mut self, machine: &mut impl Machine, name: &str, task: Task) -> Result<(), String> {
         println!("\n==> {name}");
-        if run() == ExitCode::SUCCESS {
+        if machine.run(&task) == ExitCode::SUCCESS {
             self.passed += 1;
             Ok(())
         } else {
@@ -157,7 +228,7 @@ impl Gate {
     }
 }
 
-fn cargo() -> String {
+fn cargo_program() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())
 }
 
@@ -231,7 +302,158 @@ fn floor_in(workflow: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{coverage_floor, floor_in};
+    use std::process::ExitCode;
+
+    use super::{
+        Gate, Machine, Need, Task, cargo, cargo_program, coverage_floor, floor_in, run_on, runs,
+        standard_editions, steps,
+    };
+
+    /// A machine that has what it is given, records what it is asked to do, and fails `fails`.
+    struct Fake {
+        has: Vec<Need>,
+        fails: Option<Task>,
+        ran: Vec<Task>,
+    }
+
+    impl Fake {
+        fn with(has: &[Need]) -> Self {
+            Self {
+                has: has.to_vec(),
+                fails: None,
+                ran: Vec::new(),
+            }
+        }
+    }
+
+    impl Machine for Fake {
+        fn run(&mut self, task: &Task) -> ExitCode {
+            self.ran.push(task.clone());
+            if self.fails.as_ref() == Some(task) {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+
+        fn has(&self, need: Need) -> bool {
+            self.has.contains(&need)
+        }
+    }
+
+    fn clippy() -> Task {
+        cargo(&[
+            "clippy",
+            "--all-targets",
+            "--all-features",
+            "--",
+            "-D",
+            "warnings",
+        ])
+    }
+
+    /// The steps before the tests, which every machine runs; the checksums where it can.
+    fn static_steps(checksums: bool) -> Vec<Task> {
+        let mut tasks = vec![
+            Task::Markers,
+            cargo(&["fmt", "--all", "--check"]),
+            clippy(),
+            cargo(&["deny", "check"]),
+            Task::Trace,
+        ];
+        if checksums {
+            let editions = standard_editions(&crate::repo_root());
+            assert!(!editions.is_empty(), "no edition under standard/");
+            tasks.extend(editions.into_iter().map(Task::Checksums));
+        }
+        tasks.extend([Task::Codegen, Task::Tags, Task::Uids]);
+        tasks
+    }
+
+    /// With every tool, the gate runs the steps of CI in CI's order, and skips none.
+    #[test]
+    fn with_every_tool_runs_the_steps_of_ci_in_order() {
+        let root = crate::repo_root();
+        let all = [
+            Need::Sha256sum,
+            Need::LlvmCov,
+            Need::CorpusCache,
+            Need::Dcmtk,
+        ];
+        let mut machine = Fake::with(&all);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+
+        let floor = coverage_floor(&root).expect("a floor in ci.yml");
+        let mut expected = static_steps(true);
+        expected.extend([
+            cargo(&["llvm-cov", "--no-report", "--workspace"]),
+            cargo(&["test", "--workspace", "--doc"]),
+            cargo(&[
+                "llvm-cov",
+                "report",
+                "--summary-only",
+                "--fail-under-lines",
+                &floor,
+            ]),
+            Task::Corpus(vec!["test".into(), "--parity".into()]),
+        ]);
+        assert_eq!(machine.ran, expected);
+        assert_eq!(gate.passed, expected.len());
+        assert!(gate.skipped.is_empty(), "{:?}", gate.skipped);
+    }
+
+    /// Without the optional tools the tests run uninstrumented, and the summary names each skip.
+    #[test]
+    fn without_the_optional_tools_skips_and_names_each() {
+        let root = crate::repo_root();
+        let mut machine = Fake::with(&[]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+
+        let mut expected = static_steps(false);
+        expected.extend([
+            cargo(&["test", "--workspace", "--all-targets"]),
+            cargo(&["test", "--workspace", "--doc"]),
+        ]);
+        assert_eq!(machine.ran, expected);
+        assert_eq!(gate.skipped.len(), 3, "{:?}", gate.skipped);
+        assert!(
+            gate.skipped.iter().all(|s| s.contains("needs")),
+            "{:?}",
+            gate.skipped
+        );
+
+        // The corpus without DCMTK: read, but not compared with DCMTK's listing.
+        let mut machine = Fake::with(&[Need::CorpusCache]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        assert_eq!(machine.ran.last(), Some(&Task::Corpus(vec!["test".into()])));
+        assert!(
+            gate.skipped.iter().any(|s| s.contains("DCMTK_DCMDUMP")),
+            "{:?}",
+            gate.skipped
+        );
+    }
+
+    /// The gate stops at the first failing step, and fails.
+    #[test]
+    fn stops_at_the_first_failing_step() {
+        let root = crate::repo_root();
+        let mut machine = Fake::with(&[]);
+        machine.fails = Some(clippy());
+        assert_eq!(run_on(&root, &mut machine), ExitCode::FAILURE);
+        assert_eq!(machine.ran.len(), 3, "{:?}", machine.ran);
+        assert_eq!(machine.ran.last(), Some(&clippy()));
+
+        assert_eq!(run_on(&root, &mut Fake::with(&[])), ExitCode::SUCCESS);
+    }
+
+    #[test]
+    fn tells_a_tool_that_runs_from_one_that_is_not_there() {
+        assert!(runs(&cargo_program(), &["--version"]));
+        assert!(!runs("no-such-tool-of-the-dicom-xtask", &["--version"]));
+    }
 
     #[test]
     fn reads_the_floor_of_a_workflow() {

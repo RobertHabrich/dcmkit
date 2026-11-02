@@ -13,31 +13,14 @@ const PATTERN: &str = "(^|[^[:alnum:]_])(TODO|FIXME|XXX)([^[:alnum:]_]|$)";
 /// What is not linted, as git pathspecs.
 const EXEMPT: &[&str] = &[":!*.md", ":!xtask/src/lint/todo.rs"];
 
-/// Lints the tracked files, and the untracked ones git does not ignore, so that a new file is
-/// linted before it is added.
 pub fn run(root: &Path) -> ExitCode {
-    let output = Command::new("git")
-        .args(["grep", "--untracked", "-nIE", PATTERN, "--"])
-        .args(EXEMPT)
-        .current_dir(root)
-        .output();
-    let output = match output {
-        Ok(output) => output,
+    let offenders = match offenders(root) {
+        Ok(offenders) => offenders,
         Err(e) => {
-            eprintln!("cannot run git grep: {e}");
+            eprintln!("{e}");
             return ExitCode::FAILURE;
         }
     };
-    // git grep exits with 1 when nothing matches, and above 1 on an error.
-    if !matches!(output.status.code(), Some(0 | 1)) {
-        eprintln!(
-            "git grep failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-        return ExitCode::FAILURE;
-    }
-    let matches = String::from_utf8_lossy(&output.stdout);
-    let offenders = unreferenced(&matches);
     if offenders.is_empty() {
         println!("marker lint OK: every deferred-work marker references an issue");
         return ExitCode::SUCCESS;
@@ -51,6 +34,30 @@ pub fn run(root: &Path) -> ExitCode {
         offenders.len()
     );
     ExitCode::FAILURE
+}
+
+/// The markers of the repository at `root` that name no issue, as `git grep` lists them. It
+/// searches the tracked files, and the untracked ones git does not ignore, so that a new file is
+/// linted before it is added.
+fn offenders(root: &Path) -> Result<Vec<String>, String> {
+    let output = Command::new("git")
+        .args(["grep", "--untracked", "-nIE", PATTERN, "--"])
+        .args(EXEMPT)
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("cannot run git grep: {e}"))?;
+    // git grep exits with 1 when nothing matches, and above 1 on an error.
+    if !matches!(output.status.code(), Some(0 | 1)) {
+        return Err(format!(
+            "git grep failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let matches = String::from_utf8_lossy(&output.stdout);
+    Ok(unreferenced(&matches)
+        .into_iter()
+        .map(str::to_string)
+        .collect())
 }
 
 /// The lines of `git grep` output whose marker names no issue: no `#` followed by a digit.
@@ -69,7 +76,36 @@ fn references_issue(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::unreferenced;
+    use std::fs;
+    use std::process::Command;
+
+    use super::{offenders, unreferenced};
+
+    /// A marker stands alone, Markdown is prose, and a file not yet added is linted too.
+    #[test]
+    fn finds_the_markers_of_a_repository() {
+        let dir = std::env::temp_dir().join(format!("xtask-lint-todo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("a scratch directory");
+        let init = Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&dir)
+            .status()
+            .expect("git runs");
+        assert!(init.success());
+        for (name, text) in [
+            ("open.rs", "// TODO: later\n"),
+            ("tracked.rs", "// FIXME(#12): after the codec lands\n"),
+            ("bytes.rs", "const MAGIC: &[u8] = b\"XXXX\";\n"),
+            ("words.rs", "// TODOS and XXXL are words, not markers\n"),
+            ("notes.md", "TODO: prose\n"),
+        ] {
+            fs::write(dir.join(name), text).expect("a scratch file");
+        }
+        let found = offenders(&dir);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(found, Ok(vec!["open.rs:1:// TODO: later".to_string()]));
+    }
 
     #[test]
     fn a_marker_must_name_its_issue() {
