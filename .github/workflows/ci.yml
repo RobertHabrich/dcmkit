@@ -1,8 +1,11 @@
 # GitHub Actions CI for the DICOM library.
 #
 # Design:
+#   - Runs on every PR, and weekly on `main` for what changes without a commit: a new RustSec
+#     advisory for cargo-deny, a moved download (#103). Not after a merge (#109): a PR is brought
+#     up to date with `main` before it merges, so `main` then holds the tree its run tested.
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny).
-#   - `test` runs on Linux for every PR and push (a required check).
+#   - `test` runs on Linux for every PR (a required check).
 #   - Windows and macOS run in cross.yml: monthly, on demand, and on PRs labelled `ci:cross`.
 #   - `coverage` produces an lcov artifact (wire up Codecov later if desired) and fails below a
 #     line-coverage floor, ratcheted up by hand as coverage grows.
@@ -15,8 +18,9 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1" # Mondays 04:17 UTC
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
