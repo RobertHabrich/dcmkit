@@ -1,60 +1,70 @@
 # Git & Pull-Request Workflow
 
-How we work with the repository. Split of responsibility: **Claude prepares; you own every
-commit; Claude handles push/PR/merge under the standing rules below.**
+How we work with the repository. Split of responsibility: **Claude implements, reviews, and
+commits through agents; you take the important decisions and get one summary per task; Claude
+handles push/PR/merge under the standing rules below.** The same split as in Medical Test DB.
 
 ## Principles
-- **You author every commit.** Claude never runs `git commit` — it stages changes and proposes a
-  message; you commit (in the VS Code Source Control UI or via CLI).
-- **Every change lands via a short-lived branch + GitHub Pull Request (PR).** `main` is protected:
-  no direct pushes, required status checks must pass before merge.
-- **Linear history.** Merges use **rebase-and-merge** (GitHub) — your curated commits land as-is.
-  **No squash** (it would discard the per-commit structure you built).
+- **Claude authors the commits**, through the agent workflow in
+  [.claude/agents/README.md](../../.claude/agents/README.md). An implementer commits, and a
+  reviewer checks the commits before they are pushed. You are asked for important decisions as
+  they come up, and you get the task's summary with its PR.
+- **Every change lands via a short-lived branch + GitHub Pull Request (PR).** No direct pushes to
+  `main`; checks must pass before merge.
+- **Linear history.** Merges use **rebase-and-merge** (GitHub), so the commits land as they are.
+  **No squash**: it would discard the per-commit structure.
 
 ## Branching
-- **One branch per task.** Name: `<type>/<issue>-<slug>` — e.g. `feat/12-explicit-vr-le-parser`,
-  `chore/3-github-ci`.
-- Branch from an up-to-date `main`. Delete the branch after merge.
+- **One task = one GitHub issue = one branch = one PR.** Branch name: `<type>/<issue>-<slug>`,
+  e.g. `feat/12-explicit-vr-le-parser`, `ci/2-pin-actions`.
+- The implementer's worktree starts at the freshly fetched `origin/main` (or the issue's branch,
+  when an ADR is committed there first). Its branch is pushed under the issue's branch name.
+  Delete the branch after merge.
 
-## 1. Implementation phase (Claude)
-- Claude implements as much of the task as makes sense, **ignoring commit boundaries while coding**.
-- Claude maintains a **commit plan**: an ordered list of logical commits (the paths/hunks each
-  covers + a proposed Conventional Commit message), kept current as work proceeds.
-- The **Definition of Done** (see `CLAUDE.md`) must be green before review: `fmt --check`,
-  `clippy -D warnings`, tests, public-API docs, `cargo deny check`. `cargo xtask check` runs these
-  with the rest of a PR's CI checks (`xtask/src/check.rs`), and names any it had to skip.
-- Optional quality gate: Claude runs `/code-review` on the working diff and addresses findings
-  before handing over.
-
-## 2. Commit phase (you drive, one commit at a time)
-For each commit in the plan, in order:
-1. Claude stages exactly its paths/hunks (`git add <paths>`, or a prepared patch via
-   `git apply --cached`). Staged files appear under **Staged Changes** in VS Code.
-2. Claude gives a high-level description of the change and the proposed message.
-3. You review the staged diff in VS Code, adjust the code directly or give feedback in chat
-   (Claude revises and re-stages), then **commit**.
+## 1. Implementation and review (agents)
+- The implementer implements as much of the task as makes sense, **ignoring commit boundaries
+  while coding**, and keeps a **commit plan**: an ordered list of logical commits.
+- The **Definition of Done** (see `CLAUDE.md`) must be green before committing:
+  `cargo xtask check` runs it with the rest of a PR's CI checks (`xtask/src/check.rs`), and names
+  any step it had to skip. The implementer then commits per the plan, each commit building.
+- The reviewer reviews the commits. Until the branch is pushed, fixes are folded into the
+  commits they belong to.
+- **Decision tasks** (ADRs) are worked out with you in the main session. Claude commits the ADR on
+  the issue's branch once you accept it.
 
 **Commit messages:** [Conventional Commits](https://www.conventionalcommits.org), **no trailers**
-(no co-author line). Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`, `ci`,
-`build`. Scope = crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
+(no co-author line), authored under the owner's git identity from git config, never overridden.
+Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`, `ci`, `build`. Scope =
+crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
 
-## 3. Push / CI / merge (Claude drives — standing authorization)
-- Once all of a task's commits exist, Claude **pushes the branch and opens the PR** (body:
-  summary, linked issue and any `REQ-IDs`, test notes).
-- Claude **watches the checks and merges on green** — `gh pr merge <n> --rebase --delete-branch`,
-  **no further approval needed** (your standing rule: "merge once CI is green"). GitHub's own
-  auto-merge is unavailable on the free private plan (see Repository setup), so this is done
-  manually rather than armed ahead of time.
+## 2. Push / CI / merge (Claude drives, standing authorization)
+- Once the review is clean and the gate green, Claude **pushes the branch and opens the PR**. Its
+  body is the task's **summary** (format in the
+  [agents README](../../.claude/agents/README.md#summary): `Closes #NN`, `REQ-IDs`, the agent
+  review, test notes), and you get the same summary in chat.
+- Claude switches on the desktop app's **Auto-fix** for every PR it opens: the app wakes Claude
+  on CI failures, merge conflicts, and review comments. Claude does not poll CI.
+- Claude **merges on green** with `gh pr merge <n> --rebase --delete-branch`, **no further
+  approval needed**: at the start of your next message Claude checks the open PR and merges it if
+  all checks passed, unless that message objects or asks for changes. GitHub's own auto-merge is
+  not used (see Repository setup).
+  - Checks still pending: Claude says so, and merges at your following message.
+  - Checks red: Claude fixes them first.
+  - No new task starts while a task's PR is open.
+  - **Dependabot's PRs** (action pins) merge by the same rule, after a review of the bump: each
+    SHA resolves to its tag, and the release notes of a major bump are read.
 - **When CI cannot run** (the month's Actions minutes are used up): Claude runs `cargo xtask check`
   and merges only with your explicit OK, naming what it could not check (a skipped step, Miri,
   Windows/macOS).
-- **Failing checks:** Claude diagnoses, prepares follow-up fix commits (same commit-phase process —
-  you commit), re-pushes; then re-checks and merges on green. **No force-push** to a branch under
-  review unless you ask.
-- If `main` advanced, Claude **rebases the branch on `main`** before merge to keep history linear,
-  and merges only once CI is green on the rebased branch: CI does not run again on `main` after a
-  merge (#109), so the tree that lands must be the tree that was tested. A weekly scheduled run on
-  `main` catches what changes without a commit (new advisories, moved downloads).
+- **Commits after the push** (failing checks, also when Auto-fix woke Claude, and changes you
+  request) are new commits. Each round is reviewed by the reviewer agent and passes the gate before
+  it is pushed, as one push, and is posted as a PR comment. Then the PR merges on green.
+- If `main` advanced, Claude **rebases the branch on `main`** before merge
+  (`--force-with-lease`), re-runs the gate, and merges only once CI is green on the rebased branch:
+  CI does not run again on `main` after a merge (#109), so the tree that lands must be the tree
+  that was tested. A rebase with conflicts goes to you first, and its resolution is reviewed. A
+  weekly scheduled run on `main` catches what changes without a commit (new advisories, moved
+  downloads).
 - **Windows/macOS** run monthly and on demand, not on every PR or merge, to save billed minutes
   (`.github/workflows/cross.yml`, #109). For a platform-sensitive change (paths, file I/O, line
   endings, `cfg(windows)`/`cfg(unix)`), Claude adds the **`ci:cross`** label to the PR, which runs
@@ -63,23 +73,25 @@ For each commit in the plan, in order:
   (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
   merge then also waits for it.
-- After merge: delete the branch, close the issue, and confirm `main` holds the tested tree.
+- After merge: the branch is deleted, the issue closed (`Closes #NN`), and `main` confirmed to hold
+  the tested tree. The agent's worktree and its local branch are removed once the files the branch
+  changed match `origin/main`. That check covers the `git branch -D`, which rebase-and-merge's new
+  SHAs require.
 
 ## Guardrails (Claude will not, without asking)
-- Never `git commit`, never merge with failing/pending checks, never force-push a branch under review.
-- Any history rewrite on a shared/pushed branch, or any destructive git operation, is confirmed first.
+- Never commit to `main` directly, never merge with failing or pending checks, never force-push a
+  pushed branch except for the rebase onto `main` above.
+- Any other history rewrite on a pushed branch, or any other destructive git operation (beyond the
+  after-merge cleanup above), is confirmed first.
 
-## Repository setup (one-time) — current state: `RobertHabrich/dicom`, private
-- Created initialized with a README so `main` has a base; our work lands as PRs on top. (No DCO /
-  sign-off is used on this project.)
-- **Merge style:** repo is set **rebase-only** (squash and merge-commit disabled) with
-  **delete-branch-on-merge** — so history stays linear and branches self-clean.
-- **Branch protection + GitHub auto-merge are NOT available** on a private repo on the free plan
-  (they need GitHub Pro or a public repo). So `main` is not GitHub-enforced-protected; the
-  "merge only on green" rule is enforced **by convention** (Claude never merges with failing/pending
-  checks). If the repo is upgraded to Pro or made public, add real branch protection (require
-  `check`/`test`/`corpus`, linear history, no direct pushes) and switch to GitHub auto-merge.
-
-## Until the GitHub repository exists
-Push / PR / merge steps are deferred. Locally we still branch per task and prepare commits the same
-way; landing to `main` happens once the remote and CI exist.
+## Repository setup (one-time): current state of `RobertHabrich/dicom`, private
+- Created initialized with a README so `main` has a base; our work lands as PRs on top. No DCO /
+  sign-off.
+- **Merge style:** **rebase-only** (squash and merge-commit disabled) with
+  **delete-branch-on-merge**.
+- **Branch protection + GitHub auto-merge are NOT available** on a private repo on the free plan.
+  Without branch protection there are no *required* checks, so GitHub auto-merge would not wait for
+  CI; it stays off, and "merge only on green" is enforced **by convention**. If the repo moves to
+  GitHub Pro (or becomes public), add real branch protection (require `check`, `test`, and
+  `corpus`, the jobs of `.github/workflows/ci.yml`; linear history; no direct pushes) and arm
+  GitHub auto-merge (rebase) on each PR.

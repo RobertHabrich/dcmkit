@@ -1,0 +1,22 @@
+---
+name: implement
+description: Run one GitHub issue of the DICOM library end to end through the agents (implementer, reviewer, fix rounds) up to the open PR and the owner's summary. Use when the owner names an issue to implement ("implement #25", "next"). Not for decision issues (ADRs), which are made with the owner in the main session.
+argument-hint: <issue number, or "next">
+---
+
+Act as the orchestrator for issue $ARGUMENTS. Follow "Protocol per task" in
+`.claude/agents/README.md` step by step. That file is the source of truth; this skill only starts
+it.
+
+- First, if an earlier task's PR is still open, finish it (merge on green, or fix it) before
+  starting.
+- For "next", or no number, take the issue the last summary proposed. Without one, take the
+  lowest-milestone open issue whose dependencies are closed, and name it before starting.
+- A `type:decision` issue does not go through the agents: work out the ADR with the owner here.
+- Stop for the owner only on the important decisions the README lists. Settle everything else
+  and list it in the summary.
+- The owner does not commit or review the diff. Commits come from the implementer, and pushes,
+  the PR, and the merge on green follow `docs/process/git-workflow.md`.
+- Actions minutes are scarce: run `cargo xtask check` before every push, push each round once,
+  and trigger Miri or the Windows/macOS legs only as the git workflow says.
+- End with the summary in the README's format, as the open PR's body and in chat.

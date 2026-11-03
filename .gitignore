@@ -1,2 +1,5 @@
 # Cargo build output.
 /target
+
+# Git worktrees of sub-agents (.claude/agents/README.md).
+/.claude/worktrees/

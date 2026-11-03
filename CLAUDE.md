@@ -50,8 +50,11 @@ denied in CI) keep unfinished stubs out of `main`.
 ## Process
 - **Roadmap:** [docs/roadmap.md](docs/roadmap.md) — versioned milestones 0.1 → 0.5 (MVP) → 1.0
   with exit criteria; GitHub milestones mirror it.
-- **Git & merge workflow:** [docs/process/git-workflow.md](docs/process/git-workflow.md) — you
-  author every commit; Claude prepares, then handles push/PR/merge (rebase-and-merge, auto-merge on green).
+- **Git & merge workflow:** [docs/process/git-workflow.md](docs/process/git-workflow.md) — Claude
+  implements, reviews, and commits through agents, and asks you only for important decisions; you
+  get one summary per task with its PR, which Claude merges on green (rebase-and-merge).
+- **Agents:** [.claude/agents/README.md](.claude/agents/README.md) — the orchestrator's protocol
+  per task (`/implement <issue>`), what counts as an important decision, the summary's format.
 - **Requirements & tasks:** [docs/process/requirements-and-tasks.md](docs/process/requirements-and-tasks.md)
   — `REQ-IDs` in `spec/` (the standard-anchored "what") vs. GitHub-issue tasks (one branch/PR each).
 
