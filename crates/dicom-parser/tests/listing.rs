@@ -1,19 +1,27 @@
-//! Golden-file tests of the `dcmdump` listing: one synthetic fixture per feature, built by the
-//! library and read back, whose listing must equal `tests/golden/<name>.txt`.
+//! Golden-file tests of the data-set listing (`dicom_object::listing`, as `dcmdump` prints it)
+//! of files the reader read: one synthetic fixture per feature, written and read back, whose
+//! listing must equal `tests/golden/<name>.txt`.
 //!
 //! After an intended change of the listing, regenerate the files with
-//! `DCMDUMP_BLESS=1 cargo test -p dcmdump --test golden`, and review the diff.
+//! `LISTING_BLESS=1 cargo test -p dicom-parser --test listing`, and review the diff.
 
 use std::path::PathBuf;
 
-use dcmdump::format_file;
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::{tags, uids};
 use dicom_encoding::{
     EncodeOptions, SequenceLength, TransferSyntax, swap_value_bytes, uses_long_length_form,
 };
+use dicom_object::listing::Listing;
 use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
-use dicom_parser::{Implementation, WriteOptions, read_file, write_file};
+use dicom_parser::{
+    Implementation, ReadOptions, WriteOptions, read_file, read_file_with, write_file,
+};
+
+/// The listing of `file`.
+fn format_file(file: &DicomFile<'_>) -> String {
+    Listing::file(file).to_string()
+}
 
 /// A fixed implementation identity, so that the listings do not change with the crate version.
 fn write_options() -> WriteOptions {
@@ -21,7 +29,7 @@ fn write_options() -> WriteOptions {
     WriteOptions::new().with_implementation(identity)
 }
 
-/// Compares `actual` with the golden file `name`, or rewrites it when `DCMDUMP_BLESS` is set.
+/// Compares `actual` with the golden file `name`, or rewrites it when `LISTING_BLESS` is set.
 fn assert_golden(name: &str, actual: &str) {
     let path: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
@@ -31,12 +39,12 @@ fn assert_golden(name: &str, actual: &str) {
     ]
     .iter()
     .collect();
-    if std::env::var_os("DCMDUMP_BLESS").is_some() {
+    if std::env::var_os("LISTING_BLESS").is_some() {
         std::fs::write(&path, actual).expect("writes the golden file");
         return;
     }
     let expected = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e} (DCMDUMP_BLESS=1 creates it)", path.display()));
+        .unwrap_or_else(|e| panic!("{}: {e} (LISTING_BLESS=1 creates it)", path.display()));
     assert!(
         expected == actual,
         "{name}: the listing differs from {}\n--- expected\n{expected}--- actual\n{actual}",
@@ -101,7 +109,7 @@ fn listing(
 
 #[test]
 fn nested_sequences() {
-    // Covers: REQ-TOOL-0002
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0002
     // Two levels of nesting, an empty item and an empty sequence, all of undefined length: the
     // listing is the same in either length form (PS3.5 §7.5).
     let image = dataset([
@@ -144,7 +152,7 @@ fn nested_sequences() {
 
 #[test]
 fn keywords_and_private_and_unknown_tags() {
-    // Covers: REQ-TOOL-0002
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0002
     let set = with_sop_common([
         // A group length other than (0002,0000), retired (PS3.5 §7.2).
         DataElement::bytes(
@@ -173,7 +181,7 @@ fn keywords_and_private_and_unknown_tags() {
 
 #[test]
 fn encapsulated_pixel_data_fragments() {
-    // Covers: REQ-TOOL-0002
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0002
     // Two frames in three fragments (PS3.5 Annex A.4): the first frame spans two, so the second
     // starts after two items of 8 + 6 and 8 + 4 bytes.
     let pixels = EncapsulatedPixelData::new(
@@ -216,7 +224,7 @@ fn transfer_syntax_fixture() -> Dataset<'static> {
 
 #[test]
 fn implicit_vr_little_endian() {
-    // Covers: REQ-TOOL-0002
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0002
     // No VR is encoded (PS3.5 Annex A.1): the listing names the ones reading resolved, here the
     // same as the explicit encoding's.
     let text = listing(
@@ -235,7 +243,7 @@ fn implicit_vr_little_endian() {
 
 #[test]
 fn explicit_vr_little_endian() {
-    // Covers: REQ-TOOL-0002
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0002
     let text = listing(
         transfer_syntax_fixture(),
         TransferSyntax::ExplicitVrLittleEndian,
@@ -246,7 +254,7 @@ fn explicit_vr_little_endian() {
 
 #[test]
 fn deflated_explicit_vr_little_endian() {
-    // Covers: REQ-TOOL-0002
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0002
     let text = listing(
         transfer_syntax_fixture(),
         TransferSyntax::DeflatedExplicitVrLittleEndian,
@@ -267,7 +275,7 @@ fn deflated_explicit_vr_little_endian() {
 
 #[test]
 fn explicit_vr_big_endian() {
-    // Covers: REQ-TOOL-0002
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0002
     // Big endian is never written (it is retired, PS3.5 Annex A.3), so the data set is encoded
     // here; the File Meta Information is always Explicit VR Little Endian (PS3.10 §7.1), and is
     // the writer's with its Transfer Syntax UID replaced by one of the same length.
@@ -352,4 +360,33 @@ fn encode_big_endian(set: &Dataset<'_>, out: &mut Vec<u8>) {
 
 fn be_u32(length: usize) -> [u8; 4] {
     u32::try_from(length).expect("fits").to_be_bytes()
+}
+
+#[test]
+fn a_bare_data_set_lists_only_what_the_input_holds() {
+    // Covers: REQ-OBJ-0012, REQ-TOOL-0001, REQ-PARSE-0007
+    let raw = ReadOptions::new().with_allow_raw(true);
+    let patient_name = [&[0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0][..], b"DOE^JOHN"].concat();
+
+    // Implicit VR LE, no File Meta group: the Transfer Syntax UID the reader adds is not listed.
+    let file = read_file_with(&patient_name, raw).expect("reads raw");
+    let text = format_file(&file);
+    assert!(
+        text.contains(&format!(
+            "# No Part-10 header; encoding inferred: {}",
+            uids::IMPLICIT_VR_LITTLE_ENDIAN
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("(0002,0010)"), "{text}");
+    assert!(text.contains("(0010,0010) PN"), "{text}");
+
+    // A File Meta group declaring it, in Explicit VR LE: listed as read.
+    let mut declared = vec![0x02, 0x00, 0x10, 0x00, b'U', b'I', 18, 0];
+    declared.extend_from_slice(uids::IMPLICIT_VR_LITTLE_ENDIAN.as_bytes());
+    declared.push(0);
+    declared.extend_from_slice(&patient_name);
+    let text = format_file(&read_file_with(&declared, raw).expect("reads raw"));
+    assert!(text.contains("(0002,0010) UI"), "{text}");
+    assert!(text.contains("(0010,0010) PN"), "{text}");
 }

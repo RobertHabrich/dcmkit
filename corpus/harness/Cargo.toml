@@ -13,7 +13,6 @@ description = "Conformance corpus harness: fetch the manifest's files, check par
 # code for. Like xtask, uses default clippy rather than the workspace pedantic set.
 
 [dependencies]
-dcmdump = { path = "../../tools/dcmdump", version = "0.0.0" }
 dicom-core = { path = "../../crates/dicom-core", version = "0.0.0" }
 dicom-dictionary = { path = "../../crates/dicom-dictionary", version = "0.0.0" }
 dicom-encoding = { path = "../../crates/dicom-encoding", version = "0.0.0" }

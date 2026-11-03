@@ -11,7 +11,7 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-use dcmdump::format_file;
+use dicom_object::listing::Listing;
 use dicom_parser::ReadOptions;
 
 const USAGE: &str = "usage: dcmdump [--strict] <file.dcm>
@@ -84,7 +84,9 @@ fn main() -> ExitCode {
             for warning in &file.warnings {
                 eprintln!("dcmdump: warning: {warning}");
             }
-            print!("{}", format_file(&file));
+            // Rendered whole first, so stdout gets it in one write rather than line by line.
+            let listing = Listing::file(&file).to_string();
+            print!("{listing}");
             ExitCode::SUCCESS
         }
         Err(err) => {
