@@ -265,6 +265,12 @@ fn records(listing: &str, dialect: Dialect) -> Result<Vec<Record>, String> {
         }
         let indent = line.len() - line.trim_start().len();
         let text = line.trim_start();
+        // Our fragment list beneath encapsulated Pixel Data: its line already summarizes it.
+        if dialect == Dialect::Ours
+            && (text.starts_with("> offset table ") || text.starts_with("> fragment "))
+        {
+            continue;
+        }
         let Some(section) = section else {
             return Err(context("element before any section header"));
         };
@@ -391,15 +397,17 @@ fn logical_lines(listing: &str, dialect: Dialect) -> Vec<(usize, String)> {
 }
 
 /// Whether an element line starts a bracketed text value: `(gggg,eeee) VR [` for DCMTK, and
-/// `(gggg,eeee) VR #len [` for ours.
+/// `(gggg,eeee) VR Keyword #len [` for ours.
 fn opens(line: &str, dialect: Dialect) -> bool {
-    let Some(rest) = line.trim_start().get(15..) else {
+    let line = line.trim_start();
+    let Some(rest) = line.get(15..).filter(|_| line.starts_with('(')) else {
         return false;
     };
     match dialect {
         Dialect::Dcmtk => rest.starts_with('['),
         Dialect::Ours => rest
-            .strip_prefix('#')
+            .split_once(' ')
+            .and_then(|(_keyword, r)| r.trim_start().strip_prefix('#'))
             .and_then(|r| r.split_once(' '))
             .is_some_and(|(_, value)| value.trim_start().starts_with('[')),
     }
@@ -477,8 +485,12 @@ fn parse_tag(text: &str) -> Option<Tag> {
     ))
 }
 
-/// Ours: `#len  [text]` or `#len  <n bytes>`; `(N items)`; `(encapsulated: …)`.
+/// Ours: a one-word keyword column, then `#len  [text]` or `#len  <n bytes>`; `(N items)`;
+/// `(encapsulated: …)`. The keyword is not compared: DCMTK's dictionary is of another edition,
+/// and names private tags from its private dictionary.
 fn parse_ours(tag: Tag, vr: String, rest: &str) -> Option<Line> {
+    let (_keyword, rest) = rest.split_once(' ')?;
+    let rest = rest.trim_start();
     if let Some(counts) = rest.strip_prefix('(') {
         let counts = counts.strip_suffix(')')?;
         if let Some(summary) = counts.strip_prefix("encapsulated: ") {
@@ -641,17 +653,71 @@ mod tests {
 
     /// The same file in our listing.
     const OURS: &str = "# File Meta Information
-(0002,0010) UI #20     [1.2.840.10008.1.2.1]
+(0002,0010) UI TransferSyntaxUID            #20     [1.2.840.10008.1.2.1]
 # Data Set
-(0008,0005) CS #10     [ISO_IR 100]
-(0008,1140) SQ (2 items)
+(0008,0005) CS SpecificCharacterSet         #10     [ISO_IR 100]
+(0008,1140) SQ ReferencedImageSequence      (2 items)
   > item 0
-    (0008,1155) UI #6      [1.2.3]
+    (0008,1155) UI ReferencedSOPInstanceUID     #6      [1.2.3]
   > item 1
-(0010,0010) PN #0      []
-(0028,0010) US #2      <2 bytes>
-(7FE0,0010) OB (encapsulated: 2 fragments, 6 bytes, offset table with 2 entries)
+(0010,0010) PN PatientName                  #0      []
+(0028,0010) US Rows                         #2      <2 bytes>
+(7FE0,0010) OB PixelData                    (encapsulated: 2 fragments, 6 bytes, offset table with 2 entries)
+  > offset table #8 [0\\14]
+  > fragment 0 #4
+  > fragment 1 #2
 ";
+
+    /// The file both listings above describe, as the library holds it.
+    fn file() -> dicom_object::DicomFile<'static> {
+        use dicom_core::Vr;
+        use dicom_dictionary::{tags, uids};
+        use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
+        let mut meta = Dataset::new();
+        let ts = format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN);
+        meta.insert(DataElement::bytes(
+            tags::TRANSFER_SYNTAX_UID,
+            Vr::Ui,
+            ts.into_bytes(),
+        ));
+        let mut item = Dataset::new();
+        item.insert(DataElement::bytes(
+            tags::REFERENCED_SOP_INSTANCE_UID,
+            Vr::Ui,
+            b"1.2.3\0".to_vec(),
+        ));
+        let mut set = Dataset::new();
+        set.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            b"ISO_IR 100".to_vec(),
+        ));
+        set.insert(DataElement::sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            vec![item, Dataset::new()],
+        ));
+        set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, Vec::new()));
+        set.insert(DataElement::bytes(
+            tags::ROWS,
+            Vr::Us,
+            512_u16.to_le_bytes().to_vec(),
+        ));
+        set.insert(DataElement::encapsulated_pixel_data(
+            EncapsulatedPixelData::new(
+                vec![0, 14],
+                vec![vec![0xFF, 0xD8, 0xFF, 0xE0], vec![0xFF, 0xD9]],
+            ),
+        ));
+        DicomFile::new(FileMeta::new(meta), set)
+    }
+
+    #[test]
+    fn the_listing_dcmdump_prints_is_the_one_parsed_here() {
+        // The dialect parsed as ours is dcmdump's own: a change to its listing fails here first.
+        let listing = dcmdump::format_file(&file());
+        assert_eq!(listing, OURS);
+        compare(&listing, DCMTK, Corrections::None).expect("parity");
+    }
 
     #[test]
     fn equivalent_listings_are_at_parity() {
@@ -675,7 +741,10 @@ mod tests {
 
     #[test]
     fn a_missing_element_is_reported() {
-        let ours = OURS.replace("(0028,0010) US #2      <2 bytes>\n", "");
+        let ours = OURS.replace(
+            "(0028,0010) US Rows                         #2      <2 bytes>\n",
+            "",
+        );
         let err = compare(&ours, DCMTK, Corrections::None).unwrap_err();
         assert!(
             err.contains("(0028,0010)") || err.contains("(7FE0,0010)"),
@@ -686,13 +755,13 @@ mod tests {
     #[test]
     fn multi_line_values_dicomdir_comments_and_dcmtk_corrections_are_normalized() {
         let ours = "# Data Set
-(0004,1220) SQ (1 item)
+(0004,1220) SQ DirectoryRecordSequence      (1 item)
   > item 0
-    (0008,0081) ST #11     [Line\r
+    (0008,0081) ST InstitutionAddress           #11     [Line\r
 Two
 ]
-    (0008,0018) UI #7      [1.2 3.4]
-    (0028,1101) US #5      <5 bytes>
+    (0008,0018) UI SOPInstanceUID               #7      [1.2 3.4]
+    (0028,1101) US RedPaletteColorLookupTableDescriptor #5      <5 bytes>
 ";
         let dcmtk = "# Dicom-Data-Set
 (0004,1220) SQ (Sequence with explicit length #=1)      #  40, 1 DirectoryRecordSequence
@@ -717,8 +786,7 @@ Two
     #[test]
     fn multi_vr_and_private_elements_follow_the_rules() {
         // (0028,0106) is "US or SS": either resolution agrees if the length does.
-        let ours =
-            "# Data Set\n(0028,0106) US #2      <2 bytes>\n(0009,1001) UN #4      <4 bytes>\n";
+        let ours = "# Data Set\n(0028,0106) US SmallestImagePixelValue      #2      <2 bytes>\n(0009,1001) UN <private>                    #4      <4 bytes>\n";
         let dcmtk = "# Dicom-Data-Set\n(0028,0106) SS -1                                      #   2, 1 SmallestImagePixelValue\n(0009,1001) SL 7                                       #   4, 1 PrivateThing\n";
         compare(ours, dcmtk, Corrections::None).expect("tolerated");
         // But not a VR the dictionary does not list for the element.

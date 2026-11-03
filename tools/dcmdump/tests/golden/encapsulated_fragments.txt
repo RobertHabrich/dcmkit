@@ -1,0 +1,18 @@
+# File Meta Information
+(0002,0001) OB FileMetaInformationVersion   #2      <2 bytes>
+(0002,0002) UI MediaStorageSOPClassUID      #26     [1.2.840.10008.5.1.4.1.1.7]
+(0002,0003) UI MediaStorageSOPInstanceUID   #12     [1.2.3.4.5.6]
+(0002,0010) UI TransferSyntaxUID            #22     [1.2.840.10008.1.2.4.50]
+(0002,0012) UI ImplementationClassUID       #8      [1.2.3.4]
+(0002,0013) SH ImplementationVersionName    #6      [GOLDEN]
+# Data Set
+(0008,0016) UI SOPClassUID                  #26     [1.2.840.10008.5.1.4.1.1.7]
+(0008,0018) UI SOPInstanceUID               #12     [1.2.3.4.5.6]
+(0028,0008) IS NumberOfFrames               #2      [2]
+(0028,0010) US Rows                         #2      <2 bytes>
+(0028,0011) US Columns                      #2      <2 bytes>
+(7FE0,0010) OB PixelData                    (encapsulated: 3 fragments, 14 bytes, offset table with 2 entries)
+  > offset table #8 [0\26]
+  > fragment 0 #6
+  > fragment 1 #4
+  > fragment 2 #4

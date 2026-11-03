@@ -19,5 +19,8 @@ dicom-dictionary = { path = "../../crates/dicom-dictionary", version = "0.0.0" }
 dicom-object = { path = "../../crates/dicom-object", version = "0.0.0" }
 dicom-parser = { path = "../../crates/dicom-parser", version = "0.0.0" }
 
+[dev-dependencies]
+dicom-encoding = { path = "../../crates/dicom-encoding", version = "0.0.0" }
+
 [lints]
 workspace = true
