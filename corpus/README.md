@@ -102,8 +102,11 @@ the first difference is reported with both sides.
 
 What is ignored, because it is presentation rather than content:
 
+- The keyword columns of both listings: DCMTK's dictionary is of another edition, and names
+  private tags from its private dictionary where ours marks them `<private>`. Our fragment list
+  (`> offset table`, `> fragment N` lines), which the summary on the Pixel Data line states.
 - DCMTK's section headers, `# Used TransferSyntax`, and the `#  offset=$…` comments it prints
-  inside a DICOMDIR; its keyword and VM columns; its item and delimitation lines, whose
+  inside a DICOMDIR; its VM column; its item and delimitation lines, whose
   information is in the item count; defined versus undefined lengths of sequences and items.
 - File Meta Information Group Length (0002,0000), which our listing omits: it describes the
   encoding, which reading consumes.

@@ -1,0 +1,17 @@
+# File Meta Information
+(0002,0001) OB FileMetaInformationVersion   #2      <2 bytes>
+(0002,0002) UI MediaStorageSOPClassUID      #26     [1.2.840.10008.5.1.4.1.1.7]
+(0002,0003) UI MediaStorageSOPInstanceUID   #12     [1.2.3.4.5.6]
+(0002,0010) UI TransferSyntaxUID            #20     [1.2.840.10008.1.2.1]
+(0002,0012) UI ImplementationClassUID       #8      [1.2.3.4]
+(0002,0013) SH ImplementationVersionName    #6      [GOLDEN]
+# Data Set
+(0008,0000) UL GroupLength                  #4      <4 bytes>
+(0008,0016) UI SOPClassUID                  #26     [1.2.840.10008.5.1.4.1.1.7]
+(0008,0018) UI SOPInstanceUID               #12     [1.2.3.4.5.6]
+(0009,0010) LO PrivateCreator               #8      [ACME 1.0]
+(0009,1001) SH <private>                    #6      [SECRET]
+(0010,0001) UN <unknown>                    #2      <2 bytes>
+(0010,0010) PN PatientName                  #8      [DOE^JANE]
+(0028,0020) UN <unnamed>                    #4      <4 bytes>
+(6002,0010) US OverlayRows                  #2      <2 bytes>

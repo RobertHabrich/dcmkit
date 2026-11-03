@@ -3,3 +3,5 @@ standard/**/*.xml linguist-vendored
 standard/**/*.TXT linguist-vendored
 crates/dicom-dictionary/src/generated/*.rs linguist-generated
 crates/dicom-object/src/generated/*.rs linguist-generated
+# Golden listings are compared byte for byte: LF on every platform.
+tools/dcmdump/tests/golden/*.txt text eol=lf

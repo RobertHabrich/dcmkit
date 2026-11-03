@@ -1,0 +1,20 @@
+# File Meta Information
+(0002,0001) OB FileMetaInformationVersion   #2      <2 bytes>
+(0002,0002) UI MediaStorageSOPClassUID      #26     [1.2.840.10008.5.1.4.1.1.7]
+(0002,0003) UI MediaStorageSOPInstanceUID   #12     [1.2.3.4.5.6]
+(0002,0010) UI TransferSyntaxUID            #20     [1.2.840.10008.1.2.1]
+(0002,0012) UI ImplementationClassUID       #8      [1.2.3.4]
+(0002,0013) SH ImplementationVersionName    #6      [GOLDEN]
+# Data Set
+(0008,0016) UI SOPClassUID                  #26     [1.2.840.10008.5.1.4.1.1.7]
+(0008,0018) UI SOPInstanceUID               #12     [1.2.3.4.5.6]
+(0008,1115) SQ ReferencedSeriesSequence     (2 items)
+  > item 0
+    (0008,1140) SQ ReferencedImageSequence      (1 item)
+      > item 0
+        (0008,1150) UI ReferencedSOPClassUID        #26     [1.2.840.10008.5.1.4.1.1.7]
+        (0008,1155) UI ReferencedSOPInstanceUID     #14     [1.2.3.4.5.6.7]
+    (0020,000E) UI SeriesInstanceUID            #10     [1.2.3.4.5]
+  > item 1
+(0010,0020) LO PatientID                    #4      [ID42]
+(0040,0275) SQ RequestAttributesSequence    (0 items)
