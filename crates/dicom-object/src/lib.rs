@@ -17,6 +17,9 @@
 //! [`as_f64s`](DataElement::as_f64s), [`as_tags`](DataElement::as_tags), … — borrowed from the
 //! value field where its alignment allows.
 //!
+//! [`listing::Listing`] renders a file or data set as the human-readable listing `dcmdump`
+//! prints, one line per element.
+//!
 //! Every type carries the lifetime `'a` of the buffer its values may borrow from: the parser
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
 //! it must (byte-swapped binary values, deflated data sets). Call `into_owned()` on any of them
@@ -30,6 +33,7 @@ mod encapsulated;
 mod file;
 mod file_meta;
 mod generated;
+pub mod listing;
 mod number;
 mod numeric;
 mod person_name;
