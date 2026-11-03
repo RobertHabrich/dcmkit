@@ -7,7 +7,7 @@
 - statement: The `dcmdump` tool shall read a Part-10 file and print each File Meta and data-set element with its tag, VR, value length, and a value preview.
 
 ## REQ-TOOL-0002 — dcmdump for all supported transfer syntaxes and nesting
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.5, Annex A; PS3.6 §6
 - statement: The `dcmdump` tool shall dump files in every supported transfer syntax, render sequences and items with nesting indentation, show the dictionary keyword for known tags and mark private and unknown tags, and print encapsulated pixel data as its fragment list.

@@ -63,16 +63,35 @@ cargo deny check
 
 ## Try it
 
-`dcmdump` prints the File Meta Information and data set of a Part-10 DICOM file:
+`dcmdump` prints the File Meta Information and data set of a DICOM file, one line per element
+with its tag, VR, dictionary keyword, value length and a value preview:
 
 ```bash
 cargo run -p dcmdump -- path/to/file.dcm
+cargo run -p dcmdump -- --strict path/to/file.dcm   # fail on non-conformant encoding
 ```
 
-Supported transfer syntaxes: Explicit VR Little Endian and Implicit VR Little Endian; other
-transfer syntaxes are reported as unsupported. Sequences (defined and undefined length, nested)
-are listed with their items; encapsulated pixel data is summarized as its offset table and
-fragments (the compressed bit stream is not decoded).
+```text
+(0008,1140) SQ ReferencedImageSequence      (1 item)
+  > item 0
+    (0008,1155) UI ReferencedSOPInstanceUID     #14     [1.2.3.4.5.6.7]
+(0009,0010) LO PrivateCreator               #8      [ACME 1.0]
+(0009,1001) SH <private>                    #6      [SECRET]
+(7FE0,0010) OB PixelData                    (encapsulated: 2 fragments, 10 bytes, offset table with 1 entry)
+  > offset table #4 [0]
+  > fragment 0 #6
+  > fragment 1 #4
+```
+
+It reads Implicit VR Little Endian, Explicit VR Little and Big Endian, Deflated Explicit VR Little
+Endian and the encapsulated transfer syntaxes, and a bare data set without the Part-10 header.
+Sequences (defined and undefined length, nested) are listed with their items; private tags are
+marked `PrivateCreator` or `<private>`, and tags the dictionary does not know `<unknown>`;
+encapsulated Pixel Data is listed as its offset table and fragments (the compressed bit stream is
+not decoded). Departures from the encoding rules that reading tolerates, such as odd value
+lengths, are reported on stderr; `--strict` fails on them instead. The listing is for people to
+read, not a stable format to parse; a stable machine-readable format is planned as
+`dcmdump --format json` (#115).
 
 ## License
 
