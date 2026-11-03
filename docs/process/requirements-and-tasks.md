@@ -30,7 +30,8 @@ unit of change.
 ## Task lifecycle → "Done"
 1. Task defined (issue) with scope and linked requirements.
 2. Branch created; implementation done; commit plan prepared.
-3. Commits authored by you, per [git-workflow.md](git-workflow.md).
+3. Committed by the implementer agent and reviewed by the reviewer agent, per
+   [git-workflow.md](git-workflow.md) and [the agents README](../../.claude/agents/README.md).
 4. Pushed, PR opened, **CI green, merged** (rebase-and-merge).
 5. Traceability updated; DoD satisfied; issue closed; branch deleted.
 
