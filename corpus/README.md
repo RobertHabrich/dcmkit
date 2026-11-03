@@ -94,9 +94,10 @@ and is left out. No manifest field: every eligible file must pass.
 
 ## dcmdump parity: normalization rules
 
-Both listings — ours from `dcmdump::format_file`, DCMTK's from `dcmdump -q +L -Un` — are reduced
-to records of *(path, tag, VR, body)*, where the path names the enclosing sequence items and the
-body is a value's length and, for textual VRs, its text; a sequence's item count; or encapsulated
+Both listings — ours from `dicom_object::listing::Listing`, as `dcmdump` prints it, DCMTK's from
+`dcmdump -q +L -Un` — are reduced to records of *(path, tag, VR, body)*, where the path names the
+enclosing sequence items and the body is a value's length and, for textual VRs, its text; a
+sequence's item count; or encapsulated
 Pixel Data's fragment count, total bytes and offset-table entries. Records are compared in order;
 the first difference is reported with both sides.
 

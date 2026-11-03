@@ -17,6 +17,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use dicom_object::listing::Listing;
+
 mod check;
 mod fetch;
 mod manifest;
@@ -211,7 +213,7 @@ fn dump_parity(
         Class::Bad => parity::Corrections::Allowed,
     };
     let result = parity::dcmtk_dump(&options.dcmdump, path)
-        .and_then(|theirs| parity::compare(&dcmdump::format_file(file), &theirs, corrections));
+        .and_then(|theirs| parity::compare(&Listing::file(file).to_string(), &theirs, corrections));
     if !options.report {
         match (&entry.expect.dump, &result) {
             (Some(DumpExpect::Parity(_)), Err(diff)) => {

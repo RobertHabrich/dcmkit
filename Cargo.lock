@@ -66,7 +66,6 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 name = "corpus-harness"
 version = "0.0.0"
 dependencies = [
- "dcmdump",
  "dicom-core",
  "dicom-dictionary",
  "dicom-encoding",
@@ -109,9 +108,6 @@ dependencies = [
 name = "dcmdump"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
  "dicom-object",
  "dicom-parser",
 ]

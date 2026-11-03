@@ -714,7 +714,7 @@ mod tests {
     #[test]
     fn the_listing_dcmdump_prints_is_the_one_parsed_here() {
         // The dialect parsed as ours is dcmdump's own: a change to its listing fails here first.
-        let listing = dcmdump::format_file(&file());
+        let listing = dicom_object::listing::Listing::file(&file()).to_string();
         assert_eq!(listing, OURS);
         compare(&listing, DCMTK, Corrections::None).expect("parity");
     }
