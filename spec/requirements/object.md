@@ -67,7 +67,7 @@
 - statement: The object model shall support inserting, replacing, and removing elements and items, with typed setters that encode values (numeric, string, date/time, person name, UID, sequences) into correctly delimited and padded value fields, using the dictionary VR when the caller does not specify one.
 
 ## REQ-OBJ-0012 — Data set rendering
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7 (informative); PS3.6 §6
 - statement: The library shall provide, as public API, a human-readable rendering of a data set — one line per element with tag, VR, value length, dictionary keyword, and a value preview; sequences and items indented by nesting depth; private and unknown tags marked; encapsulated Pixel Data as its fragment list — so that `dcmdump` and other consumers share one implementation.

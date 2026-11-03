@@ -15,7 +15,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dicom-core` | Primitives: data-element tags, Value Representations and UIDs |
 | `crates/dicom-dictionary` | Data dictionary (PS3.6) generated from the vendored standard |
 | `crates/dicom-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
-| `crates/dicom-object` | In-memory model: data sets, file meta, files |
+| `crates/dicom-object` | In-memory model: data sets, file meta, files; their human-readable listing |
 | `crates/dicom-parser` | Reading Part-10 DICOM files |
 | `tools/dcmdump` | CLI that prints the elements of a DICOM file |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
@@ -91,7 +91,8 @@ encapsulated Pixel Data is listed as its offset table and fragments (the compres
 not decoded). Departures from the encoding rules that reading tolerates, such as odd value
 lengths, are reported on stderr; `--strict` fails on them instead. The listing is for people to
 read, not a stable format to parse; a stable machine-readable format is planned as
-`dcmdump --format json` (#115).
+`dcmdump --format json` (#115). The listing is library API, `dicom_object::listing::Listing`,
+so that other tools render a file exactly as `dcmdump` does.
 
 ## License
 
