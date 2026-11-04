@@ -4,28 +4,53 @@
 //! binary values on the way in, PS3.5 §7.3), so a value field is the concatenation of its values
 //! in `to_le_bytes` form. On a little-endian host that is also the in-memory layout of a `[T]`,
 //! and a field that happens to be suitably aligned is borrowed as one; otherwise the values are
-//! copied out with `from_le_bytes`.
+//! copied out with `from_le_bytes`. Writing appends each value's `to_le_bytes`.
 
 use std::borrow::Cow;
 
 use bytemuck::Pod;
+use dicom_core::Vr;
 
-/// A numeric type a binary VR is made of: fixed size, read from little-endian bytes.
-pub(crate) trait LeValue: Pod {
+/// A numeric type a binary VR is made of: fixed size, read from and written to little-endian
+/// bytes. `pub` only to seal [`NumericValue`](crate::NumericValue): this module is private, so no
+/// other crate can name or implement it.
+#[allow(unreachable_pub, reason = "the seal of a public trait")]
+pub trait LeValue: Pod {
+    /// The VRs whose values are of this type (PS3.5 Table 6.2-1), for reading and writing alike.
+    const VRS: &'static [Vr];
+
     /// Reads one value from exactly `size_of::<Self>()` bytes.
     fn from_le(bytes: &[u8]) -> Self;
+
+    /// Appends the value's `size_of::<Self>()` bytes to `out`.
+    fn append_le(self, out: &mut Vec<u8>);
 }
 
 macro_rules! le_value {
-    ($($t:ty),*) => {$(
+    ($($t:ty: $vrs:expr),* $(,)?) => {$(
         impl LeValue for $t {
+            const VRS: &'static [Vr] = $vrs;
+
             fn from_le(bytes: &[u8]) -> Self {
                 <$t>::from_le_bytes(bytes.try_into().expect("chunks_exact yields size_of bytes"))
+            }
+
+            fn append_le(self, out: &mut Vec<u8>) {
+                out.extend_from_slice(&self.to_le_bytes());
             }
         }
     )*};
 }
-le_value!(u16, i16, u32, i32, u64, i64, f32, f64);
+le_value!(
+    u16: &[Vr::Us, Vr::Ow],
+    i16: &[Vr::Ss],
+    u32: &[Vr::Ul, Vr::Ol],
+    i32: &[Vr::Sl],
+    u64: &[Vr::Uv, Vr::Ov],
+    i64: &[Vr::Sv],
+    f32: &[Vr::Fl, Vr::Of],
+    f64: &[Vr::Fd, Vr::Od],
+);
 
 /// The values in a little-endian value field, or `None` if its length is not a multiple of
 /// `size_of::<T>()`.
