@@ -73,7 +73,7 @@
 - statement: On explicit opt-in, when the reader meets a defect it shall return the data set decoded so far together with a list of diagnostics, each carrying a stable error code, the byte offset, and the tag path of the element being decoded; it shall continue past a defect confined to the value of an element whose length is known, and stop at a defect that leaves the following structure unknowable (e.g. a value length exceeding the remaining input), recording where it stopped. The strict read of REQ-PARSE-0006 stays the default.
 
 ## REQ-PARSE-0013 — Deferred reading of bulk values
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.1, Annex A.4, Annex A.5; PS3.10 §7
 - statement: The reader shall offer to leave values longer than a caller-given threshold, and the fragments of encapsulated Pixel Data, unread, recording each one's byte offset and length in the source so the value can be read on demand, while decoding the rest of the data set as usual; it shall also offer to stop reading before a given tag (e.g. Pixel Data). A deflated data set (PS3.5 Annex A.5) has no byte offsets in the source, so its values are read whatever the threshold.

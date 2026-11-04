@@ -106,6 +106,26 @@ that is no number as a string, for example); with `--strict` they fail instead. 
 library API too, `dicom_object::json::Json`, with bulk data inline as `InlineBinary` by default
 or replaced by a `BulkDataURI` the caller chooses per element.
 
+## Reading metadata without the bulk values
+
+`dicom_parser::read_file_from` reads from any `Read + Seek` source, such as a `BufReader<File>`,
+and `ReadOptions` keep it to the headers, so that indexing a file costs its header size, not its
+file size:
+
+```rust
+let options = ReadOptions::new()
+    .with_defer_values_above(4096) // larger values and encapsulated fragments are skipped
+    .with_stop_before(tags::PIXEL_DATA); // and nothing from Pixel Data on is looked at
+let mut source = BufReader::new(File::open(path)?);
+let file = read_file_from(&mut source, options)?;
+// Later, what was left unread: one element, or the whole data set.
+let loaded = file.dataset.load_deferred(&mut source)?;
+```
+
+A value left unread records its offset and length in the source, and loads to what an eager read
+gives. A deflated data set has no offsets in the source, so its values are read whatever the
+threshold.
+
 ## License
 
 Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
