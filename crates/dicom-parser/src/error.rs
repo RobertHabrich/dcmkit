@@ -1,3 +1,5 @@
+use std::io;
+
 use dicom_core::Tag;
 use dicom_encoding::{ConformanceWarning, DecodeError, EncodeError};
 
@@ -119,6 +121,17 @@ pub enum TokenError {
         /// Byte offset of the item or sequence that would exceed the limit.
         offset: u64,
     },
+
+    /// The source failed, which a slice never does; reported as [`ParseError::Io`].
+    #[error("I/O error at byte offset {offset}: {message}")]
+    Io {
+        /// Byte offset of what was being read.
+        offset: u64,
+        /// What kind of failure it was.
+        kind: io::ErrorKind,
+        /// The failure as the source described it.
+        message: String,
+    },
 }
 
 /// An error reading a DICOM file. Reading never panics on malformed input, and every error
@@ -204,6 +217,18 @@ pub enum ParseError {
     /// The data-set structure is malformed.
     #[error(transparent)]
     Token(TokenError),
+
+    /// Reading or seeking in the source failed: nothing is known about what is wrong with the
+    /// input, if anything. Reading from a slice never fails with this.
+    #[error("I/O error at byte offset {offset}: {message}")]
+    Io {
+        /// Where in the source reading had got to.
+        offset: u64,
+        /// What kind of failure it was.
+        kind: io::ErrorKind,
+        /// The failure as the source described it.
+        message: String,
+    },
 }
 
 impl ParseError {
@@ -220,7 +245,8 @@ impl ParseError {
             | Self::UnsupportedTransferSyntax { offset, .. }
             | Self::UnexpectedToken { offset }
             | Self::InvalidOffsetTable { offset }
-            | Self::Decode { offset, .. } => *offset,
+            | Self::Decode { offset, .. }
+            | Self::Io { offset, .. } => *offset,
             Self::NonConformant(warning) => warning.offset,
             Self::Token(error) => error.offset(),
         }
@@ -240,7 +266,8 @@ impl TokenError {
             | Self::FragmentWithUndefinedLength { offset }
             | Self::MissingOffsetTable { offset }
             | Self::ExceedsEnclosingLength { offset, .. }
-            | Self::NestingTooDeep { offset } => *offset,
+            | Self::NestingTooDeep { offset }
+            | Self::Io { offset, .. } => *offset,
             Self::UnterminatedSequence { opened_at }
             | Self::UnterminatedItem { opened_at }
             | Self::UnterminatedPixelData { opened_at } => *opened_at,
@@ -250,11 +277,21 @@ impl TokenError {
 }
 
 impl From<TokenError> for ParseError {
-    /// Wraps a token error, except that a strict reader's departure from the encoding rules is
-    /// the parse error of its own, [`ParseError::NonConformant`].
+    /// Wraps a token error, except that a strict reader's departure from the encoding rules and
+    /// a failure of the source are parse errors of their own, [`ParseError::NonConformant`] and
+    /// [`ParseError::Io`].
     fn from(error: TokenError) -> Self {
         match error {
             TokenError::NonConformant(warning) => Self::NonConformant(warning),
+            TokenError::Io {
+                offset,
+                kind,
+                message,
+            } => Self::Io {
+                offset,
+                kind,
+                message,
+            },
             error => Self::Token(error),
         }
     }

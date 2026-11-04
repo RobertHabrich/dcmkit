@@ -51,6 +51,7 @@ mod implementation;
 mod materialize;
 mod options;
 mod raw;
+mod source;
 mod token;
 mod writer;
 
@@ -63,17 +64,23 @@ pub use options::{Limits, ReadOptions};
 pub use token::{Token, TokenReader};
 pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
 
+use std::borrow::Cow;
+use std::io;
+
 use dicom_dictionary::tags;
 use dicom_encoding::{
-    ByteOrder, ByteReader, ConformanceWarning, DecodeError, TransferSyntax, decode_element, inflate,
+    ConformanceWarning, DecodeError, Length, TransferSyntax, decode_element_header, inflate,
 };
 use dicom_object::{Dataset, DicomFile, FileMeta};
 
 use materialize::{Stop, Stopped, Stream, StreamKind, Walk};
+use source::{SliceSource, Source, SourceError};
 
 const PREAMBLE_LEN: usize = 128;
 /// Where the `DICM` magic after the File Preamble ends, and the File Meta Information starts.
 const MAGIC_END: usize = PREAMBLE_LEN + 4;
+/// [`MAGIC_END`] as an offset.
+const META_START: u64 = 132;
 /// The File Meta Information is always Explicit VR Little Endian (PS3.10 §7.1).
 const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 
@@ -127,10 +134,18 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
 /// # Ok::<(), ParseError>(())
 /// ```
 pub fn read_file_with(bytes: &[u8], options: ReadOptions) -> Result<DicomFile<'_>, ParseError> {
-    let format = recognize(bytes, options.allow_raw)?;
+    read_source(&mut SliceSource::new(bytes), options)
+}
+
+/// [`read_file_with`], over any source.
+fn read_source<'a, S: Source<'a>>(
+    source: &mut S,
+    options: ReadOptions,
+) -> Result<DicomFile<'a>, ParseError> {
+    let format = recognize(source, options.allow_raw)?;
     let mut decoder = Decoder::new(options, false);
     let file = decoder
-        .read(bytes, format)
+        .read(source, format)
         .map_err(|stopped| stopped.stop.error)?;
     Ok(file.with_warnings(decoder.warnings))
 }
@@ -201,9 +216,17 @@ pub fn read_file_recovering(
     bytes: &[u8],
     options: ReadOptions,
 ) -> Result<RecoveredFile<'_>, ParseError> {
-    let format = recognize(bytes, options.allow_raw)?;
+    read_source_recovering(&mut SliceSource::new(bytes), options)
+}
+
+/// [`read_file_recovering`], over any source.
+fn read_source_recovering<'a, S: Source<'a>>(
+    source: &mut S,
+    options: ReadOptions,
+) -> Result<RecoveredFile<'a>, ParseError> {
+    let format = recognize(source, options.allow_raw)?;
     let mut decoder = Decoder::new(options, true);
-    let (file, stopped_at) = match decoder.read(bytes, format) {
+    let (file, stopped_at) = match decoder.read(source, format) {
         Ok(file) => (file, None),
         Err(stopped) => {
             let Stopped { partial, stop } = *stopped;
@@ -218,27 +241,31 @@ pub fn read_file_recovering(
     })
 }
 
-/// How input is read: as a Part-10 file, or as a bare data set in the encoding inferred from its
-/// first elements.
+/// How input is read: as a Part-10 file, with this File Preamble, or as a bare data set in the
+/// encoding inferred from its first elements.
 #[derive(Debug, Clone, Copy)]
 enum Format {
-    Part10,
+    Part10([u8; PREAMBLE_LEN]),
     Raw(TransferSyntax),
 }
 
-/// Recognizes `bytes` as DICOM: a Part-10 file if it has the `DICM` magic after its File
-/// Preamble, and otherwise, if `allow_raw`, a bare data set whose encoding its first elements
-/// show. Anything else is no DICOM input at all.
-fn recognize(bytes: &[u8], allow_raw: bool) -> Result<Format, ParseError> {
-    if bytes.get(PREAMBLE_LEN..MAGIC_END) == Some(b"DICM") {
-        Ok(Format::Part10)
+/// Recognizes `source`, at its start, as DICOM: a Part-10 file if it has the `DICM` magic after
+/// its File Preamble, and otherwise, if `allow_raw`, a bare data set whose encoding its first
+/// elements show. Anything else is no DICOM input at all. The position stays at the start.
+fn recognize<'a, S: Source<'a>>(source: &mut S, allow_raw: bool) -> Result<Format, ParseError> {
+    let mut head = [0; MAGIC_END];
+    let whole_head = source
+        .read_at(0, &mut head)
+        .map_err(|error| io_error(0, &error))?;
+    if whole_head && let Some((preamble, b"DICM")) = head.split_first_chunk::<PREAMBLE_LEN>() {
+        Ok(Format::Part10(*preamble))
     } else if allow_raw {
-        raw::infer(bytes)
+        raw::infer(source)?
             .map(Format::Raw)
             .ok_or(ParseError::UnrecognizedEncoding { offset: 0 })
-    } else if bytes.len() < MAGIC_END {
+    } else if !whole_head {
         Err(ParseError::Truncated {
-            offset: token::stream_offset(bytes.len()),
+            offset: source.end(),
         })
     } else {
         Err(ParseError::MissingMagic {
@@ -247,71 +274,72 @@ fn recognize(bytes: &[u8], allow_raw: bool) -> Result<Format, ParseError> {
     }
 }
 
-/// Reads `bytes`, recognized as a Part-10 file: File Meta Information, then the data set.
-fn read_part10<'a>(
-    bytes: &'a [u8],
+/// Reads `source`, recognized as a Part-10 file with this File Preamble: File Meta Information,
+/// then the data set.
+fn read_part10<'a, S: Source<'a>>(
+    source: &mut S,
+    preamble: [u8; PREAMBLE_LEN],
     decoder: &mut Decoder,
 ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
-    // `recognize` found the File Preamble and the `DICM` magic in place (PS3.10 §7.1).
-    let mut preamble = [0; PREAMBLE_LEN];
-    if let Some(read) = bytes.get(..PREAMBLE_LEN) {
-        preamble.copy_from_slice(read);
-    }
     let file = |meta: FileMeta<'a>, dataset| DicomFile::new(meta, dataset).with_preamble(preamble);
     let no_meta = |stop| {
         let partial = file(FileMeta::new(Dataset::new()), Dataset::new());
         Box::new(Stopped::new(partial, stop))
     };
-    let input = Stream::input(bytes.len());
+    let input = Stream::input(source.end());
 
     // File Meta Information Group Length (0002,0000): a UL whose value is the byte count of the
     // remainder of the group.
+    let mut tag_bytes = [0; 4];
+    let tag_read = source.read_at(META_START, &mut tag_bytes);
+    let tag_there = matches!(tag_read, Ok(true));
     let at_group_length = |error| {
-        let path = materialize::tag_at(bytes, MAGIC_END, ByteOrder::LittleEndian)
-            .map(PathStep::Tag)
+        let path = tag_there
+            .then(|| PathStep::Tag(token::tag_of(tag_bytes, META_TRANSFER_SYNTAX.byte_order())))
             .into_iter()
             .collect();
-        no_meta(Stop::new(
-            error,
-            path,
-            token::stream_offset(MAGIC_END),
-            input,
-        ))
+        no_meta(Stop::new(error, path, META_START, input))
     };
-    let missing_group_length = || ParseError::MissingGroupLength {
-        offset: token::stream_offset(MAGIC_END),
-    };
-    let mut reader = ByteReader::new(bytes.get(MAGIC_END..).unwrap_or_default());
-    let group_length_element = decode_element(&mut reader, META_TRANSFER_SYNTAX)
-        .map_err(|source| at_group_length(decode_error_at(MAGIC_END)(source)))?;
-    if group_length_element.tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
+    tag_read.map_err(|error| at_group_length(io_error(META_START, &error)))?;
+    let missing_group_length = || ParseError::MissingGroupLength { offset: META_START };
+    let (group_length_tag, group_length) =
+        read_group_length(source).map_err(|error| at_group_length(error.at(META_START)))?;
+    if group_length_tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
         return Err(at_group_length(missing_group_length()));
     }
-    let group_length = u32_le(&group_length_element.value)
-        .and_then(|length| usize::try_from(length).ok())
-        .ok_or_else(|| at_group_length(missing_group_length()))?;
+    let group_length = group_length.ok_or_else(|| at_group_length(missing_group_length()))?;
 
     // The rest of the File Meta group. A recovering read decodes as much of a group that runs
     // past the end of the input as is there.
-    let meta_offset = MAGIC_END + reader.position();
-    let meta_end = meta_offset.saturating_add(group_length);
-    let truncated = meta_end > bytes.len();
+    let meta_offset = source.position();
+    let meta_end = meta_offset.saturating_add(u64::from(group_length));
+    let truncated = meta_end > source.end();
     let meta_truncated = || {
-        let error = decode_error_at(meta_offset)(DecodeError::UnexpectedEof);
+        let error = ParseError::Decode {
+            offset: meta_offset,
+            source: DecodeError::UnexpectedEof,
+        };
         Stop::new(error, TagPath::default(), input.end, input)
     };
     if truncated && !decoder.recovering {
         return Err(no_meta(meta_truncated()));
     }
-    let meta_bytes = bytes
-        .get(meta_offset..meta_end.min(bytes.len()))
-        .unwrap_or_default();
+    let meta_bytes = source
+        .read_range(meta_offset, meta_end.min(source.end()) - meta_offset)
+        .map_err(|error| {
+            no_meta(Stop::new(
+                io_error(meta_offset, &error),
+                TagPath::default(),
+                meta_offset,
+                input,
+            ))
+        })?;
     let kind = if truncated {
         StreamKind::Input
     } else {
         StreamKind::MetaGroup
     };
-    let meta = match decoder.dataset(meta_bytes, META_TRANSFER_SYNTAX, meta_offset, kind) {
+    let meta = match decoder.buffer(meta_bytes, META_TRANSFER_SYNTAX, meta_offset, kind) {
         Ok(meta) => FileMeta::new(meta),
         Err(stopped) => {
             return Err(Box::new(
@@ -327,20 +355,71 @@ fn read_part10<'a>(
     // Resolve the transfer syntax the data set is encoded in.
     let Some(transfer_syntax) = meta.transfer_syntax() else {
         let error = ParseError::UnsupportedTransferSyntax {
-            offset: token::stream_offset(MAGIC_END),
+            offset: META_START,
             uid: meta.transfer_syntax_uid().map(str::to_owned),
         };
         let path = TagPath::new(vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)]);
-        let stop = Stop::new(error, path, token::stream_offset(meta_end), input);
+        let stop = Stop::new(error, path, meta_end, input);
         return Err(Box::new(Stopped::new(file(meta, Dataset::new()), stop)));
     };
 
     // The rest of the input is the data set.
-    let dataset_bytes = bytes.get(meta_end..).unwrap_or_default();
-    match decoder.main_dataset(dataset_bytes, transfer_syntax, meta_end) {
+    match decoder.main_dataset(source, transfer_syntax) {
         Ok(dataset) => Ok(file(meta, dataset)),
         Err(stopped) => Err(Box::new(stopped.map(|dataset| file(meta, dataset)))),
     }
+}
+
+/// Why the element where the File Meta Information Group Length belongs could not be read.
+enum GroupLengthError {
+    Decode(DecodeError),
+    Io(io::Error),
+}
+
+impl GroupLengthError {
+    /// The error of what starts at `offset`.
+    fn at(self, offset: u64) -> ParseError {
+        match self {
+            Self::Decode(source) => ParseError::Decode { offset, source },
+            Self::Io(error) => io_error(offset, &error),
+        }
+    }
+}
+
+/// Reads the element at the start of the File Meta Information, moving past it: its tag, and, in
+/// its first four bytes, the group length (0002,0000) it should be, if it holds that many. Its
+/// value is checked against the input but no more of it is read, whatever it claims.
+fn read_group_length<'a, S: Source<'a>>(
+    source: &mut S,
+) -> Result<(dicom_core::Tag, Option<u32>), GroupLengthError> {
+    source.seek_to(META_START).map_err(GroupLengthError::Io)?;
+    let header = source
+        .read_header(|reader| decode_element_header(reader, META_TRANSFER_SYNTAX))
+        .map_err(|error| match error {
+            SourceError::Decode(source) => GroupLengthError::Decode(source),
+            SourceError::Io(error) => GroupLengthError::Io(error),
+        })?;
+    let length = match header.length {
+        Length::Defined(length) => length,
+        Length::Undefined => {
+            return Err(GroupLengthError::Decode(
+                DecodeError::UndefinedLengthUnsupported,
+            ));
+        }
+    };
+    if u64::from(length) > source.remaining() {
+        return Err(GroupLengthError::Decode(DecodeError::UnexpectedEof));
+    }
+    let mut value = [0; 4];
+    let holds_length = length >= 4
+        && source
+            .read_at(source.position(), &mut value)
+            .map_err(GroupLengthError::Io)?;
+    source.skip(length).map_err(|error| match error {
+        SourceError::Decode(source) => GroupLengthError::Decode(source),
+        SourceError::Io(error) => GroupLengthError::Io(error),
+    })?;
+    Ok((header.tag, holds_length.then(|| u32::from_le_bytes(value))))
 }
 
 /// Decodes one element stream leniently, as the writer's tests check their output with.
@@ -350,6 +429,7 @@ fn decode_dataset(
     transfer_syntax: TransferSyntax,
     base_offset: usize,
 ) -> Result<Dataset<'_>, ParseError> {
+    let base_offset = token::stream_offset(base_offset);
     Decoder::new(ReadOptions::new(), false)
         .dataset(bytes, transfer_syntax, base_offset, StreamKind::Input)
         .map_err(|stopped| stopped.stop.error)
@@ -378,43 +458,84 @@ impl Decoder {
         }
     }
 
-    /// Reads `bytes`, recognized as `format`.
-    fn read<'a>(
+    /// Reads `source`, recognized as `format`.
+    fn read<'a, S: Source<'a>>(
         &mut self,
-        bytes: &'a [u8],
+        source: &mut S,
         format: Format,
     ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
         match format {
-            Format::Part10 => read_part10(bytes, self),
-            Format::Raw(inferred) => raw::read_raw(bytes, inferred, self),
+            Format::Part10(preamble) => read_part10(source, preamble, self),
+            Format::Raw(inferred) => raw::read_raw(source, inferred, self),
         }
     }
 
-    /// Decodes the main data set, found at `base_offset` in the file, in `transfer_syntax`. A
+    /// Decodes the main data set, found at the position of `source`, in `transfer_syntax`. A
     /// deflated data set is inflated first; byte offsets in its errors and warnings then refer
     /// to positions within the inflated stream rather than the file.
-    fn main_dataset<'b>(
+    fn main_dataset<'a, S: Source<'a>>(
         &mut self,
-        bytes: &'b [u8],
+        source: &mut S,
         transfer_syntax: TransferSyntax,
-        base_offset: usize,
-    ) -> Result<Dataset<'b>, Stopped<Dataset<'b>>> {
+    ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
         if !transfer_syntax.is_deflated() {
-            return self.dataset(bytes, transfer_syntax, base_offset, StreamKind::Input);
+            let stream = Stream::input(source.end());
+            return self.walk(source.cursor(), transfer_syntax, 0, stream);
         }
-        let inflated = inflate(bytes, self.limits.max_inflated_len).map_err(|source| {
-            let error = decode_error_at(base_offset)(source);
+        let base_offset = source.position();
+        let stream = Stream::input(source.end());
+        let stop = |error: ParseError| {
             let at = error.offset();
-            let stream = Stream::input(base_offset + bytes.len());
             Stopped::new(
                 Dataset::new(),
                 Stop::new(error, TagPath::default(), at, stream),
             )
+        };
+        let bytes = source
+            .read_range(base_offset, source.remaining())
+            .map_err(|error| stop(io_error(base_offset, &error)))?;
+        let inflated = inflate(&bytes, self.limits.max_inflated_len).map_err(|source| {
+            stop(ParseError::Decode {
+                offset: base_offset,
+                source,
+            })
         })?;
         // The inflated buffer lives only here, so its data set is detached into owned values.
-        self.dataset(&inflated, transfer_syntax, 0, StreamKind::Inflated)
+        let stream = Stream {
+            kind: StreamKind::Inflated,
+            end: token::stream_offset(inflated.len()),
+        };
+        self.walk(SliceSource::new(&inflated), transfer_syntax, 0, stream)
             .map(Dataset::into_owned)
             .map_err(|stopped| stopped.map(Dataset::into_owned))
+    }
+
+    /// Decodes all of `source` from its position, in `transfer_syntax`.
+    fn stream<'a, S: Source<'a>>(
+        &mut self,
+        source: S,
+        transfer_syntax: TransferSyntax,
+    ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
+        let stream = Stream::input(source.end());
+        self.walk(source, transfer_syntax, 0, stream)
+    }
+
+    /// Decodes a stream that has been read into `bytes`, found at `base_offset` in the input, whole,
+    /// as [`dataset`](Self::dataset) does: what borrows from the input stays borrowed.
+    fn buffer<'a>(
+        &mut self,
+        bytes: Cow<'a, [u8]>,
+        transfer_syntax: TransferSyntax,
+        base_offset: u64,
+        kind: StreamKind,
+    ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
+        match bytes {
+            Cow::Borrowed(bytes) => self.dataset(bytes, transfer_syntax, base_offset, kind),
+            Cow::Owned(bytes) => self
+                .dataset(&bytes, transfer_syntax, base_offset, kind)
+                .map(Dataset::into_owned)
+                .map_err(|stopped| stopped.map(Dataset::into_owned)),
+        }
     }
 
     /// Materializes a whole element stream into a [`Dataset`], token by token until the input
@@ -424,33 +545,44 @@ impl Decoder {
         &mut self,
         bytes: &'b [u8],
         transfer_syntax: TransferSyntax,
-        base_offset: usize,
+        base_offset: u64,
         kind: StreamKind,
     ) -> Result<Dataset<'b>, Stopped<Dataset<'b>>> {
-        let base_offset = token::stream_offset(base_offset);
+        let stream = Stream {
+            kind,
+            end: base_offset + token::stream_offset(bytes.len()),
+        };
+        let source = SliceSource::new(bytes);
+        self.walk(source, transfer_syntax, base_offset, stream)
+    }
+
+    /// Materializes `source` from its position, which is at `base_offset` plus that in the input.
+    fn walk<'a, S: Source<'a>>(
+        &mut self,
+        source: S,
+        transfer_syntax: TransferSyntax,
+        base_offset: u64,
+        stream: Stream,
+    ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
         // A recovering read takes departures from the encoding rules for defects it reads past,
         // so its token reader never fails on one.
-        let mut tokens = TokenReader::with_base_offset(bytes, transfer_syntax, base_offset)
+        let mut tokens = token::Tokens::with_base_offset(source, transfer_syntax, base_offset)
             .with_strict(self.strict && !self.recovering);
         let read_past = self.recovering.then_some(&mut self.diagnostics);
-        let mut walk = Walk::new(bytes, base_offset, kind, read_past, self.strict);
+        let mut walk = Walk::new(stream, read_past, self.strict);
         let set = materialize::read_dataset(&mut tokens, None, &mut walk);
         self.warnings.append(&mut tokens.take_warnings());
         set
     }
 }
 
-/// Wraps a decoding error with `offset`, the position in the input of what was being decoded.
-fn decode_error_at(offset: usize) -> impl FnOnce(DecodeError) -> ParseError {
-    move |source| ParseError::Decode {
-        offset: token::stream_offset(offset),
-        source,
+/// The parse error of a failure of the source, met at `offset`.
+fn io_error(offset: u64, error: &io::Error) -> ParseError {
+    ParseError::Io {
+        offset,
+        kind: error.kind(),
+        message: error.to_string(),
     }
-}
-
-fn u32_le(value: &[u8]) -> Option<u32> {
-    let bytes: [u8; 4] = value.get(0..4)?.try_into().ok()?;
-    Some(u32::from_le_bytes(bytes))
 }
 
 #[cfg(test)]

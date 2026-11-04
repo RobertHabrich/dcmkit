@@ -7,11 +7,12 @@ use dicom_dictionary::tags::{
     ITEM, ITEM_DELIMITATION_ITEM, PIXEL_DATA, SEQUENCE_DELIMITATION_ITEM,
 };
 use dicom_encoding::{
-    ByteOrder, ByteReader, ConformanceWarning, DecodeError, ElementHeader, Header, Length,
-    TransferSyntax, WarningKind, decode_header, swap_value_bytes, swap_word_size,
+    ByteOrder, ConformanceWarning, DecodeError, ElementHeader, Header, Length, TransferSyntax,
+    WarningKind, decode_header, swap_value_bytes, swap_word_size,
 };
 
 use crate::error::TokenError;
+use crate::source::{SliceSource, Source, SourceError};
 
 /// One structural unit of a data-set byte stream, with the offset of its first byte.
 ///
@@ -106,7 +107,7 @@ enum FrameKind {
 #[derive(Debug, Clone, Copy)]
 struct PendingValue {
     /// Byte length of the value.
-    len: usize,
+    len: u32,
     /// The VR whose byte order the value follows: an element's VR, or `None` for the offset table
     /// and fragments of encapsulated pixel data, which are byte runs.
     vr: Option<Vr>,
@@ -118,9 +119,9 @@ struct Frame {
     kind: FrameKind,
     /// Offset of the opening tag, for error reports.
     opened_at: u64,
-    /// Reader position at which a defined-length frame's content ends; `None` for an
+    /// Source position at which a defined-length frame's content ends; `None` for an
     /// undefined-length frame, which ends at its delimitation item.
-    end: Option<usize>,
+    end: Option<u64>,
     /// The transfer syntax the frame's content is encoded in (PS3.5 §7.5.3; §6.2.2 for UN).
     transfer_syntax: TransferSyntax,
 }
@@ -175,17 +176,7 @@ struct Frame {
 /// ```
 #[derive(Debug, Clone)]
 pub struct TokenReader<'a> {
-    reader: ByteReader<'a>,
-    transfer_syntax: TransferSyntax,
-    base_offset: u64,
-    /// The value the last token announced and the caller has not consumed yet.
-    pending_value: Option<PendingValue>,
-    /// The open sequences and items, innermost last.
-    frames: Vec<Frame>,
-    /// Whether a departure from the encoding rules is an error rather than a warning.
-    strict: bool,
-    /// The departures accepted so far, in input order.
-    warnings: Vec<ConformanceWarning>,
+    tokens: Tokens<SliceSource<'a>>,
 }
 
 impl<'a> TokenReader<'a> {
@@ -195,7 +186,7 @@ impl<'a> TokenReader<'a> {
     ///
     /// Deeper nesting is reported as [`TokenError::NestingTooDeep`]. The limit keeps a recursive
     /// consumer's stack bounded on hostile input (REQ-PARSE-0006).
-    pub const MAX_DEPTH: usize = 256;
+    pub const MAX_DEPTH: usize = MAX_DEPTH;
 
     /// Creates a reader over `bytes` encoded in `transfer_syntax`, reporting offsets relative to
     /// its start.
@@ -213,7 +204,133 @@ impl<'a> TokenReader<'a> {
         base_offset: u64,
     ) -> Self {
         Self {
-            reader: ByteReader::new(bytes),
+            tokens: Tokens::with_base_offset(SliceSource::new(bytes), transfer_syntax, base_offset),
+        }
+    }
+
+    /// This reader failing with [`TokenError::NonConformant`] on a departure from the encoding
+    /// rules, such as an odd value length, if `strict`; by default it records a
+    /// [`ConformanceWarning`] and reads on.
+    #[must_use]
+    pub const fn with_strict(mut self, strict: bool) -> Self {
+        self.tokens.strict = strict;
+        self
+    }
+
+    /// The departures from the encoding rules accepted so far, in input order. Each is recorded
+    /// when the token it concerns is yielded.
+    #[must_use]
+    pub fn warnings(&self) -> &[ConformanceWarning] {
+        self.tokens.warnings()
+    }
+
+    /// Takes the warnings recorded so far, leaving none.
+    pub fn take_warnings(&mut self) -> Vec<ConformanceWarning> {
+        self.tokens.take_warnings()
+    }
+
+    /// The transfer syntax the top-level stream is decoded in.
+    #[must_use]
+    pub const fn transfer_syntax(&self) -> TransferSyntax {
+        self.tokens.transfer_syntax
+    }
+
+    /// The absolute offset of the next byte to be read.
+    #[must_use]
+    pub fn position(&self) -> u64 {
+        self.tokens.position()
+    }
+
+    /// The number of bytes not yet consumed, including any pending value.
+    #[must_use]
+    pub const fn remaining(&self) -> usize {
+        self.tokens.source.remaining_len()
+    }
+
+    /// How many sequences, items, and encapsulated pixel data elements are currently open.
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.tokens.depth()
+    }
+
+    /// Yields the next token, or `None` once the input is exactly exhausted.
+    ///
+    /// An unconsumed value from the previous token is skipped first. Input that ends in the
+    /// middle of a header, a value, or an undefined-length item or sequence is an error.
+    pub fn next_token(&mut self) -> Result<Option<Token>, TokenError> {
+        self.tokens.next_token()
+    }
+
+    /// Borrows the value announced by the last token, zero-copy and exactly as encoded, and
+    /// advances past it.
+    ///
+    /// In a big-endian stream a binary value comes back big endian; use
+    /// [`read_value_le`](Self::read_value_le) for the library's little-endian convention. Returns
+    /// an empty slice if no value is pending (the last token had none, or it was already
+    /// consumed).
+    pub fn read_value(&mut self) -> Result<&'a [u8], TokenError> {
+        match self.tokens.pending_value.take() {
+            Some(pending) => {
+                let offset = self.position();
+                self.tokens
+                    .source
+                    .read_bytes(pending.len)
+                    .map_err(|source| TokenError::Decode { offset, source })
+            }
+            None => Ok(&[]),
+        }
+    }
+
+    /// Reads the value announced by the last token in little-endian byte order and advances past
+    /// it.
+    ///
+    /// Borrows the bytes like [`read_value`](Self::read_value) unless the value is a binary VR's
+    /// in a big-endian stream, in which case it is copied and byte-swapped (PS3.5 §7.3,
+    /// [`swap_value_bytes`]). The result is the same for a data set whichever byte order it was
+    /// encoded in.
+    pub fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
+        self.tokens.read_value_le()
+    }
+
+    /// Advances past the value announced by the last token without touching its bytes.
+    ///
+    /// Does nothing if no value is pending.
+    pub fn skip_value(&mut self) -> Result<(), TokenError> {
+        self.tokens.skip_value()
+    }
+}
+
+/// See [`TokenReader::MAX_DEPTH`].
+const MAX_DEPTH: usize = 256;
+
+/// The token state machine, over any [`Source`]: [`TokenReader`] over a slice, the file readers
+/// over a slice or a seekable reader.
+#[derive(Debug, Clone)]
+pub(crate) struct Tokens<S> {
+    source: S,
+    transfer_syntax: TransferSyntax,
+    /// What the source's positions are relative to in the input.
+    base_offset: u64,
+    /// The value the last token announced and the caller has not consumed yet.
+    pending_value: Option<PendingValue>,
+    /// The open sequences and items, innermost last.
+    frames: Vec<Frame>,
+    /// Whether a departure from the encoding rules is an error rather than a warning.
+    strict: bool,
+    /// The departures accepted so far, in input order.
+    warnings: Vec<ConformanceWarning>,
+}
+
+impl<S> Tokens<S> {
+    /// The state machine at the position of `source`, which is at `base_offset` plus its position
+    /// in the input.
+    pub(crate) const fn with_base_offset(
+        source: S,
+        transfer_syntax: TransferSyntax,
+        base_offset: u64,
+    ) -> Self {
+        Self {
+            source,
             transfer_syntax,
             base_offset,
             pending_value: None,
@@ -223,24 +340,20 @@ impl<'a> TokenReader<'a> {
         }
     }
 
-    /// This reader failing with [`TokenError::NonConformant`] on a departure from the encoding
-    /// rules, such as an odd value length, if `strict`; by default it records a
-    /// [`ConformanceWarning`] and reads on.
-    #[must_use]
-    pub const fn with_strict(mut self, strict: bool) -> Self {
+    /// This state machine failing with [`TokenError::NonConformant`] on a departure from the
+    /// encoding rules if `strict`.
+    pub(crate) fn with_strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
     }
 
-    /// The departures from the encoding rules accepted so far, in input order. Each is recorded
-    /// when the token it concerns is yielded.
-    #[must_use]
-    pub fn warnings(&self) -> &[ConformanceWarning] {
+    /// See [`TokenReader::warnings`].
+    pub(crate) fn warnings(&self) -> &[ConformanceWarning] {
         &self.warnings
     }
 
-    /// Takes the warnings recorded so far, leaving none.
-    pub fn take_warnings(&mut self) -> Vec<ConformanceWarning> {
+    /// See [`TokenReader::take_warnings`].
+    pub(crate) fn take_warnings(&mut self) -> Vec<ConformanceWarning> {
         std::mem::take(&mut self.warnings)
     }
 
@@ -265,243 +378,14 @@ impl<'a> TokenReader<'a> {
         ))
     }
 
-    /// The transfer syntax the top-level stream is decoded in.
-    #[must_use]
-    pub const fn transfer_syntax(&self) -> TransferSyntax {
+    /// See [`TokenReader::transfer_syntax`].
+    pub(crate) const fn transfer_syntax(&self) -> TransferSyntax {
         self.transfer_syntax
     }
 
-    /// The absolute offset of the next byte to be read.
-    #[must_use]
-    pub fn position(&self) -> u64 {
-        self.base_offset + stream_offset(self.reader.position())
-    }
-
-    /// The number of bytes not yet consumed, including any pending value.
-    #[must_use]
-    pub const fn remaining(&self) -> usize {
-        self.reader.remaining()
-    }
-
-    /// How many sequences, items, and encapsulated pixel data elements are currently open.
-    #[must_use]
-    pub fn depth(&self) -> usize {
+    /// See [`TokenReader::depth`].
+    pub(crate) fn depth(&self) -> usize {
         self.frames.len()
-    }
-
-    /// Yields the next token, or `None` once the input is exactly exhausted.
-    ///
-    /// An unconsumed value from the previous token is skipped first. Input that ends in the
-    /// middle of a header, a value, or an undefined-length item or sequence is an error.
-    pub fn next_token(&mut self) -> Result<Option<Token>, TokenError> {
-        self.skip_value()?;
-
-        // A defined-length item or sequence ends where its content ends, without a delimiter.
-        if let Some(frame) = self.frames.last()
-            && frame.end == Some(self.reader.position())
-        {
-            let offset = self.position();
-            let kind = frame.kind;
-            self.frames.pop();
-            return Ok(Some(match kind {
-                FrameKind::Item => Token::ItemEnd { offset },
-                // Pixel data frames are always undefined-length, so never end here.
-                FrameKind::Sequence | FrameKind::PixelData { .. } => Token::SequenceEnd { offset },
-            }));
-        }
-
-        if self.reader.is_empty() {
-            return match self.frames.last() {
-                None => Ok(None),
-                Some(frame) => Err(match frame.kind {
-                    FrameKind::Sequence => TokenError::UnterminatedSequence {
-                        opened_at: frame.opened_at,
-                    },
-                    FrameKind::Item => TokenError::UnterminatedItem {
-                        opened_at: frame.opened_at,
-                    },
-                    FrameKind::PixelData { .. } => TokenError::UnterminatedPixelData {
-                        opened_at: frame.opened_at,
-                    },
-                }),
-            };
-        }
-
-        let offset = self.position();
-        let transfer_syntax = self.current_transfer_syntax();
-        let header = decode_header(&mut self.reader, transfer_syntax)
-            .map_err(|source| TokenError::Decode { offset, source })?;
-        // Defined lengths are validated before they are acted on, so only a header can straddle
-        // the end of the enclosing defined-length item or sequence.
-        if let Some(end) = self.frames.last().and_then(|frame| frame.end)
-            && self.reader.position() > end
-        {
-            return Err(TokenError::ExceedsEnclosingLength {
-                offset,
-                end: self.base_offset + stream_offset(end),
-            });
-        }
-        let enclosing = self.frames.last().map(|frame| frame.kind);
-
-        match header {
-            Header::Item(length) => self.item_token(offset, length, enclosing).map(Some),
-            Header::ItemDelimiter => {
-                self.close_frame(FrameKind::Item, offset, ITEM_DELIMITATION_ITEM)?;
-                Ok(Some(Token::ItemEnd { offset }))
-            }
-            Header::SequenceDelimiter => {
-                self.close_sequence_or_pixel_data(offset)?;
-                Ok(Some(Token::SequenceEnd { offset }))
-            }
-            Header::Element(header) => self.element_token(offset, header, enclosing).map(Some),
-        }
-    }
-
-    /// Handles an Item (FFFE,E000) header at `offset`: the start of a sequence item, or the
-    /// offset table or a fragment of encapsulated pixel data.
-    fn item_token(
-        &mut self,
-        offset: u64,
-        length: Length,
-        enclosing: Option<FrameKind>,
-    ) -> Result<Token, TokenError> {
-        match enclosing {
-            Some(FrameKind::Sequence) => {
-                self.open_frame(FrameKind::Item, offset, length, None)?;
-                Ok(Token::ItemStart { offset, length })
-            }
-            Some(FrameKind::PixelData { offset_table_seen }) => {
-                // Offset table and fragments are plain byte runs with defined lengths
-                // (PS3.5 Annex A.4, Tables A.4-1 and A.4-2).
-                let Length::Defined(length) = length else {
-                    return Err(TokenError::FragmentWithUndefinedLength { offset });
-                };
-                let len = self.checked_content_length(offset, length)?;
-                self.check_even(offset, ITEM, length)?;
-                self.pending_value = Some(PendingValue { len, vr: None });
-                if offset_table_seen {
-                    Ok(Token::Fragment { offset, length })
-                } else {
-                    self.mark_offset_table_seen();
-                    Ok(Token::OffsetTable { offset, length })
-                }
-            }
-            None | Some(FrameKind::Item) => Err(TokenError::UnexpectedItem { offset }),
-        }
-    }
-
-    /// Handles a data element header at `offset`: announces its value, or opens the sequence or
-    /// encapsulated pixel data it starts.
-    fn element_token(
-        &mut self,
-        offset: u64,
-        header: ElementHeader,
-        enclosing: Option<FrameKind>,
-    ) -> Result<Token, TokenError> {
-        match enclosing {
-            Some(FrameKind::Sequence) => {
-                return Err(TokenError::ElementInSequence {
-                    offset,
-                    tag: header.tag,
-                });
-            }
-            Some(FrameKind::PixelData { .. }) => {
-                return Err(TokenError::ElementInPixelData {
-                    offset,
-                    tag: header.tag,
-                });
-            }
-            None | Some(FrameKind::Item) => {}
-        }
-        match (header.vr, header.length) {
-            (Vr::Sq, length) => {
-                self.open_frame(FrameKind::Sequence, offset, length, None)?;
-            }
-            // UN of undefined length: a sequence whose items are Implicit VR LE.
-            (Vr::Un, Length::Undefined) => {
-                self.open_frame(
-                    FrameKind::Sequence,
-                    offset,
-                    Length::Undefined,
-                    Some(TransferSyntax::ImplicitVrLittleEndian),
-                )?;
-            }
-            (vr, Length::Defined(n)) => {
-                let len = self.checked_content_length(offset, n)?;
-                self.check_even(offset, header.tag, n)?;
-                self.pending_value = Some(PendingValue { len, vr: Some(vr) });
-            }
-            // Undefined-length Pixel Data is encapsulated (PS3.5 Annex A.4).
-            (_, Length::Undefined) if header.tag == PIXEL_DATA => {
-                self.open_frame(
-                    FrameKind::PixelData {
-                        offset_table_seen: false,
-                    },
-                    offset,
-                    Length::Undefined,
-                    None,
-                )?;
-            }
-            (_, Length::Undefined) => {
-                return Err(TokenError::Decode {
-                    offset,
-                    source: DecodeError::UndefinedLengthUnsupported,
-                });
-            }
-        }
-        Ok(Token::Element { offset, header })
-    }
-
-    /// Borrows the value announced by the last token, zero-copy and exactly as encoded, and
-    /// advances past it.
-    ///
-    /// In a big-endian stream a binary value comes back big endian; use
-    /// [`read_value_le`](Self::read_value_le) for the library's little-endian convention. Returns
-    /// an empty slice if no value is pending (the last token had none, or it was already
-    /// consumed).
-    pub fn read_value(&mut self) -> Result<&'a [u8], TokenError> {
-        match self.pending_value.take() {
-            Some(pending) => {
-                let offset = self.position();
-                self.reader
-                    .read_bytes(pending.len)
-                    .map_err(|source| TokenError::Decode { offset, source })
-            }
-            None => Ok(&[]),
-        }
-    }
-
-    /// Reads the value announced by the last token in little-endian byte order and advances past
-    /// it.
-    ///
-    /// Borrows the bytes like [`read_value`](Self::read_value) unless the value is a binary VR's
-    /// in a big-endian stream, in which case it is copied and byte-swapped (PS3.5 §7.3,
-    /// [`swap_value_bytes`]). The result is the same for a data set whichever byte order it was
-    /// encoded in.
-    pub fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
-        let swap = self
-            .pending_value
-            .and_then(|pending| pending.vr)
-            .filter(|vr| {
-                swap_word_size(*vr) > 1
-                    && self.current_transfer_syntax().byte_order() == ByteOrder::BigEndian
-            });
-        let bytes = self.read_value()?;
-        Ok(match swap {
-            Some(vr) => {
-                let mut owned = bytes.to_vec();
-                swap_value_bytes(vr, &mut owned);
-                Cow::Owned(owned)
-            }
-            None => Cow::Borrowed(bytes),
-        })
-    }
-
-    /// Advances past the value announced by the last token without touching its bytes.
-    ///
-    /// Does nothing if no value is pending.
-    pub fn skip_value(&mut self) -> Result<(), TokenError> {
-        self.read_value().map(drop)
     }
 
     /// The transfer syntax of the innermost open frame, or of the top level.
@@ -511,55 +395,13 @@ impl<'a> TokenReader<'a> {
             .map_or(self.transfer_syntax, |frame| frame.transfer_syntax)
     }
 
-    /// Validates a defined content length `n` announced at `offset` against the remaining input
-    /// and the end of the enclosing defined-length frame, so that no consumer ever acts on a
-    /// value or item that cannot exist (REQ-PARSE-0006).
-    fn checked_content_length(&self, offset: u64, n: u32) -> Result<usize, TokenError> {
-        let eof = || TokenError::Decode {
-            offset,
-            source: DecodeError::UnexpectedEof,
-        };
-        let n = usize::try_from(n).map_err(|_| eof())?;
-        if n > self.reader.remaining() {
-            return Err(eof());
-        }
-        if let Some(end) = self.frames.last().and_then(|frame| frame.end)
-            && self.reader.position() + n > end
+    /// Records that the innermost pixel data frame has yielded its Basic Offset Table.
+    fn mark_offset_table_seen(&mut self) {
+        if let Some(frame) = self.frames.last_mut()
+            && let FrameKind::PixelData { offset_table_seen } = &mut frame.kind
         {
-            return Err(TokenError::ExceedsEnclosingLength {
-                offset,
-                end: self.base_offset + stream_offset(end),
-            });
+            *offset_table_seen = true;
         }
-        Ok(n)
-    }
-
-    /// Opens a sequence or item frame whose content starts at the reader's position and has the
-    /// given length. The content is decoded in `transfer_syntax`, or the enclosing one if `None`.
-    fn open_frame(
-        &mut self,
-        kind: FrameKind,
-        opened_at: u64,
-        length: Length,
-        transfer_syntax: Option<TransferSyntax>,
-    ) -> Result<(), TokenError> {
-        if self.frames.len() >= Self::MAX_DEPTH {
-            return Err(TokenError::NestingTooDeep { offset: opened_at });
-        }
-        let end = match length {
-            Length::Defined(n) => {
-                Some(self.reader.position() + self.checked_content_length(opened_at, n)?)
-            }
-            Length::Undefined => None,
-        };
-        let transfer_syntax = transfer_syntax.unwrap_or_else(|| self.current_transfer_syntax());
-        self.frames.push(Frame {
-            kind,
-            opened_at,
-            end,
-            transfer_syntax,
-        });
-        Ok(())
     }
 
     /// Closes the innermost frame on its delimitation item, which must be an undefined-length
@@ -608,15 +450,327 @@ impl<'a> TokenReader<'a> {
             }),
         }
     }
+}
 
-    /// Records that the innermost pixel data frame has yielded its Basic Offset Table.
-    fn mark_offset_table_seen(&mut self) {
-        if let Some(frame) = self.frames.last_mut()
-            && let FrameKind::PixelData { offset_table_seen } = &mut frame.kind
+impl<'a, S: Source<'a>> Tokens<S> {
+    /// The absolute offset of the next byte to be read.
+    #[inline]
+    pub(crate) fn position(&self) -> u64 {
+        self.base_offset + self.source.position()
+    }
+
+    /// See [`TokenReader::next_token`].
+    pub(crate) fn next_token(&mut self) -> Result<Option<Token>, TokenError> {
+        self.skip_value()?;
+
+        // A defined-length item or sequence ends where its content ends, without a delimiter.
+        if let Some(frame) = self.frames.last()
+            && frame.end == Some(self.source.position())
         {
-            *offset_table_seen = true;
+            let offset = self.position();
+            let kind = frame.kind;
+            self.frames.pop();
+            return Ok(Some(match kind {
+                FrameKind::Item => Token::ItemEnd { offset },
+                // Pixel data frames are always undefined-length, so never end here.
+                FrameKind::Sequence | FrameKind::PixelData { .. } => Token::SequenceEnd { offset },
+            }));
+        }
+
+        if self.source.remaining() == 0 {
+            return match self.frames.last() {
+                None => Ok(None),
+                Some(frame) => Err(match frame.kind {
+                    FrameKind::Sequence => TokenError::UnterminatedSequence {
+                        opened_at: frame.opened_at,
+                    },
+                    FrameKind::Item => TokenError::UnterminatedItem {
+                        opened_at: frame.opened_at,
+                    },
+                    FrameKind::PixelData { .. } => TokenError::UnterminatedPixelData {
+                        opened_at: frame.opened_at,
+                    },
+                }),
+            };
+        }
+
+        let offset = self.position();
+        let transfer_syntax = self.current_transfer_syntax();
+        let header = self
+            .source
+            .read_header(|reader| decode_header(reader, transfer_syntax))
+            .map_err(|error| token_error(offset, error))?;
+        // Defined lengths are validated before they are acted on, so only a header can straddle
+        // the end of the enclosing defined-length item or sequence.
+        if let Some(end) = self.frames.last().and_then(|frame| frame.end)
+            && self.source.position() > end
+        {
+            return Err(TokenError::ExceedsEnclosingLength {
+                offset,
+                end: self.base_offset + end,
+            });
+        }
+        let enclosing = self.frames.last().map(|frame| frame.kind);
+
+        match header {
+            Header::Item(length) => self.item_token(offset, length, enclosing).map(Some),
+            Header::ItemDelimiter => {
+                self.close_frame(FrameKind::Item, offset, ITEM_DELIMITATION_ITEM)?;
+                Ok(Some(Token::ItemEnd { offset }))
+            }
+            Header::SequenceDelimiter => {
+                self.close_sequence_or_pixel_data(offset)?;
+                Ok(Some(Token::SequenceEnd { offset }))
+            }
+            Header::Element(header) => self.element_token(offset, header, enclosing).map(Some),
         }
     }
+
+    /// Handles an Item (FFFE,E000) header at `offset`: the start of a sequence item, or the
+    /// offset table or a fragment of encapsulated pixel data.
+    fn item_token(
+        &mut self,
+        offset: u64,
+        length: Length,
+        enclosing: Option<FrameKind>,
+    ) -> Result<Token, TokenError> {
+        match enclosing {
+            Some(FrameKind::Sequence) => {
+                self.open_frame(FrameKind::Item, offset, length, None)?;
+                Ok(Token::ItemStart { offset, length })
+            }
+            Some(FrameKind::PixelData { offset_table_seen }) => {
+                // Offset table and fragments are plain byte runs with defined lengths
+                // (PS3.5 Annex A.4, Tables A.4-1 and A.4-2).
+                let Length::Defined(length) = length else {
+                    return Err(TokenError::FragmentWithUndefinedLength { offset });
+                };
+                self.checked_content_length(offset, length)?;
+                self.check_even(offset, ITEM, length)?;
+                self.pending_value = Some(PendingValue {
+                    len: length,
+                    vr: None,
+                });
+                if offset_table_seen {
+                    Ok(Token::Fragment { offset, length })
+                } else {
+                    self.mark_offset_table_seen();
+                    Ok(Token::OffsetTable { offset, length })
+                }
+            }
+            None | Some(FrameKind::Item) => Err(TokenError::UnexpectedItem { offset }),
+        }
+    }
+
+    /// Handles a data element header at `offset`: announces its value, or opens the sequence or
+    /// encapsulated pixel data it starts.
+    fn element_token(
+        &mut self,
+        offset: u64,
+        header: ElementHeader,
+        enclosing: Option<FrameKind>,
+    ) -> Result<Token, TokenError> {
+        match enclosing {
+            Some(FrameKind::Sequence) => {
+                return Err(TokenError::ElementInSequence {
+                    offset,
+                    tag: header.tag,
+                });
+            }
+            Some(FrameKind::PixelData { .. }) => {
+                return Err(TokenError::ElementInPixelData {
+                    offset,
+                    tag: header.tag,
+                });
+            }
+            None | Some(FrameKind::Item) => {}
+        }
+        match (header.vr, header.length) {
+            (Vr::Sq, length) => {
+                self.open_frame(FrameKind::Sequence, offset, length, None)?;
+            }
+            // UN of undefined length: a sequence whose items are Implicit VR LE.
+            (Vr::Un, Length::Undefined) => {
+                self.open_frame(
+                    FrameKind::Sequence,
+                    offset,
+                    Length::Undefined,
+                    Some(TransferSyntax::ImplicitVrLittleEndian),
+                )?;
+            }
+            (vr, Length::Defined(n)) => {
+                self.checked_content_length(offset, n)?;
+                self.check_even(offset, header.tag, n)?;
+                self.pending_value = Some(PendingValue {
+                    len: n,
+                    vr: Some(vr),
+                });
+            }
+            // Undefined-length Pixel Data is encapsulated (PS3.5 Annex A.4).
+            (_, Length::Undefined) if header.tag == PIXEL_DATA => {
+                self.open_frame(
+                    FrameKind::PixelData {
+                        offset_table_seen: false,
+                    },
+                    offset,
+                    Length::Undefined,
+                    None,
+                )?;
+            }
+            (_, Length::Undefined) => {
+                return Err(TokenError::Decode {
+                    offset,
+                    source: DecodeError::UndefinedLengthUnsupported,
+                });
+            }
+        }
+        Ok(Token::Element { offset, header })
+    }
+
+    /// Reads the value announced by the last token as encoded and advances past it; empty if no
+    /// value is pending.
+    #[inline]
+    pub(crate) fn read_value(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
+        match self.pending_value.take() {
+            Some(pending) => {
+                let offset = self.position();
+                self.source
+                    .read_value(pending.len)
+                    .map_err(|error| token_error(offset, error))
+            }
+            None => Ok(Cow::Borrowed(&[])),
+        }
+    }
+
+    /// See [`TokenReader::read_value_le`].
+    pub(crate) fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
+        let swap = self
+            .pending_value
+            .and_then(|pending| pending.vr)
+            .filter(|vr| {
+                swap_word_size(*vr) > 1
+                    && self.current_transfer_syntax().byte_order() == ByteOrder::BigEndian
+            });
+        let bytes = self.read_value()?;
+        Ok(match swap {
+            Some(vr) => {
+                let mut owned = bytes.into_owned();
+                swap_value_bytes(vr, &mut owned);
+                Cow::Owned(owned)
+            }
+            None => bytes,
+        })
+    }
+
+    /// See [`TokenReader::skip_value`].
+    #[inline]
+    pub(crate) fn skip_value(&mut self) -> Result<(), TokenError> {
+        match self.pending_value.take() {
+            Some(pending) => {
+                let offset = self.position();
+                self.source
+                    .skip(pending.len)
+                    .map_err(|error| token_error(offset, error))
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// The `N` bytes that come next, once any pending value is skipped, without moving past
+    /// them. `None` if fewer than that are left.
+    pub(crate) fn peek<const N: usize>(&mut self) -> Result<Option<[u8; N]>, TokenError> {
+        self.skip_value()?;
+        let mut bytes = [0; N];
+        let position = self.source.position();
+        let read = self
+            .source
+            .read_at(position, &mut bytes)
+            .map_err(|error| token_error(self.base_offset + position, SourceError::Io(error)))?;
+        Ok(read.then_some(bytes))
+    }
+
+    /// The tag at `offset` in the input, in the byte order of the innermost open frame, if four
+    /// bytes are there. For reports of what is at fault there: a source that fails now has
+    /// nothing more to tell.
+    pub(crate) fn tag_at(&mut self, offset: u64) -> Option<Tag> {
+        let position = offset.checked_sub(self.base_offset)?;
+        let mut bytes = [0; 4];
+        match self.source.read_at(position, &mut bytes) {
+            Ok(true) => Some(tag_of(bytes, self.current_transfer_syntax().byte_order())),
+            Ok(false) | Err(_) => None,
+        }
+    }
+
+    /// Validates a defined content length `n` announced at `offset` against the remaining input
+    /// and the end of the enclosing defined-length frame, so that no consumer ever acts on a
+    /// value or item that cannot exist (REQ-PARSE-0006).
+    fn checked_content_length(&self, offset: u64, n: u32) -> Result<(), TokenError> {
+        if u64::from(n) > self.source.remaining() {
+            return Err(TokenError::Decode {
+                offset,
+                source: DecodeError::UnexpectedEof,
+            });
+        }
+        if let Some(end) = self.frames.last().and_then(|frame| frame.end)
+            && self.source.position() + u64::from(n) > end
+        {
+            return Err(TokenError::ExceedsEnclosingLength {
+                offset,
+                end: self.base_offset + end,
+            });
+        }
+        Ok(())
+    }
+
+    /// Opens a sequence or item frame whose content starts at the reader's position and has the
+    /// given length. The content is decoded in `transfer_syntax`, or the enclosing one if `None`.
+    fn open_frame(
+        &mut self,
+        kind: FrameKind,
+        opened_at: u64,
+        length: Length,
+        transfer_syntax: Option<TransferSyntax>,
+    ) -> Result<(), TokenError> {
+        if self.frames.len() >= MAX_DEPTH {
+            return Err(TokenError::NestingTooDeep { offset: opened_at });
+        }
+        let end = match length {
+            Length::Defined(n) => {
+                self.checked_content_length(opened_at, n)?;
+                Some(self.source.position() + u64::from(n))
+            }
+            Length::Undefined => None,
+        };
+        let transfer_syntax = transfer_syntax.unwrap_or_else(|| self.current_transfer_syntax());
+        self.frames.push(Frame {
+            kind,
+            opened_at,
+            end,
+            transfer_syntax,
+        });
+        Ok(())
+    }
+}
+
+/// `error`, met reading at `offset`.
+fn token_error(offset: u64, error: SourceError) -> TokenError {
+    match error {
+        SourceError::Decode(source) => TokenError::Decode { offset, source },
+        SourceError::Io(error) => TokenError::Io {
+            offset,
+            kind: error.kind(),
+            message: error.to_string(),
+        },
+    }
+}
+
+/// The tag four bytes encode in byte order `order`.
+pub(crate) fn tag_of([g0, g1, e0, e1]: [u8; 4], order: ByteOrder) -> Tag {
+    let word = |pair: [u8; 2]| match order {
+        ByteOrder::LittleEndian => u16::from_le_bytes(pair),
+        ByteOrder::BigEndian => u16::from_be_bytes(pair),
+    };
+    Tag::new(word([g0, g1]), word([e0, e1]))
 }
 
 /// Widens a slice position to a stream offset.

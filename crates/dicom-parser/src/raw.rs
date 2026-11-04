@@ -17,8 +17,9 @@ use dicom_object::{DataElement, Dataset, DicomFile, FileMeta, Origin};
 use crate::diagnostic::{PathStep, TagPath};
 use crate::error::{ParseError, TokenError};
 use crate::materialize::{Stop, Stopped, Stream, StreamKind};
-use crate::token::{Token, TokenReader};
-use crate::{Decoder, token};
+use crate::source::Source;
+use crate::token::{Token, Tokens};
+use crate::{Decoder, io_error};
 
 /// The encodings a bare data set may be in: those of PS3.5 §10 that are not deflated, since the
 /// first elements of a deflated stream are not readable as elements at all.
@@ -35,15 +36,15 @@ const PROBE_ELEMENTS: usize = 8;
 /// The group of the File Meta Information elements (PS3.10 §7.1).
 const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 
-/// Reads `bytes`, which lack the Part-10 header, as a bare data set whose first elements are in
+/// Reads `source`, which lacks the Part-10 header, as a bare data set whose first elements are in
 /// the encoding `inferred`.
 ///
 /// A leading group-0002 File Meta group is read as File Meta Information, in the encoding
 /// inferred for it. As in a Part-10 file, the data set that follows need not share that
 /// encoding: it is read in the transfer syntax the group names or, if the group names none, in
 /// the encoding inferred from its own first elements.
-pub(crate) fn read_raw<'a>(
-    bytes: &'a [u8],
+pub(crate) fn read_raw<'a, S: Source<'a>>(
+    source: &mut S,
     inferred: TransferSyntax,
     decoder: &mut Decoder,
 ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
@@ -57,17 +58,22 @@ pub(crate) fn read_raw<'a>(
     // Whether File Meta Information decoded only in part declares the transfer syntax.
     let names_transfer_syntax =
         |meta: &Dataset<'_>| FileMeta::new(meta.clone()).transfer_syntax_uid().is_some();
-    let input = Stream::input(bytes.len());
+    let input = Stream::input(source.end());
+    let failed = |error: ParseError, at, meta: Dataset<'a>, meta_group, declared| {
+        let partial = file(meta, Dataset::new(), meta_group, declared);
+        let stop = Stop::new(error, TagPath::default(), at, input);
+        Box::new(Stopped::new(partial, stop))
+    };
 
-    let meta_len = match meta_group_len(bytes, inferred) {
+    let meta_len = match meta_group_len(source, inferred) {
         Ok(len) => len,
         Err(error) => {
             // A defect among the leading group-0002 elements. Decoding the input from its start
             // meets it after the elements before it, the File Meta Information so far: so a
             // recovering read does. A read that does not recover fails with it as found.
             let at = error.offset();
-            let partial_meta = if decoder.recovering {
-                decoder.dataset(bytes, inferred, 0, StreamKind::Input).err()
+            let partial_meta = if decoder.recovering && source.seek_to(0).is_ok() {
+                decoder.stream(source.cursor(), inferred).err()
             } else {
                 None
             };
@@ -81,8 +87,10 @@ pub(crate) fn read_raw<'a>(
             })));
         }
     };
-    let (meta_bytes, dataset_bytes) = bytes.split_at(meta_len);
-    let mut meta = match decoder.dataset(meta_bytes, inferred, 0, StreamKind::Input) {
+    let meta_bytes = source
+        .read_range(0, meta_len)
+        .map_err(|error| failed(io_error(0, &error), 0, Dataset::new(), meta_len > 0, false))?;
+    let mut meta = match decoder.buffer(meta_bytes, inferred, 0, StreamKind::Input) {
         Ok(meta) => meta,
         Err(stopped) => {
             return Err(Box::new(stopped.map(|meta| {
@@ -94,7 +102,6 @@ pub(crate) fn read_raw<'a>(
     let declared = FileMeta::new(meta.clone())
         .transfer_syntax_uid()
         .map(str::to_owned);
-    let meta_end = token::stream_offset(meta_len);
     let transfer_syntax = match &declared {
         Some(uid) => TransferSyntax::from_uid(uid).ok_or_else(|| {
             let error = ParseError::UnsupportedTransferSyntax {
@@ -103,17 +110,21 @@ pub(crate) fn read_raw<'a>(
             };
             (error, vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)])
         }),
-        None if meta_len == 0 || dataset_bytes.is_empty() => Ok(inferred),
-        None => infer(dataset_bytes).ok_or((
-            ParseError::UnrecognizedEncoding { offset: meta_end },
-            Vec::new(),
-        )),
+        None if meta_len == 0 || meta_len == source.end() => Ok(inferred),
+        None => match infer(source) {
+            Ok(Some(transfer_syntax)) => Ok(transfer_syntax),
+            Ok(None) => Err((
+                ParseError::UnrecognizedEncoding { offset: meta_len },
+                Vec::new(),
+            )),
+            Err(error) => Err((error, Vec::new())),
+        },
     };
     let transfer_syntax = match transfer_syntax {
         Ok(transfer_syntax) => transfer_syntax,
         Err((error, path)) => {
             let partial = file(meta, Dataset::new(), meta_len > 0, declared.is_some());
-            let stop = Stop::new(error, TagPath::new(path), meta_end, input);
+            let stop = Stop::new(error, TagPath::new(path), meta_len, input);
             return Err(Box::new(Stopped::new(partial, stop)));
         }
     };
@@ -122,7 +133,7 @@ pub(crate) fn read_raw<'a>(
     }
 
     let (meta_group, declared) = (meta_len > 0, declared.is_some());
-    match decoder.main_dataset(dataset_bytes, transfer_syntax, meta_len) {
+    match decoder.main_dataset(source, transfer_syntax) {
         Ok(dataset) => Ok(file(meta, dataset, meta_group, declared)),
         Err(stopped) => Err(Box::new(
             stopped.map(|dataset| file(meta, dataset, meta_group, declared)),
@@ -130,54 +141,85 @@ pub(crate) fn read_raw<'a>(
     }
 }
 
-/// The one candidate encoding in which the first elements of `bytes` read as a data set, if
-/// exactly one does.
-pub(crate) fn infer(bytes: &[u8]) -> Option<TransferSyntax> {
-    let mut plausible = CANDIDATES
-        .into_iter()
-        .filter(|&transfer_syntax| probe(bytes, transfer_syntax));
-    let first = plausible.next()?;
-    plausible.next().is_none().then_some(first)
+/// The one candidate encoding in which the first elements from the position of `source` read as
+/// a data set, if exactly one does; the position is left where it was. Each candidate reads only
+/// as far as it takes to tell, and values are skipped, not read, so this costs a few headers
+/// however long the input is. Fails only if the source does.
+pub(crate) fn infer<'a, S: Source<'a>>(
+    source: &mut S,
+) -> Result<Option<TransferSyntax>, ParseError> {
+    let start = source.position();
+    let mut plausible = None;
+    for transfer_syntax in CANDIDATES {
+        if probe(source.cursor(), transfer_syntax)? {
+            if plausible.is_some() {
+                plausible = None;
+                source
+                    .seek_to(start)
+                    .map_err(|error| io_error(start, &error))?;
+                break;
+            }
+            plausible = Some(transfer_syntax);
+        }
+        source
+            .seek_to(start)
+            .map_err(|error| io_error(start, &error))?;
+    }
+    Ok(plausible)
 }
 
-/// Whether the first [`PROBE_ELEMENTS`] top-level elements of `bytes` — all of them, if fewer —
-/// read as a data set in `transfer_syntax`, with any sequences among them well-formed. A leading
-/// File Meta group is probed to its end only, since the data set after it may be encoded
-/// differently.
+/// Whether the first [`PROBE_ELEMENTS`] top-level elements from the position of `source` — all of
+/// them, if fewer — read as a data set in `transfer_syntax`, with any sequences among them
+/// well-formed. A leading File Meta group is probed to its end only, since the data set after it
+/// may be encoded differently.
 ///
 /// The token reader checks the structure: valid VR codes under explicit VR, lengths that fit the
 /// input, items only inside sequences, delimiters where they belong. On top of that, the elements
 /// must look like a stored data set's (see [`plausible_next`]). Garbage fails one of these checks
 /// within a few elements; a wrong byte order or VR form fails them at the first element, whose
 /// length then reads as another, almost always impossible, number.
-fn probe(bytes: &[u8], transfer_syntax: TransferSyntax) -> bool {
-    let mut tokens = TokenReader::new(bytes, transfer_syntax);
+///
+/// Fails only if the source does: anything else wrong with the input just rules the candidate out.
+fn probe<'a, S: Source<'a>>(
+    source: S,
+    transfer_syntax: TransferSyntax,
+) -> Result<bool, ParseError> {
+    let mut tokens = Tokens::with_base_offset(source, transfer_syntax, 0);
     let mut previous = None;
     let mut seen = 0;
     while seen < PROBE_ELEMENTS {
         let top_level = tokens.depth() == 0;
         if top_level && previous.is_some_and(|previous: Tag| previous.group == META_GROUP) {
-            match group_ahead(&mut tokens, bytes) {
+            match group_ahead(&mut tokens) {
                 Ok(Some((_, group))) if group != META_GROUP => break,
                 Ok(_) => {}
-                Err(_) => return false,
+                Err(error) => return rule_out(error),
             }
         }
         match tokens.next_token() {
             Ok(None) => break,
             Ok(Some(Token::Element { header, .. })) if top_level => {
                 if !plausible_next(previous, &header) {
-                    return false;
+                    return Ok(false);
                 }
                 previous = Some(header.tag);
                 seen += 1;
             }
             // Inside a sequence: the reader has validated the token.
             Ok(Some(_)) => {}
-            Err(_) => return false,
+            Err(error) => return rule_out(error),
         }
     }
-    seen > 0
+    Ok(seen > 0)
+}
+
+/// What `error` says of the candidate met it: not this one, unless the source failed, which says
+/// nothing about the candidate.
+fn rule_out(error: TokenError) -> Result<bool, ParseError> {
+    match error {
+        TokenError::Io { .. } => Err(error.into()),
+        _ => Ok(false),
+    }
 }
 
 /// Whether `header` can follow the element tagged `previous` at the top level of a stored data
@@ -195,46 +237,42 @@ fn plausible_next(previous: Option<Tag>, header: &ElementHeader) -> bool {
     ascending && group_allowed && length_plausible
 }
 
-/// The byte length of the group-0002 elements `bytes` begins with, read in `transfer_syntax`:
+/// The byte length of the group-0002 elements `source` begins with, read in `transfer_syntax`:
 /// up to the first top-level element of another group, whose header is left undecoded since it
-/// may be in another encoding. Zero when it begins with another group.
-fn meta_group_len(bytes: &[u8], transfer_syntax: TransferSyntax) -> Result<usize, ParseError> {
-    let mut tokens = TokenReader::new(bytes, transfer_syntax);
+/// may be in another encoding. Zero when it begins with another group. Their values are skipped.
+fn meta_group_len<'a, S: Source<'a>>(
+    source: &mut S,
+    transfer_syntax: TransferSyntax,
+) -> Result<u64, ParseError> {
+    let end = source.end();
+    let mut tokens = Tokens::with_base_offset(source.cursor(), transfer_syntax, 0);
     loop {
         if tokens.depth() == 0
-            && let Some((position, group)) = group_ahead(&mut tokens, bytes)?
+            && let Some((position, group)) = group_ahead(&mut tokens)?
             && group != META_GROUP
         {
             return Ok(position);
         }
         if tokens.next_token()?.is_none() {
-            return Ok(bytes.len());
+            return Ok(end);
         }
     }
 }
 
-/// The position in `bytes` of the next tag `tokens` will read, once any pending value is
-/// skipped, and that tag's group, read in the reader's byte order without decoding the rest of
-/// the header. `None` if fewer than two bytes are left.
-fn group_ahead(
-    tokens: &mut TokenReader<'_>,
-    bytes: &[u8],
-) -> Result<Option<(usize, u16)>, TokenError> {
-    tokens.skip_value()?;
-    let Ok(position) = usize::try_from(tokens.position()) else {
-        return Ok(None);
-    };
-    let Some(pair) = bytes
-        .get(position..position.saturating_add(2))
-        .and_then(|pair| <[u8; 2]>::try_from(pair).ok())
-    else {
+/// The position of the next tag `tokens` will read, once any pending value is skipped, and that
+/// tag's group, read in the reader's byte order without decoding the rest of the header. `None`
+/// if fewer than two bytes are left.
+fn group_ahead<'a, S: Source<'a>>(
+    tokens: &mut Tokens<S>,
+) -> Result<Option<(u64, u16)>, TokenError> {
+    let Some(pair) = tokens.peek::<2>()? else {
         return Ok(None);
     };
     let group = match tokens.transfer_syntax().byte_order() {
         ByteOrder::LittleEndian => u16::from_le_bytes(pair),
         ByteOrder::BigEndian => u16::from_be_bytes(pair),
     };
-    Ok(Some((position, group)))
+    Ok(Some((tokens.position(), group)))
 }
 
 /// A Transfer Syntax UID (0002,0010) naming `transfer_syntax`, NUL-padded to even length
