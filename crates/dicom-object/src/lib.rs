@@ -36,6 +36,7 @@ mod date_time;
 mod deferred;
 mod element;
 mod encapsulated;
+mod encode;
 mod file;
 mod file_meta;
 mod generated;
@@ -52,6 +53,7 @@ pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
 pub use deferred::{ByteRange, DeferredPixelData, DeferredValue};
 pub use element::{DataElement, Value, ValueError};
 pub use encapsulated::EncapsulatedPixelData;
+pub use encode::{NumericValue, SetError};
 pub use file::{DicomFile, Origin};
 pub use file_meta::FileMeta;
 pub use number::{

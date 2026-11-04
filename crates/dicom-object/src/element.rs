@@ -11,7 +11,7 @@ use crate::date_time::{Date, DateTime, Time};
 use crate::deferred::{DeferredPixelData, DeferredValue};
 use crate::encapsulated::EncapsulatedPixelData;
 use crate::number::{parse_decimal_string, parse_integer_string};
-use crate::numeric;
+use crate::numeric::{self, LeValue};
 use crate::person_name::PersonName;
 use crate::text::{TextError, split_values, trim_padding};
 
@@ -577,44 +577,44 @@ impl<'a> DataElement<'a> {
     /// # Ok::<(), dicom_object::ValueError>(())
     /// ```
     pub fn as_u16s(&self) -> Result<Cow<'_, [u16]>, ValueError> {
-        self.numeric(&[Vr::Us, Vr::Ow])
+        self.numeric(u16::VRS)
     }
 
     /// The values of an SS element as `i16`s; see [`as_u16s`](Self::as_u16s) for the rules.
     pub fn as_i16s(&self) -> Result<Cow<'_, [i16]>, ValueError> {
-        self.numeric(&[Vr::Ss])
+        self.numeric(i16::VRS)
     }
 
     /// The values of a UL or OL element as `u32`s; see [`as_u16s`](Self::as_u16s) for the rules.
     pub fn as_u32s(&self) -> Result<Cow<'_, [u32]>, ValueError> {
-        self.numeric(&[Vr::Ul, Vr::Ol])
+        self.numeric(u32::VRS)
     }
 
     /// The values of an SL element as `i32`s; see [`as_u16s`](Self::as_u16s) for the rules.
     pub fn as_i32s(&self) -> Result<Cow<'_, [i32]>, ValueError> {
-        self.numeric(&[Vr::Sl])
+        self.numeric(i32::VRS)
     }
 
     /// The values of a UV or OV element as `u64`s; see [`as_u16s`](Self::as_u16s) for the rules.
     pub fn as_u64s(&self) -> Result<Cow<'_, [u64]>, ValueError> {
-        self.numeric(&[Vr::Uv, Vr::Ov])
+        self.numeric(u64::VRS)
     }
 
     /// The values of an SV element as `i64`s; see [`as_u16s`](Self::as_u16s) for the rules.
     pub fn as_i64s(&self) -> Result<Cow<'_, [i64]>, ValueError> {
-        self.numeric(&[Vr::Sv])
+        self.numeric(i64::VRS)
     }
 
     /// The values of an FL or OF element as `f32`s; see [`as_u16s`](Self::as_u16s) for the
     /// rules. Every bit pattern is permitted, including NaN and infinities (PS3.5 Table 6.2-1).
     pub fn as_f32s(&self) -> Result<Cow<'_, [f32]>, ValueError> {
-        self.numeric(&[Vr::Fl, Vr::Of])
+        self.numeric(f32::VRS)
     }
 
     /// The values of an FD or OD element as `f64`s; see [`as_u16s`](Self::as_u16s) for the
     /// rules. Every bit pattern is permitted, including NaN and infinities (PS3.5 Table 6.2-1).
     pub fn as_f64s(&self) -> Result<Cow<'_, [f64]>, ValueError> {
-        self.numeric(&[Vr::Fd, Vr::Od])
+        self.numeric(f64::VRS)
     }
 
     /// The values of an AT element as [`Tag`]s: each is a `(group, element)` pair of `u16`s
@@ -638,7 +638,7 @@ impl<'a> DataElement<'a> {
     }
 
     /// The value field of an element whose VR is one of `vrs` as little-endian `T`s.
-    fn numeric<T: numeric::LeValue>(&self, vrs: &'static [Vr]) -> Result<Cow<'_, [T]>, ValueError> {
+    fn numeric<T: LeValue>(&self, vrs: &'static [Vr]) -> Result<Cow<'_, [T]>, ValueError> {
         self.check_loaded()?;
         let bytes = match &self.value {
             Value::Bytes(bytes) if vrs.contains(&self.vr) => bytes,
@@ -658,7 +658,7 @@ impl<'a> DataElement<'a> {
 }
 
 /// `US`, `US or OW`, … for error messages.
-fn expected_vrs(vrs: &[Vr]) -> String {
+pub(crate) fn expected_vrs(vrs: &[Vr]) -> String {
     vrs.iter()
         .map(|vr| vr.code())
         .collect::<Vec<_>>()
