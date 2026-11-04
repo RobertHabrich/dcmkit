@@ -71,7 +71,7 @@ its own task.
 | Ingest corrupt files, recording where and why | `REQ-PARSE-0012` recovering read | 0.1 |
 | Index millions of files without reading pixel data | `REQ-PARSE-0013` deferred bulk values | 0.1 |
 | Show a file's dump in the web UI | `REQ-OBJ-0012` data set rendering | 0.1 |
-| Store and search metadata | `REQ-OBJ-0013` DICOM JSON Model | 0.2 |
+| Store and search metadata | `REQ-OBJ-0013` DICOM JSON Model encoding; `REQ-OBJ-0015` decoding | 0.1, 0.2 |
 | Keep media sets, flag stale DICOMDIRs | `REQ-OBJ-0014` DICOMDIR directory model | 0.2 |
 | De-identify without repairing defects | `REQ-PARSE-0014`; `REQ-DEID-0001…0005` | 0.2, 0.3 |
 | Flag files by validation findings | `REQ-VAL-0007` (existing) | 0.3 |
@@ -107,7 +107,8 @@ The app's foundation milestone needs library 0.1, and its MVP needs library 0.2.
 - `dcmdump`: all supported transfer syntaxes, nested sequences, dictionary names (`REQ-TOOL-0002`).
 - For the driving consumer: recovering read with located diagnostics, deferred reading of bulk
   values, and data-set rendering as a library API that `dcmdump` uses (`REQ-PARSE-0012/0013`,
-  `REQ-OBJ-0012`).
+  `REQ-OBJ-0012`); the DICOM JSON Model as its stable machine-readable form, also as
+  `dcmdump --format json` (`REQ-OBJ-0013`).
 
 **Exit criteria**
 - Every uncompressed file in the corpus parses; `dcmdump` output matches DCMTK's `dcmdump`
@@ -132,7 +133,7 @@ The app's foundation milestone needs library 0.1, and its MVP needs library 0.2.
   (`REQ-CORE-0004`); ISO 2022 multi-character-set support (`REQ-OBJ-0008`).
 - `dcmconv` CLI (`REQ-TOOL-0003`).
 - Docs: mdBook skeleton with the read/write guide; docs CI stage + Pages (#6).
-- DICOM JSON Model encode/decode (`REQ-OBJ-0013`); DICOMDIR directory model (`REQ-OBJ-0014`);
+- DICOM JSON Model decoding (`REQ-OBJ-0015`); DICOMDIR directory model (`REQ-OBJ-0014`);
   minimal-change value edit (`REQ-PARSE-0014`).
 
 **Exit criteria**
