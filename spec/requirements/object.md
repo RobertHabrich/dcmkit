@@ -72,14 +72,20 @@
 - reference: PS3.5 §7 (informative); PS3.6 §6
 - statement: The library shall provide, as public API, a human-readable rendering of a data set — one line per element with tag, VR, value length, dictionary keyword, and a value preview; sequences and items indented by nesting depth; private and unknown tags marked; encapsulated Pixel Data as its fragment list — so that `dcmdump` and other consumers share one implementation.
 
-## REQ-OBJ-0013 — DICOM JSON Model
+## REQ-OBJ-0013 — DICOM JSON Model encoding
 - status: draft
-- milestone: 0.2
-- reference: PS3.18 Annex F
-- statement: The library shall encode a data set as the DICOM JSON Model and decode the model back into a data set, covering person names by component group, multi-valued and empty values, sequences, and private elements, with bulk values either inline (InlineBinary) or replaced by a caller-supplied BulkDataURI.
+- milestone: 0.1
+- reference: PS3.18 Annex F (§F.2)
+- statement: The library shall encode a data set as the DICOM JSON Model: one attribute object per element keyed by its tag as eight uppercase hexadecimal digits, carrying its `vr` and its values in the JSON data type PS3.18 Table F.2.3-1 maps the VR to — person names by component group, multiple values as array members with empty values as `null`, an empty element without `Value`, sequences as arrays of nested objects with empty items as empty objects, private elements included — and bulk values either inline as `InlineBinary` (base64, the default) or replaced by a `BulkDataURI` the caller supplies. By default a value that does not conform to its VR is still encoded (a DS or IS that is not a JSON number as a string, which §F.2.3 permits); a strict option instead fails on the first such value.
 
 ## REQ-OBJ-0014 — DICOMDIR directory model
 - status: draft
 - milestone: 0.2
 - reference: PS3.3 Annex F; PS3.10 §8
 - statement: The library shall expose the directory records of a DICOMDIR as a tree by following the Offset of the First Directory Record of the Root Directory Entity, Offset of the Next Directory Record, and Offset of Referenced Lower-Level Directory Entity, giving each record's type, Referenced File ID, and referenced SOP Class, SOP Instance, and Transfer Syntax UIDs; offsets that point outside the file or at no record, cycles, and records unreachable from the root shall be reported as diagnostics alongside the records that could be resolved, not as a failure.
+
+## REQ-OBJ-0015 — DICOM JSON Model decoding
+- status: draft
+- milestone: 0.2
+- reference: PS3.18 Annex F (§F.2)
+- statement: The library shall decode the DICOM JSON Model back into a data set, the inverse of REQ-OBJ-0013, resolving `BulkDataURI` values through a caller-supplied resolver and rejecting a document that does not conform to §F.2 with a typed error.
