@@ -1,4 +1,4 @@
-//! The `dcmdump` command: where warnings go, `--strict`, and usage errors.
+//! The `dcmdump` command: where warnings go, `--strict`, `--format`, and usage errors.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -75,7 +75,9 @@ fn strict_lists_a_conformant_file() {
 fn usage_errors_exit_with_status_2() {
     let none = dcmdump(&[]);
     assert_eq!(none.status.code(), Some(2));
-    assert!(text(&none.stderr).starts_with("usage: dcmdump [--strict] <file.dcm>"));
+    assert!(
+        text(&none.stderr).starts_with("usage: dcmdump [--strict] [--format text|json] <file.dcm>")
+    );
 
     let unknown = dcmdump(&["--frobnicate".as_ref(), "x.dcm".as_ref()]);
     assert_eq!(unknown.status.code(), Some(2));
@@ -87,6 +89,18 @@ fn usage_errors_exit_with_status_2() {
     let help = dcmdump(&["--help".as_ref()]);
     assert!(help.status.success());
     assert!(text(&help.stdout).contains("--strict"));
+    assert!(text(&help.stdout).contains("--format json"));
+
+    for args in [
+        &["--format"][..],
+        &["--format", "xml", "x.dcm"],
+        &["--format=yaml", "x.dcm"],
+    ] {
+        let args: Vec<&std::ffi::OsStr> = args.iter().map(AsRef::as_ref).collect();
+        let output = dcmdump(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(text(&output.stderr).starts_with("dcmdump: "), "{args:?}");
+    }
 }
 
 #[test]
@@ -95,4 +109,112 @@ fn an_unreadable_file_exits_with_status_1() {
     let output = dcmdump(&[missing.as_os_str()]);
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).starts_with("dcmdump: cannot read"));
+}
+
+/// A bare Implicit VR Little Endian data set: Patient's Name, and a Slice Thickness that is no
+/// Decimal String, which reading accepts and the DICOM JSON Model can carry only as a string.
+fn not_a_number_file(name: &str) -> PathBuf {
+    let mut bytes = vec![0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0];
+    bytes.extend_from_slice(b"DOE^JOHN");
+    bytes.extend_from_slice(&[0x18, 0x00, 0x50, 0x00, 4, 0, 0, 0]);
+    bytes.extend_from_slice(b"n/a ");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, bytes).expect("writes the fixture");
+    path
+}
+
+#[test]
+fn format_json_prints_the_data_set_as_the_dicom_json_model() {
+    // Covers: REQ-OBJ-0013, REQ-TOOL-0002
+    let path = not_a_number_file("dcmdump-cli-json.dcm");
+    for format in [&["--format", "json"][..], &["--format=json"]] {
+        let mut args: Vec<&std::ffi::OsStr> = format.iter().map(AsRef::as_ref).collect();
+        args.push(path.as_os_str());
+        let output = dcmdump(&args);
+        assert!(output.status.success(), "{output:?}");
+        let stdout = text(&output.stdout);
+        assert_eq!(
+            stdout,
+            "{\"00100010\":{\"vr\":\"PN\",\"Value\":[{\"Alphabetic\":\"DOE^JOHN\"}]},\
+             \"00180050\":{\"vr\":\"DS\",\"Value\":[\"n/a\"]}}\n",
+            "the data set alone, on one line"
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
+        assert_eq!(parsed["00180050"]["vr"], "DS");
+        assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    }
+
+    // The default is the listing, which `--format text` names.
+    let listing = dcmdump(&[path.as_os_str()]);
+    let text_format = dcmdump(&["--format".as_ref(), "text".as_ref(), path.as_os_str()]);
+    assert_eq!(listing.stdout, text_format.stdout);
+    assert!(text(&listing.stdout).starts_with("# File Meta Information"));
+}
+
+#[test]
+fn format_json_strict_fails_on_a_value_the_model_cannot_carry() {
+    // Covers: REQ-OBJ-0013, REQ-TOOL-0002
+    let path = not_a_number_file("dcmdump-cli-json-strict.dcm");
+    let output = dcmdump(&[
+        "--strict".as_ref(),
+        "--format".as_ref(),
+        "json".as_ref(),
+        path.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    assert_eq!(
+        text(&output.stderr).trim_end(),
+        "dcmdump: cannot encode as DICOM JSON: (0018,0050) DS: value 0 is not a number: invalid \
+         character at offset 0"
+    );
+
+    // Reading is strict too: the odd length fails first.
+    let odd = odd_length_file("dcmdump-cli-json-strict-odd.dcm");
+    let output = dcmdump(&[
+        "--format=json".as_ref(),
+        "--strict".as_ref(),
+        odd.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(text(&output.stderr).starts_with("dcmdump: not conformant:"));
+
+    // A conformant file passes.
+    let ok = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-json-conformant.dcm");
+    let mut bytes = vec![0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0];
+    bytes.extend_from_slice(b"DOE^JOHN");
+    std::fs::write(&ok, bytes).expect("writes the fixture");
+    let output = dcmdump(&[
+        "--format=json".as_ref(),
+        "--strict".as_ref(),
+        ok.as_os_str(),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn format_json_strict_names_the_item_a_failing_element_is_in() {
+    // Covers: REQ-OBJ-0013, REQ-TOOL-0002
+    // Implicit VR LE: Referenced Image Sequence, one item of undefined length holding a Slice
+    // Thickness that is no Decimal String.
+    let mut bytes = vec![0x08, 0x00, 0x40, 0x11, 0xFF, 0xFF, 0xFF, 0xFF];
+    bytes.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF]);
+    bytes.extend_from_slice(&[0x18, 0x00, 0x50, 0x00, 4, 0, 0, 0]);
+    bytes.extend_from_slice(b"abc ");
+    bytes.extend_from_slice(&[0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0]);
+    bytes.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-json-nested.dcm");
+    std::fs::write(&path, bytes).expect("writes the fixture");
+    let output = dcmdump(&[
+        "--strict".as_ref(),
+        "--format=json".as_ref(),
+        path.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    assert_eq!(
+        text(&output.stderr).trim_end(),
+        "dcmdump: cannot encode as DICOM JSON: (0008,1140)[0] > (0018,0050) DS: value 0 is not \
+         a number: invalid character at offset 0"
+    );
 }
