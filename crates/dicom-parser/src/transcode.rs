@@ -1,0 +1,224 @@
+//! Converting a file between the uncompressed transfer syntaxes without touching its values
+//! (PS3.5 §7.3, §6.2.2, Annex A.1–A.3, A.5).
+
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::{tags, uids};
+use dicom_encoding::{TransferSyntax, implicit_vr};
+use dicom_object::{Dataset, DicomFile, Value};
+
+use crate::error::WriteError;
+use crate::writer::{Transcoding, WriteOptions, sop_uid, write_file_with};
+
+/// Why [`transcode`] refused a file. All of these but [`Write`](Self::Write) are found before
+/// anything is encoded, as are a value left unread and a missing SOP UID; a value too long or of
+/// odd length is found when encoding reaches it. Either way the result is the error alone.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum TranscodeError {
+    /// The file's File Meta Information names no transfer syntax this library knows: there is no
+    /// telling what its data set was read from.
+    #[error("the File Meta Information names no known transfer syntax to transcode from")]
+    NoSourceTransferSyntax,
+
+    /// The source or the target is an encapsulated transfer syntax (PS3.5 Annex A.4). Converting
+    /// to or from one means compressing or decompressing Pixel Data, which is not done here.
+    #[error("transfer syntax {uid} is encapsulated; transcoding takes uncompressed ones only")]
+    EncapsulatedTransferSyntax {
+        /// The UID of the transfer syntax at fault.
+        uid: &'static str,
+    },
+
+    /// An element at some depth holds fragments, though the file declares an uncompressed
+    /// transfer syntax. They could only be converted by decompressing them.
+    #[error("{tag} holds fragments under an uncompressed transfer syntax")]
+    EncapsulatedPixelData {
+        /// The element's tag.
+        tag: Tag,
+    },
+
+    /// The file is a Media Storage Directory, and the transfer syntax would change: its data set
+    /// holds a Directory Record Sequence (0004,1220), or (0002,0002) in its File Meta Information
+    /// names the Media Storage Directory Storage SOP Class, as it still does when a recovering read
+    /// has lost the sequence and kept the root offsets. Its offsets are byte offsets (PS3.3 Annex
+    /// F), which a change of encoding makes stale.
+    #[error(
+        "a Media Storage Directory cannot change transfer syntax: its record offsets are \
+         byte offsets"
+    )]
+    MediaStorageDirectory,
+
+    /// A sequence under `tag` would have to be written in an Implicit VR frame, where the
+    /// dictionary gives `tag` a VR that holds no items, so a reader could not read it back
+    /// (PS3.5 §7.1.3, §7.5).
+    #[error("sequence {tag} cannot be encoded in Implicit VR: the dictionary gives it VR {vr}")]
+    SequenceUnderValueTag {
+        /// The element's tag.
+        tag: Tag,
+        /// The VR code the dictionary gives it.
+        vr: &'static str,
+    },
+
+    /// What [`write_file`](crate::write_file) refuses: a value left unread, a missing SOP UID, a
+    /// value too long for a 16-bit explicit length.
+    #[error(transparent)]
+    Write(#[from] WriteError),
+}
+
+/// Converts `file`, read from the transfer syntax its File Meta Information names, to the
+/// uncompressed transfer syntax `to`, as a Part-10 file (PS3.5 §7.3, §6.2.2, §10, Annex A.1–A.3,
+/// A.5).
+///
+/// The values do not change. Byte order follows the target: binary VRs, OW Pixel Data included, are
+/// swapped for Explicit VR Big Endian, and strings, OB and UN never (PS3.5 §7.3, §6.2.2). The
+/// Transfer Syntax UID (0002,0010) and the rest of the File Meta Information are the writer's, as
+/// in [`write_file`](crate::write_file), and `options` means what it means there:
+/// [`WriteOptions::pass_through`] keeps the preamble, the identity and each sequence's length form,
+/// the default stamps this library's identity on what is, after all, a new encoding.
+///
+/// What a transcode does that [`write_file`](crate::write_file), which writes what the model says,
+/// does not:
+///
+/// - **Group Length.** A data-set Group Length (gggg,0000) where present, at any depth, private
+///   groups too, is recomputed in the target encoding, since it counts encoded bytes; none is ever
+///   added (PS3.5 §7.2). That is a 4-byte value whose VR is UL or UN, or any 4-byte value in an
+///   Implicit VR frame, where the VR is gone and a reader takes it as UL. Its VR stays, and so does
+///   its byte order: the frame's, but a UN's is little endian in any target (PS3.5 §6.2.2). Under
+///   another VR in an explicit frame, or of another length, it stays as it is.
+/// - **VRs from Implicit VR.** A data set read from Implicit VR Little Endian has the VRs the
+///   dictionary gives it (PS3.5 Annex A.1). For an explicit target, an element whose entry lists
+///   exactly `US or SS` takes SS when Pixel Representation (0028,0103), looked up in the nearest
+///   enclosing data set first, is 1; and an element whose entry lists several VRs and whose value
+///   exceeds 65534 bytes takes one with a long length form, as LUT Data does OW.
+/// - **Sequences into Implicit VR.** A sequence whose tag the dictionary does not resolve to SQ,
+///   such as a private one, takes an undefined length even under
+///   [`ReadLengths::Keep`](dicom_encoding::ReadLengths::Keep), so that it reads back as items of
+///   a UN rather than as an opaque value (PS3.5 §6.2.2).
+///
+/// A UN stays UN, its bytes unswapped, its items Implicit VR Little Endian in any target. `to` the
+/// source's own syntax goes the same way, so it recomputes Group Lengths too.
+///
+/// # What a round trip keeps
+/// With [`WriteOptions::pass_through`], for a conformant file that writes back byte for byte
+/// ([`write_file`](crate::write_file), REQ-PARSE-0009), converting from A to B and back to A
+/// reproduces its bytes if A is Implicit VR Little Endian or neither A nor B is; Deflated Explicit
+/// VR Little Endian is compared inflated, since the compressed stream is the compressor's choice
+/// (PS3.5 Annex A.5). A Group Length that was wrong comes back corrected.
+///
+/// Implicit VR holds no VR, so an explicit-VR file taken through it and back keeps tags, order and
+/// value bytes at every depth, and may change only the VRs Implicit VR cannot recover (a private
+/// VR to UN, OB Pixel Data to OW, SS to US), the header width and sequence length form that follow
+/// from them; from the second trip on it is byte-identical.
+///
+/// # Errors
+/// - [`TranscodeError::NoSourceTransferSyntax`] if `file.meta` names no known transfer syntax.
+/// - [`TranscodeError::EncapsulatedTransferSyntax`] if the source or `to` is encapsulated, and
+///   [`TranscodeError::EncapsulatedPixelData`] for fragments at any depth under an uncompressed
+///   source: decompressing is not done here.
+/// - [`TranscodeError::MediaStorageDirectory`] for a data set holding a Directory Record Sequence
+///   (0004,1220), or a File Meta Information naming the Media Storage Directory Storage SOP Class,
+///   when `to` differs from the source.
+/// - [`TranscodeError::SequenceUnderValueTag`] for a sequence that Implicit VR could not carry.
+/// - [`TranscodeError::Write`] for the rest. A value left unread is
+///   [`WriteError::DeferredValue`]: call
+///   [`Dataset::load_deferred`](dicom_object::Dataset::load_deferred) first, as for
+///   [`write_file`](crate::write_file). A value too long for the 16-bit length of its VR is
+///   [`WriteError::Encode`], refused, never relabelled.
+///
+/// # Examples
+/// ```
+/// use dicom_core::Vr;
+/// use dicom_dictionary::tags;
+/// use dicom_encoding::TransferSyntax;
+/// use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
+/// use dicom_parser::{WriteOptions, read_file, transcode, write_file};
+///
+/// let mut set = Dataset::new();
+/// set.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, &b"1.2.3\0"[..]));
+/// set.insert(DataElement::bytes(tags::SOP_INSTANCE_UID, Vr::Ui, &b"1.2.3.4\0"[..]));
+/// set.insert(DataElement::bytes(tags::ROWS, Vr::Us, &[0x00, 0x02][..]));
+/// let implicit = write_file(
+///     &DicomFile::new(FileMeta::default(), set),
+///     TransferSyntax::ImplicitVrLittleEndian,
+///     WriteOptions::new(),
+/// )?;
+///
+/// // To big endian, where Rows is swapped, and back, byte for byte.
+/// let options = WriteOptions::pass_through();
+/// let file = read_file(&implicit)?;
+/// let big = transcode(&file, TransferSyntax::ExplicitVrBigEndian, options)?;
+/// assert!(big.ends_with(&[0x00, 0x28, 0x00, 0x10, b'U', b'S', 0, 2, 0x02, 0x00]));
+///
+/// let file = read_file(&big)?;
+/// assert_eq!(file.meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrBigEndian));
+/// assert_eq!(transcode(&file, TransferSyntax::ImplicitVrLittleEndian, options)?, implicit);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn transcode(
+    file: &DicomFile<'_>,
+    to: TransferSyntax,
+    options: WriteOptions,
+) -> Result<Vec<u8>, TranscodeError> {
+    let from = file
+        .meta
+        .transfer_syntax()
+        .ok_or(TranscodeError::NoSourceTransferSyntax)?;
+    for syntax in [from, to] {
+        if syntax.is_encapsulated() {
+            return Err(TranscodeError::EncapsulatedTransferSyntax { uid: syntax.uid() });
+        }
+    }
+    if let Some(tag) = first_with_fragments(&file.dataset) {
+        return Err(TranscodeError::EncapsulatedPixelData { tag });
+    }
+    if to != from && is_media_storage_directory(file) {
+        return Err(TranscodeError::MediaStorageDirectory);
+    }
+    if let Some((tag, vr)) = first_unreadable_sequence(&file.dataset, !to.is_explicit_vr()) {
+        return Err(TranscodeError::SequenceUnderValueTag { tag, vr: vr.code() });
+    }
+    Ok(write_file_with(
+        file,
+        to,
+        options,
+        Some(Transcoding::new(from)),
+    )?)
+}
+
+/// Whether `file` is a Media Storage Directory, by its data set or by its File Meta Information.
+fn is_media_storage_directory(file: &DicomFile<'_>) -> bool {
+    file.dataset.get(tags::DIRECTORY_RECORD_SEQUENCE).is_some()
+        || sop_uid(file.meta.elements(), tags::MEDIA_STORAGE_SOP_CLASS_UID)
+            == Some(uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes())
+}
+
+/// The tag of the first element of `dataset`, in depth-first order, that holds fragments, read or
+/// left unread.
+fn first_with_fragments(dataset: &Dataset<'_>) -> Option<Tag> {
+    dataset.iter().find_map(|element| match &element.value {
+        Value::Encapsulated(_) | Value::DeferredEncapsulated(_) => Some(element.tag),
+        Value::Sequence(items) => items.iter().find_map(first_with_fragments),
+        Value::Bytes(_) | Value::Deferred(_) => None,
+    })
+}
+
+/// The first sequence of `dataset`, in depth-first order, that lands in an Implicit VR frame under
+/// a tag the dictionary gives a VR holding no items, with that VR. `implicit` says whether
+/// `dataset` itself is written in such a frame; the items of a UN always are (PS3.5 §6.2.2).
+///
+/// A reader would take a defined-length one for an opaque value, and fail on an undefined-length
+/// one: only SQ and UN may have items there (PS3.5 §7.1.3).
+fn first_unreadable_sequence(dataset: &Dataset<'_>, implicit: bool) -> Option<(Tag, Vr)> {
+    dataset.iter().find_map(|element| {
+        let Value::Sequence(items) = &element.value else {
+            return None;
+        };
+        let resolved = implicit_vr(element.tag);
+        if implicit && !matches!(resolved, Vr::Sq | Vr::Un) {
+            return Some((element.tag, resolved));
+        }
+        let implicit = implicit || element.vr == Vr::Un;
+        items
+            .iter()
+            .find_map(|item| first_unreadable_sequence(item, implicit))
+    })
+}
