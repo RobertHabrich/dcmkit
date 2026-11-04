@@ -1,0 +1,216 @@
+//! Values a reader left unread (REQ-PARSE-0013): where each one is in its source, so that it can
+//! be read on demand.
+
+use std::io::{self, Read, Seek, SeekFrom};
+
+use dicom_encoding::ByteOrder;
+
+use crate::encapsulated::EncapsulatedPixelData;
+
+/// The most bytes [`ByteRange::read_from`] reserves before the source has delivered any: a length
+/// may be stale or hostile, so memory follows what the source actually holds.
+const INITIAL_CAPACITY_CAP: u32 = 64 * 1024;
+
+/// Where a value left unread is in its source: the offset of the value's first byte, not of its
+/// header, and its length in bytes.
+///
+/// # Examples
+/// ```
+/// use dicom_object::ByteRange;
+/// use std::io::Cursor;
+///
+/// let range = ByteRange { offset: 2, length: 3 };
+/// assert_eq!(range.read_from(&mut Cursor::new(b"abcdef"))?, b"cde");
+/// # Ok::<(), std::io::Error>(())
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ByteRange {
+    /// The offset of the value's first byte in the source.
+    pub offset: u64,
+    /// The value's length in bytes.
+    pub length: u32,
+}
+
+impl ByteRange {
+    /// Reads these bytes from `source`, as they are encoded. An empty range does not touch the
+    /// source.
+    ///
+    /// Memory grows with what the source delivers, not with [`length`](Self::length) alone.
+    ///
+    /// # Errors
+    /// Whatever `source` fails with, and [`io::ErrorKind::UnexpectedEof`] if it ends before the
+    /// range does, as a file that changed since it was read may.
+    pub fn read_from(&self, source: &mut (impl Read + Seek)) -> io::Result<Vec<u8>> {
+        if self.length == 0 {
+            return Ok(Vec::new());
+        }
+        source.seek(SeekFrom::Start(self.offset))?;
+        let capacity = self.length.min(INITIAL_CAPACITY_CAP);
+        let mut bytes = Vec::with_capacity(usize::try_from(capacity).unwrap_or_default());
+        source
+            .by_ref()
+            .take(u64::from(self.length))
+            .read_to_end(&mut bytes)?;
+        if u32::try_from(bytes.len()) != Ok(self.length) {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                format!(
+                    "the source ends before the {} bytes at byte offset {}",
+                    self.length, self.offset
+                ),
+            ));
+        }
+        Ok(bytes)
+    }
+}
+
+/// A value left unread: where it is, and the byte order it is encoded in there, which is that of
+/// the data set or item that holds it (PS3.5 §7.3, §6.2.2).
+///
+/// [`DataElement::load`](crate::DataElement::load) reads it and converts it to the little-endian
+/// byte order the object model holds values in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeferredValue {
+    /// Where the value is in the source.
+    pub range: ByteRange,
+    /// The byte order the value is encoded in.
+    pub byte_order: ByteOrder,
+}
+
+/// Encapsulated Pixel Data left unread (PS3.5 Annex A.4): where its Basic Offset Table and each
+/// of its fragments are. These are byte runs, never byte-swapped.
+///
+/// # Examples
+/// ```
+/// use dicom_object::{ByteRange, DeferredPixelData};
+/// use std::io::Cursor;
+///
+/// let source = [14_u32.to_le_bytes().as_slice(), &[0xA1, 0xA2]].concat();
+/// let deferred = DeferredPixelData {
+///     offset_table: ByteRange { offset: 0, length: 4 },
+///     fragments: vec![ByteRange { offset: 4, length: 2 }],
+/// };
+/// let mut source = Cursor::new(source);
+/// assert_eq!(deferred.load_offset_table(&mut source)?, [14]);
+/// assert_eq!(deferred.load(&mut source)?.fragments, [vec![0xA1, 0xA2]]);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeferredPixelData {
+    /// Where the Basic Offset Table's bytes are. Empty for an empty table, and for one that is
+    /// not a whole number of entries, which reading takes as empty.
+    pub offset_table: ByteRange,
+    /// Where each fragment's bytes are, in order.
+    pub fragments: Vec<ByteRange>,
+}
+
+impl DeferredPixelData {
+    /// Reads the Basic Offset Table from `source`: 32-bit little-endian byte offsets, one per
+    /// frame (PS3.5 Annex A.4, Table A.4-1).
+    ///
+    /// # Errors
+    /// Those of [`ByteRange::read_from`], and [`io::ErrorKind::InvalidData`] for a range that is
+    /// not a whole number of entries, which no reader records.
+    pub fn load_offset_table(&self, source: &mut (impl Read + Seek)) -> io::Result<Vec<u32>> {
+        if !self.offset_table.length.is_multiple_of(4) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a Basic Offset Table is a whole number of 32-bit entries",
+            ));
+        }
+        let table = self.offset_table.read_from(source)?;
+        Ok(table
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect())
+    }
+
+    /// Reads the offset table and every fragment from `source`: the value an eager read gives.
+    ///
+    /// # Errors
+    /// Those of [`load_offset_table`](Self::load_offset_table) and [`ByteRange::read_from`].
+    pub fn load(
+        &self,
+        source: &mut (impl Read + Seek),
+    ) -> io::Result<EncapsulatedPixelData<'static>> {
+        let offset_table = self.load_offset_table(source)?;
+        let fragments = self
+            .fragments
+            .iter()
+            .map(|fragment| fragment.read_from(source))
+            .collect::<io::Result<Vec<_>>>()?;
+        Ok(EncapsulatedPixelData::new(offset_table, fragments))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ByteRange, DeferredPixelData};
+    use std::io::{self, Cursor, Read, Seek, SeekFrom};
+
+    #[test]
+    fn a_range_reads_exactly_its_bytes_or_fails() {
+        // Covers: REQ-PARSE-0013
+        let mut source = Cursor::new(vec![1, 2, 3, 4]);
+        let read = |offset, length, source: &mut Cursor<Vec<u8>>| {
+            ByteRange { offset, length }.read_from(source)
+        };
+        assert_eq!(read(1, 2, &mut source).unwrap(), [2, 3]);
+        assert_eq!(read(3, 1, &mut source).unwrap(), [4]);
+        assert_eq!(read(99, 0, &mut source).unwrap(), [0_u8; 0], "empty");
+        assert_eq!(
+            read(3, 2, &mut source).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            read(99, 1, &mut source).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+    }
+
+    /// A source that holds a few bytes behind any length: what a hostile length meets.
+    struct Short(Cursor<Vec<u8>>);
+
+    impl Read for Short {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            // Filling a buffer of the announced length would show as a huge request.
+            assert!(buf.len() <= 16 * 1024 * 1024, "asked for {}", buf.len());
+            self.0.read(buf)
+        }
+    }
+
+    impl Seek for Short {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.0.seek(pos)
+        }
+    }
+
+    #[test]
+    fn a_hostile_length_claims_no_memory_the_source_does_not_deliver() {
+        // Covers: REQ-PARSE-0013, REQ-PARSE-0006
+        let range = ByteRange {
+            offset: 0,
+            length: u32::MAX,
+        };
+        let error = range
+            .read_from(&mut Short(Cursor::new(vec![0; 16])))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn an_offset_table_range_of_broken_length_is_refused() {
+        // Covers: REQ-PARSE-0013
+        let deferred = DeferredPixelData {
+            offset_table: ByteRange {
+                offset: 0,
+                length: 3,
+            },
+            fragments: vec![],
+        };
+        let error = deferred
+            .load_offset_table(&mut Cursor::new(vec![0; 3]))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+}

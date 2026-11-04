@@ -25,10 +25,15 @@
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
 //! it must (byte-swapped binary values, deflated data sets). Call `into_owned()` on any of them
 //! to get a `'static` copy that outlives the buffer.
+//!
+//! A reader may also leave a value unread, recording where it is in its source
+//! ([`Value::Deferred`], [`Value::DeferredEncapsulated`], [`ByteRange`]); [`DataElement::load`] and
+//! [`Dataset::load_deferred`] read such values on demand.
 
 mod charset;
 mod dataset;
 mod date_time;
+mod deferred;
 mod element;
 mod encapsulated;
 mod file;
@@ -44,6 +49,7 @@ mod text;
 pub use charset::{CharsetError, SpecificCharacterSet};
 pub use dataset::Dataset;
 pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
+pub use deferred::{ByteRange, DeferredPixelData, DeferredValue};
 pub use element::{DataElement, Value, ValueError};
 pub use encapsulated::EncapsulatedPixelData;
 pub use file::{DicomFile, Origin};

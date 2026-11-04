@@ -38,7 +38,10 @@ use crate::file::{DicomFile, Origin};
 /// gives its item count instead, and its items follow, each introduced by a `> item N` line and
 /// listed one level deeper (PS3.5 §7.5). Encapsulated Pixel Data (PS3.5 Annex A.4) is
 /// summarized on its line and followed by its fragment list: the Basic Offset Table, then each
-/// fragment with its length.
+/// fragment with its length. A value left unread (`dicom_parser::ReadOptions`) is summarized from
+/// its length alone, as `(deferred: 4096 bytes)`, and encapsulated Pixel Data left unread as
+/// `(encapsulated, deferred: 2 fragments, 10 bytes)` with its fragment list; nothing reads the
+/// source.
 ///
 /// ```text
 /// (0008,1140) SQ ReferencedImageSequence      (1 item)
@@ -245,6 +248,23 @@ fn write_element(
             }
             Ok(())
         }
+        Value::Deferred(deferred) => {
+            writeln!(f, " (deferred: {} bytes)", deferred.range.length)
+        }
+        Value::DeferredEncapsulated(data) => {
+            writeln!(
+                f,
+                " (encapsulated, deferred: {}, {} bytes)",
+                Counted(data.fragments.len(), "fragment", "fragments"),
+                element.value_len(),
+            )?;
+            // The fragment list from the ranges alone: the table's entries are in the source.
+            writeln!(f, "{indent}  > offset table #{}", data.offset_table.length)?;
+            for (index, fragment) in data.fragments.iter().enumerate() {
+                writeln!(f, "{indent}  > fragment {index} #{}", fragment.length)?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -307,10 +327,13 @@ const fn is_textual(vr: Vr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Listing, keyword};
-    use crate::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Origin};
+    use crate::{
+        ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, DicomFile,
+        EncapsulatedPixelData, FileMeta, Origin, Value,
+    };
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
-    use dicom_encoding::TransferSyntax;
+    use dicom_encoding::{ByteOrder, TransferSyntax};
     use proptest::prelude::*;
 
     fn format_file(file: &DicomFile<'_>) -> String {
@@ -406,6 +429,42 @@ mod tests {
         assert!(
             text.contains("\n  > offset table #0 []\n  > fragment 0 #2\n"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn deferred_values_are_summarized_from_their_ranges() {
+        // Covers: REQ-PARSE-0013, REQ-OBJ-0012
+        let range = |offset, length| ByteRange { offset, length };
+        let mut item = Dataset::new();
+        item.insert(DataElement::new(
+            tags::LUT_DATA,
+            Vr::Ow,
+            Value::Deferred(DeferredValue {
+                range: range(100, 4096),
+                byte_order: ByteOrder::BigEndian,
+            }),
+        ));
+        item.insert(DataElement::new(
+            tags::PIXEL_DATA,
+            Vr::Ob,
+            Value::DeferredEncapsulated(DeferredPixelData {
+                offset_table: range(20, 8),
+                fragments: vec![range(36, 6), range(50, 4)],
+            }),
+        ));
+        let mut set = Dataset::new();
+        set.insert(DataElement::sequence(tags::ICON_IMAGE_SEQUENCE, vec![item]));
+        assert_eq!(
+            Listing::dataset(&set).to_string(),
+            "(0088,0200) SQ IconImageSequence            (1 item)\n\
+             \x20 > item 0\n\
+             \x20   (0028,3006) OW LUTData                      (deferred: 4096 bytes)\n\
+             \x20   (7FE0,0010) OB PixelData                    (encapsulated, deferred: 2 \
+             fragments, 10 bytes)\n\
+             \x20     > offset table #8\n\
+             \x20     > fragment 0 #6\n\
+             \x20     > fragment 1 #4\n"
         );
     }
 

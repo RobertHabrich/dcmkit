@@ -7,7 +7,11 @@ use proptest::prelude::*;
 use serde_json::{Value as JsonValue, json};
 
 use super::{Base64, Json, JsonError, Reason, encapsulated_value_field};
-use crate::{DataElement, Dataset, EncapsulatedPixelData, TextError, Value};
+use crate::{
+    ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, EncapsulatedPixelData,
+    TextError, Value,
+};
+use dicom_encoding::ByteOrder;
 
 fn element(tag: Tag, vr: Vr, value: impl Into<Vec<u8>>) -> DataElement<'static> {
     DataElement::bytes(tag, vr, value.into())
@@ -1071,4 +1075,160 @@ proptest! {
             at = found.unwrap_or_default();
         }
     }
+}
+
+/// A value left unread: `length` bytes at byte 100, in `byte_order`.
+fn deferred_element(tag: Tag, vr: Vr, length: u32, byte_order: ByteOrder) -> DataElement<'static> {
+    let range = ByteRange {
+        offset: 100,
+        length,
+    };
+    DataElement::new(
+        tag,
+        vr,
+        Value::Deferred(DeferredValue { range, byte_order }),
+    )
+}
+
+/// Encapsulated Pixel Data left unread, under `vr`.
+fn deferred_pixels(vr: Vr) -> DataElement<'static> {
+    let range = |offset, length| ByteRange { offset, length };
+    DataElement::new(
+        tags::PIXEL_DATA,
+        vr,
+        Value::DeferredEncapsulated(DeferredPixelData {
+            offset_table: range(20, 0),
+            fragments: vec![range(28, 6), range(42, 4)],
+        }),
+    )
+}
+
+/// A URI naming where the element's value is, as a callback can tell from the element.
+fn uri_of(_: &[(Tag, usize)], element: &DataElement<'_>) -> Option<String> {
+    match &element.value {
+        Value::Deferred(value) => Some(format!("at/{}/{}", value.range.offset, value.range.length)),
+        Value::DeferredEncapsulated(_) => Some(format!("pixels/{}", element.value_len())),
+        _ => None,
+    }
+}
+
+fn single(element: DataElement<'static>) -> Dataset<'static> {
+    let mut set = Dataset::new();
+    set.insert(element);
+    set
+}
+
+#[test]
+fn a_deferred_value_of_any_length_or_byte_order_is_offered_to_the_callback() {
+    // Covers: REQ-PARSE-0013, REQ-OBJ-0013
+    for (length, order) in [
+        (4096, ByteOrder::LittleEndian),
+        (2, ByteOrder::BigEndian),
+        (0, ByteOrder::LittleEndian),
+    ] {
+        let set = single(deferred_element(tags::LUT_DATA, Vr::Ow, length, order));
+        let text = Json::dataset(&set)
+            .bulk_data(&uri_of)
+            .to_json()
+            .expect("a URI stands for it");
+        assert_eq!(
+            text,
+            format!(r#"{{"00283006":{{"vr":"OW","BulkDataURI":"at/100/{length}"}}}}"#)
+        );
+        assert_eq!(
+            Json::dataset(&set)
+                .strict()
+                .bulk_data(&uri_of)
+                .to_json()
+                .unwrap(),
+            text
+        );
+    }
+    let set = single(deferred_pixels(Vr::Ob));
+    assert_eq!(
+        Json::dataset(&set).bulk_data(&uri_of).to_json().unwrap(),
+        r#"{"7FE00010":{"vr":"OB","BulkDataURI":"pixels/10"}}"#
+    );
+}
+
+#[test]
+fn a_deferred_value_no_uri_stands_for_fails_in_lenient_and_strict_mode() {
+    // Covers: REQ-PARSE-0013, REQ-OBJ-0013
+    let mut item = Dataset::new();
+    item.insert(deferred_element(
+        tags::LUT_DATA,
+        Vr::Ow,
+        4096,
+        ByteOrder::LittleEndian,
+    ));
+    let set = single(DataElement::sequence(tags::VOILUT_SEQUENCE, vec![item]));
+    let refuse = |_: &[(Tag, usize)], _: &DataElement<'_>| None;
+    let check = |result: Result<String, JsonError>| {
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "(0028,3010)[0] > (0028,3006) OW: the value was left unread and no BulkDataURI \
+             stands for it"
+        );
+        assert!(matches!(
+            error,
+            JsonError::DeferredValue { path, tag: tags::LUT_DATA, vr: Vr::Ow }
+                if path == [(tags::VOILUT_SEQUENCE, 0)]
+        ));
+    };
+    check(Json::dataset(&set).to_json());
+    check(Json::dataset(&set).strict().to_json());
+    check(Json::dataset(&set).bulk_data(&refuse).to_json());
+    check(Json::dataset(&set).strict().bulk_data(&refuse).to_json());
+
+    // A VR §F.2.2 allows no URI for: the callback is not asked.
+    let set = single(deferred_element(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        64,
+        ByteOrder::LittleEndian,
+    ));
+    let asked = |_: &[(Tag, usize)], _: &DataElement<'_>| -> Option<String> {
+        panic!("PN allows no BulkDataURI")
+    };
+    assert!(matches!(
+        Json::dataset(&set).bulk_data(&asked).to_json(),
+        Err(JsonError::DeferredValue {
+            tag: tags::PATIENT_NAME,
+            vr: Vr::Pn,
+            ..
+        })
+    ));
+
+    let set = single(deferred_pixels(Vr::Ow));
+    assert!(matches!(
+        Json::dataset(&set).to_json(),
+        Err(JsonError::DeferredValue {
+            tag: tags::PIXEL_DATA,
+            vr: Vr::Ow,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn deferred_encapsulated_pixel_data_follows_the_vr_rule_of_encapsulated() {
+    // Covers: REQ-PARSE-0013, REQ-OBJ-0013
+    // Not OB or OW: leniently an OB, strictly a mismatch, as for Value::Encapsulated.
+    let set = single(deferred_pixels(Vr::Lo));
+    assert_eq!(
+        Json::dataset(&set).bulk_data(&uri_of).to_json().unwrap(),
+        r#"{"7FE00010":{"vr":"OB","BulkDataURI":"pixels/10"}}"#
+    );
+    assert!(matches!(
+        Json::dataset(&set).strict().bulk_data(&uri_of).to_json(),
+        Err(JsonError::Value {
+            reason: Reason::VrMismatch,
+            ..
+        })
+    ));
+    assert!(matches!(
+        Json::dataset(&set).to_json(),
+        Err(JsonError::DeferredValue { vr: Vr::Lo, .. })
+    ));
 }

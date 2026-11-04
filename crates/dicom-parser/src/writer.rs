@@ -178,19 +178,14 @@ pub enum IdentityPolicy {
 /// The File Preamble is zeros unless `options.preamble` preserves the input's.
 /// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects, including
 ///   [`TransferSyntax::ExplicitVrBigEndian`], which is retired and never written.
+/// - [`WriteError::DeferredValue`] if a value of the data set or `file.meta`, at any depth, was
+///   left unread, before anything is encoded: nothing is silently dropped.
 pub fn write_file(
     file: &DicomFile<'_>,
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
 ) -> Result<Vec<u8>, WriteError> {
-    // Refused up front: the File Meta Information alone is Explicit VR Little Endian and would
-    // encode, so an empty data set would otherwise slip a big-endian file through.
-    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
-        return Err(EncodeError::ReadOnlyTransferSyntax {
-            uid: transfer_syntax.uid(),
-        }
-        .into());
-    }
+    check_writable(file, transfer_syntax)?;
     // A Media Storage Directory (DICOMDIR) has no SOP Common Module, so its data set names no
     // SOP Instance (PS3.3 Annex F): the File Meta Information is where its UIDs live.
     let meta = file.meta.elements();
@@ -294,6 +289,23 @@ pub fn write_file(
     Ok(out)
 }
 
+/// What refuses `file` up front, before anything is encoded.
+fn check_writable(file: &DicomFile<'_>, transfer_syntax: TransferSyntax) -> Result<(), WriteError> {
+    // The File Meta Information alone is Explicit VR Little Endian and would encode, so an empty
+    // data set would otherwise slip a big-endian file through.
+    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
+        return Err(EncodeError::ReadOnlyTransferSyntax {
+            uid: transfer_syntax.uid(),
+        }
+        .into());
+    }
+    let deferred = first_deferred(file.meta.elements()).or_else(|| first_deferred(&file.dataset));
+    match deferred {
+        Some(tag) => Err(WriteError::DeferredValue { tag }),
+        None => Ok(()),
+    }
+}
+
 /// The value of the UID element `tag` of `dataset` with its padding trimmed, or `None` if it is
 /// absent, not a plain value, or empty. The writer pads it again (PS3.5 §6.2).
 fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
@@ -323,8 +335,31 @@ fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
 /// value whose VR has no padding byte, or [`TransferSyntax::ExplicitVrBigEndian`], which is
 /// retired and written by nothing — plus [`EncodeError::NotASequenceVr`] for an element that
 /// holds items under a VR that cannot carry them, and [`EncodeError::ValueTooLong`] for a
-/// sequence or item whose encoded content exceeds 4 GiB.
+/// sequence or item whose encoded content exceeds 4 GiB. A value left unread, at any depth, is
+/// [`EncodeError::DeferredValue`] before anything is appended to `out`.
 pub fn encode_dataset(
+    dataset: &Dataset<'_>,
+    transfer_syntax: TransferSyntax,
+    options: EncodeOptions,
+    out: &mut Vec<u8>,
+) -> Result<(), EncodeError> {
+    if let Some(tag) = first_deferred(dataset) {
+        return Err(EncodeError::DeferredValue { tag });
+    }
+    encode_elements(dataset, transfer_syntax, options, out)
+}
+
+/// The tag of the first element of `dataset`, in depth-first order, whose value was left unread.
+fn first_deferred(dataset: &Dataset<'_>) -> Option<Tag> {
+    dataset.iter().find_map(|element| match &element.value {
+        Value::Deferred(_) | Value::DeferredEncapsulated(_) => Some(element.tag),
+        Value::Sequence(items) => items.iter().find_map(first_deferred),
+        Value::Bytes(_) | Value::Encapsulated(_) => None,
+    })
+}
+
+/// Encodes the elements of `dataset`, none of whose values was left unread.
+fn encode_elements(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
     options: EncodeOptions,
@@ -347,6 +382,11 @@ pub fn encode_dataset(
             )?,
             Value::Encapsulated(data) => {
                 encode_encapsulated(element.tag, element.vr, data, transfer_syntax, out)?;
+            }
+            // Checked before the first element is encoded; never reached, and not dropped if it
+            // were.
+            Value::Deferred(_) | Value::DeferredEncapsulated(_) => {
+                return Err(EncodeError::DeferredValue { tag: element.tag });
             }
         }
     }
@@ -434,14 +474,14 @@ fn encode_item(
     match length_form {
         SequenceLength::Undefined => {
             encode_header(&Header::Item(Length::Undefined), transfer_syntax, out)?;
-            encode_dataset(item, transfer_syntax, options, out)?;
+            encode_elements(item, transfer_syntax, options, out)?;
             encode_header(&Header::ItemDelimiter, transfer_syntax, out)?;
         }
         SequenceLength::Defined => {
             // An item header is tag plus a 4-byte length in every transfer syntax (Table 7.5-3).
             encode_header(&Header::Item(Length::Defined(0)), transfer_syntax, out)?;
             let content = backpatch_from(out);
-            encode_dataset(item, transfer_syntax, options, out)?;
+            encode_elements(item, transfer_syntax, options, out)?;
             // An item is not an element, so no VR names its limit; SQ names the field it shares.
             content.finish(Vr::Sq, out)?;
         }
@@ -556,7 +596,10 @@ mod tests {
     use dicom_encoding::{
         EncodeError, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax, implicit_vr,
     };
-    use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
+    use dicom_object::{
+        ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, DicomFile,
+        EncapsulatedPixelData, FileMeta, Value,
+    };
     use proptest::prelude::*;
 
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
@@ -1604,5 +1647,102 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A file with a SOP Class and Instance UID and `element` nested `depth` items deep.
+    fn file_holding(element: DataElement<'static>, depth: usize) -> DicomFile<'static> {
+        let mut nested = element;
+        for _ in 0..depth {
+            let mut item = Dataset::new();
+            item.insert(nested);
+            nested = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item]);
+        }
+        let mut set = Dataset::new();
+        set.insert(DataElement::bytes(
+            tags::SOP_CLASS_UID,
+            Vr::Ui,
+            b"1.2\0\0".to_vec(),
+        ));
+        set.insert(DataElement::bytes(
+            tags::SOP_INSTANCE_UID,
+            Vr::Ui,
+            b"1.3\0\0".to_vec(),
+        ));
+        set.insert(nested);
+        DicomFile::new(FileMeta::new(Dataset::new()), set)
+    }
+
+    #[test]
+    fn a_deferred_value_at_any_depth_is_refused_before_anything_is_written() {
+        // Covers: REQ-PARSE-0013
+        let range = ByteRange {
+            offset: 10,
+            length: 4,
+        };
+        let deferred = DataElement::new(
+            tags::LUT_DATA,
+            Vr::Ow,
+            Value::Deferred(DeferredValue {
+                range,
+                byte_order: dicom_encoding::ByteOrder::LittleEndian,
+            }),
+        );
+        let pixels = DataElement::new(
+            tags::PIXEL_DATA,
+            Vr::Ob,
+            Value::DeferredEncapsulated(DeferredPixelData {
+                offset_table: ByteRange::default(),
+                fragments: vec![range],
+            }),
+        );
+        for (element, tag) in [(deferred, tags::LUT_DATA), (pixels, tags::PIXEL_DATA)] {
+            for depth in [0, 1, 3] {
+                let file = file_holding(element.clone(), depth);
+                assert_eq!(
+                    write_file(&file, EXPLICIT, WriteOptions::new()),
+                    Err(WriteError::DeferredValue { tag }),
+                    "depth {depth}"
+                );
+                let mut out = vec![0xAB];
+                assert_eq!(
+                    encode_dataset(&file.dataset, EXPLICIT, EncodeOptions::new(), &mut out),
+                    Err(EncodeError::DeferredValue { tag }),
+                    "depth {depth}"
+                );
+                assert_eq!(out, [0xAB], "nothing written");
+            }
+        }
+
+        // In the File Meta Information, of a data set with nothing left unread.
+        let mut meta = Dataset::new();
+        meta.insert(DataElement::new(
+            tags::SOURCE_APPLICATION_ENTITY_TITLE,
+            Vr::Ae,
+            Value::Deferred(DeferredValue {
+                range,
+                byte_order: dicom_encoding::ByteOrder::LittleEndian,
+            }),
+        ));
+        let mut set = Dataset::new();
+        set.insert(DataElement::bytes(
+            tags::SOP_CLASS_UID,
+            Vr::Ui,
+            b"1.2  ".to_vec(),
+        ));
+        set.insert(DataElement::bytes(
+            tags::SOP_INSTANCE_UID,
+            Vr::Ui,
+            b"1.3  ".to_vec(),
+        ));
+        assert_eq!(
+            write_file(
+                &DicomFile::new(FileMeta::new(meta), set),
+                EXPLICIT,
+                WriteOptions::new()
+            ),
+            Err(WriteError::DeferredValue {
+                tag: tags::SOURCE_APPLICATION_ENTITY_TITLE
+            })
+        );
     }
 }

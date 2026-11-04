@@ -141,6 +141,26 @@ pub enum JsonError {
         reason: Reason,
     },
 
+    /// The element `tag` was left unread (`dicom_parser::ReadOptions::defer_values_above`), and
+    /// no `BulkDataURI` stands for it: there is no [`Json::bulk_data`] callback, its VR allows no
+    /// `BulkDataURI` (§F.2.2), or the callback returned `None`. A value in memory would be
+    /// encoded inline, but this one is not in memory, and an attribute without a value would say
+    /// the element is empty (§F.2.5). This fails whether or not the encoding is
+    /// [strict](Json::strict): load the value first ([`Dataset::load_deferred`]), or offer a URI.
+    #[error(
+        "{}{tag} {vr}: the value was left unread and no BulkDataURI stands for it",
+        Steps(path),
+        vr = vr.code()
+    )]
+    DeferredValue {
+        /// The item that holds the element, as for [`JsonError::Value`].
+        path: Vec<(Tag, usize)>,
+        /// The element's tag.
+        tag: Tag,
+        /// The element's VR.
+        vr: Vr,
+    },
+
     /// Writing the output failed.
     #[error("cannot write the JSON: {0}")]
     Io(#[from] io::Error),
@@ -195,6 +215,9 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   §4, §F.2.7), its binary values in little-endian order as the object model holds them.
 ///   Encapsulated Pixel Data is its Value Field as encoded (PS3.5 Annex A.4): the Basic Offset
 ///   Table item, an item per fragment, and the Sequence Delimitation Item.
+/// - **Values left unread** ([`Value::Deferred`], [`Value::DeferredEncapsulated`]): a
+///   `BulkDataURI` from [`bulk_data`](Self::bulk_data), or else [`JsonError::DeferredValue`], in
+///   lenient mode too: nothing here reads the source.
 /// - **Empty values**: an empty value among others is `null`; an element without any value has
 ///   no `Value` at all (§F.2.5).
 ///
@@ -286,6 +309,11 @@ impl<'a> Json<'a> {
     /// `None` encodes its value inline as usual: `InlineBinary` for OB, OD, OF, OL, OV, OW and
     /// UN, `Value` for the others.
     ///
+    /// A value left unread is offered too, of any length, and the element gives the callback the
+    /// value's offset and length ([`Value::Deferred`], [`Value::DeferredEncapsulated`]). It has
+    /// nothing to encode inline, so `None` for it, like a VR that allows no `BulkDataURI`, fails
+    /// with [`JsonError::DeferredValue`].
+    ///
     /// # Examples
     /// ```
     /// use dicom_core::Vr;
@@ -324,7 +352,8 @@ impl<'a> Json<'a> {
 
     /// The JSON text.
     ///
-    /// Fails only in [strict](Self::strict) mode, with [`JsonError::Value`].
+    /// Fails in [strict](Self::strict) mode with [`JsonError::Value`], and in either mode with
+    /// [`JsonError::DeferredValue`] for a value left unread that no `BulkDataURI` stands for.
     pub fn to_json(&self) -> Result<String, JsonError> {
         let mut text = String::new();
         self.encode(&mut text).map_err(|stop| match stop {
@@ -338,8 +367,8 @@ impl<'a> Json<'a> {
     /// Writes the JSON text into `out` as it is encoded, without building it in memory first.
     ///
     /// The output goes out in many small writes: wrap an unbuffered writer in an
-    /// [`io::BufWriter`]. A [strict](Self::strict) failure stops the output where the value is,
-    /// so what was written before it is not a complete JSON text; use
+    /// [`io::BufWriter`]. A failure on a value stops the output where the value is, so what was
+    /// written before it is not a complete JSON text; use
     /// [`to_json`](Self::to_json) to get all or nothing.
     pub fn write_to(&self, out: impl io::Write) -> Result<(), JsonError> {
         let mut adapter = IoAdapter {
@@ -376,7 +405,7 @@ impl<'a> Json<'a> {
 
 /// Why encoding stopped.
 enum Stop {
-    /// A non-conformant value in strict mode.
+    /// A non-conformant value in strict mode, or a value left unread with no URI to stand for it.
     Value(JsonError),
     /// The output failed.
     Write,
@@ -498,6 +527,15 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
                     self.values(element, vr, bytes, charset)?;
                 }
             }
+            Value::Deferred(_) | Value::DeferredEncapsulated(_) => {
+                if !self.bulk_data_uri(element, vr)? {
+                    return Err(Stop::Value(JsonError::DeferredValue {
+                        path: self.path.clone(),
+                        tag,
+                        vr: element.vr,
+                    }));
+                }
+            }
         }
         self.out.write_char('}')?;
         Ok(())
@@ -510,18 +548,21 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         match (&element.value, vr) {
             // UN of undefined length is a sequence in Implicit VR LE (PS3.5 §6.2.2).
             (Value::Sequence(_), Vr::Sq | Vr::Un) => Ok(Vr::Sq),
-            (Value::Encapsulated(_), Vr::Ob | Vr::Ow) | (Value::Bytes(_), _) if vr != Vr::Sq => {
+            (Value::Encapsulated(_) | Value::DeferredEncapsulated(_), Vr::Ob | Vr::Ow)
+            | (Value::Bytes(_) | Value::Deferred(_), _)
+                if vr != Vr::Sq =>
+            {
                 Ok(vr)
             }
             (Value::Sequence(_), _) => {
                 self.nonconformant(element, Reason::VrMismatch)?;
                 Ok(Vr::Sq)
             }
-            (Value::Encapsulated(_), _) => {
+            (Value::Encapsulated(_) | Value::DeferredEncapsulated(_), _) => {
                 self.nonconformant(element, Reason::VrMismatch)?;
                 Ok(Vr::Ob)
             }
-            (Value::Bytes(_), _) => {
+            (Value::Bytes(_) | Value::Deferred(_), _) => {
                 self.nonconformant(element, Reason::VrMismatch)?;
                 Ok(Vr::Un)
             }

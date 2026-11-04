@@ -95,4 +95,12 @@ pub enum EncodeError {
         /// The UID of the transfer syntax that was asked for.
         uid: &'static str,
     },
+
+    /// An element's value was left unread by a reader that defers values, so there is nothing to
+    /// encode for it. It has to be read first.
+    #[error("the value of {tag} was left unread; load it before encoding")]
+    DeferredValue {
+        /// The element's tag.
+        tag: dicom_core::Tag,
+    },
 }
