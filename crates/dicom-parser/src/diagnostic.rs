@@ -18,7 +18,7 @@ use crate::materialize::{Stream, StreamKind};
 /// never reused, so a code stored today means the same to a later version of the library. Its
 /// text form ([`Display`](fmt::Display)) is `P` and the number in four digits, such as `P0101`;
 /// [`ErrorCode::from_number`] maps a number back. The hundreds group the codes: `P00xx` the file
-/// as a whole (PS3.10 §7.1), `P01xx` decoding a header or value (PS3.5 §7.1, Annex A.5), `P02xx`
+/// as a whole (PS3.10 §7.1) and the source it is read from, `P01xx` decoding a header or value (PS3.5 §7.1, Annex A.5), `P02xx`
 /// the structure of sequences, items and encapsulated Pixel Data (PS3.5 §7.5, Annex A.4), and
 /// `P03xx` departures from the encoding rules that only strict reading reports.
 ///
@@ -49,6 +49,8 @@ pub enum ErrorCode {
     /// The Transfer Syntax UID (0002,0010) is absent or names an unsupported transfer syntax
     /// ([`ParseError::UnsupportedTransferSyntax`]).
     UnsupportedTransferSyntax = 5,
+    /// Reading or seeking in the source failed ([`ParseError::Io`]).
+    Io = 6,
 
     /// The input — or the File Meta Information group, or an inflated data set — ends inside a
     /// header or before the end of a value, item or sequence that its length declares
@@ -119,6 +121,7 @@ impl ErrorCode {
         Self::UnrecognizedEncoding,
         Self::MissingGroupLength,
         Self::UnsupportedTransferSyntax,
+        Self::Io,
         Self::UnexpectedEof,
         Self::UnknownVr,
         Self::UndefinedLengthUnsupported,
@@ -221,6 +224,7 @@ impl ParseError {
             Self::Decode { source, .. } => ErrorCode::of_decode(source),
             Self::NonConformant(warning) => ErrorCode::of_warning(warning.kind),
             Self::Token(error) => error.code(),
+            Self::Io { .. } => ErrorCode::Io,
         }
     }
 }
@@ -243,6 +247,7 @@ impl TokenError {
             Self::UnterminatedPixelData { .. } => ErrorCode::UnterminatedPixelData,
             Self::NonConformant(warning) => ErrorCode::of_warning(warning.kind),
             Self::NestingTooDeep { .. } => ErrorCode::NestingTooDeep,
+            Self::Io { .. } => ErrorCode::Io,
         }
     }
 }
@@ -340,7 +345,8 @@ impl fmt::Display for TagPath {
 }
 
 /// A defect met by [`read_file_recovering`](crate::read_file_recovering): what it is, where in
-/// the input, and what was being decoded.
+/// the input, and what was being decoded. A failure of the source itself
+/// ([`ErrorCode::Io`]) is reported the same way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Diagnostic {
@@ -505,6 +511,7 @@ mod tests {
             (ErrorCode::UnrecognizedEncoding, 3),
             (ErrorCode::MissingGroupLength, 4),
             (ErrorCode::UnsupportedTransferSyntax, 5),
+            (ErrorCode::Io, 6),
             (ErrorCode::UnexpectedEof, 101),
             (ErrorCode::UnknownVr, 102),
             (ErrorCode::UndefinedLengthUnsupported, 103),
@@ -550,6 +557,11 @@ mod tests {
             ParseError::UnsupportedTransferSyntax {
                 offset: 0,
                 uid: None,
+            },
+            ParseError::Io {
+                offset: 0,
+                kind: std::io::ErrorKind::Other,
+                message: String::new(),
             },
             decode(DecodeError::UnexpectedEof),
             decode(DecodeError::UnknownVr(*b"??")),
@@ -605,6 +617,15 @@ mod tests {
         assert_eq!(
             token(TokenError::NonConformant(warning)).code(),
             ErrorCode::OddLength
+        );
+        assert_eq!(
+            token(TokenError::Io {
+                offset: 0,
+                kind: std::io::ErrorKind::Other,
+                message: String::new(),
+            })
+            .code(),
+            ErrorCode::Io
         );
     }
 
