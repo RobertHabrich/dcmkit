@@ -122,7 +122,10 @@ pub enum TokenError {
         offset: u64,
     },
 
-    /// The source failed, which a slice never does; reported as [`ParseError::Io`].
+    /// The source failed. Reading from a slice never does; [`read_file_from`] does, and reports
+    /// this as [`ParseError::Io`].
+    ///
+    /// [`read_file_from`]: crate::read_file_from
     #[error("I/O error at byte offset {offset}: {message}")]
     Io {
         /// Byte offset of what was being read.
@@ -218,8 +221,9 @@ pub enum ParseError {
     #[error(transparent)]
     Token(TokenError),
 
-    /// Reading or seeking in the source failed: nothing is known about what is wrong with the
-    /// input, if anything. Reading from a slice never fails with this.
+    /// Reading or seeking in the source failed ([`read_file_from`](crate::read_file_from) and
+    /// [`read_file_recovering_from`](crate::read_file_recovering_from)): nothing is known about
+    /// what is wrong with the input, if anything. Reading from a slice never fails with this.
     #[error("I/O error at byte offset {offset}: {message}")]
     Io {
         /// Where in the source reading had got to.
@@ -311,8 +315,9 @@ pub enum WriteError {
     #[error("data set has no SOP Instance UID (0008,0018) for the File Meta Information")]
     MissingSopInstanceUid,
 
-    /// A value of the File Meta Information or the data set, at any depth, was left unread, so
-    /// there is nothing to write for it. Load it first
+    /// A value of the File Meta Information or the data set, at any depth, was left unread
+    /// ([`ReadOptions::defer_values_above`](crate::ReadOptions::defer_values_above)), so there is
+    /// nothing to write for it. Load it first
     /// ([`Dataset::load_deferred`](dicom_object::Dataset::load_deferred)).
     #[error("the value of {tag} was left unread; load it before writing")]
     DeferredValue {

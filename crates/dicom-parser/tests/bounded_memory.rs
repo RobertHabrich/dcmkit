@@ -1,19 +1,23 @@
 //! Proves that streaming through a large data set with values skipped does not allocate in
-//! proportion to the value sizes (REQ-PARSE-0005).
+//! proportion to the value sizes (REQ-PARSE-0005), and that neither does a deferred read from a
+//! source (REQ-PARSE-0013).
 //!
 //! A counting global allocator measures every byte allocated while the token loop runs; the loop
-//! must stay far below the size of the values it walks past.
+//! must stay far below the size of the values it walks past. The counter is global, so the tests
+//! take turns ([`one_at_a_time`]).
 
 // A global allocator can only be written with `unsafe`; it forwards to `System` unchanged.
 #![allow(unsafe_code)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::io::Cursor;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use dicom_core::Vr;
 use dicom_dictionary::{tags, uids};
 use dicom_encoding::{Length, RawElement, TransferSyntax, encode_element};
-use dicom_parser::{Token, TokenReader};
+use dicom_parser::{ReadOptions, Token, TokenReader, read_file_from};
 
 /// Wraps the system allocator and totals the bytes handed out.
 struct CountingAllocator;
@@ -48,6 +52,13 @@ fn allocated_bytes() -> usize {
     ALLOCATED.load(Ordering::SeqCst)
 }
 
+/// Keeps the other tests of this binary, whose allocations the counter would add to the running
+/// test's, waiting while it is held. A test that failed elsewhere does not stop the others.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Builds a data set with a few small header elements and `pixel_data_len` bytes of (7FE0,0010).
 fn build_large_dataset(pixel_data_len: usize) -> Vec<u8> {
     let elements = [
@@ -76,6 +87,7 @@ fn skipping_values_allocates_nothing_proportional_to_their_size() {
     } else {
         64 * 1024 * 1024
     };
+    let _turn = one_at_a_time();
     let bytes = build_large_dataset(PIXEL_DATA_LEN);
 
     let before = allocated_bytes();
@@ -113,6 +125,7 @@ fn reading_values_borrows_instead_of_copying() {
     } else {
         16 * 1024 * 1024
     };
+    let _turn = one_at_a_time();
     let bytes = build_large_dataset(PIXEL_DATA_LEN);
 
     let before = allocated_bytes();
@@ -133,4 +146,68 @@ fn reading_values_borrows_instead_of_copying() {
         allocated_during < 4096,
         "borrowing {total_value_bytes} bytes of values allocated {allocated_during} bytes"
     );
+}
+
+/// `dataset` as an Explicit VR Little Endian Part-10 file.
+fn part10_file(dataset: &[u8]) -> Vec<u8> {
+    let explicit = TransferSyntax::ExplicitVrLittleEndian;
+    let mut group = Vec::new();
+    let uid = format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN).into_bytes();
+    let uid = RawElement::new(tags::TRANSFER_SYNTAX_UID, Vr::Ui, uid);
+    encode_element(&uid, explicit, &mut group).expect("encodes");
+    let mut out = vec![0; 128];
+    out.extend_from_slice(b"DICM");
+    let length = u32::try_from(group.len()).expect("fits").to_le_bytes();
+    let length = RawElement::new(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        Vr::Ul,
+        &length[..],
+    );
+    encode_element(&length, explicit, &mut out).expect("encodes");
+    out.extend_from_slice(&group);
+    out.extend_from_slice(dataset);
+    out
+}
+
+#[test]
+fn a_deferred_read_allocates_nothing_proportional_to_the_values() {
+    // Covers: REQ-PARSE-0013, REQ-PARSE-0006
+    let _turn = one_at_a_time();
+    let len = if cfg!(miri) {
+        256 * 1024
+    } else {
+        64 * 1024 * 1024
+    };
+    let bytes = part10_file(&build_large_dataset(len));
+    let options = ReadOptions::new().with_defer_values_above(1024);
+
+    let mut source = Cursor::new(&bytes);
+    let before = allocated_bytes();
+    let read = read_file_from(&mut source, options).expect("reads");
+    let during = allocated_bytes() - before;
+    assert_eq!(read.dataset.len(), 4);
+    assert!(during < 64 * 1024, "reading allocated {during} bytes");
+}
+
+#[test]
+fn a_hostile_length_read_from_a_source_allocates_nothing_for_it() {
+    // Covers: REQ-PARSE-0013, REQ-PARSE-0006
+    let _turn = one_at_a_time();
+    let mut hostile = Vec::new();
+    hostile.extend_from_slice(&tags::PIXEL_DATA.group.to_le_bytes());
+    hostile.extend_from_slice(&tags::PIXEL_DATA.element.to_le_bytes());
+    hostile.extend_from_slice(b"OW\0\0");
+    hostile.extend_from_slice(&0xFFFF_FFFE_u32.to_le_bytes());
+    let bytes = part10_file(&hostile);
+    for options in [
+        ReadOptions::new(),
+        ReadOptions::new().with_defer_values_above(1024),
+    ] {
+        let mut source = Cursor::new(&bytes);
+        let before = allocated_bytes();
+        let read = read_file_from(&mut source, options);
+        let during = allocated_bytes() - before;
+        assert!(read.is_err());
+        assert!(during < 64 * 1024, "failing allocated {during} bytes");
+    }
 }
