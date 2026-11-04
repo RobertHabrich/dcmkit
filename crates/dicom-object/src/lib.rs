@@ -35,10 +35,11 @@
 //! [`set_pn`](Dataset::set_pn), [`set_uid`](Dataset::set_uid), [`push_item`](Dataset::push_item),
 //! … — which take the VR from the dictionary, refuse with a [`SetError`] what is not a conformant
 //! value of it, and delimit and pad the value field (PS3.5 §6.2, §6.4); [`DataElement::from_strs`]
-//! and its siblings do the same for a VR of the caller's choosing. [`Dataset::insert`] with
-//! [`DataElement::bytes`] stays the raw path, which validates nothing, for data that is meant not
-//! to conform.
+//! and its siblings do the same for a VR of the caller's choosing. [`DatasetBuilder`] sets the
+//! common header in one chain. [`Dataset::insert`] with [`DataElement::bytes`] stays the raw path,
+//! which validates nothing, for data that is meant not to conform.
 
+mod builder;
 mod charset;
 mod dataset;
 mod date_time;
@@ -56,6 +57,7 @@ mod numeric;
 mod person_name;
 mod text;
 
+pub use builder::DatasetBuilder;
 pub use charset::{CharsetError, SpecificCharacterSet};
 pub use dataset::Dataset;
 pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
