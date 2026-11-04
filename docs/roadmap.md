@@ -92,7 +92,7 @@ The app's foundation milestone needs library 0.1, and its MVP needs library 0.2.
 **Scope**
 - `dicom-dictionary`: data elements, repeating groups, File Meta/Directory elements, and the UID
   registry generated from the **vendored, edition-pinned PS3.6 DocBook XML** (`REQ-DICT-*`).
-- Transfer syntaxes: Implicit VR Little Endian, Explicit VR Big Endian (read-only, legacy),
+- Transfer syntaxes: Implicit VR Little Endian, Explicit VR Big Endian (read-only until 0.2, legacy),
   Deflated Explicit VR Little Endian; data-set decoding driven by (0002,0010)
   (`REQ-ENC-0004/0005/0010`, `REQ-PARSE-0004`).
 - Sequences and items with defined and undefined length, nested data sets, UN-with-undefined-length
@@ -128,7 +128,8 @@ The app's foundation milestone needs library 0.1, and its MVP needs library 0.2.
   (`REQ-ENC-0012…0015`).
 - Part-10 writer with correct File Meta Information (`REQ-PARSE-0008`); byte-exact round-trip
   (`REQ-PARSE-0009`); transcoding among uncompressed transfer syntaxes incl. byte-order conversion
-  of binary VRs (`REQ-PARSE-0010`).
+  of binary VRs (`REQ-PARSE-0010`), which makes the retired Explicit VR Big Endian a write target
+  (`REQ-ENC-0016`).
 - `Dataset` mutation/builder API with typed setters (`REQ-OBJ-0011`); UID generation
   (`REQ-CORE-0004`); ISO 2022 multi-character-set support (`REQ-OBJ-0008`).
 - `dcmconv` CLI (`REQ-TOOL-0003`).
