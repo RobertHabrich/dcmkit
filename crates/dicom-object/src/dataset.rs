@@ -7,7 +7,9 @@ use dicom_dictionary::tags;
 use dicom_encoding::SequenceLength;
 
 use crate::charset::SpecificCharacterSet;
-use crate::element::DataElement;
+use crate::element::{DataElement, Value};
+
+mod mutate;
 
 /// An in-memory DICOM data set: data elements keyed by tag and iterated in ascending tag order
 /// (PS3.5 §7.1).
@@ -23,12 +25,16 @@ use crate::element::DataElement;
 ///
 /// A data set knows its [`character_set`](Self::character_set): its own Specific Character Set
 /// (0008,0005), or, for a sequence item without one, the enclosing data set's
-/// (PS3.3 §C.12.1.1.2). The inherited part is context the parser supplies
-/// ([`inheriting`](Self::inheriting)); equality compares the elements only.
+/// (PS3.3 §C.12.1.1.2). The inherited part is context, which the data set that holds an item keeps
+/// in step ([`insert`](Self::insert), [`set_character_set`](Self::set_character_set)); equality
+/// compares the elements only.
 ///
 /// A sequence item read from a file also records the length form it was encoded with
 /// ([`item_length`](Self::item_length)), so that a writer can reproduce it. That is a fact about
 /// the encoding, not the data, and equality ignores it too.
+///
+/// [`set_str`](Self::set_str) and the other typed setters build and edit a data set;
+/// [`DatasetBuilder`](crate::DatasetBuilder) does so in one chain.
 #[derive(Debug, Clone, Default, Eq)]
 pub struct Dataset<'a> {
     elements: BTreeMap<Tag, DataElement<'a>>,
@@ -53,7 +59,7 @@ impl<'a> Dataset<'a> {
 
     /// Creates an empty sequence item whose values, unless it carries its own Specific Character
     /// Set (0008,0005), are encoded in `character_set` — that of the enclosing data set
-    /// (PS3.3 §C.12.1.1.2).
+    /// (PS3.3 §C.12.1.1.2). Inserted into a data set, it takes the set of that one instead.
     #[must_use]
     pub fn inheriting(character_set: SpecificCharacterSet) -> Self {
         Self {
@@ -109,9 +115,73 @@ impl<'a> Dataset<'a> {
             )
     }
 
-    /// Inserts `element`, returning the previous element with the same tag, if any.
+    /// Inserts `element`, returning the previous element with the same tag, if any. It validates
+    /// nothing, and takes any bytes under any VR: the way to build what must not conform.
+    ///
+    /// The items of a sequence inserted now inherit this data set's character set; a Specific
+    /// Character Set (0008,0005) inserted passes itself on to the items already here
+    /// (PS3.3 §C.12.1.1.2). Each walk stops at an item already in step.
+    ///
+    /// Unlike the [typed setters](Self::set_str), this leaves the Group Length (gggg,0000) of the
+    /// element's group alone: what is inserted may be what was read, and a reader gets that one
+    /// from its stream too. A caller who edits with this inserts or removes the length as well.
     pub fn insert(&mut self, element: DataElement<'a>) -> Option<DataElement<'a>> {
+        let tag = element.tag;
+        let holds_items = matches!(element.value, Value::Sequence(_));
+        let previous = self.insert_as_read(element);
+        if tag == tags::SPECIFIC_CHARACTER_SET {
+            self.sync_items();
+        } else if holds_items {
+            let character_set = self.character_set();
+            if let Some(DataElement {
+                value: Value::Sequence(items),
+                ..
+            }) = self.elements.get_mut(&tag)
+            {
+                for item in items {
+                    item.inherit(character_set);
+                }
+            }
+        }
+        previous
+    }
+
+    /// Stores `element` read from a stream, touching no item: otherwise as
+    /// [`insert`](Self::insert). The parser calls this for every element.
+    ///
+    /// The items of a stream are built with the set in force where they are read, and keep it, so
+    /// a sequence has nothing to bring in step. Nor does a (0008,0005) that comes after one: input
+    /// can repeat that tag at will, under any VR and with values that differ, and going through
+    /// everything read so far each time would let a few megabytes claim hours (REQ-PARSE-0006).
+    pub fn insert_as_read(&mut self, element: DataElement<'a>) -> Option<DataElement<'a>> {
         self.elements.insert(element.tag, element)
+    }
+
+    /// Takes `character_set` as the enclosing data set's, passing on what that changes for the
+    /// items inside. An item already in step has everything inside it in step too: each `insert`
+    /// saw to that.
+    fn inherit(&mut self, character_set: SpecificCharacterSet) {
+        if self.inherited_character_set == character_set {
+            return;
+        }
+        let before = self.character_set();
+        self.inherited_character_set = character_set;
+        // An item with a set of its own passes that on, which has not changed.
+        if self.character_set() != before {
+            self.sync_items();
+        }
+    }
+
+    /// Brings every item of this data set in step with its character set.
+    fn sync_items(&mut self) {
+        let character_set = self.character_set();
+        for element in self.elements.values_mut() {
+            if let Value::Sequence(items) = &mut element.value {
+                for item in items {
+                    item.inherit(character_set);
+                }
+            }
+        }
     }
 
     /// Returns the element with `tag`, if present.
@@ -141,7 +211,7 @@ impl<'a> Dataset<'a> {
     /// # Errors
     /// Those of [`DataElement::load`].
     pub fn load_deferred(&self, source: &mut (impl Read + Seek)) -> io::Result<Dataset<'static>> {
-        Ok(Dataset {
+        let mut loaded = Dataset {
             elements: self
                 .elements
                 .iter()
@@ -149,7 +219,15 @@ impl<'a> Dataset<'a> {
                 .collect::<io::Result<_>>()?,
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
-        })
+        };
+        // A set left unread said nothing to the items; now it can.
+        if self
+            .get(tags::SPECIFIC_CHARACTER_SET)
+            .is_some_and(DataElement::is_deferred)
+        {
+            loaded.sync_items();
+        }
+        Ok(loaded)
     }
 
     /// Returns item number `index` (zero-based) of the sequence element `tag`, if the element is

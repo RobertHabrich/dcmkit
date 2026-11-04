@@ -300,7 +300,10 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                 let (items, stop) = split(walk.within(PathStep::Tag(header.tag), |walk| {
                     read_items(tokens, character_set, walk)
                 }));
-                set.insert(
+                // Every insert here is `insert_as_read`: items are built in step, and input may
+                // repeat (0008,0005) at will, under any VR, where walking the items read so far
+                // each time would give it quadratic time.
+                set.insert_as_read(
                     DataElement::new(header.tag, header.vr, Value::Sequence(items))
                         .with_sequence_length(Some(length_form(header.length))),
                 );
@@ -320,7 +323,7 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                     let (data, stop) = split(read);
                     (Value::Encapsulated(data), stop)
                 };
-                set.insert(DataElement::new(header.tag, header.vr, value));
+                set.insert_as_read(DataElement::new(header.tag, header.vr, value));
                 if let Some(stop) = stop {
                     return Err(Stopped { partial: set, stop });
                 }
@@ -343,7 +346,7 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                 };
                 match value {
                     Ok(value) => {
-                        set.insert(DataElement::new(header.tag, header.vr, value));
+                        set.insert_as_read(DataElement::new(header.tag, header.vr, value));
                     }
                     Err(error) => {
                         let stop = walk.stop(error.into(), Some(here), offset);

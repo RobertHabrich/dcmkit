@@ -29,6 +29,15 @@
 //! A reader may also leave a value unread, recording where it is in its source
 //! ([`Value::Deferred`], [`Value::DeferredEncapsulated`], [`ByteRange`]); [`DataElement::load`] and
 //! [`Dataset::load_deferred`] read such values on demand.
+//!
+//! A data set is built and edited through the typed setters of [`Dataset`] —
+//! [`set_str`](Dataset::set_str), [`set_u16s`](Dataset::set_u16s), [`set_date`](Dataset::set_date),
+//! [`set_pn`](Dataset::set_pn), [`set_uid`](Dataset::set_uid), [`push_item`](Dataset::push_item),
+//! … — which take the VR from the dictionary, refuse with a [`SetError`] what is not a conformant
+//! value of it, and delimit and pad the value field (PS3.5 §6.2, §6.4); [`DataElement::from_strs`]
+//! and its siblings do the same for a VR of the caller's choosing. [`Dataset::insert`] with
+//! [`DataElement::bytes`] stays the raw path, which validates nothing, for data that is meant not
+//! to conform.
 
 mod charset;
 mod dataset;
