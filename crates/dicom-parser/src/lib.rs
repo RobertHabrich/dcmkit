@@ -52,6 +52,11 @@
 //! Preamble and the length form of every sequence and item — and
 //! [`WriteOptions::pass_through`] writes it all back: a conformant file read and written in the
 //! same transfer syntax comes out byte for byte.
+//!
+//! [`transcode`] converts a file among the uncompressed transfer syntaxes (Implicit and Explicit
+//! VR Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) without touching
+//! its values, and says what a trip there and back keeps (PS3.5 §7.3, §6.2.2, Annex A.1–A.3,
+//! A.5).
 
 mod diagnostic;
 mod error;
@@ -61,6 +66,7 @@ mod options;
 mod raw;
 mod source;
 mod token;
+mod transcode;
 mod writer;
 
 pub use diagnostic::{Diagnostic, ErrorCode, PathStep, RecoveredFile, TagPath};
@@ -70,6 +76,7 @@ pub use implementation::{
 };
 pub use options::{Limits, ReadOptions};
 pub use token::{Token, TokenReader};
+pub use transcode::{TranscodeError, transcode};
 pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
 
 use std::borrow::Cow;

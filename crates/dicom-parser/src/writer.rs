@@ -6,7 +6,7 @@ use dicom_dictionary::tags;
 use dicom_encoding::{
     ByteOrder, ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement, ReadLengths,
     SequenceLength, TransferSyntax, deflate, encode_element, encode_element_header, encode_header,
-    padding_for,
+    implicit_vr, padding_for, uses_long_length_form,
 };
 use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
 
@@ -19,6 +19,9 @@ const LENGTH_FIELD: usize = 4;
 
 /// File Meta Information Version (0002,0001): OB 00H 01H, version 1 (PS3.10 Table 7.1-1).
 const FILE_META_VERSION: [u8; 2] = [0x00, 0x01];
+
+/// The longest value a short-form VR can hold: its 16-bit length field is even (PS3.5 §7.1.1).
+const MAX_SHORT_FORM_VALUE: usize = 65534;
 
 /// The group-0002 elements [`write_file`] always computes rather than carries over.
 const COMPUTED_META: [Tag; 5] = [
@@ -184,6 +187,16 @@ pub fn write_file(
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
 ) -> Result<Vec<u8>, WriteError> {
+    write_file_with(file, transfer_syntax, options, None)
+}
+
+/// [`write_file`], with the data set encoded as a transcode asks if `transcoding` says so.
+pub(crate) fn write_file_with(
+    file: &DicomFile<'_>,
+    transfer_syntax: TransferSyntax,
+    options: WriteOptions,
+    transcoding: Option<Transcoding>,
+) -> Result<Vec<u8>, WriteError> {
     check_writable(file)?;
     // A Media Storage Directory (DICOMDIR) has no SOP Common Module, so its data set names no
     // SOP Instance (PS3.3 Annex F): the File Meta Information is where its UIDs live.
@@ -273,17 +286,16 @@ pub fn write_file(
     encode_element(&group_length, META_TRANSFER_SYNTAX, &mut out)?;
     out.extend_from_slice(&group);
 
+    let encoder = Encoder {
+        options: options.encoding,
+        transcoding,
+    };
     if transfer_syntax.is_deflated() {
         let mut dataset = Vec::new();
-        encode_dataset(
-            &file.dataset,
-            transfer_syntax,
-            options.encoding,
-            &mut dataset,
-        )?;
+        encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset)?;
         out.extend_from_slice(&deflate(&dataset));
     } else {
-        encode_dataset(&file.dataset, transfer_syntax, options.encoding, &mut out)?;
+        encode_elements(&file.dataset, transfer_syntax, encoder, &mut out)?;
     }
     Ok(out)
 }
@@ -299,7 +311,7 @@ fn check_writable(file: &DicomFile<'_>) -> Result<(), WriteError> {
 
 /// The value of the UID element `tag` of `dataset` with its padding trimmed, or `None` if it is
 /// absent, not a plain value, or empty. The writer pads it again (PS3.5 §6.2).
-fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
+pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
     let value = dataset.get(tag)?.value_bytes()?;
     let end = value
         .iter()
@@ -343,7 +355,11 @@ pub fn encode_dataset(
     if let Some(tag) = first_deferred(dataset) {
         return Err(EncodeError::DeferredValue { tag });
     }
-    encode_elements(dataset, transfer_syntax, options, out)
+    let encoder = Encoder {
+        options,
+        transcoding: None,
+    };
+    encode_elements(dataset, transfer_syntax, encoder, out)
 }
 
 /// The tag of the first element of `dataset`, in depth-first order, whose value was left unread.
@@ -355,26 +371,180 @@ fn first_deferred(dataset: &Dataset<'_>) -> Option<Tag> {
     })
 }
 
+/// What a transcode asks of the data set's encoding beyond what the model says. [`write_file`]
+/// and [`encode_dataset`] write what the model says, and ask none of it.
+///
+/// - A data-set Group Length (gggg,0000) is encoding metadata, recomputed in the encoding written,
+///   whether it is UL or UN (PS3.5 §7.2).
+/// - In an Implicit VR frame, a sequence whose tag does not resolve to SQ is written with an
+///   undefined length, the shape that reads back as items of a UN rather than as an opaque value
+///   (PS3.5 §6.2.2, §7.1.3).
+/// - The VRs a read of an Implicit VR data set could not know are refined from what else it holds,
+///   when `implicit_source` says that is where the data set came from: see
+///   [`Encoder::vr_to_write`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Transcoding {
+    /// Whether the data set was read from Implicit VR Little Endian.
+    implicit_source: bool,
+    /// Whether the nearest enclosing data set that has a Pixel Representation (0028,0103) says
+    /// its pixels are signed, 2's complement.
+    signed_pixels: bool,
+}
+
+impl Transcoding {
+    /// Transcoding a data set read from `source`.
+    pub(crate) fn new(source: TransferSyntax) -> Self {
+        Self {
+            implicit_source: !source.is_explicit_vr(),
+            signed_pixels: false,
+        }
+    }
+}
+
+/// How a data set is encoded, passed down the recursion.
+#[derive(Debug, Clone, Copy)]
+struct Encoder {
+    options: EncodeOptions,
+    transcoding: Option<Transcoding>,
+}
+
+impl Encoder {
+    /// This encoder for the elements of `dataset`, nested in what it has encoded so far.
+    fn entering(mut self, dataset: &Dataset<'_>) -> Self {
+        if let Some(transcoding) = &mut self.transcoding
+            && transcoding.implicit_source
+            && let Some([low, high, ..]) = dataset
+                .get(tags::PIXEL_REPRESENTATION)
+                .and_then(DataElement::value_bytes)
+        {
+            transcoding.signed_pixels = u16::from_le_bytes([*low, *high]) == 1;
+        }
+        self
+    }
+
+    /// The VR to write for a value of `length` bytes read as `vr`: `vr`, unless this is a
+    /// transcode of an Implicit VR data set, and `vr` is what the read gave for want of anything
+    /// to go on ([`implicit_vr`]), and the dictionary lists others.
+    ///
+    /// - `US or SS` takes SS when the nearest enclosing Pixel Representation is 1 (PS3.5 Annex
+    ///   A.1), otherwise US.
+    /// - Any other entry of several VRs, for a value too long for the short form of the one it was
+    ///   read as, takes the first it lists with a long length form: LUT Data as OW (PS3.5 Annex
+    ///   A.1, §7.1.2).
+    ///
+    /// The value's bytes are the same under any of them, and their word size too.
+    fn vr_to_write(self, tag: Tag, vr: Vr, length: usize) -> Vr {
+        let Some(transcoding) = self.transcoding else {
+            return vr;
+        };
+        if !transcoding.implicit_source || vr != implicit_vr(tag) {
+            return vr;
+        }
+        match dicom_dictionary::get(tag).map(|entry| entry.vrs) {
+            Some([Vr::Us, Vr::Ss]) if transcoding.signed_pixels => Vr::Ss,
+            Some(vrs) if vrs.len() > 1 && length > MAX_SHORT_FORM_VALUE => {
+                if uses_long_length_form(vr) {
+                    vr
+                } else {
+                    let long = vrs.iter().copied().find(|&vr| uses_long_length_form(vr));
+                    long.unwrap_or(vr)
+                }
+            }
+            _ => vr,
+        }
+    }
+
+    /// Whether a sequence element `tag` written in `transfer_syntax` has to take an undefined
+    /// length to read back as items: see [`Transcoding`].
+    fn closes_by_delimiter(self, tag: Tag, transfer_syntax: TransferSyntax) -> bool {
+        self.transcoding.is_some()
+            && !transfer_syntax.is_explicit_vr()
+            && implicit_vr(tag) != Vr::Sq
+    }
+}
+
+/// A Group Length (gggg,0000) just written, to be filled in when its group ends.
+///
+/// Elements are written in ascending tag order, so it comes first in its group, and what it counts
+/// is everything written from there until an element of another group, or the data set's end.
+#[derive(Debug, Clone, Copy)]
+struct GroupLength {
+    group: u16,
+    /// Offset of the 4-byte value in the output.
+    value_at: usize,
+    order: ByteOrder,
+}
+
+impl GroupLength {
+    /// Writes the byte count of everything appended since (PS3.5 §7.2).
+    fn finish(self, out: &mut [u8]) -> Result<(), EncodeError> {
+        let content = out.len() - (self.value_at + LENGTH_FIELD);
+        let length = u32::try_from(content).map_err(|_| EncodeError::ValueTooLong {
+            vr: Vr::Ul.code(),
+            length: content,
+        })?;
+        out[self.value_at..self.value_at + LENGTH_FIELD]
+            .copy_from_slice(&length_bytes(length, self.order));
+        Ok(())
+    }
+}
+
+/// `length` as the four bytes of a field in byte order `order`.
+const fn length_bytes(length: u32, order: ByteOrder) -> [u8; LENGTH_FIELD] {
+    match order {
+        ByteOrder::LittleEndian => length.to_le_bytes(),
+        ByteOrder::BigEndian => length.to_be_bytes(),
+    }
+}
+
 /// Encodes the elements of `dataset`, none of whose values was left unread.
 fn encode_elements(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
-    options: EncodeOptions,
+    encoder: Encoder,
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
+    let encoder = encoder.entering(dataset);
+    let mut open_group: Option<GroupLength> = None;
     for element in dataset {
+        if let Some(group_length) = open_group.filter(|open| open.group != element.tag.group) {
+            group_length.finish(out)?;
+            open_group = None;
+        }
         match &element.value {
             Value::Bytes(bytes) => {
-                let raw = RawElement::new(element.tag, element.vr, &bytes[..]);
-                encode_element(&raw, transfer_syntax, out)?;
+                let vr = encoder.vr_to_write(element.tag, element.vr, bytes.len());
+                encode_element(
+                    &RawElement::new(element.tag, vr, &bytes[..]),
+                    transfer_syntax,
+                    out,
+                )?;
+                // A 4-byte value is a Group Length to fill in if its VR is UL or UN, or if the frame
+                // is Implicit VR, where the VR is gone and a reader takes it as UL. Any other stays
+                // as it is. A UN's value is little endian under Explicit VR Big Endian too (PS3.5
+                // §6.2.2).
+                if encoder.transcoding.is_some()
+                    && element.tag.is_group_length()
+                    && bytes.len() == LENGTH_FIELD
+                    && (matches!(vr, Vr::Ul | Vr::Un) || !transfer_syntax.is_explicit_vr())
+                {
+                    open_group = Some(GroupLength {
+                        group: element.tag.group,
+                        value_at: out.len() - LENGTH_FIELD,
+                        order: match vr {
+                            Vr::Un => ByteOrder::LittleEndian,
+                            _ => transfer_syntax.byte_order(),
+                        },
+                    });
+                }
             }
             Value::Sequence(items) => encode_sequence(
                 element.tag,
                 element.vr,
-                form(element.sequence_length(), options),
+                form(element.sequence_length(), encoder.options),
                 items,
                 transfer_syntax,
-                options,
+                encoder,
                 out,
             )?,
             Value::Encapsulated(data) => {
@@ -387,7 +557,10 @@ fn encode_elements(
             }
         }
     }
-    Ok(())
+    match open_group {
+        Some(group_length) => group_length.finish(out),
+        None => Ok(()),
+    }
 }
 
 /// The form to write a sequence or item in: the one it was read with, if `options` keep read
@@ -419,10 +592,14 @@ fn encode_sequence(
     length_form: SequenceLength,
     items: &[Dataset<'_>],
     transfer_syntax: TransferSyntax,
-    options: EncodeOptions,
+    encoder: Encoder,
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
+    let options = encoder.options;
     let (item_syntax, length_form) = match vr {
+        Vr::Sq if encoder.closes_by_delimiter(tag, transfer_syntax) => {
+            (transfer_syntax, SequenceLength::Undefined)
+        }
         Vr::Sq => (transfer_syntax, length_form),
         Vr::Un => (
             TransferSyntax::ImplicitVrLittleEndian,
@@ -445,7 +622,7 @@ fn encode_sequence(
         SequenceLength::Undefined => {
             encode_element_header(&undefined(tag, vr), transfer_syntax, out)?;
             for item in items {
-                encode_item(item, item_syntax, options, item_form(item), out)?;
+                encode_item(item, item_syntax, encoder, item_form(item), out)?;
             }
             encode_header(&Header::SequenceDelimiter, item_syntax, out)?;
         }
@@ -456,7 +633,7 @@ fn encode_sequence(
             encode_element_header(&defined(tag, vr, 0), transfer_syntax, out)?;
             let content = backpatch_from(out, transfer_syntax);
             for item in items {
-                encode_item(item, item_syntax, options, item_form(item), out)?;
+                encode_item(item, item_syntax, encoder, item_form(item), out)?;
             }
             content.finish(vr, out)?;
         }
@@ -468,21 +645,21 @@ fn encode_sequence(
 fn encode_item(
     item: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
-    options: EncodeOptions,
+    encoder: Encoder,
     length_form: SequenceLength,
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
     match length_form {
         SequenceLength::Undefined => {
             encode_header(&Header::Item(Length::Undefined), transfer_syntax, out)?;
-            encode_elements(item, transfer_syntax, options, out)?;
+            encode_elements(item, transfer_syntax, encoder, out)?;
             encode_header(&Header::ItemDelimiter, transfer_syntax, out)?;
         }
         SequenceLength::Defined => {
             // An item header is tag plus a 4-byte length in every transfer syntax (Table 7.5-3).
             encode_header(&Header::Item(Length::Defined(0)), transfer_syntax, out)?;
             let content = backpatch_from(out, transfer_syntax);
-            encode_elements(item, transfer_syntax, options, out)?;
+            encode_elements(item, transfer_syntax, encoder, out)?;
             // An item is not an element, so no VR names its limit; SQ names the field it shares.
             content.finish(Vr::Sq, out)?;
         }
@@ -551,14 +728,6 @@ fn length_of(vr: Vr, length: usize) -> Result<u32, EncodeError> {
         vr: vr.code(),
         length,
     })
-}
-
-/// `length` as the four bytes of a field in byte order `order`.
-const fn length_bytes(length: u32, order: ByteOrder) -> [u8; LENGTH_FIELD] {
-    match order {
-        ByteOrder::LittleEndian => length.to_le_bytes(),
-        ByteOrder::BigEndian => length.to_be_bytes(),
-    }
 }
 
 /// A length field written as a placeholder, to be filled in once its content is encoded.
