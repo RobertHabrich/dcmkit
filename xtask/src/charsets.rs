@@ -4,6 +4,10 @@
 //! One `[u16; 256]` table per single-byte repertoire that Specific Character Set (0008,0005) can
 //! name without code extensions (PS3.3 §C.12.1.1.2 Table C.12-2): byte → code point, or
 //! `UNMAPPED` where the repertoire defines nothing.
+//!
+//! The C0 control characters are in every table: the ISO 8859 mapping files list them, while
+//! `JIS0201.TXT` lists only the graphic characters of the code, so they are added where a file
+//! leaves them out. 07/15 is not one of them and stays as the file has it.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -98,7 +102,8 @@ pub(crate) fn render(dir: &Path) -> Result<String, String> {
          // mapping tables). Do not edit; regenerate instead.\n\
          //\n\
          // One table per single-byte repertoire of Specific Character Set (0008,0005): byte to\n\
-         // code point, `UNMAPPED` where the repertoire defines nothing.\n\
+         // code point, `UNMAPPED` where the repertoire defines nothing. C0 controls map to\n\
+         // themselves in every table, whether its file lists them or not.\n\
          \n\
          /// A byte the repertoire does not define.\n\
          pub(crate) const UNMAPPED: u16 = 0xFFFF;\n",
@@ -106,7 +111,8 @@ pub(crate) fn render(dir: &Path) -> Result<String, String> {
     for (term, name, file, description) in TABLES {
         let path = dir.join(file);
         let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let table = parse_mapping(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut table = parse_mapping(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        add_c0_controls(&mut table);
         let _ = write!(
             out,
             "\n/// `{term}` — {description} (`{file}`).\n\
@@ -127,6 +133,15 @@ pub(crate) fn render(dir: &Path) -> Result<String, String> {
         out.push_str("];\n");
     }
     Ok(out)
+}
+
+/// Maps each C0 control a mapping file leaves undefined to itself.
+fn add_c0_controls(table: &mut [u16; 256]) {
+    for (code_point, entry) in (0..0x20).zip(table.iter_mut()) {
+        if *entry == UNMAPPED {
+            *entry = code_point;
+        }
+    }
 }
 
 /// Parses a Unicode "Format A" mapping file: `0xXX<tab>0xYYYY<tab># name` lines, `#` comments.
@@ -177,7 +192,19 @@ fn parse_hex(field: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{UNMAPPED, parse_mapping};
+    use super::{UNMAPPED, add_c0_controls, parse_mapping};
+
+    #[test]
+    fn c0_controls_are_added_where_a_file_leaves_them_out() {
+        let mut table = parse_mapping("0x09\t0x2409\n0x41\t0x0041\n").unwrap();
+        add_c0_controls(&mut table);
+        assert_eq!(table[0x00], 0x00);
+        assert_eq!(table[0x0A], 0x0A);
+        assert_eq!(table[0x1F], 0x1F);
+        assert_eq!(table[0x09], 0x2409, "what the file says stays");
+        assert_eq!(table[0x20], UNMAPPED, "not a control");
+        assert_eq!(table[0x7F], UNMAPPED, "not C0");
+    }
 
     #[test]
     fn parses_format_a_lines_and_skips_comments() {

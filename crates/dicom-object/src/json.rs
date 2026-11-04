@@ -751,7 +751,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         };
         match set.decode(value) {
             Ok(text) => Ok(text),
-            Err(CharsetError::InvalidByte { offset }) => {
+            // Decoding reports no `Unencodable`; an offset is all either has to tell.
+            Err(CharsetError::InvalidByte { offset } | CharsetError::Unencodable { offset }) => {
                 self.nonconformant(element, Reason::InvalidText { index, offset })?;
                 Ok(decode_lossy(value, set))
             }

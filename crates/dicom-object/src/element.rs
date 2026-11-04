@@ -673,7 +673,10 @@ fn decode_text(
 ) -> Result<Cow<'_, str>, ValueError> {
     charset.decode(bytes).map_err(|e| match e {
         CharsetError::Unsupported => ValueError::UnsupportedCharacterSet,
-        CharsetError::InvalidByte { offset } => ValueError::InvalidEncoding { index, offset },
+        // Decoding reports no `Unencodable`; an offset is all either has to tell.
+        CharsetError::InvalidByte { offset } | CharsetError::Unencodable { offset } => {
+            ValueError::InvalidEncoding { index, offset }
+        }
     })
 }
 

@@ -63,7 +63,8 @@ pub enum SpecificCharacterSet {
     /// `ISO_IR 166` — TIS 620-2533, Thai.
     IsoIr166,
     /// `ISO_IR 13` — JIS X 0201: katakana in G1 and romaji (ISO-IR 14) in G0, where `05/12` is
-    /// YEN SIGN and `07/14` OVERLINE (PS3.5 §6.1.2.3).
+    /// YEN SIGN and `07/14` OVERLINE (PS3.5 §6.1.2.3). The C0 controls mean what they do in the
+    /// other repertoires.
     IsoIr13,
     /// `ISO_IR 192` — Unicode in UTF-8.
     IsoIr192,
@@ -140,28 +141,16 @@ impl SpecificCharacterSet {
     /// Byte values the repertoire does not define, non-ASCII bytes under the default repertoire,
     /// and malformed UTF-8 are [`CharsetError::InvalidByte`] at the offending offset.
     pub fn decode(self, bytes: &[u8]) -> Result<Cow<'_, str>, CharsetError> {
-        let table: &[u16; 256] = match self {
-            Self::Default => return ascii(bytes),
-            Self::IsoIr192 => {
-                return std::str::from_utf8(bytes).map(Cow::Borrowed).map_err(|e| {
+        let Some(table) = self.table() else {
+            return match self {
+                Self::Default => ascii(bytes),
+                Self::IsoIr192 => std::str::from_utf8(bytes).map(Cow::Borrowed).map_err(|e| {
                     CharsetError::InvalidByte {
                         offset: e.valid_up_to(),
                     }
-                });
-            }
-            Self::Unsupported => return Err(CharsetError::Unsupported),
-            Self::IsoIr100 => &tables::ISO_IR_100,
-            Self::IsoIr101 => &tables::ISO_IR_101,
-            Self::IsoIr109 => &tables::ISO_IR_109,
-            Self::IsoIr110 => &tables::ISO_IR_110,
-            Self::IsoIr144 => &tables::ISO_IR_144,
-            Self::IsoIr127 => &tables::ISO_IR_127,
-            Self::IsoIr126 => &tables::ISO_IR_126,
-            Self::IsoIr138 => &tables::ISO_IR_138,
-            Self::IsoIr148 => &tables::ISO_IR_148,
-            Self::IsoIr203 => &tables::ISO_IR_203,
-            Self::IsoIr166 => &tables::ISO_IR_166,
-            Self::IsoIr13 => &tables::ISO_IR_13,
+                }),
+                _ => Err(CharsetError::Unsupported),
+            };
         };
         // Every table but JIS X 0201 (yen sign, overline) keeps the ASCII half as is.
         if self != Self::IsoIr13 && bytes.is_ascii() {
@@ -177,6 +166,78 @@ impl SpecificCharacterSet {
         }
         Ok(Cow::Owned(text))
     }
+
+    /// Encodes the text of one value of a charset-sensitive VR, the inverse of
+    /// [`decode`](Self::decode). Borrows when the text already is the bytes (ASCII, or anything
+    /// under `ISO_IR 192`), copies when it must be mapped; `ISO_IR 13` always maps, as in
+    /// `decode`, since its `05/12` and `07/14` are not ASCII's.
+    ///
+    /// A character the repertoire does not define is [`CharsetError::Unencodable`] at its byte
+    /// offset in `text`: nothing is replaced or transliterated. Whether the text is a valid
+    /// value of a VR is not looked at here; see [`Dataset::set_str`](crate::Dataset::set_str).
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_object::{CharsetError, SpecificCharacterSet};
+    ///
+    /// assert_eq!(SpecificCharacterSet::IsoIr100.encode("Müller")?.as_ref(), b"M\xFCller");
+    /// assert_eq!(SpecificCharacterSet::IsoIr13.encode("¥")?.as_ref(), b"\x5C");
+    /// assert_eq!(
+    ///     SpecificCharacterSet::Default.encode("Müller"),
+    ///     Err(CharsetError::Unencodable { offset: 1 })
+    /// );
+    /// # Ok::<(), CharsetError>(())
+    /// ```
+    pub fn encode(self, text: &str) -> Result<Cow<'_, [u8]>, CharsetError> {
+        let Some(table) = self.table() else {
+            return match self {
+                Self::Default => match text.char_indices().find(|(_, c)| !c.is_ascii()) {
+                    None => Ok(Cow::Borrowed(text.as_bytes())),
+                    Some((offset, _)) => Err(CharsetError::Unencodable { offset }),
+                },
+                Self::IsoIr192 => Ok(Cow::Borrowed(text.as_bytes())),
+                _ => Err(CharsetError::Unsupported),
+            };
+        };
+        // Every table but JIS X 0201 (yen sign, overline) keeps the ASCII half as is.
+        if self != Self::IsoIr13 && text.is_ascii() {
+            return Ok(Cow::Borrowed(text.as_bytes()));
+        }
+        let mut bytes = Vec::with_capacity(text.len());
+        for (offset, c) in text.char_indices() {
+            bytes.push(table_byte(table, c).ok_or(CharsetError::Unencodable { offset })?);
+        }
+        Ok(Cow::Owned(bytes))
+    }
+
+    /// The table of a single-byte repertoire, or `None` for the others.
+    const fn table(self) -> Option<&'static [u16; 256]> {
+        Some(match self {
+            Self::Default | Self::IsoIr192 | Self::Unsupported => return None,
+            Self::IsoIr100 => &tables::ISO_IR_100,
+            Self::IsoIr101 => &tables::ISO_IR_101,
+            Self::IsoIr109 => &tables::ISO_IR_109,
+            Self::IsoIr110 => &tables::ISO_IR_110,
+            Self::IsoIr144 => &tables::ISO_IR_144,
+            Self::IsoIr127 => &tables::ISO_IR_127,
+            Self::IsoIr126 => &tables::ISO_IR_126,
+            Self::IsoIr138 => &tables::ISO_IR_138,
+            Self::IsoIr148 => &tables::ISO_IR_148,
+            Self::IsoIr203 => &tables::ISO_IR_203,
+            Self::IsoIr166 => &tables::ISO_IR_166,
+            Self::IsoIr13 => &tables::ISO_IR_13,
+        })
+    }
+}
+
+/// The byte `table` maps to `c`, if any. U+FFFF is a character like any other, and must not match
+/// the entries `UNMAPPED` marks.
+fn table_byte(table: &[u16; 256], c: char) -> Option<u8> {
+    let code_point = u16::try_from(u32::from(c))
+        .ok()
+        .filter(|&code_point| code_point != tables::UNMAPPED)?;
+    let byte = table.iter().position(|&entry| entry == code_point)?;
+    u8::try_from(byte).ok()
 }
 
 /// The repertoire in effect at the start of every value under the Specific Character Set
@@ -213,11 +274,11 @@ fn ascii(bytes: &[u8]) -> Result<Cow<'_, str>, CharsetError> {
     }
 }
 
-/// Why bytes could not be decoded under a [`SpecificCharacterSet`].
+/// Why bytes could not be decoded, or text encoded, under a [`SpecificCharacterSet`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 #[non_exhaustive]
 pub enum CharsetError {
-    /// The character set is one this library does not decode.
+    /// The character set is one this library does not decode or encode.
     #[error("unsupported Specific Character Set")]
     Unsupported,
 
@@ -225,6 +286,13 @@ pub enum CharsetError {
     #[error("byte at offset {offset} is not valid in the character set")]
     InvalidByte {
         /// Where in the value.
+        offset: usize,
+    },
+
+    /// A character the repertoire does not define.
+    #[error("the character at offset {offset} has no encoding in the character set")]
+    Unencodable {
+        /// Its byte offset in the text.
         offset: usize,
     },
 }
@@ -399,6 +467,138 @@ mod tests {
         );
         assert_eq!(
             Cs::Unsupported.decode(b"abc"),
+            Err(CharsetError::Unsupported)
+        );
+    }
+
+    /// Every repertoire with a table.
+    const TABLE_SETS: [Cs; 12] = [
+        Cs::IsoIr100,
+        Cs::IsoIr101,
+        Cs::IsoIr109,
+        Cs::IsoIr110,
+        Cs::IsoIr144,
+        Cs::IsoIr127,
+        Cs::IsoIr126,
+        Cs::IsoIr138,
+        Cs::IsoIr148,
+        Cs::IsoIr203,
+        Cs::IsoIr166,
+        Cs::IsoIr13,
+    ];
+
+    #[test]
+    fn encoding_inverts_every_defined_byte_of_every_table() {
+        // Covers: REQ-OBJ-0011
+        for set in TABLE_SETS {
+            let mut defined = 0;
+            for byte in 0..=0xFF_u8 {
+                let bytes = [byte];
+                let Ok(text) = set.decode(&bytes) else {
+                    continue;
+                };
+                defined += 1;
+                assert_eq!(
+                    set.encode(&text).as_deref(),
+                    Ok(&bytes[..]),
+                    "{set:?} {byte:#04x}"
+                );
+            }
+            assert!(defined >= 94, "{set:?} defines {defined} bytes");
+        }
+        for byte in 0..0x80_u8 {
+            let bytes = [byte];
+            let text = Cs::Default.decode(&bytes).unwrap();
+            assert_eq!(Cs::Default.encode(&text).as_deref(), Ok(&bytes[..]));
+            let text = Cs::IsoIr192.decode(&bytes).unwrap();
+            assert_eq!(Cs::IsoIr192.encode(&text).as_deref(), Ok(&bytes[..]));
+        }
+    }
+
+    #[test]
+    fn iso_ir_13_encodes_yen_and_overline_where_ascii_has_backslash_and_tilde() {
+        // Covers: REQ-OBJ-0011
+        assert_eq!(Cs::IsoIr13.encode("¥").as_deref(), Ok(&[0x5C][..]));
+        assert_eq!(Cs::IsoIr13.encode("‾").as_deref(), Ok(&[0x7E][..]));
+        assert_eq!(Cs::IsoIr13.encode("ｱ").as_deref(), Ok(&[0xB1][..]));
+        assert_eq!(
+            Cs::IsoIr13.encode("a\\"),
+            Err(CharsetError::Unencodable { offset: 1 }),
+            "the ASCII fast path does not apply"
+        );
+        assert_eq!(
+            Cs::IsoIr13.encode("~"),
+            Err(CharsetError::Unencodable { offset: 0 })
+        );
+        assert_eq!(
+            Cs::IsoIr13.encode("a\n\t\r\x0C").as_deref(),
+            Ok(&b"a\n\t\r\x0C"[..]),
+            "C0 controls are themselves"
+        );
+        assert_eq!(
+            Cs::IsoIr13.encode("\x7F"),
+            Err(CharsetError::Unencodable { offset: 0 }),
+            "07/15 is not a character of the table"
+        );
+    }
+
+    #[test]
+    fn iso_ir_13_decodes_the_c0_controls_as_the_other_tables_do() {
+        // Covers: REQ-OBJ-0007
+        assert_eq!(Cs::IsoIr13.decode(b"a\nb").unwrap(), "a\nb");
+        for byte in 0..0x20_u8 {
+            let bytes = [byte];
+            let text = char::from(byte).to_string();
+            assert_eq!(Cs::IsoIr13.decode(&bytes).unwrap(), text, "{byte:#04x}");
+            assert_eq!(Cs::IsoIr100.decode(&bytes).unwrap(), text, "{byte:#04x}");
+        }
+        assert_eq!(
+            Cs::IsoIr13.decode(b"\x7F"),
+            Err(CharsetError::InvalidByte { offset: 0 }),
+            "07/15 stays undefined"
+        );
+    }
+
+    #[test]
+    fn encoding_borrows_when_the_text_is_the_bytes() {
+        // Covers: REQ-OBJ-0011
+        assert!(matches!(Cs::Default.encode("abc"), Ok(Cow::Borrowed(_))));
+        assert!(matches!(Cs::IsoIr100.encode("abc"), Ok(Cow::Borrowed(_))));
+        assert!(matches!(Cs::IsoIr192.encode("山"), Ok(Cow::Borrowed(_))));
+        assert!(matches!(Cs::IsoIr100.encode("é"), Ok(Cow::Owned(_))));
+        assert!(matches!(Cs::IsoIr13.encode("abc"), Ok(Cow::Owned(_))));
+    }
+
+    #[test]
+    fn encoding_refuses_what_the_repertoire_does_not_define() {
+        // Covers: REQ-OBJ-0011
+        assert_eq!(
+            Cs::Default.encode("Mü"),
+            Err(CharsetError::Unencodable { offset: 1 })
+        );
+        assert_eq!(
+            Cs::IsoIr100.encode("aé山"),
+            Err(CharsetError::Unencodable { offset: 3 }),
+            "a byte offset in the text"
+        );
+        assert_eq!(
+            Cs::IsoIr144.encode("é"),
+            Err(CharsetError::Unencodable { offset: 0 })
+        );
+        assert_eq!(
+            Cs::IsoIr100.encode("\u{1F600}"),
+            Err(CharsetError::Unencodable { offset: 0 }),
+            "beyond the tables' 16 bits"
+        );
+        for set in TABLE_SETS {
+            assert_eq!(
+                set.encode("\u{FFFF}"),
+                Err(CharsetError::Unencodable { offset: 0 }),
+                "{set:?}: U+FFFF is not the marker of an undefined byte"
+            );
+        }
+        assert_eq!(
+            Cs::Unsupported.encode("abc"),
             Err(CharsetError::Unsupported)
         );
     }
