@@ -35,6 +35,14 @@
 //! [`Diagnostic`] for each defect — its code, byte offset, the [`TagPath`] of what was being
 //! decoded, and a message — reading past a defect confined to a value whose length is known.
 //!
+//! Large values need not be read at all. [`ReadOptions::defer_values_above`] leaves values above
+//! a threshold unread, and all of encapsulated Pixel Data, recording each one's offset and length
+//! ([`Value::Deferred`](dicom_object::Value::Deferred)), and [`ReadOptions::stop_before`] ends the
+//! read before a given tag. Through [`read_file_from`] and [`read_file_recovering_from`], which
+//! read from any [`Read`] + [`Seek`] source, the bytes are skipped, so indexing a file takes what
+//! its headers take; [`Dataset::load_deferred`] and
+//! [`DataElement::load`](dicom_object::DataElement::load) read the values on demand.
+//!
 //! [`write_file`] goes the other way, writing a [`DicomFile`] as a Part-10 file in a chosen
 //! transfer syntax, with a File Meta Information group it computes from the data set and an
 //! implementation identity set by [`WriteOptions`]. The data
@@ -65,7 +73,7 @@ pub use token::{Token, TokenReader};
 pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
 
 use std::borrow::Cow;
-use std::io;
+use std::io::{self, Read, Seek};
 
 use dicom_dictionary::tags;
 use dicom_encoding::{
@@ -73,8 +81,8 @@ use dicom_encoding::{
 };
 use dicom_object::{Dataset, DicomFile, FileMeta};
 
-use materialize::{Stop, Stopped, Stream, StreamKind, Walk};
-use source::{SliceSource, Source, SourceError};
+use materialize::{Stop, Stopped, Stream, StreamKind, Unread, Walk};
+use source::{SeekSource, SliceSource, Source, SourceError};
 
 const PREAMBLE_LEN: usize = 128;
 /// Where the `DICM` magic after the File Preamble ends, and the File Meta Information starts.
@@ -137,7 +145,99 @@ pub fn read_file_with(bytes: &[u8], options: ReadOptions) -> Result<DicomFile<'_
     read_source(&mut SliceSource::new(bytes), options)
 }
 
-/// [`read_file_with`], over any source.
+/// Reads a DICOM file from `source`, as `options` say, like [`read_file_with`]: the source is
+/// rewound to its start, and without [`ReadOptions::defer_values_above`] and
+/// [`ReadOptions::stop_before`] it is read to its end and gives what [`read_file_with`] gives on
+/// the same bytes, errors and warnings included.
+///
+/// With [`ReadOptions::defer_values_above`], only headers and small values are read: larger values
+/// and encapsulated Pixel Data are skipped with [`Seek::seek_relative`], recorded by the absolute
+/// offset and length of their bytes in the source, and read on demand by
+/// [`DataElement::load`](dicom_object::DataElement::load) and [`Dataset::load_deferred`]. Each
+/// header takes one small read, so wrap a file in a [`BufReader`](std::io::BufReader), which keeps
+/// its buffer across a skip that stays inside it.
+///
+/// A longer skip discards the buffer, so with encapsulated Pixel Data each fragment may cost up to
+/// one refill: with the default 8 KiB, about 8 MiB per 1000 frames, and near the whole file for
+/// fragments of 8 KiB or less. To index such files, add
+/// [`stop_before`](ReadOptions::stop_before) at Pixel Data (7FE0,0010), which reads none of its
+/// value: it asks for the 4 tag bytes, though a `BufReader` may read ahead by up to one buffer.
+///
+/// The source's size is taken once at the start, and every length is checked against it before it
+/// is acted on, exactly as against a slice: hostile lengths fail before anything is read or
+/// allocated for them, and the File Meta Information group is read into a buffer only once its
+/// declared length has passed that check. A deflated data set (PS3.5 Annex A.5) has no offsets to
+/// record: the rest of the source is read into a buffer and inflated, as far as
+/// [`Limits::max_inflated_len`] allows, whatever the threshold. With [`ReadOptions::allow_raw`],
+/// input that is no DICOM costs a probe of a few headers, however long it is.
+///
+/// # Errors
+/// Those of [`read_file_with`], and [`ParseError::Io`] if reading or seeking in the source fails.
+///
+/// # Examples
+/// ```
+/// use dicom_core::Vr;
+/// use dicom_dictionary::tags;
+/// use dicom_encoding::TransferSyntax;
+/// use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
+/// use dicom_parser::{ReadOptions, WriteOptions, read_file_from, write_file};
+/// use std::io::{BufReader, Cursor};
+///
+/// let mut dataset = Dataset::new();
+/// dataset.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0".to_vec()));
+/// dataset.insert(DataElement::bytes(tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2.3.4\0".to_vec()));
+/// dataset.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()));
+/// dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![7; 1024]));
+/// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset.clone());
+/// let ts = TransferSyntax::ExplicitVrLittleEndian;
+/// let bytes = write_file(&file, ts, WriteOptions::new())?;
+///
+/// // A `File` would do as well, and in practice: `BufReader::new(File::open(path)?)`.
+/// let mut source = BufReader::new(Cursor::new(bytes));
+/// let options = ReadOptions::new().with_defer_values_above(256);
+/// let read = read_file_from(&mut source, options)?;
+///
+/// let name = read.dataset.get(tags::PATIENT_NAME).expect("present");
+/// assert_eq!(name.value_bytes(), Some(&b"DOE^JOHN"[..]), "read");
+/// let pixels = read.dataset.get(tags::PIXEL_DATA).expect("present");
+/// assert!(pixels.is_deferred());
+/// assert_eq!(pixels.value_len(), 1024, "known without reading it");
+///
+/// assert_eq!(pixels.load(&mut source)?.value_bytes(), Some(&[7; 1024][..]));
+/// assert_eq!(read.dataset.load_deferred(&mut source)?, dataset);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn read_file_from<R: Read + Seek>(
+    source: &mut R,
+    options: ReadOptions,
+) -> Result<DicomFile<'static>, ParseError> {
+    read_source(&mut open(source)?, options)
+}
+
+/// Reads a DICOM file from `source` as far as it is readable, as `options` say: what
+/// [`read_file_recovering`] is to [`read_file_with`], this is to [`read_file_from`], which
+/// describes how the source is read. On the same bytes it gives what [`read_file_recovering`]
+/// gives, diagnostics and [`RecoveredFile::stopped_at`] included.
+///
+/// A failure of the source is a defect that stops reading: the result holds what was decoded so
+/// far and a [`Diagnostic`] of code [`ErrorCode::Io`].
+///
+/// # Errors
+/// Those of [`read_file_recovering`], and [`ParseError::Io`] if the source fails before the input
+/// is recognized as DICOM, when there is nothing to recover.
+pub fn read_file_recovering_from<R: Read + Seek>(
+    source: &mut R,
+    options: ReadOptions,
+) -> Result<RecoveredFile<'static>, ParseError> {
+    read_source_recovering(&mut open(source)?, options)
+}
+
+/// The source `reader` is, rewound to its start.
+fn open<R: Read + Seek>(reader: &mut R) -> Result<SeekSource<'_, R>, ParseError> {
+    SeekSource::new(reader).map_err(|error| io_error(0, &error))
+}
+
+/// [`read_file_with`] and [`read_file_from`].
 fn read_source<'a, S: Source<'a>>(
     source: &mut S,
     options: ReadOptions,
@@ -165,6 +265,8 @@ fn read_source<'a, S: Source<'a>>(
 /// guessed at, and nothing is repaired: an element whose own header or value is at fault is
 /// left out, while a sequence, item or encapsulated Pixel Data that reading stopped inside is
 /// kept with what was decoded of it. [`RecoveredFile::stopped_at`] records where reading stopped.
+/// [`ReadOptions::stop_before`] is no defect: reading ends there without a diagnostic, and
+/// `stopped_at` stays `None`.
 ///
 /// A diagnostic is located at the element, item or delimiter at fault, except that input that
 /// ends too soon is located where it ends ([`ErrorCode::is_end_of_input`]): the diagnostic of a
@@ -219,7 +321,7 @@ pub fn read_file_recovering(
     read_source_recovering(&mut SliceSource::new(bytes), options)
 }
 
-/// [`read_file_recovering`], over any source.
+/// [`read_file_recovering`] and [`read_file_recovering_from`].
 fn read_source_recovering<'a, S: Source<'a>>(
     source: &mut S,
     options: ReadOptions,
@@ -443,6 +545,8 @@ struct Decoder {
     /// Whether defects that can be read past are, recorded in `diagnostics`.
     recovering: bool,
     limits: Limits,
+    /// What of the main data set is left unread.
+    unread: Unread,
     warnings: Vec<ConformanceWarning>,
     diagnostics: Vec<Diagnostic>,
 }
@@ -453,6 +557,10 @@ impl Decoder {
             strict: options.strict,
             recovering,
             limits: options.limits,
+            unread: Unread {
+                defer_above: options.defer_values_above,
+                stop_before: options.stop_before,
+            },
             warnings: Vec::new(),
             diagnostics: Vec::new(),
         }
@@ -472,7 +580,8 @@ impl Decoder {
 
     /// Decodes the main data set, found at the position of `source`, in `transfer_syntax`. A
     /// deflated data set is inflated first; byte offsets in its errors and warnings then refer
-    /// to positions within the inflated stream rather than the file.
+    /// to positions within the inflated stream rather than the file, and since no value then has
+    /// an offset in the source, every value is read.
     fn main_dataset<'a, S: Source<'a>>(
         &mut self,
         source: &mut S,
@@ -480,7 +589,8 @@ impl Decoder {
     ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
         if !transfer_syntax.is_deflated() {
             let stream = Stream::input(source.end());
-            return self.walk(source.cursor(), transfer_syntax, 0, stream);
+            let unread = self.unread;
+            return self.walk(source.cursor(), transfer_syntax, 0, stream, unread);
         }
         let base_offset = source.position();
         let stream = Stream::input(source.end());
@@ -505,19 +615,29 @@ impl Decoder {
             kind: StreamKind::Inflated,
             end: token::stream_offset(inflated.len()),
         };
-        self.walk(SliceSource::new(&inflated), transfer_syntax, 0, stream)
-            .map(Dataset::into_owned)
-            .map_err(|stopped| stopped.map(Dataset::into_owned))
+        let unread = Unread {
+            defer_above: None,
+            stop_before: self.unread.stop_before,
+        };
+        self.walk(
+            SliceSource::new(&inflated),
+            transfer_syntax,
+            0,
+            stream,
+            unread,
+        )
+        .map(Dataset::into_owned)
+        .map_err(|stopped| stopped.map(Dataset::into_owned))
     }
 
-    /// Decodes all of `source` from its position, in `transfer_syntax`.
+    /// Decodes all of `source` from its position, in `transfer_syntax`, reading every value.
     fn stream<'a, S: Source<'a>>(
         &mut self,
         source: S,
         transfer_syntax: TransferSyntax,
     ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
         let stream = Stream::input(source.end());
-        self.walk(source, transfer_syntax, 0, stream)
+        self.walk(source, transfer_syntax, 0, stream, Unread::default())
     }
 
     /// Decodes a stream that has been read into `bytes`, found at `base_offset` in the input, whole,
@@ -553,23 +673,31 @@ impl Decoder {
             end: base_offset + token::stream_offset(bytes.len()),
         };
         let source = SliceSource::new(bytes);
-        self.walk(source, transfer_syntax, base_offset, stream)
+        self.walk(
+            source,
+            transfer_syntax,
+            base_offset,
+            stream,
+            Unread::default(),
+        )
     }
 
-    /// Materializes `source` from its position, which is at `base_offset` plus that in the input.
+    /// Materializes `source` from its position, which is at `base_offset` plus that in the input,
+    /// leaving unread what `unread` says.
     fn walk<'a, S: Source<'a>>(
         &mut self,
         source: S,
         transfer_syntax: TransferSyntax,
         base_offset: u64,
         stream: Stream,
+        unread: Unread,
     ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
         // A recovering read takes departures from the encoding rules for defects it reads past,
         // so its token reader never fails on one.
         let mut tokens = token::Tokens::with_base_offset(source, transfer_syntax, base_offset)
             .with_strict(self.strict && !self.recovering);
         let read_past = self.recovering.then_some(&mut self.diagnostics);
-        let mut walk = Walk::new(stream, read_past, self.strict);
+        let mut walk = Walk::new(stream, read_past, self.strict, unread);
         let set = materialize::read_dataset(&mut tokens, None, &mut walk);
         self.warnings.append(&mut tokens.take_warnings());
         set
