@@ -1,7 +1,9 @@
 //! Byte-exact round trip (REQ-PARSE-0009): a file read and written back in its own transfer
 //! syntax, as it was read, must reproduce its bytes.
 
-use dicom_encoding::inflate;
+use std::borrow::Cow;
+
+use dicom_encoding::{TransferSyntax, inflate};
 use dicom_object::DicomFile;
 use dicom_parser::WriteOptions;
 
@@ -43,10 +45,6 @@ impl Outcome {
 
 /// Writes `file` — read from `original` — back in its own transfer syntax with
 /// [`WriteOptions::pass_through`], and compares.
-///
-/// Under Deflated Explicit VR Little Endian the compressed stream is the compressor's choice,
-/// not the encoding's (PS3.5 Annex A.5): everything up to the data set must match, and the
-/// data set must match once both streams are inflated.
 pub fn run(original: &[u8], file: &DicomFile<'_>) -> Outcome {
     let Some(ts) = file.meta.transfer_syntax() else {
         return Outcome::Unwritable("no transfer syntax".into());
@@ -55,10 +53,19 @@ pub fn run(original: &[u8], file: &DicomFile<'_>) -> Outcome {
         Ok(written) => written,
         Err(e) => return Outcome::Unwritable(e.to_string()),
     };
+    compare(ts, &written, original)
+}
+
+/// Compares `written` with `original`, both Part-10 files in `ts`.
+///
+/// Under Deflated Explicit VR Little Endian the compressed stream is the compressor's choice,
+/// not the encoding's (PS3.5 Annex A.5): everything up to the data set must match, and the
+/// data set must match once both streams are inflated.
+pub fn compare(ts: TransferSyntax, written: &[u8], original: &[u8]) -> Outcome {
     if ts.is_deflated() {
         let end = meta_end(original).unwrap_or(0);
         if written.get(..end) != original.get(..end) {
-            return differs(&written, original);
+            return differs(written, original);
         }
         // The reader's default bound: these files were read under it already.
         let limit = dicom_parser::Limits::DEFAULT_MAX_INFLATED_LEN;
@@ -81,8 +88,19 @@ pub fn run(original: &[u8], file: &DicomFile<'_>) -> Outcome {
     if written == original {
         Outcome::Exact
     } else {
-        differs(&written, original)
+        differs(written, original)
     }
+}
+
+/// The encoded data set of the Part-10 file `file` in `ts`, inflated if deflated. `None` if there
+/// is no telling where it starts, or it does not inflate.
+pub fn data_set(ts: TransferSyntax, file: &[u8]) -> Option<Cow<'_, [u8]>> {
+    let bytes = file.get(meta_end(file)?..)?;
+    if !ts.is_deflated() {
+        return Some(Cow::Borrowed(bytes));
+    }
+    let limit = dicom_parser::Limits::DEFAULT_MAX_INFLATED_LEN;
+    inflate(bytes, limit).ok().map(Cow::Owned)
 }
 
 fn differs(ours: &[u8], theirs: &[u8]) -> Outcome {

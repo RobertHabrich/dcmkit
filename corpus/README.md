@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, recovering reads, JSON
+cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON
 cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
@@ -80,6 +80,33 @@ Every good file round-trips exactly but three, all in Explicit VR Big Endian, wh
 Information the writer computes otherwise: two whose Media Storage SOP Instance UID is not their
 data set's, and one whose File Meta Information Version is `00H 00H`. The other skips are bad
 files, which the writer writes conformantly and so not byte for byte.
+
+## Transcoding
+
+Every file listed `roundtrip = "exact"` in one of the four uncompressed transfer syntaxes (Implicit
+and Explicit VR Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) is also
+taken with `transcode` and `WriteOptions::pass_through()` to each of the other three and back
+(REQ-PARSE-0010). No manifest field: every eligible file must pass.
+
+- The baseline is the file transcoded to its own syntax, which recomputes any data-set Group
+  Length. It must be the original, or differ from it in the values of wrong Group Lengths and
+  nothing else. A wrong one cannot come back as it was: every run lists these files with each Group
+  Length corrected, so that none passes silently.
+- A file in Implicit VR, and a trip that does not go through Implicit VR, must reproduce the
+  baseline byte for byte, a deflated data set compared inflated.
+- An explicit-VR file through Implicit VR must keep tags, order and value bytes at every depth, and
+  be byte-identical from the second trip on. A VR may change only to what the reader assigns with
+  none to go on (`implicit_vr`). Coming out of Implicit VR into an explicit syntax, it may also take
+  one of `transcode`'s two refinements: SS for a dictionary `US or SS` by the nearest enclosing Pixel
+  Representation, and the long-form VR a multi-VR entry lists for a value over 65534 bytes.
+- A file holding a Directory Record Sequence, or whose File Meta Information names the Media
+  Storage Directory Storage SOP Class, must be refused any other syntax: its offsets are byte
+  offsets.
+- Group Lengths are measured, not taken from the writer: a walk over the token reader's offsets
+  finds what the rest of each group takes at its depth, in the frame's byte order. The baseline and
+  each output must be right by it, and a Group Length may differ from the original's only where
+  the same walk finds the original's wrong; anything else fails the run, so the list cannot grow
+  unnoticed.
 
 ## Recovering reads of damaged copies
 
