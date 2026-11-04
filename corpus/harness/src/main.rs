@@ -6,13 +6,18 @@
 //!   root.
 //! - `test [--parity] [--report] [FILTER]` — check every file against its expectations: that
 //!   it parses as listed — a file listed `read = "raw"` as a bare data set, which strict reading
-//!   must reject — and, where listed, that it is written back byte for byte. `--parity`
+//!   must reject — and, where listed, that it is written back byte for byte, and that a file so
+//!   listed in an uncompressed transfer syntax transcodes to the others and back
+//!   (REQ-PARSE-0010). `--parity`
 //!   also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else `dcmdump` on the
 //!   PATH). `--report` prints what each file actually did, for writing or reviewing manifest
 //!   entries, and never fails. Every good Part-10 file is also cut short and damaged at a few
 //!   offsets, and must read up to the defect with a recovering read (REQ-PARSE-0012). Every
 //!   file that parses is also encoded as the DICOM JSON Model, leniently, which must succeed
 //!   and give a JSON object (REQ-OBJ-0013).
+//!
+//! Every run also lists the files whose wrong data-set Group Length comes back corrected, which
+//! a transcoding trip cannot reproduce byte for byte.
 //!
 //! FILTER selects the files whose id contains it, or that list it among their features.
 
@@ -28,6 +33,7 @@ mod manifest;
 mod parity;
 mod recover;
 mod roundtrip;
+mod transcode;
 
 use check::Outcome;
 use manifest::{Class, DumpExpect, Entry, Manifest, ReadMode, RoundTripExpect};
@@ -108,6 +114,7 @@ fn test(
 
     let mut failures: Vec<(String, Vec<String>)> = Vec::new();
     let mut tally = Tally::default();
+    let mut transcoded = TranscodeTally::default();
     for entry in &entries {
         let path = fetch::cached(dir, &entry.sha256);
         let bytes = match std::fs::read(&path) {
@@ -141,6 +148,19 @@ fn test(
         }
 
         let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems);
+        if let Some(findings) = transcode_trips(entry, &outcome, &bytes) {
+            if options.report {
+                println!("TRANSCODE\t{}\t{}", entry.id, findings.describe());
+            } else {
+                problems.extend(
+                    findings
+                        .problems
+                        .iter()
+                        .map(|problem| format!("transcode: {problem}")),
+                );
+            }
+            transcoded.count(entry, &findings);
+        }
         let dump = if options.parity {
             dump_parity(entry, &outcome, &path, options, &mut problems)
         } else {
@@ -156,6 +176,7 @@ fn test(
     }
 
     tally.print(entries.len());
+    transcoded.print();
     if failures.is_empty() {
         println!("corpus OK: {} file(s)", entries.len());
         ExitCode::SUCCESS
@@ -214,6 +235,22 @@ fn round_trip(
         }
     }
     Some(result)
+}
+
+/// Takes the file through every pair of uncompressed transfer syntaxes where the entry says it
+/// writes back byte for byte (REQ-PARSE-0010).
+fn transcode_trips(
+    entry: &Entry,
+    outcome: &Outcome<'_>,
+    bytes: &[u8],
+) -> Option<transcode::Findings> {
+    let Outcome::Parsed(file) = outcome else {
+        return None;
+    };
+    if !matches!(entry.expect.roundtrip, Some(RoundTripExpect::Exact(_))) {
+        return None;
+    }
+    transcode::run(bytes, file)
 }
 
 /// Compares our listing with DCMTK's where the entry asks, or for the report. Returns the
@@ -278,6 +315,49 @@ fn report(
         entry.id,
         outcome.describe()
     );
+}
+
+/// What the transcoding trips came to, over all files.
+#[derive(Default)]
+struct TranscodeTally {
+    files: usize,
+    identical: usize,
+    through_implicit: usize,
+    refused: usize,
+    /// The files whose data-set Group Lengths were wrong and come back corrected, and which.
+    corrected: Vec<(String, Vec<String>)>,
+}
+
+impl TranscodeTally {
+    fn count(&mut self, entry: &Entry, findings: &transcode::Findings) {
+        self.files += 1;
+        self.identical += findings.identical;
+        self.through_implicit += findings.through_implicit;
+        self.refused += findings.refused;
+        if !findings.corrected_group_lengths.is_empty() {
+            self.corrected
+                .push((entry.id.clone(), findings.corrected_group_lengths.clone()));
+        }
+    }
+
+    fn print(&self) {
+        println!(
+            "transcoded {} file(s) both ways: {} trip(s) byte-identical, {} through Implicit VR \
+             with tags, order and values kept and the second trip byte-identical, {} refused \
+             (Media Storage Directory)",
+            self.files, self.identical, self.through_implicit, self.refused
+        );
+        if !self.corrected.is_empty() {
+            println!(
+                "{} file(s) had a wrong data-set Group Length, and come back with it corrected, \
+                 not identical to the original:",
+                self.corrected.len()
+            );
+            for (id, group_lengths) in &self.corrected {
+                println!("  {id}: {}", group_lengths.join(", "));
+            }
+        }
+    }
 }
 
 /// Counts by the categories ADR 0001 §5 derives from the transfer syntax.
