@@ -176,8 +176,7 @@ pub enum IdentityPolicy {
 ///   data set nor `file.meta` has the UID.
 ///
 /// The File Preamble is zeros unless `options.preamble` preserves the input's.
-/// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects, including
-///   [`TransferSyntax::ExplicitVrBigEndian`], which is retired and never written.
+/// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects.
 /// - [`WriteError::DeferredValue`] if a value of the data set or `file.meta`, at any depth, was
 ///   left unread, before anything is encoded: nothing is silently dropped.
 pub fn write_file(
@@ -185,7 +184,7 @@ pub fn write_file(
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
 ) -> Result<Vec<u8>, WriteError> {
-    check_writable(file, transfer_syntax)?;
+    check_writable(file)?;
     // A Media Storage Directory (DICOMDIR) has no SOP Common Module, so its data set names no
     // SOP Instance (PS3.3 Annex F): the File Meta Information is where its UIDs live.
     let meta = file.meta.elements();
@@ -290,15 +289,7 @@ pub fn write_file(
 }
 
 /// What refuses `file` up front, before anything is encoded.
-fn check_writable(file: &DicomFile<'_>, transfer_syntax: TransferSyntax) -> Result<(), WriteError> {
-    // The File Meta Information alone is Explicit VR Little Endian and would encode, so an empty
-    // data set would otherwise slip a big-endian file through.
-    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
-        return Err(EncodeError::ReadOnlyTransferSyntax {
-            uid: transfer_syntax.uid(),
-        }
-        .into());
-    }
+fn check_writable(file: &DicomFile<'_>) -> Result<(), WriteError> {
     let deferred = first_deferred(file.meta.elements()).or_else(|| first_deferred(&file.dataset));
     match deferred {
         Some(tag) => Err(WriteError::DeferredValue { tag }),
@@ -323,17 +314,23 @@ fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
 /// Elements are written in ascending tag order, as [`Dataset`] iterates them (PS3.5 §7.1).
 /// Sequences are descended into recursively and their items written in either length form,
 /// as `options` says; encapsulated Pixel Data is written back as its offset table and fragments
-/// (PS3.5 Annex A.4). Values are written as the data set holds them — little endian — and an
-/// odd-length one is padded per its VR (PS3.5 §6.2).
+/// (PS3.5 Annex A.4). A data set holds its values little endian; they are written so, except that
+/// Explicit VR Big Endian has the values of binary VRs swapped (PS3.5 §7.3, Annex A.3). An
+/// odd-length value is padded per its VR (PS3.5 §6.2).
+///
+/// A UN element holding items stays Implicit VR Little Endian from its first item through its
+/// Sequence Delimitation Item, whatever the transfer syntax: only its own header is in the outer
+/// one (PS3.5 §6.2.2). Encapsulated Pixel Data keeps its Basic Offset Table little endian and its
+/// fragments as they are, under Explicit VR Big Endian too, as the reader takes them (PS3.5
+/// Table A.4-1): not a combination any standard transfer syntax names, but one that reads back.
 ///
 /// This writes a bare data set: the Part-10 preamble and File Meta Information are the file
 /// writer's business, and a deflated transfer syntax names the encoding of the bytes produced
 /// here, which the file writer deflates (PS3.5 Annex A.5).
 ///
 /// # Errors
-/// Anything [`encode_element`] rejects — a value too long for its length field, an odd-length
-/// value whose VR has no padding byte, or [`TransferSyntax::ExplicitVrBigEndian`], which is
-/// retired and written by nothing — plus [`EncodeError::NotASequenceVr`] for an element that
+/// Anything [`encode_element`] rejects — a value too long for its length field, or an odd-length
+/// value whose VR has no padding byte — plus [`EncodeError::NotASequenceVr`] for an element that
 /// holds items under a VR that cannot carry them, and [`EncodeError::ValueTooLong`] for a
 /// sequence or item whose encoded content exceeds 4 GiB. A value left unread, at any depth, is
 /// [`EncodeError::DeferredValue`] before anything is appended to `out`.
@@ -408,6 +405,10 @@ fn form(read: Option<SequenceLength>, options: EncodeOptions) -> SequenceLength 
 /// and which has no defined-length form (PS3.5 §6.2.2), so it is written with an undefined length
 /// whatever `length_form` says — the shape a reader turns back into the same items. Each item is
 /// written in its own form: see [`form`].
+///
+/// The items of a UN sequence are its frame: a reader decodes its Sequence Delimitation Item in
+/// Implicit VR Little Endian too, whatever the outer transfer syntax, and only the UN's own header
+/// is in that one.
 #[allow(
     clippy::too_many_arguments,
     reason = "the recursion's state, passed down unchanged"
@@ -446,14 +447,14 @@ fn encode_sequence(
             for item in items {
                 encode_item(item, item_syntax, options, item_form(item), out)?;
             }
-            encode_header(&Header::SequenceDelimiter, transfer_syntax, out)?;
+            encode_header(&Header::SequenceDelimiter, item_syntax, out)?;
         }
         SequenceLength::Defined => {
             // SQ uses the long length form in every transfer syntax, so the length field is the
             // last four bytes of the header: write a placeholder and fill it in once the content
             // is encoded, rather than encoding the items into a buffer of their own.
             encode_element_header(&defined(tag, vr, 0), transfer_syntax, out)?;
-            let content = backpatch_from(out);
+            let content = backpatch_from(out, transfer_syntax);
             for item in items {
                 encode_item(item, item_syntax, options, item_form(item), out)?;
             }
@@ -480,7 +481,7 @@ fn encode_item(
         SequenceLength::Defined => {
             // An item header is tag plus a 4-byte length in every transfer syntax (Table 7.5-3).
             encode_header(&Header::Item(Length::Defined(0)), transfer_syntax, out)?;
-            let content = backpatch_from(out);
+            let content = backpatch_from(out, transfer_syntax);
             encode_elements(item, transfer_syntax, options, out)?;
             // An item is not an element, so no VR names its limit; SQ names the field it shares.
             content.finish(Vr::Sq, out)?;
@@ -502,6 +503,8 @@ fn encode_encapsulated(
     encode_element_header(&undefined(tag, vr), transfer_syntax, out)?;
 
     // Basic Offset Table: 32-bit little-endian byte offsets, one per frame, or an empty item.
+    // Little endian under Explicit VR Big Endian too: Table A.4-1 says so, and the reader takes it
+    // so, with the item headers around it in the outer byte order.
     let table_length = length_of(vr, data.offset_table.len() * 4)?;
     encode_header(
         &Header::Item(Length::Defined(table_length)),
@@ -550,17 +553,28 @@ fn length_of(vr: Vr, length: usize) -> Result<u32, EncodeError> {
     })
 }
 
+/// `length` as the four bytes of a field in byte order `order`.
+const fn length_bytes(length: u32, order: ByteOrder) -> [u8; LENGTH_FIELD] {
+    match order {
+        ByteOrder::LittleEndian => length.to_le_bytes(),
+        ByteOrder::BigEndian => length.to_be_bytes(),
+    }
+}
+
 /// A length field written as a placeholder, to be filled in once its content is encoded.
 struct Backpatch {
     /// Offset of the 4-byte length field in the output.
     length_at: usize,
+    /// The byte order of the header it is in.
+    order: ByteOrder,
 }
 
-/// Records the placeholder length field the last four bytes of `out` hold, and where its content
-/// begins.
-fn backpatch_from(out: &[u8]) -> Backpatch {
+/// Records the placeholder length field the last four bytes of `out` hold, of a header encoded in
+/// `transfer_syntax`, and where its content begins.
+fn backpatch_from(out: &[u8], transfer_syntax: TransferSyntax) -> Backpatch {
     Backpatch {
         length_at: out.len() - LENGTH_FIELD,
+        order: transfer_syntax.byte_order(),
     }
 }
 
@@ -579,7 +593,8 @@ impl Backpatch {
                 length: content,
             });
         }
-        out[self.length_at..self.length_at + LENGTH_FIELD].copy_from_slice(&length.to_le_bytes());
+        out[self.length_at..self.length_at + LENGTH_FIELD]
+            .copy_from_slice(&length_bytes(length, self.order));
         Ok(())
     }
 }
@@ -828,16 +843,96 @@ mod tests {
     }
 
     #[test]
-    fn big_endian_is_never_written() {
-        // Covers: REQ-ENC-0005
+    fn big_endian_sequences_read_back_in_both_forms() {
+        // Covers: REQ-ENC-0016, REQ-ENC-0013
         let set = dataset(vec![DataElement::sequence(
             tags::REFERENCED_IMAGE_SEQUENCE,
-            vec![dataset(vec![patient_name()])],
+            vec![dataset(vec![
+                patient_name(),
+                DataElement::bytes(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()),
+            ])],
         )]);
-        assert!(matches!(
-            encode(&set, BIG_ENDIAN, DEFINED),
-            Err(EncodeError::ReadOnlyTransferSyntax { .. })
-        ));
+        round_trip(&set, BIG_ENDIAN, DEFINED);
+        round_trip(&set, BIG_ENDIAN, UNDEFINED);
+
+        // Tag, "SQ", reserved, then the length backpatched big endian: an item header (8), the
+        // PN element (8 + 8), the US element (8 + 2).
+        let bytes = encode(&set, BIG_ENDIAN, DEFINED).expect("encodes");
+        assert_eq!(
+            bytes[..20],
+            [
+                0x00, 0x08, 0x11, 0x40, b'S', b'Q', 0, 0, 0, 0, 0, 34, // sequence
+                0xFF, 0xFE, 0xE0, 0x00, 0, 0, 0, 26, // item
+            ]
+        );
+        // ... and the item's value is swapped by VR.
+        assert_eq!(
+            bytes[bytes.len() - 10..],
+            [0x00, 0x28, 0x00, 0x10, b'U', b'S', 0, 2, 0x02, 0x00]
+        );
+    }
+
+    #[test]
+    fn a_un_sequence_is_little_endian_inside_a_big_endian_stream() {
+        // Covers: REQ-ENC-0016, REQ-ENC-0011
+        // PS3.5 §6.2.2: the header is in the outer syntax; the items, and what closes them, are
+        // Implicit VR Little Endian. The reader closes the frame in the frame's encoding.
+        let item = dataset(vec![DataElement::bytes(
+            tags::ROWS,
+            Vr::Us,
+            512_u16.to_le_bytes().to_vec(),
+        )]);
+        let set = dataset(vec![DataElement::new(
+            Tag::new(0x0009, 0x1010),
+            Vr::Un,
+            Value::Sequence(vec![item]),
+        )]);
+        let expected: &[u8] = &[
+            0x00, 0x09, 0x10, 0x10, b'U', b'N', 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, // big endian
+            0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, // item, undefined
+            0x28, 0x00, 0x10, 0x00, 2, 0, 0, 0, 0x00, 0x02, // (0028,0010), implicit, 512
+            0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0, // Item Delimitation Item
+            0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0, // Sequence Delimitation Item
+        ];
+        assert_eq!(
+            encode(&set, BIG_ENDIAN, UNDEFINED).expect("encodes"),
+            expected
+        );
+        round_trip(&set, BIG_ENDIAN, UNDEFINED);
+        round_trip(&set, BIG_ENDIAN, DEFINED);
+
+        // What follows it is back in the outer syntax.
+        let mut two = set.clone();
+        two.insert(patient_name());
+        round_trip(&two, BIG_ENDIAN, UNDEFINED);
+    }
+
+    #[test]
+    fn big_endian_encapsulated_pixel_data_reads_back() {
+        // Covers: REQ-ENC-0016
+        // Headers big endian; the table little endian and the fragments as they are, which is
+        // what the reader takes them as.
+        let data = EncapsulatedPixelData::new(vec![0, 8], [vec![0xAB, 0xCD], vec![0xEF; 4]]);
+        let set = dataset(vec![DataElement::encapsulated_pixel_data(data)]);
+        let bytes = encode(&set, BIG_ENDIAN, DEFINED).expect("encodes");
+        let expected: &[u8] = &[
+            0x7F, 0xE0, 0x00, 0x10, b'O', b'B', 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, //
+            0xFF, 0xFE, 0xE0, 0x00, 0, 0, 0, 8, 0, 0, 0, 0, 8, 0, 0, 0, // table
+            0xFF, 0xFE, 0xE0, 0x00, 0, 0, 0, 2, 0xAB, 0xCD, // fragment
+            0xFF, 0xFE, 0xE0, 0x00, 0, 0, 0, 4, 0xEF, 0xEF, 0xEF, 0xEF, // fragment
+            0xFF, 0xFE, 0xE0, 0xDD, 0, 0, 0, 0,
+        ];
+        assert_eq!(bytes, expected);
+        round_trip(&set, BIG_ENDIAN, DEFINED);
+
+        // And as a whole file, through the plain writer.
+        let file = instance(vec![DataElement::encapsulated_pixel_data(
+            EncapsulatedPixelData::new(vec![0], [vec![0xAB, 0xCD]]),
+        )]);
+        let written = write_file(&file, BIG_ENDIAN, file_options(DEFINED)).expect("writes");
+        let read = read_file(&written).expect("re-parses");
+        assert_eq!(read.meta.transfer_syntax(), Some(BIG_ENDIAN));
+        assert_eq!(read.dataset, file.dataset);
     }
 
     #[test]
@@ -948,7 +1043,7 @@ mod tests {
             // Covers: REQ-ENC-0013
             set in arbitrary_dataset(),
         ) {
-            for ts in [EXPLICIT, IMPLICIT] {
+            for ts in [EXPLICIT, IMPLICIT, BIG_ENDIAN] {
                 for options in [DEFINED, UNDEFINED] {
                     let mut bytes = Vec::new();
                     encode_dataset(&set, ts, options, &mut bytes).expect("encodes");
@@ -1392,6 +1487,7 @@ mod tests {
             (IMPLICIT, instance(vec![patient_name(), sequence.clone()])),
             (EXPLICIT, instance(vec![patient_name(), sequence.clone()])),
             (DEFLATED, instance(vec![patient_name(), sequence.clone()])),
+            (BIG_ENDIAN, instance(vec![patient_name(), sequence.clone()])),
             (
                 jpeg,
                 instance(vec![
@@ -1443,16 +1539,45 @@ mod tests {
     }
 
     #[test]
-    fn big_endian_files_are_never_written() {
-        // Covers: REQ-ENC-0005, REQ-PARSE-0008
-        // Not even an empty data set, which would otherwise encode nothing to refuse.
-        let file = instance(vec![]);
+    fn a_big_endian_file_has_its_file_meta_little_endian() {
+        // Covers: REQ-ENC-0016, REQ-PARSE-0008
+        // PS3.10 §7.1: the File Meta Information is Explicit VR Little Endian whatever follows.
+        let file = instance(vec![patient_name()]);
+        let bytes = write_file(&file, BIG_ENDIAN, file_options(DEFINED)).expect("writes");
         assert_eq!(
-            write_file(&file, BIG_ENDIAN, file_options(DEFINED)),
-            Err(WriteError::Encode(EncodeError::ReadOnlyTransferSyntax {
-                uid: uids::EXPLICIT_VR_BIG_ENDIAN
-            }))
+            &bytes[132..140],
+            &[0x02, 0x00, 0x00, 0x00, b'U', b'L', 4, 0],
         );
+        let read = read_file(&bytes).expect("re-parses");
+        assert_eq!(read.meta.transfer_syntax(), Some(BIG_ENDIAN));
+        assert_eq!(read.dataset, file.dataset);
+        let mut body = Vec::new();
+        encode_dataset(&file.dataset, BIG_ENDIAN, DEFINED, &mut body).expect("encodes");
+        assert!(bytes.ends_with(&body));
+        assert_eq!(
+            &body[..4],
+            &[0x00, 0x08, 0x00, 0x16],
+            "SOP Class UID, big endian"
+        );
+    }
+
+    #[test]
+    fn plain_writing_leaves_a_group_length_as_the_model_says() {
+        // Covers: REQ-PARSE-0009
+        // Recomputing one is a transcode's business: here 7 is what the model says.
+        let group_length = Tag::new(0x0010, 0x0000);
+        let set = dataset(vec![
+            DataElement::bytes(group_length, Vr::Ul, 7_u32.to_le_bytes().to_vec()),
+            patient_name(),
+        ]);
+        for ts in [EXPLICIT, IMPLICIT] {
+            let bytes = encode(&set, ts, DEFINED).expect("encodes");
+            let read = decode_dataset(&bytes, ts, 0).expect("decodes");
+            assert_eq!(
+                read.get(group_length).and_then(DataElement::value_bytes),
+                Some(&7_u32.to_le_bytes()[..])
+            );
+        }
     }
 
     /// `set` with every sequence and item recording a length form, taken from `forms` in turn

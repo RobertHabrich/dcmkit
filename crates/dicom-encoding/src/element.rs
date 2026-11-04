@@ -92,8 +92,11 @@ pub fn decode_element<'a>(
 /// the length is computed, so the length written is always the padded one
 /// ([`padding_for`](crate::padding_for), PS3.5 §6.2, §7.1).
 ///
-/// Values are written little endian, as [`RawElement`] holds them, for every transfer syntax this
-/// function accepts: Explicit VR Big Endian is retired and supported for reading only.
+/// [`RawElement`] holds values little endian, and they are written so, except that
+/// [`TransferSyntax::ExplicitVrBigEndian`] has a binary VR's value byte-swapped in place on the
+/// bytes just appended, nothing cloned (PS3.5 §7.3, [`swap_value_bytes`]). A trailing partial unit
+/// stays as [`decode_element`] leaves it, so that it round-trips, and UN is not swapped (PS3.5
+/// §6.2.2). No VR that swaps has a padding byte, so padding never lands inside a swapped unit.
 ///
 /// Encoding into an implicit-VR transfer syntax discards `element.vr`, keeping only its padding
 /// rule; a reader recovers the VR from the dictionary ([`implicit_vr`](crate::implicit_vr)), which
@@ -104,7 +107,6 @@ pub fn decode_element<'a>(
 ///   more than 65534 bytes under a short-form VR, or a length that would collide with the
 ///   undefined-length marker `0xFFFFFFFF` under a long-form or implicit-VR one.
 /// - [`EncodeError::OddLengthValue`] if the value is of odd length and its VR has no padding byte.
-/// - [`EncodeError::ReadOnlyTransferSyntax`] for [`TransferSyntax::ExplicitVrBigEndian`].
 ///
 /// A [`RawElement`] always has a value, so its length is always defined; write a sequence or
 /// encapsulated Pixel Data with [`encode_element_header`] and the framing of
@@ -130,7 +132,11 @@ pub fn encode_element(
         transfer_syntax,
         out,
     )?;
+    let value_at = out.len();
     out.extend_from_slice(&element.value);
+    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
+        swap_value_bytes(element.vr, &mut out[value_at..]);
+    }
     out.extend(pad);
     Ok(())
 }
@@ -145,7 +151,7 @@ mod tests {
     use crate::reader::ByteReader;
     use crate::transfer_syntax::TransferSyntax;
     use dicom_core::{Tag, Vr};
-    use dicom_dictionary::{tags, uids};
+    use dicom_dictionary::tags;
     use proptest::prelude::*;
     use std::borrow::Cow;
 
@@ -538,17 +544,119 @@ mod tests {
     }
 
     #[test]
-    fn big_endian_is_never_written() {
-        // Covers: REQ-ENC-0005
+    fn big_endian_encoding_is_the_hand_encoding() {
+        // Covers: REQ-ENC-0016
+        let cases: [(Tag, Vr, Vec<u8>); 6] = [
+            (tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()),
+            (tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
+            (
+                tags::REAL_WORLD_VALUE_SLOPE,
+                Vr::Fd,
+                1.5_f64.to_le_bytes().to_vec(),
+            ),
+            (
+                tags::FRAME_INCREMENT_POINTER,
+                Vr::At,
+                vec![0x18, 0x00, 0x63, 0x10],
+            ),
+            (tags::PIXEL_DATA, Vr::Ow, vec![1, 2, 3, 4]),
+            (tags::PIXEL_DATA, Vr::Ob, vec![1, 2, 3, 4]),
+        ];
+        for (tag, vr, value) in cases {
+            let mut swapped = value.clone();
+            crate::swap_value_bytes(vr, &mut swapped);
+            let mut expected = Vec::new();
+            encode_big_endian(tag, vr, &swapped, &mut expected);
+
+            let mut buf = vec![0xAB];
+            encode_element(
+                &RawElement::new(tag, vr, value.clone()),
+                BIG_ENDIAN,
+                &mut buf,
+            )
+            .expect("encodes");
+            assert_eq!(buf[0], 0xAB, "appends");
+            assert_eq!(&buf[1..], expected, "{}", vr.code());
+            assert_eq!(
+                decode_all(&buf[1..], BIG_ENDIAN),
+                [RawElement::new(tag, vr, value)]
+            );
+        }
+    }
+
+    #[test]
+    fn big_endian_rows_are_the_bytes_annex_a3_gives_them() {
+        // Covers: REQ-ENC-0016
         let element = RawElement::new(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec());
         let mut buf = Vec::new();
+        encode_element(&element, BIG_ENDIAN, &mut buf).expect("encodes");
         assert_eq!(
-            encode_element(&element, BIG_ENDIAN, &mut buf),
-            Err(EncodeError::ReadOnlyTransferSyntax {
-                uid: uids::EXPLICIT_VR_BIG_ENDIAN,
+            buf,
+            [0x00, 0x28, 0x00, 0x10, b'U', b'S', 0x00, 0x02, 0x02, 0x00]
+        );
+    }
+
+    #[test]
+    fn no_vr_that_swaps_has_a_padding_byte() {
+        // Covers: REQ-ENC-0016
+        // So the order of swapping and padding cannot matter: a padded value is never swapped,
+        // and an odd value of a VR that swaps is refused.
+        for vr in Vr::ALL.iter().copied() {
+            assert!(
+                swap_word_size(vr) == 1 || vr.padding().is_none(),
+                "{}",
+                vr.code()
+            );
+        }
+        let odd = RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE".to_vec());
+        let mut buf = Vec::new();
+        encode_element(&odd, BIG_ENDIAN, &mut buf).expect("encodes");
+        assert!(buf.ends_with(b"DOE "), "padded after the value, unswapped");
+        assert_eq!(
+            encode_element(
+                &RawElement::new(tags::ROWS, Vr::Us, vec![1, 2, 3]),
+                BIG_ENDIAN,
+                &mut Vec::new()
+            ),
+            Err(EncodeError::OddLengthValue {
+                vr: "US",
+                length: 3
             })
         );
-        assert!(buf.is_empty(), "a rejected element writes nothing");
+    }
+
+    #[test]
+    fn a_trailing_partial_unit_round_trips_big_endian() {
+        // Covers: REQ-ENC-0016, REQ-ENC-0005
+        // Six bytes of UL: one unit and two bytes over, left as the reader leaves them.
+        let wire = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06];
+        let mut bytes = Vec::new();
+        encode_big_endian(tags::SIMPLE_FRAME_LIST, Vr::Ul, &wire, &mut bytes);
+        let decoded = decode_all(&bytes, BIG_ENDIAN);
+        assert_eq!(&decoded[0].value[..], [0x04, 0x03, 0x02, 0x01, 0x05, 0x06]);
+        let mut written = Vec::new();
+        encode_element(&decoded[0], BIG_ENDIAN, &mut written).expect("encodes");
+        assert_eq!(written, bytes);
+    }
+
+    #[test]
+    fn un_stays_as_it_is_in_big_endian() {
+        // Covers: REQ-ENC-0016
+        // PS3.5 §6.2.2: the value of a UN element is Implicit VR Little Endian.
+        let tag = Tag::new(0x0009, 0x1001);
+        let mut buf = Vec::new();
+        encode_element(
+            &RawElement::new(tag, Vr::Un, vec![1, 2, 3, 4]),
+            BIG_ENDIAN,
+            &mut buf,
+        )
+        .expect("encodes");
+        assert_eq!(
+            buf,
+            [
+                0x00, 0x09, 0x10, 0x01, b'U', b'N', 0, 0, 0, 0, 0, 4, 1, 2, 3, 4
+            ]
+        );
     }
 
     #[test]

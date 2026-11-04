@@ -88,14 +88,6 @@ pub enum EncodeError {
         vr: &'static str,
     },
 
-    /// The transfer syntax cannot be written. Explicit VR Big Endian (PS3.5 Annex A.3) is retired
-    /// and supported for reading only, so it is never produced.
-    #[error("transfer syntax {uid} is supported for reading only and cannot be written")]
-    ReadOnlyTransferSyntax {
-        /// The UID of the transfer syntax that was asked for.
-        uid: &'static str,
-    },
-
     /// An element's value was left unread by a reader that defers values, so there is nothing to
     /// encode for it. It has to be read first.
     #[error("the value of {tag} was left unread; load it before encoding")]

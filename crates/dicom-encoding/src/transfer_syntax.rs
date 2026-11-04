@@ -80,8 +80,8 @@ pub enum TransferSyntax {
     /// Explicit VR Little Endian — [`uids::EXPLICIT_VR_LITTLE_ENDIAN`] (PS3.5 Annex A.2).
     ExplicitVrLittleEndian,
     /// Explicit VR Big Endian — [`uids::EXPLICIT_VR_BIG_ENDIAN`] (PS3.5 Annex A.3). **Retired**
-    /// since 2006, still found in legacy archives; supported for reading only. Tags, lengths and
-    /// binary values are big endian on the wire; decoders normalize values to little endian.
+    /// since 2006, still found in legacy archives. Tags, lengths and binary values are big endian
+    /// on the wire; decoders normalize values to little endian, and encoders swap them back.
     ExplicitVrBigEndian,
     /// Deflated Explicit VR Little Endian — [`uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN`] (PS3.5
     /// Annex A.5): the whole data set after the File Meta Information is one raw `deflate`

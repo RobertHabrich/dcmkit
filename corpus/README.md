@@ -76,9 +76,10 @@ of every sequence and item. Under Deflated Explicit VR Little Endian the compres
 compressor's choice, so everything up to the data set must match and the data set must match
 once inflated.
 
-Every good file in a transfer syntax the library writes round-trips exactly. The skips are the
-good files in Explicit VR Big Endian, which is retired and never written, and bad files, which
-the writer writes conformantly and so not byte for byte.
+Every good file round-trips exactly but three, all in Explicit VR Big Endian, whose File Meta
+Information the writer computes otherwise: two whose Media Storage SOP Instance UID is not their
+data set's, and one whose File Meta Information Version is `00H 00H`. The other skips are bad
+files, which the writer writes conformantly and so not byte for byte.
 
 ## Recovering reads of damaged copies
 

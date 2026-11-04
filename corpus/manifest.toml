@@ -63,7 +63,7 @@ path = "ExplVR_BigEnd.dcm"
 sha256 = "42eb61ea5650f1064e52d48019cd87b118e52cf4dfbc8fa57427ed2ed4c036ea"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/ExplVR_BigEndNoMeta.dcm"
@@ -185,7 +185,7 @@ path = "MR_small_bigendian.dcm"
 sha256 = "3e4c8c9fe70de4f3be149bbd673fa56f211c8e8e2ff9bac63f70f9dc31b5d108"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/MR_small_expb.dcm"
@@ -194,7 +194,7 @@ path = "MR_small_expb.dcm"
 sha256 = "8b3846771e1dbb4b36daf3eabbd331090a4735d2930174540458c51ec0808aeb"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/MR_small_implicit.dcm"
@@ -455,7 +455,7 @@ path = "SC_rgb_small_odd_big_endian.dcm"
 sha256 = "b316df65a66d9ea7e49fba9f3d43c524c4924bd2f4f0ff1f08a00236b9128d7f"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/SC_rgb_small_odd_jpeg.dcm"
@@ -574,7 +574,7 @@ path = "liver_expb_1frame.dcm"
 sha256 = "2429258dec0f9c444b69d9d7326b442bd27c66a2ba1d6f68804005d27df6af13"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/meta_missing_tsyntax.dcm"
@@ -668,7 +668,7 @@ path = "rtdose_expb.dcm"
 sha256 = "fe40ee7ed0cd63d1e76b51b42d4e68b764bd5f8a9ad59ce9fab9487158c550b8"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Its File Meta Media Storage SOP Instance UID (0002,0003) is not the data set's SOP Instance UID (0008,0018), from which the writer copies it (REQ-PARSE-0008)." } }
 
 [[file]]
 id = "pydicom/rtdose_expb_1frame.dcm"
@@ -677,7 +677,7 @@ path = "rtdose_expb_1frame.dcm"
 sha256 = "a96cfd3c8d4ca70f2a8d1b85bc22b47d7bbd609d7d21ea2fe821314a0cd36746"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Its File Meta Media Storage SOP Instance UID (0002,0003) is not the data set's SOP Instance UID (0008,0018), from which the writer copies it (REQ-PARSE-0008)." } }
 
 [[file]]
 id = "pydicom/rtdose_rle.dcm"
@@ -951,7 +951,7 @@ path = "OBXXXX1A_expb.dcm"
 sha256 = "0cf6b4b04a1f239755fe9aef2b093b3004a290c262ec2567f555212d6c679c83"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/OBXXXX1A_expb_2frame.dcm"
@@ -960,7 +960,7 @@ path = "OBXXXX1A_expb_2frame.dcm"
 sha256 = "2ccd16a61d680e85ad82fe1d60c4c50496a91309aa2fd27157fc9660291d6ba5"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/OBXXXX1A_rle.dcm"
@@ -1178,7 +1178,7 @@ path = "SC_rgb_expb.dcm"
 sha256 = "e92997e0cf83407693478ca6f2ce44f42f50f73751f11c355ce555ef86dc8e84"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/SC_rgb_expb_16bit.dcm"
@@ -1187,7 +1187,7 @@ path = "SC_rgb_expb_16bit.dcm"
 sha256 = "5e8e2340ba9698deba857f76e0ee007c1acb88de84841519425afe76b5b25c11"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/SC_rgb_expb_16bit_2frame.dcm"
@@ -1196,7 +1196,7 @@ path = "SC_rgb_expb_16bit_2frame.dcm"
 sha256 = "fb88f409d21ca9c08672f32f756d0ba0d57de91f8240cf807971085a600e866b"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/SC_rgb_expb_2frame.dcm"
@@ -1205,7 +1205,7 @@ path = "SC_rgb_expb_2frame.dcm"
 sha256 = "b8b9adb32b2c3ce33c3136620a9b00c2440e047574305e76d176e28ad374134f"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/SC_rgb_expb_32bit.dcm"
@@ -1214,7 +1214,7 @@ path = "SC_rgb_expb_32bit.dcm"
 sha256 = "5153bb5df191a2b1ec40f592d433a097523a2979ee2ec22ae47ad2bf823bebd3"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/SC_rgb_expb_32bit_2frame.dcm"
@@ -1223,7 +1223,7 @@ path = "SC_rgb_expb_32bit_2frame.dcm"
 sha256 = "cb4e18465d10d4c60afcf8e591b44687ffac8cfd63ab9ca3b6ad45ec25dc2175"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/SC_rgb_gdcm2k_uncompressed.dcm"
@@ -1341,7 +1341,7 @@ path = "emri_small_big_endian.dcm"
 sha256 = "8e18ed3542bc4df70dc6acda87eab5095b19e2b4c1b7fb72ba457e7c217b1ab7"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/emri_small_jpeg_2k_lossless.dcm"
@@ -1395,7 +1395,7 @@ path = "gdcm-US-ALOKA-16_big.dcm"
 sha256 = "2a801cbd7bd04ed28b9c14c7a8edb04b43384e38f00574e27c0fab8f4aa62db4"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/liver.dcm"
@@ -1422,7 +1422,7 @@ path = "liver_expb.dcm"
 sha256 = "fe3323f3f4a2166e4c5305a2380a035a66504197f3f01a6e2b50bbd9814721d5"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom-data/liver_j2k.dcm"
@@ -2925,7 +2925,7 @@ path = "GE_CT_With_Private_compressed-icon.dcm"
 sha256 = "35f21ac56b6f7544fa3d179ff848db7ad22c5624e6a219948b2ecb7d33c717cc"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/GE_DLX-8-MONO2-Multiframe-Jpeg_Lossless.dcm"
@@ -3493,7 +3493,7 @@ path = "MR_GE_with_Private_Compressed_Icon_0009_1110.dcm"
 sha256 = "22d830eb6f11d88351942c1c148bfbdf0259355439c89d24e1b59cb057d9c5a9"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Its File Meta Information Version (0002,0001) is 00H 00H, where the writer writes 00H 01H (PS3.10 Table 7.1-1)." } }
 
 [[file]]
 id = "gdcm/MR_Philips-Intera_BreaksNOSHADOW.dcm"
@@ -4116,7 +4116,7 @@ path = "US-RGB-8-epicard.dcm"
 sha256 = "10204a2cb948fe1841f5787f56a17f79d5197c582428d28e93b19cfc26806971"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Explicit VR Big Endian is retired and read-only here: it is never written (REQ-ENC-0005)." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/US-RGB-8-esopecho.dcm"
