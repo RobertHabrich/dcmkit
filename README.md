@@ -126,6 +126,29 @@ A value left unread records its offset and length in the source, and loads to wh
 gives. A deflated data set has no offsets in the source, so its values are read whatever the
 threshold.
 
+## Building and editing a data set
+
+The typed setters of `dicom_object::Dataset` take the VR from the dictionary, delimit and pad the
+value, and refuse what is not a conformant value of the VR; nothing is truncated or repaired:
+
+```rust
+let mut set = DatasetBuilder::with_character_set(SpecificCharacterSet::IsoIr100)
+    .sop_class_uid(uids::CT_IMAGE_STORAGE)
+    .sop_instance_uid("1.2.3.4")
+    .patient_name("Müller^Hans")
+    .build()?;
+set.set_u16s(tags::ROWS, &[512])?;
+set.set_date(tags::STUDY_DATE, "20261104".parse()?)?;
+set.push_item(tags::REFERENCED_SERIES_SEQUENCE, Dataset::new())?
+    .set_uid(tags::SERIES_INSTANCE_UID, "1.2.3")?;
+set.set_str(tags::STUDY_DATE, "tomorrow").unwrap_err(); // InvalidValue
+```
+
+Editing what was read works the same, next to values that still borrow from the file, and the
+Group Length of a group edited goes rather than being written wrong. Test data that must not
+conform takes the raw path, which validates nothing:
+`set.insert(DataElement::bytes(tag, vr, bytes))`.
+
 ## License
 
 Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
