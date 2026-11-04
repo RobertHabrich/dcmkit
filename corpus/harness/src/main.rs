@@ -10,13 +10,16 @@
 //!   also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else `dcmdump` on the
 //!   PATH). `--report` prints what each file actually did, for writing or reviewing manifest
 //!   entries, and never fails. Every good Part-10 file is also cut short and damaged at a few
-//!   offsets, and must read up to the defect with a recovering read (REQ-PARSE-0012).
+//!   offsets, and must read up to the defect with a recovering read (REQ-PARSE-0012). Every
+//!   file that parses is also encoded as the DICOM JSON Model, leniently, which must succeed
+//!   and give a JSON object (REQ-OBJ-0013).
 //!
 //! FILTER selects the files whose id contains it, or that list it among their features.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use dicom_object::json::Json;
 use dicom_object::listing::Listing;
 
 mod check;
@@ -130,6 +133,12 @@ fn test(
         {
             problems.extend(recover::check(&bytes, file, &entry.sha256));
         }
+        if let Outcome::Parsed(file) = &outcome
+            && !options.report
+            && let Some(problem) = json_problem(file)
+        {
+            problems.push(problem);
+        }
 
         let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems);
         let dump = if options.parity {
@@ -159,6 +168,20 @@ fn test(
             }
         }
         ExitCode::FAILURE
+    }
+}
+
+/// What is wrong with the lenient DICOM JSON Model of `file`'s data set, if anything: it must
+/// encode, as a JSON object (REQ-OBJ-0013). A structural check only; the encoding's own tests
+/// parse its output.
+fn json_problem(file: &dicom_object::DicomFile<'_>) -> Option<String> {
+    match Json::dataset(&file.dataset).to_json() {
+        Ok(text) if text.starts_with('{') && text.ends_with('}') => None,
+        Ok(text) => Some(format!(
+            "DICOM JSON: not a JSON object: {}",
+            text.chars().take(80).collect::<String>()
+        )),
+        Err(e) => Some(format!("DICOM JSON: {e}")),
     }
 }
 

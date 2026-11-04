@@ -179,6 +179,27 @@ impl SpecificCharacterSet {
     }
 }
 
+/// The repertoire in effect at the start of every value under the Specific Character Set
+/// (0008,0005) value field `bytes` with code extensions: the one its value 1 names
+/// (PS3.5 §6.1.2.5.3; Table C.12-3), the default repertoire when value 1 is empty or
+/// `ISO 2022 IR 6`. `None` if value 1 is not an ISO 2022 single-byte term this library decodes.
+///
+/// A value without escape sequences is all in that repertoire, G0 and G1.
+pub(crate) fn initial_repertoire(bytes: &[u8]) -> Option<SpecificCharacterSet> {
+    let field = crate::text::trim_padding(Vr::Cs, bytes)?;
+    let first = field.split(|&b| b == b'\\').next().unwrap_or_default();
+    let term = std::str::from_utf8(first).ok()?.trim_matches(' ');
+    if term.is_empty() {
+        return Some(SpecificCharacterSet::Default);
+    }
+    let number = term.strip_prefix("ISO 2022 IR ")?;
+    if number == "6" {
+        return Some(SpecificCharacterSet::Default);
+    }
+    SpecificCharacterSet::from_term(&format!("ISO_IR {number}"))
+        .filter(|set| *set != SpecificCharacterSet::IsoIr192)
+}
+
 /// The bytes as text if they are all ASCII.
 fn ascii(bytes: &[u8]) -> Result<Cow<'_, str>, CharsetError> {
     match bytes.iter().position(|b| !b.is_ascii()) {
@@ -210,7 +231,37 @@ pub enum CharsetError {
 
 #[cfg(test)]
 mod tests {
-    use super::{CharsetError, SpecificCharacterSet as Cs};
+    use super::{CharsetError, SpecificCharacterSet as Cs, initial_repertoire};
+
+    #[test]
+    fn the_initial_repertoire_is_the_one_value_1_names() {
+        // Covers: REQ-OBJ-0013
+        assert_eq!(initial_repertoire(b"ISO 2022 IR 13"), Some(Cs::IsoIr13));
+        assert_eq!(
+            initial_repertoire(b"ISO 2022 IR 13\\ISO 2022 IR 87 "),
+            Some(Cs::IsoIr13)
+        );
+        assert_eq!(
+            initial_repertoire(b"ISO 2022 IR 100\\ISO 2022 IR 126"),
+            Some(Cs::IsoIr100)
+        );
+        assert_eq!(
+            initial_repertoire(b"\\ISO 2022 IR 87"),
+            Some(Cs::Default),
+            "value 1 empty: the default repertoire"
+        );
+        assert_eq!(
+            initial_repertoire(b"ISO 2022 IR 6\\ISO 2022 IR 149"),
+            Some(Cs::Default)
+        );
+        assert_eq!(initial_repertoire(b"GB18030"), None);
+        assert_eq!(
+            initial_repertoire(b"ISO 2022 IR 87"),
+            None,
+            "not single-byte"
+        );
+        assert_eq!(initial_repertoire(b"ISO 2022 IR 192"), None, "no such term");
+    }
     use std::borrow::Cow;
 
     #[test]

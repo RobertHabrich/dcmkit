@@ -1,0 +1,1095 @@
+//! The DICOM JSON Model (PS3.18 Annex F, §F.2): a data set as JSON, the stable machine-readable
+//! rendering beside the human-readable [`listing`](crate::listing).
+//!
+//! [`Json`] encodes a [`Dataset`] as one JSON object with an attribute object per element, keyed
+//! by its tag as eight uppercase hexadecimal digits, in ascending order (§F.2.2). Each carries
+//! its `vr` and, unless the element is empty (§F.2.5), its values in the JSON type PS3.18
+//! Table F.2.3-1 maps the VR to, or its value field as `InlineBinary` (base64, §F.2.7), or a
+//! `BulkDataURI` the caller supplies (§F.2.6). The output is compact: no whitespace between
+//! tokens.
+//!
+//! ```
+//! use dicom_core::Vr;
+//! use dicom_dictionary::tags;
+//! use dicom_object::json::Json;
+//! use dicom_object::{DataElement, Dataset};
+//!
+//! let mut set = Dataset::new();
+//! set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()));
+//! set.insert(DataElement::bytes(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()));
+//! assert_eq!(
+//!     Json::dataset(&set).to_json()?,
+//!     r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^JOHN"}]},"00280010":{"vr":"US","Value":[512]}}"#
+//! );
+//! # Ok::<(), dicom_object::json::JsonError>(())
+//! ```
+//!
+//! Unlike the listing, this is a stable format, defined by the standard; decoding it back into a
+//! data set is planned (REQ-OBJ-0015, #123).
+
+use std::borrow::Cow;
+use std::fmt;
+use std::io;
+
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags;
+
+use crate::charset::{CharsetError, SpecificCharacterSet, initial_repertoire};
+use crate::dataset::Dataset;
+use crate::element::{DataElement, Value};
+use crate::encapsulated::EncapsulatedPixelData;
+use crate::number::{parse_decimal_string, parse_integer_string};
+use crate::text::{TextError, split_values};
+
+/// Why an element could not be encoded as the DICOM JSON Model in [strict](Json::strict) mode:
+/// its value does not conform to its VR in a way the JSON type of PS3.18 Table F.2.3-1 cannot
+/// carry.
+///
+/// Leniently (the default), each of these is still encoded, as its variant describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+#[non_exhaustive]
+pub enum Reason {
+    /// Value number `index` of a DS or IS is not a Decimal or Integer String (PS3.5
+    /// Table 6.2-1), so it is no JSON number. Leniently it is encoded as a JSON string of the
+    /// stored value, which §F.2.3 permits for these VRs.
+    #[error("value {index} is not a number: {source}")]
+    NotANumber {
+        /// The zero-based value number.
+        index: usize,
+        /// What is wrong with it.
+        source: TextError,
+    },
+
+    /// Value number `index` of an FL or FD is NaN or infinite, which a JSON number cannot
+    /// represent (RFC 8259 §6). Leniently it is encoded as the string `"NaN"`, `"Infinity"` or
+    /// `"-Infinity"`.
+    #[error("value {index} is NaN or infinite, which no JSON number represents")]
+    NotFinite {
+        /// The zero-based value number.
+        index: usize,
+    },
+
+    /// Value number `index` is not valid text in its character set (the data set's Specific
+    /// Character Set for LO, LT, PN, SH, ST, UC and UT, the default repertoire for the other
+    /// string VRs; PS3.5 §6.1.2.3). Leniently each undecodable byte becomes U+FFFD.
+    #[error("value {index} is not valid text: byte {offset} is not in the character set")]
+    InvalidText {
+        /// The zero-based value number.
+        index: usize,
+        /// The byte offset within that value.
+        offset: usize,
+    },
+
+    /// Value number `index` is in a Specific Character Set this library cannot decode (see
+    /// [`SpecificCharacterSet::Unsupported`]): it holds an ISO 2022 escape sequence, or
+    /// non-ASCII bytes under GB18030, GBK or an undefined term. A value without escape
+    /// sequences under ISO 2022 code extensions is decoded in the repertoire value 1 of
+    /// (0008,0005) names (PS3.5 §6.1.2.5.3), and is not this case. Leniently it is decoded as
+    /// ASCII, each other byte as U+FFFD.
+    #[error("value {index} is in an unsupported Specific Character Set")]
+    UnsupportedCharacterSet {
+        /// The zero-based value number.
+        index: usize,
+    },
+
+    /// Value number `index` of a PN has more than the three component groups of PS3.5 §6.2.1,
+    /// which the `Alphabetic`, `Ideographic` and `Phonetic` names of §F.2.2 cannot hold.
+    /// Leniently the `Phonetic` group carries the rest of the value, `=` delimiters included.
+    #[error("value {index} has more than three component groups")]
+    TooManyGroups {
+        /// The zero-based value number.
+        index: usize,
+    },
+
+    /// The value field of a binary VR is not a whole number of values (PS3.5 Table 6.2-1).
+    /// Leniently the whole values are encoded and the `length % size` trailing bytes dropped.
+    #[error("value length {length} is not a multiple of the value size {size}")]
+    LengthNotMultiple {
+        /// The value field's length.
+        length: usize,
+        /// The VR's fixed size in bytes.
+        size: usize,
+    },
+
+    /// The value is of a kind the element's VR cannot hold: sequence items under a VR other
+    /// than SQ or UN, a byte value under SQ, or encapsulated fragments under a VR other than
+    /// OB or OW. Leniently the value is encoded for what it is: as `SQ`, as `UN` with
+    /// `InlineBinary`, or as `OB` with `InlineBinary`, respectively.
+    #[error("the VR cannot hold this kind of value")]
+    VrMismatch,
+}
+
+/// Why [`Json::to_json`] or [`Json::write_to`] failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum JsonError {
+    /// In [strict](Json::strict) mode, the element `tag` has a value that is not conformant to
+    /// its VR `vr`.
+    ///
+    /// The message names the item it is in, if any: `(0008,1140)[0] > (0008,1155) UI: …`.
+    #[error("{}{tag} {vr}: {reason}", Steps(path), vr = vr.code())]
+    Value {
+        /// The item that holds the element: the enclosing `(sequence tag, item index)` steps,
+        /// with zero-based indices, outermost first, as [`Json::bulk_data`]'s callback gets them; empty at the top
+        /// level.
+        path: Vec<(Tag, usize)>,
+        /// The element's tag.
+        tag: Tag,
+        /// The element's VR.
+        vr: Vr,
+        /// What is wrong with its value.
+        reason: Reason,
+    },
+
+    /// Writing the output failed.
+    #[error("cannot write the JSON: {0}")]
+    Io(#[from] io::Error),
+}
+
+/// A path as the error message shows it: `(0008,1140)[0] > ` per step.
+struct Steps<'p>(&'p [(Tag, usize)]);
+
+impl fmt::Display for Steps<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (tag, index) in self.0 {
+            write!(f, "{tag}[{index}] > ")?;
+        }
+        Ok(())
+    }
+}
+
+/// The callback of [`Json::bulk_data`].
+type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> + 'a;
+
+/// A data set as the DICOM JSON Model (PS3.18 §F.2), written by [`to_json`](Self::to_json) or
+/// [`write_to`](Self::write_to).
+///
+/// Only the data set is encoded: the model represents one (§F.2.2), so a file's File Meta
+/// Information is not part of it. Group Length (gggg,0000) elements are left out at every level
+/// (§F.2.2); private elements are included.
+///
+/// # Values
+/// - **Strings** (AE, AS, CS, DA, DT, LO, LT, SH, ST, TM, UC, UI, UR, UT): one JSON string per
+///   value, with its padding removed (§F.2), and for AE and CS also the leading spaces, which
+///   are insignificant there (PS3.5 Table 6.2-1). The multi-valued VRs are split on the backslash,
+///   the byte `05/12` whatever the character set makes of it (§F.2.4); LT, ST, UR and UT are
+///   single-valued. Text is decoded under the data set's Specific Character Set for the VRs it
+///   applies to (PS3.5 §6.1.2.3), and a sequence item without its own uses the enclosing data
+///   set's (PS3.3 §C.12.1.1.2); the JSON is UTF-8 whatever the source encoding (§F.2), and
+///   Specific Character Set (0008,0005) itself is kept as it was. Under ISO 2022 code
+///   extensions, which this library does not decode, a value without escape sequences is still
+///   decoded, in the repertoire value 1 names (PS3.5 §6.1.2.5.3). An item encoded on its own
+///   keeps only the decoded character set it inherited, not value 1, so under ISO 2022 it takes
+///   an escape-free ASCII value as ASCII.
+/// - **Person names** (PN): one object per value with the non-empty component groups as the
+///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written.
+/// - **Numbers**: DS and IS as JSON numbers (Table F.2.3-1), written from their text so that no
+///   digit is lost — `+1.50E+02` as `1.50E+02`, `.5` as `0.5`; US, SS, UL, SL, FL and FD as
+///   JSON numbers, a float in the shortest form that reads back as the same value. SV and UV
+///   are JSON strings of the decimal integer, which §F.2.3 allows, so that no consumer that
+///   reads numbers as `f64` (as JavaScript does) loses a digit beyond 2⁵³.
+/// - **Attribute tags** (AT): strings of eight uppercase hexadecimal digits (§F.2.3).
+/// - **Sequences** (SQ): an array of nested objects, an empty item as `{}` (§F.2.5). An element
+///   of VR UN read as a sequence (undefined length, PS3.5 §6.2.2) is encoded as the SQ it is.
+/// - **Binary** (OB, OD, OF, OL, OV, OW, UN): the value field as `InlineBinary`, base64 (RFC 4648
+///   §4, §F.2.7), its binary values in little-endian order as the object model holds them.
+///   Encapsulated Pixel Data is its Value Field as encoded (PS3.5 Annex A.4): the Basic Offset
+///   Table item, an item per fragment, and the Sequence Delimitation Item.
+/// - **Empty values**: an empty value among others is `null`; an element without any value has
+///   no `Value` at all (§F.2.5).
+///
+/// # Non-conformant values
+/// By default, the encoding never fails on a value: one that does not conform to its VR is
+/// encoded as faithfully as the JSON type allows, each case as the variant of [`Reason`] for it
+/// describes — a DS that is not a number as a string, for example, as §F.2.3 permits. With
+/// [`strict`](Self::strict), the first such value fails the encoding with
+/// [`JsonError::Value`] instead.
+///
+/// # Examples
+/// ```
+/// use dicom_core::Vr;
+/// use dicom_dictionary::tags;
+/// use dicom_object::json::{Json, JsonError, Reason};
+/// use dicom_object::{DataElement, Dataset};
+///
+/// let mut set = Dataset::new();
+/// set.insert(DataElement::bytes(tags::SLICE_THICKNESS, Vr::Ds, b"n/a ".to_vec()));
+/// set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 6]));
+///
+/// // Lenient: the DS that is no number is a string.
+/// assert_eq!(
+///     Json::dataset(&set).to_json()?,
+///     r#"{"00180050":{"vr":"DS","Value":["n/a"]},"7FE00010":{"vr":"OW","InlineBinary":"AAAAAAAA"}}"#
+/// );
+///
+/// // Strict: it fails.
+/// let error = Json::dataset(&set).strict().to_json().unwrap_err();
+/// assert!(matches!(
+///     error,
+///     JsonError::Value { tag: tags::SLICE_THICKNESS, vr: Vr::Ds, reason: Reason::NotANumber { index: 0, .. }, .. }
+/// ));
+///
+/// // Bulk data by reference: the caller decides per element.
+/// let text = Json::dataset(&set)
+///     .bulk_data(&|path, element| {
+///         (path.is_empty() && element.value_len() > 4)
+///             .then(|| "https://example.com/bulk/pixels".to_owned())
+///     })
+///     .to_json()?;
+/// assert!(text.ends_with(r#""7FE00010":{"vr":"OW","BulkDataURI":"https://example.com/bulk/pixels"}}"#));
+/// # Ok::<(), JsonError>(())
+/// ```
+#[derive(Clone, Copy)]
+pub struct Json<'a> {
+    set: &'a Dataset<'a>,
+    strict: bool,
+    bulk_data: Option<&'a BulkData<'a>>,
+}
+
+impl fmt::Debug for Json<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Json")
+            .field("set", self.set)
+            .field("strict", &self.strict)
+            .field("bulk_data", &self.bulk_data.is_some())
+            .finish()
+    }
+}
+
+impl<'a> Json<'a> {
+    /// The DICOM JSON Model of `set`, lenient and with every bulk value inline.
+    #[must_use]
+    pub fn dataset(set: &'a Dataset<'a>) -> Self {
+        Self {
+            set,
+            strict: false,
+            bulk_data: None,
+        }
+    }
+
+    /// Fails on the first value that does not conform to its VR, with [`JsonError::Value`],
+    /// instead of encoding it leniently; see [`Reason`] for the cases.
+    #[must_use]
+    pub fn strict(mut self) -> Self {
+        self.strict = true;
+        self
+    }
+
+    /// Lets `uri` decide which values are encoded as a `BulkDataURI` rather than inline
+    /// (PS3.18 §F.2.6).
+    ///
+    /// `uri` is called for each non-empty element of a VR §F.2.2 allows a `BulkDataURI` for —
+    /// DS, FL, FD, IS, LT, OB, OD, OF, OL, OV, OW, SL, SS, ST, SV, UC, UL, UN, US, UT and UV —
+    /// with the path to the item that holds it and the element. The path is the enclosing
+    /// `(sequence tag, item index)` steps, outermost first, as [`Dataset::get_path`] takes them;
+    /// it is empty at the top level. `Some(uri)` encodes the element as that `BulkDataURI`,
+    /// `None` encodes its value inline as usual: `InlineBinary` for OB, OD, OF, OL, OV, OW and
+    /// UN, `Value` for the others.
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_object::json::Json;
+    /// use dicom_object::{DataElement, Dataset};
+    ///
+    /// let mut item = Dataset::new();
+    /// item.insert(DataElement::bytes(tags::LUT_DATA, Vr::Ow, vec![0; 4096]));
+    /// let mut set = Dataset::new();
+    /// set.insert(DataElement::sequence(tags::VOILUT_SEQUENCE, vec![item]));
+    ///
+    /// let text = Json::dataset(&set)
+    ///     .bulk_data(&|path, element| {
+    ///         (element.value_len() > 1024).then(|| format!("bulk/{}/{:?}", path.len(), path[0].1))
+    ///     })
+    ///     .to_json()?;
+    /// assert_eq!(
+    ///     text,
+    ///     r#"{"00283010":{"vr":"SQ","Value":[{"00283006":{"vr":"OW","BulkDataURI":"bulk/1/0"}}]}}"#
+    /// );
+    /// # Ok::<(), dicom_object::json::JsonError>(())
+    /// ```
+    #[must_use]
+    #[allow(
+        clippy::type_complexity,
+        reason = "the callback's signature, spelled out where its documentation is"
+    )]
+    pub fn bulk_data(
+        mut self,
+        uri: &'a dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String>,
+    ) -> Self {
+        self.bulk_data = Some(uri);
+        self
+    }
+
+    /// The JSON text.
+    ///
+    /// Fails only in [strict](Self::strict) mode, with [`JsonError::Value`].
+    pub fn to_json(&self) -> Result<String, JsonError> {
+        let mut text = String::new();
+        self.encode(&mut text).map_err(|stop| match stop {
+            Stop::Value(error) => error,
+            // Writing into a `String` does not fail.
+            Stop::Write => JsonError::Io(io::Error::other("formatter error")),
+        })?;
+        Ok(text)
+    }
+
+    /// Writes the JSON text into `out` as it is encoded, without building it in memory first.
+    ///
+    /// The output goes out in many small writes: wrap an unbuffered writer in an
+    /// [`io::BufWriter`]. A [strict](Self::strict) failure stops the output where the value is,
+    /// so what was written before it is not a complete JSON text; use
+    /// [`to_json`](Self::to_json) to get all or nothing.
+    pub fn write_to(&self, out: impl io::Write) -> Result<(), JsonError> {
+        let mut adapter = IoAdapter {
+            inner: out,
+            error: None,
+        };
+        let result = self.encode(&mut adapter);
+        match result {
+            Ok(()) => Ok(()),
+            Err(Stop::Value(error)) => Err(error),
+            Err(Stop::Write) => Err(JsonError::Io(
+                adapter
+                    .error
+                    .unwrap_or_else(|| io::Error::other("formatter error")),
+            )),
+        }
+    }
+
+    fn encode(&self, out: &mut impl fmt::Write) -> Result<(), Stop> {
+        let mut encoder = Encoder {
+            out,
+            strict: self.strict,
+            bulk_data: self.bulk_data,
+            path: Vec::new(),
+        };
+        let charset = self
+            .set
+            .get(tags::SPECIFIC_CHARACTER_SET)
+            .and_then(DataElement::value_bytes)
+            .map_or_else(|| Charset::known(self.set.character_set()), Charset::of);
+        encoder.dataset(self.set, charset)
+    }
+}
+
+/// Why encoding stopped.
+enum Stop {
+    /// A non-conformant value in strict mode.
+    Value(JsonError),
+    /// The output failed.
+    Write,
+}
+
+impl From<fmt::Error> for Stop {
+    fn from(_: fmt::Error) -> Self {
+        Self::Write
+    }
+}
+
+/// `fmt::Write` over an `io::Write`, keeping the I/O error that `fmt::Error` cannot carry.
+struct IoAdapter<W> {
+    inner: W,
+    error: Option<io::Error>,
+}
+
+impl<W: io::Write> fmt::Write for IoAdapter<W> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.inner.write_all(s.as_bytes()).map_err(|error| {
+            self.error = Some(error);
+            fmt::Error
+        })
+    }
+}
+
+/// The VRs a `BulkDataURI` may stand for (PS3.18 §F.2.2).
+const fn allows_bulk_data(vr: Vr) -> bool {
+    matches!(
+        vr,
+        Vr::Ds
+            | Vr::Fl
+            | Vr::Fd
+            | Vr::Is
+            | Vr::Lt
+            | Vr::Ob
+            | Vr::Od
+            | Vr::Of
+            | Vr::Ol
+            | Vr::Ov
+            | Vr::Ow
+            | Vr::Sl
+            | Vr::Ss
+            | Vr::St
+            | Vr::Sv
+            | Vr::Uc
+            | Vr::Ul
+            | Vr::Un
+            | Vr::Us
+            | Vr::Ut
+            | Vr::Uv
+    )
+}
+
+/// The encoding state: the output, the options, and the path to the current item.
+struct Encoder<'o, 'a, W> {
+    out: &'o mut W,
+    strict: bool,
+    bulk_data: Option<&'a BulkData<'a>>,
+    path: Vec<(Tag, usize)>,
+}
+
+impl<W: fmt::Write> Encoder<'_, '_, W> {
+    /// Fails with `reason` in strict mode; leniently, lets the caller encode the value anyway.
+    fn nonconformant(&self, element: &DataElement<'_>, reason: Reason) -> Result<(), Stop> {
+        if self.strict {
+            Err(Stop::Value(JsonError::Value {
+                path: self.path.clone(),
+                tag: element.tag,
+                vr: element.vr,
+                reason,
+            }))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// One data set as a JSON object; `charset` is the Specific Character Set its values are
+    /// encoded in.
+    fn dataset(&mut self, set: &Dataset<'_>, charset: Charset) -> Result<(), Stop> {
+        self.out.write_char('{')?;
+        let mut first = true;
+        // Group Length elements are not part of the model (§F.2.2).
+        for element in set.iter().filter(|element| !element.tag.is_group_length()) {
+            if !first {
+                self.out.write_char(',')?;
+            }
+            first = false;
+            self.element(element, charset)?;
+        }
+        self.out.write_char('}')?;
+        Ok(())
+    }
+
+    /// One attribute object, with its key.
+    fn element(&mut self, element: &DataElement<'_>, charset: Charset) -> Result<(), Stop> {
+        let tag = element.tag;
+        let vr = self.json_vr(element)?;
+        write!(
+            self.out,
+            "\"{:04X}{:04X}\":{{\"vr\":\"{}\"",
+            tag.group,
+            tag.element,
+            vr.code()
+        )?;
+        match &element.value {
+            Value::Sequence(items) => self.sequence(tag, items, charset)?,
+            Value::Encapsulated(data) => {
+                if !self.bulk_data_uri(element, vr)? {
+                    self.out.write_str(",\"InlineBinary\":\"")?;
+                    encapsulated_value_field(data, self.out)?;
+                    self.out.write_char('"')?;
+                }
+            }
+            // An empty element has no value of any kind (§F.2.5).
+            Value::Bytes(bytes) if bytes.is_empty() => {}
+            Value::Bytes(bytes) => {
+                if !self.bulk_data_uri(element, vr)? {
+                    self.values(element, vr, bytes, charset)?;
+                }
+            }
+        }
+        self.out.write_char('}')?;
+        Ok(())
+    }
+
+    /// The VR the attribute object names: the element's, unless its value is of a kind the VR
+    /// cannot hold.
+    fn json_vr(&self, element: &DataElement<'_>) -> Result<Vr, Stop> {
+        let vr = element.vr;
+        match (&element.value, vr) {
+            // UN of undefined length is a sequence in Implicit VR LE (PS3.5 §6.2.2).
+            (Value::Sequence(_), Vr::Sq | Vr::Un) => Ok(Vr::Sq),
+            (Value::Encapsulated(_), Vr::Ob | Vr::Ow) | (Value::Bytes(_), _) if vr != Vr::Sq => {
+                Ok(vr)
+            }
+            (Value::Sequence(_), _) => {
+                self.nonconformant(element, Reason::VrMismatch)?;
+                Ok(Vr::Sq)
+            }
+            (Value::Encapsulated(_), _) => {
+                self.nonconformant(element, Reason::VrMismatch)?;
+                Ok(Vr::Ob)
+            }
+            (Value::Bytes(_), _) => {
+                self.nonconformant(element, Reason::VrMismatch)?;
+                Ok(Vr::Un)
+            }
+        }
+    }
+
+    /// Writes the `BulkDataURI` the caller chose for `element`, if any; returns whether it did.
+    /// `vr` is the VR the attribute object names.
+    fn bulk_data_uri(&mut self, element: &DataElement<'_>, vr: Vr) -> Result<bool, Stop> {
+        let Some(bulk_data) = self.bulk_data else {
+            return Ok(false);
+        };
+        if !allows_bulk_data(vr) {
+            return Ok(false);
+        }
+        let Some(uri) = bulk_data(&self.path, element) else {
+            return Ok(false);
+        };
+        self.out.write_str(",\"BulkDataURI\":")?;
+        write_string(self.out, &uri)?;
+        Ok(true)
+    }
+
+    /// A sequence's items as nested objects (§F.2.2), none for an empty sequence (§F.2.5).
+    fn sequence(&mut self, tag: Tag, items: &[Dataset<'_>], charset: Charset) -> Result<(), Stop> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        self.out.write_str(",\"Value\":[")?;
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 {
+                self.out.write_char(',')?;
+            }
+            // An item's own Specific Character Set replaces the enclosing one
+            // (PS3.3 §C.12.1.1.2).
+            let item_charset = item
+                .get(tags::SPECIFIC_CHARACTER_SET)
+                .and_then(DataElement::value_bytes)
+                .map_or(charset, Charset::of);
+            self.path.push((tag, index));
+            self.dataset(item, item_charset)?;
+            self.path.pop();
+        }
+        self.out.write_char(']')?;
+        Ok(())
+    }
+
+    /// The `Value` array or `InlineBinary` of a non-empty byte value of VR `vr`.
+    fn values(
+        &mut self,
+        element: &DataElement<'_>,
+        vr: Vr,
+        bytes: &[u8],
+        charset: Charset,
+    ) -> Result<(), Stop> {
+        match vr {
+            Vr::Ae
+            | Vr::As
+            | Vr::Cs
+            | Vr::Da
+            | Vr::Dt
+            | Vr::Lo
+            | Vr::Lt
+            | Vr::Sh
+            | Vr::St
+            | Vr::Tm
+            | Vr::Uc
+            | Vr::Ui
+            | Vr::Ur
+            | Vr::Ut => self.text_values(element, vr, bytes, charset, Self::string),
+            Vr::Ds => self.text_values(element, vr, bytes, charset, Self::decimal),
+            Vr::Is => self.text_values(element, vr, bytes, charset, Self::integer),
+            Vr::Pn => self.text_values(element, vr, bytes, charset, Self::person_name),
+            Vr::At => self.binary_values(element, bytes, 4, |out, value| {
+                let [g0, g1, e0, e1] = value else {
+                    return Err(fmt::Error);
+                };
+                let tag = Tag::new(
+                    u16::from_le_bytes([*g0, *g1]),
+                    u16::from_le_bytes([*e0, *e1]),
+                );
+                write!(out, "\"{:04X}{:04X}\"", tag.group, tag.element)
+            }),
+            Vr::Us => self.binary_values(element, bytes, 2, |out, value| {
+                write!(out, "{}", u16::from_le_bytes(array(value)?))
+            }),
+            Vr::Ss => self.binary_values(element, bytes, 2, |out, value| {
+                write!(out, "{}", i16::from_le_bytes(array(value)?))
+            }),
+            Vr::Ul => self.binary_values(element, bytes, 4, |out, value| {
+                write!(out, "{}", u32::from_le_bytes(array(value)?))
+            }),
+            Vr::Sl => self.binary_values(element, bytes, 4, |out, value| {
+                write!(out, "{}", i32::from_le_bytes(array(value)?))
+            }),
+            Vr::Uv => self.binary_values(element, bytes, 8, |out, value| {
+                write!(out, "\"{}\"", u64::from_le_bytes(array(value)?))
+            }),
+            Vr::Sv => self.binary_values(element, bytes, 8, |out, value| {
+                write!(out, "\"{}\"", i64::from_le_bytes(array(value)?))
+            }),
+            Vr::Fl => self.float_values(element, bytes, 4, |value| {
+                let value = f32::from_le_bytes(array(value)?);
+                Ok((f64::from(value), FloatText::F32(value)))
+            }),
+            Vr::Fd => self.float_values(element, bytes, 8, |value| {
+                let value = f64::from_le_bytes(array(value)?);
+                Ok((value, FloatText::F64(value)))
+            }),
+            // OB, OD, OF, OL, OV, OW, UN, and any VR a later edition adds: the value field as
+            // base64 (§F.2.7).
+            _ => {
+                self.out.write_str(",\"InlineBinary\":\"")?;
+                let mut base64 = Base64::default();
+                base64.feed(bytes, self.out)?;
+                base64.finish(self.out)?;
+                self.out.write_char('"')?;
+                Ok(())
+            }
+        }
+    }
+
+    /// The `Value` array of a character-string VR: each value decoded and written by `write`,
+    /// an empty one as `null` (§F.2.5). None if the field holds no values.
+    fn text_values(
+        &mut self,
+        element: &DataElement<'_>,
+        vr: Vr,
+        bytes: &[u8],
+        charset: Charset,
+        write: fn(&mut Self, &DataElement<'_>, usize, &str) -> Result<(), Stop>,
+    ) -> Result<(), Stop> {
+        let values = split_values(vr, bytes).unwrap_or_default();
+        if values.is_empty() {
+            return Ok(());
+        }
+        let charset = if vr.uses_specific_character_set() {
+            charset
+        } else {
+            Charset::known(SpecificCharacterSet::Default)
+        };
+        // AE and CS: leading spaces are insignificant too (PS3.5 Table 6.2-1).
+        let leading_spaces = matches!(vr, Vr::Ae | Vr::Cs);
+        self.out.write_str(",\"Value\":[")?;
+        for (index, mut value) in values.into_iter().enumerate() {
+            if index > 0 {
+                self.out.write_char(',')?;
+            }
+            if leading_spaces {
+                while let [b' ', rest @ ..] = value {
+                    value = rest;
+                }
+            }
+            if value.is_empty() {
+                self.out.write_str("null")?;
+                continue;
+            }
+            let text = self.decode(element, index, value, charset)?;
+            write(self, element, index, &text)?;
+        }
+        self.out.write_char(']')?;
+        Ok(())
+    }
+
+    /// Value number `index` decoded under `charset`; leniently, with U+FFFD for what cannot be.
+    fn decode<'v>(
+        &self,
+        element: &DataElement<'_>,
+        index: usize,
+        value: &'v [u8],
+        charset: Charset,
+    ) -> Result<Cow<'v, str>, Stop> {
+        let set = match charset.set {
+            SpecificCharacterSet::Unsupported if !value.contains(&ESC) => match charset.initial {
+                // Code extensions, but no escape sequence in this value: it is all in the
+                // repertoire value 1 of (0008,0005) names, which is in effect at the start of
+                // every value (PS3.5 §6.1.2.5.3) — JIS X 0201 for `ISO 2022 IR 13`, where
+                // 05/12 is YEN SIGN and 07/14 OVERLINE.
+                Some(initial) => initial,
+                // GB18030 and GBK keep ASCII as is; so is a term the standard does not define
+                // taken to. Anything else in them is beyond this library.
+                None if value.is_ascii() => SpecificCharacterSet::Default,
+                None => SpecificCharacterSet::Unsupported,
+            },
+            set => set,
+        };
+        match set.decode(value) {
+            Ok(text) => Ok(text),
+            Err(CharsetError::InvalidByte { offset }) => {
+                self.nonconformant(element, Reason::InvalidText { index, offset })?;
+                Ok(decode_lossy(value, set))
+            }
+            Err(CharsetError::Unsupported) => {
+                self.nonconformant(element, Reason::UnsupportedCharacterSet { index })?;
+                Ok(decode_lossy(value, SpecificCharacterSet::Default))
+            }
+        }
+    }
+
+    fn string(&mut self, _: &DataElement<'_>, _: usize, text: &str) -> Result<(), Stop> {
+        Ok(write_string(self.out, text)?)
+    }
+
+    /// A DS value: a JSON number written from its text, or leniently a string.
+    fn decimal(&mut self, element: &DataElement<'_>, index: usize, text: &str) -> Result<(), Stop> {
+        let text = text.trim_matches(' ');
+        match parse_decimal_string(text) {
+            Ok(_) => Ok(write_decimal(self.out, text)?),
+            Err(source) => {
+                self.nonconformant(element, Reason::NotANumber { index, source })?;
+                Ok(write_string(self.out, text)?)
+            }
+        }
+    }
+
+    /// An IS value: a JSON number, or leniently a string.
+    fn integer(&mut self, element: &DataElement<'_>, index: usize, text: &str) -> Result<(), Stop> {
+        let text = text.trim_matches(' ');
+        match parse_integer_string(text) {
+            Ok(number) => Ok(write!(self.out, "{number}")?),
+            Err(source) => {
+                self.nonconformant(element, Reason::NotANumber { index, source })?;
+                Ok(write_string(self.out, text)?)
+            }
+        }
+    }
+
+    /// A PN value: an object of its non-empty component groups (§F.2.2), or `null` if all are
+    /// empty.
+    fn person_name(
+        &mut self,
+        element: &DataElement<'_>,
+        index: usize,
+        text: &str,
+    ) -> Result<(), Stop> {
+        let mut groups = text.splitn(3, '=');
+        let alphabetic = groups.next().unwrap_or_default();
+        let ideographic = groups.next().unwrap_or_default();
+        let phonetic = groups.next().unwrap_or_default();
+        if phonetic.contains('=') {
+            self.nonconformant(element, Reason::TooManyGroups { index })?;
+        }
+        let groups = [
+            ("Alphabetic", alphabetic),
+            ("Ideographic", ideographic),
+            ("Phonetic", phonetic),
+        ];
+        if groups.iter().all(|(_, group)| group.is_empty()) {
+            self.out.write_str("null")?;
+            return Ok(());
+        }
+        self.out.write_char('{')?;
+        let mut first = true;
+        for (name, group) in groups {
+            if group.is_empty() {
+                continue;
+            }
+            if !first {
+                self.out.write_char(',')?;
+            }
+            first = false;
+            write!(self.out, "\"{name}\":")?;
+            write_string(self.out, group)?;
+        }
+        self.out.write_char('}')?;
+        Ok(())
+    }
+
+    /// The whole values of a binary VR of `size` bytes each, written by `write`; the trailing
+    /// bytes of a field that is not a multiple of `size` are non-conformant.
+    fn binary_values(
+        &mut self,
+        element: &DataElement<'_>,
+        bytes: &[u8],
+        size: usize,
+        write: impl Fn(&mut W, &[u8]) -> fmt::Result,
+    ) -> Result<(), Stop> {
+        let values = bytes.chunks_exact(size);
+        if !values.remainder().is_empty() {
+            self.nonconformant(
+                element,
+                Reason::LengthNotMultiple {
+                    length: bytes.len(),
+                    size,
+                },
+            )?;
+        }
+        if values.len() == 0 {
+            return Ok(());
+        }
+        self.out.write_str(",\"Value\":[")?;
+        for (index, value) in values.enumerate() {
+            if index > 0 {
+                self.out.write_char(',')?;
+            }
+            write(self.out, value)?;
+        }
+        self.out.write_char(']')?;
+        Ok(())
+    }
+
+    /// The values of FL or FD: JSON numbers, or leniently strings for NaN and the infinities.
+    fn float_values(
+        &mut self,
+        element: &DataElement<'_>,
+        bytes: &[u8],
+        size: usize,
+        read: impl Fn(&[u8]) -> Result<(f64, FloatText), fmt::Error>,
+    ) -> Result<(), Stop> {
+        // Checked up front: the writer below cannot fail on a value in strict mode.
+        for (index, value) in bytes.chunks_exact(size).enumerate() {
+            let (value, _) = read(value)?;
+            if !value.is_finite() {
+                self.nonconformant(element, Reason::NotFinite { index })?;
+            }
+        }
+        self.binary_values(element, bytes, size, |out, value| {
+            let (_, text) = read(value)?;
+            text.write(out)
+        })
+    }
+}
+
+/// The character set a data set's text values are encoded in.
+#[derive(Clone, Copy)]
+struct Charset {
+    /// Its Specific Character Set.
+    set: SpecificCharacterSet,
+    /// For an [`Unsupported`](SpecificCharacterSet::Unsupported) one with code extensions: the
+    /// repertoire value 1 names, if this library decodes it (PS3.5 §6.1.2.5.3).
+    initial: Option<SpecificCharacterSet>,
+}
+
+impl Charset {
+    /// The character set a Specific Character Set (0008,0005) value field names.
+    fn of(value: &[u8]) -> Self {
+        let set = SpecificCharacterSet::from_value(value);
+        let initial = if set == SpecificCharacterSet::Unsupported {
+            initial_repertoire(value)
+        } else {
+            None
+        };
+        Self { set, initial }
+    }
+
+    /// `set`, without its value field: an Unsupported one's initial repertoire is unknown.
+    const fn known(set: SpecificCharacterSet) -> Self {
+        Self { set, initial: None }
+    }
+}
+
+/// The ESCAPE that starts an ISO 2022 escape sequence.
+const ESC: u8 = 0x1B;
+
+/// A slice of exactly `N` bytes as an array.
+fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], fmt::Error> {
+    bytes.try_into().map_err(|_| fmt::Error)
+}
+
+/// `bytes` under `charset`, each byte it cannot decode as U+FFFD.
+fn decode_lossy(bytes: &[u8], charset: SpecificCharacterSet) -> Cow<'_, str> {
+    if charset == SpecificCharacterSet::IsoIr192 {
+        return String::from_utf8_lossy(bytes);
+    }
+    // Every other supported repertoire is single-byte: decode byte by byte.
+    let mut text = String::with_capacity(bytes.len());
+    for byte in bytes {
+        match charset.decode(std::slice::from_ref(byte)) {
+            Ok(decoded) => text.push_str(&decoded),
+            Err(_) => text.push(char::REPLACEMENT_CHARACTER),
+        }
+    }
+    Cow::Owned(text)
+}
+
+/// A float value for writing, at its own precision.
+#[derive(Clone, Copy)]
+enum FloatText {
+    F32(f32),
+    F64(f64),
+}
+
+impl FloatText {
+    /// A JSON number in the shortest form that reads back as the value, in exponential
+    /// notation outside `[1e-6, 1e21)`; NaN and the infinities as strings.
+    fn write(&self, out: &mut impl fmt::Write) -> fmt::Result {
+        let wide = match *self {
+            Self::F32(value) => f64::from(value),
+            Self::F64(value) => value,
+        };
+        if wide.is_nan() {
+            return out.write_str("\"NaN\"");
+        }
+        if wide.is_infinite() {
+            return out.write_str(if wide > 0.0 {
+                "\"Infinity\""
+            } else {
+                "\"-Infinity\""
+            });
+        }
+        let plain = wide == 0.0 || (1e-6..1e21).contains(&wide.abs());
+        match (*self, plain) {
+            (Self::F32(value), true) => write!(out, "{value}"),
+            (Self::F32(value), false) => write!(out, "{value:e}"),
+            (Self::F64(value), true) => write!(out, "{value}"),
+            (Self::F64(value), false) => write!(out, "{value:e}"),
+        }
+    }
+}
+
+/// Writes a valid Decimal String (`text`, without spaces) as a JSON number with the same digits
+/// (RFC 8259 §6): no `+` sign, no leading zeros, a `0` before a bare fraction, no `.` without
+/// digits after it.
+fn write_decimal(out: &mut impl fmt::Write, text: &str) -> fmt::Result {
+    let (negative, unsigned) = match text.as_bytes().first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
+        Some(at) => (&unsigned[..at], Some(&unsigned[at..])),
+        None => (unsigned, None),
+    };
+    let (integer, fraction) = match mantissa.find('.') {
+        Some(at) => (&mantissa[..at], &mantissa[at + 1..]),
+        None => (mantissa, ""),
+    };
+    let integer = integer.trim_start_matches('0');
+    if negative {
+        out.write_char('-')?;
+    }
+    out.write_str(if integer.is_empty() { "0" } else { integer })?;
+    if !fraction.is_empty() {
+        out.write_char('.')?;
+        out.write_str(fraction)?;
+    }
+    if let Some(exponent) = exponent {
+        out.write_str(exponent)?;
+    }
+    Ok(())
+}
+
+/// Writes `text` as a JSON string, escaped per RFC 8259 §7: the quotation mark, the reverse
+/// solidus and the control characters U+0000 to U+001F.
+fn write_string(out: &mut impl fmt::Write, text: &str) -> fmt::Result {
+    out.write_char('"')?;
+    let mut rest = text;
+    while let Some(at) = rest.find(|c: char| c == '"' || c == '\\' || c < ' ') {
+        out.write_str(&rest[..at])?;
+        let c = rest[at..].chars().next().unwrap_or_default();
+        match c {
+            '"' => out.write_str("\\\"")?,
+            '\\' => out.write_str("\\\\")?,
+            '\n' => out.write_str("\\n")?,
+            '\r' => out.write_str("\\r")?,
+            '\t' => out.write_str("\\t")?,
+            '\u{8}' => out.write_str("\\b")?,
+            '\u{c}' => out.write_str("\\f")?,
+            _ => write!(out, "\\u{:04x}", u32::from(c))?,
+        }
+        rest = &rest[at + c.len_utf8()..];
+    }
+    out.write_str(rest)?;
+    out.write_char('"')
+}
+
+/// Writes the Value Field of encapsulated Pixel Data as encoded (PS3.5 Annex A.4, Table A.4-1)
+/// in base64: the Basic Offset Table item, an item per fragment, and the Sequence Delimitation
+/// Item, all little endian.
+fn encapsulated_value_field(
+    data: &EncapsulatedPixelData<'_>,
+    out: &mut impl fmt::Write,
+) -> fmt::Result {
+    let mut base64 = Base64::default();
+    base64.feed(&item_header(tags::ITEM, data.offset_table.len() * 4), out)?;
+    for offset in &data.offset_table {
+        base64.feed(&offset.to_le_bytes(), out)?;
+    }
+    for fragment in &data.fragments {
+        base64.feed(&item_header(tags::ITEM, fragment.len()), out)?;
+        base64.feed(fragment, out)?;
+    }
+    base64.feed(&item_header(tags::SEQUENCE_DELIMITATION_ITEM, 0), out)?;
+    base64.finish(out)
+}
+
+/// The tag and length of an item or delimiter in Explicit VR Little Endian (PS3.5 §7.5).
+fn item_header(tag: Tag, length: usize) -> [u8; 8] {
+    // A fragment beyond 4 GiB cannot have been read from a file; one built in memory is
+    // clamped.
+    let length = u32::try_from(length).unwrap_or(u32::MAX);
+    let mut header = [0; 8];
+    header[..2].copy_from_slice(&tag.group.to_le_bytes());
+    header[2..4].copy_from_slice(&tag.element.to_le_bytes());
+    header[4..].copy_from_slice(&length.to_le_bytes());
+    header
+}
+
+/// The base64 alphabet (RFC 4648 §4, Table 1).
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// A streaming base64 encoder (RFC 4648 §4, with padding): bytes are fed in any number of
+/// pieces, and [`finish`](Self::finish) writes the final, padded quantum.
+#[derive(Default)]
+struct Base64 {
+    /// The bytes of an incomplete 24-bit group carried over to the next piece.
+    carry: [u8; 3],
+    carried: usize,
+}
+
+impl Base64 {
+    /// Encodes `bytes`, writing every complete 24-bit group.
+    fn feed(&mut self, mut bytes: &[u8], out: &mut impl fmt::Write) -> fmt::Result {
+        while self.carried > 0 {
+            let Some((&byte, rest)) = bytes.split_first() else {
+                return Ok(());
+            };
+            self.carry[self.carried] = byte;
+            self.carried += 1;
+            bytes = rest;
+            if self.carried == 3 {
+                self.carried = 0;
+                out.write_str(as_str(&quantum(self.carry))?)?;
+            }
+        }
+        let mut groups = bytes.chunks_exact(3);
+        let mut buffer = [0; 4 * 256];
+        let mut filled = 0;
+        for group in &mut groups {
+            let encoded = quantum(array(group)?);
+            buffer[filled..filled + 4].copy_from_slice(&encoded);
+            filled += 4;
+            if filled == buffer.len() {
+                out.write_str(as_str(&buffer)?)?;
+                filled = 0;
+            }
+        }
+        out.write_str(as_str(&buffer[..filled])?)?;
+        let rest = groups.remainder();
+        self.carry[..rest.len()].copy_from_slice(rest);
+        self.carried = rest.len();
+        Ok(())
+    }
+
+    /// Writes the last, incomplete group, padded with `=`.
+    fn finish(self, out: &mut impl fmt::Write) -> fmt::Result {
+        let mut last = [0; 3];
+        last[..self.carried].copy_from_slice(&self.carry[..self.carried]);
+        let mut encoded = quantum(last);
+        match self.carried {
+            0 => return Ok(()),
+            1 => encoded[2..].copy_from_slice(b"=="),
+            _ => encoded[3] = b'=',
+        }
+        out.write_str(as_str(&encoded)?)
+    }
+}
+
+/// One 24-bit group as four base64 characters.
+fn quantum([a, b, c]: [u8; 3]) -> [u8; 4] {
+    let bits = u32::from_be_bytes([0, a, b, c]);
+    [18, 12, 6, 0].map(|shift| BASE64[((bits >> shift) & 0x3F) as usize])
+}
+
+/// Base64 output as text; it is ASCII.
+fn as_str(bytes: &[u8]) -> Result<&str, fmt::Error> {
+    std::str::from_utf8(bytes).map_err(|_| fmt::Error)
+}
+
+#[cfg(test)]
+mod tests;

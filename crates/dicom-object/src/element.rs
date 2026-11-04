@@ -189,6 +189,37 @@ impl<'a> DataElement<'a> {
             .with_sequence_length(self.sequence_length)
     }
 
+    /// The number of bytes in the value: the value field's length for a byte value, the sum
+    /// of the fragment lengths for encapsulated Pixel Data (the offset table and item headers
+    /// not counted), and 0 for a sequence, whose items are data sets rather than bytes.
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_object::{DataElement, EncapsulatedPixelData};
+    ///
+    /// let rows = DataElement::bytes(tags::ROWS, Vr::Us, &[0x00, 0x02][..]);
+    /// assert_eq!(rows.value_len(), 2);
+    /// let pixels = EncapsulatedPixelData::new(vec![0], vec![vec![0; 6], vec![0; 4]]);
+    /// assert_eq!(DataElement::encapsulated_pixel_data(pixels).value_len(), 10);
+    /// assert_eq!(DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![]).value_len(), 0);
+    /// ```
+    #[must_use]
+    pub fn value_len(&self) -> u64 {
+        // `usize` is at most 64 bits on every target Rust supports.
+        let len = |bytes: &[u8]| u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        match &self.value {
+            Value::Bytes(bytes) => len(bytes),
+            Value::Sequence(_) => 0,
+            Value::Encapsulated(data) => data
+                .fragments
+                .iter()
+                .map(|fragment| len(fragment))
+                .fold(0, u64::saturating_add),
+        }
+    }
+
     /// The raw value bytes, or `None` for a sequence or encapsulated pixel data.
     #[must_use]
     pub fn value_bytes(&self) -> Option<&[u8]> {
@@ -571,6 +602,30 @@ mod tests {
         assert_eq!(element.encapsulated(), Some(&data));
         assert_eq!(element.value_bytes(), None);
         assert_eq!(element.items(), None);
+    }
+
+    #[test]
+    fn value_len_counts_the_bytes_of_the_value() {
+        // Covers: REQ-OBJ-0013
+        assert_eq!(
+            DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]).value_len(),
+            8
+        );
+        assert_eq!(
+            DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b""[..]).value_len(),
+            0
+        );
+        let data = EncapsulatedPixelData::new(vec![0, 12], vec![vec![1; 3], vec![2; 5]]);
+        assert_eq!(DataElement::encapsulated_pixel_data(data).value_len(), 8);
+        assert_eq!(
+            DataElement::encapsulated_pixel_data(EncapsulatedPixelData::default()).value_len(),
+            0
+        );
+        let item = Dataset::new();
+        assert_eq!(
+            DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item]).value_len(),
+            0
+        );
     }
 
     #[test]
