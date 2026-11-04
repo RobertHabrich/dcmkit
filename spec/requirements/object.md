@@ -73,10 +73,10 @@
 - statement: The library shall provide, as public API, a human-readable rendering of a data set — one line per element with tag, VR, value length, dictionary keyword, and a value preview; sequences and items indented by nesting depth; private and unknown tags marked; encapsulated Pixel Data as its fragment list — so that `dcmdump` and other consumers share one implementation.
 
 ## REQ-OBJ-0013 — DICOM JSON Model encoding
-- status: draft
+- status: implemented
 - milestone: 0.1
 - reference: PS3.18 Annex F (§F.2)
-- statement: The library shall encode a data set as the DICOM JSON Model: one attribute object per element keyed by its tag as eight uppercase hexadecimal digits, carrying its `vr` and its values in the JSON data type PS3.18 Table F.2.3-1 maps the VR to — person names by component group, multiple values as array members with empty values as `null`, an empty element without `Value`, sequences as arrays of nested objects with empty items as empty objects, private elements included — and bulk values either inline as `InlineBinary` (base64, the default) or replaced by a `BulkDataURI` the caller supplies. By default a value that does not conform to its VR is still encoded (a DS or IS that is not a JSON number as a string, which §F.2.3 permits); a strict option instead fails on the first such value.
+- statement: The library shall encode a data set as the DICOM JSON Model: one attribute object per element keyed by its tag as eight uppercase hexadecimal digits, carrying its `vr` and its values in the JSON data type PS3.18 Table F.2.3-1 maps the VR to (SV and UV as strings) — person names by component group, multiple values as array members with empty values as `null`, an empty element without `Value`, sequences as arrays of nested objects with empty items as empty objects, private elements included — and bulk values either inline as `InlineBinary` (base64, the default) or replaced by a `BulkDataURI` the caller supplies. By default every value is still encoded — a DS or IS that is not a JSON number as a string, which §F.2.3 permits, and text that cannot be decoded in its character set with replacement characters; a strict option instead fails on the first value the model cannot carry in its VR's JSON data type or whose text cannot be decoded. Checking a value against its VR's format, repertoire, and length is validation (REQ-VAL-0005), not part of the encoding.
 
 ## REQ-OBJ-0014 — DICOMDIR directory model
 - status: draft

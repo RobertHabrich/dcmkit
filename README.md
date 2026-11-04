@@ -15,7 +15,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dicom-core` | Primitives: data-element tags, Value Representations and UIDs |
 | `crates/dicom-dictionary` | Data dictionary (PS3.6) generated from the vendored standard |
 | `crates/dicom-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
-| `crates/dicom-object` | In-memory model: data sets, file meta, files; their human-readable listing |
+| `crates/dicom-object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dicom-parser` | Reading Part-10 DICOM files |
 | `tools/dcmdump` | CLI that prints the elements of a DICOM file |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
@@ -69,6 +69,7 @@ with its tag, VR, dictionary keyword, value length and a value preview:
 ```bash
 cargo run -p dcmdump -- path/to/file.dcm
 cargo run -p dcmdump -- --strict path/to/file.dcm   # fail on non-conformant encoding
+cargo run -p dcmdump -- --format json path/to/file.dcm
 ```
 
 ```text
@@ -90,9 +91,20 @@ marked `PrivateCreator` or `<private>`, and tags the dictionary does not know `<
 encapsulated Pixel Data is listed as its offset table and fragments (the compressed bit stream is
 not decoded). Departures from the encoding rules that reading tolerates, such as odd value
 lengths, are reported on stderr; `--strict` fails on them instead. The listing is for people to
-read, not a stable format to parse; a stable machine-readable format is planned as
-`dcmdump --format json` (#115). The listing is library API, `dicom_object::listing::Listing`,
-so that other tools render a file exactly as `dcmdump` does.
+read, not a stable format to parse; it is library API, `dicom_object::listing::Listing`, so that
+other tools render a file exactly as `dcmdump` does.
+
+`dcmdump --format json` prints the data set instead as the DICOM JSON Model (PS3.18 Annex F), the
+stable machine-readable form, on one line:
+
+```json
+{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^JOHN"}]},"00280010":{"vr":"US","Value":[512]},"7FE00010":{"vr":"OW","InlineBinary":"NBLNqw=="}}
+```
+
+Values that do not conform to their VR are still encoded, as faithfully as the model allows (a DS
+that is no number as a string, for example); with `--strict` they fail instead. The encoding is
+library API too, `dicom_object::json::Json`, with bulk data inline as `InlineBinary` by default
+or replaced by a `BulkDataURI` the caller chooses per element.
 
 ## License
 
