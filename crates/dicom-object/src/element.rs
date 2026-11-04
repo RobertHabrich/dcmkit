@@ -1171,6 +1171,12 @@ mod tests {
         let mut set = Dataset::new();
         set.insert(sequence);
         set.insert(DataElement::bytes(tags::ROWS, Vr::Us, &[1_u8, 0][..]));
+        // An item inherits the set of the data set that holds it.
+        set.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            &b"ISO_IR 100"[..],
+        ));
 
         let loaded = set.load_deferred(&mut source).expect("loads");
         assert!(matches!(
