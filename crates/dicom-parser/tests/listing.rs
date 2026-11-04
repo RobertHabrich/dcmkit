@@ -276,9 +276,10 @@ fn deflated_explicit_vr_little_endian() {
 #[test]
 fn explicit_vr_big_endian() {
     // Covers: REQ-OBJ-0012, REQ-TOOL-0002
-    // Big endian is never written (it is retired, PS3.5 Annex A.3), so the data set is encoded
-    // here; the File Meta Information is always Explicit VR Little Endian (PS3.10 §7.1), and is
-    // the writer's with its Transfer Syntax UID replaced by one of the same length.
+    // The data set is encoded here, independently of the writer's big endian (PS3.5 Annex A.3),
+    // so that this is a reader's test; the File Meta Information is always Explicit VR Little
+    // Endian (PS3.10 §7.1), and is the writer's with its Transfer Syntax UID replaced by one of the
+    // same length.
     let set = transfer_syntax_fixture();
     let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset(sop_common()));
     let mut bytes = write_file(

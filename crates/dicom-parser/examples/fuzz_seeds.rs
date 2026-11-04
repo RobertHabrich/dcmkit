@@ -189,9 +189,8 @@ fn raw_with_meta_group() -> Vec<u8> {
     out
 }
 
-/// An Explicit VR Big Endian file, written by hand since the writer never writes that retired
-/// transfer syntax: the File Meta Information as always in Explicit VR Little Endian, then a few
-/// elements big endian.
+/// An Explicit VR Big Endian file, written by hand so that the seed does not follow the writer: the
+/// File Meta Information as always in Explicit VR Little Endian, then a few elements big endian.
 fn explicit_big_endian() -> Vec<u8> {
     let mut meta = Dataset::new();
     meta.insert(text(
