@@ -61,7 +61,7 @@
 - statement: The object model shall represent encapsulated Pixel Data as a Basic Offset Table (possibly empty) plus an ordered list of fragments, and shall provide frame boundaries when they are determinable from the offset table or from a one-fragment-per-frame layout.
 
 ## REQ-OBJ-0011 — Data set mutation and typed setters
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §6.2, §6.4, §7.1
 - statement: The object model shall support inserting, replacing, and removing elements and items, with typed setters that encode values (numeric, string, date/time, person name, UID, sequences) into correctly delimited and padded value fields, using the dictionary VR when the caller does not specify one.
