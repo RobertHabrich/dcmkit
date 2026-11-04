@@ -91,7 +91,7 @@
 - statement: The encoder shall produce a Deflated Explicit VR Little Endian data set by encoding as Explicit VR Little Endian and deflating the result (RFC 1951), leaving the File Meta Information uncompressed.
 
 ## REQ-ENC-0016 — Explicit VR Big Endian encoding (retired)
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §6.2.2, §7.3, Annex A.3 (retired)
 - statement: The encoder shall encode data elements in Explicit VR Big Endian (UID 1.2.840.10008.1.2.2), byte-swapping tag, length, and the values of binary VRs, the inverse of REQ-ENC-0005; the value of a UN element, and the items of an undefined-length UN element, stay Implicit VR Little Endian.
