@@ -110,6 +110,7 @@ version = "0.0.0"
 dependencies = [
  "dicom-object",
  "dicom-parser",
+ "serde_json",
 ]
 
 [[package]]
