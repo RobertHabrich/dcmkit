@@ -58,7 +58,7 @@
 - status: draft
 - milestone: 0.2
 - reference: PS3.5 §7.3, §10, Annex A.1–A.3, A.5
-- statement: The library shall convert a data set between any two of the uncompressed transfer syntaxes, converting byte order of binary VR values (including OW pixel data) and resolving VRs from the dictionary when converting from implicit to explicit VR, without altering the values.
+- statement: The library shall convert a data set between any two of the uncompressed transfer syntaxes, converting byte order of binary VR values (including OW pixel data) and resolving VRs from the dictionary when converting from implicit to explicit VR, without altering the values. A data-set Group Length (gggg,0000) is encoding metadata rather than a value: where present it shall be recomputed in the target encoding. For a conformant file that writes back byte for byte (REQ-PARSE-0009), converting from A to B and back to A shall reproduce its bytes when A is Implicit VR Little Endian or neither A nor B is, Deflated Explicit VR Little Endian compared as in REQ-PARSE-0009. Implicit VR holds no VR, so converting an explicit-VR file through it and back shall keep tags, order, and value bytes at every depth, may change only the VRs it cannot recover, the header width and sequence length form that follow from them, and shall be byte-identical from the second trip on. Encapsulated input, and a Media Storage Directory whose transfer syntax would change, whose record offsets are byte offsets, shall be refused with a typed error.
 
 ## REQ-PARSE-0011 — Configurable implementation identity
 - status: implemented
