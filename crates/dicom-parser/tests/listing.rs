@@ -346,6 +346,9 @@ fn encode_big_endian(set: &Dataset<'_>, out: &mut Vec<u8>) {
                 value
             }
             Value::Encapsulated(_) => unreachable!("the fixture has no encapsulated Pixel Data"),
+            Value::Deferred(_) | Value::DeferredEncapsulated(_) => {
+                unreachable!("the fixture is read eagerly")
+            }
         };
         if uses_long_length_form(element.vr) {
             out.extend_from_slice(&[0, 0]);

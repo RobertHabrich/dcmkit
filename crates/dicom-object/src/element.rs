@@ -1,12 +1,14 @@
 use std::borrow::Cow;
+use std::io::{self, Read, Seek};
 
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
-use dicom_encoding::{RawElement, SequenceLength};
+use dicom_encoding::{ByteOrder, RawElement, SequenceLength, swap_value_bytes};
 
 use crate::charset::{CharsetError, SpecificCharacterSet};
 use crate::dataset::Dataset;
 use crate::date_time::{Date, DateTime, Time};
+use crate::deferred::{DeferredPixelData, DeferredValue};
 use crate::encapsulated::EncapsulatedPixelData;
 use crate::number::{parse_decimal_string, parse_integer_string};
 use crate::numeric;
@@ -72,10 +74,16 @@ pub enum ValueError {
         /// What is wrong with it.
         source: TextError,
     },
+
+    /// The value was left unread ([`Value::Deferred`], [`Value::DeferredEncapsulated`]): load it
+    /// with [`DataElement::load`] first. Every typed accessor reports this for such an element,
+    /// whatever its VR.
+    #[error("the value was left unread; load it first")]
+    Deferred,
 }
 
-/// The value of a [`DataElement`]: raw bytes, the items of a sequence, or encapsulated pixel
-/// data (PS3.5 §7.1, §7.5, Annex A.4).
+/// The value of a [`DataElement`]: raw bytes, the items of a sequence, encapsulated pixel data
+/// (PS3.5 §7.1, §7.5, Annex A.4), or where in its source a value left unread is.
 ///
 /// Bytes borrow from the buffer the data set was read from (`'a`) where the parser can arrange
 /// it, and are owned where it cannot (byte-swapped binary values of a big-endian stream, or a
@@ -91,6 +99,12 @@ pub enum Value<'a> {
     /// Encapsulated Pixel Data: the offset table and compressed fragments of an undefined-length
     /// (7FE0,0010) (PS3.5 Annex A.4).
     Encapsulated(EncapsulatedPixelData<'a>),
+    /// A value left unread (`dicom_parser::ReadOptions::defer_values_above`): where it is in its
+    /// source. [`DataElement::load`] reads it.
+    Deferred(DeferredValue),
+    /// Encapsulated Pixel Data left unread: where its offset table and fragments are in its
+    /// source. [`DataElement::load`] reads them.
+    DeferredEncapsulated(DeferredPixelData),
 }
 
 impl Value<'_> {
@@ -103,6 +117,8 @@ impl Value<'_> {
                 Value::Sequence(items.into_iter().map(Dataset::into_owned).collect())
             }
             Value::Encapsulated(data) => Value::Encapsulated(data.into_owned()),
+            Value::Deferred(deferred) => Value::Deferred(deferred),
+            Value::DeferredEncapsulated(deferred) => Value::DeferredEncapsulated(deferred),
         }
     }
 }
@@ -189,9 +205,72 @@ impl<'a> DataElement<'a> {
             .with_sequence_length(self.sequence_length)
     }
 
+    /// Whether this element's own value was left unread ([`Value::Deferred`],
+    /// [`Value::DeferredEncapsulated`]). A sequence never is, whatever its items hold.
+    #[must_use]
+    pub const fn is_deferred(&self) -> bool {
+        matches!(
+            self.value,
+            Value::Deferred(_) | Value::DeferredEncapsulated(_)
+        )
+    }
+
+    /// This element with any value left unread, at any depth inside it, read from `source`: the
+    /// element an eager read gives. The source is the one the element was read from, and values
+    /// already in memory are copied.
+    ///
+    /// A value encoded big endian is converted to little endian by its VR (PS3.5 §7.3,
+    /// [`swap_value_bytes`]); an offset table and fragments are byte runs and stay as they are.
+    /// Nothing is cached: each call reads the source again.
+    ///
+    /// # Errors
+    /// Whatever `source` fails with, and [`io::ErrorKind::UnexpectedEof`] if it ends before a
+    /// value does, as a file that changed since it was read may.
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_encoding::ByteOrder;
+    /// use dicom_object::{ByteRange, DataElement, DeferredValue, Value};
+    /// use std::io::Cursor;
+    ///
+    /// let range = ByteRange { offset: 0, length: 4 };
+    /// let deferred = Value::Deferred(DeferredValue { range, byte_order: ByteOrder::BigEndian });
+    /// let element = DataElement::new(tags::LUT_DATA, Vr::Ow, deferred);
+    /// assert!(element.is_deferred());
+    /// assert_eq!(element.value_len(), 4);
+    /// assert_eq!(element.value_bytes(), None);
+    ///
+    /// let loaded = element.load(&mut Cursor::new([0x12, 0x34, 0x56, 0x78]))?;
+    /// assert_eq!(loaded.as_u16s().unwrap().as_ref(), [0x1234, 0x5678]);
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    pub fn load(&self, source: &mut (impl Read + Seek)) -> io::Result<DataElement<'static>> {
+        let value = match &self.value {
+            Value::Deferred(deferred) => {
+                let mut bytes = deferred.range.read_from(source)?;
+                if deferred.byte_order == ByteOrder::BigEndian {
+                    swap_value_bytes(self.vr, &mut bytes);
+                }
+                Value::Bytes(Cow::Owned(bytes))
+            }
+            Value::DeferredEncapsulated(deferred) => Value::Encapsulated(deferred.load(source)?),
+            Value::Sequence(items) => Value::Sequence(
+                items
+                    .iter()
+                    .map(|item| item.load_deferred(source))
+                    .collect::<io::Result<_>>()?,
+            ),
+            value => value.clone().into_owned(),
+        };
+        Ok(DataElement::new(self.tag, self.vr, value).with_sequence_length(self.sequence_length))
+    }
+
     /// The number of bytes in the value: the value field's length for a byte value, the sum
     /// of the fragment lengths for encapsulated Pixel Data (the offset table and item headers
-    /// not counted), and 0 for a sequence, whose items are data sets rather than bytes.
+    /// not counted), and 0 for a sequence, whose items are data sets rather than bytes. A value
+    /// left unread counts the same, from its ranges.
     ///
     /// # Examples
     /// ```
@@ -217,15 +296,25 @@ impl<'a> DataElement<'a> {
                 .iter()
                 .map(|fragment| len(fragment))
                 .fold(0, u64::saturating_add),
+            Value::Deferred(deferred) => u64::from(deferred.range.length),
+            Value::DeferredEncapsulated(deferred) => deferred
+                .fragments
+                .iter()
+                .map(|fragment| u64::from(fragment.length))
+                .fold(0, u64::saturating_add),
         }
     }
 
-    /// The raw value bytes, or `None` for a sequence or encapsulated pixel data.
+    /// The raw value bytes, or `None` for a sequence, encapsulated pixel data, or a value left
+    /// unread.
     #[must_use]
     pub fn value_bytes(&self) -> Option<&[u8]> {
         match &self.value {
             Value::Bytes(bytes) => Some(bytes),
-            Value::Sequence(_) | Value::Encapsulated(_) => None,
+            Value::Sequence(_)
+            | Value::Encapsulated(_)
+            | Value::Deferred(_)
+            | Value::DeferredEncapsulated(_) => None,
         }
     }
 
@@ -235,8 +324,8 @@ impl<'a> DataElement<'a> {
     /// Decoded under the default repertoire; use [`text_in`](Self::text_in) with the data set's
     /// [`character_set`](Dataset::character_set) for LO, LT, PN, SH, ST, UC and UT.
     ///
-    /// Fails with [`ValueError::NotText`] for any other VR and [`ValueError::InvalidEncoding`]
-    /// if the bytes are not valid text.
+    /// Fails with [`ValueError::NotText`] for any other VR, [`ValueError::InvalidEncoding`] if
+    /// the bytes are not valid text, and [`ValueError::Deferred`] for a value left unread.
     pub fn text(&self) -> Result<Cow<'_, str>, ValueError> {
         self.text_in(SpecificCharacterSet::Default)
     }
@@ -246,6 +335,7 @@ impl<'a> DataElement<'a> {
     /// applies to (PS3.5 §6.1.2.3); for any other VR `charset` is ignored and the default
     /// repertoire applies. Borrows when the bytes already are the text.
     pub fn text_in(&self, charset: SpecificCharacterSet) -> Result<Cow<'_, str>, ValueError> {
+        self.check_loaded()?;
         let bytes = self
             .value_bytes()
             .ok_or(ValueError::NotText { vr: self.vr })?;
@@ -260,8 +350,8 @@ impl<'a> DataElement<'a> {
     /// Decoded under the default repertoire; use [`strings_in`](Self::strings_in) with the data
     /// set's [`character_set`](Dataset::character_set) for LO, LT, PN, SH, ST, UC and UT.
     ///
-    /// Fails with [`ValueError::NotText`] for any other VR and [`ValueError::InvalidEncoding`]
-    /// if a value is not valid text.
+    /// Fails with [`ValueError::NotText`] for any other VR, [`ValueError::InvalidEncoding`] if a
+    /// value is not valid text, and [`ValueError::Deferred`] for a value left unread.
     ///
     /// # Examples
     /// ```
@@ -372,6 +462,7 @@ impl<'a> DataElement<'a> {
 
     /// The values of a character-string VR as bytes, split and stripped of padding.
     fn raw_values(&self) -> Result<Vec<&[u8]>, ValueError> {
+        self.check_loaded()?;
         let bytes = self
             .value_bytes()
             .ok_or(ValueError::NotText { vr: self.vr })?;
@@ -400,6 +491,7 @@ impl<'a> DataElement<'a> {
         charset: SpecificCharacterSet,
         parse: impl Fn(Cow<'s, str>) -> Result<T, TextError>,
     ) -> Result<Vec<T>, ValueError> {
+        self.check_loaded()?;
         let vr = self.vr;
         if !expected.contains(&vr) {
             return Err(ValueError::VrMismatch {
@@ -421,6 +513,15 @@ impl<'a> DataElement<'a> {
             .collect()
     }
 
+    /// Fails with [`ValueError::Deferred`] for a value left unread.
+    const fn check_loaded(&self) -> Result<(), ValueError> {
+        if self.is_deferred() {
+            Err(ValueError::Deferred)
+        } else {
+            Ok(())
+        }
+    }
+
     /// `charset` if this element's VR is one Specific Character Set applies to, otherwise the
     /// default repertoire (PS3.5 §6.1.2.3).
     fn charset_for(&self, charset: SpecificCharacterSet) -> SpecificCharacterSet {
@@ -436,7 +537,7 @@ impl<'a> DataElement<'a> {
     pub fn items(&self) -> Option<&[Dataset<'a>]> {
         match &self.value {
             Value::Sequence(items) => Some(items),
-            Value::Bytes(_) | Value::Encapsulated(_) => None,
+            _ => None,
         }
     }
 
@@ -445,7 +546,7 @@ impl<'a> DataElement<'a> {
     pub fn encapsulated(&self) -> Option<&EncapsulatedPixelData<'a>> {
         match &self.value {
             Value::Encapsulated(data) => Some(data),
-            Value::Bytes(_) | Value::Sequence(_) => None,
+            _ => None,
         }
     }
 
@@ -460,8 +561,9 @@ impl<'a> DataElement<'a> {
     /// holds signed values when Pixel Representation (0028,0103) is 1; cast the `u16`s `as i16`
     /// in that case, the bit pattern is the same.
     ///
-    /// Fails with [`ValueError::VrMismatch`] for any other VR and
-    /// [`ValueError::LengthNotMultiple`] for an odd-length field.
+    /// Fails with [`ValueError::VrMismatch`] for any other VR,
+    /// [`ValueError::LengthNotMultiple`] for an odd-length field, and [`ValueError::Deferred`] for
+    /// a value left unread.
     ///
     /// # Examples
     /// ```
@@ -537,6 +639,7 @@ impl<'a> DataElement<'a> {
 
     /// The value field of an element whose VR is one of `vrs` as little-endian `T`s.
     fn numeric<T: numeric::LeValue>(&self, vrs: &'static [Vr]) -> Result<Cow<'_, [T]>, ValueError> {
+        self.check_loaded()?;
         let bytes = match &self.value {
             Value::Bytes(bytes) if vrs.contains(&self.vr) => bytes,
             _ => {
@@ -586,12 +689,14 @@ mod tests {
     use crate::charset::SpecificCharacterSet;
     use crate::dataset::Dataset;
     use crate::date_time::{Date, Time};
+    use crate::deferred::{ByteRange, DeferredPixelData, DeferredValue};
     use crate::encapsulated::EncapsulatedPixelData;
     use crate::text::TextError;
     use dicom_core::Vr;
     use dicom_dictionary::tags;
-    use dicom_encoding::RawElement;
+    use dicom_encoding::{ByteOrder, RawElement, SequenceLength};
     use std::borrow::Cow;
+    use std::io::{Cursor, ErrorKind};
 
     #[test]
     fn encapsulated_pixel_data_exposes_its_fragments() {
@@ -978,6 +1083,117 @@ mod tests {
         let fragments = &pixel_data.encapsulated().unwrap().fragments;
         assert_eq!(fragments, &[vec![1, 2], vec![3, 4]]);
         assert!(fragments.iter().all(|f| matches!(f, Cow::Owned(_))));
+    }
+
+    /// A little-endian deferred value at `offset`, `length` bytes.
+    fn deferred(tag: dicom_core::Tag, vr: Vr, offset: u64, length: u32) -> DataElement<'static> {
+        let range = ByteRange { offset, length };
+        let byte_order = ByteOrder::LittleEndian;
+        DataElement::new(
+            tag,
+            vr,
+            Value::Deferred(DeferredValue { range, byte_order }),
+        )
+    }
+
+    #[test]
+    fn a_deferred_value_has_a_length_and_no_bytes_and_every_typed_accessor_says_so() {
+        // Covers: REQ-PARSE-0013
+        let element = deferred(tags::PATIENT_NAME, Vr::Pn, 8, 6);
+        assert!(element.is_deferred());
+        assert_eq!(element.value_len(), 6);
+        assert_eq!(element.value_bytes(), None);
+        assert_eq!(element.items(), None);
+        assert_eq!(element.encapsulated(), None);
+        assert_eq!(element.clone().into_owned(), element);
+
+        let error = Err::<(), _>(ValueError::Deferred);
+        assert_eq!(element.text().map(drop), error);
+        assert_eq!(element.strings().map(drop), error);
+        assert_eq!(element.person_names().map(drop), error);
+        assert_eq!(element.decimals().map(drop), error, "whatever the VR");
+        assert_eq!(element.dates().map(drop), error);
+        let binary = deferred(tags::ROWS, Vr::Us, 8, 2);
+        assert_eq!(binary.as_u16s().map(drop), error);
+        assert_eq!(binary.as_f64s().map(drop), error, "whatever the VR");
+        assert_eq!(binary.as_tags().map(drop), error);
+        assert_eq!(binary.text().map(drop), error);
+
+        let pixels = DataElement::new(
+            tags::PIXEL_DATA,
+            Vr::Ob,
+            Value::DeferredEncapsulated(DeferredPixelData {
+                offset_table: ByteRange::default(),
+                fragments: vec![
+                    ByteRange {
+                        offset: 0,
+                        length: 6,
+                    },
+                    ByteRange {
+                        offset: 14,
+                        length: 4,
+                    },
+                ],
+            }),
+        );
+        assert!(pixels.is_deferred());
+        assert_eq!(pixels.value_len(), 10, "the fragments, as for Encapsulated");
+        assert_eq!(pixels.encapsulated(), None);
+        assert_eq!(pixels.as_u16s().map(drop), error);
+        assert_eq!(pixels.clone().into_owned(), pixels);
+
+        assert_eq!(
+            ValueError::Deferred.to_string(),
+            "the value was left unread; load it first"
+        );
+        let sequence = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![]);
+        assert!(!sequence.is_deferred(), "only for its own value");
+    }
+
+    #[test]
+    fn loading_preserves_what_an_eager_read_records_and_swaps_only_big_endian_values() {
+        // Covers: REQ-PARSE-0013
+        let mut source = Cursor::new(vec![0x12, 0x34, 0x56, 0x78, b'I', b'D']);
+        let name = deferred(tags::PATIENT_ID, Vr::Lo, 4, 2);
+        let mut swapped = deferred(tags::LUT_DATA, Vr::Ow, 0, 4);
+        if let Value::Deferred(value) = &mut swapped.value {
+            value.byte_order = ByteOrder::BigEndian;
+        }
+        let mut item = Dataset::inheriting(SpecificCharacterSet::IsoIr100);
+        item.insert(name);
+        item.insert(swapped);
+        item.set_item_length(Some(SequenceLength::Undefined));
+        let sequence = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item])
+            .with_sequence_length(Some(SequenceLength::Defined));
+        let mut set = Dataset::new();
+        set.insert(sequence);
+        set.insert(DataElement::bytes(tags::ROWS, Vr::Us, &[1_u8, 0][..]));
+
+        let loaded = set.load_deferred(&mut source).expect("loads");
+        assert!(matches!(
+            loaded.get(tags::ROWS).expect("copied").value,
+            Value::Bytes(Cow::Owned(_))
+        ));
+        let sequence = loaded.get(tags::REFERENCED_IMAGE_SEQUENCE).expect("kept");
+        assert_eq!(sequence.sequence_length(), Some(SequenceLength::Defined));
+        let item = &sequence.items().expect("items")[0];
+        assert_eq!(item.item_length(), Some(SequenceLength::Undefined));
+        assert_eq!(item.character_set(), SpecificCharacterSet::IsoIr100);
+        assert_eq!(
+            item.get(tags::PATIENT_ID).and_then(|e| e.value_bytes()),
+            Some(&b"ID"[..])
+        );
+        assert_eq!(
+            item.get(tags::LUT_DATA).and_then(|e| e.value_bytes()),
+            Some(&[0x34, 0x12, 0x78, 0x56][..]),
+            "swapped by its VR"
+        );
+
+        let gone = deferred(tags::LUT_DATA, Vr::Ow, 4, 4);
+        assert_eq!(
+            gone.load(&mut source).unwrap_err().kind(),
+            ErrorKind::UnexpectedEof
+        );
     }
 
     #[test]

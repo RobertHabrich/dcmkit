@@ -311,6 +311,15 @@ pub enum WriteError {
     #[error("data set has no SOP Instance UID (0008,0018) for the File Meta Information")]
     MissingSopInstanceUid,
 
+    /// A value of the File Meta Information or the data set, at any depth, was left unread, so
+    /// there is nothing to write for it. Load it first
+    /// ([`Dataset::load_deferred`](dicom_object::Dataset::load_deferred)).
+    #[error("the value of {tag} was left unread; load it before writing")]
+    DeferredValue {
+        /// The element's tag.
+        tag: Tag,
+    },
+
     /// The File Meta Information or the data set could not be encoded.
     #[error(transparent)]
     Encode(#[from] EncodeError),

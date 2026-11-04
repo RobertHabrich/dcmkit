@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Values;
+use std::io::{self, Read, Seek};
 
 use dicom_core::Tag;
 use dicom_dictionary::tags;
@@ -131,6 +132,24 @@ impl<'a> Dataset<'a> {
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
         }
+    }
+
+    /// This data set with every value left unread, at any depth, read from `source`, the one it
+    /// was read from: the data set an eager read gives, down to the length forms and inherited
+    /// character sets, so that writing it gives the same bytes. See [`DataElement::load`].
+    ///
+    /// # Errors
+    /// Those of [`DataElement::load`].
+    pub fn load_deferred(&self, source: &mut (impl Read + Seek)) -> io::Result<Dataset<'static>> {
+        Ok(Dataset {
+            elements: self
+                .elements
+                .iter()
+                .map(|(tag, element)| Ok((*tag, element.load(source)?)))
+                .collect::<io::Result<_>>()?,
+            inherited_character_set: self.inherited_character_set,
+            item_length: self.item_length,
+        })
     }
 
     /// Returns item number `index` (zero-based) of the sequence element `tag`, if the element is

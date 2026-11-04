@@ -1113,6 +1113,9 @@ mod tests {
                 Value::Encapsulated(data) => {
                     out.extend(data.fragments.iter().map(|f| (f, element.vr)));
                 }
+                Value::Deferred(_) | Value::DeferredEncapsulated(_) => {
+                    unreachable!("nothing is deferred")
+                }
             }
         }
         out
@@ -1184,6 +1187,9 @@ mod tests {
                     continue;
                 }
                 Value::Encapsulated(_) => unreachable!("fixture has no encapsulated pixel data"),
+                Value::Deferred(_) | Value::DeferredEncapsulated(_) => {
+                    unreachable!("nothing is deferred")
+                }
             };
             for (value, vr) in values {
                 let swapped = dicom_encoding::swap_word_size(vr) > 1;
