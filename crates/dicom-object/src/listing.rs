@@ -18,9 +18,9 @@
 //! );
 //! ```
 //!
-//! The listing is for people to read, not a stable format to parse: its layout may change. A
-//! stable machine-readable rendering is planned as the DICOM JSON Model (PS3.18 Annex F, #115),
-//! which will sit beside this module rather than change it.
+//! The listing is for people to read, not a stable format to parse: its layout may change. The
+//! stable machine-readable rendering is the DICOM JSON Model (PS3.18 Annex F) of
+//! [`json`](crate::json), beside this module.
 
 use std::fmt;
 

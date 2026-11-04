@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, recovering reads
+cargo xtask corpus test               # parse checks, byte-exact round trips, recovering reads, JSON
 cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
@@ -91,6 +91,13 @@ must keep every top-level element before the damaged one, find no defect before 
 with `read_file`: no diagnostic if that reads it, and the first diagnostic of that one's error
 if not. A deflated data set is inflated as a whole before it is read, so it is not read in part
 and is left out. No manifest field: every eligible file must pass.
+
+## DICOM JSON Model
+
+Every file that parses is also encoded as the DICOM JSON Model (REQ-OBJ-0013), leniently, as
+`dcmdump --format json` prints it. The encoding must succeed and give a JSON object; that it is
+valid JSON in every detail is the encoding's own tests' concern. No manifest field: every file
+that parses must pass.
 
 ## dcmdump parity: normalization rules
 

@@ -1,0 +1,1074 @@
+use std::cell::RefCell;
+use std::io;
+
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags;
+use proptest::prelude::*;
+use serde_json::{Value as JsonValue, json};
+
+use super::{Base64, Json, JsonError, Reason, encapsulated_value_field};
+use crate::{DataElement, Dataset, EncapsulatedPixelData, TextError, Value};
+
+fn element(tag: Tag, vr: Vr, value: impl Into<Vec<u8>>) -> DataElement<'static> {
+    DataElement::bytes(tag, vr, value.into())
+}
+
+fn dataset(elements: impl IntoIterator<Item = DataElement<'static>>) -> Dataset<'static> {
+    let mut set = Dataset::new();
+    for element in elements {
+        set.insert(element);
+    }
+    set
+}
+
+/// The lenient encoding of `set`, parsed.
+fn parsed(set: &Dataset<'_>) -> JsonValue {
+    let text = Json::dataset(set).to_json().expect("lenient never fails");
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"))
+}
+
+/// The lenient encoding of one element, parsed: its attribute object.
+fn attribute(element: DataElement<'static>) -> JsonValue {
+    let key = key(element.tag);
+    let mut object = parsed(&dataset([element]));
+    object[key.as_str()].take()
+}
+
+/// The strict encoding's error for one element.
+fn strict_error(element: DataElement<'static>) -> (Tag, Vr, Reason) {
+    match Json::dataset(&dataset([element])).strict().to_json() {
+        Err(JsonError::Value {
+            path,
+            tag,
+            vr,
+            reason,
+        }) => {
+            assert!(path.is_empty(), "a top-level element");
+            (tag, vr, reason)
+        }
+        other => panic!("expected a value error, got {other:?}"),
+    }
+}
+
+fn key(tag: Tag) -> String {
+    format!("{:04X}{:04X}", tag.group, tag.element)
+}
+
+/// Decodes padded base64 (RFC 4648 §4), as the test's reference.
+fn base64_decode(text: &str) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => u32::from(c - b'A'),
+        b'a'..=b'z' => u32::from(c - b'a') + 26,
+        b'0'..=b'9' => u32::from(c - b'0') + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => panic!("not base64: {c}"),
+    };
+    assert_eq!(text.len() % 4, 0, "padded to whole quanta");
+    let mut bytes = Vec::new();
+    for quantum in text.as_bytes().chunks(4) {
+        let pad = quantum.iter().rev().take_while(|&&c| c == b'=').count();
+        let bits = quantum[..4 - pad]
+            .iter()
+            .enumerate()
+            .fold(0, |bits, (i, &c)| bits | value(c) << (18 - 6 * i));
+        bytes.extend_from_slice(&bits.to_be_bytes()[1..4 - pad]);
+    }
+    bytes
+}
+
+fn base64(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    let mut encoder = Base64::default();
+    encoder.feed(bytes, &mut text).expect("writes");
+    encoder.finish(&mut text).expect("writes");
+    text
+}
+
+#[test]
+fn attribute_objects_are_keyed_by_tag_in_ascending_order_without_group_lengths() {
+    // Covers: REQ-OBJ-0013
+    // §F.2.2: eight uppercase hex digits, ascending, no Group Length; private elements kept.
+    let item = dataset([
+        element(Tag::new(0x0008, 0x0000), Vr::Ul, 4_u32.to_le_bytes()),
+        element(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, *b"1.2\0"),
+    ]);
+    let set = dataset([
+        element(Tag::new(0x0009, 0x1001), Vr::Sh, *b"SECRET"),
+        element(Tag::new(0x0009, 0x0010), Vr::Lo, *b"ACME 1.0"),
+        element(Tag::new(0x0009, 0x0000), Vr::Ul, 0_u32.to_le_bytes()),
+        element(tags::PIXEL_DATA, Vr::Ob, *b"\x01\x02"),
+        DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item]),
+        element(Tag::new(0x0010, 0x0000), Vr::Ul, 0_u32.to_le_bytes()),
+        element(tags::PATIENT_ID, Vr::Lo, *b"ID42"),
+    ]);
+    let text = Json::dataset(&set).to_json().expect("encodes");
+    assert_eq!(
+        text,
+        concat!(
+            r#"{"00081140":{"vr":"SQ","Value":[{"00081155":{"vr":"UI","Value":["1.2"]}}]},"#,
+            r#""00090010":{"vr":"LO","Value":["ACME 1.0"]},"#,
+            r#""00091001":{"vr":"SH","Value":["SECRET"]},"#,
+            r#""00100020":{"vr":"LO","Value":["ID42"]},"#,
+            r#""7FE00010":{"vr":"OB","InlineBinary":"AQI="}}"#
+        )
+    );
+    assert_eq!(
+        Json::dataset(&Dataset::new()).to_json().expect("encodes"),
+        "{}"
+    );
+}
+
+#[test]
+fn strings_are_split_into_values_with_padding_removed_and_empty_values_null() {
+    // Covers: REQ-OBJ-0013
+    assert_eq!(
+        attribute(element(tags::IMAGE_TYPE, Vr::Cs, *b"ORIGINAL\\\\PRIMARY ")),
+        json!({"vr": "CS", "Value": ["ORIGINAL", null, "PRIMARY"]})
+    );
+    assert_eq!(
+        attribute(element(tags::SOP_INSTANCE_UID, Vr::Ui, *b"1.2.3\0")),
+        json!({"vr": "UI", "Value": ["1.2.3"]})
+    );
+    // LT, ST, UR and UT are single-valued: the backslash is data (PS3.5 §6.4).
+    assert_eq!(
+        attribute(element(tags::IMAGE_COMMENTS, Vr::Lt, *b"C:\\dir ")),
+        json!({"vr": "LT", "Value": ["C:\\dir"]})
+    );
+    assert_eq!(
+        attribute(element(tags::RETRIEVE_URL, Vr::Ur, *b"https://x/y ")),
+        json!({"vr": "UR", "Value": ["https://x/y"]})
+    );
+    // Leading spaces of text are kept: significant in LT, ST and UT.
+    assert_eq!(
+        attribute(element(tags::TEXT_VALUE, Vr::Ut, *b"  indented")),
+        json!({"vr": "UT", "Value": ["  indented"]})
+    );
+    for (vr, value) in [
+        (Vr::Ae, "STORESCP"),
+        (Vr::As, "042Y"),
+        (Vr::Da, "20240229"),
+        (Vr::Dt, "20240229120000.5+0100"),
+        (Vr::Tm, "120000.5"),
+        (Vr::Sh, "ABC"),
+        (Vr::St, "short text"),
+        (Vr::Uc, "unlimited"),
+    ] {
+        assert_eq!(
+            attribute(element(Tag::new(0x0011, 0x1010), vr, value)),
+            json!({"vr": vr.code(), "Value": [value]}),
+            "{vr:?}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_element_has_no_value() {
+    // Covers: REQ-OBJ-0013
+    // §F.2.5: present but empty, it has no "Value", "BulkDataURI" or "InlineBinary".
+    for vr in [Vr::Pn, Vr::Ds, Vr::Us, Vr::Ob, Vr::At, Vr::Fd, Vr::Un] {
+        assert_eq!(
+            attribute(element(tags::PATIENT_NAME, vr, [])),
+            json!({"vr": vr.code()}),
+            "{vr:?}"
+        );
+    }
+    // A field of padding or delimiters alone is an empty value (PS3.5 §6.4).
+    assert_eq!(
+        attribute(element(tags::IMAGE_TYPE, Vr::Cs, *b"\\ ")),
+        json!({"vr": "CS"})
+    );
+    assert_eq!(
+        attribute(DataElement::sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            vec![]
+        )),
+        json!({"vr": "SQ"})
+    );
+    // A bulk-data callback is not asked about an empty element.
+    let set = dataset([element(tags::PIXEL_DATA, Vr::Ow, [])]);
+    let text = Json::dataset(&set)
+        .bulk_data(&|_, _| Some("never".to_owned()))
+        .to_json()
+        .expect("encodes");
+    assert_eq!(text, r#"{"7FE00010":{"vr":"OW"}}"#);
+}
+
+#[test]
+fn sequences_nest_their_items_with_empty_items_as_empty_objects() {
+    // Covers: REQ-OBJ-0013
+    let inner = dataset([element(tags::CODE_VALUE, Vr::Sh, *b"T-A0100")]);
+    let outer = dataset([DataElement::sequence(
+        tags::CONCEPT_CODE_SEQUENCE,
+        vec![inner],
+    )]);
+    let set = dataset([DataElement::sequence(
+        tags::CONTENT_SEQUENCE,
+        vec![Dataset::new(), outer, Dataset::new()],
+    )]);
+    assert_eq!(
+        parsed(&set),
+        json!({"0040A730": {"vr": "SQ", "Value": [
+            {},
+            {"0040A168": {"vr": "SQ", "Value": [
+                {"00080100": {"vr": "SH", "Value": ["T-A0100"]}}
+            ]}},
+            {}
+        ]}})
+    );
+
+    // UN of undefined length is read as the sequence it is (PS3.5 §6.2.2), and encoded as one,
+    // strictly too.
+    let un = DataElement::new(
+        Tag::new(0x0011, 0x1001),
+        Vr::Un,
+        Value::Sequence(vec![Dataset::new()]),
+    );
+    assert_eq!(attribute(un.clone()), json!({"vr": "SQ", "Value": [{}]}));
+    assert!(Json::dataset(&dataset([un])).strict().to_json().is_ok());
+}
+
+#[test]
+fn person_names_are_objects_of_their_non_empty_component_groups() {
+    // Covers: REQ-OBJ-0013
+    let utf8 = || element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 192");
+    let name = |value: &str| {
+        let set = dataset([utf8(), element(tags::PATIENT_NAME, Vr::Pn, value)]);
+        parsed(&set)["00100010"].take()
+    };
+    assert_eq!(
+        name("Yamada^Tarou=山田^太郎=やまだ^たろう"),
+        json!({"vr": "PN", "Value": [{
+            "Alphabetic": "Yamada^Tarou",
+            "Ideographic": "山田^太郎",
+            "Phonetic": "やまだ^たろう"
+        }]})
+    );
+    // Each group as written (§F.4: "^Bob^^Dr."); empty groups left out.
+    assert_eq!(
+        name("^Bob^^Dr.\\=王^小東\\\\=="),
+        json!({"vr": "PN", "Value": [
+            {"Alphabetic": "^Bob^^Dr."},
+            {"Ideographic": "王^小東"},
+            null,
+            null
+        ]})
+    );
+
+    // More than three groups: the third carries the rest; strictly, an error.
+    let four = element(tags::PATIENT_NAME, Vr::Pn, *b"A=B=C=D");
+    assert_eq!(
+        attribute(four.clone()),
+        json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C=D"}]})
+    );
+    assert_eq!(
+        strict_error(four),
+        (
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            Reason::TooManyGroups { index: 0 }
+        )
+    );
+}
+
+#[test]
+fn decimal_and_integer_strings_are_numbers_with_their_digits() {
+    // Covers: REQ-OBJ-0013
+    // Table F.2.3-1: DS and IS are numbers; written from the text, so no digit is lost, and
+    // as valid JSON (RFC 8259 §6) where DS allows more spellings.
+    let set = dataset([
+        element(
+            tags::PIXEL_SPACING,
+            Vr::Ds,
+            *b" +1.50E+02\\.5\\007\\-0.0\\1.\\-.25e-3\\0.1000000000001",
+        ),
+        element(tags::INSTANCE_NUMBER, Vr::Is, *b"+0042\\-7\\\\0 "),
+    ]);
+    let text = Json::dataset(&set).strict().to_json().expect("conformant");
+    assert_eq!(
+        text,
+        concat!(
+            r#"{"00200013":{"vr":"IS","Value":[42,-7,null,0]},"#,
+            r#""00280030":{"vr":"DS","Value":[1.50E+02,0.5,7,-0.0,1,-0.25e-3,0.1000000000001]}}"#
+        )
+    );
+    let parsed: JsonValue = serde_json::from_str(&text).expect("valid JSON");
+    assert_eq!(parsed["00280030"]["Value"][0], json!(150.0));
+}
+
+#[test]
+fn a_ds_or_is_that_is_no_number_is_a_string_or_strictly_an_error() {
+    // Covers: REQ-OBJ-0013
+    // §F.2.3: a string preserves the original where a number cannot.
+    assert_eq!(
+        attribute(element(
+            tags::SLICE_THICKNESS,
+            Vr::Ds,
+            *b"1.5\\ n/a \\1e999"
+        )),
+        json!({"vr": "DS", "Value": [1.5, "n/a", "1e999"]})
+    );
+    assert_eq!(
+        strict_error(element(tags::SLICE_THICKNESS, Vr::Ds, *b"1.5\\n/a")),
+        (
+            tags::SLICE_THICKNESS,
+            Vr::Ds,
+            Reason::NotANumber {
+                index: 1,
+                source: TextError::InvalidCharacter { offset: 0 }
+            }
+        )
+    );
+    assert_eq!(
+        attribute(element(tags::INSTANCE_NUMBER, Vr::Is, *b"2147483648\\1.0")),
+        json!({"vr": "IS", "Value": ["2147483648", "1.0"]})
+    );
+    assert!(matches!(
+        strict_error(element(tags::INSTANCE_NUMBER, Vr::Is, *b"2147483648")),
+        (_, Vr::Is, Reason::NotANumber { index: 0, .. })
+    ));
+}
+
+#[test]
+fn binary_numbers_are_json_numbers() {
+    // Covers: REQ-OBJ-0013
+    let bytes = |values: &[&[u8]]| values.concat();
+    let cases: [(Vr, Vec<u8>, JsonValue); 8] = [
+        (
+            Vr::Us,
+            bytes(&[&512_u16.to_le_bytes(), &u16::MAX.to_le_bytes()]),
+            json!([512, 65535]),
+        ),
+        (Vr::Ss, (-2_i16).to_le_bytes().to_vec(), json!([-2])),
+        (
+            Vr::Ul,
+            u32::MAX.to_le_bytes().to_vec(),
+            json!([4_294_967_295_u32]),
+        ),
+        (Vr::Sl, i32::MIN.to_le_bytes().to_vec(), json!([i32::MIN])),
+        // §F.2.3: "Number or String"; strings, so that no digit is lost beyond 2^53.
+        (
+            Vr::Uv,
+            u64::MAX.to_le_bytes().to_vec(),
+            json!(["18446744073709551615"]),
+        ),
+        (
+            Vr::Sv,
+            i64::MIN.to_le_bytes().to_vec(),
+            json!(["-9223372036854775808"]),
+        ),
+        (
+            Vr::Fl,
+            bytes(&[&0.1_f32.to_le_bytes(), &(-2.5_f32).to_le_bytes()]),
+            json!([0.1, -2.5]),
+        ),
+        (
+            Vr::Fd,
+            bytes(&[&1e300_f64.to_le_bytes(), &5e-324_f64.to_le_bytes()]),
+            json!([1e300, 5e-324]),
+        ),
+    ];
+    for (vr, value, expected) in cases {
+        let set = dataset([element(
+            tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+            vr,
+            value,
+        )]);
+        let text = Json::dataset(&set).strict().to_json().expect("conformant");
+        let parsed: JsonValue = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(parsed["00281101"]["Value"], expected, "{vr:?}: {text}");
+    }
+    // A float is written at its own precision, in the shortest form that reads back.
+    let set = dataset([element(
+        tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+        Vr::Fl,
+        0.1_f32.to_le_bytes(),
+    )]);
+    assert_eq!(
+        Json::dataset(&set).to_json().expect("encodes"),
+        r#"{"00281101":{"vr":"FL","Value":[0.1]}}"#
+    );
+    let set = dataset([element(
+        tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+        Vr::Fd,
+        1e300_f64.to_le_bytes(),
+    )]);
+    assert_eq!(
+        Json::dataset(&set).to_json().expect("encodes"),
+        r#"{"00281101":{"vr":"FD","Value":[1e300]}}"#
+    );
+}
+
+#[test]
+fn nan_and_infinities_are_strings_or_strictly_an_error() {
+    // Covers: REQ-OBJ-0013
+    let floats = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<u8>>();
+    assert_eq!(
+        attribute(element(
+            tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED,
+            Vr::Fd,
+            floats.clone()
+        )),
+        json!({"vr": "FD", "Value": ["NaN", "Infinity", "-Infinity", 1]})
+    );
+    assert_eq!(
+        strict_error(element(
+            tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED,
+            Vr::Fd,
+            floats
+        )),
+        (
+            tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED,
+            Vr::Fd,
+            Reason::NotFinite { index: 0 }
+        )
+    );
+    let single = [1.0_f32, f32::NEG_INFINITY]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<u8>>();
+    assert_eq!(
+        attribute(element(
+            tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED,
+            Vr::Fl,
+            single.clone()
+        )),
+        json!({"vr": "FL", "Value": [1, "-Infinity"]})
+    );
+    assert!(matches!(
+        strict_error(element(
+            tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED,
+            Vr::Fl,
+            single
+        )),
+        (_, Vr::Fl, Reason::NotFinite { index: 1 })
+    ));
+}
+
+#[test]
+fn attribute_tags_are_eight_uppercase_hex_digits() {
+    // Covers: REQ-OBJ-0013
+    // §F.2.3: AT as the tag's eight uppercase hex digits, group then element.
+    let value = [0x7FE0_u16, 0x0010, 0x0009, 0x10AB]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<u8>>();
+    assert_eq!(
+        attribute(element(tags::FRAME_INCREMENT_POINTER, Vr::At, value)),
+        json!({"vr": "AT", "Value": ["7FE00010", "000910AB"]})
+    );
+}
+
+#[test]
+fn a_binary_value_of_partial_length_keeps_its_whole_values_or_strictly_fails() {
+    // Covers: REQ-OBJ-0013
+    let cases = [
+        (Vr::Us, vec![1, 0, 2], json!([1]), 2),
+        (Vr::Ul, vec![1, 0, 0], JsonValue::Null, 4),
+        (
+            Vr::Fd,
+            [&1.0_f64.to_le_bytes()[..], &[0]].concat(),
+            json!([1]),
+            8,
+        ),
+        (
+            Vr::At,
+            vec![0x10, 0, 0x10, 0, 0x20, 0],
+            json!(["00100010"]),
+            4,
+        ),
+    ];
+    for (vr, value, expected, size) in cases {
+        let length = value.len();
+        let lenient = attribute(element(
+            tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+            vr,
+            value.clone(),
+        ));
+        assert_eq!(lenient["Value"], expected, "{vr:?}");
+        assert_eq!(
+            strict_error(element(
+                tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+                vr,
+                value
+            )),
+            (
+                tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+                vr,
+                Reason::LengthNotMultiple { length, size }
+            ),
+        );
+    }
+}
+
+#[test]
+fn binary_vrs_are_inline_base64_of_their_value_field() {
+    // Covers: REQ-OBJ-0013
+    // §F.2.7: InlineBinary for OB, OD, OF, OL, OV, OW and UN; odd lengths need no padding (§F.2).
+    for vr in [Vr::Ob, Vr::Od, Vr::Of, Vr::Ol, Vr::Ov, Vr::Ow, Vr::Un] {
+        assert_eq!(
+            attribute(element(
+                Tag::new(0x0011, 0x1010),
+                vr,
+                *b"\xCF\x4C\x7D\x73\xCB\xFB"
+            )),
+            json!({"vr": vr.code(), "InlineBinary": "z0x9c8v7"}),
+            "{vr:?}"
+        );
+    }
+    assert_eq!(
+        attribute(element(Tag::new(0x0011, 0x1010), Vr::Ob, *b"abc\xFF\x00")),
+        json!({"vr": "OB", "InlineBinary": "YWJj/wA="})
+    );
+}
+
+#[test]
+fn base64_matches_the_rfc_4648_test_vectors() {
+    // Covers: REQ-OBJ-0013
+    // RFC 4648 §10.
+    for (bytes, text) in [
+        ("", ""),
+        ("f", "Zg=="),
+        ("fo", "Zm8="),
+        ("foo", "Zm9v"),
+        ("foob", "Zm9vYg=="),
+        ("fooba", "Zm9vYmE="),
+        ("foobar", "Zm9vYmFy"),
+    ] {
+        assert_eq!(base64(bytes.as_bytes()), text);
+    }
+}
+
+#[test]
+fn encapsulated_pixel_data_is_its_value_field_as_encoded() {
+    // Covers: REQ-OBJ-0013
+    // §F.2.2 "Value Field": the offset table item, the fragment items and the sequence delimiter
+    // (PS3.5 Annex A.4, Table A.4-1).
+    let data = EncapsulatedPixelData::new(vec![0], vec![vec![1, 2, 3, 4], vec![5, 6]]);
+    let attribute = attribute(DataElement::encapsulated_pixel_data(data.clone()));
+    assert_eq!(attribute["vr"], "OB");
+    let field = base64_decode(attribute["InlineBinary"].as_str().expect("a string"));
+    let expected = [
+        &[0xFE, 0xFF, 0x00, 0xE0, 4, 0, 0, 0][..],
+        &[0, 0, 0, 0],
+        &[0xFE, 0xFF, 0x00, 0xE0, 4, 0, 0, 0],
+        &[1, 2, 3, 4],
+        &[0xFE, 0xFF, 0x00, 0xE0, 2, 0, 0, 0],
+        &[5, 6],
+        &[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0],
+    ]
+    .concat();
+    assert_eq!(field, expected);
+
+    let mut text = String::new();
+    encapsulated_value_field(&EncapsulatedPixelData::default(), &mut text).expect("writes");
+    assert_eq!(
+        base64_decode(&text),
+        [
+            0xFE, 0xFF, 0x00, 0xE0, 0, 0, 0, 0, 0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0
+        ]
+    );
+}
+
+#[test]
+fn text_is_decoded_under_the_specific_character_set_inherited_or_overridden_by_items() {
+    // Covers: REQ-OBJ-0013
+    let latin1_item = dataset([element(tags::PATIENT_NAME, Vr::Pn, *b"M\xFCller")]);
+    let cyrillic_item = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 144"),
+        element(tags::PATIENT_NAME, Vr::Pn, *b"\xBB\xEE\xDA\xD0"),
+    ]);
+    let set = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 100"),
+        element(
+            tags::INSTITUTION_NAME,
+            Vr::Lo,
+            *b"Klinik K\xF6ln\\Z\xFCrich",
+        ),
+        DataElement::sequence(
+            tags::OTHER_PATIENT_I_DS_SEQUENCE,
+            vec![latin1_item, cyrillic_item],
+        ),
+    ]);
+    let text = Json::dataset(&set).strict().to_json().expect("decodable");
+    let parsed: JsonValue = serde_json::from_str(&text).expect("valid JSON");
+    assert_eq!(
+        parsed["00080005"]["Value"],
+        json!(["ISO_IR 100"]),
+        "kept as it was"
+    );
+    assert_eq!(
+        parsed["00080080"]["Value"],
+        json!(["Klinik Köln", "Zürich"])
+    );
+    let items = &parsed["00101002"]["Value"];
+    assert_eq!(
+        items[0]["00100010"]["Value"],
+        json!([{"Alphabetic": "Müller"}])
+    );
+    assert_eq!(
+        items[1]["00100010"]["Value"],
+        json!([{"Alphabetic": "Люка"}])
+    );
+}
+
+#[test]
+fn undecodable_text_is_replaced_or_strictly_an_error() {
+    // Covers: REQ-OBJ-0013
+    // A CS is never charset-decoded (PS3.5 §6.1.2.3): 0xFC is not in its repertoire.
+    let set = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 100"),
+        element(tags::BODY_PART_EXAMINED, Vr::Cs, *b"HEAD\\F\xFCSS"),
+    ]);
+    assert_eq!(
+        parsed(&set)["00180015"]["Value"],
+        json!(["HEAD", "F\u{FFFD}SS"])
+    );
+    assert!(matches!(
+        Json::dataset(&set).strict().to_json(),
+        Err(JsonError::Value {
+            reason: Reason::InvalidText {
+                index: 1,
+                offset: 1
+            },
+            ..
+        })
+    ));
+
+    // Malformed UTF-8 under ISO_IR 192.
+    let set = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 192"),
+        element(tags::PATIENT_ID, Vr::Lo, *b"A\xC3"),
+    ]);
+    assert_eq!(parsed(&set)["00100020"]["Value"], json!(["A\u{FFFD}"]));
+    assert!(Json::dataset(&set).strict().to_json().is_err());
+
+    // A character set this library cannot decode: ASCII is still ASCII; anything else is
+    // replaced, or strictly an error.
+    let set = dataset([
+        element(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            *b"ISO 2022 IR 6\\ISO 2022 IR 87",
+        ),
+        element(tags::PATIENT_ID, Vr::Lo, *b"ID42"),
+    ]);
+    assert_eq!(parsed(&set)["00100020"]["Value"], json!(["ID42"]));
+    assert!(Json::dataset(&set).strict().to_json().is_ok());
+    let set = dataset([
+        element(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            *b"ISO 2022 IR 6\\ISO 2022 IR 87",
+        ),
+        element(tags::PATIENT_NAME, Vr::Pn, *b"Yamada=\x1B$B;3ED\x1B(B"),
+    ]);
+    assert_eq!(
+        parsed(&set)["00100010"]["Value"],
+        json!([{"Alphabetic": "Yamada", "Ideographic": "\u{1B}$B;3ED\u{1B}(B"}])
+    );
+    assert!(matches!(
+        Json::dataset(&set).strict().to_json(),
+        Err(JsonError::Value {
+            reason: Reason::UnsupportedCharacterSet { index: 0 },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn strings_are_escaped_per_rfc_8259() {
+    // Covers: REQ-OBJ-0013
+    let set = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 192"),
+        element(
+            tags::IMAGE_COMMENTS,
+            Vr::Lt,
+            "say \"hi\"\\\r\n\t\u{8}\u{c}\u{1}\u{1F}é😀",
+        ),
+    ]);
+    let text = Json::dataset(&set).to_json().expect("encodes");
+    assert!(
+        text.contains(r#""Value":["say \"hi\"\\\r\n\t\b\f\u0001\u001fé😀"]"#),
+        "{text}"
+    );
+    let parsed: JsonValue = serde_json::from_str(&text).expect("valid JSON");
+    assert_eq!(
+        parsed["00204000"]["Value"][0],
+        "say \"hi\"\\\r\n\t\u{8}\u{c}\u{1}\u{1F}é😀"
+    );
+}
+
+#[test]
+fn a_value_of_a_kind_its_vr_cannot_hold_is_encoded_for_what_it_is_or_strictly_fails() {
+    // Covers: REQ-OBJ-0013
+    let items = DataElement::new(
+        tags::PATIENT_ID,
+        Vr::Lo,
+        Value::Sequence(vec![Dataset::new()]),
+    );
+    assert_eq!(attribute(items.clone()), json!({"vr": "SQ", "Value": [{}]}));
+    assert_eq!(
+        strict_error(items),
+        (tags::PATIENT_ID, Vr::Lo, Reason::VrMismatch)
+    );
+
+    let bytes = element(tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, *b"\x01\x02");
+    assert_eq!(
+        attribute(bytes.clone()),
+        json!({"vr": "UN", "InlineBinary": "AQI="})
+    );
+    assert_eq!(
+        strict_error(bytes),
+        (tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, Reason::VrMismatch)
+    );
+
+    let fragments = DataElement::new(
+        tags::PIXEL_DATA,
+        Vr::Us,
+        Value::Encapsulated(EncapsulatedPixelData::default()),
+    );
+    assert_eq!(attribute(fragments.clone())["vr"], "OB");
+    assert_eq!(
+        strict_error(fragments),
+        (tags::PIXEL_DATA, Vr::Us, Reason::VrMismatch)
+    );
+}
+
+#[test]
+fn the_bulk_data_callback_decides_per_element_with_its_path() {
+    // Covers: REQ-OBJ-0013
+    // §F.2.6: a BulkDataURI in place of the value, for the VRs §F.2.2 lists.
+    let inner = dataset([
+        element(tags::LUT_DATA, Vr::Ow, vec![0; 8]),
+        element(tags::LUT_EXPLANATION, Vr::Lo, *b"not asked"),
+    ]);
+    let middle = dataset([DataElement::sequence(
+        tags::VOILUT_SEQUENCE,
+        vec![Dataset::new(), inner],
+    )]);
+    let set = dataset([
+        DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![middle]),
+        element(tags::SOP_INSTANCE_UID, Vr::Ui, *b"1.2\0"),
+        element(tags::SLICE_THICKNESS, Vr::Ds, *b"1.5"),
+        element(tags::PIXEL_DATA, Vr::Ow, vec![0; 4]),
+    ]);
+    let asked = RefCell::new(Vec::new());
+    let text = Json::dataset(&set)
+        .bulk_data(&|path, element| {
+            asked.borrow_mut().push((path.to_vec(), element.tag));
+            (element.vr == Vr::Ow).then(|| format!("bulk/{}", key(element.tag)))
+        })
+        .to_json()
+        .expect("encodes");
+    let asked = asked.into_inner();
+    assert_eq!(
+        asked,
+        [
+            (
+                vec![
+                    (tags::REFERENCED_IMAGE_SEQUENCE, 0),
+                    (tags::VOILUT_SEQUENCE, 1)
+                ],
+                tags::LUT_DATA
+            ),
+            (vec![], tags::SLICE_THICKNESS),
+            (vec![], tags::PIXEL_DATA),
+        ],
+        "LO, UI and SQ are not asked about"
+    );
+    let parsed: JsonValue = serde_json::from_str(&text).expect("valid JSON");
+    assert_eq!(
+        parsed["00081140"]["Value"][0]["00283010"]["Value"][1]["00283006"],
+        json!({"vr": "OW", "BulkDataURI": "bulk/00283006"})
+    );
+    assert_eq!(
+        parsed["00180050"],
+        json!({"vr": "DS", "Value": [1.5]}),
+        "None: inline"
+    );
+    assert_eq!(
+        parsed["7FE00010"],
+        json!({"vr": "OW", "BulkDataURI": "bulk/7FE00010"})
+    );
+
+    // Encapsulated Pixel Data is asked about too.
+    let set = dataset([DataElement::encapsulated_pixel_data(
+        EncapsulatedPixelData::new(vec![], vec![vec![1, 2]]),
+    )]);
+    let text = Json::dataset(&set)
+        .bulk_data(&|path, element| {
+            assert!(path.is_empty());
+            (element.tag == tags::PIXEL_DATA).then(|| "frames".to_owned())
+        })
+        .to_json()
+        .expect("encodes");
+    assert_eq!(text, r#"{"7FE00010":{"vr":"OB","BulkDataURI":"frames"}}"#);
+
+    // A URI is a JSON string like any other.
+    let text = Json::dataset(&set)
+        .bulk_data(&|_, _| Some("a\"b".to_owned()))
+        .to_json()
+        .expect("encodes");
+    assert_eq!(text, r#"{"7FE00010":{"vr":"OB","BulkDataURI":"a\"b"}}"#);
+}
+
+/// A writer whose every write fails.
+struct Broken;
+
+impl io::Write for Broken {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn write_to_streams_the_same_text_and_reports_io_errors() {
+    // Covers: REQ-OBJ-0013
+    let set = dataset([
+        element(tags::PATIENT_NAME, Vr::Pn, *b"DOE^JOHN"),
+        element(tags::PIXEL_DATA, Vr::Ob, vec![7; 5000]),
+    ]);
+    let mut out = Vec::new();
+    Json::dataset(&set).write_to(&mut out).expect("writes");
+    assert_eq!(
+        String::from_utf8(out).expect("UTF-8"),
+        Json::dataset(&set).to_json().expect("encodes")
+    );
+
+    match Json::dataset(&set).write_to(Broken) {
+        Err(JsonError::Io(error)) => assert_eq!(error.kind(), io::ErrorKind::BrokenPipe),
+        other => panic!("expected an I/O error, got {other:?}"),
+    }
+
+    // The error names the element.
+    let set = dataset([element(tags::SLICE_THICKNESS, Vr::Ds, *b"abc")]);
+    let error = Json::dataset(&set).strict().to_json().unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "(0018,0050) DS: value 0 is not a number: invalid character at offset 0"
+    );
+}
+
+#[test]
+fn ae_and_cs_lose_their_leading_spaces_and_other_text_keeps_them() {
+    // Covers: REQ-OBJ-0013
+    // PS3.5 Table 6.2-1: leading spaces are insignificant in AE and CS.
+    assert_eq!(
+        attribute(element(
+            tags::IMAGE_TYPE,
+            Vr::Cs,
+            *b" ORIGINAL\\  PRIMARY\\ "
+        )),
+        json!({"vr": "CS", "Value": ["ORIGINAL", "PRIMARY", null]})
+    );
+    assert_eq!(
+        attribute(element(tags::RETRIEVE_AE_TITLE, Vr::Ae, *b"  STORESCP")),
+        json!({"vr": "AE", "Value": ["STORESCP"]})
+    );
+    for vr in [Vr::Lo, Vr::Sh, Vr::Lt, Vr::St, Vr::Ut, Vr::Uc] {
+        assert_eq!(
+            attribute(element(Tag::new(0x0011, 0x1010), vr, *b"  x")),
+            json!({"vr": vr.code(), "Value": ["  x"]}),
+            "{vr:?}"
+        );
+    }
+}
+
+#[test]
+fn iso_2022_values_without_escapes_are_in_the_repertoire_value_1_names() {
+    // Covers: REQ-OBJ-0013
+    // PS3.5 §6.1.2.5.3: value 1 is in effect at the start of every value. For ISO 2022 IR 13
+    // that is JIS X 0201, whose G0 has OVERLINE at 07/14 and YEN SIGN at 05/12.
+    for charset in [&b"ISO 2022 IR 13"[..], b"ISO 2022 IR 13\\ISO 2022 IR 87"] {
+        let set = dataset([
+            element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, charset),
+            element(tags::IMAGE_COMMENTS, Vr::Lt, *b"A~B"),
+            element(tags::DERIVATION_DESCRIPTION, Vr::St, *b"C:\\dir \xB1"),
+        ]);
+        let lenient = parsed(&set);
+        assert_eq!(lenient["00204000"]["Value"], json!(["A\u{203E}B"]));
+        assert_eq!(
+            lenient["00082111"]["Value"],
+            json!(["C:\u{A5}dir \u{FF71}"])
+        );
+        let strict = Json::dataset(&set).strict().to_json().expect("decodable");
+        assert_eq!(
+            serde_json::from_str::<JsonValue>(&strict).expect("JSON"),
+            lenient
+        );
+    }
+
+    // Value 1 of ISO 2022 IR 100: Latin-1, G1 included.
+    let set = dataset([
+        element(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            *b"ISO 2022 IR 100\\ISO 2022 IR 126",
+        ),
+        element(tags::PATIENT_ID, Vr::Lo, *b"M\xFCller~"),
+    ]);
+    assert_eq!(parsed(&set)["00100020"]["Value"], json!(["Müller~"]));
+    assert!(Json::dataset(&set).strict().to_json().is_ok());
+
+    // An escape sequence switches away from it: beyond this library.
+    let set = dataset([
+        element(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            *b"ISO 2022 IR 13\\ISO 2022 IR 87",
+        ),
+        element(tags::IMAGE_COMMENTS, Vr::Lt, *b"~\x1B$B;3ED\x1B(J~"),
+    ]);
+    assert_eq!(
+        parsed(&set)["00204000"]["Value"],
+        json!(["~\u{1B}$B;3ED\u{1B}(J~"])
+    );
+    assert!(matches!(
+        Json::dataset(&set).strict().to_json(),
+        Err(JsonError::Value {
+            reason: Reason::UnsupportedCharacterSet { index: 0 },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_nested_strict_failure_names_the_item_it_is_in() {
+    // Covers: REQ-OBJ-0013
+    let inner = dataset([element(tags::SLICE_THICKNESS, Vr::Ds, *b"abc")]);
+    let middle = dataset([DataElement::sequence(
+        tags::VOILUT_SEQUENCE,
+        vec![Dataset::new(), inner],
+    )]);
+    let set = dataset([DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![middle],
+    )]);
+    let error = Json::dataset(&set).strict().to_json().unwrap_err();
+    let JsonError::Value {
+        path,
+        tag,
+        vr,
+        reason,
+    } = &error
+    else {
+        panic!("expected a value error, got {error:?}");
+    };
+    assert_eq!(
+        path,
+        &[
+            (tags::REFERENCED_IMAGE_SEQUENCE, 0),
+            (tags::VOILUT_SEQUENCE, 1)
+        ]
+    );
+    assert_eq!((*tag, *vr), (tags::SLICE_THICKNESS, Vr::Ds));
+    assert!(matches!(reason, Reason::NotANumber { index: 0, .. }));
+    assert_eq!(
+        error.to_string(),
+        "(0008,1140)[0] > (0028,3010)[1] > (0018,0050) DS: value 0 is not a number: invalid \
+         character at offset 0"
+    );
+}
+
+#[test]
+fn the_bulk_data_callback_is_asked_by_the_vr_written() {
+    // Covers: REQ-OBJ-0013
+    // A byte value under SQ is written as UN, which a BulkDataURI may stand for (§F.2.2).
+    let set = dataset([element(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        Vr::Sq,
+        *b"\x01\x02",
+    )]);
+    let text = Json::dataset(&set)
+        .bulk_data(&|_, element| {
+            assert_eq!(element.vr, Vr::Sq, "the element as it is");
+            Some("bulk".to_owned())
+        })
+        .to_json()
+        .expect("lenient");
+    assert_eq!(text, r#"{"00081140":{"vr":"UN","BulkDataURI":"bulk"}}"#);
+}
+
+proptest! {
+    #[test]
+    fn base64_round_trips_however_it_is_fed(
+        bytes in proptest::collection::vec(any::<u8>(), 0..200),
+        cuts in proptest::collection::vec(0_usize..200, 0..6),
+    ) {
+        // Covers: REQ-OBJ-0013
+        let whole = base64(&bytes);
+        prop_assert_eq!(whole.len(), bytes.len().div_ceil(3) * 4);
+        prop_assert_eq!(base64_decode(&whole), bytes.clone());
+
+        let mut cuts: Vec<usize> = cuts.into_iter().map(|cut| cut.min(bytes.len())).collect();
+        cuts.sort_unstable();
+        let mut text = String::new();
+        let mut encoder = Base64::default();
+        let mut start = 0;
+        for cut in cuts.into_iter().chain([bytes.len()]) {
+            encoder.feed(&bytes[start..cut], &mut text).expect("writes");
+            start = cut;
+        }
+        encoder.finish(&mut text).expect("writes");
+        prop_assert_eq!(text, whole);
+    }
+
+    #[test]
+    fn the_output_parses_as_json_and_holds_every_element_with_its_vr(
+        picks in proptest::collection::btree_map(
+            0..dicom_dictionary::entries().len(),
+            proptest::collection::vec(any::<u8>(), 0..24),
+            0..24,
+        ),
+        nested in proptest::collection::vec(any::<u8>(), 0..24),
+        group_length in any::<bool>(),
+    ) {
+        // Covers: REQ-OBJ-0013
+        // Arbitrary bytes under each dictionary tag's VR: lenient encoding never fails, and the
+        // output is valid JSON with one attribute object per element.
+        let mut set = Dataset::new();
+        for (&index, value) in &picks {
+            let entry = &dicom_dictionary::entries()[index];
+            let vr = entry.vr().unwrap_or(Vr::Un);
+            if vr == Vr::Sq {
+                let item = dataset([element(tags::PATIENT_ID, Vr::Lo, value.clone())]);
+                set.insert(DataElement::sequence(entry.tag, vec![item, Dataset::new()]));
+            } else {
+                set.insert(element(entry.tag, vr, value.clone()));
+            }
+        }
+        set.insert(element(Tag::new(0x0011, 0x1001), Vr::Un, nested));
+        if group_length {
+            set.insert(element(Tag::new(0x0008, 0x0000), Vr::Ul, 0_u32.to_le_bytes()));
+        }
+
+        let text = Json::dataset(&set).to_json().expect("lenient never fails");
+        let parsed: JsonValue = serde_json::from_str(&text).map_err(|e| {
+            TestCaseError::fail(format!("{e}: {text}"))
+        })?;
+        let object = parsed.as_object().expect("an object");
+        let expected: Vec<&DataElement<'_>> =
+            set.iter().filter(|element| !element.tag.is_group_length()).collect();
+        prop_assert_eq!(object.len(), expected.len());
+        let mut at = 0;
+        for element in expected {
+            let key = key(element.tag);
+            let attribute = &object[&key];
+            prop_assert_eq!(attribute["vr"].as_str(), Some(element.vr.code()));
+            // "vr", and at most one of "Value", "BulkDataURI" and "InlineBinary" (§F.2.2).
+            prop_assert!(attribute.as_object().expect("an object").len() <= 2, "{}", text);
+            // Ascending keys (§F.2.2), in the order written.
+            let found = text[at..].find(&format!("\"{key}\":{{")).map(|offset| at + offset);
+            prop_assert!(found.is_some(), "{} out of order in {}", key, text);
+            at = found.unwrap_or_default();
+        }
+    }
+}
