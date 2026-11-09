@@ -82,7 +82,7 @@
 - status: draft
 - milestone: 0.2
 - reference: PS3.5 §7.1, §7.2, §7.5
-- statement: The library shall replace or remove element values of a read data set and write it back such that every byte outside the changed elements is identical to the input, except the lengths enclosing a change — defined-length sequences and items, and Group Length elements if present — which are adjusted by the change in size; non-conformant encodings elsewhere (e.g. odd value lengths, unexpected VRs) are preserved, and an edit that cannot meet this is refused with a typed error.
+- statement: The library shall replace, remove, or insert data elements of a read data set, at any nesting depth, and write it back such that every byte outside the changed elements is identical to the input (for a deflated data set, the inflated stream), except the lengths enclosing a change — defined-length sequences and items, and Group Length elements if present — which are adjusted by the change in size; non-conformant encodings elsewhere (e.g. odd value lengths, unexpected VRs) are preserved, and an edit that cannot meet this is refused with a typed error.
 
 ## REQ-PARSE-0015 — DICOMDIR writing
 - status: draft
