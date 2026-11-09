@@ -1,0 +1,1250 @@
+//! Minimal-change editing (REQ-PARSE-0014): each edit, each encoding it has to keep, the length
+//! fields it adjusts, damaged input, and every refusal.
+
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::{tags, uids};
+use dicom_encoding::{ByteOrder, DecodeError, EncodeError, TransferSyntax, deflate, inflate};
+use dicom_object::{ByteRange, DataElement, Dataset, DeferredValue, EncapsulatedPixelData, Value};
+use dicom_parser::{
+    Edit, EditError, Limits, ParseError, PathStep, ReadOptions, TagPath, edit_file, read_file,
+};
+
+const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
+const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
+const BIG_ENDIAN: TransferSyntax = TransferSyntax::ExplicitVrBigEndian;
+const DEFLATED: TransferSyntax = TransferSyntax::DeflatedExplicitVrLittleEndian;
+
+const UNDEFINED: u32 = 0xFFFF_FFFF;
+const PATIENT_GROUP_LENGTH: Tag = Tag::new(0x0010, 0x0000);
+const IMAGE_GROUP_LENGTH: Tag = Tag::new(0x0008, 0x0000);
+const PRIVATE_UN: Tag = Tag::new(0x0009, 0x1001);
+
+fn options() -> ReadOptions {
+    ReadOptions::new()
+}
+
+fn path(steps: &[PathStep]) -> TagPath {
+    TagPath::new(steps.to_vec())
+}
+
+fn at(tag: Tag) -> TagPath {
+    path(&[PathStep::Tag(tag)])
+}
+
+fn bytes(tag: Tag, vr: Vr, value: &[u8]) -> DataElement<'static> {
+    DataElement::bytes(tag, vr, value.to_vec())
+}
+
+fn edit(file: &[u8], edits: &[Edit<'_>]) -> Result<Vec<u8>, EditError> {
+    edit_file(file, edits, &options())
+}
+
+/// Encodes data set bytes by hand, in one transfer syntax, so that tests control every byte.
+#[derive(Clone, Copy)]
+struct Enc {
+    order: ByteOrder,
+    explicit: bool,
+}
+
+const LE: Enc = Enc {
+    order: ByteOrder::LittleEndian,
+    explicit: true,
+};
+const BE: Enc = Enc {
+    order: ByteOrder::BigEndian,
+    explicit: true,
+};
+const IM: Enc = Enc {
+    order: ByteOrder::LittleEndian,
+    explicit: false,
+};
+
+impl Enc {
+    fn u16(self, value: u16, out: &mut Vec<u8>) {
+        out.extend_from_slice(&match self.order {
+            ByteOrder::LittleEndian => value.to_le_bytes(),
+            ByteOrder::BigEndian => value.to_be_bytes(),
+        });
+    }
+
+    fn u32(self, value: u32, out: &mut Vec<u8>) {
+        out.extend_from_slice(&match self.order {
+            ByteOrder::LittleEndian => value.to_le_bytes(),
+            ByteOrder::BigEndian => value.to_be_bytes(),
+        });
+    }
+
+    fn tag(self, tag: Tag, out: &mut Vec<u8>) {
+        self.u16(tag.group, out);
+        self.u16(tag.element, out);
+    }
+
+    /// An element header with a length field of `length`, in the form `vr` takes.
+    fn header(self, tag: Tag, vr: Vr, length: u32, out: &mut Vec<u8>) {
+        self.tag(tag, out);
+        if !self.explicit {
+            self.u32(length, out);
+        } else if dicom_encoding::uses_long_length_form(vr) {
+            out.extend_from_slice(vr.code().as_bytes());
+            out.extend_from_slice(&[0, 0]);
+            self.u32(length, out);
+        } else {
+            out.extend_from_slice(vr.code().as_bytes());
+            self.u16(u16::try_from(length).expect("short"), out);
+        }
+    }
+
+    /// An element with `value` exactly as given: odd lengths stay odd, binary values unswapped.
+    fn element(self, tag: Tag, vr: Vr, value: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.header(tag, vr, len(value), &mut out);
+        out.extend_from_slice(value);
+        out
+    }
+
+    /// A UL Group Length (gggg,0000) holding `value`.
+    fn group_length(self, group: u16, value: u32) -> Vec<u8> {
+        let mut field = Vec::new();
+        self.u32(value, &mut field);
+        self.element(Tag::new(group, 0), Vr::Ul, &field)
+    }
+
+    /// A sequence `vr` of `items`, with a defined length if `defined`, else delimited.
+    fn sequence(self, tag: Tag, vr: Vr, defined: bool, items: &[Vec<u8>]) -> Vec<u8> {
+        let content = items.concat();
+        let mut out = Vec::new();
+        self.header(
+            tag,
+            vr,
+            if defined { len(&content) } else { UNDEFINED },
+            &mut out,
+        );
+        out.extend_from_slice(&content);
+        if !defined {
+            self.tag(tags::SEQUENCE_DELIMITATION_ITEM, &mut out);
+            self.u32(0, &mut out);
+        }
+        out
+    }
+
+    /// An item around `content`, with a defined length if `defined`, else delimited.
+    fn item(self, defined: bool, content: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.tag(tags::ITEM, &mut out);
+        self.u32(if defined { len(content) } else { UNDEFINED }, &mut out);
+        out.extend_from_slice(content);
+        if !defined {
+            self.tag(tags::ITEM_DELIMITATION_ITEM, &mut out);
+            self.u32(0, &mut out);
+        }
+        out
+    }
+}
+
+fn len(bytes: &[u8]) -> u32 {
+    u32::try_from(bytes.len()).expect("fits")
+}
+
+/// A Part-10 file of `dataset` declaring `transfer_syntax`, and where its data set starts. The
+/// data set of a deflated one is deflated here.
+fn part10(transfer_syntax: TransferSyntax, dataset: &[u8]) -> (Vec<u8>, usize) {
+    part10_with(transfer_syntax, &[], dataset)
+}
+
+/// [`part10`] with `extra` encoded at the end of the File Meta Information.
+fn part10_with(transfer_syntax: TransferSyntax, extra: &[u8], dataset: &[u8]) -> (Vec<u8>, usize) {
+    let mut uid = transfer_syntax.uid().as_bytes().to_vec();
+    if uid.len() % 2 == 1 {
+        uid.push(0);
+    }
+    let meta = [
+        LE.element(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3\0"),
+        LE.element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, &uid),
+        extra.to_vec(),
+    ]
+    .concat();
+    let mut file = vec![0; 128];
+    file.extend_from_slice(b"DICM");
+    file.extend_from_slice(&LE.group_length(0x0002, len(&meta)));
+    file.extend_from_slice(&meta);
+    let start = file.len();
+    if transfer_syntax.is_deflated() {
+        file.extend_from_slice(&deflate(dataset));
+    } else {
+        file.extend_from_slice(dataset);
+    }
+    (file, start)
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> usize {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .expect("present")
+}
+
+fn value_of<'a>(set: &'a Dataset<'_>, tag: Tag) -> &'a [u8] {
+    set.get(tag)
+        .and_then(DataElement::value_bytes)
+        .expect("a value")
+}
+
+#[test]
+fn no_edits_and_no_op_replacements_reproduce_the_input() {
+    // Covers: REQ-PARSE-0014
+    let odd = LE.element(tags::PATIENT_ID, Vr::Lo, b"ODD");
+    let dataset = [
+        LE.group_length(0x0010, 999), // wrong, and kept so
+        LE.element(tags::PATIENT_NAME, Vr::Lo, b"DOE^JOHN"), // an unexpected VR
+        odd,
+    ]
+    .concat();
+    for ts in [EXPLICIT, DEFLATED] {
+        let (file, _) = part10(ts, &dataset);
+        assert_eq!(edit(&file, &[]).expect("edits"), file);
+        let no_ops = [
+            Edit::replace(
+                at(tags::PATIENT_NAME),
+                bytes(tags::PATIENT_NAME, Vr::Lo, b"DOE^JOHN"),
+            ),
+            // Odd, and given as read: not padded, since nothing changes.
+            Edit::replace(
+                at(tags::PATIENT_ID),
+                bytes(tags::PATIENT_ID, Vr::Lo, b"ODD"),
+            ),
+        ];
+        let edited = edit(&file, &no_ops).expect("edits");
+        assert_eq!(
+            edited, file,
+            "{ts:?}: deflated stream copied when nothing changes"
+        );
+    }
+}
+
+#[test]
+fn a_replacement_changes_only_its_element_and_the_lengths_enclosing_it() {
+    // Covers: REQ-PARSE-0014
+    let dataset = [
+        LE.group_length(0x0008, 40),
+        LE.element(tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0"),
+        LE.element(tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2.3.4\0"),
+        LE.group_length(0x0010, 16),
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        LE.element(tags::PATIENT_ID, Vr::Lo, b"ID"),
+    ]
+    .concat();
+    let (file, start) = part10(EXPLICIT, &dataset);
+    let edits = [Edit::replace(
+        at(tags::PATIENT_NAME),
+        bytes(tags::PATIENT_NAME, Vr::Pn, b"ANONYMIZED"),
+    )];
+    let edited = edit(&file, &edits).expect("edits");
+
+    let expected = [
+        LE.group_length(0x0008, 40),
+        LE.element(tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0"),
+        LE.element(tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2.3.4\0"),
+        LE.group_length(0x0010, 18), // 16 + 2, though 16 was wrong already
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"ANONYMIZED"),
+        LE.element(tags::PATIENT_ID, Vr::Lo, b"ID"),
+    ]
+    .concat();
+    assert_eq!(&edited[..start], &file[..start]);
+    assert_eq!(&edited[start..], &expected[..]);
+
+    // An odd value is padded as the writer pads it.
+    let edits = [Edit::replace(
+        at(tags::PATIENT_ID),
+        bytes(tags::PATIENT_ID, Vr::Lo, b"XYZ"),
+    )];
+    let edited = edit(&file, &edits).expect("edits");
+    let read = read_file(&edited).expect("reads");
+    assert_eq!(value_of(&read.dataset, tags::PATIENT_ID), b"XYZ ");
+    assert_eq!(
+        value_of(&read.dataset, PATIENT_GROUP_LENGTH),
+        18u32.to_le_bytes()
+    );
+}
+
+#[test]
+fn removal_and_insertion_keep_tag_order_and_adjust_group_lengths() {
+    // Covers: REQ-PARSE-0014
+    let dataset = [
+        LE.group_length(0x0010, 26),
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        LE.element(tags::PATIENT_BIRTH_DATE, Vr::Da, b"19700101"),
+    ]
+    .concat();
+    let (file, start) = part10(EXPLICIT, &dataset);
+    let edits = [
+        Edit::remove(at(tags::PATIENT_BIRTH_DATE)),
+        Edit::insert(TagPath::default(), bytes(tags::PATIENT_ID, Vr::Lo, b"ID")),
+        // Group 0012 has no Group Length, and none is created.
+        Edit::insert(
+            TagPath::default(),
+            bytes(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, b"YES"),
+        ),
+        Edit::insert(
+            TagPath::default(),
+            bytes(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, b"ISO_IR 100"),
+        ),
+    ];
+    let edited = edit(&file, &edits).expect("edits");
+    let expected = [
+        LE.element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, b"ISO_IR 100"),
+        LE.group_length(0x0010, 26 - 16 + 10),
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        LE.element(tags::PATIENT_ID, Vr::Lo, b"ID"),
+        LE.element(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, b"YES "),
+    ]
+    .concat();
+    assert_eq!(&edited[start..], &expected[..]);
+}
+
+/// A data set with a defined-length sequence of a defined-length item and an undefined-length
+/// item, Group Lengths at both levels, in `enc`.
+fn nested(enc: Enc, implicit_items: Option<Enc>) -> Vec<u8> {
+    let items = implicit_items.unwrap_or(enc);
+    let first = [
+        items.element(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3\0"),
+        items.group_length(0x0028, 10),
+        items.element(tags::ROWS, Vr::Us, &[0x01, 0x02]),
+    ]
+    .concat();
+    let second = items.element(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"4.5.6\0");
+    let (sequence_tag, vr, defined) = match implicit_items {
+        // A UN of undefined length holding Implicit VR LE items (PS3.5 §6.2.2).
+        Some(_) => (PRIVATE_UN, Vr::Un, false),
+        None => (tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, true),
+    };
+    let sequence = enc.sequence(
+        sequence_tag,
+        vr,
+        defined,
+        &[items.item(true, &first), items.item(false, &second)],
+    );
+    let group = sequence_tag.group;
+    [
+        enc.group_length(group, len(&sequence)),
+        sequence,
+        enc.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+    ]
+    .concat()
+}
+
+/// The path of Rows (0028,0010) in the first item of the sequence of [`nested`].
+fn rows_in_first_item(sequence: Tag) -> TagPath {
+    path(&[
+        PathStep::Tag(sequence),
+        PathStep::Item(0),
+        PathStep::Tag(tags::ROWS),
+    ])
+}
+
+/// The value of the 4-byte field at `offset` of `bytes`, in `order`.
+fn field(bytes: &[u8], offset: usize, order: ByteOrder) -> u32 {
+    let field: [u8; 4] = bytes[offset..offset + 4].try_into().expect("four bytes");
+    match order {
+        ByteOrder::LittleEndian => u32::from_le_bytes(field),
+        ByteOrder::BigEndian => u32::from_be_bytes(field),
+    }
+}
+
+/// Checks that `edited` is `original` with a value of Rows grown by `delta` bytes inside the
+/// first item of [`nested`] in `enc`, and with each enclosing length, read in its byte order,
+/// grown by the same: sequence (if defined), item, and the Group Lengths at both levels.
+fn check_nested_edit(original: &[u8], edited: &[u8], start: usize, enc: Enc, un: bool) {
+    check_nested_edits(
+        original,
+        edited,
+        start,
+        enc,
+        un,
+        (edited.len() - original.len(), 0),
+    );
+}
+
+/// [`check_nested_edit`] for edits of which `group_delta` bytes are in group 0028, and `shift`
+/// bytes in front of its Group Length in the item.
+fn check_nested_edits(
+    original: &[u8],
+    edited: &[u8],
+    start: usize,
+    enc: Enc,
+    un: bool,
+    (group_delta, shift): (usize, usize),
+) {
+    let delta = edited.len() - original.len();
+    let grown_at = |offset: usize, shift: usize, order: ByteOrder, by: usize| {
+        assert_eq!(
+            field(edited, offset + shift, order),
+            field(original, offset, order) + u32::try_from(by).expect("small"),
+            "the length field at {offset}"
+        );
+    };
+    let grown = |offset: usize, order: ByteOrder, by: usize| grown_at(offset, 0, order, by);
+    let items = if un { IM } else { enc };
+    let sequence_header = if enc.explicit { 12 } else { 8 };
+    // A Group Length header is 8 bytes in every syntax, its value 4.
+    let outer_group_length = start + 8;
+    let sequence_length = start + 12 + sequence_header - 4;
+    let item_length = start + 12 + sequence_header + 4;
+    // After the item header and the 14-byte UID.
+    let inner_group_length = item_length + 4 + 14 + 8;
+    grown(outer_group_length, enc.order, delta);
+    grown(item_length, items.order, delta);
+    grown_at(inner_group_length, shift, items.order, group_delta);
+    if !un {
+        grown(sequence_length, enc.order, delta);
+    }
+}
+
+#[test]
+fn nested_edits_adjust_the_sequence_item_and_group_lengths_in_each_byte_order() {
+    // Covers: REQ-PARSE-0014
+    for (ts, enc) in [(EXPLICIT, LE), (BIG_ENDIAN, BE), (IMPLICIT, IM)] {
+        let dataset = nested(enc, None);
+        let (file, start) = part10(ts, &dataset);
+        let rows = rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE);
+        let edits = [Edit::replace(
+            rows,
+            bytes(tags::ROWS, Vr::Us, &[0x00, 0x02, 0x00, 0x04]),
+        )];
+        let edited = edit(&file, &edits).expect("edits");
+        check_nested_edit(&file, &edited, start, enc, false);
+
+        let read = read_file(&edited).expect("reads");
+        let item = &read
+            .dataset
+            .get(tags::REFERENCED_IMAGE_SEQUENCE)
+            .unwrap()
+            .items()
+            .unwrap()[0];
+        // Little endian in the model whatever the stream's order.
+        assert_eq!(
+            value_of(item, tags::ROWS),
+            [0x00, 0x02, 0x00, 0x04],
+            "{ts:?}"
+        );
+        assert_eq!(
+            read.dataset
+                .get(tags::REFERENCED_IMAGE_SEQUENCE)
+                .unwrap()
+                .items()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+}
+
+#[test]
+fn items_of_an_undefined_length_un_are_edited_in_implicit_vr_little_endian() {
+    // Covers: REQ-PARSE-0014
+    for (ts, enc) in [(EXPLICIT, LE), (BIG_ENDIAN, BE)] {
+        let dataset = nested(enc, Some(IM));
+        let (file, start) = part10(ts, &dataset);
+        // Under Implicit VR, Rows is US by the dictionary.
+        let edits = [Edit::replace(
+            rows_in_first_item(PRIVATE_UN),
+            bytes(tags::ROWS, Vr::Us, &[0x00, 0x02, 0x00, 0x04]),
+        )];
+        let edited = edit(&file, &edits).expect("edits");
+        check_nested_edit(&file, &edited, start, enc, true);
+        // The new value is little endian, as the item is.
+        let at = find(&edited, &[0x28, 0x00, 0x10, 0x00, 4, 0, 0, 0]);
+        assert_eq!(&edited[at + 8..at + 12], [0x00, 0x02, 0x00, 0x04], "{ts:?}");
+    }
+}
+
+#[test]
+fn a_new_element_in_an_item_is_encoded_in_the_item_s_syntax() {
+    // Covers: REQ-PARSE-0014
+    let dataset = nested(BE, Some(IM));
+    let (file, start) = part10(BIG_ENDIAN, &dataset);
+    let item = path(&[PathStep::Tag(PRIVATE_UN), PathStep::Item(1)]);
+    let edits = [Edit::insert(
+        item,
+        bytes(tags::COLUMNS, Vr::Us, &[0x00, 0x01]),
+    )];
+    let edited = edit(&file, &edits).expect("edits");
+    // Implicit VR LE: tag, 4-byte length, the value, after the UID: at the item's end.
+    let new = [&[0x28, 0x00, 0x11, 0x00, 2, 0, 0, 0][..], &[0x00, 0x01]].concat();
+    let uid = find(&file, b"4.5.6\0") + 6;
+    let group_length = start + 8..start + 12;
+    assert_eq!(&edited[..group_length.start], &file[..group_length.start]);
+    assert_eq!(&edited[group_length.end..uid], &file[group_length.end..uid]);
+    assert_eq!(&edited[uid..uid + 10], &new[..]);
+    assert_eq!(&edited[uid + 10..], &file[uid..]);
+    // The item is delimited, but the UN's own Group Length counts it.
+    assert_eq!(
+        field(&edited, start + 8, ByteOrder::BigEndian),
+        field(&file, start + 8, ByteOrder::BigEndian) + 10
+    );
+}
+
+#[test]
+fn a_sequence_is_replaced_whole_keeping_its_length_form() {
+    // Covers: REQ-PARSE-0014
+    for defined in [true, false] {
+        let uid = LE.element(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3\0");
+        let sequence = LE.sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            defined,
+            &[LE.item(defined, &uid)],
+        );
+        let name = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+        let (file, start) = part10(EXPLICIT, &[sequence, name.clone()].concat());
+        let empty = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, Vec::new());
+        let edits = [Edit::replace(at(tags::REFERENCED_IMAGE_SEQUENCE), empty)];
+        let edited = edit(&file, &edits).expect("edits");
+        let expected = [
+            LE.sequence(tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, defined, &[]),
+            name,
+        ]
+        .concat();
+        assert_eq!(&edited[start..], &expected[..], "defined: {defined}");
+    }
+}
+
+#[test]
+fn removing_encapsulated_pixel_data_is_allowed_and_its_fragments_are_not_items() {
+    // Covers: REQ-PARSE-0014
+    let mut pixels = Vec::new();
+    LE.header(tags::PIXEL_DATA, Vr::Ob, UNDEFINED, &mut pixels);
+    pixels.extend_from_slice(&LE.item(true, &[]));
+    pixels.extend_from_slice(&LE.item(true, &[0xAB; 4]));
+    LE.tag(tags::SEQUENCE_DELIMITATION_ITEM, &mut pixels);
+    LE.u32(0, &mut pixels);
+    let name = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+    let ts = TransferSyntax::from_uid(uids::JPEG2000_LOSSLESS).expect("supported");
+    let (file, start) = part10(ts, &[name.clone(), pixels].concat());
+
+    let edited = edit(&file, &[Edit::remove(at(tags::PIXEL_DATA))]).expect("edits");
+    assert_eq!(&edited[start..], &name[..]);
+
+    let fragment = path(&[PathStep::Tag(tags::PIXEL_DATA), PathStep::Item(1)]);
+    let edits = [Edit::insert(
+        fragment.clone(),
+        bytes(tags::ROWS, Vr::Us, &[1, 0]),
+    )];
+    assert_eq!(
+        edit(&file, &edits),
+        Err(EditError::NotAnItem { path: fragment })
+    );
+
+    let other = EncapsulatedPixelData::new(vec![], [vec![0xCD_u8; 6]]);
+    let replacement = DataElement::encapsulated_pixel_data(other);
+    let edited = edit(&file, &[Edit::replace(at(tags::PIXEL_DATA), replacement)]).expect("edits");
+    let read = read_file(&edited).expect("reads");
+    let data = read
+        .dataset
+        .get(tags::PIXEL_DATA)
+        .and_then(DataElement::encapsulated);
+    assert_eq!(data.expect("fragments").fragments.len(), 1);
+}
+
+#[test]
+fn deltas_of_edits_in_the_same_item_add_up() {
+    // Covers: REQ-PARSE-0014
+    let dataset = nested(LE, None);
+    let (file, start) = part10(EXPLICIT, &dataset);
+    let item = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+    ]);
+    let uid = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+        PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+    ]);
+    let edits = [
+        Edit::replace(
+            rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE),
+            bytes(tags::ROWS, Vr::Us, &[1, 0, 2, 0]),
+        ),
+        Edit::replace(
+            uid,
+            bytes(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3.4\0"),
+        ),
+        Edit::insert(item, bytes(tags::COLUMNS, Vr::Us, &[1, 0])),
+    ];
+    let edited = edit(&file, &edits).expect("edits");
+    assert_eq!(edited.len(), file.len() + 2 + 2 + 10);
+    // The UID, 2 bytes longer, is in front of the Group Length of 0028, and not in its group.
+    check_nested_edits(&file, &edited, start, LE, false, (2 + 10, 2));
+}
+
+#[test]
+fn meta_edits_adjust_the_file_meta_information_group_length() {
+    // Covers: REQ-PARSE-0014
+    let dataset = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+    let (file, start) = part10(EXPLICIT, &dataset);
+    let edits = [
+        Edit::replace_meta(
+            at(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+            bytes(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4.5\0"),
+        ),
+        Edit::insert_meta(
+            TagPath::default(),
+            bytes(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"EDITED"),
+        ),
+    ];
+    let edited = edit(&file, &edits).expect("edits");
+    assert_eq!(edited.len(), file.len() + 4 + 14);
+    assert_eq!(
+        field(&edited, 140, ByteOrder::LittleEndian),
+        field(&file, 140, ByteOrder::LittleEndian) + 18
+    );
+    assert_eq!(
+        &edited[start + 18..],
+        &file[start..],
+        "the data set as it was"
+    );
+    let read = read_file(&edited).expect("reads");
+    assert_eq!(
+        value_of(read.meta.elements(), tags::IMPLEMENTATION_VERSION_NAME),
+        b"EDITED"
+    );
+
+    for protected in [
+        tags::TRANSFER_SYNTAX_UID,
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+    ] {
+        let edits = [Edit::remove_meta(at(protected))];
+        assert_eq!(
+            edit(&file, &edits),
+            Err(EditError::ProtectedElement {
+                path: at(protected)
+            })
+        );
+    }
+}
+
+#[test]
+fn a_deflated_data_set_is_edited_inflated_and_deflated_again() {
+    // Covers: REQ-PARSE-0014
+    let dataset = nested(LE, None);
+    let (file, start) = part10(DEFLATED, &dataset);
+    let rows = rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE);
+    let edits = [Edit::replace(
+        rows,
+        bytes(tags::ROWS, Vr::Us, &[1, 0, 2, 0]),
+    )];
+    let edited = edit(&file, &edits).expect("edits");
+    assert_eq!(
+        &edited[..start],
+        &file[..start],
+        "preamble and meta as they were"
+    );
+
+    let inflated = inflate(&edited[start..], usize::MAX).expect("inflates");
+    let (plain, plain_start) = part10(EXPLICIT, &dataset);
+    let expected = edit(&plain, &edits).expect("edits");
+    assert_eq!(inflated, &expected[plain_start..]);
+
+    // Inflation is bounded by the options' limit.
+    let tight = ReadOptions::new().with_limits(Limits::new().with_max_inflated_len(16));
+    assert_eq!(
+        edit_file(&file, &edits, &tight),
+        Err(EditError::Read(ParseError::Decode {
+            offset: u64::try_from(start).expect("fits"),
+            source: DecodeError::InflatedSizeExceeded { limit: 16 }
+        }))
+    );
+}
+
+#[test]
+fn a_damaged_file_is_edited_up_to_the_defect_and_copied_from_there() {
+    // Covers: REQ-PARSE-0014
+    let uid = LE.element(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3\0");
+    // A VR code no VR has: the header does not decode, and nothing after it can be read.
+    let mut damaged = LE.element(tags::ROWS, Vr::Us, &[1, 0]);
+    damaged[4..6].copy_from_slice(b"ZZ");
+    let item = LE.item(true, &[uid, damaged].concat());
+    let sequence = LE.sequence(tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, true, &[item]);
+    let dataset = [
+        LE.group_length(0x0008, len(&sequence)),
+        sequence,
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+    ]
+    .concat();
+    let (file, start) = part10(EXPLICIT, &dataset);
+    let uid_path = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+        PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+    ]);
+    let edits = [Edit::replace(
+        uid_path,
+        bytes(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3.4\0"),
+    )];
+    let edited = edit(&file, &edits).expect("edits before the defect");
+    assert_eq!(edited.len(), file.len() + 2);
+    // The lengths of the sequence and the item open at the defect are adjusted all the same.
+    for offset in [start + 8, start + 12 + 8, start + 12 + 12 + 4] {
+        assert_eq!(
+            field(&edited, offset, ByteOrder::LittleEndian),
+            field(&file, offset, ByteOrder::LittleEndian) + 2,
+            "at {offset}"
+        );
+    }
+    let rows_at = find(&file, &[0x28, 0x00, 0x10, 0x00]);
+    assert_eq!(
+        &edited[rows_at + 2..],
+        &file[rows_at..],
+        "the tail as it was"
+    );
+
+    let defect = u64::try_from(rows_at).expect("fits");
+    let rows_path = rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE);
+    let beyond = |path: TagPath| {
+        Err(EditError::BeyondDefect {
+            path,
+            offset: defect,
+        })
+    };
+    assert_eq!(
+        edit(&file, &[Edit::remove(rows_path.clone())]),
+        beyond(rows_path)
+    );
+    let name = at(tags::PATIENT_NAME);
+    assert_eq!(edit(&file, &[Edit::remove(name.clone())]), beyond(name));
+    // Its place is past the defect too: nothing with a greater tag was read.
+    let id = bytes(tags::PATIENT_ID, Vr::Lo, b"ID");
+    let top = TagPath::default();
+    assert_eq!(edit(&file, &[Edit::insert(top.clone(), id)]), beyond(top));
+    // An element read before the defect goes; the sequence open at it cannot.
+    let group_length = at(IMAGE_GROUP_LENGTH);
+    let edited = edit(&file, &[Edit::remove(group_length)]).expect("edits");
+    assert_eq!(&edited[start..], &file[start + 12..]);
+    let sequence = at(tags::REFERENCED_IMAGE_SEQUENCE);
+    assert_eq!(
+        edit(&file, &[Edit::remove(sequence.clone())]),
+        beyond(sequence)
+    );
+}
+
+#[test]
+fn a_truncated_file_is_edited_up_to_where_it_ends() {
+    // Covers: REQ-PARSE-0014
+    let uid = LE.element(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3\0");
+    let rows = LE.element(tags::ROWS, Vr::Us, &[1, 0]);
+    let item = LE.item(false, &[uid, rows].concat());
+    let sequence = LE.sequence(tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, false, &[item]);
+    let dataset = [
+        LE.element(tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2\0"),
+        sequence,
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+    ]
+    .concat();
+    let (mut file, start) = part10(EXPLICIT, &dataset);
+    // Cut inside the value of Rows: its length runs past the end of the input.
+    let rows_at = find(&file, &[0x28, 0x00, 0x10, 0x00]);
+    file.truncate(rows_at + 9);
+    let edits = [Edit::replace(
+        at(tags::SOP_INSTANCE_UID),
+        bytes(tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2.3.4\0"),
+    )];
+    let edited = edit(&file, &edits).expect("edits before the cut");
+    assert_eq!(
+        &edited[start + 12 + 4..],
+        &file[start + 12..],
+        "the rest as it was"
+    );
+    let rows = rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE);
+    assert_eq!(
+        edit(&file, &[Edit::remove(rows.clone())]),
+        Err(EditError::BeyondDefect {
+            path: rows,
+            offset: u64::try_from(rows_at).expect("fits")
+        })
+    );
+}
+
+/// A file for the refusals: a Group Length of 0, a UN of defined length, a Group Length of 2
+/// bytes. Returns it and the offset of each of its top-level elements.
+fn refusals() -> (Vec<u8>, Vec<u64>) {
+    let parts = [
+        LE.group_length(0x0008, 0),
+        LE.element(tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2\0"),
+        LE.element(PRIVATE_UN, Vr::Un, &[1, 2, 3, 4]),
+        LE.element(PATIENT_GROUP_LENGTH, Vr::Ul, &[0, 0]), // not 4 bytes
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        LE.element(tags::ROWS, Vr::Us, &[1, 0]),
+    ];
+    let (file, start) = part10(EXPLICIT, &parts.concat());
+    let offsets = (0..parts.len())
+        .map(|part| {
+            let before: usize = parts[..part].iter().map(Vec::len).sum();
+            u64::try_from(start + before).expect("fits")
+        })
+        .collect();
+    (file, offsets)
+}
+
+fn pn(value: &[u8]) -> DataElement<'static> {
+    bytes(tags::PATIENT_NAME, Vr::Pn, value)
+}
+
+#[test]
+fn edits_of_what_is_not_there_or_not_reachable_are_refused() {
+    // Covers: REQ-PARSE-0014
+    let (file, _) = refusals();
+    let missing = at(tags::PATIENT_ID);
+    assert_eq!(
+        edit(&file, &[Edit::remove(missing.clone())]),
+        Err(EditError::NotFound { path: missing })
+    );
+    let in_item = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+    ]);
+    assert_eq!(
+        edit(&file, &[Edit::insert(in_item.clone(), pn(b"X "))]),
+        Err(EditError::NotFound { path: in_item })
+    );
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::insert(
+                TagPath::default(),
+                bytes(tags::ROWS, Vr::Us, &[2, 0])
+            )]
+        ),
+        Err(EditError::AlreadyPresent {
+            path: TagPath::default(),
+            tag: tags::ROWS
+        })
+    );
+    let through_blob = path(&[
+        PathStep::Tag(PRIVATE_UN),
+        PathStep::Item(0),
+        PathStep::Tag(tags::ROWS),
+    ]);
+    assert_eq!(
+        edit(&file, &[Edit::remove(through_blob.clone())]),
+        Err(EditError::NotAnItem { path: through_blob })
+    );
+    for invalid in [
+        TagPath::default(),
+        path(&[PathStep::Item(0)]),
+        path(&[PathStep::Tag(PRIVATE_UN), PathStep::Tag(tags::ROWS)]),
+    ] {
+        assert_eq!(
+            edit(&file, &[Edit::remove(invalid.clone())]),
+            Err(EditError::InvalidPath { path: invalid })
+        );
+    }
+    // A replacement names its own element.
+    assert_eq!(
+        edit(&file, &[Edit::replace(at(tags::ROWS), pn(b"X "))]),
+        Err(EditError::InvalidPath {
+            path: at(tags::ROWS)
+        })
+    );
+    let mut no_dicm = file.clone();
+    no_dicm[128] = b'X';
+    assert_eq!(
+        edit(&no_dicm, &[]),
+        Err(EditError::Read(ParseError::MissingMagic { offset: 128 }))
+    );
+}
+
+#[test]
+fn values_the_element_cannot_take_are_refused() {
+    // Covers: REQ-PARSE-0014
+    let (file, _) = refusals();
+    let name = at(tags::PATIENT_NAME);
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                name.clone(),
+                bytes(tags::PATIENT_NAME, Vr::Lo, b"X ")
+            )]
+        ),
+        Err(EditError::VrMismatch {
+            path: name.clone(),
+            read: Vr::Pn,
+            given: Vr::Lo
+        })
+    );
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                at(tags::ROWS),
+                DataElement::new(tags::ROWS, Vr::Us, Value::Sequence(vec![]))
+            )]
+        ),
+        Err(EditError::ValueKindMismatch {
+            path: at(tags::ROWS)
+        })
+    );
+    let long = vec![b'A'; 70_000];
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                at(tags::ROWS),
+                bytes(tags::ROWS, Vr::Us, &long)
+            )]
+        ),
+        Err(EditError::ValueTooLong {
+            path: at(tags::ROWS)
+        })
+    );
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                at(tags::ROWS),
+                bytes(tags::ROWS, Vr::Us, &[1, 2, 3])
+            )]
+        ),
+        Err(EditError::Unencodable {
+            path: at(tags::ROWS),
+            source: EncodeError::OddLengthValue {
+                vr: "US",
+                length: 3
+            }
+        })
+    );
+    let deferred = DeferredValue {
+        range: ByteRange {
+            offset: 0,
+            length: 4,
+        },
+        byte_order: ByteOrder::LittleEndian,
+    };
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                at(tags::ROWS),
+                DataElement::new(tags::ROWS, Vr::Us, Value::Deferred(deferred))
+            )]
+        ),
+        Err(EditError::Unencodable {
+            path: at(tags::ROWS),
+            source: EncodeError::DeferredValue { tag: tags::ROWS }
+        })
+    );
+}
+
+#[test]
+fn lengths_that_cannot_be_adjusted_and_conflicting_edits_are_refused() {
+    // Covers: REQ-PARSE-0014
+    let (file, offsets) = refusals();
+    let name = at(tags::PATIENT_NAME);
+    assert_eq!(
+        edit(
+            &file,
+            &[
+                Edit::remove(name.clone()),
+                Edit::replace(name.clone(), pn(b"X "))
+            ]
+        ),
+        Err(EditError::Conflicting { path: name.clone() })
+    );
+    // (0008,0000) holds 0: removing from its group would take it below zero.
+    let uid = at(tags::SOP_INSTANCE_UID);
+    assert_eq!(
+        edit(&file, &[Edit::remove(uid.clone())]),
+        Err(EditError::LengthOverflow {
+            path: uid,
+            offset: offsets[0] + 8
+        })
+    );
+    assert_eq!(
+        edit(&file, &[Edit::replace(name.clone(), pn(b"ANONYMOUS "))]),
+        Err(EditError::UnreadableGroupLength {
+            path: name.clone(),
+            offset: offsets[3]
+        })
+    );
+}
+
+#[test]
+fn edits_inside_what_another_edit_replaces_or_removes_conflict() {
+    // Covers: REQ-PARSE-0014
+    let dataset = nested(LE, None);
+    let (file, _) = part10(EXPLICIT, &dataset);
+    let sequence = at(tags::REFERENCED_IMAGE_SEQUENCE);
+    let item = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+    ]);
+    let rows = rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE);
+    let columns = || bytes(tags::COLUMNS, Vr::Us, &[1, 0]);
+    let cases = [
+        vec![Edit::remove(sequence.clone()), Edit::remove(rows.clone())],
+        vec![Edit::remove(rows.clone()), Edit::remove(sequence.clone())],
+        vec![
+            Edit::remove(sequence.clone()),
+            Edit::insert(item.clone(), columns()),
+        ],
+        vec![
+            Edit::insert(item.clone(), columns()),
+            Edit::insert(item.clone(), columns()),
+        ],
+    ];
+    for edits in cases {
+        let later = edits[1].path().clone();
+        assert_eq!(
+            edit(&file, &edits),
+            Err(EditError::Conflicting { path: later })
+        );
+    }
+    // Inserting into one item while removing an element of another is fine.
+    let other = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(1),
+    ]);
+    assert!(edit(&file, &[Edit::remove(rows), Edit::insert(other, columns())]).is_ok());
+}
+
+/// A UID element for the item tests: (0008,1155) "1.2.3".
+fn uid_element() -> Vec<u8> {
+    LE.element(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3 ")
+}
+
+fn columns() -> DataElement<'static> {
+    bytes(tags::COLUMNS, Vr::Us, &[1, 0])
+}
+
+fn columns_element() -> Vec<u8> {
+    LE.element(tags::COLUMNS, Vr::Us, &[1, 0])
+}
+
+#[test]
+fn insertions_where_a_defined_length_item_ends_and_the_next_element_starts_stay_apart() {
+    // Covers: REQ-PARSE-0014
+    // The item, and the sequence, end where Patient's Name starts: both insertions go there.
+    let sequence = |content: &[u8]| {
+        LE.sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            true,
+            &[LE.item(true, content)],
+        )
+    };
+    let name = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+    let (file, start) = part10(EXPLICIT, &[sequence(&uid_element()), name.clone()].concat());
+    let item = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+    ]);
+    let class = bytes(tags::REFERENCED_SOP_CLASS_UID, Vr::Ui, b"1.2\0");
+    // In either order.
+    for edits in [
+        [
+            Edit::insert(TagPath::default(), class.clone()),
+            Edit::insert(item.clone(), columns()),
+        ],
+        [
+            Edit::insert(item.clone(), columns()),
+            Edit::insert(TagPath::default(), class.clone()),
+        ],
+    ] {
+        let edited = edit(&file, &edits).expect("edits");
+        let expected = [
+            sequence(&[uid_element(), columns_element()].concat()),
+            LE.element(tags::REFERENCED_SOP_CLASS_UID, Vr::Ui, b"1.2\0"),
+            name.clone(),
+        ]
+        .concat();
+        assert_eq!(&edited[start..], &expected[..]);
+        assert!(read_file(&edited).is_ok());
+    }
+}
+
+#[test]
+fn insertions_where_nested_items_end_together_go_in_from_the_innermost_out() {
+    // Covers: REQ-PARSE-0014
+    // Two sequences and their items, all of defined length, all ending at the end of the input.
+    let file_of = |inner: &[u8], outer_extra: &[u8], top_extra: &[u8]| {
+        let inner_item = LE.item(true, inner);
+        let inner_sequence = LE.sequence(
+            tags::REFERENCED_SERIES_SEQUENCE,
+            Vr::Sq,
+            true,
+            &[inner_item],
+        );
+        let outer_item = LE.item(true, &[inner_sequence, outer_extra.to_vec()].concat());
+        let outer_sequence =
+            LE.sequence(tags::REFERENCED_STUDY_SEQUENCE, Vr::Sq, true, &[outer_item]);
+        [outer_sequence, top_extra.to_vec()].concat()
+    };
+    let (file, start) = part10(EXPLICIT, &file_of(&uid_element(), &[], &[]));
+    let outer = [
+        PathStep::Tag(tags::REFERENCED_STUDY_SEQUENCE),
+        PathStep::Item(0),
+    ];
+    let inner = [
+        &outer[..],
+        &[
+            PathStep::Tag(tags::REFERENCED_SERIES_SEQUENCE),
+            PathStep::Item(0),
+        ],
+    ]
+    .concat();
+    let name = bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+    let id = bytes(tags::PATIENT_ID, Vr::Lo, b"ID");
+    let edits = [
+        Edit::insert(TagPath::default(), name),
+        Edit::insert(path(&outer), id),
+        Edit::insert(path(&inner), columns()),
+    ];
+    let edited = edit(&file, &edits).expect("edits");
+    let expected = file_of(
+        &[uid_element(), columns_element()].concat(),
+        &LE.element(tags::PATIENT_ID, Vr::Lo, b"ID"),
+        &LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+    );
+    assert_eq!(&edited[start..], &expected[..]);
+    assert!(read_file(&edited).is_ok());
+}
+
+#[test]
+fn an_append_after_a_trailing_defined_length_sequence_goes_after_its_last_item() {
+    // Covers: REQ-PARSE-0014
+    let sequence = |content: &[u8]| {
+        LE.sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            true,
+            &[LE.item(true, content)],
+        )
+    };
+    let (file, start) = part10(EXPLICIT, &sequence(&uid_element()));
+    let item = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+    ]);
+    let edits = [
+        Edit::insert(
+            TagPath::default(),
+            bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        ),
+        Edit::insert(item, columns()),
+    ];
+    let edited = edit(&file, &edits).expect("edits");
+    let expected = [
+        sequence(&[uid_element(), columns_element()].concat()),
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+    ]
+    .concat();
+    assert_eq!(&edited[start..], &expected[..]);
+}
+
+#[test]
+fn meta_edits_adjust_the_meta_group_length_whatever_the_group_edited() {
+    // Covers: REQ-PARSE-0014
+    // A stray element of another group in the File Meta Information is still counted by
+    // (0002,0000), which bounds the region it is in.
+    let stray = LE.element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, b"ISO_IR 100");
+    let name = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+    let (file, start) = part10_with(EXPLICIT, &stray, &name);
+    let meta_length = |bytes: &[u8]| field(bytes, 140, ByteOrder::LittleEndian);
+    let charset = at(tags::SPECIFIC_CHARACTER_SET);
+
+    let edited = edit(&file, &[Edit::remove_meta(charset.clone())]).expect("edits");
+    assert_eq!(meta_length(&edited), meta_length(&file) - 18);
+    assert_eq!(&edited[start - 18..], &name[..]);
+    let read = read_file(&edited).expect("reads");
+    assert!(
+        read.meta
+            .elements()
+            .get(tags::SPECIFIC_CHARACTER_SET)
+            .is_none()
+    );
+
+    let latin = bytes(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, b"ISO_IR 192");
+    let edited = edit(&file, &[Edit::replace_meta(charset, latin)]).expect("edits");
+    assert_eq!(meta_length(&edited), meta_length(&file));
+    let longer = bytes(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, b"ISO 2022 IR 100");
+    let charset = at(tags::SPECIFIC_CHARACTER_SET);
+    let edited = edit(&file, &[Edit::replace_meta(charset, longer)]).expect("edits");
+    assert_eq!(meta_length(&edited), meta_length(&file) + 6);
+    assert_eq!(read_file(&edited).expect("reads").dataset.len(), 1);
+
+    // Nothing outside group 0002 is put in.
+    let top = TagPath::default();
+    let id = bytes(tags::PATIENT_ID, Vr::Lo, b"ID");
+    assert_eq!(
+        edit(&file, &[Edit::insert_meta(top.clone(), id)]),
+        Err(EditError::InvalidPath { path: top })
+    );
+}
+
+#[test]
+fn group_0002_goes_into_the_file_meta_information_only() {
+    // Covers: REQ-PARSE-0014
+    let dataset = nested(LE, None);
+    let (file, _) = part10(EXPLICIT, &dataset);
+    let source = || bytes(tags::SOURCE_APPLICATION_ENTITY_TITLE, Vr::Ae, b"EDITOR");
+    let item = path(&[
+        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+        PathStep::Item(0),
+    ]);
+    for path in [TagPath::default(), item] {
+        assert_eq!(
+            edit(&file, &[Edit::insert(path.clone(), source())]),
+            Err(EditError::InvalidPath { path })
+        );
+    }
+}
+
+#[test]
+fn an_insertion_at_the_end_of_the_meta_and_one_at_the_start_of_the_data_set_stay_apart() {
+    // Covers: REQ-PARSE-0014
+    // Both go where the File Meta Information ends and the data set starts. The data set's has
+    // the lower tag — a command element no data set should hold, but nothing refuses it — so tag
+    // order alone would put it into the File Meta Information. Group 0002 cannot be inserted into
+    // the data set, so a group-0000 tag is the closest case the public API reaches.
+    let error_comment = Tag::new(0x0000, 0x0902);
+    let name = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+    let (file, start) = part10(EXPLICIT, &name);
+    let creator = || bytes(tags::PRIVATE_INFORMATION_CREATOR_UID, Vr::Ui, b"1.2.3\0");
+    let comment = || bytes(error_comment, Vr::Lo, b"X ");
+    for edits in [
+        [
+            Edit::insert_meta(TagPath::default(), creator()),
+            Edit::insert(TagPath::default(), comment()),
+        ],
+        [
+            Edit::insert(TagPath::default(), comment()),
+            Edit::insert_meta(TagPath::default(), creator()),
+        ],
+    ] {
+        let edited = edit(&file, &edits).expect("edits");
+        let meta_element = LE.element(tags::PRIVATE_INFORMATION_CREATOR_UID, Vr::Ui, b"1.2.3\0");
+        let dataset_element = LE.element(error_comment, Vr::Lo, b"X ");
+        let expected_meta_length = field(&file, 140, ByteOrder::LittleEndian) + len(&meta_element);
+        assert_eq!(
+            field(&edited, 140, ByteOrder::LittleEndian),
+            expected_meta_length
+        );
+        let expected = [
+            &file[..140],
+            &expected_meta_length.to_le_bytes()[..],
+            &file[144..start],
+            &meta_element,
+            &dataset_element,
+            &name,
+        ]
+        .concat();
+        assert_eq!(edited, expected);
+        let read = read_file(&edited).expect("reads");
+        assert!(
+            read.meta
+                .elements()
+                .get(tags::PRIVATE_INFORMATION_CREATOR_UID)
+                .is_some()
+        );
+        assert!(read.dataset.get(error_comment).is_some());
+    }
+}

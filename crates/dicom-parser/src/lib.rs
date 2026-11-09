@@ -53,12 +53,18 @@
 //! [`WriteOptions::pass_through`] writes it all back: a conformant file read and written in the
 //! same transfer syntax comes out byte for byte.
 //!
+//! [`edit_file`] changes a file in place of rewriting it: it replaces, removes, or inserts
+//! elements ([`Edit`]) and copies every other byte as it is, adjusting only the lengths that
+//! enclose an edit by its change in size (PS3.5 §7.1, §7.2, §7.5), so that a non-conformant file
+//! keeps its every departure from the rules outside the edit.
+//!
 //! [`transcode`] converts a file among the uncompressed transfer syntaxes (Implicit and Explicit
 //! VR Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) without touching
 //! its values, and says what a trip there and back keeps (PS3.5 §7.3, §6.2.2, Annex A.1–A.3,
 //! A.5).
 
 mod diagnostic;
+mod edit;
 mod error;
 mod implementation;
 mod materialize;
@@ -70,6 +76,7 @@ mod transcode;
 mod writer;
 
 pub use diagnostic::{Diagnostic, ErrorCode, PathStep, RecoveredFile, TagPath};
+pub use edit::{Edit, EditError, edit_file};
 pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
