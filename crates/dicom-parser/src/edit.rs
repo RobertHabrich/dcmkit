@@ -1,0 +1,1248 @@
+//! Minimal-change editing of a Part-10 file: replacing, removing and inserting data elements
+//! without re-encoding anything else (REQ-PARSE-0014; PS3.5 §7.1, §7.2, §7.5).
+//!
+//! [`edit_file`] works on the bytes, not on the object model: a lenient pass of the token reader
+//! finds where each element, item and length field is, and the output is the input with the
+//! edited spans replaced and the length fields enclosing them adjusted by the change in size.
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags;
+use dicom_encoding::{
+    ByteOrder, DecodeError, EncodeError, EncodeOptions, Length, RawElement, ReadLengths,
+    SequenceLength, TransferSyntax, deflate, encode_element, inflate, swap_value_bytes,
+    swap_word_size, uses_long_length_form,
+};
+use dicom_object::{DataElement, Dataset, Value};
+
+use crate::error::{ParseError, TokenError};
+use crate::source::{SliceSource, Source};
+use crate::token::{self, Token, Tokens};
+use crate::{
+    MAGIC_END, META_START, META_TRANSFER_SYNTAX, PREAMBLE_LEN, PathStep, ReadOptions, TagPath,
+    encode_dataset, read_group_length,
+};
+
+/// The bytes of a length field enclosing a change: of a sequence, an item, or a Group Length's
+/// value. Every one is four bytes wide (PS3.5 §7.1.2, §7.5, Table 7.5-3).
+const LENGTH_FIELD: usize = 4;
+/// The largest value a 4-byte length field may hold; `0xFFFFFFFF` means undefined (PS3.5 §7.1.1).
+const MAX_DEFINED_LENGTH: i64 = 0xFFFF_FFFE;
+/// The size of an Item Delimitation Item or Sequence Delimitation Item: tag and a zero length
+/// (PS3.5 §7.5, Table 7.5-3).
+const DELIMITER_LEN: u64 = 8;
+/// The group of the File Meta Information (PS3.10 §7.1).
+const META_GROUP: u16 = 0x0002;
+
+/// One change for [`edit_file`]: replace, remove or insert a data element, in the main data set
+/// or in the File Meta Information.
+///
+/// A path names the element, or for an insertion the data set, as [`TagPath`] writes it:
+/// `(0008,1140)[1].(0008,1155)` is Referenced SOP Instance UID (0008,1155) in the second item of
+/// Referenced Image Sequence (0008,1140). Items count from zero. The empty path is the top-level
+/// data set.
+///
+/// # Examples
+/// ```
+/// use dicom_core::Vr;
+/// use dicom_dictionary::tags;
+/// use dicom_object::DataElement;
+/// use dicom_parser::{Edit, PathStep, TagPath};
+///
+/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let anonymous = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANONYMOUS"[..]);
+/// let edits = [
+///     Edit::replace(name, anonymous),
+///     Edit::remove(TagPath::new(vec![PathStep::Tag(tags::PATIENT_BIRTH_DATE)])),
+///     Edit::insert(
+///         TagPath::default(),
+///         DataElement::bytes(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, &b"YES "[..]),
+///     ),
+/// ];
+/// assert_eq!(edits.len(), 3);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit<'a> {
+    part: Part,
+    path: TagPath,
+    operation: Operation<'a>,
+}
+
+/// Which element stream of the file an edit applies to, in file order: the File Meta
+/// Information ends where the data set starts, so at that offset the meta comes first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Meta,
+    Dataset,
+}
+
+/// What an edit does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Operation<'a> {
+    Replace(DataElement<'a>),
+    Remove,
+    Insert(DataElement<'a>),
+}
+
+impl<'a> Edit<'a> {
+    /// Replaces the value of the element at `path`, which ends in `element`'s tag, in the main
+    /// data set.
+    ///
+    /// The element's header stays as it is — tag, VR and the width of its length field — and only
+    /// its length and value are written anew, so `element.vr` must be the VR the element was read
+    /// with (for Implicit VR, the one the reader assigns, [`implicit_vr`]). A value equal to the
+    /// one read leaves the element's bytes as they are; any other is encoded as the writer
+    /// encodes it, padded to even length (PS3.5 §6.2, §7.1). A sequence can be replaced by
+    /// another (an empty one, say), and encapsulated Pixel Data by other fragments; the length
+    /// form of the element is kept.
+    ///
+    /// [`implicit_vr`]: dicom_encoding::implicit_vr
+    #[must_use]
+    pub const fn replace(path: TagPath, element: DataElement<'a>) -> Self {
+        Self::new(Part::Dataset, path, Operation::Replace(element))
+    }
+
+    /// Removes the element at `path` from the main data set, with its whole value: the items of a
+    /// sequence, the fragments of encapsulated Pixel Data.
+    #[must_use]
+    pub const fn remove(path: TagPath) -> Self {
+        Self::new(Part::Dataset, path, Operation::Remove)
+    }
+
+    /// Inserts `element` into the data set at `path` of the main data set: the empty path for
+    /// the top level, a path ending in an item for a nested data set.
+    ///
+    /// The element goes before the first element whose tag is greater, or at the end of the data
+    /// set if there is none (PS3.5 §7.1), encoded as the writer encodes it in the data set's
+    /// transfer syntax. An element with the same tag must not be there already, and none of group
+    /// 0002, which belongs to the File Meta Information alone (PS3.10 §7.1): that is refused
+    /// with [`EditError::InvalidPath`].
+    #[must_use]
+    pub const fn insert(path: TagPath, element: DataElement<'a>) -> Self {
+        Self::new(Part::Dataset, path, Operation::Insert(element))
+    }
+
+    /// [`replace`](Self::replace) in the File Meta Information (PS3.10 §7.1).
+    #[must_use]
+    pub const fn replace_meta(path: TagPath, element: DataElement<'a>) -> Self {
+        Self::new(Part::Meta, path, Operation::Replace(element))
+    }
+
+    /// [`remove`](Self::remove) in the File Meta Information (PS3.10 §7.1).
+    #[must_use]
+    pub const fn remove_meta(path: TagPath) -> Self {
+        Self::new(Part::Meta, path, Operation::Remove)
+    }
+
+    /// [`insert`](Self::insert) into the File Meta Information (PS3.10 §7.1). Only an element of
+    /// group 0002 goes there: any other is refused with [`EditError::InvalidPath`].
+    #[must_use]
+    pub const fn insert_meta(path: TagPath, element: DataElement<'a>) -> Self {
+        Self::new(Part::Meta, path, Operation::Insert(element))
+    }
+
+    const fn new(part: Part, path: TagPath, operation: Operation<'a>) -> Self {
+        Self {
+            part,
+            path,
+            operation,
+        }
+    }
+
+    /// The path the edit names: the element replaced or removed, or the data set inserted into.
+    #[must_use]
+    pub const fn path(&self) -> &TagPath {
+        &self.path
+    }
+
+    /// Whether the edit applies to the File Meta Information rather than the main data set.
+    #[must_use]
+    pub const fn is_meta(&self) -> bool {
+        matches!(self.part, Part::Meta)
+    }
+}
+
+/// Why [`edit_file`] refused its edits. Nothing is written when it fails: an edit that cannot
+/// keep every byte outside it as it was is refused as a whole, with the path of the edit.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum EditError {
+    /// The path names no element, item, or data set the file has.
+    #[error("no element at {path}")]
+    NotFound {
+        /// The edit's path.
+        path: TagPath,
+    },
+
+    /// An element with the tag inserted is already in the data set.
+    #[error("{tag} is already present in the data set at '{path}'")]
+    AlreadyPresent {
+        /// The path of the data set inserted into.
+        path: TagPath,
+        /// The tag inserted.
+        tag: Tag,
+    },
+
+    /// The replacement's VR is not the one the element was read with, which the header keeps.
+    #[error("{path} was read with VR {read}, the replacement has VR {given}")]
+    VrMismatch {
+        /// The edit's path.
+        path: TagPath,
+        /// The VR read: the header's, or under Implicit VR the one the reader assigns.
+        read: Vr,
+        /// The replacement's VR.
+        given: Vr,
+    },
+
+    /// The replacement is not the kind of value the element holds, which its header keeps: a
+    /// sequence for a plain value or the other way round, encapsulated Pixel Data for native, or
+    /// items for a UN of defined length, which has no items (PS3.5 §6.2.2, Annex A.4).
+    #[error("{path} cannot hold the replacement's kind of value under the header it has")]
+    ValueKindMismatch {
+        /// The edit's path.
+        path: TagPath,
+    },
+
+    /// Two edits name the same element, or one lies inside an element another replaces or
+    /// removes, or two insert the same tag into the same data set.
+    #[error("the edit at {path} conflicts with another edit")]
+    Conflicting {
+        /// The path of the later of the two edits.
+        path: TagPath,
+    },
+
+    /// The new value does not fit the element's length field: more than 65534 bytes under a VR
+    /// of the short form (PS3.5 §7.1.2), or more than a 4-byte field can express.
+    #[error("the value for {path} is too long for its length field")]
+    ValueTooLong {
+        /// The edit's path.
+        path: TagPath,
+    },
+
+    /// The writer cannot encode the new element, for a reason other than its length.
+    #[error("cannot encode the element for {path}: {source}")]
+    Unencodable {
+        /// The edit's path.
+        path: TagPath,
+        /// What the encoder refused.
+        source: EncodeError,
+    },
+
+    /// A length field enclosing the edit — of a sequence, an item, or a Group Length — would
+    /// leave the range `0..=0xFFFFFFFE` adjusted by the change in size.
+    #[error("the edit at {path} takes the length field at byte offset {offset} out of range")]
+    LengthOverflow {
+        /// The edit's path.
+        path: TagPath,
+        /// Where the length field is.
+        offset: u64,
+    },
+
+    /// A Group Length (gggg,0000) of a group the edit changes is not a 4-byte UL, so it cannot be
+    /// adjusted by the change in size (PS3.5 §7.2).
+    #[error("the Group Length at byte offset {offset}, which {path} changes, is not a 4-byte UL")]
+    UnreadableGroupLength {
+        /// The edit's path.
+        path: TagPath,
+        /// Where the Group Length element starts.
+        offset: u64,
+    },
+
+    /// The element, or the place an insertion goes, lies past the defect where the input stops
+    /// being readable: its bytes are copied as they are, and cannot be edited.
+    #[error("{path} lies past the defect at byte offset {offset}")]
+    BeyondDefect {
+        /// The edit's path.
+        path: TagPath,
+        /// Where the defect is: in the file, or for a deflated data set in the inflated stream.
+        offset: u64,
+    },
+
+    /// The path goes through an element that holds no items: a plain value, such as a UN of
+    /// defined length, or encapsulated Pixel Data, whose items are fragments.
+    #[error("{path} goes through an element that has no items")]
+    NotAnItem {
+        /// The edit's path.
+        path: TagPath,
+    },
+
+    /// The path is not of the form the edit needs: tag and item steps alternating, starting with
+    /// a tag, ending with a tag for a replacement or removal — the replacement's own — and with an
+    /// item, or empty, for an insertion. Also an insertion into the File Meta Information of an
+    /// element outside group 0002, or into the main data set of one inside it.
+    #[error("'{path}' is not a path the edit can take")]
+    InvalidPath {
+        /// The edit's path.
+        path: TagPath,
+    },
+
+    /// The edit would change File Meta Information Group Length (0002,0000) or Transfer Syntax
+    /// UID (0002,0010), which say how the rest of the file is encoded: an edit changes no
+    /// encoding (PS3.10 §7.1).
+    #[error("{path} describes the file's encoding and cannot be edited")]
+    ProtectedElement {
+        /// The edit's path.
+        path: TagPath,
+    },
+
+    /// The input is not a Part-10 file whose File Meta Information reads, or its deflated data
+    /// set does not inflate within [`Limits::max_inflated_len`](crate::Limits::max_inflated_len).
+    #[error(transparent)]
+    Read(#[from] ParseError),
+}
+
+/// Applies `edits` to the Part-10 file `bytes`, changing nothing else (REQ-PARSE-0014).
+///
+/// The output is the input with the bytes of each edited element replaced, removed, or inserted,
+/// and every length field enclosing an edit adjusted by the change in size: the length of each
+/// enclosing sequence and item that has a defined one, and the Group Length (gggg,0000) of the
+/// group concerned in each enclosing data set if there is one — (0002,0000) for an edit of the
+/// File Meta Information (PS3.5 §7.2, §7.5; PS3.10 §7.1). Lengths are adjusted, never recomputed:
+/// a wrong one stays exactly as wrong. Undefined lengths stay undefined, and no Group Length is
+/// created. Everything else is copied, so departures from the encoding rules elsewhere — odd
+/// value lengths, unexpected VRs — come out as they went in, and with no edits the output is the
+/// input. Edits must name distinct elements; those that share an enclosing sequence or item add
+/// up in its length.
+///
+/// An edit of a Group Length element itself is the caller's to get right: it is written as
+/// given, and not adjusted for other edits in its group.
+///
+/// The data set is read as the lenient read reads it ([`ReadOptions::strict`] does not apply),
+/// and as far as it is readable: where the token stream stops at a defect — a truncation, a
+/// length past the end of the input — the bytes from there on are copied as they are. An edit
+/// before the defect is applied, with the length fields enclosing it adjusted, whether or not the
+/// sequence or item they belong to ends before the defect; an edit past it is refused with
+/// [`EditError::BeyondDefect`].
+///
+/// A deflated data set (PS3.5 Annex A.5) is inflated, as far as
+/// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) of `options` allows, edited, and
+/// deflated again: the inflated stream is what is kept byte for byte, while the compressed bytes
+/// are the compressor's. Without edits of the data set, its compressed bytes are copied as they
+/// are. Offsets in errors about a deflated data set are positions in the inflated stream. A
+/// deflated stream that does not inflate — corrupt, cut short, or past the limit — is refused as a
+/// whole with [`EditError::Read`] rather than edited up to a defect: once anything in it changes,
+/// none of its compressed bytes can be kept.
+///
+/// The File Preamble, and any part of the File Meta Information not edited, are copied as they
+/// are. Only Part-10 input is edited: [`ReadOptions::allow_raw`] does not apply.
+///
+/// # Errors
+/// An [`EditError`] naming the first edit that cannot be applied as asked, or
+/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set.
+///
+/// # Examples
+/// ```
+/// use dicom_core::Vr;
+/// use dicom_dictionary::tags;
+/// use dicom_encoding::TransferSyntax;
+/// use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
+/// use dicom_parser::{
+///     Edit, PathStep, ReadOptions, TagPath, WriteOptions, edit_file, read_file, write_file,
+/// };
+///
+/// let mut dataset = Dataset::new();
+/// dataset.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, &b"1.2.3\0"[..]));
+/// dataset.insert(DataElement::bytes(tags::SOP_INSTANCE_UID, Vr::Ui, &b"1.2.3.4\0"[..]));
+/// dataset.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]));
+/// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
+/// let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+///
+/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
+/// let edited = edit_file(&bytes, &[edit], &ReadOptions::new())?;
+///
+/// assert_eq!(edited.len(), bytes.len() - 4);
+/// let read = read_file(&edited)?;
+/// let value = read.dataset.get(tags::PATIENT_NAME).and_then(DataElement::value_bytes);
+/// assert_eq!(value, Some(&b"ANON"[..]));
+/// assert_eq!(edit_file(&bytes, &[], &ReadOptions::new())?, bytes, "nothing to change");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn edit_file(
+    bytes: &[u8],
+    edits: &[Edit<'_>],
+    options: &ReadOptions,
+) -> Result<Vec<u8>, EditError> {
+    let layout = Layout::read(bytes)?;
+    let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
+        edits.iter().partition(|edit| edit.is_meta());
+
+    let meta_bytes = slice(bytes, META_START, layout.meta_end)?;
+    let meta = Tree::parse(meta_bytes, META_START, META_TRANSFER_SYNTAX);
+    if let Some((_, error)) = meta.defect {
+        return Err(EditError::Read(error.into()));
+    }
+    let transfer_syntax = Layout::transfer_syntax(bytes, &meta)?;
+    for edit in &meta_edits {
+        if let Some(PathStep::Tag(tag)) = edit.path.steps().first()
+            && (*tag == tags::FILE_META_INFORMATION_GROUP_LENGTH
+                || *tag == tags::TRANSFER_SYNTAX_UID)
+        {
+            return Err(EditError::ProtectedElement {
+                path: edit.path.clone(),
+            });
+        }
+        // Only group 0002 belongs there (PS3.10 §7.1): no other is put in.
+        if let Operation::Insert(element) = &edit.operation
+            && element.tag.group != META_GROUP
+        {
+            return Err(EditError::InvalidPath {
+                path: edit.path.clone(),
+            });
+        }
+    }
+    // Group 0002 is the File Meta Information's, and goes nowhere else (PS3.10 §7.1).
+    for edit in &dataset_edits {
+        if let Operation::Insert(element) = &edit.operation
+            && element.tag.group == META_GROUP
+        {
+            return Err(EditError::InvalidPath {
+                path: edit.path.clone(),
+            });
+        }
+    }
+    let mut patches = plan(bytes, &meta, &meta_edits)?;
+
+    if dataset_edits.is_empty() {
+        return apply(bytes, patches);
+    }
+    let dataset_bytes = slice(bytes, layout.meta_end, stream_offset(bytes.len()))?;
+    if transfer_syntax.is_deflated() {
+        let inflated =
+            inflate(dataset_bytes, options.limits.max_inflated_len).map_err(|source| {
+                ParseError::Decode {
+                    offset: layout.meta_end,
+                    source,
+                }
+            })?;
+        let tree = Tree::parse(&inflated, 0, transfer_syntax);
+        let edited = apply(&inflated, plan(&inflated, &tree, &dataset_edits)?)?;
+        let head = slice(bytes, 0, layout.meta_end)?;
+        let mut out = apply(head, patches)?;
+        out.extend_from_slice(&deflate(&edited));
+        return Ok(out);
+    }
+    let tree = Tree::parse(dataset_bytes, layout.meta_end, transfer_syntax);
+    patches.extend(plan(bytes, &tree, &dataset_edits)?);
+    apply(bytes, patches)
+}
+
+/// Where the parts of a Part-10 file are.
+struct Layout {
+    /// The offset of the first byte after the File Meta Information: where the data set starts.
+    meta_end: u64,
+}
+
+impl Layout {
+    /// Finds the File Meta Information of `bytes`, failing as [`read_file`](crate::read_file)
+    /// does on input that is no Part-10 file (PS3.10 §7.1).
+    fn read(bytes: &[u8]) -> Result<Self, ParseError> {
+        let Some(head) = bytes.get(..MAGIC_END) else {
+            return Err(ParseError::Truncated {
+                offset: stream_offset(bytes.len()),
+            });
+        };
+        if head.get(PREAMBLE_LEN..) != Some(&b"DICM"[..]) {
+            return Err(ParseError::MissingMagic {
+                offset: stream_offset(PREAMBLE_LEN),
+            });
+        }
+        let mut source = SliceSource::new(bytes);
+        let (tag, group_length) =
+            read_group_length(&mut source).map_err(|error| error.at(META_START))?;
+        let missing = ParseError::MissingGroupLength { offset: META_START };
+        if tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
+            return Err(missing);
+        }
+        let group_length = group_length.ok_or(missing)?;
+        let meta_offset = source.position();
+        let meta_end = meta_offset + u64::from(group_length);
+        if meta_end > stream_offset(bytes.len()) {
+            return Err(ParseError::Decode {
+                offset: meta_offset,
+                source: DecodeError::UnexpectedEof,
+            });
+        }
+        Ok(Self { meta_end })
+    }
+
+    /// The transfer syntax the File Meta Information `meta` names for the data set.
+    fn transfer_syntax(bytes: &[u8], meta: &Tree) -> Result<TransferSyntax, ParseError> {
+        let uid = meta
+            .top
+            .elements
+            .iter()
+            .find(|node| node.tag == tags::TRANSFER_SYNTAX_UID)
+            .and_then(|node| slice(bytes, node.value_start, node.end?).ok())
+            .map(|value| {
+                let end = value
+                    .iter()
+                    .rposition(|&b| b != 0 && b != b' ')
+                    .map_or(0, |last| last + 1);
+                String::from_utf8_lossy(value.get(..end).unwrap_or_default()).into_owned()
+            });
+        uid.as_deref().and_then(TransferSyntax::from_uid).ok_or(
+            ParseError::UnsupportedTransferSyntax {
+                offset: META_START,
+                uid,
+            },
+        )
+    }
+}
+
+/// An element stream as far as it reads: its data sets, elements and items, with where each one
+/// is in the input.
+struct Tree {
+    top: Set,
+    /// Where the stream stopped being readable, and why; `None` if it reads to its end.
+    defect: Option<(u64, TokenError)>,
+}
+
+/// A data set: the top level of a stream, or the content of an item.
+struct Set {
+    /// The transfer syntax its elements are encoded in (PS3.5 §7.5.3; §6.2.2 inside a UN).
+    transfer_syntax: TransferSyntax,
+    elements: Vec<Node>,
+    /// Where an element appended to it goes: the end of the stream, of a defined-length item's
+    /// content, or the offset of an Item Delimitation Item. `None` if the set is cut short by
+    /// the defect.
+    end: Option<u64>,
+}
+
+/// A data element.
+struct Node {
+    tag: Tag,
+    /// The VR read: the header's, or the one the reader assigns under Implicit VR.
+    vr: Vr,
+    /// Where its tag is.
+    start: u64,
+    /// Where its value starts: the first byte after the header.
+    value_start: u64,
+    length: Length,
+    /// The first byte after the element, delimitation item included; `None` if cut short by the
+    /// defect.
+    end: Option<u64>,
+    content: Content,
+}
+
+/// What an element holds.
+enum Content {
+    /// A plain value of defined length.
+    Value,
+    /// The items of a sequence: an SQ, or a UN of undefined length (PS3.5 §6.2.2).
+    Items(Vec<ItemNode>),
+    /// The offset table and fragments of encapsulated Pixel Data (PS3.5 Annex A.4).
+    Fragments,
+}
+
+/// An item of a sequence.
+struct ItemNode {
+    /// Where its tag is.
+    start: u64,
+    length: Length,
+    set: Set,
+}
+
+/// An open sequence, item, or encapsulated Pixel Data, while a stream is parsed.
+enum Frame {
+    Sequence(Node),
+    Item(ItemNode),
+    PixelData(Node),
+}
+
+impl Tree {
+    /// Parses `stream`, found at `base` in the input, in `transfer_syntax`, as leniently as the
+    /// lenient read does, until its end or the first defect.
+    fn parse(stream: &[u8], base: u64, transfer_syntax: TransferSyntax) -> Self {
+        let mut top = Set::new(transfer_syntax);
+        let mut stack: Vec<Frame> = Vec::new();
+        let mut tokens = Tokens::with_base_offset(SliceSource::new(stream), transfer_syntax, base);
+        let defect = loop {
+            if let Err(error) = tokens.skip_value() {
+                break Some((tokens.position(), error));
+            }
+            let at = tokens.position();
+            let frame_syntax = tokens.current_transfer_syntax();
+            let token = match tokens.next_token() {
+                Ok(Some(token)) => token,
+                Ok(None) => {
+                    top.end = Some(at);
+                    break None;
+                }
+                Err(error) => break Some((at, error)),
+            };
+            match token {
+                Token::Element { offset, header } => {
+                    let value_start = tokens.position();
+                    let mut node = Node {
+                        tag: header.tag,
+                        vr: header.vr,
+                        start: offset,
+                        value_start,
+                        length: header.length,
+                        end: None,
+                        content: Content::Value,
+                    };
+                    // As the token reader tells sequences, values and pixel data apart.
+                    match (header.vr, header.length) {
+                        (Vr::Sq, _) | (Vr::Un, Length::Undefined) => {
+                            node.content = Content::Items(Vec::new());
+                            stack.push(Frame::Sequence(node));
+                        }
+                        (_, Length::Defined(length)) => {
+                            node.end = Some(value_start + u64::from(length));
+                            current_set(&mut top, &mut stack).elements.push(node);
+                        }
+                        (_, Length::Undefined) => {
+                            node.content = Content::Fragments;
+                            stack.push(Frame::PixelData(node));
+                        }
+                    }
+                }
+                Token::ItemStart { offset, length } => stack.push(Frame::Item(ItemNode {
+                    start: offset,
+                    length,
+                    set: Set::new(frame_syntax),
+                })),
+                Token::ItemEnd { offset } => {
+                    if let Some(Frame::Item(mut item)) = stack.pop() {
+                        item.set.end = Some(offset);
+                        push_item(&mut stack, item);
+                    }
+                }
+                Token::SequenceEnd { offset } => {
+                    if let Some(Frame::Sequence(mut node) | Frame::PixelData(mut node)) =
+                        stack.pop()
+                    {
+                        node.end = Some(match node.length {
+                            Length::Defined(_) => offset,
+                            Length::Undefined => offset + DELIMITER_LEN,
+                        });
+                        current_set(&mut top, &mut stack).elements.push(node);
+                    }
+                }
+                Token::OffsetTable { .. } | Token::Fragment { .. } => {}
+            }
+        };
+        // What the defect cut short is kept, open: its ends are unknown.
+        while let Some(frame) = stack.pop() {
+            match frame {
+                Frame::Item(item) => push_item(&mut stack, item),
+                Frame::Sequence(node) | Frame::PixelData(node) => {
+                    current_set(&mut top, &mut stack).elements.push(node);
+                }
+            }
+        }
+        Self { top, defect }
+    }
+
+    /// Where the stream stops being readable, if it does.
+    fn defect_offset(&self) -> Option<u64> {
+        self.defect.as_ref().map(|(offset, _)| *offset)
+    }
+}
+
+impl Set {
+    const fn new(transfer_syntax: TransferSyntax) -> Self {
+        Self {
+            transfer_syntax,
+            elements: Vec::new(),
+            end: None,
+        }
+    }
+
+    /// The first element with `tag`.
+    fn get(&self, tag: Tag) -> Option<&Node> {
+        self.elements.iter().find(|node| node.tag == tag)
+    }
+}
+
+/// The data set elements go into while parsing: the innermost open item's, or the top level.
+fn current_set<'s>(top: &'s mut Set, stack: &'s mut [Frame]) -> &'s mut Set {
+    match stack.last_mut() {
+        Some(Frame::Item(item)) => &mut item.set,
+        _ => top,
+    }
+}
+
+/// Adds a closed or cut-short `item` to the sequence it is in.
+fn push_item(stack: &mut [Frame], item: ItemNode) {
+    if let Some(Frame::Sequence(Node {
+        content: Content::Items(items),
+        ..
+    })) = stack.last_mut()
+    {
+        items.push(item);
+    }
+}
+
+/// One enclosing level of an edit: a sequence and the item of it the edit is in.
+struct Level<'t> {
+    /// The data set holding the sequence.
+    set: &'t Set,
+    sequence: &'t Node,
+    item: &'t ItemNode,
+}
+
+/// An edit found in the tree.
+struct Located<'t, 'e> {
+    edit: &'e Edit<'e>,
+    /// The enclosing sequences and items, outermost first.
+    levels: Vec<Level<'t>>,
+    /// The data set the edit is in.
+    set: &'t Set,
+    action: Action<'t, 'e>,
+}
+
+/// What a located edit does.
+enum Action<'t, 'e> {
+    Replace(&'t Node, &'e DataElement<'e>),
+    Remove(&'t Node),
+    Insert {
+        element: &'e DataElement<'e>,
+        /// Where it goes.
+        at: u64,
+    },
+}
+
+impl Located<'_, '_> {
+    /// The offsets of the enclosing sequences and items, outermost first, and of the element
+    /// replaced or removed: one chain prefixes another if the edit it belongs to encloses the
+    /// other's.
+    fn chain(&self) -> Vec<u64> {
+        let mut chain: Vec<u64> = self
+            .levels
+            .iter()
+            .flat_map(|level| [level.sequence.start, level.item.start])
+            .collect();
+        match self.action {
+            Action::Replace(node, _) | Action::Remove(node) => chain.push(node.start),
+            Action::Insert { .. } => {}
+        }
+        chain
+    }
+
+    /// The element the edit replaces or removes.
+    fn target(&self) -> Option<&Node> {
+        match self.action {
+            Action::Replace(node, _) | Action::Remove(node) => Some(node),
+            Action::Insert { .. } => None,
+        }
+    }
+}
+
+/// A run of input bytes to replace with others.
+struct Patch {
+    at: u64,
+    len: u64,
+    bytes: Vec<u8>,
+    /// The tag of an element inserted: inserted elements at the same offset go in tag order,
+    /// before what is replaced there.
+    inserted: Option<Tag>,
+    /// How deep the data set inserted into is. A defined-length item ends where what follows it
+    /// starts, so an insertion at the end of an item and one into the data set around it can
+    /// share an offset: the deeper goes first, inside the item.
+    depth: usize,
+    /// The stream it belongs to: an insertion at the end of the File Meta Information and one at
+    /// the start of the data set share an offset, and go in in that order.
+    part: Part,
+    path: TagPath,
+}
+
+/// A length field enclosing one or more edits, and how much they change it by.
+struct Adjustment {
+    order: ByteOrder,
+    delta: i64,
+    path: TagPath,
+}
+
+/// Locates `edits` in `tree`, over `bytes`, and works out the patches that apply them.
+fn plan(bytes: &[u8], tree: &Tree, edits: &[&Edit<'_>]) -> Result<Vec<Patch>, EditError> {
+    let located = edits
+        .iter()
+        .map(|edit| locate(tree, edit))
+        .collect::<Result<Vec<_>, _>>()?;
+    check_conflicts(&located)?;
+
+    // A Group Length the caller edits is the caller's to get right.
+    let edited: Vec<u64> = located
+        .iter()
+        .filter_map(|located| located.target().map(|node| node.start))
+        .collect();
+    let mut patches = Vec::new();
+    let mut adjustments: BTreeMap<u64, Adjustment> = BTreeMap::new();
+    for located in &located {
+        let Some(patch) = patch_for(bytes, located)? else {
+            continue;
+        };
+        let delta = signed(stream_offset(patch.bytes.len())) - signed(patch.len);
+        patches.push(patch);
+        if delta != 0 {
+            enclosing_fields(located, &edited, delta, &mut adjustments)?;
+        }
+    }
+    for (offset, adjustment) in adjustments {
+        patches.push(adjusted(bytes, offset, adjustment)?);
+    }
+    // One call plans the edits of one stream.
+    if let Some(edit) = edits.first() {
+        for patch in &mut patches {
+            patch.part = edit.part;
+        }
+    }
+    Ok(patches)
+}
+
+/// The patch that applies `located` to `bytes`, or `None` if it changes nothing.
+fn patch_for(bytes: &[u8], located: &Located<'_, '_>) -> Result<Option<Patch>, EditError> {
+    let edit_path = &located.edit.path;
+    Ok(match located.action {
+        Action::Replace(node, element) => {
+            return replacement(bytes, located.set, node, element, edit_path);
+        }
+        Action::Remove(node) => Some(Patch {
+            at: node.start,
+            len: node.end.unwrap_or(node.start) - node.start,
+            bytes: Vec::new(),
+            inserted: None,
+            depth: 0,
+            part: located.edit.part,
+            path: edit_path.clone(),
+        }),
+        Action::Insert { element, at } => Some(Patch {
+            at,
+            len: 0,
+            bytes: encode_new(element, located.set.transfer_syntax, edit_path)?,
+            inserted: Some(element.tag),
+            depth: located.levels.len(),
+            part: located.edit.part,
+            path: edit_path.clone(),
+        }),
+    })
+}
+
+/// Adds `delta` to each length field enclosing `located`: the Group Length of the group
+/// concerned in each enclosing data set, and each defined length of an enclosing sequence or
+/// item (PS3.5 §7.2, §7.5).
+fn enclosing_fields(
+    located: &Located<'_, '_>,
+    edited: &[u64],
+    delta: i64,
+    adjustments: &mut BTreeMap<u64, Adjustment>,
+) -> Result<(), EditError> {
+    let edit_path = &located.edit.path;
+    let mut adjust = |offset: u64, order: ByteOrder| {
+        adjustments
+            .entry(offset)
+            .and_modify(|adjustment| adjustment.delta += delta)
+            .or_insert_with(|| Adjustment {
+                order,
+                delta,
+                path: edit_path.clone(),
+            });
+    };
+    let tag = match located.action {
+        Action::Replace(node, _) | Action::Remove(node) => node.tag,
+        Action::Insert { element, .. } => element.tag,
+    };
+    // The File Meta Information is bounded by (0002,0000), whatever else it holds.
+    let meta = located.edit.is_meta();
+    let concerned = |tag: Tag, top: bool| {
+        if meta && top {
+            (META_GROUP, tag == tags::FILE_META_INFORMATION_GROUP_LENGTH)
+        } else {
+            (tag.group, tag.is_group_length())
+        }
+    };
+    let top = located.levels.is_empty();
+    if let Some(offset) = group_length_field(located.set, concerned(tag, top), edited, edit_path)? {
+        adjust(offset, located.set.transfer_syntax.byte_order());
+    }
+    for (depth, level) in located.levels.iter().enumerate() {
+        let sequence = level.sequence;
+        let order = level.set.transfer_syntax.byte_order();
+        let group = concerned(sequence.tag, depth == 0);
+        if let Some(offset) = group_length_field(level.set, group, edited, edit_path)? {
+            adjust(offset, order);
+        }
+        if sequence.length.defined().is_some() {
+            // SQ and UN have the long form, and every Implicit VR length is four bytes.
+            adjust(sequence.value_start - stream_offset(LENGTH_FIELD), order);
+        }
+        if level.item.length.defined().is_some() {
+            // An item's header is its tag and a 4-byte length (PS3.5 Table 7.5-3).
+            adjust(
+                level.item.start + 4,
+                level.item.set.transfer_syntax.byte_order(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The patch that rewrites the length field at `offset` of `bytes` as `adjustment` says.
+fn adjusted(bytes: &[u8], offset: u64, adjustment: Adjustment) -> Result<Patch, EditError> {
+    let field = field_at(bytes, offset)?;
+    let value = match adjustment.order {
+        ByteOrder::LittleEndian => u32::from_le_bytes(field),
+        ByteOrder::BigEndian => u32::from_be_bytes(field),
+    };
+    let overflow = || EditError::LengthOverflow {
+        path: adjustment.path.clone(),
+        offset,
+    };
+    let value = i64::from(value) + adjustment.delta;
+    if !(0..=MAX_DEFINED_LENGTH).contains(&value) {
+        return Err(overflow());
+    }
+    let value = u32::try_from(value).map_err(|_| overflow())?;
+    let field = match adjustment.order {
+        ByteOrder::LittleEndian => value.to_le_bytes(),
+        ByteOrder::BigEndian => value.to_be_bytes(),
+    };
+    Ok(Patch {
+        at: offset,
+        len: stream_offset(LENGTH_FIELD),
+        bytes: field.to_vec(),
+        inserted: None,
+        depth: 0,
+        part: Part::Dataset,
+        path: adjustment.path,
+    })
+}
+
+/// Finds `edit` in `tree`.
+fn locate<'t, 'e>(tree: &'t Tree, edit: &'e Edit<'e>) -> Result<Located<'t, 'e>, EditError> {
+    let path = &edit.path;
+    let invalid = || EditError::InvalidPath { path: path.clone() };
+    let not_found = || EditError::NotFound { path: path.clone() };
+    let beyond = || EditError::BeyondDefect {
+        path: path.clone(),
+        offset: tree.defect_offset().unwrap_or_default(),
+    };
+    let steps = path.steps();
+    let (set_steps, last) = match edit.operation {
+        Operation::Insert(_) => (steps, None),
+        Operation::Replace(_) | Operation::Remove => match steps.split_last() {
+            Some((PathStep::Tag(tag), init)) => (init, Some(*tag)),
+            _ => return Err(invalid()),
+        },
+    };
+    if !set_steps.len().is_multiple_of(2) {
+        return Err(invalid());
+    }
+
+    let mut set = &tree.top;
+    let mut levels = Vec::new();
+    for pair in set_steps.chunks_exact(2) {
+        let [PathStep::Tag(tag), PathStep::Item(index)] = pair else {
+            return Err(invalid());
+        };
+        let Some(sequence) = set.get(*tag) else {
+            return Err(if set.end.is_none() {
+                beyond()
+            } else {
+                not_found()
+            });
+        };
+        let Content::Items(items) = &sequence.content else {
+            return Err(EditError::NotAnItem { path: path.clone() });
+        };
+        let Some(item) = items.get(*index) else {
+            return Err(if sequence.end.is_none() {
+                beyond()
+            } else {
+                not_found()
+            });
+        };
+        levels.push(Level {
+            set,
+            sequence,
+            item,
+        });
+        set = &item.set;
+    }
+
+    let action = match (&edit.operation, last) {
+        (Operation::Replace(element), Some(tag)) if element.tag != tag => return Err(invalid()),
+        (Operation::Replace(element), Some(tag)) => {
+            Action::Replace(found(set, tag, beyond, not_found)?, element)
+        }
+        (Operation::Remove, Some(tag)) => Action::Remove(found(set, tag, beyond, not_found)?),
+        (Operation::Insert(element), _) => {
+            if set.get(element.tag).is_some() {
+                return Err(EditError::AlreadyPresent {
+                    path: path.clone(),
+                    tag: element.tag,
+                });
+            }
+            let at = match set.elements.iter().find(|node| node.tag > element.tag) {
+                Some(next) => next.start,
+                None => set.end.ok_or_else(beyond)?,
+            };
+            Action::Insert { element, at }
+        }
+        (Operation::Replace(_) | Operation::Remove, None) => return Err(invalid()),
+    };
+    Ok(Located {
+        edit,
+        levels,
+        set,
+        action,
+    })
+}
+
+/// The element `tag` of `set`, whole.
+fn found(
+    set: &Set,
+    tag: Tag,
+    beyond: impl Fn() -> EditError,
+    not_found: impl Fn() -> EditError,
+) -> Result<&Node, EditError> {
+    match set.get(tag) {
+        Some(node) if node.end.is_some() => Ok(node),
+        Some(_) => Err(beyond()),
+        None if set.end.is_none() => Err(beyond()),
+        None => Err(not_found()),
+    }
+}
+
+/// Refuses edits that name the same element, lie inside one another, or insert the same tag into
+/// the same data set.
+fn check_conflicts(located: &[Located<'_, '_>]) -> Result<(), EditError> {
+    let chains: Vec<Vec<u64>> = located.iter().map(Located::chain).collect();
+    for (later, (edit, chain)) in located.iter().zip(&chains).enumerate() {
+        for (earlier, earlier_chain) in located.iter().zip(&chains).take(later) {
+            let conflict = match (&edit.action, &earlier.action) {
+                (
+                    Action::Insert { element, .. },
+                    Action::Insert {
+                        element: earlier_element,
+                        ..
+                    },
+                ) => chain == earlier_chain && element.tag == earlier_element.tag,
+                // An insertion conflicts with replacing or removing what encloses it.
+                (Action::Insert { .. }, _) => chain.starts_with(earlier_chain),
+                (_, Action::Insert { .. }) => earlier_chain.starts_with(chain),
+                _ => chain.starts_with(earlier_chain) || earlier_chain.starts_with(chain),
+            };
+            if conflict {
+                return Err(EditError::Conflicting {
+                    path: edit.edit.path.clone(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The offset of the value of the Group Length of `group` in `set`, if it has one to adjust: not
+/// when the element edited is that Group Length (`is_self`), nor when an edit replaces or removes
+/// it.
+fn group_length_field(
+    set: &Set,
+    (group, is_self): (u16, bool),
+    edited: &[u64],
+    path: &TagPath,
+) -> Result<Option<u64>, EditError> {
+    if is_self {
+        return Ok(None);
+    }
+    let Some(node) = set.get(Tag::new(group, 0)) else {
+        return Ok(None);
+    };
+    if edited.contains(&node.start) {
+        return Ok(None);
+    }
+    if node.vr != Vr::Ul || node.length != Length::Defined(4) {
+        return Err(EditError::UnreadableGroupLength {
+            path: path.clone(),
+            offset: node.start,
+        });
+    }
+    Ok(Some(node.value_start))
+}
+
+/// The patch that replaces `node` of `set` with `element`, or `None` if `element` holds the value
+/// read. The header stays; its length field and the value are written anew.
+fn replacement(
+    bytes: &[u8],
+    set: &Set,
+    node: &Node,
+    element: &DataElement<'_>,
+    path: &TagPath,
+) -> Result<Option<Patch>, EditError> {
+    if element.vr != node.vr {
+        return Err(EditError::VrMismatch {
+            path: path.clone(),
+            read: node.vr,
+            given: element.vr,
+        });
+    }
+    let transfer_syntax = set.transfer_syntax;
+    let kind_mismatch = || EditError::ValueKindMismatch { path: path.clone() };
+    let end = node.end.unwrap_or(node.value_start);
+    // The header the writer writes for this VR: the one read, as the VR is the same.
+    let explicit = transfer_syntax.is_explicit_vr();
+    let (header_len, field_len): (usize, usize) = match (explicit, uses_long_length_form(node.vr)) {
+        (true, true) => (12, 4),
+        (true, false) => (8, 2),
+        (false, _) => (8, 4),
+    };
+    let encoded = match (&node.content, &element.value) {
+        (Content::Value, Value::Bytes(value)) => {
+            let mut read = slice(bytes, node.value_start, end)?.to_vec();
+            if transfer_syntax.byte_order() == ByteOrder::BigEndian && swap_word_size(node.vr) > 1 {
+                swap_value_bytes(node.vr, &mut read);
+            }
+            if read == value.as_ref() {
+                return Ok(None);
+            }
+            let mut out = Vec::new();
+            encode_element(
+                &RawElement::new(element.tag, element.vr, value.as_ref()),
+                transfer_syntax,
+                &mut out,
+            )
+            .map_err(|source| encode_error(source, path))?;
+            out
+        }
+        (Content::Items(_), Value::Sequence(_)) | (Content::Fragments, Value::Encapsulated(_)) => {
+            let form = match node.length {
+                Length::Defined(_) => SequenceLength::Defined,
+                Length::Undefined => SequenceLength::Undefined,
+            };
+            let element = element.clone().with_sequence_length(Some(form));
+            let options = EncodeOptions::new()
+                .with_sequence_length(form)
+                .with_read_lengths(ReadLengths::Keep);
+            let out = encode_alone(element, transfer_syntax, options, path)?;
+            let field = out.get(header_len - LENGTH_FIELD..header_len);
+            let undefined = field == Some(&[0xFF; LENGTH_FIELD][..]);
+            if undefined != (node.length == Length::Undefined) {
+                return Err(kind_mismatch());
+            }
+            out
+        }
+        (_, Value::Deferred(_) | Value::DeferredEncapsulated(_)) => {
+            return Err(EditError::Unencodable {
+                path: path.clone(),
+                source: EncodeError::DeferredValue { tag: element.tag },
+            });
+        }
+        _ => return Err(kind_mismatch()),
+    };
+    // An undefined length stays as it is: only what follows it changes.
+    let (at, keep) = match node.length {
+        Length::Defined(_) => (
+            node.value_start - stream_offset(field_len),
+            header_len - field_len,
+        ),
+        Length::Undefined => (node.value_start, header_len),
+    };
+    let replacement = encoded.get(keep..).unwrap_or_default().to_vec();
+    Ok(Some(Patch {
+        at,
+        len: end - at,
+        bytes: replacement,
+        inserted: None,
+        depth: 0,
+        part: Part::Dataset,
+        path: path.clone(),
+    }))
+}
+
+/// Encodes a new `element` whole in `transfer_syntax`, as the writer would.
+fn encode_new(
+    element: &DataElement<'_>,
+    transfer_syntax: TransferSyntax,
+    path: &TagPath,
+) -> Result<Vec<u8>, EditError> {
+    let options = EncodeOptions::new().with_read_lengths(ReadLengths::Keep);
+    encode_alone(element.clone(), transfer_syntax, options, path)
+}
+
+/// Encodes `element` as the only element of a data set.
+fn encode_alone(
+    element: DataElement<'_>,
+    transfer_syntax: TransferSyntax,
+    options: EncodeOptions,
+    path: &TagPath,
+) -> Result<Vec<u8>, EditError> {
+    let mut alone = Dataset::new();
+    alone.insert_as_read(element);
+    let mut out = Vec::new();
+    encode_dataset(&alone, transfer_syntax, options, &mut out)
+        .map_err(|source| encode_error(source, path))?;
+    Ok(out)
+}
+
+/// The edit error of the encoder's `error`.
+fn encode_error(error: EncodeError, path: &TagPath) -> EditError {
+    match error {
+        EncodeError::ValueTooLong { .. } => EditError::ValueTooLong { path: path.clone() },
+        source => EditError::Unencodable {
+            path: path.clone(),
+            source,
+        },
+    }
+}
+
+/// Writes `bytes` with `patches` applied.
+fn apply(bytes: &[u8], mut patches: Vec<Patch>) -> Result<Vec<u8>, EditError> {
+    patches.sort_by_key(|patch| {
+        (
+            patch.at,
+            patch.len != 0,
+            patch.part,
+            Reverse(patch.depth),
+            patch.inserted,
+        )
+    });
+    let growth: usize = patches.iter().map(|patch| patch.bytes.len()).sum();
+    let mut out = Vec::with_capacity(bytes.len().saturating_add(growth));
+    let mut cursor = 0;
+    for patch in patches {
+        // Edits that do not conflict never touch the same bytes; refuse rather than garble.
+        if patch.at < cursor {
+            return Err(EditError::Conflicting { path: patch.path });
+        }
+        out.extend_from_slice(slice(bytes, cursor, patch.at)?);
+        out.extend_from_slice(&patch.bytes);
+        cursor = patch.at + patch.len;
+    }
+    out.extend_from_slice(slice(bytes, cursor, stream_offset(bytes.len()))?);
+    Ok(out)
+}
+
+/// The bytes of `bytes` from `start` to `end`, offsets that come from parsing it.
+fn slice(bytes: &[u8], start: u64, end: u64) -> Result<&[u8], ParseError> {
+    let range = usize::try_from(start).ok().zip(usize::try_from(end).ok());
+    range
+        .and_then(|(start, end)| bytes.get(start..end))
+        .ok_or(ParseError::Decode {
+            offset: start,
+            source: DecodeError::UnexpectedEof,
+        })
+}
+
+/// The four bytes of the length field at `offset`.
+fn field_at(bytes: &[u8], offset: u64) -> Result<[u8; LENGTH_FIELD], ParseError> {
+    let field = slice(bytes, offset, offset + stream_offset(LENGTH_FIELD))?;
+    field.try_into().map_err(|_| ParseError::Decode {
+        offset,
+        source: DecodeError::UnexpectedEof,
+    })
+}
+
+/// Widens a slice position to a stream offset.
+fn stream_offset(position: usize) -> u64 {
+    token::stream_offset(position)
+}
+
+/// A byte count as a signed change in size; no input comes near `i64::MAX` bytes.
+fn signed(count: u64) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
