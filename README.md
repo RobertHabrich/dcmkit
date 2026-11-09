@@ -149,6 +149,29 @@ Group Length of a group edited goes rather than being written wrong. Test data t
 conform takes the raw path, which validates nothing:
 `set.insert(DataElement::bytes(tag, vr, bytes))`.
 
+## Editing a file without touching the rest
+
+`dicom_parser::edit_file` replaces, removes, or inserts elements of a Part-10 file at any depth
+and leaves every other byte as it was — a deliberately broken test file stays broken everywhere
+but in the edit. Only the lengths enclosing an edit change, by its change in size: those of
+defined-length sequences and items, and a Group Length of the group concerned where there is one.
+
+```rust
+let at = |tag| TagPath::new(vec![PathStep::Tag(tag)]);
+let anonymous = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANONYMOUS "[..]);
+let removed = DataElement::bytes(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, &b"YES "[..]);
+let edits = [
+    Edit::replace(at(tags::PATIENT_NAME), anonymous),
+    Edit::remove(at(tags::PATIENT_BIRTH_DATE)),
+    Edit::insert(TagPath::default(), removed), // the top-level data set
+];
+let edited = edit_file(&bytes, &edits, &ReadOptions::new())?;
+```
+
+A replacement keeps the element's header and must have the VR it was read with. A damaged file is
+edited up to its first defect and copied from there; a deflated data set is edited inflated and
+deflated again. What cannot be edited so is refused with an `EditError`.
+
 ## License
 
 Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
