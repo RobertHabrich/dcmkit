@@ -79,7 +79,7 @@
 - statement: The reader shall offer to leave values longer than a caller-given threshold, and the fragments of encapsulated Pixel Data, unread, recording each one's byte offset and length in the source so the value can be read on demand, while decoding the rest of the data set as usual; it shall also offer to stop reading before a given tag (e.g. Pixel Data). A deflated data set (PS3.5 Annex A.5) has no byte offsets in the source, so its values are read whatever the threshold.
 
 ## REQ-PARSE-0014 — Minimal-change value edit
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §7.1, §7.2, §7.5
 - statement: The library shall replace, remove, or insert data elements of a read data set, at any nesting depth, and write it back such that every byte outside the changed elements is identical to the input (for a deflated data set, the inflated stream), except the lengths enclosing a change — defined-length sequences and items, and Group Length elements if present — which are adjusted by the change in size; non-conformant encodings elsewhere (e.g. odd value lengths, unexpected VRs) are preserved, and an edit that cannot meet this is refused with a typed error.
