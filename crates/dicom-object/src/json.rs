@@ -24,8 +24,28 @@
 //! # Ok::<(), dicom_object::json::JsonError>(())
 //! ```
 //!
-//! Unlike the listing, this is a stable format, defined by the standard; decoding it back into a
-//! data set is planned (REQ-OBJ-0015, #123).
+//! Unlike the listing, this is a stable format, defined by the standard, and [`JsonDecoder`]
+//! decodes it back into a data set: one object with [`dataset`](JsonDecoder::dataset), the array
+//! of results a search returns with [`datasets`](JsonDecoder::datasets) (§F.2.1). Decoding is
+//! strict about the model — a text that departs from §F.2 fails with a [`DecodeError`] — and
+//! the inverse of the encoding: what [`Json`] writes, non-conformant values included, decodes to
+//! the same elements. The exception is text the lenient encoding could not decode: what it
+//! replaced with U+FFFD, or ISO 2022 text with escape sequences, which it reads as ASCII
+//! (Deferred (#41)), may not be encodable in the declared character set again, and fails with
+//! [`Malformed::Unencodable`].
+//!
+//! ```
+//! # use dicom_core::Vr;
+//! # use dicom_dictionary::tags;
+//! # use dicom_object::json::{Json, JsonDecoder};
+//! # use dicom_object::{DataElement, Dataset};
+//! # let mut set = Dataset::new();
+//! # set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()));
+//! # set.insert(DataElement::bytes(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()));
+//! let text = Json::dataset(&set).to_json()?;
+//! assert_eq!(JsonDecoder::new().dataset(&text)?, set);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::borrow::Cow;
 use std::fmt;
@@ -40,6 +60,11 @@ use crate::element::{DataElement, Value};
 use crate::encapsulated::EncapsulatedPixelData;
 use crate::number::{parse_decimal_string, parse_integer_string};
 use crate::text::{TextError, split_values};
+
+mod decode;
+mod reader;
+
+pub use decode::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
 
 /// Why an element could not be encoded as the DICOM JSON Model in [strict](Json::strict) mode:
 /// its value does not conform to its VR in a way the JSON type of PS3.18 Table F.2.3-1 cannot
