@@ -106,6 +106,21 @@ that is no number as a string, for example); with `--strict` they fail instead. 
 library API too, `dicom_object::json::Json`, with bulk data inline as `InlineBinary` by default
 or replaced by a `BulkDataURI` the caller chooses per element.
 
+`dicom_object::json::JsonDecoder` reads the model back: one object into a data set, or the
+array of results a DICOMweb search returns into several, with each `BulkDataURI` fetched through
+a resolver the caller supplies. Text is encoded back in the Specific Character Set the JSON
+declares. Decoding is strict about the model (keys in ascending order, each value of the JSON
+type its VR maps to, integers in range, padded base64) and fails with an error naming the
+attribute and the item it is in. What the encoder writes, non-conformant values included,
+decodes to the same elements, with one exception: text the encoder could not decode, which it
+wrote with U+FFFD, or ISO 2022 text it read as ASCII, may not be encodable in the declared
+character set again, and then fails the decoding.
+
+```rust
+let text = Json::dataset(&file.dataset).to_json()?;
+let set = JsonDecoder::new().dataset(&text)?;
+```
+
 ## Reading metadata without the bulk values
 
 `dicom_parser::read_file_from` reads from any `Read + Seek` source, such as a `BufReader<File>`,
