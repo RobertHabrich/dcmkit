@@ -4,7 +4,7 @@
 # SHA-256; nothing here is vendored. `cargo xtask corpus test [--parity]` checks each file
 # against `expect`. Edit by hand; keep entries grouped by source and sorted by path.
 
-schema = 3
+schema = 4
 
 [sources.pydicom]
 repo = "https://github.com/pydicom/pydicom"
@@ -2813,7 +2813,7 @@ path = "DX_J2K_0Padding.dcm"
 sha256 = "27076d1bd19b54efc7bf1aa49913d5c1ee3055aebd1ba37be3d2a82edaed4620"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "Seven text values, (0008,0070) the first, are not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
 
 [[file]]
 id = "gdcm/D_CLUNIE_NM1_JPLY.dcm"
@@ -2907,7 +2907,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity" }
+expect = { parse = "ok", dump = "parity", json = { skip = "(0020,4000) is not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
 
 [[file]]
 id = "gdcm/FUJI-ffff-MONO1-J2K.dcm"
@@ -3190,7 +3190,7 @@ path = "KODAK_CompressedIcon.dcm"
 sha256 = "940a41e5da892458fe9887f21eee8d8f409e226128bb537feaa1ed990a7126e8"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "(0018,5100) is not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-JpegLossless.dcm"
@@ -3578,7 +3578,7 @@ path = "NM-PAL-16-PixRep1.dcm"
 sha256 = "19cc6337ac8fc0c557ffa544808b43186d4ec566f9d882dd6489ae2abc740bb9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { lossy = "Patient's Name holds ISO 2022 escape sequences this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding reads it as ASCII, so its value does not come back as it was." } }
 
 [[file]]
 id = "gdcm/NM_Kakadu44_SOTmarkerincons.dcm"
@@ -3835,7 +3835,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity" }
+expect = { parse = "ok", dump = "parity", json = { lossy = "Three private UL values of two bytes (LengthNotMultiple): the lenient JSON encoding drops the partial value." } }
 
 [[file]]
 id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
@@ -4049,7 +4049,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity" }
+expect = { parse = "ok", dump = "parity", json = { skip = "(0010,4000) is not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
 
 [[file]]
 id = "gdcm/TheralysGDCM120Bug.dcm"
@@ -4344,7 +4344,7 @@ sha256 = "6a29028f8b6833e04b28211c9f22360b34f533131c66017b27392a2d71b3d37f"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "Four Patient's Names in directory records are in ISO 2022 multi-byte text this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it.", issue = 41 } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSARAB"
@@ -4394,7 +4394,7 @@ sha256 = "5563d3fd7b12f4ce543a5b9d6d73bb88c9f37003373e426a359310d2fe5efb43"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { lossy = "Patient's Name holds ISO 2022 escape sequences this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding reads it as ASCII, so its value does not come back as it was." } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSH32"
@@ -4404,7 +4404,7 @@ sha256 = "f2b46c8d02d4c05c8e3c0cba0bd6235dcc084d65ca67886dfe753d0380a99e85"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "Patient's Name is in ISO 2022 multi-byte text this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it.", issue = 41 } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSHBRW"
@@ -4424,7 +4424,7 @@ sha256 = "9d847481fb05649fa409f80cff0250c6d9237970be3c204d65867911a397461e"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "Patient's Name is in ISO 2022 multi-byte text this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it.", issue = 41 } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSRUSS"
@@ -4454,4 +4454,4 @@ sha256 = "c289bb5fcd6e8bfb1c7091aa7d72c1c8f5268c6215dc66549bd69894f4e2beee"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "Patient's Name is in ISO 2022 multi-byte text this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it.", issue = 41 } }

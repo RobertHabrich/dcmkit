@@ -1,0 +1,431 @@
+//! The DICOM JSON Model both ways (REQ-OBJ-0013, REQ-OBJ-0015): a file's data set is encoded
+//! leniently, decoded back, and compared element by element, and the decoded data set must encode
+//! to the same text again.
+//!
+//! What the lenient encoding cannot carry is exempt: an element whose value the strict encoding
+//! refuses as text that does not decode in its character set (`InvalidText`,
+//! `UnsupportedCharacterSet`), a binary value of partial length (`LengthNotMultiple`), or a
+//! value of a kind its VR cannot hold (`VrMismatch`). Such an element must come back under its
+//! tag, with whatever value; and if the decoding fails on one — U+FFFD that its character set
+//! cannot encode, say — the trip is checked again without the exempt elements. Which of these a
+//! file comes to is its [`Outcome`], which the manifest's `expect.json` must state for every file
+//! with an exempt element.
+//!
+//! Elements are the same when their tags and VRs are (a UN read as a sequence comes back as SQ)
+//! and their values are as the model carries them: string values split, without padding, AE and
+//! CS without leading spaces, DS and IS numbers by their digits, PN without empty component
+//! groups at the end; FL and FD bit for bit but for which NaN; everything else byte for byte.
+
+use dicom_core::{CharacterRepertoire, Tag, Vr};
+use dicom_dictionary::tags;
+use dicom_object::json::{DecodeError, Json, JsonDecoder, JsonError, Reason};
+use dicom_object::{
+    DataElement, Dataset, Value, parse_decimal_string, parse_integer_string, split_values,
+};
+
+/// What the trip of one data set came to.
+#[derive(Default)]
+pub struct Findings {
+    /// What is wrong, whatever the outcome.
+    pub problems: Vec<String>,
+    /// The exempt elements, each as `path tag: reason`.
+    pub exempt: Vec<String>,
+    /// The decoding failed on an exempt element: the error.
+    pub failed_on_exempt: Option<String>,
+}
+
+/// How a trip went, as `expect.json` states it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Every element came back (no `json` key).
+    Exact,
+    /// Every element came back, the values of the exempt ones aside (`json = { lossy = … }`).
+    Lossy,
+    /// The decoding failed on an exempt element; without them the trip holds
+    /// (`json = { skip = … }`).
+    Skip,
+}
+
+impl Findings {
+    pub fn outcome(&self) -> Outcome {
+        if self.failed_on_exempt.is_some() {
+            Outcome::Skip
+        } else if self.exempt.is_empty() {
+            Outcome::Exact
+        } else {
+            Outcome::Lossy
+        }
+    }
+
+    /// The outcome as the report prints it, with what it is about.
+    pub fn describe(&self) -> String {
+        match self.outcome() {
+            Outcome::Exact => "exact".to_owned(),
+            Outcome::Lossy => format!("lossy: {}", self.exempt.join("; ")),
+            Outcome::Skip => format!(
+                "skip: {} (lossy: {})",
+                self.failed_on_exempt.as_deref().unwrap_or_default(),
+                self.exempt.join("; ")
+            ),
+        }
+    }
+}
+
+/// Takes `set` through the DICOM JSON Model and back.
+pub fn run(set: &Dataset<'_>) -> Findings {
+    let mut findings = Findings::default();
+    let mut lost = Vec::new();
+    collect_exempt(set, &mut Vec::new(), None, &mut lost);
+    findings.exempt = lost
+        .iter()
+        .map(|(path, tag, reason)| {
+            let steps: String = path.iter().map(|(t, i)| format!("{t}[{i}] > ")).collect();
+            format!("{steps}{tag}: {reason:?}")
+        })
+        .collect();
+    let exempt: Vec<(Vec<(Tag, usize)>, Tag)> =
+        lost.into_iter().map(|(path, tag, _)| (path, tag)).collect();
+
+    let text = match encode(set) {
+        Ok(text) => text,
+        Err(problem) => {
+            findings.problems.push(problem);
+            return findings;
+        }
+    };
+    match JsonDecoder::new().dataset(&text) {
+        Ok(decoded) => {
+            findings
+                .problems
+                .extend(compare(set, &decoded, &exempt, &mut Vec::new()).err());
+            findings.problems.extend(fixpoint(&decoded, &text));
+        }
+        Err(error) => {
+            if !on_exempt(&error, &exempt) {
+                findings
+                    .problems
+                    .push(format!("DICOM JSON decoding: {error}"));
+                return findings;
+            }
+            findings.failed_on_exempt = Some(error.to_string());
+            // The rest must make the trip.
+            let mut clean = set.clone();
+            for (path, tag) in &exempt {
+                if let Some(item) = clean.path_mut(path) {
+                    item.remove(*tag);
+                }
+            }
+            let text = match encode(&clean) {
+                Ok(text) => text,
+                Err(problem) => {
+                    findings.problems.push(problem);
+                    return findings;
+                }
+            };
+            match JsonDecoder::new().dataset(&text) {
+                Ok(decoded) => {
+                    findings
+                        .problems
+                        .extend(compare(&clean, &decoded, &[], &mut Vec::new()).err());
+                    findings.problems.extend(fixpoint(&decoded, &text));
+                }
+                Err(error) => findings.problems.push(format!(
+                    "DICOM JSON decoding without the exempt elements: {error}"
+                )),
+            }
+        }
+    }
+    findings
+}
+
+/// The lenient encoding, which must succeed and give a JSON object.
+fn encode(set: &Dataset<'_>) -> Result<String, String> {
+    match Json::dataset(set).to_json() {
+        Ok(text) if text.starts_with('{') && text.ends_with('}') => Ok(text),
+        Ok(text) => Err(format!(
+            "DICOM JSON: not a JSON object: {}",
+            text.chars().take(80).collect::<String>()
+        )),
+        Err(e) => Err(format!("DICOM JSON: {e}")),
+    }
+}
+
+/// Whether the decoded data set encodes to `text` again.
+fn fixpoint(decoded: &Dataset<'_>, text: &str) -> Option<String> {
+    match Json::dataset(decoded).to_json() {
+        Ok(again) if again == text => None,
+        Ok(again) => {
+            let at = again
+                .bytes()
+                .zip(text.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(again.len().min(text.len()));
+            let context = |s: &str| {
+                s.get(at.saturating_sub(40)..)
+                    .unwrap_or("")
+                    .chars()
+                    .take(100)
+                    .collect::<String>()
+            };
+            Some(format!(
+                "DICOM JSON: the decoded data set encodes differently, at byte {at}: {} instead of {}",
+                context(&again),
+                context(text)
+            ))
+        }
+        Err(e) => Some(format!(
+            "DICOM JSON: the decoded data set does not encode: {e}"
+        )),
+    }
+}
+
+/// Whether the decoding failed on an exempt element.
+fn on_exempt(error: &DecodeError, exempt: &[(Vec<(Tag, usize)>, Tag)]) -> bool {
+    match error {
+        DecodeError::Invalid {
+            path,
+            tag: Some(tag),
+            ..
+        } => exempt.iter().any(|(p, t)| p == path && t == tag),
+        _ => false,
+    }
+}
+
+/// An element the lenient encoding loses data of: the path to its item, its tag, and why.
+type Lost = (Vec<(Tag, usize)>, Tag, Reason);
+
+/// Collects the `(path, tag, reason)` of each element of `set` (at `path`) the lenient encoding
+/// cannot carry. `charset` is the Specific Character Set (0008,0005) element in force there.
+fn collect_exempt<'s>(
+    set: &'s Dataset<'s>,
+    path: &mut Vec<(Tag, usize)>,
+    charset: Option<&'s DataElement<'s>>,
+    exempt: &mut Vec<Lost>,
+) {
+    let own = set
+        .get(tags::SPECIFIC_CHARACTER_SET)
+        .filter(|element| element.value_bytes().is_some());
+    let charset = own.or(charset);
+    for element in set.iter().filter(|e| !e.tag.is_group_length()) {
+        match &element.value {
+            Value::Sequence(items) if matches!(element.vr, Vr::Sq | Vr::Un) => {
+                for (index, item) in items.iter().enumerate() {
+                    path.push((element.tag, index));
+                    collect_exempt(item, path, charset, exempt);
+                    path.pop();
+                }
+            }
+            _ => {
+                if let Some(reason) = lossy(element, charset) {
+                    exempt.push((path.clone(), element.tag, reason));
+                }
+            }
+        }
+    }
+}
+
+/// Why the strict encoding refuses `element`, under the Specific Character Set `charset`, if it
+/// does for a reason the lenient one loses data over.
+fn lossy(element: &DataElement<'_>, charset: Option<&DataElement<'_>>) -> Option<Reason> {
+    let mut alone = Dataset::new();
+    if let Some(charset) = charset {
+        alone.insert(charset.clone());
+    }
+    alone.insert(element.clone());
+    match Json::dataset(&alone).strict().to_json() {
+        Err(JsonError::Value { tag, reason, .. })
+            if tag == element.tag
+                && matches!(
+                    reason,
+                    Reason::InvalidText { .. }
+                        | Reason::UnsupportedCharacterSet { .. }
+                        | Reason::LengthNotMultiple { .. }
+                        | Reason::VrMismatch
+                ) =>
+        {
+            Some(reason)
+        }
+        _ => None,
+    }
+}
+
+/// Checks that `decoded` holds the elements of `original` (at `path`) as the model carries them,
+/// the values of the `exempt` ones aside.
+fn compare(
+    original: &Dataset<'_>,
+    decoded: &Dataset<'_>,
+    exempt: &[(Vec<(Tag, usize)>, Tag)],
+    path: &mut Vec<(Tag, usize)>,
+) -> Result<(), String> {
+    let expected: Vec<&DataElement<'_>> = original
+        .iter()
+        .filter(|element| !element.tag.is_group_length())
+        .collect();
+    let got: Vec<&DataElement<'_>> = decoded.iter().collect();
+    let where_ = |path: &[(Tag, usize)]| {
+        path.iter()
+            .map(|(tag, index)| format!("{tag}[{index}] > "))
+            .collect::<String>()
+    };
+    let tags = |elements: &[&DataElement<'_>]| elements.iter().map(|e| e.tag).collect::<Vec<_>>();
+    if tags(&expected) != tags(&got) {
+        return Err(format!(
+            "DICOM JSON: {}the tags {:?} came back as {:?}",
+            where_(path),
+            tags(&expected),
+            tags(&got)
+        ));
+    }
+    for (a, b) in expected.into_iter().zip(got) {
+        if exempt.iter().any(|(p, t)| p == path && *t == a.tag) {
+            continue;
+        }
+        let same = match (&a.value, &b.value) {
+            (Value::Sequence(x), Value::Sequence(y)) => {
+                if b.vr != Vr::Sq || x.len() != y.len() {
+                    false
+                } else {
+                    for (index, (x, y)) in x.iter().zip(y).enumerate() {
+                        path.push((a.tag, index));
+                        compare(x, y, exempt, path)?;
+                        path.pop();
+                    }
+                    true
+                }
+            }
+            (Value::Encapsulated(x), Value::Encapsulated(y)) => a.vr == b.vr && x == y,
+            (Value::Bytes(x), Value::Bytes(y)) => a.vr == b.vr && same_field(a.vr, x, y),
+            // `InlineBinary` is the value field either way: a defined-length Pixel Data that
+            // holds an item stream (not conformant, PS3.5 §A.4) comes back encapsulated.
+            (Value::Bytes(x), Value::Encapsulated(y)) => a.vr == b.vr && **x == item_stream(y),
+            _ => false,
+        };
+        if !same {
+            let show = |e: &DataElement<'_>| {
+                format!("{} {:?}", e.vr, e.value)
+                    .chars()
+                    .take(200)
+                    .collect::<String>()
+            };
+            return Err(format!(
+                "DICOM JSON: {}{} {} came back as {}",
+                where_(path),
+                a.tag,
+                show(a),
+                show(b)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether two value fields of `vr` hold the same values as the model carries them.
+fn same_field(vr: Vr, original: &[u8], decoded: &[u8]) -> bool {
+    if vr.repertoire() != CharacterRepertoire::NotApplicable {
+        return text_values(vr, original) == text_values(vr, decoded);
+    }
+    let size = match vr {
+        Vr::Fl => 4,
+        Vr::Fd => 8,
+        _ => return original == decoded,
+    };
+    let is_nan = |chunk: &[u8]| match chunk {
+        [a, b, c, d] => f32::from_le_bytes([*a, *b, *c, *d]).is_nan(),
+        _ => <[u8; 8]>::try_from(chunk).is_ok_and(|bytes| f64::from_le_bytes(bytes).is_nan()),
+    };
+    original.len() == decoded.len()
+        && original
+            .chunks(size)
+            .zip(decoded.chunks(size))
+            .all(|(a, b)| a == b || (is_nan(a) && is_nan(b)))
+}
+
+/// The values of a string VR's field as the model carries them; none if all are empty.
+fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
+    let values: Vec<Vec<u8>> = split_values(vr, bytes)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|value| {
+            let value = match vr {
+                Vr::Ae | Vr::Cs => {
+                    let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
+                    &value[start..]
+                }
+                Vr::Ds | Vr::Is => trim_spaces(value),
+                Vr::Pn => {
+                    let end = value.iter().rposition(|&b| b != b'=').map_or(0, |i| i + 1);
+                    &value[..end]
+                }
+                _ => value,
+            };
+            let text = std::str::from_utf8(value).ok();
+            match (vr, text) {
+                (Vr::Ds, Some(text)) if parse_decimal_string(text).is_ok() => {
+                    canonical_decimal(text).into_bytes()
+                }
+                (Vr::Is, Some(text)) => match parse_integer_string(text) {
+                    Ok(number) => number.to_string().into_bytes(),
+                    Err(_) => value.to_vec(),
+                },
+                _ => value.to_vec(),
+            }
+        })
+        .collect();
+    if values.iter().all(Vec::is_empty) {
+        Vec::new()
+    } else {
+        values
+    }
+}
+
+/// `value` without leading and trailing spaces (not the other whitespace).
+fn trim_spaces(value: &[u8]) -> &[u8] {
+    let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
+    let end = value
+        .iter()
+        .rposition(|&b| b != b' ')
+        .map_or(start, |i| i + 1);
+    &value[start..end]
+}
+
+/// A valid Decimal String with the digits it has, as a JSON number writes them: no `+`, no
+/// leading zeros, a `0` before a bare fraction, no `.` without digits after it.
+fn canonical_decimal(text: &str) -> String {
+    let (sign, unsigned) = match text.as_bytes().first() {
+        Some(b'-') => ("-", &text[1..]),
+        Some(b'+') => ("", &text[1..]),
+        _ => ("", text),
+    };
+    let (mantissa, exponent) = unsigned
+        .find(['e', 'E'])
+        .map_or((unsigned, ""), |at| unsigned.split_at(at));
+    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let integer = integer.trim_start_matches('0');
+    let integer = if integer.is_empty() { "0" } else { integer };
+    let point = if fraction.is_empty() { "" } else { "." };
+    format!("{sign}{integer}{point}{fraction}{exponent}")
+}
+
+/// The value field of encapsulated Pixel Data (PS3.5 Annex A.4): the Basic Offset Table item,
+/// an item per fragment, and the Sequence Delimitation Item.
+fn item_stream(data: &dicom_object::EncapsulatedPixelData<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut item = |tag: Tag, content: &[u8]| {
+        bytes.extend_from_slice(&tag.group.to_le_bytes());
+        bytes.extend_from_slice(&tag.element.to_le_bytes());
+        let length = u32::try_from(content.len()).unwrap_or(u32::MAX);
+        bytes.extend_from_slice(&length.to_le_bytes());
+        bytes.extend_from_slice(content);
+    };
+    let table: Vec<u8> = data
+        .offset_table
+        .iter()
+        .flat_map(|offset| offset.to_le_bytes())
+        .collect();
+    item(tags::ITEM, &table);
+    for fragment in &data.fragments {
+        item(tags::ITEM, fragment);
+    }
+    item(tags::SEQUENCE_DELIMITATION_ITEM, &[]);
+    bytes
+}

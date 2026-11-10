@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 3;
+pub const SCHEMA: u32 = 4;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -99,6 +99,8 @@ pub struct Expect {
     pub parse: ParseExpect,
     pub dump: Option<DumpExpect>,
     pub roundtrip: Option<RoundTripExpect>,
+    /// Absent: the DICOM JSON Model trip is exact.
+    pub json: Option<JsonExpect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -143,6 +145,17 @@ pub enum RoundTripExpect {
     /// `roundtrip = "exact"`: written back as read, the file reproduces its bytes.
     Exact(ExactMarker),
     /// `roundtrip = { skip = "why", issue = N }`: known not to. Checked anyway, like a dump skip.
+    Skip { skip: String, issue: Option<u32> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum JsonExpect {
+    /// `json = { lossy = "why" }`: elements the lenient encoding loses data of come back under
+    /// their tags, their values not compared; everything else trips exactly.
+    Lossy { lossy: String },
+    /// `json = { skip = "why", issue = N }`: decoding fails on such an element; without them the
+    /// trip holds. Checked anyway, like a dump skip.
     Skip { skip: String, issue: Option<u32> },
 }
 
@@ -233,9 +246,13 @@ impl Manifest {
                              must reference its issue"
                         ));
                     }
-                    if entry.expect.dump.is_some() || entry.expect.roundtrip.is_some() {
+                    if entry.expect.dump.is_some()
+                        || entry.expect.roundtrip.is_some()
+                        || entry.expect.json.is_some()
+                    {
                         problems.push(format!(
-                            "{id}: no dump or roundtrip expectation for a file that fails to parse"
+                            "{id}: no dump, roundtrip or json expectation for a file that fails \
+                             to parse"
                         ));
                     }
                 }
@@ -254,9 +271,16 @@ impl Manifest {
                 Some(RoundTripExpect::Skip { skip, .. }) => Some(skip),
                 _ => None,
             };
+            let json_reason = match &entry.expect.json {
+                Some(JsonExpect::Lossy { lossy: why } | JsonExpect::Skip { skip: why, .. }) => {
+                    Some(why)
+                }
+                None => None,
+            };
             if dump_skip
                 .into_iter()
                 .chain(roundtrip_skip)
+                .chain(json_reason)
                 .any(|s| s.trim().is_empty())
             {
                 problems.push(format!("{id}: a skip must say why"));
@@ -272,7 +296,7 @@ pub fn is_sha256(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DumpExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect};
+    use super::{DumpExpect, JsonExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect};
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -289,7 +313,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 3
+            r#"schema = 4
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -366,6 +390,41 @@ expect = {{ {expect} }}
     }
 
     #[test]
+    fn json_exceptions_are_explicit_and_say_why() {
+        let file = |expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/a.dcm"
+source = "s"
+path = "a.dcm"
+sha256 = "{HASH_A}"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = {{ {expect} }}
+"#
+            ))
+        };
+        let manifest = parse(&file(r#"parse = "ok", json = { lossy = "x" }"#)).expect("valid");
+        assert!(matches!(
+            manifest.files[0].expect.json,
+            Some(JsonExpect::Lossy { .. })
+        ));
+        let manifest =
+            parse(&file(r#"parse = "ok", json = { skip = "x", issue = 41 }"#)).expect("valid");
+        assert!(matches!(
+            manifest.files[0].expect.json,
+            Some(JsonExpect::Skip {
+                issue: Some(41),
+                ..
+            })
+        ));
+        let err = parse(&file(r#"parse = "ok", json = { lossy = "" }"#)).unwrap_err();
+        assert!(err.contains("a skip must say why"), "{err}");
+        assert!(parse(&file(r#"parse = "ok", json = "exact""#)).is_err());
+    }
+
+    #[test]
     fn unknown_keys_are_rejected() {
         let text = with_files(&format!(
             r#"
@@ -429,7 +488,7 @@ expect = {{ parse = {{ error = "X" }}, roundtrip = {{ skip = " " }} }}
             "duplicate id",
             "unknown source nope",
             "same content as",
-            "no dump or roundtrip expectation",
+            "no dump, roundtrip or json expectation",
             "a skip must say why",
         ] {
             assert!(err.contains(expected), "missing {expected:?} in:\n{err}");
