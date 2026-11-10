@@ -1,0 +1,1279 @@
+use dicom_core::{Tag, Vr};
+use dicom_dictionary::tags;
+
+use super::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
+use crate::{DataElement, Dataset, EncapsulatedPixelData, SpecificCharacterSet, Value};
+
+fn decode(text: &str) -> Dataset<'static> {
+    JsonDecoder::new()
+        .dataset(text)
+        .unwrap_or_else(|e| panic!("{e}: {text}"))
+}
+
+/// The value field of `tag` in `set`.
+fn field<'s>(set: &'s Dataset<'_>, tag: Tag) -> &'s [u8] {
+    set.get(tag)
+        .and_then(DataElement::value_bytes)
+        .unwrap_or_else(|| panic!("{tag} has no byte value"))
+}
+
+/// The value field of the one attribute `{"<key>": attribute}` decodes to.
+fn one(tag: Tag, attribute: &str) -> Vec<u8> {
+    let text = format!("{{\"{}\":{attribute}}}", key(tag));
+    field(&decode(&text), tag).to_vec()
+}
+
+fn key(tag: Tag) -> String {
+    format!("{:04X}{:04X}", tag.group, tag.element)
+}
+
+/// The model error of `text`: the path, the tag, and the reason.
+fn invalid(text: &str) -> (Vec<(Tag, usize)>, Option<Tag>, Malformed) {
+    match JsonDecoder::new().dataset(text) {
+        Err(DecodeError::Invalid { path, tag, reason }) => (path, tag, reason),
+        other => panic!("expected a model error for {text}, got {other:?}"),
+    }
+}
+
+/// The reason `{"<key>": attribute}` is not the model.
+fn reason(tag: Tag, attribute: &str) -> Malformed {
+    let text = format!("{{\"{}\":{attribute}}}", key(tag));
+    let (path, at, reason) = invalid(&text);
+    assert!(path.is_empty());
+    assert_eq!(at, Some(tag), "{text}");
+    reason
+}
+
+/// The syntax error of `text`: line, column, reason.
+fn syntax(text: &str) -> (usize, usize, SyntaxError) {
+    match JsonDecoder::new().dataset(text) {
+        Err(DecodeError::Syntax {
+            line,
+            column,
+            reason,
+        }) => (line, column, reason),
+        other => panic!("expected a syntax error for {text:?}, got {other:?}"),
+    }
+}
+
+fn wrong(at: &'static str, index: Option<usize>, found: JsonKind) -> impl Fn(&Malformed) -> bool {
+    move |reason| {
+        matches!(reason, Malformed::WrongType { at: a, index: i, found: f, .. }
+            if *a == at && *i == index && *f == found)
+    }
+}
+
+#[test]
+fn strings_are_joined_with_backslashes_and_padded() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(
+        one(
+            tags::IMAGE_TYPE,
+            r#"{"vr":"CS","Value":["ORIGINAL","PRIMARY"]}"#
+        ),
+        b"ORIGINAL\\PRIMARY"
+    );
+    assert_eq!(
+        one(
+            tags::IMAGE_TYPE,
+            r#"{"vr":"CS","Value":["A",null,"",  "B"]}"#
+        ),
+        b"A\\\\\\B ",
+        "null and the empty string are empty values"
+    );
+    assert_eq!(
+        one(tags::SOP_INSTANCE_UID, r#"{"vr":"UI","Value":["1.2.3"]}"#),
+        b"1.2.3\0",
+        "UI pads with NUL"
+    );
+    assert_eq!(
+        one(tags::INSTITUTION_NAME, r#"{"vr":"LO","Value":[" a b "]}"#),
+        b" a b  ",
+        "spaces are kept as written"
+    );
+    assert_eq!(
+        one(
+            tags::PATIENT_COMMENTS,
+            r#"{"vr":"LT","Value":["C:\\dir\\file"]}"#
+        ),
+        b"C:\\dir\\file ",
+        "LT is single-valued and may hold a backslash"
+    );
+    assert_eq!(
+        one(tags::RETRIEVE_URL, r#"{"vr":"UR","Value":["http://a/b"]}"#),
+        b"http://a/b"
+    );
+    assert_eq!(
+        one(tags::IMAGE_TYPE, r#"{"vr":"CS","Value":[null]}"#),
+        b"",
+        "one empty value"
+    );
+}
+
+#[test]
+fn a_value_holding_the_delimiter_or_too_many_single_values_is_malformed() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(
+        reason(
+            tags::INSTITUTION_NAME,
+            r#"{"vr":"LO","Value":["a","b\\c"]}"#
+        ),
+        Malformed::Backslash { index: 1 }
+    );
+    assert_eq!(
+        reason(tags::PATIENT_COMMENTS, r#"{"vr":"LT","Value":["a","b"]}"#),
+        Malformed::NotSingleValued { count: 2 }
+    );
+    assert_eq!(
+        reason(tags::RETRIEVE_URL, r#"{"vr":"UR","Value":["a",null]}"#),
+        Malformed::NotSingleValued { count: 2 }
+    );
+    // Under JIS X 0201 the yen sign is 05/12.
+    let text =
+        r#"{"00080005":{"vr":"CS","Value":["ISO_IR 13"]},"00080080":{"vr":"LO","Value":["A¥B"]}}"#;
+    assert_eq!(
+        invalid(text),
+        (
+            vec![],
+            Some(tags::INSTITUTION_NAME),
+            Malformed::Backslash { index: 0 }
+        )
+    );
+    let text =
+        r#"{"00080005":{"vr":"CS","Value":["ISO_IR 13"]},"00104000":{"vr":"LT","Value":["A¥B"]}}"#;
+    assert_eq!(field(&decode(text), tags::PATIENT_COMMENTS), b"A\\B ");
+}
+
+#[test]
+fn string_values_must_be_strings_or_null() {
+    // Covers: REQ-OBJ-0015
+    let r = reason(tags::INSTITUTION_NAME, r#"{"vr":"LO","Value":["a",1]}"#);
+    assert!(wrong("Value", Some(1), JsonKind::Number)(&r), "{r:?}");
+    let r = reason(tags::INSTITUTION_NAME, r#"{"vr":"LO","Value":[["a"]]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::Array)(&r), "{r:?}");
+    let r = reason(tags::INSTITUTION_NAME, r#"{"vr":"LO","Value":"a"}"#);
+    assert!(wrong("Value", None, JsonKind::String)(&r), "{r:?}");
+    let r = reason(tags::INSTITUTION_NAME, r#"{"vr":"LO","Value":[true]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::Boolean)(&r), "{r:?}");
+}
+
+#[test]
+fn decimal_and_integer_strings_keep_the_text_of_their_numbers() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(
+        one(
+            tags::PIXEL_SPACING,
+            r#"{"vr":"DS","Value":[1.50E+02,0.5,-0]}"#
+        ),
+        b"1.50E+02\\0.5\\-0 ",
+        "the lexeme, not a float's rendering"
+    );
+    assert_eq!(
+        one(
+            tags::PIXEL_SPACING,
+            r#"{"vr":"DS","Value":[0.1000000000000000055511151231257827]}"#
+        ),
+        b"0.1000000000000000055511151231257827",
+        "no digit lost"
+    );
+    assert_eq!(
+        one(
+            tags::PIXEL_SPACING,
+            r#"{"vr":"DS","Value":["n/a",null," 1.5"]}"#
+        ),
+        b"n/a\\\\ 1.5 ",
+        "strings as written"
+    );
+    assert_eq!(
+        one(
+            tags::REFERENCED_FRAME_NUMBER,
+            r#"{"vr":"IS","Value":[4,"+005",942]}"#
+        ),
+        b"4\\+005\\942"
+    );
+    let r = reason(tags::PIXEL_SPACING, r#"{"vr":"DS","Value":[{}]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::Object)(&r), "{r:?}");
+}
+
+#[test]
+fn binary_integers_are_in_range_and_little_endian() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(
+        one(tags::ROWS, r#"{"vr":"US","Value":[512,0,65535]}"#),
+        [0x00, 0x02, 0, 0, 0xFF, 0xFF]
+    );
+    assert_eq!(
+        one(tags::TAG_ANGLE_SECOND_AXIS, r#"{"vr":"SS","Value":[-2]}"#),
+        (-2_i16).to_le_bytes()
+    );
+    assert_eq!(
+        one(
+            tags::INTEGER_NUMERIC_VALUE,
+            r#"{"vr":"SL","Value":[-2147483648]}"#
+        ),
+        i32::MIN.to_le_bytes()
+    );
+    assert_eq!(
+        one(
+            tags::RTV_FLOW_RTP_SAMPLING_RATE,
+            r#"{"vr":"UL","Value":[4294967295]}"#
+        ),
+        u32::MAX.to_le_bytes()
+    );
+    assert_eq!(
+        reason(tags::ROWS, r#"{"vr":"US","Value":[65536]}"#),
+        Malformed::OutOfRange { index: 0 }
+    );
+    assert_eq!(
+        reason(tags::ROWS, r#"{"vr":"US","Value":[1,-1]}"#),
+        Malformed::OutOfRange { index: 1 }
+    );
+    assert_eq!(
+        reason(
+            tags::ROWS,
+            r#"{"vr":"US","Value":[99999999999999999999999999999999999999999]}"#
+        ),
+        Malformed::OutOfRange { index: 0 }
+    );
+    assert_eq!(
+        reason(tags::ROWS, r#"{"vr":"US","Value":[1.5]}"#),
+        Malformed::NotAnInteger { index: 0 }
+    );
+    assert_eq!(
+        reason(tags::ROWS, r#"{"vr":"US","Value":[1e2]}"#),
+        Malformed::NotAnInteger { index: 0 }
+    );
+    let r = reason(tags::ROWS, r#"{"vr":"US","Value":["512"]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::String)(&r), "{r:?}");
+    let r = reason(tags::ROWS, r#"{"vr":"US","Value":[null]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::Null)(&r), "{r:?}");
+}
+
+#[test]
+fn very_long_integers_are_exact_as_strings_or_numbers() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(
+        one(
+            tags::SELECTOR_SV_VALUE,
+            r#"{"vr":"SV","Value":["-9223372036854775808",9223372036854775807]}"#
+        ),
+        [i64::MIN.to_le_bytes(), i64::MAX.to_le_bytes()].concat()
+    );
+    assert_eq!(
+        one(
+            tags::FILE_OFFSET_IN_CONTAINER,
+            r#"{"vr":"UV","Value":["18446744073709551615",9007199254740993]}"#
+        ),
+        [
+            u64::MAX.to_le_bytes(),
+            9_007_199_254_740_993_u64.to_le_bytes()
+        ]
+        .concat(),
+        "beyond 2^53, no f64 in between"
+    );
+    assert_eq!(
+        reason(
+            tags::FILE_OFFSET_IN_CONTAINER,
+            r#"{"vr":"UV","Value":["-1"]}"#
+        ),
+        Malformed::OutOfRange { index: 0 }
+    );
+    assert_eq!(
+        reason(
+            tags::SELECTOR_SV_VALUE,
+            r#"{"vr":"SV","Value":["9223372036854775808"]}"#
+        ),
+        Malformed::OutOfRange { index: 0 }
+    );
+    assert_eq!(
+        reason(tags::SELECTOR_SV_VALUE, r#"{"vr":"SV","Value":["+1"]}"#),
+        Malformed::NotAnInteger { index: 0 }
+    );
+    assert_eq!(
+        reason(tags::SELECTOR_SV_VALUE, r#"{"vr":"SV","Value":[" 1"]}"#),
+        Malformed::NotAnInteger { index: 0 }
+    );
+}
+
+#[test]
+fn floats_are_the_nearest_value_and_the_strings_of_nan_and_the_infinities() {
+    // Covers: REQ-OBJ-0015
+    let bytes = one(
+        tags::EXAMINED_BODY_THICKNESS,
+        r#"{"vr":"FL","Value":[0.1,"NaN","Infinity","-Infinity",-0,1e-50]}"#,
+    );
+    let values: Vec<f32> = bytes
+        .chunks_exact(4)
+        .map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap()))
+        .collect();
+    assert_eq!(
+        values[0].to_bits(),
+        0.1_f32.to_bits(),
+        "rounded once, to f32"
+    );
+    assert!(values[1].is_nan());
+    assert_eq!(values[2].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(values[3].to_bits(), f32::NEG_INFINITY.to_bits());
+    assert_eq!(values[4].to_bits(), (-0.0_f32).to_bits());
+    assert_eq!(values[5].to_bits(), 0, "underflow rounds to zero");
+    assert_eq!(
+        one(
+            tags::TIME_RANGE,
+            r#"{"vr":"FD","Value":[1.7976931348623157e308]}"#
+        ),
+        f64::MAX.to_le_bytes()
+    );
+    assert_eq!(
+        reason(
+            tags::EXAMINED_BODY_THICKNESS,
+            r#"{"vr":"FL","Value":[1e39]}"#
+        ),
+        Malformed::OutOfRange { index: 0 }
+    );
+    assert_eq!(
+        reason(tags::TIME_RANGE, r#"{"vr":"FD","Value":[1,-1e309]}"#),
+        Malformed::OutOfRange { index: 1 }
+    );
+    let r = reason(tags::TIME_RANGE, r#"{"vr":"FD","Value":["nan"]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::String)(&r), "{r:?}");
+    let r = reason(tags::TIME_RANGE, r#"{"vr":"FD","Value":["1.5"]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::String)(&r), "{r:?}");
+}
+
+#[test]
+fn attribute_tags_are_eight_uppercase_hex_digits() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(
+        one(
+            tags::DIMENSION_INDEX_POINTER,
+            r#"{"vr":"AT","Value":["0020000D","7FE00010"]}"#
+        ),
+        [0x20, 0x00, 0x0D, 0x00, 0xE0, 0x7F, 0x10, 0x00]
+    );
+    for bad in ["0020000d", "0020000", "(0020,000D)", "0020000DD", ""] {
+        let attribute = format!(r#"{{"vr":"AT","Value":["7FE00010","{bad}"]}}"#);
+        assert_eq!(
+            reason(tags::DIMENSION_INDEX_POINTER, &attribute),
+            Malformed::BadAttributeTag { index: 1 },
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn person_names_join_their_groups_dropping_empty_ones_at_the_end() {
+    // Covers: REQ-OBJ-0015
+    let utf8 = |attribute: &str| {
+        let text = format!(
+            r#"{{"00080005":{{"vr":"CS","Value":["ISO_IR 192"]}},"00100010":{attribute}}}"#
+        );
+        field(&decode(&text), tags::PATIENT_NAME).to_vec()
+    };
+    assert_eq!(
+        utf8(
+            r#"{"vr":"PN","Value":[{"Alphabetic":"Yamada^Tarou","Ideographic":"山田^太郎","Phonetic":"やまだ^たろう"}]}"#
+        ),
+        "Yamada^Tarou=山田^太郎=やまだ^たろう".as_bytes()
+    );
+    assert_eq!(
+        utf8(r#"{"vr":"PN","Value":[{"Ideographic":"山田"}]}"#),
+        "=山田 ".as_bytes(),
+        "an empty group before one that is not stays"
+    );
+    assert_eq!(
+        utf8(r#"{"vr":"PN","Value":[{"Alphabetic":"A","Ideographic":"","Phonetic":""}]}"#),
+        b"A ",
+        "empty groups at the end are left out"
+    );
+    assert_eq!(
+        utf8(r#"{"vr":"PN","Value":[null,{},{"Alphabetic":"B"}]}"#),
+        b"\\\\B ",
+        "null and an object without groups are empty values"
+    );
+    assert_eq!(
+        utf8(r#"{"vr":"PN","Value":[{"Alphabetic":"A","Phonetic":"C=D=E"}]}"#),
+        b"A==C=D=E",
+        "Phonetic may carry the groups beyond the third, as the encoder writes them"
+    );
+    assert_eq!(
+        reason(
+            tags::PATIENT_NAME,
+            r#"{"vr":"PN","Value":[{"Alphabetic":"A=B"}]}"#
+        ),
+        Malformed::GroupDelimiter { index: 0 }
+    );
+    assert_eq!(
+        reason(
+            tags::PATIENT_NAME,
+            r#"{"vr":"PN","Value":[null,{"Ideographic":"=B"}]}"#
+        ),
+        Malformed::GroupDelimiter { index: 1 }
+    );
+    assert_eq!(
+        reason(
+            tags::PATIENT_NAME,
+            r#"{"vr":"PN","Value":[{"alphabetic":"A"}]}"#
+        ),
+        Malformed::UnknownPersonNameGroup {
+            index: 0,
+            name: "alphabetic".into()
+        }
+    );
+    assert_eq!(
+        reason(
+            tags::PATIENT_NAME,
+            r#"{"vr":"PN","Value":[{"Alphabetic":"A","Alphabetic":"B"}]}"#
+        ),
+        Malformed::DuplicateMember {
+            name: "Alphabetic".into()
+        }
+    );
+    let r = reason(
+        tags::PATIENT_NAME,
+        r#"{"vr":"PN","Value":[{"Ideographic":["A"]}]}"#,
+    );
+    assert!(wrong("Ideographic", Some(0), JsonKind::Array)(&r), "{r:?}");
+    let r = reason(tags::PATIENT_NAME, r#"{"vr":"PN","Value":["DOE^JOHN"]}"#);
+    assert!(wrong("Value", Some(0), JsonKind::String)(&r), "{r:?}");
+}
+
+#[test]
+fn sequences_hold_their_items_in_order_with_empty_ones() {
+    // Covers: REQ-OBJ-0015
+    let set = decode(
+        r#"{"00081140":{"vr":"SQ","Value":[{"00081155":{"vr":"UI","Value":["1.2"]}},{}]},"00101002":{"vr":"SQ"}}"#,
+    );
+    let items = set
+        .get(tags::REFERENCED_IMAGE_SEQUENCE)
+        .and_then(DataElement::items)
+        .unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(
+        field(&items[0], tags::REFERENCED_SOP_INSTANCE_UID),
+        b"1.2\0"
+    );
+    assert!(items[1].is_empty());
+    let empty = set.get(tags::OTHER_PATIENT_I_DS_SEQUENCE).unwrap();
+    assert_eq!(empty.vr, Vr::Sq);
+    assert_eq!(
+        empty.items(),
+        Some(&[][..]),
+        "an empty sequence, not a byte value"
+    );
+
+    let r = reason(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        r#"{"vr":"SQ","Value":[{},null]}"#,
+    );
+    assert!(wrong("Value", Some(1), JsonKind::Null)(&r), "{r:?}");
+}
+
+#[test]
+fn an_attribute_without_a_value_member_is_empty() {
+    // Covers: REQ-OBJ-0015
+    let set = decode(r#"{"00100010":{"vr":"PN"},"00280010":{"vr":"US"},"7FE00010":{"vr":"OB"}}"#);
+    for tag in [tags::PATIENT_NAME, tags::ROWS, tags::PIXEL_DATA] {
+        assert_eq!(field(&set, tag), b"", "{tag}");
+    }
+    assert_eq!(set.get(tags::ROWS).unwrap().vr, Vr::Us);
+}
+
+#[test]
+fn an_empty_value_member_is_malformed() {
+    // Covers: REQ-OBJ-0015
+    for (vr, member) in [
+        ("LO", "\"Value\":[]"),
+        ("SQ", "\"Value\":[]"),
+        ("US", "\"Value\":[]"),
+    ] {
+        assert_eq!(
+            reason(tags::PATIENT_ID, &format!(r#"{{"vr":"{vr}",{member}}}"#)),
+            Malformed::EmptyValue { member: "Value" },
+            "{vr}"
+        );
+    }
+    assert_eq!(
+        reason(tags::PIXEL_DATA, r#"{"vr":"OB","InlineBinary":""}"#),
+        Malformed::EmptyValue {
+            member: "InlineBinary"
+        }
+    );
+}
+
+#[test]
+fn inline_binary_is_padded_base64() {
+    // Covers: REQ-OBJ-0015
+    // RFC 4648 §10.
+    for (text, bytes) in [
+        ("Zg==", &b"f"[..]),
+        ("Zm8=", b"fo"),
+        ("Zm9v", b"foo"),
+        ("Zm9vYg==", b"foob"),
+        ("Zm9vYmE=", b"fooba"),
+        ("Zm9vYmFy", b"foobar"),
+        ("+/+/", b"\xFB\xFF\xBF"),
+    ] {
+        assert_eq!(
+            one(
+                tags::SELECTOR_UN_VALUE,
+                &format!(r#"{{"vr":"UN","InlineBinary":"{text}"}}"#)
+            ),
+            bytes,
+            "{text}"
+        );
+    }
+    for (text, offset) in [
+        ("Zg", 2),
+        ("Zg=", 3),
+        ("Zh==", 1),
+        ("Zm9=", 2),
+        ("Z===", 1),
+        ("Zg==Zg==", 2),
+        ("Zm 9", 2),
+        ("Zm-v", 2),
+        ("Zm9v\n", 5),
+    ] {
+        let attribute = format!(
+            r#"{{"vr":"OB","InlineBinary":"{}"}}"#,
+            text.replace('\n', "\\n")
+        );
+        assert_eq!(
+            reason(tags::FILE_META_INFORMATION_VERSION, &attribute),
+            Malformed::Base64 { offset },
+            "{text:?}"
+        );
+    }
+}
+
+/// The value field of encapsulated Pixel Data: offset table, fragments, delimiter.
+fn item_stream(offsets: &[u32], fragments: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut item = |tag: Tag, content: &[u8]| {
+        bytes.extend_from_slice(&tag.group.to_le_bytes());
+        bytes.extend_from_slice(&tag.element.to_le_bytes());
+        bytes.extend_from_slice(&u32::try_from(content.len()).unwrap().to_le_bytes());
+        bytes.extend_from_slice(content);
+    };
+    let table: Vec<u8> = offsets.iter().flat_map(|o| o.to_le_bytes()).collect();
+    item(tags::ITEM, &table);
+    for fragment in fragments {
+        item(tags::ITEM, fragment);
+    }
+    item(tags::SEQUENCE_DELIMITATION_ITEM, &[]);
+    bytes
+}
+
+fn base64(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    let mut encoder = super::super::Base64::default();
+    encoder.feed(bytes, &mut text).unwrap();
+    encoder.finish(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn pixel_data_that_is_an_item_stream_is_encapsulated() {
+    // Covers: REQ-OBJ-0015
+    let stream = item_stream(&[0, 18], &[b"abcdefghij", b"xyz"]);
+    let set = decode(&format!(
+        r#"{{"7FE00010":{{"vr":"OB","InlineBinary":"{}"}}}}"#,
+        base64(&stream)
+    ));
+    assert_eq!(
+        set.get(tags::PIXEL_DATA).unwrap().value,
+        Value::Encapsulated(EncapsulatedPixelData::new(
+            vec![0, 18],
+            [&b"abcdefghij"[..], b"xyz"]
+        ))
+    );
+    let empty = item_stream(&[], &[]);
+    let set = decode(&format!(
+        r#"{{"7FE00010":{{"vr":"OW","InlineBinary":"{}"}}}}"#,
+        base64(&empty)
+    ));
+    assert_eq!(
+        set.get(tags::PIXEL_DATA).unwrap().value,
+        Value::Encapsulated(EncapsulatedPixelData::default()),
+        "OW too, and no fragments"
+    );
+
+    // Anything else is native.
+    let mut trailing = stream.clone();
+    trailing.push(0);
+    let mut odd_table = item_stream(&[], &[b"ab"]);
+    odd_table[4] = 2; // a table of two bytes: the fragment item's tag is in it
+    let mut undefined = item_stream(&[], &[b"ab"]);
+    undefined[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut delimiter_length = item_stream(&[], &[]);
+    let at = delimiter_length.len() - 4;
+    delimiter_length[at] = 1;
+    for (name, bytes, vr, key) in [
+        ("bytes after the delimiter", &trailing, "OB", "7FE00010"),
+        (
+            "a table not of 32-bit offsets",
+            &odd_table,
+            "OB",
+            "7FE00010",
+        ),
+        (
+            "a fragment of undefined length",
+            &undefined,
+            "OB",
+            "7FE00010",
+        ),
+        (
+            "a delimiter with a length",
+            &delimiter_length,
+            "OB",
+            "7FE00010",
+        ),
+        (
+            "truncated",
+            &stream[..stream.len() - 1].to_vec(),
+            "OB",
+            "7FE00010",
+        ),
+        ("UN", &stream, "UN", "7FE00010"),
+        ("another tag", &stream, "OB", "00420011"),
+    ] {
+        let text = format!(
+            r#"{{"{key}":{{"vr":"{vr}","InlineBinary":"{}"}}}}"#,
+            base64(bytes)
+        );
+        let set = decode(&text);
+        let element = set.iter().next().unwrap();
+        assert_eq!(element.value_bytes(), Some(&bytes[..]), "{name}");
+    }
+}
+
+#[test]
+fn bulk_data_uris_are_resolved_with_the_item_path() {
+    // Covers: REQ-OBJ-0015
+    let text = r#"{"00104000":{"vr":"LT","BulkDataURI":"text"},"00283010":{"vr":"SQ","Value":[{},{"00283006":{"vr":"OW","BulkDataURI":"lut"}}]},"7FE00010":{"vr":"OB","BulkDataURI":"pixels"}}"#;
+    let stream = item_stream(&[], &[b"jpeg"]);
+    let calls = std::cell::RefCell::new(Vec::new());
+    let resolver = |path: &[(Tag, usize)], tag: Tag, vr: Vr, uri: &str| {
+        calls
+            .borrow_mut()
+            .push((path.to_vec(), tag, vr, uri.to_owned()));
+        match uri {
+            "lut" => Ok(vec![1, 0, 2, 0]),
+            "text" => Ok(b"C:\\dir".to_vec()),
+            "pixels" => Ok(stream.clone()),
+            _ => Err("unknown".into()),
+        }
+    };
+    let set = JsonDecoder::new()
+        .bulk_data(&resolver)
+        .dataset(text)
+        .unwrap();
+    assert_eq!(
+        calls.into_inner(),
+        [
+            (vec![], tags::PATIENT_COMMENTS, Vr::Lt, "text".to_owned()),
+            (
+                vec![(tags::VOILUT_SEQUENCE, 1)],
+                tags::LUT_DATA,
+                Vr::Ow,
+                "lut".to_owned()
+            ),
+            (vec![], tags::PIXEL_DATA, Vr::Ob, "pixels".to_owned()),
+        ]
+    );
+    let lut = set
+        .get_path(&[(tags::VOILUT_SEQUENCE, 1)], tags::LUT_DATA)
+        .unwrap();
+    assert_eq!(lut.value_bytes(), Some(&[1, 0, 2, 0][..]));
+    assert_eq!(
+        field(&set, tags::PATIENT_COMMENTS),
+        b"C:\\dir",
+        "LT keeps its backslash"
+    );
+    assert!(matches!(
+        set.get(tags::PIXEL_DATA).unwrap().value,
+        Value::Encapsulated(_)
+    ));
+
+    // Without a resolver, or when it fails.
+    let text = r#"{"00283010":{"vr":"SQ","Value":[{"00283006":{"vr":"OW","BulkDataURI":"lut"}}]}}"#;
+    match JsonDecoder::new().dataset(text) {
+        Err(error @ DecodeError::UnresolvedBulkData { .. }) => {
+            assert_eq!(
+                error.to_string(),
+                r#"(0028,3010)[0] > (0028,3006): no resolver for the BulkDataURI "lut""#
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let failing = |_: &[(Tag, usize)], _: Tag, _: Vr, _: &str| Err("gone".into());
+    match JsonDecoder::new().bulk_data(&failing).dataset(text) {
+        Err(DecodeError::BulkData {
+            path,
+            tag,
+            uri,
+            source,
+        }) => {
+            assert_eq!(path, [(tags::VOILUT_SEQUENCE, 0)]);
+            assert_eq!(tag, tags::LUT_DATA);
+            assert_eq!(uri, "lut");
+            assert_eq!(source.to_string(), "gone");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn bulk_data_of_character_set_dependent_vrs_is_utf_8_encoded_like_values() {
+    // Covers: REQ-OBJ-0015
+    let resolve = |text: &str, bytes: &'static [u8]| {
+        let resolver = move |_: &[(Tag, usize)], _: Tag, _: Vr, _: &str| Ok(bytes.to_vec());
+        JsonDecoder::new().bulk_data(&resolver).dataset(text)
+    };
+    let latin1 = r#"{"00080005":{"vr":"CS","Value":["ISO_IR 100"]},"00104000":{"vr":"LT","BulkDataURI":"x"}}"#;
+    let set = resolve(latin1, "Müller\\ü".as_bytes()).unwrap();
+    assert_eq!(
+        field(&set, tags::PATIENT_COMMENTS),
+        b"M\xFCller\\\xFC",
+        "UTF-8 in, ISO 8859-1 out; LT keeps the backslash"
+    );
+    let uc = r#"{"00080005":{"vr":"CS","Value":["ISO_IR 100"]},"00080119":{"vr":"UC","BulkDataURI":"x"}}"#;
+    let set = resolve(uc, "Ä\\B".as_bytes()).unwrap();
+    assert_eq!(
+        field(&set, tags::LONG_CODE_VALUE),
+        b"\xC4\\B ",
+        "UC split into values on the backslash"
+    );
+    assert!(matches!(
+        resolve(latin1, b"M\xFCller"),
+        Err(DecodeError::Invalid {
+            reason: Malformed::BulkDataNotUtf8 { offset: 1 },
+            ..
+        })
+    ));
+    assert!(matches!(
+        resolve(latin1, "山".as_bytes()),
+        Err(DecodeError::Invalid {
+            reason: Malformed::Unencodable {
+                index: 0,
+                offset: 0
+            },
+            ..
+        })
+    ));
+    // Other VRs: the value field as given.
+    let ds = r#"{"00080005":{"vr":"CS","Value":["ISO_IR 100"]},"00280030":{"vr":"DS","BulkDataURI":"x"}}"#;
+    assert_eq!(
+        field(&resolve(ds, b"1.5\\2").unwrap(), tags::PIXEL_SPACING),
+        b"1.5\\2"
+    );
+    let un = r#"{"0072006D":{"vr":"UN","BulkDataURI":"x"}}"#;
+    assert_eq!(
+        field(&resolve(un, b"M\xFC").unwrap(), tags::SELECTOR_UN_VALUE),
+        b"M\xFC",
+        "UN: the source bytes"
+    );
+}
+
+#[test]
+fn value_members_are_those_the_vr_allows() {
+    // Covers: REQ-OBJ-0015
+    for (vr, member) in [
+        ("PN", "BulkDataURI"),
+        ("SQ", "BulkDataURI"),
+        ("UI", "BulkDataURI"),
+        ("AT", "BulkDataURI"),
+        ("LO", "BulkDataURI"),
+        ("SQ", "InlineBinary"),
+        ("US", "InlineBinary"),
+        ("LT", "InlineBinary"),
+    ] {
+        let attribute = format!(r#"{{"vr":"{vr}","{member}":"AAAA"}}"#);
+        assert!(
+            matches!(
+                reason(tags::PATIENT_ID, &attribute),
+                Malformed::NotAllowed { member: m, vr: v } if m == member && v.code() == vr
+            ),
+            "{attribute}"
+        );
+    }
+    for vr in ["OB", "OD", "OF", "OL", "OV", "OW", "UN"] {
+        let attribute = format!(r#"{{"vr":"{vr}","Value":["AAAA"]}}"#);
+        assert!(
+            matches!(
+                reason(tags::PATIENT_ID, &attribute),
+                Malformed::NotAllowed {
+                    member: "Value",
+                    ..
+                }
+            ),
+            "{attribute}"
+        );
+    }
+    assert_eq!(
+        reason(
+            tags::PIXEL_DATA,
+            r#"{"vr":"OB","InlineBinary":"AAAA","BulkDataURI":"x"}"#
+        ),
+        Malformed::ConflictingValues
+    );
+    assert_eq!(
+        reason(
+            tags::PATIENT_ID,
+            r#"{"vr":"LO","Value":["a"],"BulkDataURI":"x"}"#
+        ),
+        Malformed::ConflictingValues
+    );
+    let r = reason(tags::PIXEL_DATA, r#"{"vr":"OB","InlineBinary":["AAAA"]}"#);
+    assert!(wrong("InlineBinary", None, JsonKind::Array)(&r), "{r:?}");
+    let r = reason(tags::PIXEL_DATA, r#"{"vr":"OB","BulkDataURI":null}"#);
+    assert!(wrong("BulkDataURI", None, JsonKind::Null)(&r), "{r:?}");
+}
+
+#[test]
+fn attribute_objects_have_a_known_vr_and_known_members_once() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(
+        reason(tags::PATIENT_ID, r#"{"Value":["a"]}"#),
+        Malformed::MissingVr
+    );
+    assert_eq!(
+        reason(tags::PATIENT_ID, r#"{"vr":"XX"}"#),
+        Malformed::UnknownVr { vr: "XX".into() }
+    );
+    assert_eq!(
+        reason(tags::PATIENT_ID, r#"{"vr":"lo"}"#),
+        Malformed::UnknownVr { vr: "lo".into() }
+    );
+    let r = reason(tags::PATIENT_ID, r#"{"vr":7}"#);
+    assert!(wrong("vr", None, JsonKind::Number)(&r), "{r:?}");
+    assert_eq!(
+        reason(tags::PATIENT_ID, r#"{"vr":"LO","vr":"LO"}"#),
+        Malformed::DuplicateMember { name: "vr".into() }
+    );
+    assert_eq!(
+        reason(
+            tags::PATIENT_ID,
+            r#"{"vr":"LO","Value":["a"],"Value":["b"]}"#
+        ),
+        Malformed::DuplicateMember {
+            name: "Value".into()
+        }
+    );
+    assert_eq!(
+        reason(tags::PATIENT_ID, r#"{"vr":"LO","value":["a"]}"#),
+        Malformed::UnknownMember {
+            name: "value".into()
+        }
+    );
+    assert_eq!(
+        reason(tags::PATIENT_ID, r#"{"vr":"LO","PrivateCreator":"x"}"#),
+        Malformed::UnknownMember {
+            name: "PrivateCreator".into()
+        }
+    );
+    let r = reason(tags::PATIENT_ID, r#"["LO"]"#);
+    assert!(wrong("attribute", None, JsonKind::Array)(&r), "{r:?}");
+}
+
+#[test]
+fn the_vr_may_come_after_the_value() {
+    // Covers: REQ-OBJ-0015
+    let set = decode(
+        r#"{"00081140":{"Value":[{"00081155":{"Value":["1.2"],"vr":"UI"}}],"vr":"SQ"},"00280010":{"Value":[2],"vr":"US"}}"#,
+    );
+    assert_eq!(
+        set.get_path(
+            &[(tags::REFERENCED_IMAGE_SEQUENCE, 0)],
+            tags::REFERENCED_SOP_INSTANCE_UID
+        )
+        .and_then(DataElement::value_bytes),
+        Some(&b"1.2\0"[..])
+    );
+    assert_eq!(field(&set, tags::ROWS), [2, 0]);
+    // What follows the skipped value is still read.
+    assert_eq!(
+        reason(tags::ROWS, r#"{"Value":[2],"vr":"US","x":1}"#),
+        Malformed::UnknownMember { name: "x".into() }
+    );
+    assert_eq!(
+        reason(tags::ROWS, r#"{"Value":[70000],"vr":"US"}"#),
+        Malformed::OutOfRange { index: 0 }
+    );
+}
+
+#[test]
+fn item_and_delimitation_tags_are_no_attributes() {
+    // Covers: REQ-OBJ-0015
+    for tag in [
+        tags::ITEM,
+        tags::ITEM_DELIMITATION_ITEM,
+        tags::SEQUENCE_DELIMITATION_ITEM,
+    ] {
+        let text = format!(r#"{{"{}":{{"vr":"UN"}}}}"#, key(tag));
+        assert_eq!(
+            invalid(&text),
+            (vec![], Some(tag), Malformed::ItemTag),
+            "{tag}"
+        );
+        let nested = format!(
+            r#"{{"00081140":{{"vr":"SQ","Value":[{{"{}":{{"vr":"UN","InlineBinary":"AAAA"}}}}]}}}}"#,
+            key(tag)
+        );
+        assert_eq!(
+            invalid(&nested),
+            (
+                vec![(tags::REFERENCED_IMAGE_SEQUENCE, 0)],
+                Some(tag),
+                Malformed::ItemTag
+            )
+        );
+    }
+}
+
+#[test]
+fn keys_are_tags_in_ascending_order_without_group_lengths() {
+    // Covers: REQ-OBJ-0015
+    for key in [
+        "0010001",
+        "00100010A",
+        "0010001f",
+        "0x100010",
+        "",
+        "(0010,0010)",
+    ] {
+        let (path, tag, reason) = invalid(&format!(r#"{{"{key}":{{"vr":"LO"}}}}"#));
+        assert!(path.is_empty() && tag.is_none());
+        assert_eq!(reason, Malformed::BadKey { key: key.into() });
+    }
+    assert_eq!(
+        invalid(r#"{"00100020":{"vr":"LO"},"00100010":{"vr":"PN"}}"#),
+        (
+            vec![],
+            Some(tags::PATIENT_NAME),
+            Malformed::KeyOrder {
+                previous: tags::PATIENT_ID
+            }
+        )
+    );
+    assert_eq!(
+        invalid(r#"{"00100020":{"vr":"LO"},"00100020":{"vr":"LO"}}"#),
+        (vec![], Some(tags::PATIENT_ID), Malformed::DuplicateKey)
+    );
+    assert_eq!(
+        invalid(r#"{"00080000":{"vr":"UL","Value":[0]}}"#),
+        (
+            vec![],
+            Some(Tag::new(0x0008, 0x0000)),
+            Malformed::GroupLength
+        )
+    );
+    // Letters sort after digits, as the tags do.
+    let set = decode(r#"{"0020000D":{"vr":"UI"},"00200010":{"vr":"SH"},"7FE00010":{"vr":"OB"}}"#);
+    assert_eq!(set.len(), 3);
+}
+
+#[test]
+fn errors_name_the_item_they_are_in() {
+    // Covers: REQ-OBJ-0015
+    let text = r#"{"00081140":{"vr":"SQ","Value":[{},{"00081155":{"vr":"UI","Value":[1]}}]}}"#;
+    let error = JsonDecoder::new().dataset(text).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "(0008,1140)[1] > (0008,1155): Value[0]: expected a string or null, found a number"
+    );
+    let (path, tag, _) = invalid(text);
+    assert_eq!(path, [(tags::REFERENCED_IMAGE_SEQUENCE, 1)]);
+    assert_eq!(tag, Some(tags::REFERENCED_SOP_INSTANCE_UID));
+
+    let error = JsonDecoder::new()
+        .dataset(r#"{"00081140":{"vr":"SQ","Value":[{"x":{}}]}}"#)
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        r#"(0008,1140)[0] > the key "x" is not a tag as eight uppercase hexadecimal digits"#
+    );
+    let error = JsonDecoder::new()
+        .dataset(r#"{"00100010":{"vr":"PN","Value":[{"Phonetic":1}]}}"#)
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "(0010,0010): Value[0].Phonetic: expected a string, found a number"
+    );
+}
+
+#[test]
+fn the_document_is_an_object_or_an_array_of_them() {
+    // Covers: REQ-OBJ-0015
+    for (text, found) in [
+        ("[]", JsonKind::Array),
+        ("null", JsonKind::Null),
+        ("\"{}\"", JsonKind::String),
+    ] {
+        let (_, tag, r) = invalid(text);
+        assert_eq!(tag, None);
+        assert!(wrong("$", None, found)(&r), "{r:?}");
+    }
+    match JsonDecoder::new().datasets("[{},[]]") {
+        Err(DecodeError::Invalid {
+            tag: None, reason, ..
+        }) => {
+            assert!(wrong("$", Some(1), JsonKind::Array)(&reason), "{reason:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    match JsonDecoder::new().datasets("{}") {
+        Err(DecodeError::Invalid {
+            tag: None, reason, ..
+        }) => {
+            assert!(wrong("$", None, JsonKind::Object)(&reason), "{reason:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(JsonDecoder::new().datasets(" [ ] ").unwrap(), []);
+    assert_eq!(decode(" { } \n"), Dataset::new());
+}
+
+#[test]
+fn text_that_is_not_json_is_a_syntax_error_at_its_line_and_column() {
+    // Covers: REQ-OBJ-0015
+    assert_eq!(syntax(""), (1, 1, SyntaxError::UnexpectedEnd));
+    assert_eq!(syntax("{"), (1, 2, SyntaxError::UnexpectedEnd));
+    assert_eq!(
+        syntax("{}\n  x"),
+        (2, 3, SyntaxError::Unexpected { found: 'x' }),
+        "nothing after the value"
+    );
+    assert_eq!(
+        syntax("{\n\"00100010\":{\"vr\":\"PN\",}}"),
+        (2, 23, SyntaxError::Unexpected { found: '}' }),
+        "a trailing comma"
+    );
+    assert_eq!(
+        syntax(r#"{"00100010" {}}"#),
+        (1, 13, SyntaxError::Unexpected { found: '{' })
+    );
+    assert_eq!(
+        syntax("{'00100010':{}}"),
+        (1, 2, SyntaxError::Unexpected { found: '\'' })
+    );
+    assert_eq!(
+        syntax(r#"{"00104000":{"vr":"LT","Value":["é\q"]}}"#),
+        (1, 35, SyntaxError::InvalidEscape),
+        "columns count characters"
+    );
+    assert_eq!(
+        syntax(r#"{"00280010":{"vr":"US","Value":[01]}}"#),
+        (1, 34, SyntaxError::Unexpected { found: '1' })
+    );
+    for number in ["1.", "-", "1e", "1.e5", ".5", "+1"] {
+        let text = format!(r#"{{"00280010":{{"vr":"US","Value":[{number}]}}}}"#);
+        let (_, _, reason) = syntax(&text);
+        assert!(
+            matches!(
+                reason,
+                SyntaxError::InvalidNumber | SyntaxError::Unexpected { .. }
+            ),
+            "{number}: {reason:?}"
+        );
+    }
+    assert_eq!(
+        syntax("{\"a\tb\":1}"),
+        (1, 4, SyntaxError::ControlCharacter)
+    );
+    assert_eq!(
+        syntax(r#"{"\ud800":1}"#),
+        (1, 3, SyntaxError::LoneSurrogate)
+    );
+    assert_eq!(
+        syntax(r#"{"\udc00x":1}"#),
+        (1, 3, SyntaxError::LoneSurrogate)
+    );
+    assert_eq!(
+        syntax(r#"{"\u12G4":1}"#),
+        (1, 3, SyntaxError::InvalidEscape)
+    );
+    assert_eq!(syntax("{\"x"), (1, 4, SyntaxError::UnexpectedEnd));
+    assert_eq!(
+        syntax(r#"{"00100020":{"vr":"LO","Value":[nul]}}"#),
+        (1, 33, SyntaxError::Unexpected { found: 'n' })
+    );
+    let error = JsonDecoder::new().dataset("{]").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "not JSON at line 1, column 2: unexpected character ']'"
+    );
+}
+
+#[test]
+fn escapes_and_a_byte_order_mark_are_read() {
+    // Covers: REQ-OBJ-0015
+    let text = "\u{FEFF}{\"00080005\":{\"vr\":\"CS\",\"Value\":[\"ISO_IR 192\"]},\
+        \"00104000\":{\"vr\":\"LT\",\"Value\":[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\\ud83d\\ude00\"]}}";
+    assert_eq!(
+        field(&decode(text), tags::PATIENT_COMMENTS),
+        "\"\\/\u{8}\u{c}\n\r\té😀".as_bytes()
+    );
+}
+
+#[test]
+fn text_is_encoded_in_the_declared_character_set_inherited_by_items() {
+    // Covers: REQ-OBJ-0015
+    let text = r#"{
+        "00080005": {"vr":"CS","Value":["ISO_IR 100"]},
+        "00081140": {"vr":"SQ","Value":[
+            {"00100010":{"vr":"PN","Value":[{"Alphabetic":"Müller"}]}},
+            {"00080005":{"vr":"CS","Value":["ISO_IR 192"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"Müller"}]}},
+            {"00080005":{"vr":"CS"},"00100010":{"vr":"PN","Value":[{"Alphabetic":"Muller"}]}}
+        ]},
+        "00100010": {"vr":"PN","Value":[{"Alphabetic":"Müller"}]},
+        "00200010": {"vr":"SH","Value":["Ä"]}
+    }"#;
+    let set = decode(text);
+    assert_eq!(field(&set, tags::SPECIFIC_CHARACTER_SET), b"ISO_IR 100");
+    assert_eq!(set.character_set(), SpecificCharacterSet::IsoIr100);
+    assert_eq!(field(&set, tags::PATIENT_NAME), b"M\xFCller");
+    assert_eq!(field(&set, tags::STUDY_ID), b"\xC4 ");
+    let items = set
+        .get(tags::REFERENCED_IMAGE_SEQUENCE)
+        .and_then(DataElement::items)
+        .unwrap();
+    assert_eq!(
+        field(&items[0], tags::PATIENT_NAME),
+        b"M\xFCller",
+        "inherited"
+    );
+    assert_eq!(items[0].character_set(), SpecificCharacterSet::IsoIr100);
+    assert_eq!(
+        field(&items[1], tags::PATIENT_NAME),
+        "Müller ".as_bytes(),
+        "its own"
+    );
+    assert_eq!(
+        items[2].character_set(),
+        SpecificCharacterSet::Default,
+        "an empty one"
+    );
+
+    // A character the set does not have; text of the other VRs is in the default repertoire.
+    assert_eq!(
+        invalid(
+            r#"{"00080005":{"vr":"CS","Value":["ISO_IR 100"]},"00100010":{"vr":"PN","Value":[null,{"Alphabetic":"Ab山"}]}}"#
+        ),
+        (
+            vec![],
+            Some(tags::PATIENT_NAME),
+            Malformed::Unencodable {
+                index: 1,
+                offset: 2
+            }
+        )
+    );
+    assert_eq!(
+        invalid(
+            r#"{"00080005":{"vr":"CS","Value":["ISO_IR 192"]},"00080020":{"vr":"DA","Value":["2013０409"]}}"#
+        ),
+        (
+            vec![],
+            Some(tags::STUDY_DATE),
+            Malformed::Unencodable {
+                index: 0,
+                offset: 4
+            }
+        )
+    );
+    assert_eq!(
+        invalid(
+            r#"{"00081140":{"vr":"SQ","Value":[{"00100010":{"vr":"PN","Value":[{"Alphabetic":"é"}]}}]}}"#
+        ),
+        (
+            vec![(tags::REFERENCED_IMAGE_SEQUENCE, 0)],
+            Some(tags::PATIENT_NAME),
+            Malformed::Unencodable {
+                index: 0,
+                offset: 0
+            }
+        ),
+        "no Specific Character Set: the default repertoire"
+    );
+}
+
+#[test]
+fn a_specific_character_set_after_a_sequence_still_applies_to_its_items() {
+    // Covers: REQ-OBJ-0015
+    // (0004,1220) sorts before (0008,0005).
+    let text = r#"{"00041220":{"vr":"SQ","Value":[{"00100010":{"vr":"PN","Value":[{"Alphabetic":"Ø"}]}}]},"00080005":{"vr":"CS","Value":["ISO_IR 100"]}}"#;
+    let set = decode(text);
+    let item = set.item(tags::DIRECTORY_RECORD_SEQUENCE, 0).unwrap();
+    assert_eq!(field(item, tags::PATIENT_NAME), b"\xD8 ");
+    assert_eq!(item.character_set(), SpecificCharacterSet::IsoIr100);
+}
+
+#[test]
+fn under_iso_2022_text_is_encoded_in_the_repertoire_value_1_names() {
+    // Covers: REQ-OBJ-0015
+    let text = r#"{"00080005":{"vr":"CS","Value":["ISO 2022 IR 13","ISO 2022 IR 87"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"ﾔﾏﾀﾞ^ﾀﾛｳ"}]}}"#;
+    let set = decode(text);
+    assert_eq!(
+        field(&set, tags::SPECIFIC_CHARACTER_SET),
+        b"ISO 2022 IR 13\\ISO 2022 IR 87 "
+    );
+    assert_eq!(
+        field(&set, tags::PATIENT_NAME),
+        b"\xD4\xCF\xC0\xDE^\xC0\xDB\xB3"
+    );
+    let text = r#"{"00080005":{"vr":"CS","Value":["GB18030"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"Wang"},{"Alphabetic":"王"}]}}"#;
+    assert_eq!(
+        invalid(text).2,
+        Malformed::Unencodable {
+            index: 1,
+            offset: 0
+        },
+        "beyond this library: ASCII only"
+    );
+}
+
+/// `depth` sequences, each in the one item of the one before, the innermost holding a PN.
+fn nested(depth: usize) -> String {
+    let mut text = String::new();
+    for _ in 0..depth {
+        text.push_str(r#"{"00081140":{"vr":"SQ","Value":["#);
+    }
+    text.push_str(r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"X"}]}}"#);
+    for _ in 0..depth {
+        text.push_str("]}}");
+    }
+    text
+}
+
+#[test]
+fn sequences_nest_at_most_max_depth_deep() {
+    // Covers: REQ-OBJ-0015
+    let set = decode(&nested(JsonDecoder::MAX_DEPTH));
+    let path = vec![(tags::REFERENCED_IMAGE_SEQUENCE, 0); JsonDecoder::MAX_DEPTH];
+    assert!(set.get_path(&path, tags::PATIENT_NAME).is_some());
+
+    let (path, tag, reason) = invalid(&nested(JsonDecoder::MAX_DEPTH + 1));
+    assert_eq!(path.len(), JsonDecoder::MAX_DEPTH);
+    assert_eq!(tag, Some(tags::REFERENCED_IMAGE_SEQUENCE));
+    assert_eq!(reason, Malformed::TooDeep);
+}
+
+#[test]
+fn deep_json_nesting_elsewhere_fails_without_recursion() {
+    // Covers: REQ-OBJ-0015
+    let depth = if cfg!(miri) { 1_000 } else { 1_000_000 };
+    let deep = "[".repeat(depth);
+    // Where a string is expected: the type is wrong, nothing deeper is read.
+    let r = reason(tags::PATIENT_ID, &format!(r#"{{"vr":"LO","Value":[{deep}"#));
+    assert!(wrong("Value", Some(0), JsonKind::Array)(&r), "{r:?}");
+    // Before the VR, the value is skipped, on the heap: the text ends unclosed.
+    let (_, _, error) = syntax(&format!(r#"{{"00100020":{{"Value":{deep}"#));
+    assert_eq!(error, SyntaxError::UnexpectedEnd);
+    let closed = format!("{deep}{}", "]".repeat(depth));
+    let r = reason(
+        tags::PATIENT_ID,
+        &format!(r#"{{"Value":{closed},"vr":"LO"}}"#),
+    );
+    assert!(wrong("Value", Some(0), JsonKind::Array)(&r), "{r:?}");
+}
+

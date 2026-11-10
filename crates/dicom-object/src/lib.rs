@@ -19,7 +19,7 @@
 //!
 //! [`listing::Listing`] renders a file or data set as the human-readable listing `dcmdump`
 //! prints, one line per element; [`json::Json`] encodes a data set as the DICOM JSON Model
-//! (PS3.18 Annex F), the stable machine-readable form.
+//! (PS3.18 Annex F), the stable machine-readable form, and [`json::JsonDecoder`] decodes it back.
 //!
 //! Every type carries the lifetime `'a` of the buffer its values may borrow from: the parser
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
