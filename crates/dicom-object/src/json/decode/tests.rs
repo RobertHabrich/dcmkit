@@ -1,8 +1,13 @@
-use dicom_core::{Tag, Vr};
+use dicom_core::{CharacterRepertoire, Tag, Vr};
 use dicom_dictionary::tags;
+use proptest::prelude::*;
 
+use super::super::{Json, write_decimal};
 use super::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
-use crate::{DataElement, Dataset, EncapsulatedPixelData, SpecificCharacterSet, Value};
+use crate::{
+    DataElement, Dataset, EncapsulatedPixelData, SpecificCharacterSet, Value, parse_decimal_string,
+    parse_integer_string, split_values,
+};
 
 fn decode(text: &str) -> Dataset<'static> {
     JsonDecoder::new()
@@ -1277,3 +1282,959 @@ fn deep_json_nesting_elsewhere_fails_without_recursion() {
     assert!(wrong("Value", Some(0), JsonKind::Array)(&r), "{r:?}");
 }
 
+#[test]
+fn the_multiple_results_example_of_f_2_1_1_2_decodes() {
+    // Covers: REQ-OBJ-0015
+    // PS3.18 §F.2.1.1.2, as published.
+    let text = r#"[
+  {
+     "0020000D": {
+      "vr": "UI",
+      "Value": [ "1.2.392.200036.9116.2.2.2.1762893313.1029997326.945873" ]
+    }
+  },
+  {
+    "0020000D" : {
+      "vr": "UI",
+      "Value": [ "1.2.392.200036.9116.2.2.2.2162893313.1029997326.945876" ]
+    }
+  }
+]
+"#;
+    let sets = JsonDecoder::new().datasets(text).unwrap();
+    assert_eq!(sets.len(), 2);
+    assert_eq!(
+        field(&sets[0], tags::STUDY_INSTANCE_UID),
+        b"1.2.392.200036.9116.2.2.2.1762893313.1029997326.945873",
+        "54 characters: no padding"
+    );
+    assert_eq!(
+        field(&sets[1], tags::STUDY_INSTANCE_UID),
+        b"1.2.392.200036.9116.2.2.2.2162893313.1029997326.945876"
+    );
+}
+
+/// PS3.18 §F.4 (2026d), with two adjustments that make it JSON: the `//` comments are removed,
+/// and the line break inside each Retrieve URL (0008,1190) string — a control character, which
+/// RFC 8259 §7 does not allow unescaped — is joined.
+const F_4_EXAMPLE: &str = r#"
+[
+    {
+        "00080005": {
+            "vr": "CS",
+            "Value": [ "ISO_IR 192" ]
+        },
+        "00080020": {
+            "vr": "DA",
+            "Value": [ "20130409" ]
+        },
+        "00080030": {
+            "vr": "TM",
+            "Value": [ "131600.0000" ]
+        },
+        "00080050": {
+            "vr": "SH",
+            "Value": [ "11235813" ]
+        },
+        "00080056": {
+            "vr": "CS",
+            "Value": [ "ONLINE" ]
+        },
+        "00080061": {
+            "vr": "CS",
+            "Value": [
+                "CT",
+                "PET"
+            ]
+        },
+        "00080090": {
+            "vr": "PN",
+            "Value": [
+              {
+                "Alphabetic": "^Bob^^Dr."
+              }
+            ]
+        },
+        "00081190": {
+            "vr": "UR",
+            "Value": [ "http://wado.nema.org/studies/1.2.392.200036.9116.2.2.2.1762893313.1029997326.945873" ]
+        },
+        "00090010": {
+            "vr": "LO",
+            "Value": [ "Vendor A" ]
+        },
+        "00091002": {
+            "vr": "UN",
+            "InlineBinary": "z0x9c8v7"
+        },
+        "00100010": {
+            "vr": "PN",
+            "Value": [
+              {
+                "Alphabetic": "Wang^XiaoDong",
+                "Ideographic": "王^小東"
+              }
+            ]
+        },
+        "00100020": {
+            "vr": "LO",
+            "Value": [ "12345" ]
+        },
+        "00100021": {
+            "vr": "LO",
+            "Value": [ "Hospital A" ]
+        },
+        "00100030": {
+            "vr": "DA",
+            "Value": [ "19670701" ]
+        },
+        "00100040": {
+            "vr": "CS",
+            "Value": [ "M" ]
+        },
+        "00101002": {
+            "vr": "SQ",
+            "Value": [
+                {
+                    "00100020": {
+                        "vr": "LO",
+                        "Value": [ "54321" ]
+                    },
+                    "00100021": {
+                        "vr": "LO",
+                        "Value": [ "Hospital B" ]
+                    }
+                },
+                {
+                    "00100020": {
+                        "vr": "LO",
+                        "Value": [ "24680" ]
+                    },
+                    "00100021": {
+                        "vr": "LO",
+                        "Value": [ "Hospital C" ]
+                    }
+                }
+            ]
+        },
+        "0020000D": {
+            "vr": "UI",
+            "Value": [ "1.2.392.200036.9116.2.2.2.1762893313.1029997326.945873" ]
+        },
+        "00200010": {
+            "vr": "SH",
+            "Value": [ "11235813" ]
+        },
+        "00201206": {
+            "vr": "IS",
+            "Value": [ 4 ]
+        },
+        "00201208": {
+            "vr": "IS",
+            "Value": [ 942 ]
+        }
+    },
+    {
+        "00080005": {
+            "vr": "CS",
+            "Value": [ "ISO_IR 192" ]
+        },
+        "00080020": {
+            "vr": "DT",
+            "Value": [ "20130309" ]
+        },
+        "00080030": {
+            "vr": "TM",
+            "Value": [ "111900.0000" ]
+        },
+        "00080050": {
+            "vr": "SH",
+            "Value": [ "11235821" ]
+        },
+        "00080056": {
+            "vr": "CS",
+            "Value": [ "ONLINE" ]
+        },
+        "00080061": {
+            "vr": "CS",
+            "Value": [
+                "CT",
+                "PET"
+            ]
+        },
+        "00080090": {
+            "vr": "PN",
+            "Value": [
+              {
+                "Alphabetic": "^Bob^^Dr."
+              }
+            ]
+        },
+        "00081190": {
+            "vr": "UR",
+            "Value": [ "http://wado.nema.org/studies/1.2.392.200036.9116.2.2.2.2162893313.1029997326.945876" ]
+        },
+        "00090010": {
+            "vr": "LO",
+            "Value": [ "Vendor A" ]
+        },
+        "00091002": {
+            "vr": "UN",
+            "InlineBinary": "z0x9c8v7"
+        },
+        "00100010": {
+            "vr": "PN",
+            "Value": [
+              {
+                "Alphabetic": "Wang^XiaoDong",
+                "Ideographic": "王^小東"
+              }
+            ]
+        },
+        "00100020": {
+            "vr": "LO",
+            "Value": [ "12345" ]
+        },
+        "00100021": {
+            "vr": "LO",
+            "Value": [ "Hospital A" ]
+        },
+        "00100030": {
+            "vr": "DA",
+            "Value": [ "19670701" ]
+        },
+        "00100040": {
+            "vr": "CS",
+            "Value": [ "M" ]
+        },
+        "00101002": {
+            "vr": "SQ",
+            "Value": [
+                {
+                    "00100020": {
+                        "vr": "LO",
+                        "Value": [ "54321" ]
+                    },
+                    "00100021": {
+                        "vr": "LO",
+                        "Value": [ "Hospital B" ]
+                    }
+                },
+                {
+                    "00100020": {
+                        "vr": "LO",
+                        "Value": [ "24680" ]
+                    },
+                    "00100021": {
+                        "vr": "LO",
+                        "Value": [ "Hospital C" ]
+                    }
+                }
+            ]
+        },
+        "0020000D": {
+            "vr": "UI",
+            "Value": [ "1.2.392.200036.9116.2.2.2.2162893313.1029997326.945876" ]
+        },
+        "00200010": {
+            "vr": "SH",
+            "Value": [ "11235821" ]
+        },
+        "00201206": {
+            "vr": "IS",
+            "Value": [ 5 ]
+        },
+        "00201208": {
+            "vr": "IS",
+            "Value": [ 1123 ]
+        }
+    }
+]
+"#;
+
+#[test]
+fn the_example_of_f_4_decodes() {
+    // Covers: REQ-OBJ-0015
+    let sets = JsonDecoder::new().datasets(F_4_EXAMPLE).unwrap();
+    assert_eq!(sets.len(), 2);
+    for (set, study_date, uid, instances) in [
+        (
+            &sets[0],
+            (Vr::Da, "20130409"),
+            "1.2.392.200036.9116.2.2.2.1762893313.1029997326.945873",
+            ("4 ", "942 "),
+        ),
+        (
+            &sets[1],
+            (Vr::Dt, "20130309"),
+            "1.2.392.200036.9116.2.2.2.2162893313.1029997326.945876",
+            ("5 ", "1123"),
+        ),
+    ] {
+        assert_eq!(set.len(), 20);
+        assert_eq!(set.character_set(), SpecificCharacterSet::IsoIr192);
+        let date = set.get(tags::STUDY_DATE).unwrap();
+        assert_eq!(
+            date.vr, study_date.0,
+            "the VR as given, even where it is not the dictionary's"
+        );
+        assert_eq!(date.value_bytes(), Some(study_date.1.as_bytes()));
+        assert_eq!(field(set, tags::MODALITIES_IN_STUDY), b"CT\\PET");
+        assert_eq!(field(set, tags::REFERRING_PHYSICIAN_NAME), b"^Bob^^Dr. ");
+        assert_eq!(
+            field(set, tags::PATIENT_NAME),
+            "Wang^XiaoDong=王^小東".as_bytes(),
+            "UTF-8, as (0008,0005) declares"
+        );
+        let private = set.get(Tag::new(0x0009, 0x1002)).unwrap();
+        assert_eq!(private.vr, Vr::Un);
+        assert_eq!(
+            private.value_bytes(),
+            Some(&[0xCF, 0x4C, 0x7D, 0x73, 0xCB, 0xFB][..])
+        );
+        assert_eq!(field(set, Tag::new(0x0009, 0x0010)), b"Vendor A");
+        let others = set
+            .get(tags::OTHER_PATIENT_I_DS_SEQUENCE)
+            .and_then(DataElement::items)
+            .unwrap();
+        assert_eq!(others.len(), 2);
+        assert_eq!(field(&others[0], tags::PATIENT_ID), b"54321 ");
+        assert_eq!(field(&others[1], tags::ISSUER_OF_PATIENT_ID), b"Hospital C");
+        assert_eq!(field(set, tags::STUDY_INSTANCE_UID), uid.as_bytes());
+        assert_eq!(
+            field(set, tags::RETRIEVE_URL),
+            format!("http://wado.nema.org/studies/{uid} ").as_bytes(),
+            "joined, as the adjustment says, and padded"
+        );
+        assert_eq!(
+            field(set, tags::NUMBER_OF_STUDY_RELATED_SERIES),
+            instances.0.as_bytes()
+        );
+        assert_eq!(
+            field(set, tags::NUMBER_OF_STUDY_RELATED_INSTANCES),
+            instances.1.as_bytes()
+        );
+    }
+}
+
+// --- Round trip ---------------------------------------------------------------------------
+
+/// The values of a string VR's field as the model carries them: split, padding removed, AE and
+/// CS without leading spaces, DS and IS numbers by their digits, PN without empty groups at the
+/// end; no values at all if all are empty.
+fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
+    let values: Vec<Vec<u8>> = split_values(vr, bytes)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|value| {
+            let value = match vr {
+                Vr::Ae | Vr::Cs => {
+                    let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
+                    &value[start..]
+                }
+                // Spaces only, as the encoder trims them.
+                Vr::Ds | Vr::Is => {
+                    let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
+                    let end = value
+                        .iter()
+                        .rposition(|&b| b != b' ')
+                        .map_or(start, |i| i + 1);
+                    &value[start..end]
+                }
+                Vr::Pn => {
+                    let end = value.iter().rposition(|&b| b != b'=').map_or(0, |i| i + 1);
+                    &value[..end]
+                }
+                _ => value,
+            };
+            let text = std::str::from_utf8(value).ok();
+            match (vr, text) {
+                (Vr::Ds, Some(text)) if parse_decimal_string(text).is_ok() => {
+                    let mut canonical = String::new();
+                    write_decimal(&mut canonical, text).unwrap();
+                    canonical.into_bytes()
+                }
+                (Vr::Is, Some(text)) => match parse_integer_string(text) {
+                    Ok(number) => number.to_string().into_bytes(),
+                    Err(_) => value.to_vec(),
+                },
+                _ => value.to_vec(),
+            }
+        })
+        .collect();
+    if values.iter().all(Vec::is_empty) {
+        Vec::new()
+    } else {
+        values
+    }
+}
+
+/// Whether two value fields of `vr` hold the same values as the model carries them.
+fn same_field(vr: Vr, original: &[u8], decoded: &[u8]) -> bool {
+    match vr {
+        _ if vr.repertoire() != CharacterRepertoire::NotApplicable => {
+            text_values(vr, original) == text_values(vr, decoded)
+        }
+        Vr::Fl | Vr::Fd => {
+            let size = if vr == Vr::Fl { 4 } else { 8 };
+            let wide = |chunk: &[u8]| match chunk.len() {
+                4 => f64::from(f32::from_le_bytes(chunk.try_into().unwrap())),
+                _ => f64::from_le_bytes(chunk.try_into().unwrap()),
+            };
+            original.len() == decoded.len()
+                && original
+                    .chunks_exact(size)
+                    .zip(decoded.chunks_exact(size))
+                    .all(|(a, b)| a == b || (wide(a).is_nan() && wide(b).is_nan()))
+        }
+        _ => original == decoded,
+    }
+}
+
+/// Checks that `decoded` holds the elements of `original` as the model carries them: the same
+/// tags, VRs (a UN sequence as SQ) and values, item by item; group lengths aside.
+fn same_dataset(original: &Dataset<'_>, decoded: &Dataset<'_>) -> Result<(), String> {
+    let expected: Vec<&DataElement<'_>> = original
+        .iter()
+        .filter(|element| !element.tag.is_group_length())
+        .collect();
+    let got: Vec<&DataElement<'_>> = decoded.iter().collect();
+    let tags = |elements: &[&DataElement<'_>]| elements.iter().map(|e| e.tag).collect::<Vec<_>>();
+    if tags(&expected) != tags(&got) {
+        return Err(format!(
+            "tags {:?} came back as {:?}",
+            tags(&expected),
+            tags(&got)
+        ));
+    }
+    for (a, b) in expected.into_iter().zip(got) {
+        let same = match (&a.value, &b.value) {
+            (Value::Sequence(x), Value::Sequence(y)) => {
+                if b.vr != Vr::Sq || x.len() != y.len() {
+                    false
+                } else {
+                    for (i, (x, y)) in x.iter().zip(y).enumerate() {
+                        same_dataset(x, y).map_err(|e| format!("{}[{i}] > {e}", a.tag))?;
+                    }
+                    true
+                }
+            }
+            (Value::Encapsulated(x), Value::Encapsulated(y)) => a.vr == b.vr && x == y,
+            (Value::Bytes(x), Value::Bytes(y)) => a.vr == b.vr && same_field(a.vr, x, y),
+            _ => false,
+        };
+        if !same {
+            return Err(format!("{} {:?} came back as {:?}", a.tag, a, b));
+        }
+    }
+    Ok(())
+}
+
+/// What a generated string value may hold: ASCII of every kind the VRs see, spaces, the PN
+/// component delimiter, and letters beyond ASCII that some character sets have.
+const ALPHABET: &[char] = &[
+    'A', 'z', '0', '9', ' ', ' ', '^', '.', '-', '_', '/', '\n', 'é', 'Ø', 'ü', '山', 'ｱ', '"',
+];
+
+/// The character sets a generated data set or item declares: none, single-byte, UTF-8, and code
+/// extensions with value 1 decoded or not.
+const CHARSETS: &[Option<&str>] = &[
+    None,
+    Some("ISO_IR 100"),
+    Some("ISO_IR 192"),
+    Some("ISO_IR 13"),
+    Some("ISO 2022 IR 100"),
+    Some("ISO 2022 IR 13\\ISO 2022 IR 87"),
+    Some("GB18030"),
+];
+
+/// A generated element: a dictionary tag's VR and what its value is made of.
+#[derive(Debug, Clone)]
+enum Gen {
+    /// String values (PN: component groups split on `=`).
+    Text(Vec<String>),
+    /// Bytes of a binary VR.
+    Bytes(Vec<u8>),
+    /// Items, each with its character set.
+    Items(Vec<(usize, Vec<(usize, Gen)>)>),
+    /// No value.
+    Empty,
+}
+
+/// The dictionary entries with a VR other than SQ, and those of SQ.
+fn entries() -> (Vec<(Tag, Vr)>, Vec<Tag>) {
+    let mut plain = Vec::new();
+    let mut sequences = Vec::new();
+    for entry in dicom_dictionary::entries() {
+        let Some(vr) = entry.vr() else { continue };
+        if entry.tag.is_group_length()
+            || entry.tag == tags::SPECIFIC_CHARACTER_SET
+            || entry.tag.group == 0xFFFE
+        {
+            continue;
+        }
+        if vr == Vr::Sq {
+            sequences.push(entry.tag);
+        } else {
+            plain.push((entry.tag, vr));
+        }
+    }
+    (plain, sequences)
+}
+
+fn text_value() -> impl Strategy<Value = String> {
+    proptest::collection::vec(proptest::sample::select(ALPHABET), 0..8)
+        .prop_map(|chars| chars.into_iter().collect())
+}
+
+fn gen_value(depth: u32) -> impl Strategy<Value = Gen> {
+    let leaf = prop_oneof![
+        3 => proptest::collection::vec(text_value(), 0..4).prop_map(Gen::Text),
+        3 => proptest::collection::vec(any::<u8>(), 0..33).prop_map(Gen::Bytes),
+        1 => Just(Gen::Empty),
+    ];
+    leaf.prop_recursive(depth, 24, 4, |inner| {
+        proptest::collection::vec(
+            (
+                0..CHARSETS.len(),
+                proptest::collection::vec((any::<usize>(), inner), 0..4),
+            ),
+            0..3,
+        )
+        .prop_map(Gen::Items)
+    })
+}
+
+/// Numbers as Decimal and Integer Strings write them, and what they should not be.
+const DECIMALS: &[&str] = &[
+    "1.5",
+    "+1.50E+02",
+    ".5",
+    "5.",
+    "-0",
+    "007",
+    " 12 ",
+    "1e5",
+    "-1.25e-3",
+    "n/a",
+    "1.2.3",
+    "",
+    "0.1000000000000000055511151231257827",
+];
+const INTEGERS: &[&str] = &[
+    "4",
+    "+005",
+    "-12",
+    "0",
+    "2147483647",
+    "99999999999",
+    "abc",
+    " 7",
+];
+
+/// The bytes of `text` in the character set `charset` decodes values in, each character it
+/// lacks as `?`.
+fn encode_lossy(text: &str, charset: Option<&str>, vr: Vr) -> Vec<u8> {
+    let set = match charset {
+        Some(term) if vr.uses_specific_character_set() => {
+            match SpecificCharacterSet::from_value(term.as_bytes()) {
+                SpecificCharacterSet::Unsupported => {
+                    crate::charset::initial_repertoire(term.as_bytes())
+                        .unwrap_or(SpecificCharacterSet::Default)
+                }
+                set => set,
+            }
+        }
+        _ => SpecificCharacterSet::Default,
+    };
+    let mut bytes = Vec::new();
+    for c in text.chars() {
+        let mut buffer = [0; 4];
+        match set.encode(c.encode_utf8(&mut buffer)) {
+            Ok(encoded) if !encoded.contains(&b'\\') => bytes.extend_from_slice(&encoded),
+            _ => bytes.push(b'?'),
+        }
+    }
+    bytes
+}
+
+/// Builds the element for `pick` from `spec`, in a data set of character set `charset`.
+fn build(
+    pick: usize,
+    spec: &Gen,
+    charset: Option<&str>,
+    entries: &(Vec<(Tag, Vr)>, Vec<Tag>),
+) -> DataElement<'static> {
+    let (plain, sequences) = entries;
+    match spec {
+        Gen::Items(items) => {
+            let tag = sequences[pick % sequences.len()];
+            let items = items
+                .iter()
+                .map(|(own, elements)| {
+                    let own = CHARSETS[*own].filter(|_| pick.is_multiple_of(3));
+                    item(own, charset, elements, entries)
+                })
+                .collect();
+            // Every fifth one as a UN read as a sequence.
+            let vr = if pick.is_multiple_of(5) {
+                Vr::Un
+            } else {
+                Vr::Sq
+            };
+            DataElement::new(tag, vr, Value::Sequence(items))
+        }
+        Gen::Empty => {
+            let (tag, vr) = plain[pick % plain.len()];
+            DataElement::bytes(tag, vr, Vec::new())
+        }
+        Gen::Bytes(bytes) => {
+            let (tag, vr) = plain[pick % plain.len()];
+            let field = match vr.value_length() {
+                _ if vr.repertoire() != CharacterRepertoire::NotApplicable => {
+                    // Bytes for a string VR: make them text.
+                    let text: String = bytes
+                        .iter()
+                        .map(|&b| ALPHABET[usize::from(b) % ALPHABET.len()])
+                        .collect();
+                    encode_lossy(&text, charset, vr)
+                }
+                dicom_core::ValueLength::Fixed(size) => {
+                    let size = usize::try_from(size).unwrap();
+                    bytes[..bytes.len() / size * size].to_vec()
+                }
+                _ => bytes.clone(),
+            };
+            DataElement::bytes(tag, vr, pad(vr, field))
+        }
+        Gen::Text(values) => {
+            let (tag, vr) = plain[pick % plain.len()];
+            let single = !vr.is_backslash_delimited();
+            let values: Vec<Vec<u8>> = values
+                .iter()
+                .enumerate()
+                .take(if single { 1 } else { usize::MAX })
+                .map(|(index, value)| match vr {
+                    Vr::Ds => DECIMALS[(pick + index + value.len()) % DECIMALS.len()]
+                        .as_bytes()
+                        .to_vec(),
+                    Vr::Is => INTEGERS[(pick + index + value.len()) % INTEGERS.len()]
+                        .as_bytes()
+                        .to_vec(),
+                    // Up to five groups: more than the model's three too.
+                    Vr::Pn => encode_lossy(&value.replace(' ', "="), charset, vr),
+                    _ if vr.repertoire() != CharacterRepertoire::NotApplicable => {
+                        encode_lossy(value, charset, vr)
+                    }
+                    _ => value.as_bytes().to_vec(),
+                })
+                .collect();
+            let field = if vr.repertoire() == CharacterRepertoire::NotApplicable {
+                // Binary VR: the values' bytes, whole values only.
+                let bytes = values.concat();
+                match vr.value_length() {
+                    dicom_core::ValueLength::Fixed(size) => {
+                        let size = usize::try_from(size).unwrap();
+                        bytes[..bytes.len() / size * size].to_vec()
+                    }
+                    _ => bytes,
+                }
+            } else {
+                values.join(&b'\\')
+            };
+            DataElement::bytes(tag, vr, pad(vr, field))
+        }
+    }
+}
+
+/// `field` padded to even length as the VR pads; binary values are left as they are.
+fn pad(vr: Vr, mut field: Vec<u8>) -> Vec<u8> {
+    if field.len() % 2 == 1 && vr.repertoire() != CharacterRepertoire::NotApplicable {
+        field.extend(vr.padding());
+    }
+    field
+}
+
+/// An item (or the top-level data set) with its own character set `own`, inside one of
+/// `inherited`.
+fn item(
+    own: Option<&str>,
+    inherited: Option<&str>,
+    elements: &[(usize, Gen)],
+    entries: &(Vec<(Tag, Vr)>, Vec<Tag>),
+) -> Dataset<'static> {
+    let charset = own.or(inherited);
+    let mut set = Dataset::new();
+    if let Some(term) = own {
+        set.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            pad(Vr::Cs, term.as_bytes().to_vec()),
+        ));
+    }
+    for (pick, spec) in elements {
+        set.insert(build(*pick, spec, charset, entries));
+    }
+    set
+}
+
+/// Encodes leniently, decodes, and checks the elements and the fixpoint.
+fn round_trip(set: &Dataset<'_>) -> Result<(), TestCaseError> {
+    let text = Json::dataset(set).to_json().expect("lenient never fails");
+    let decoded = JsonDecoder::new()
+        .dataset(&text)
+        .map_err(|e| TestCaseError::fail(format!("{e}: {text}")))?;
+    same_dataset(set, &decoded).map_err(|e| TestCaseError::fail(format!("{e}\n{text}")))?;
+    let again = Json::dataset(&decoded)
+        .to_json()
+        .expect("lenient never fails");
+    prop_assert_eq!(again, text);
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+
+    #[test]
+    fn what_is_encoded_decodes_to_the_same_elements(
+        charset in 0..CHARSETS.len(),
+        elements in proptest::collection::vec((any::<usize>(), gen_value(2)), 0..12),
+        private in proptest::collection::vec(any::<u8>(), 0..9),
+        pixels in proptest::option::of((
+            proptest::collection::vec(any::<u32>(), 0..3),
+            proptest::collection::vec(proptest::collection::vec(any::<u8>(), 0..9), 0..3),
+        )),
+    ) {
+        // Covers: REQ-OBJ-0015
+        let entries = entries();
+        let mut set = item(CHARSETS[charset], None, &elements, &entries);
+        // A private block with its creator.
+        set.insert(DataElement::bytes(Tag::new(0x0009, 0x0010), Vr::Lo, b"ACME 1.0".to_vec()));
+        set.insert(DataElement::bytes(Tag::new(0x0009, 0x1001), Vr::Un, private.clone()));
+        set.insert(DataElement::bytes(Tag::new(0x0009, 0x1002), Vr::Ds, b"n/a ".to_vec()));
+        if let Some((offsets, fragments)) = pixels {
+            set.insert(DataElement::encapsulated_pixel_data(EncapsulatedPixelData::new(
+                offsets,
+                fragments,
+            )));
+        }
+        round_trip(&set)?;
+    }
+
+    #[test]
+    fn binary_values_of_any_bits_come_back(
+        bytes in proptest::collection::vec(any::<u8>(), 0..64),
+    ) {
+        // Covers: REQ-OBJ-0015
+        // NaN, the infinities, subnormals, and 64-bit integers beyond 2^53.
+        let mut set = Dataset::new();
+        for (tag, vr, size) in [
+            (tags::EXAMINED_BODY_THICKNESS, Vr::Fl, 4),
+            (tags::TIME_RANGE, Vr::Fd, 8),
+            (tags::SELECTOR_SV_VALUE, Vr::Sv, 8),
+            (tags::FILE_OFFSET_IN_CONTAINER, Vr::Uv, 8),
+            (tags::ROWS, Vr::Us, 2),
+            (tags::TAG_ANGLE_SECOND_AXIS, Vr::Ss, 2),
+            (tags::RTV_FLOW_RTP_SAMPLING_RATE, Vr::Ul, 4),
+            (tags::INTEGER_NUMERIC_VALUE, Vr::Sl, 4),
+            (tags::DIMENSION_INDEX_POINTER, Vr::At, 4),
+            (tags::SINGLE_PRECISION_FLOATING_POINT_NUMERIC_VALUE, Vr::Of, 1),
+            (tags::SELECTOR_UN_VALUE, Vr::Un, 1),
+        ] {
+            let whole = &bytes[..bytes.len() / size * size];
+            set.insert(DataElement::bytes(tag, vr, whole.to_vec()));
+        }
+        round_trip(&set)?;
+    }
+}
+
+#[test]
+fn values_the_encoder_carries_leniently_come_back() {
+    // Covers: REQ-OBJ-0015
+    let mut set = Dataset::new();
+    set.insert(DataElement::bytes(
+        tags::SPECIFIC_CHARACTER_SET,
+        Vr::Cs,
+        b"ISO_IR 100".to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        b"A=B=C=D=E\\==\\=X".to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        tags::PIXEL_SPACING,
+        Vr::Ds,
+        b"+1.50E+02\\n/a\\\\.5 ".to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        tags::INSTANCE_NUMBER,
+        Vr::Is,
+        b" +007 ".to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        tags::IMAGE_TYPE,
+        Vr::Cs,
+        b"  ORIGINAL\\ PRIMARY".to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        tags::STUDY_DATE,
+        Vr::Da,
+        b"not a date".to_vec(),
+    ));
+    let nan = f64::from_bits(0x7FF8_0000_0000_0123);
+    set.insert(DataElement::bytes(
+        tags::TIME_RANGE,
+        Vr::Fd,
+        [nan, f64::INFINITY, -0.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<u8>>(),
+    ));
+    // A UN read as a sequence, an item with its own character set, an empty item.
+    let mut own = Dataset::new();
+    own.insert(DataElement::bytes(
+        tags::SPECIFIC_CHARACTER_SET,
+        Vr::Cs,
+        b"ISO_IR 192".to_vec(),
+    ));
+    own.insert(DataElement::bytes(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        "山田".as_bytes().to_vec(),
+    ));
+    let mut inherits = Dataset::new();
+    inherits.insert(DataElement::bytes(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        b"M\xFCller".to_vec(),
+    ));
+    set.insert(DataElement::new(
+        Tag::new(0x0011, 0x1010),
+        Vr::Un,
+        Value::Sequence(vec![own, inherits, Dataset::new()]),
+    ));
+    set.insert(DataElement::bytes(
+        Tag::new(0x0011, 0x0010),
+        Vr::Lo,
+        b"ACME".to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        Tag::new(0x0008, 0x0000),
+        Vr::Ul,
+        0_u32.to_le_bytes().to_vec(),
+    ));
+
+    let text = Json::dataset(&set).to_json().unwrap();
+    let decoded = JsonDecoder::new().dataset(&text).unwrap();
+    same_dataset(&set, &decoded).unwrap();
+    assert_eq!(Json::dataset(&decoded).to_json().unwrap(), text);
+    assert_eq!(field(&decoded, tags::PATIENT_NAME), b"A=B=C=D=E\\\\=X ");
+    assert_eq!(
+        field(&decoded, tags::PIXEL_SPACING),
+        b"1.50E+02\\n/a\\\\0.5 "
+    );
+    assert!(
+        decoded.get(Tag::new(0x0008, 0x0000)).is_none(),
+        "no group length"
+    );
+    let un = decoded.get(Tag::new(0x0011, 0x1010)).unwrap();
+    assert_eq!(
+        un.vr,
+        Vr::Sq,
+        "a UN sequence comes back as the SQ the model says it is"
+    );
+    let items = un.items().unwrap();
+    assert_eq!(field(&items[1], tags::PATIENT_NAME), b"M\xFCller");
+    assert_eq!(items[1].character_set(), SpecificCharacterSet::IsoIr100);
+}
+
+/// A data set the encoder writes something of every kind for, as the seed of the mutations.
+fn seed_text() -> String {
+    let mut item = Dataset::new();
+    item.insert(DataElement::bytes(
+        tags::SPECIFIC_CHARACTER_SET,
+        Vr::Cs,
+        b"ISO_IR 192".to_vec(),
+    ));
+    item.insert(DataElement::bytes(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        "A=山=C=D".as_bytes().to_vec(),
+    ));
+    let mut set = Dataset::new();
+    set.insert(DataElement::bytes(
+        tags::IMAGE_TYPE,
+        Vr::Cs,
+        b"A\\B ".to_vec(),
+    ));
+    set.insert(DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![item, Dataset::new()],
+    ));
+    set.insert(DataElement::bytes(
+        tags::PIXEL_SPACING,
+        Vr::Ds,
+        b"1.5\\n/a".to_vec(),
+    ));
+    set.insert(DataElement::bytes(tags::ROWS, Vr::Us, vec![1, 2, 3, 4]));
+    set.insert(DataElement::bytes(
+        tags::TIME_RANGE,
+        Vr::Fd,
+        f64::NAN.to_le_bytes().to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        tags::SELECTOR_SV_VALUE,
+        Vr::Sv,
+        i64::MIN.to_le_bytes().to_vec(),
+    ));
+    set.insert(DataElement::bytes(
+        tags::DIMENSION_INDEX_POINTER,
+        Vr::At,
+        vec![0x10, 0, 0x20, 0],
+    ));
+    set.insert(DataElement::encapsulated_pixel_data(
+        EncapsulatedPixelData::new(vec![0], [&b"jpeg"[..]]),
+    ));
+    Json::dataset(&set).to_json().expect("lenient never fails")
+}
+
+/// Decodes `text` both ways; whatever it is, the result is a value, never a panic.
+fn decode_any(text: &str) {
+    let _ = JsonDecoder::new().dataset(text);
+    let _ = JsonDecoder::new().datasets(text);
+    let _ = JsonDecoder::new().datasets(&format!("[{text},{text}]"));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 512 }))]
+
+    #[test]
+    fn arbitrary_text_never_panics(text in ".{0,64}") {
+        // Covers: REQ-OBJ-0015
+        decode_any(&text);
+    }
+
+    #[test]
+    fn mutated_and_truncated_encoder_output_never_panics(
+        cut in any::<prop::sample::Index>(),
+        edits in proptest::collection::vec(
+            (any::<prop::sample::Index>(), proptest::sample::select(&[
+                '{', '}', '[', ']', '"', ',', ':', '\\', '0', '-', 'e', '.', 'n', 'A', ' ', '山',
+            ][..])),
+            0..4,
+        ),
+    ) {
+        // Covers: REQ-OBJ-0015
+        let seed = seed_text();
+        let mut chars: Vec<char> = seed.chars().collect();
+        for (at, c) in edits {
+            let at = at.index(chars.len());
+            chars[at] = c;
+        }
+        let mutated: String = chars.iter().collect();
+        decode_any(&mutated);
+        let end = cut.index(chars.len() + 1);
+        decode_any(&chars[..end].iter().collect::<String>());
+    }
+}
