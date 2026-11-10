@@ -43,6 +43,7 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.parse` | `"ok"`, or `{ error = "<variant path>", issue = N }` |
 | `expect.dump` | `"parity"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
 | `expect.roundtrip` | `"exact"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
+| `expect.json` | absent — the DICOM JSON Model trip is exact; `{ lossy = "why" }` — it holds but for values the lenient encoding loses; `{ skip = "why", issue = N }` — decoding fails on such a value; absent for files that do not parse |
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
 fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
@@ -123,9 +124,21 @@ and is left out. No manifest field: every eligible file must pass.
 ## DICOM JSON Model
 
 Every file that parses is also encoded as the DICOM JSON Model (REQ-OBJ-0013), leniently, as
-`dcmdump --format json` prints it. The encoding must succeed and give a JSON object; that it is
-valid JSON in every detail is the encoding's own tests' concern. No manifest field: every file
-that parses must pass.
+`dcmdump --format json` prints it, and decoded back (REQ-OBJ-0015). The encoding must succeed
+and give a JSON object; the decoded data set must hold the same elements — the same tags and
+VRs (a UN read as a sequence comes back as SQ), and the values as the model carries them: string
+values without padding, AE and CS without leading spaces, DS and IS numbers by their digits, PN
+without empty groups at the end, FL and FD bit for bit but for which NaN, everything else byte for
+byte — and encode to the same text again.
+
+Some values the lenient encoding cannot carry: text that does not decode in its character set
+(written with U+FFFD, or ISO 2022 text read as ASCII), a binary value of partial length, a value
+of a kind its VR cannot hold. A file with such an element states it in `expect.json`:
+`{ lossy = "why" }` when the trip holds but for those values, which are not compared;
+`{ skip = "why" }` when decoding fails on one (U+FFFD that the declared character set cannot
+encode) — the trip is then checked again without them, and must hold. A file without
+`expect.json` must trip exactly; an outcome other than the one listed fails the run, in either
+direction, until the entry is set from `--report`, whose last column is the trip.
 
 ## dcmdump parity: normalization rules
 

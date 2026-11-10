@@ -14,7 +14,8 @@
 //!   entries, and never fails. Every good Part-10 file is also cut short and damaged at a few
 //!   offsets, and must read up to the defect with a recovering read (REQ-PARSE-0012). Every
 //!   file that parses is also encoded as the DICOM JSON Model, leniently, which must succeed
-//!   and give a JSON object (REQ-OBJ-0013).
+//!   and give a JSON object (REQ-OBJ-0013), and decoded back to the same elements, encoding to
+//!   the same text again (REQ-OBJ-0015); see `json_trip` for what is exempt.
 //!
 //! Every run also lists the files whose wrong data-set Group Length comes back corrected, which
 //! a transcoding trip cannot reproduce byte for byte.
@@ -24,11 +25,11 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use dicom_object::json::Json;
 use dicom_object::listing::Listing;
 
 mod check;
 mod fetch;
+mod json_trip;
 mod manifest;
 mod parity;
 mod recover;
@@ -36,7 +37,7 @@ mod roundtrip;
 mod transcode;
 
 use check::Outcome;
-use manifest::{Class, DumpExpect, Entry, Manifest, ReadMode, RoundTripExpect};
+use manifest::{Class, DumpExpect, Entry, JsonExpect, Manifest, ReadMode, RoundTripExpect};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -115,6 +116,7 @@ fn test(
     let mut failures: Vec<(String, Vec<String>)> = Vec::new();
     let mut tally = Tally::default();
     let mut transcoded = TranscodeTally::default();
+    let mut json = JsonTally::default();
     for entry in &entries {
         let path = fetch::cached(dir, &entry.sha256);
         let bytes = match std::fs::read(&path) {
@@ -140,11 +142,16 @@ fn test(
         {
             problems.extend(recover::check(&bytes, file, &entry.sha256));
         }
-        if let Outcome::Parsed(file) = &outcome
+        let json_findings = match &outcome {
+            Outcome::Parsed(file) => Some(json_trip::run(&file.dataset)),
+            Outcome::Failed(..) => None,
+        };
+        if let Some(findings) = &json_findings
             && !options.report
-            && let Some(problem) = json_problem(file)
         {
-            problems.push(problem);
+            json.count(entry, findings);
+            problems.extend(findings.problems.iter().cloned());
+            problems.extend(json_expectation(entry, findings));
         }
 
         let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems);
@@ -167,7 +174,13 @@ fn test(
             None
         };
         if options.report {
-            report(entry, &outcome, roundtrip.as_ref(), dump.as_ref());
+            report(
+                entry,
+                &outcome,
+                roundtrip.as_ref(),
+                dump.as_ref(),
+                json_findings.as_ref(),
+            );
         }
         tally.count(entry, &outcome, problems.is_empty());
         if !problems.is_empty() {
@@ -177,6 +190,9 @@ fn test(
 
     tally.print(entries.len());
     transcoded.print();
+    if !options.report {
+        json.print();
+    }
     if failures.is_empty() {
         println!("corpus OK: {} file(s)", entries.len());
         ExitCode::SUCCESS
@@ -192,18 +208,22 @@ fn test(
     }
 }
 
-/// What is wrong with the lenient DICOM JSON Model of `file`'s data set, if anything: it must
-/// encode, as a JSON object (REQ-OBJ-0013). A structural check only; the encoding's own tests
-/// parse its output.
-fn json_problem(file: &dicom_object::DicomFile<'_>) -> Option<String> {
-    match Json::dataset(&file.dataset).to_json() {
-        Ok(text) if text.starts_with('{') && text.ends_with('}') => None,
-        Ok(text) => Some(format!(
-            "DICOM JSON: not a JSON object: {}",
-            text.chars().take(80).collect::<String>()
-        )),
-        Err(e) => Some(format!("DICOM JSON: {e}")),
-    }
+/// What is wrong with the JSON trip's outcome against the entry's `expect.json`: every file with
+/// an element the lenient encoding loses data of is listed, and a listed one that now trips
+/// exactly fails until its entry is updated.
+fn json_expectation(entry: &Entry, findings: &json_trip::Findings) -> Option<String> {
+    let expected = match &entry.expect.json {
+        None => json_trip::Outcome::Exact,
+        Some(JsonExpect::Lossy { .. }) => json_trip::Outcome::Lossy,
+        Some(JsonExpect::Skip { .. }) => json_trip::Outcome::Skip,
+    };
+    (findings.outcome() != expected).then(|| {
+        format!(
+            "DICOM JSON: the trip is {}, not {expected:?} as the manifest expects; set \
+             expect.json from --report",
+            findings.describe()
+        )
+    })
 }
 
 /// Writes the file back where the entry asks, or for the report (REQ-PARSE-0009). Returns the
@@ -294,6 +314,7 @@ fn report(
     outcome: &Outcome<'_>,
     roundtrip: Option<&roundtrip::Outcome>,
     dump: Option<&Result<(), String>>,
+    json: Option<&json_trip::Findings>,
 ) {
     let transfer_syntax = match outcome {
         Outcome::Parsed(file) => check::transfer_syntax_keyword(file).unwrap_or("?"),
@@ -310,8 +331,9 @@ fn report(
         Outcome::Parsed(file) => file.warnings.len().to_string(),
         Outcome::Failed(..) => "-".to_owned(),
     };
+    let json = json.map_or_else(|| "-".to_owned(), json_trip::Findings::describe);
     println!(
-        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}\t{warnings}",
+        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}\t{warnings}\t{json}",
         entry.id,
         outcome.describe()
     );
@@ -357,6 +379,37 @@ impl TranscodeTally {
                 println!("  {id}: {}", group_lengths.join(", "));
             }
         }
+    }
+}
+
+/// What the DICOM JSON Model trips came to, over all files.
+#[derive(Default)]
+struct JsonTally {
+    files: usize,
+    lossy: usize,
+    skipped: usize,
+}
+
+impl JsonTally {
+    fn count(&mut self, _: &Entry, findings: &json_trip::Findings) {
+        self.files += 1;
+        match findings.outcome() {
+            json_trip::Outcome::Exact => {}
+            json_trip::Outcome::Lossy => self.lossy += 1,
+            json_trip::Outcome::Skip => self.skipped += 1,
+        }
+    }
+
+    fn print(&self) {
+        println!(
+            "DICOM JSON Model: {} file(s) encoded and decoded back: {} exactly, {} with values \
+             the lenient encoding loses (expect.json lossy), {} that decode only without them \
+             (expect.json skip)",
+            self.files,
+            self.files - self.lossy - self.skipped,
+            self.lossy,
+            self.skipped
+        );
     }
 }
 
