@@ -9,8 +9,8 @@
 ## REQ-ENC-0002 — VR length forms
 - status: accepted
 - milestone: 0.0
-- reference: PS3.5 §7.1.2
-- statement: The decoder shall use the 2-byte length form for short VRs and the reserved-plus-4-byte length form for the long VRs (OB, OD, OF, OL, OV, OW, SQ, UC, UN, UR, UT).
+- reference: PS3.5 §7.1.2 (Tables 7.1-1, 7.1-2), §6.2
+- statement: The decoder shall use the 2-byte length form for the VRs PS3.5 §7.1.2 lists for it (AE, AS, AT, CS, DA, DS, DT, FL, FD, IS, LO, LT, PN, SH, SL, SS, ST, TM, UI, UL, US) and the reserved-plus-4-byte length form for all other VRs (OB, OD, OF, OL, OV, OW, SQ, SV, UC, UN, UR, UT, UV).
 
 ## REQ-ENC-0003 — Transfer syntax identification
 - status: accepted
