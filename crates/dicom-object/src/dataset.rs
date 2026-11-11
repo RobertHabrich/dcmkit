@@ -91,7 +91,7 @@ impl<'a> Dataset<'a> {
     ///
     /// For a Part-10 file this is the position in the file, counted from the first byte of the
     /// File Preamble: what the offsets of a DICOMDIR name (PS3.3 §F.3.2.2), which
-    /// the directory model follows. For a bare data set it is the position
+    /// [`Directory`](crate::dicomdir::Directory) follows. For a bare data set it is the position
     /// in the input; for an item of a deflated data set (PS3.5 Annex A.5), the position in the
     /// inflated stream. Only where the item was read: a writer puts it wherever its options
     /// place it.

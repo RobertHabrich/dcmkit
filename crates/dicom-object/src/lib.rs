@@ -21,6 +21,11 @@
 //! prints, one line per element; [`json::Json`] encodes a data set as the DICOM JSON Model
 //! (PS3.18 Annex F), the stable machine-readable form, and [`json::JsonDecoder`] decodes it back.
 //!
+//! [`dicomdir::Directory`] is the directory of a DICOMDIR as a tree of records, built by following
+//! the offsets that link them (PS3.3 Annex F), with a diagnostic for each link that does not
+//! resolve and each record no link reaches; it uses the position the reader records for each
+//! sequence item ([`Dataset::item_offset`]).
+//!
 //! Every type carries the lifetime `'a` of the buffer its values may borrow from: the parser
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
 //! it must (byte-swapped binary values, deflated data sets). Call `into_owned()` on any of them
@@ -44,6 +49,7 @@ mod charset;
 mod dataset;
 mod date_time;
 mod deferred;
+pub mod dicomdir;
 mod element;
 mod encapsulated;
 mod encode;
