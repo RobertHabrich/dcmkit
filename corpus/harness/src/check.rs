@@ -9,7 +9,8 @@ use crate::manifest::{Class, Entry, ParseExpect, ReadMode};
 
 /// What reading a file actually did.
 pub enum Outcome<'a> {
-    Parsed(DicomFile<'a>),
+    /// Boxed: a file is much larger than the error.
+    Parsed(Box<DicomFile<'a>>),
     /// The error's variant path, and its message.
     Failed(String, String),
 }
@@ -28,7 +29,7 @@ impl Outcome<'_> {
 pub fn read(bytes: &[u8], mode: ReadMode) -> Outcome<'_> {
     let options = ReadOptions::new().with_allow_raw(mode == ReadMode::Raw);
     match dicom_parser::read_file_with(bytes, options) {
-        Ok(file) => Outcome::Parsed(file),
+        Ok(file) => Outcome::Parsed(Box::new(file)),
         Err(error) => Outcome::Failed(error_name(&error), error.to_string()),
     }
 }

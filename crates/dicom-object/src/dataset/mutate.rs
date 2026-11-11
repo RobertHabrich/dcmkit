@@ -549,7 +549,8 @@ impl<'a> Dataset<'a> {
     /// Sets the element `tag`, of VR SQ in the dictionary, to a new sequence of `items`, each of
     /// which now inherits this data set's character set; what they hold is not transcoded, so
     /// build them with [`inheriting`](Self::inheriting). Neither the sequence nor these items
-    /// record a length form, whatever they were read with: the writer's options decide.
+    /// record a length form, whatever they were read with: the writer's options decide. Nor do
+    /// the items keep the [offset](Self::item_offset) they were read at.
     ///
     /// # Errors
     /// [`SetError::NoDictionaryVr`] and [`SetError::VrMismatch`] for the tag.
@@ -557,6 +558,7 @@ impl<'a> Dataset<'a> {
         let vr = dictionary_vr(tag, SEQUENCE)?;
         for item in &mut items {
             item.item_length = None;
+            item.item_offset = None;
         }
         self.store(DataElement::new(tag, vr, Value::Sequence(items)));
         Ok(())
@@ -1611,6 +1613,7 @@ mod tests {
         // Covers: REQ-OBJ-0011
         let mut read = Dataset::new();
         read.set_item_length(Some(SequenceLength::Undefined));
+        read.set_item_offset(Some(300));
         let mut set = Dataset::new();
         set.insert(
             DataElement::sequence(SEQUENCE, vec![read.clone()])
@@ -1628,11 +1631,13 @@ mod tests {
             element.items().unwrap()[0].item_length(),
             Some(SequenceLength::Undefined)
         );
+        assert_eq!(element.items().unwrap()[0].item_offset(), Some(300));
 
         set.set_sequence(SEQUENCE, vec![read]).unwrap();
         let element = set.get(SEQUENCE).unwrap();
         assert_eq!(element.sequence_length(), None);
         assert_eq!(element.items().unwrap()[0].item_length(), None);
+        assert_eq!(element.items().unwrap()[0].item_offset(), None);
     }
 
     /// What each setter family encodes, for the dictionary walk below, and running it with no
