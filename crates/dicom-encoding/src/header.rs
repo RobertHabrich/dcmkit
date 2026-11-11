@@ -337,6 +337,59 @@ mod tests {
         assert!(reader.is_empty());
     }
 
+    /// Explicit-VR headers of (0072,0082) SV and (0072,0083) UV with a value length of 16, as
+    /// PS3.5 §7.1.2 lays them out (Table 7.1-1): tag, VR, the reserved 0000H, a 32-bit length —
+    /// in little and in big endian (PS3.5 §7.3).
+    #[rustfmt::skip]
+    const SV_UV_LONG_FORM: [(TransferSyntax, Tag, Vr, [u8; 12]); 4] = [
+        (EXPLICIT, tags::SELECTOR_SV_VALUE, Vr::Sv,
+            [0x72, 0x00, 0x82, 0x00, b'S', b'V', 0x00, 0x00, 0x10, 0x00, 0x00, 0x00]),
+        (EXPLICIT, tags::SELECTOR_UV_VALUE, Vr::Uv,
+            [0x72, 0x00, 0x83, 0x00, b'U', b'V', 0x00, 0x00, 0x10, 0x00, 0x00, 0x00]),
+        (BIG_ENDIAN, tags::SELECTOR_SV_VALUE, Vr::Sv,
+            [0x00, 0x72, 0x00, 0x82, b'S', b'V', 0x00, 0x00, 0x00, 0x00, 0x00, 0x10]),
+        (BIG_ENDIAN, tags::SELECTOR_UV_VALUE, Vr::Uv,
+            [0x00, 0x72, 0x00, 0x83, b'U', b'V', 0x00, 0x00, 0x00, 0x00, 0x00, 0x10]),
+    ];
+
+    #[test]
+    fn sv_and_uv_headers_decode_with_the_32_bit_length() {
+        // Covers: REQ-ENC-0002, REQ-ENC-0005
+        for (ts, tag, vr, bytes) in SV_UV_LONG_FORM {
+            let mut reader = ByteReader::new(&bytes);
+            assert_eq!(
+                decode_element_header(&mut reader, ts),
+                Ok(ElementHeader {
+                    tag,
+                    vr,
+                    length: Length::Defined(16),
+                }),
+                "{} in {ts:?}",
+                vr.code()
+            );
+            assert_eq!(reader.position(), 12, "{} in {ts:?}", vr.code());
+        }
+    }
+
+    #[test]
+    fn sv_and_uv_headers_encode_with_reserved_bytes_and_32_bit_length() {
+        // Covers: REQ-ENC-0002, REQ-ENC-0016
+        for (ts, tag, vr, expected) in SV_UV_LONG_FORM {
+            let mut out = Vec::new();
+            encode_element_header(
+                &ElementHeader {
+                    tag,
+                    vr,
+                    length: Length::Defined(16),
+                },
+                ts,
+                &mut out,
+            )
+            .expect("encodes");
+            assert_eq!(out, expected, "{} in {ts:?}", vr.code());
+        }
+    }
+
     #[test]
     fn unknown_vr_is_rejected() {
         // Covers: REQ-ENC-0001

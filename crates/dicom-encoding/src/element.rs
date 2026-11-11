@@ -192,6 +192,93 @@ mod tests {
     }
 
     #[test]
+    fn sv_and_uv_values_decode_after_the_32_bit_length() {
+        // Covers: REQ-ENC-0002, REQ-ENC-0005
+        // (0072,0082) SV = [-2, 3] then (0072,0083) UV = [2^40], then (0010,0010) PN "DOE "; the
+        // SV and UV headers are tag, VR, reserved 0000H, 32-bit length (PS3.5 §7.1.2), the values
+        // 64-bit integers in the stream's byte order (PS3.5 §7.3).
+        let sv = [(-2_i64), 3];
+        let uv = 1_u64 << 40;
+        let little: Vec<u8> = [
+            &[
+                0x72, 0x00, 0x82, 0x00, b'S', b'V', 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+            ][..],
+            &sv[0].to_le_bytes(),
+            &sv[1].to_le_bytes(),
+            &[
+                0x72, 0x00, 0x83, 0x00, b'U', b'V', 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+            ],
+            &uv.to_le_bytes(),
+            &[0x10, 0x00, 0x10, 0x00, b'P', b'N', 0x04, 0x00],
+            b"DOE ",
+        ]
+        .concat();
+        let big: Vec<u8> = [
+            &[
+                0x00, 0x72, 0x00, 0x82, b'S', b'V', 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
+            ][..],
+            &sv[0].to_be_bytes(),
+            &sv[1].to_be_bytes(),
+            &[
+                0x00, 0x72, 0x00, 0x83, b'U', b'V', 0x00, 0x00, 0x00, 0x00, 0x00, 0x08,
+            ],
+            &uv.to_be_bytes(),
+            &[0x00, 0x10, 0x00, 0x10, b'P', b'N', 0x00, 0x04],
+            b"DOE ",
+        ]
+        .concat();
+        let sv_le = [sv[0].to_le_bytes(), sv[1].to_le_bytes()].concat();
+        let expected = [
+            RawElement::new(tags::SELECTOR_SV_VALUE, Vr::Sv, sv_le),
+            RawElement::new(tags::SELECTOR_UV_VALUE, Vr::Uv, uv.to_le_bytes().to_vec()),
+            RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE ".to_vec()),
+        ];
+        for (ts, bytes) in [(EXPLICIT, &little), (BIG_ENDIAN, &big)] {
+            let mut reader = ByteReader::new(bytes);
+            for element in &expected {
+                assert_eq!(
+                    decode_element(&mut reader, ts).as_ref(),
+                    Ok(element),
+                    "{ts:?}"
+                );
+            }
+            assert!(reader.is_empty(), "{ts:?}");
+
+            // And back: the encoder writes the same bytes.
+            let mut out = Vec::new();
+            for element in &expected {
+                encode_element(element, ts, &mut out).expect("encodes");
+            }
+            assert_eq!(&out, bytes, "{ts:?}");
+        }
+    }
+
+    #[test]
+    fn sv_and_uv_values_are_not_capped_by_a_16_bit_length() {
+        // Covers: REQ-ENC-0002
+        // 8192 64-bit values: one unit past what a 16-bit length field can count.
+        let value = vec![0x5A; 0x1_0000];
+        for (tag, vr) in [
+            (tags::SELECTOR_SV_VALUE, Vr::Sv),
+            (tags::SELECTOR_UV_VALUE, Vr::Uv),
+        ] {
+            for ts in [EXPLICIT, BIG_ENDIAN] {
+                let element = RawElement::new(tag, vr, value.as_slice());
+                let mut out = Vec::new();
+                encode_element(&element, ts, &mut out).expect("encodes");
+                assert_eq!(out.len(), 12 + value.len(), "{} in {ts:?}", vr.code());
+                let mut reader = ByteReader::new(&out);
+                assert_eq!(
+                    decode_element(&mut reader, ts),
+                    Ok(element),
+                    "{} in {ts:?}",
+                    vr.code()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn undefined_length_is_rejected() {
         // Covers: REQ-ENC-0001
         let mut buf = Vec::new();
