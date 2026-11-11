@@ -511,11 +511,12 @@ fn read_items<'a, S: Source<'a>>(
             Err(error) => return Err(walk.stopped(tokens, error, Some(items.len()), items)),
         };
         match token {
-            Token::ItemStart { length, .. } => {
+            Token::ItemStart { offset, length } => {
                 let (mut item, stop) = split(walk.within(PathStep::Item(items.len()), |walk| {
                     read_dataset(tokens, Some(character_set), walk)
                 }));
                 item.set_item_length(Some(length_form(length)));
+                item.set_item_offset(Some(offset));
                 items.push(item);
                 if let Some(stop) = stop {
                     return Err(Stopped {
