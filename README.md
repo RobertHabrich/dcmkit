@@ -187,6 +187,31 @@ A replacement keeps the element's header and must have the VR it was read with. 
 edited up to its first defect and copied from there; a deflated data set is edited inflated and
 deflated again. What cannot be edited so is refused with an `EditError`.
 
+## Reading a DICOMDIR's directory
+
+`dicom_object::dicomdir::Directory` follows the offsets that link a DICOMDIR's directory records
+(PS3.3 Annex F) into a tree — patients, their studies, series and instances — with each record's
+type, Referenced File ID, and referenced SOP Class, SOP Instance and Transfer Syntax UIDs, and
+all its other elements. A directory that does not hold together is reported, not refused: each
+offset outside the file, past where a recovering read stopped, at no record, looping back, or
+naming a record already placed is dropped with a numbered diagnostic (`D0101`…), and each record
+no offset reaches is kept and reported, while the rest of the tree is built all the same.
+
+```rust
+let read = read_file_recovering(&bytes, ReadOptions::new())?;
+let directory = Directory::new(&read.file, bytes.len() as u64, read.stopped_at);
+for patient in directory.roots() {
+    for study in patient.children() { /* … */ }
+}
+for diagnostic in directory.diagnostics() {
+    eprintln!("{diagnostic}"); // e.g. D0104: … names byte offset 2316, where no directory record starts
+}
+```
+
+The offsets name positions in the file, which the reader records for every sequence item
+(`Dataset::item_offset`). Writing a DICOMDIR again with other sequence or item lengths moves its
+records without updating them, and its directory then reports offsets at no record.
+
 ## License
 
 Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
