@@ -1,12 +1,13 @@
 # Vendored DICOM standard sources
 
 The DocBook XML sources of the DICOM standard that our tables are **generated** from, and the parts
-the code cites without generating anything from them (PS3.18). One edition
+the code cites without generating anything from them (PS3.5, PS3.18). One edition
 is vendored at a time, under `standard/<edition>/`; bumping the edition is a deliberate, reviewed
 change (replace the files, update `SHA256SUMS`, run `cargo xtask codegen`, review the table diff).
 
 | Edition | File | Source |
 |---------|------|--------|
+| 2026c | `part05.xml` (PS3.5 Data Structures and Encoding) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part05/part05.xml` (fetched 2026-11-11) |
 | 2026c | `part06.xml` (PS3.6 Data Dictionary) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part06/part06.xml` (fetched 2026-09-15 from `/current/`) |
 | 2026c | `part18.xml` (PS3.18 Web Services; Annex F, the DICOM JSON Model) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part18/part18.xml` (fetched 2026-11-04) |
 
