@@ -1175,6 +1175,8 @@ mod tests {
         tags::COLUMNS,                    // US, short form
         tags::SMALLEST_IMAGE_PIXEL_VALUE, // US or SS, resolved to US
         tags::REAL_WORLD_VALUE_SLOPE,     // FD, short form
+        tags::SELECTOR_SV_VALUE,          // SV, long form
+        tags::SELECTOR_UV_VALUE,          // UV, long form
         tags::PIXEL_DATA,                 // OW, long form
     ];
 

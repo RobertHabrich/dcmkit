@@ -10,11 +10,11 @@ use std::sync::LazyLock;
 
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::{tags, uids};
-use dicom_encoding::{RawElement, TransferSyntax, encode_element};
+use dicom_encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
 use dicom_object::{DataElement, Origin, Value};
 use dicom_parser::{
-    ErrorCode, ParseError, PathStep, ReadOptions, RecoveredFile, TagPath, Token, TokenReader,
-    read_file, read_file_recovering, read_file_with,
+    ErrorCode, ParseError, PathStep, ReadOptions, RecoveredFile, TagPath, Token, TokenError,
+    TokenReader, read_file, read_file_recovering, read_file_with,
 };
 use proptest::prelude::*;
 
@@ -456,6 +456,53 @@ fn a_header_that_does_not_decode_stops_reading_at_its_element() {
         read_file(&bytes).expect_err("malformed").code(),
         ErrorCode::UnknownVr
     );
+}
+
+#[test]
+fn an_sv_or_uv_in_the_short_length_form_stops_reading_at_its_element() {
+    // Covers: REQ-PARSE-0012, REQ-ENC-0002
+    // SV and UV take the reserved bytes and a 32-bit length in Explicit VR (PS3.5 §7.1.2); an
+    // earlier build of this library wrote them with a 16-bit length instead. Read as PS3.5 has
+    // it, such an element's 16-bit length is taken for the reserved bytes and the low half of its
+    // first 64-bit value for the length: here 1024, more than the input holds.
+    for (tag, vr) in [
+        (tags::SELECTOR_SV_VALUE, b"SV"),
+        (tags::SELECTOR_UV_VALUE, b"UV"),
+    ] {
+        let mut dataset = explicit(&[
+            (tags::SOP_CLASS_UID, Vr::Ui, b"1.2.3\0"),
+            (tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        ]);
+        let legacy_at = dataset.len();
+        dataset.extend_from_slice(&tag.group.to_le_bytes());
+        dataset.extend_from_slice(&tag.element.to_le_bytes());
+        dataset.extend_from_slice(vr);
+        dataset.extend_from_slice(&8_u16.to_le_bytes());
+        dataset.extend_from_slice(&1024_u64.to_le_bytes());
+        dataset.extend(explicit(&[(tags::PIXEL_DATA, Vr::Ow, &[0; 4])]));
+        let (bytes, start) = part10(uids::EXPLICIT_VR_LITTLE_ENDIAN, &dataset);
+        let element = offset(start + legacy_at);
+
+        assert_eq!(
+            read_file(&bytes),
+            Err(ParseError::Token(TokenError::Decode {
+                offset: element,
+                source: DecodeError::UnexpectedEof,
+            })),
+            "{tag}"
+        );
+
+        let read = recover(&bytes);
+        let [diagnostic] = &read.diagnostics[..] else {
+            panic!("{tag}: {:?}", read.diagnostics)
+        };
+        assert_eq!(diagnostic.code, ErrorCode::UnexpectedEof, "{tag}");
+        assert_eq!(diagnostic.offset, offset(bytes.len()), "{tag}");
+        assert_eq!(diagnostic.path, path(&[PathStep::Tag(tag)]), "{tag}");
+        assert_eq!(read.stopped_at, Some(element), "{tag}");
+        assert_eq!(read.file.dataset.len(), 2, "{tag}: only what precedes it");
+        assert!(read.file.dataset.get(tags::PATIENT_NAME).is_some(), "{tag}");
+    }
 }
 
 #[test]
