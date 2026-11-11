@@ -1166,6 +1166,7 @@ mod tests {
         item.insert(name);
         item.insert(swapped);
         item.set_item_length(Some(SequenceLength::Undefined));
+        item.set_item_offset(Some(1234));
         let sequence = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item])
             .with_sequence_length(Some(SequenceLength::Defined));
         let mut set = Dataset::new();
@@ -1187,6 +1188,7 @@ mod tests {
         assert_eq!(sequence.sequence_length(), Some(SequenceLength::Defined));
         let item = &sequence.items().expect("items")[0];
         assert_eq!(item.item_length(), Some(SequenceLength::Undefined));
+        assert_eq!(item.item_offset(), Some(1234));
         assert_eq!(item.character_set(), SpecificCharacterSet::IsoIr100);
         assert_eq!(
             item.get(tags::PATIENT_ID).and_then(|e| e.value_bytes()),

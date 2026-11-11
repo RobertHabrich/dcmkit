@@ -30,8 +30,9 @@ mod mutate;
 /// compares the elements only.
 ///
 /// A sequence item read from a file also records the length form it was encoded with
-/// ([`item_length`](Self::item_length)), so that a writer can reproduce it. That is a fact about
-/// the encoding, not the data, and equality ignores it too.
+/// ([`item_length`](Self::item_length)), so that a writer can reproduce it, and where it was
+/// ([`item_offset`](Self::item_offset)), which the offsets of a DICOMDIR name (PS3.3 §F.3.2.2).
+/// Those are facts about the encoding, not the data, and equality ignores them too.
 ///
 /// [`set_str`](Self::set_str) and the other typed setters build and edit a data set;
 /// [`DatasetBuilder`](crate::DatasetBuilder) does so in one chain.
@@ -42,6 +43,8 @@ pub struct Dataset<'a> {
     inherited_character_set: SpecificCharacterSet,
     /// For a sequence item read from a stream: whether its length was defined or undefined.
     item_length: Option<SequenceLength>,
+    /// For a sequence item read from a stream: the byte offset of its Item tag in the input.
+    item_offset: Option<u64>,
 }
 
 impl PartialEq for Dataset<'_> {
@@ -66,6 +69,7 @@ impl<'a> Dataset<'a> {
             elements: BTreeMap::new(),
             inherited_character_set: character_set,
             item_length: None,
+            item_offset: None,
         }
     }
 
@@ -80,6 +84,25 @@ impl<'a> Dataset<'a> {
     /// that keeps read lengths reproduces it.
     pub fn set_item_length(&mut self, form: Option<SequenceLength>) {
         self.item_length = form;
+    }
+
+    /// The byte offset in the input of the Item tag (FFFE,E000) this sequence item was read from
+    /// (PS3.5 §7.5.1), or `None` for a data set that was not read as an item.
+    ///
+    /// For a Part-10 file this is the position in the file, counted from the first byte of the
+    /// File Preamble: what the offsets of a DICOMDIR name (PS3.3 §F.3.2.2), which
+    /// the directory model follows. For a bare data set it is the position
+    /// in the input; for an item of a deflated data set (PS3.5 Annex A.5), the position in the
+    /// inflated stream. Only where the item was read: a writer puts it wherever its options
+    /// place it.
+    #[must_use]
+    pub fn item_offset(&self) -> Option<u64> {
+        self.item_offset
+    }
+
+    /// Records where this item was read; the parser calls this.
+    pub fn set_item_offset(&mut self, offset: Option<u64>) {
+        self.item_offset = offset;
     }
 
     /// The Specific Character Set the charset-sensitive string values of this data set are
@@ -201,6 +224,7 @@ impl<'a> Dataset<'a> {
                 .collect(),
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
+            item_offset: self.item_offset,
         }
     }
 
@@ -219,6 +243,7 @@ impl<'a> Dataset<'a> {
                 .collect::<io::Result<_>>()?,
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
+            item_offset: self.item_offset,
         };
         // A set left unread said nothing to the items; now it can.
         if self
@@ -344,6 +369,23 @@ mod tests {
                 tags::PATIENT_NAME,
             ]
         );
+    }
+
+    #[test]
+    fn an_item_offset_is_kept_by_copies_and_ignored_by_equality() {
+        // Covers: REQ-OBJ-0014
+        let mut read = Dataset::new();
+        read.insert(DataElement::bytes(tags::ROWS, Vr::Us, vec![1, 0]));
+        let mut built = read.clone();
+        read.set_item_offset(Some(342));
+        assert_eq!(read.item_offset(), Some(342));
+        assert_eq!(built.item_offset(), None, "built in memory");
+        assert_eq!(read, built, "a fact about the encoding, not the data");
+        assert_eq!(read.clone().item_offset(), Some(342));
+        assert_eq!(read.into_owned().item_offset(), Some(342));
+        built.set_item_offset(Some(7));
+        built.set_item_offset(None);
+        assert_eq!(built.item_offset(), None);
     }
 
     #[test]
