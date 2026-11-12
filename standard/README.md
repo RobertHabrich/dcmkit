@@ -39,25 +39,30 @@ One mapping is changed in generation: `JIS0208.TXT` maps 0x2140 to U+005C REVERS
 table has U+FF3C FULLWIDTH REVERSE SOLIDUS (as iconv does), so that decoded kanji text never holds
 the value delimiter.
 
-## WHATWG Encoding Standard index (`standard/whatwg-encoding/`)
-Unicode no longer publishes a GB 2312 table. GB 2312 (ISO-IR 58, `ISO 2022 IR 58`) is taken from
-the index of the WHATWG Encoding Standard's gb18030 encoding, which holds it: only the positions
-of GB 2312's own 7445 characters (rows 1–9 and 16–87 of its 94 × 94 table, as laid out in
-`xtask/src/multibyte.rs`) are used; the positions GBK and GB18030 add are not.
+## WHATWG Encoding Standard indexes (`standard/whatwg-encoding/`)
+The indexes of the WHATWG Encoding Standard's gb18030 encoding, for the Chinese character sets:
+
+- GB18030 and GBK (`GB18030`, `GBK`; PS3.5 §6.1.2.5.4): the two-byte codes, which both share,
+  in `index-gb18030.txt`, and the four-byte codes of GB18030 in the BMP in
+  `index-gb18030-ranges.txt`.
+- GB 2312 (ISO-IR 58, `ISO 2022 IR 58`), for which Unicode no longer publishes a table: only the
+  positions of GB 2312's own 7445 characters in `index-gb18030.txt` (rows 1–9 and 16–87 of its
+  94 × 94 table, as laid out in `xtask/src/multibyte.rs`).
 
 | File | Source |
 |------|--------|
 | `index-gb18030.txt` | `https://encoding.spec.whatwg.org/index-gb18030.txt` (fetched 2026-11-12; its header: Identifier ff1c9a92…, Date 2024-09-18) |
+| `index-gb18030-ranges.txt` | `https://encoding.spec.whatwg.org/index-gb18030-ranges.txt` (fetched 2026-11-12; its header: Identifier f963aaa1…, Date 2024-09-18) |
 
-Same integrity check (`SHA256SUMS`). The file is from the
+Same integrity check (`SHA256SUMS`). The files are from the
 [Encoding Standard](https://encoding.spec.whatwg.org/), © WHATWG (Apple, Google, Mozilla,
 Microsoft), licensed under a [Creative Commons Attribution 4.0 International
-License](https://creativecommons.org/licenses/by/4.0/); it is vendored unmodified, and the
-generated GB 2312 table is a subset of it. The standard licenses the portions of it incorporated
+License](https://creativecommons.org/licenses/by/4.0/); they are vendored unmodified, and the
+generated tables are derived from them. The standard licenses the portions of it incorporated
 into source code under the BSD 3-Clause License instead, so the generated table in
-`crates/dicom-object/src/generated/multibyte_tables.rs` is BSD-3-Clause, a license CLAUDE.md allows.
-The CC BY 4.0 file itself is vendored data, not a dependency, as the DICOM XML is (owner decision
-on #41, 2026-11-12).
+`crates/dicom-object/src/generated/multibyte_tables.rs` is BSD-3-Clause, a license CLAUDE.md
+allows. The CC BY 4.0 files themselves are vendored data, not a dependency, as the DICOM XML is
+(owner decision on #41, 2026-11-12).
 
 ## What is generated from it
 - `crates/dicom-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
