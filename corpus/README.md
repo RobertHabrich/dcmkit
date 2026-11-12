@@ -132,7 +132,8 @@ without empty groups at the end, FL and FD bit for bit but for which NaN, everyt
 byte — and encode to the same text again.
 
 Some values the lenient encoding cannot carry: text that does not decode in its character set
-(written with U+FFFD, or ISO 2022 text read as ASCII), a binary value of partial length, a value
+(written with U+FFFD, or text with escape sequences under a Specific Character Set that is not
+all ISO 2022 terms, read as ASCII), a binary value of partial length, a value
 of a kind its VR cannot hold. A file with such an element states it in `expect.json`:
 `{ lossy = "why" }` when the trip holds but for those values, which are not compared;
 `{ skip = "why" }` when decoding fails on one (U+FFFD that the declared character set cannot
@@ -142,7 +143,8 @@ direction, until the entry is set from `--report`, whose last column is the trip
 
 ## dcmdump parity: normalization rules
 
-Both listings — ours from `dicom_object::listing::Listing`, as `dcmdump` prints it, DCMTK's from
+Both listings — ours from `dicom_object::listing::Listing`, as `dcmdump` prints it but with text
+`undecoded()` (as stored, read as UTF-8, as DCMTK prints it without `+U8`), DCMTK's from
 `dcmdump -q +L -Un` — are reduced to records of *(path, tag, VR, body)*, where the path names the
 enclosing sequence items and the body is a value's length and, for textual VRs, its text; a
 sequence's item count; or encapsulated

@@ -292,8 +292,11 @@ fn dump_parity(
         Class::Good => parity::Corrections::None,
         Class::Bad => parity::Corrections::Allowed,
     };
-    let result = parity::dcmtk_dump(&options.dcmdump, path)
-        .and_then(|theirs| parity::compare(&Listing::file(file).to_string(), &theirs, corrections));
+    let result = parity::dcmtk_dump(&options.dcmdump, path).and_then(|theirs| {
+        // DCMTK prints text as it is stored unless told to convert it: so do we, here.
+        let ours = Listing::file(file).undecoded().to_string();
+        parity::compare(&ours, &theirs, corrections)
+    });
     if !options.report {
         match (&entry.expect.dump, &result) {
             (Some(DumpExpect::Parity(_)), Err(diff)) => {
