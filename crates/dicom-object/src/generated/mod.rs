@@ -5,4 +5,6 @@
 #[rustfmt::skip]
 pub(crate) mod charset_tables;
 #[rustfmt::skip]
+pub(crate) mod gb18030_tables;
+#[rustfmt::skip]
 pub(crate) mod multibyte_tables;

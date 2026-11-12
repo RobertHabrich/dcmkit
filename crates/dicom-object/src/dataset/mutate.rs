@@ -1075,7 +1075,7 @@ mod tests {
         );
 
         let mut unsupported = Dataset::new();
-        unsupported.insert(charset_element("GB18030"));
+        unsupported.insert(charset_element("ISO_IR 999"));
         assert_eq!(
             unsupported.set_str(tags::PATIENT_ID, "a"),
             Err(SetError::UnsupportedCharacterSet)

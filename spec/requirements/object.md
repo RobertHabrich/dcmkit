@@ -48,6 +48,12 @@
 - reference: PS3.5 §6.1.2.4, §6.1.2.5; PS3.3 §C.12.1.1.2
 - statement: The object model shall decode and encode multi-valued Specific Character Set values using ISO 2022 escape sequences (including ISO 2022 IR 87, IR 159, IR 149, and IR 58), switching G0/G1 designations within a value as the standard specifies and resetting at the delimiters defined for PN and multi-valued strings.
 
+## REQ-OBJ-0016 — Specific Character Set: GB18030 and GBK
+- status: implemented
+- milestone: 0.2
+- reference: PS3.5 §6.1.2.3, §6.1.2.5.4, Annex J; PS3.3 §C.12.1.1.2 Table C.12-5
+- statement: The object model shall decode and encode character-string values under the single-valued Specific Character Set `GB18030` (one-, two- and four-byte codes, the supplementary planes included) and `GBK` (the one- and two-byte codes only), refusing on decoding a byte sequence that is no code of the set and on encoding a character the set cannot encode, and shall split multi-valued strings only at a 05/12 byte that is a character of its own, not at a 05/12 trail byte of a multi-byte character.
+
 ## REQ-OBJ-0009 — Nested data sets
 - status: implemented
 - milestone: 0.1

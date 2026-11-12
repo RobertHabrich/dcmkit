@@ -106,8 +106,9 @@ pub enum Reason {
     },
 
     /// Value number `index` is in a Specific Character Set this library cannot decode (see
-    /// [`SpecificCharacterSet::Unsupported`]): non-ASCII bytes under GB18030, GBK or an
-    /// undefined term, or an escape sequence under several values that are not all ISO 2022
+    /// [`SpecificCharacterSet::Unsupported`]): non-ASCII bytes under an undefined term, or
+    /// under several values that are not all ISO 2022 terms (`ISO_IR 100\GB18030`), or an
+    /// escape sequence under several values that are not all ISO 2022
     /// terms. A value without escape sequences under such values, value 1 an ISO 2022 term, is
     /// decoded in the repertoire value 1 names (PS3.5 §6.1.2.5.3), and is not this case.
     /// Leniently it is decoded as ASCII, each other byte as U+FFFD.
@@ -783,8 +784,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
                 // every value (PS3.5 §6.1.2.5.3) — JIS X 0201 for `ISO 2022 IR 13`, where
                 // 05/12 is YEN SIGN and 07/14 OVERLINE.
                 Some(initial) => initial,
-                // GB18030 and GBK keep ASCII as is; so is a term the standard does not define
-                // taken to. Anything else in them is beyond this library.
+                // A term the standard does not define is taken to keep ASCII as is. Anything
+                // else in it is beyond this library.
                 None if value.is_ascii() => SpecificCharacterSet::Default,
                 None => SpecificCharacterSet::Unsupported,
             },
