@@ -1,6 +1,7 @@
 # Vendored standard sources and generated tables: collapsed in GitHub diffs, excluded from stats.
 standard/**/*.xml linguist-vendored
 standard/**/*.TXT linguist-vendored
+standard/**/*.txt linguist-vendored
 crates/dicom-dictionary/src/generated/*.rs linguist-generated
 crates/dicom-object/src/generated/*.rs linguist-generated
 # Golden listings and JSON are compared byte for byte: LF on every platform.

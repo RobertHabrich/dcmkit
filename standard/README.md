@@ -15,19 +15,49 @@ Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI).
 
 ## Unicode mapping files (`standard/unicode-mappings/`)
 Not the DICOM standard, but the same idea: the Unicode Consortium's byte-to-code-point mapping
-tables for the single-byte repertoires that Specific Character Set (0008,0005) can name (PS3.3
-§C.12.1.1.2 Table C.12-2), from `https://www.unicode.org/Public/MAPPINGS/` (fetched 2026-09-20).
+tables for the repertoires that Specific Character Set (0008,0005) can name: the single-byte ones
+(PS3.3 §C.12.1.1.2 Tables C.12-2 and C.12-3) and the multi-byte ones of ISO 2022 code extensions
+(Table C.12-4), from `https://www.unicode.org/Public/MAPPINGS/` (fetched 2026-09-20; the JIS X
+0208, JIS X 0212 and KS X 1001 files 2026-11-12).
 
 | File | Repertoire | Defined term |
 |------|------------|--------------|
 | `8859-1.TXT` … `8859-9.TXT`, `8859-15.TXT` | ISO 8859-1 … -9, -15 | `ISO_IR 100`, `101`, `109`, `110`, `144`, `127`, `126`, `138`, `148`, `203` |
 | `8859-11.TXT` | ISO 8859-11 (TIS 620-2533 plus NBSP) | `ISO_IR 166` |
 | `JIS0201.TXT` (`OBSOLETE/EASTASIA/JIS/`) | JIS X 0201 romaji + katakana | `ISO_IR 13` |
+| `JIS0208.TXT` (`OBSOLETE/EASTASIA/JIS/`) | JIS X 0208 (ISO-IR 87), its second column | `ISO 2022 IR 87` |
+| `JIS0212.TXT` (`OBSOLETE/EASTASIA/JIS/`) | JIS X 0212 (ISO-IR 159) | `ISO 2022 IR 159` |
+| `KSX1001.TXT` (`OBSOLETE/EASTASIA/KSC/`) | KS X 1001 (ISO-IR 149) | `ISO 2022 IR 149` |
 
 They describe the *current* editions of each standard, which are supersets of the ISO-IR
 registrations DICOM cites (e.g. ISO 8859-7:2003 adds `€`, `₯`, `ͺ` to ISO-IR 126); the extra code
 points only affect bytes that would otherwise be decoding errors. Same integrity check
-(`SHA256SUMS`). The files are © Unicode, Inc., under the Unicode data-files license (permissive).
+(`SHA256SUMS`). The files are © Unicode, Inc., under the Unicode License v3 (`Unicode-3.0`, which
+`deny.toml` allows), as the Unicode Terms of Use state for every data file under
+`https://www.unicode.org/Public/`.
+One mapping is changed in generation: `JIS0208.TXT` maps 0x2140 to U+005C REVERSE SOLIDUS, the
+table has U+FF3C FULLWIDTH REVERSE SOLIDUS (as iconv does), so that decoded kanji text never holds
+the value delimiter.
+
+## WHATWG Encoding Standard index (`standard/whatwg-encoding/`)
+Unicode no longer publishes a GB 2312 table. GB 2312 (ISO-IR 58, `ISO 2022 IR 58`) is taken from
+the index of the WHATWG Encoding Standard's gb18030 encoding, which holds it: only the positions
+of GB 2312's own 7445 characters (rows 1–9 and 16–87 of its 94 × 94 table, as laid out in
+`xtask/src/multibyte.rs`) are used; the positions GBK and GB18030 add are not.
+
+| File | Source |
+|------|--------|
+| `index-gb18030.txt` | `https://encoding.spec.whatwg.org/index-gb18030.txt` (fetched 2026-11-12; its header: Identifier ff1c9a92…, Date 2024-09-18) |
+
+Same integrity check (`SHA256SUMS`). The file is from the
+[Encoding Standard](https://encoding.spec.whatwg.org/), © WHATWG (Apple, Google, Mozilla,
+Microsoft), licensed under a [Creative Commons Attribution 4.0 International
+License](https://creativecommons.org/licenses/by/4.0/); it is vendored unmodified, and the
+generated GB 2312 table is a subset of it. The standard licenses the portions of it incorporated
+into source code under the BSD 3-Clause License instead, so the generated table in
+`crates/dicom-object/src/generated/multibyte_tables.rs` is BSD-3-Clause, a license CLAUDE.md allows.
+The CC BY 4.0 file itself is vendored data, not a dependency, as the DICOM XML is (owner decision
+on #41, 2026-11-12).
 
 ## What is generated from it
 - `crates/dicom-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
@@ -40,6 +70,9 @@ points only affect bytes that would otherwise be decoding errors. Same integrity
   (`uids::EXPLICIT_VR_LITTLE_ENDIAN`).
 - `crates/dicom-object/src/generated/charset_tables.rs` — one `[u16; 256]` byte-to-code-point
   table per single-byte repertoire, from `standard/unicode-mappings/`.
+- `crates/dicom-object/src/generated/multibyte_tables.rs` — one `[u16; 8836]` (94 × 94)
+  table per multi-byte set of ISO 2022 code extensions (JIS X 0208, JIS X 0212, KS X 1001,
+  GB 2312), from `standard/unicode-mappings/` and `standard/whatwg-encoding/`.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.
