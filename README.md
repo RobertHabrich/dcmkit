@@ -92,10 +92,10 @@ marked `PrivateCreator` or `<private>`, and tags the dictionary does not know `<
 encapsulated Pixel Data is listed as its offset table and fragments (the compressed bit stream is
 not decoded). Departures from the encoding rules that reading tolerates, such as odd value
 lengths, are reported on stderr; `--strict` fails on them instead. Text is shown decoded in the
-data set's Specific Character Set: the single-byte repertoires, UTF-8, and the ISO 2022 code
-extensions with Japanese (JIS X 0201, 0208, 0212), Korean (KS X 1001) and Chinese (GB 2312) text
-(PS3.5 §6.1.2.5); GB18030 and GBK are not decoded yet, and such text is shown as its bytes. The
-listing is for people to read, not a stable format to parse; it is library API,
+data set's Specific Character Set: the single-byte repertoires, UTF-8, GB18030 and GBK, and the
+ISO 2022 code extensions with Japanese (JIS X 0201, 0208, 0212), Korean (KS X 1001) and Chinese
+(GB 2312) text (PS3.5 §6.1.2.5); text under a term the standard does not define is shown as its
+bytes. The listing is for people to read, not a stable format to parse; it is library API,
 `dicom_object::listing::Listing`, so that other tools render a file exactly as `dcmdump` does.
 
 `dcmdump --format json` prints the data set instead as the DICOM JSON Model (PS3.18 Annex F), the
@@ -117,8 +117,8 @@ declares. Decoding is strict about the model (keys in ascending order, each valu
 type its VR maps to, integers in range, padded base64) and fails with an error naming the
 attribute and the item it is in. What the encoder writes, non-conformant values included,
 decodes to the same elements, with one exception: text the encoder could not decode, which it
-wrote with U+FFFD (such as GB18030 text), may not be encodable in the declared character set
-again, and then fails the decoding.
+wrote with U+FFFD (such as text under an undefined term), may not be encodable in the declared
+character set again, and then fails the decoding.
 
 ```rust
 let text = Json::dataset(&file.dataset).to_json()?;
