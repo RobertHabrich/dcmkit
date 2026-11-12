@@ -9,7 +9,8 @@
 //!   keyword.
 //!
 //! Also `crates/dicom-object/src/generated/charset_tables.rs` from the Unicode mapping files under
-//! `standard/unicode-mappings/` (see [`crate::charsets`]).
+//! `standard/unicode-mappings/` (see [`crate::charsets`]), and `multibyte_tables.rs` beside it from
+//! those and the WHATWG index under `standard/whatwg-encoding/` (see [`crate::multibyte`]).
 //!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
@@ -98,6 +99,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         .join("src")
         .join("generated");
     let charset_tables = crate::charsets::render(&root.join("standard").join("unicode-mappings"))?;
+    let multibyte_tables = crate::multibyte::render(&root.join("standard"))?;
     let outputs = [
         (
             generated_dir.join("data_elements.rs"),
@@ -123,18 +125,28 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
                 .join("charset_tables.rs"),
             charset_tables,
         ),
+        (
+            root.join("crates")
+                .join("dicom-object")
+                .join("src")
+                .join("generated")
+                .join("multibyte_tables.rs"),
+            multibyte_tables,
+        ),
     ];
 
     for (target, output) in &outputs {
         write_or_check(target, output, check)?;
     }
     println!(
-        "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} character-set tables",
+        "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} single-byte and {} \
+         multi-byte character-set tables",
         if check { "OK" } else { "done" },
         literal.len(),
         repeating.len(),
         uids.len(),
         crate::charsets::TABLE_COUNT,
+        crate::multibyte::TABLE_COUNT,
     );
     Ok(())
 }
