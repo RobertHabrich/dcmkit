@@ -105,6 +105,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmconv"
+version = "0.0.0"
+dependencies = [
+ "dicom-core",
+ "dicom-dictionary",
+ "dicom-encoding",
+ "dicom-parser",
+]
+
+[[package]]
 name = "dcmdump"
 version = "0.0.0"
 dependencies = [
