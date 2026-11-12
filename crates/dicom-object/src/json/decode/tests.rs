@@ -1250,7 +1250,7 @@ fn under_iso_2022_text_is_encoded_in_the_repertoire_value_1_names() {
         field(&set, tags::PATIENT_NAME),
         b"\xD4\xCF\xC0\xDE^\xC0\xDB\xB3"
     );
-    let text = r#"{"00080005":{"vr":"CS","Value":["GB18030"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"Wang"},{"Alphabetic":"王"}]}}"#;
+    let text = r#"{"00080005":{"vr":"CS","Value":["ISO_IR 999"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"Wang"},{"Alphabetic":"王"}]}}"#;
     assert_eq!(
         invalid(text).2,
         Malformed::Unencodable {
@@ -1771,18 +1771,21 @@ const ALPHABET: &[char] = &[
     'A', 'z', '0', '9', ' ', ' ', '^', '.', '-', '_', '/', '\n', 'é', 'Ø', 'ü', '山', 'ｱ', '"',
 ];
 
-/// The character sets a generated data set or item declares: none, single-byte, UTF-8, code
-/// extensions, and values this library does not decode, with an ISO 2022 value 1 or not.
+/// The character sets a generated data set or item declares: none, single-byte, UTF-8, GB18030
+/// and GBK, code extensions, and values this library does not decode, with an ISO 2022 value 1
+/// or not.
 const CHARSETS: &[Option<&str>] = &[
     None,
     Some("ISO_IR 100"),
     Some("ISO_IR 192"),
     Some("ISO_IR 13"),
+    Some("GB18030"),
+    Some("GBK"),
     Some("ISO 2022 IR 100"),
     Some("ISO 2022 IR 13\\ISO 2022 IR 87"),
     Some("\\ISO 2022 IR 87\\ISO 2022 IR 149"),
     Some("ISO 2022 IR 13\\GB18030"),
-    Some("GB18030"),
+    Some("ISO_IR 999"),
 ];
 
 /// A generated element: a dictionary tag's VR and what its value is made of.
