@@ -968,6 +968,76 @@ fn lengths_that_cannot_be_adjusted_and_conflicting_edits_are_refused() {
 }
 
 #[test]
+fn a_replacement_shrinking_more_than_a_short_group_length_holds_is_refused() {
+    // Covers: REQ-PARSE-0014
+    // As in a corpus file (#156): a sequence whose Group Length (PS3.5 §7.2) counts less than the
+    // group, and in its item a value replaced by a shorter one. The editor adjusts a Group Length
+    // by the change in size and never recomputes it (REQ-PARSE-0014, the design of #92), so a
+    // shrink past what it holds takes it below zero.
+    for (ts, enc) in [
+        (EXPLICIT, LE),
+        (BIG_ENDIAN, BE),
+        (IMPLICIT, IM),
+        (DEFLATED, LE),
+    ] {
+        // A deflated data set is edited inflated, and offsets are the inflated stream's.
+        let deflated = ts.is_deflated();
+        let stream = |bytes: &[u8], start: usize| {
+            if deflated {
+                inflate(&bytes[start..], usize::MAX).expect("inflates")
+            } else {
+                bytes.to_vec()
+            }
+        };
+        let vr = if enc.explicit { Vr::Ob } else { Vr::Ow };
+        let item = enc.item(true, &enc.element(tags::PIXEL_DATA, vr, &[7; 16]));
+        let sequence = enc.sequence(tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, true, &[item]);
+        // 12: less than the 16 bytes the value shrinks by, and than the sequence.
+        let dataset = [enc.group_length(0x0008, 12), sequence].concat();
+        let (file, start) = part10(ts, &dataset);
+        let pixels = path(&[
+            PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+            PathStep::Item(0),
+            PathStep::Tag(tags::PIXEL_DATA),
+        ]);
+        let base = if deflated { 0 } else { start };
+        let group_length = base + 8;
+        assert_eq!(
+            edit(
+                &file,
+                &[Edit::replace(
+                    pixels.clone(),
+                    bytes(tags::PIXEL_DATA, vr, &[])
+                )]
+            ),
+            Err(EditError::LengthOverflow {
+                path: pixels.clone(),
+                offset: u64::try_from(group_length).expect("fits")
+            }),
+            "{ts:?}"
+        );
+
+        // Shrinking by no more than it holds adjusts it, the sequence and the item alike.
+        let edited = edit(
+            &file,
+            &[Edit::replace(pixels, bytes(tags::PIXEL_DATA, vr, &[7; 4]))],
+        )
+        .expect("edits");
+        let (before, after) = (stream(&file, start), stream(&edited, start));
+        assert_eq!(before.len() - after.len(), 12, "{ts:?}");
+        let sequence_length = base + 12 + if enc.explicit { 8 } else { 4 };
+        let item_length = sequence_length + 8;
+        for offset in [group_length, sequence_length, item_length] {
+            assert_eq!(
+                field(&after, offset, enc.order) + 12,
+                field(&before, offset, enc.order),
+                "{ts:?}: the length field at {offset}"
+            );
+        }
+    }
+}
+
+#[test]
 fn edits_inside_what_another_edit_replaces_or_removes_conflict() {
     // Covers: REQ-PARSE-0014
     let dataset = nested(LE, None);
