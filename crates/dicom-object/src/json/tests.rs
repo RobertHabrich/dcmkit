@@ -276,6 +276,104 @@ fn person_names_are_objects_of_their_non_empty_component_groups() {
 }
 
 #[test]
+fn a_person_name_field_of_only_empty_names_has_no_value() {
+    // Covers: REQ-OBJ-0013
+    // All groups empty is the empty name: trailing null component groups and their delimiters
+    // may be omitted (PS3.5 §6.2). A field of only such names holds no value, so it has no
+    // "Value" (§F.2.5), as the empty field has; `[null]` would say one empty value.
+    for field in ["=", "= ", "==", "=\\=", "==\\= ", "\\=", "=\\"] {
+        assert_eq!(
+            attribute(element(tags::PATIENT_NAME, Vr::Pn, field)),
+            json!({"vr": "PN"}),
+            "{field:?}"
+        );
+    }
+    // Beside a name, an empty one is still `null`.
+    assert_eq!(
+        attribute(element(tags::PATIENT_NAME, Vr::Pn, *b"=\\DOE ")),
+        json!({"vr": "PN", "Value": [null, {"Alphabetic": "DOE"}]})
+    );
+    assert_eq!(
+        attribute(element(tags::PATIENT_NAME, Vr::Pn, *b"DOE\\==")),
+        json!({"vr": "PN", "Value": [{"Alphabetic": "DOE"}, null]})
+    );
+    // A third group holding `=` is a group, not an empty name.
+    assert_eq!(
+        attribute(element(tags::PATIENT_NAME, Vr::Pn, *b"===")),
+        json!({"vr": "PN", "Value": [{"Phonetic": "="}]})
+    );
+    // Strictly, a value that cannot be decoded still fails, at its index.
+    assert_eq!(
+        strict_error(element(tags::PATIENT_NAME, Vr::Pn, *b"=\\\xFF")),
+        (
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            Reason::InvalidText {
+                index: 1,
+                offset: 0
+            }
+        )
+    );
+}
+
+#[test]
+fn a_string_field_without_values_has_no_value_in_every_string_vr() {
+    // Covers: REQ-OBJ-0013
+    // Padding and backslashes alone are an empty value (PS3.5 §6.4): no "Value" (§F.2.5).
+    // For the single-valued LT, ST, UR and UT the backslash is text.
+    let single = [Vr::Lt, Vr::St, Vr::Ur, Vr::Ut];
+    for (vr, sample, sample_json) in string_vr_samples() {
+        let padding = if vr == Vr::Ui { "\0" } else { " " };
+        // UI pads the field's end only (PS3.5 §6.2): a NULL before a backslash is a value.
+        let inner = if vr == Vr::Ui { "" } else { padding };
+        let encoded = |field: &str| attribute(element(Tag::new(0x0011, 0x1010), vr, field));
+        for field in [
+            padding.to_owned(),
+            "\\".to_owned(),
+            format!("\\{padding}"),
+            format!("{inner}\\{padding}"),
+        ] {
+            let expected = if single.contains(&vr) && field.contains('\\') {
+                json!({"vr": vr.code(), "Value": [field.trim_end_matches(padding)]})
+            } else {
+                json!({"vr": vr.code()})
+            };
+            assert_eq!(encoded(&field), expected, "{vr:?} {field:?}");
+        }
+        let field = format!("{sample}\\{padding}");
+        let expected = if single.contains(&vr) {
+            json!({"vr": vr.code(), "Value": [format!("{sample}\\")]})
+        } else {
+            json!({"vr": vr.code(), "Value": [sample_json, null]})
+        };
+        assert_eq!(encoded(&field), expected, "{vr:?} {field:?}");
+    }
+}
+
+/// Every character-string VR with a valid value and the JSON value it encodes to.
+pub(super) fn string_vr_samples() -> Vec<(Vr, &'static str, JsonValue)> {
+    vec![
+        (Vr::Ae, "STORESCP", json!("STORESCP")),
+        (Vr::As, "042Y", json!("042Y")),
+        (Vr::Cs, "ORIGINAL", json!("ORIGINAL")),
+        (Vr::Da, "20240101", json!("20240101")),
+        (Vr::Dt, "20240101120000", json!("20240101120000")),
+        (Vr::Lo, "long", json!("long")),
+        (Vr::Lt, "long text", json!("long text")),
+        (Vr::Sh, "short", json!("short")),
+        (Vr::St, "short text", json!("short text")),
+        (Vr::Tm, "120000", json!("120000")),
+        (Vr::Uc, "unlimited", json!("unlimited")),
+        (Vr::Ui, "1.2", json!("1.2")),
+        (Vr::Ur, "https://x/y", json!("https://x/y")),
+        (Vr::Ut, "unlimited text", json!("unlimited text")),
+        (Vr::Ds, "1", json!(1)),
+        (Vr::Is, "1", json!(1)),
+        (Vr::Pn, "DOE", json!({"Alphabetic": "DOE"})),
+    ]
+}
+
+#[test]
 fn decimal_and_integer_strings_are_numbers_with_their_digits() {
     // Covers: REQ-OBJ-0013
     // Table F.2.3-1: DS and IS are numbers; written from the text, so no digit is lost, and
