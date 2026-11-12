@@ -4344,7 +4344,7 @@ sha256 = "6a29028f8b6833e04b28211c9f22360b34f533131c66017b27392a2d71b3d37f"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "The Patient's Name of a directory record in GB18030, which this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it.", issue = 167 } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSARAB"
@@ -4454,4 +4454,4 @@ sha256 = "c289bb5fcd6e8bfb1c7091aa7d72c1c8f5268c6215dc66549bd69894f4e2beee"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "Patient's Name is in GB18030, which this library does not decode (UnsupportedCharacterSet): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it.", issue = 167 } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
