@@ -754,7 +754,7 @@ fn undecodable_text_is_replaced_or_strictly_an_error() {
         element(
             tags::SPECIFIC_CHARACTER_SET,
             Vr::Cs,
-            *b"ISO 2022 IR 6\\ISO 2022 IR 87",
+            *b"ISO 2022 IR 6\\GB18030",
         ),
         element(tags::PATIENT_ID, Vr::Lo, *b"ID42"),
     ]);
@@ -764,7 +764,7 @@ fn undecodable_text_is_replaced_or_strictly_an_error() {
         element(
             tags::SPECIFIC_CHARACTER_SET,
             Vr::Cs,
-            *b"ISO 2022 IR 6\\ISO 2022 IR 87",
+            *b"ISO 2022 IR 6\\GB18030",
         ),
         element(tags::PATIENT_NAME, Vr::Pn, *b"Yamada=\x1B$B;3ED\x1B(B"),
     ]);
@@ -1020,12 +1020,27 @@ fn iso_2022_values_without_escapes_are_in_the_repertoire_value_1_names() {
     assert_eq!(parsed(&set)["00100020"]["Value"], json!(["Müller~"]));
     assert!(Json::dataset(&set).strict().to_json().is_ok());
 
-    // An escape sequence switches away from it: beyond this library.
+    // An escape sequence switches away from it, and back.
     let set = dataset([
         element(
             tags::SPECIFIC_CHARACTER_SET,
             Vr::Cs,
             *b"ISO 2022 IR 13\\ISO 2022 IR 87",
+        ),
+        element(tags::IMAGE_COMMENTS, Vr::Lt, *b"~\x1B$B;3ED\x1B(J~"),
+    ]);
+    assert_eq!(
+        parsed(&set)["00204000"]["Value"],
+        json!(["\u{203E}山田\u{203E}"])
+    );
+    assert!(Json::dataset(&set).strict().to_json().is_ok());
+
+    // Under values not all ISO 2022 terms, an escape sequence is beyond this library.
+    let set = dataset([
+        element(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            *b"ISO 2022 IR 13\\GB18030",
         ),
         element(tags::IMAGE_COMMENTS, Vr::Lt, *b"~\x1B$B;3ED\x1B(J~"),
     ]);

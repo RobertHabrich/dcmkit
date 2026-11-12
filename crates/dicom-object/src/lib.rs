@@ -64,7 +64,7 @@ mod person_name;
 mod text;
 
 pub use builder::DatasetBuilder;
-pub use charset::{CharsetError, SpecificCharacterSet};
+pub use charset::{CharsetError, CodeExtensions, SpecificCharacterSet};
 pub use dataset::Dataset;
 pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
 pub use deferred::{ByteRange, DeferredPixelData, DeferredValue};

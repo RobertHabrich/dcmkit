@@ -10,7 +10,7 @@ use dicom_dictionary::tags;
 
 use super::reader::Reader;
 use super::{Charset, Steps, allows_bulk_data};
-use crate::charset::SpecificCharacterSet;
+use crate::charset::{EncodeError, SpecificCharacterSet};
 use crate::dataset::Dataset;
 use crate::element::{DataElement, Value};
 use crate::encapsulated::EncapsulatedPixelData;
@@ -372,12 +372,15 @@ pub enum DecodeError {
 ///   is encoded in the data set's Specific Character Set (0008,0005) as the JSON has it, which
 ///   records the source encoding (§F.2.2), or in an item without its own in the enclosing data
 ///   set's (PS3.3 §C.12.1.1.2); the other VRs in the default repertoire. Under ISO 2022 code
-///   extensions, text is encoded in the repertoire value 1 names, as the encoder decodes it, and
-///   else must be ASCII. Text the set cannot encode is [`Malformed::Unencodable`]: nothing is
-///   replaced. That includes what the lenient encoder could not decode and wrote as U+FFFD, or
-///   ISO 2022 text with escape sequences, which it reads as ASCII (Deferred (#41)): such text does
-///   not decode back. LT, ST, UR and UT have one value, which may hold a backslash; in the others a value
-///   holding the delimiter 05/12 is [`Malformed::Backslash`] (§F.2.4).
+///   extensions ([`CodeExtensions`](crate::CodeExtensions)) text is encoded with the escape
+///   sequences that type describes, PN's resets at `^` and `=` included. Under several values
+///   that are not all ISO 2022 terms, text is encoded in the repertoire value 1 names if it is
+///   an ISO 2022 term, as the encoder decodes it, and else must be ASCII. Text the set cannot
+///   encode is [`Malformed::Unencodable`]: nothing is replaced. That includes what the lenient
+///   encoder could not decode and wrote as U+FFFD, or text with escape sequences under such an
+///   unsupported set, which it reads as ASCII: such text does not decode back. LT, ST, UR and UT
+///   have one value, which may hold a backslash; in the others a value holding a character
+///   encoded as the delimiter 05/12 is [`Malformed::Backslash`] (§F.2.4).
 /// - **Person names** (PN): the component groups joined with `=`, the empty ones at the end left
 ///   out; `null` or `{}` is an empty value.
 /// - **Numbers**: DS and IS as the number's text as written (no digit is lost to a conversion),
@@ -1477,12 +1480,14 @@ fn text_field(
         if delimited && text.contains('\\') {
             return Err(invalid(Malformed::Backslash { index }));
         }
-        let bytes = encode(text, charset)
-            .map_err(|offset| invalid(Malformed::Unencodable { index, offset }))?;
         // The yen sign of JIS X 0201 is 05/12 too.
-        if delimited && bytes.contains(&b'\\') {
-            return Err(invalid(Malformed::Backslash { index }));
-        }
+        let bytes = encode(vr, text, charset).map_err(|error| match error {
+            EncodeError::Delimiter { .. } => invalid(Malformed::Backslash { index }),
+            EncodeError::Unencodable { offset } => {
+                invalid(Malformed::Unencodable { index, offset })
+            }
+            EncodeError::Unsupported => invalid(Malformed::Unencodable { index, offset: 0 }),
+        })?;
         field.extend_from_slice(&bytes);
     }
     if field.len() % 2 == 1 {
@@ -1491,10 +1496,10 @@ fn text_field(
     Ok(field)
 }
 
-/// `text` encoded in `charset`, the inverse of the encoder's decoding: under ISO 2022 code
-/// extensions in the repertoire value 1 names, else as ASCII. Fails with the byte offset of the
-/// first character that cannot be.
-fn encode(text: &str, charset: Charset) -> Result<Cow<'_, [u8]>, usize> {
+/// `text`, a value of `vr`, encoded in `charset`, the inverse of the encoder's decoding: under an
+/// unsupported set that names an ISO 2022 term in value 1, in the repertoire value 1 names, else
+/// as ASCII.
+fn encode(vr: Vr, text: &str, charset: Charset) -> Result<Cow<'_, [u8]>, EncodeError> {
     let set = match charset.set {
         SpecificCharacterSet::Unsupported => match charset.initial {
             Some(initial) => initial,
@@ -1502,11 +1507,7 @@ fn encode(text: &str, charset: Charset) -> Result<Cow<'_, [u8]>, usize> {
         },
         set => set,
     };
-    set.encode(text).map_err(|error| match error {
-        crate::CharsetError::Unencodable { offset }
-        | crate::CharsetError::InvalidByte { offset } => offset,
-        crate::CharsetError::Unsupported => 0,
-    })
+    set.encode_value(vr, text)
 }
 
 #[cfg(test)]

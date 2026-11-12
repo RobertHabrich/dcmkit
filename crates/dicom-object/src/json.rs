@@ -30,9 +30,9 @@
 //! strict about the model — a text that departs from §F.2 fails with a [`DecodeError`] — and
 //! the inverse of the encoding: what [`Json`] writes, non-conformant values included, decodes to
 //! the same elements. The exception is text the lenient encoding could not decode: what it
-//! replaced with U+FFFD, or ISO 2022 text with escape sequences, which it reads as ASCII
-//! (Deferred (#41)), may not be encodable in the declared character set again, and fails with
-//! [`Malformed::Unencodable`].
+//! replaced with U+FFFD, or text with escape sequences under a Specific Character Set that is
+//! not all ISO 2022 terms, which it reads as ASCII, may not be encodable in the declared character
+//! set again, and fails with [`Malformed::Unencodable`].
 //!
 //! ```
 //! # use dicom_core::Vr;
@@ -59,7 +59,7 @@ use crate::dataset::Dataset;
 use crate::element::{DataElement, Value};
 use crate::encapsulated::EncapsulatedPixelData;
 use crate::number::{parse_decimal_string, parse_integer_string};
-use crate::text::{TextError, split_values};
+use crate::text::TextError;
 
 mod decode;
 mod reader;
@@ -106,11 +106,11 @@ pub enum Reason {
     },
 
     /// Value number `index` is in a Specific Character Set this library cannot decode (see
-    /// [`SpecificCharacterSet::Unsupported`]): it holds an ISO 2022 escape sequence, or
-    /// non-ASCII bytes under GB18030, GBK or an undefined term. A value without escape
-    /// sequences under ISO 2022 code extensions is decoded in the repertoire value 1 of
-    /// (0008,0005) names (PS3.5 §6.1.2.5.3), and is not this case. Leniently it is decoded as
-    /// ASCII, each other byte as U+FFFD.
+    /// [`SpecificCharacterSet::Unsupported`]): non-ASCII bytes under GB18030, GBK or an
+    /// undefined term, or an escape sequence under several values that are not all ISO 2022
+    /// terms. A value without escape sequences under such values, value 1 an ISO 2022 term, is
+    /// decoded in the repertoire value 1 names (PS3.5 §6.1.2.5.3), and is not this case.
+    /// Leniently it is decoded as ASCII, each other byte as U+FFFD.
     #[error("value {index} is in an unsupported Specific Character Set")]
     UnsupportedCharacterSet {
         /// The zero-based value number.
@@ -217,15 +217,16 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 /// - **Strings** (AE, AS, CS, DA, DT, LO, LT, SH, ST, TM, UC, UI, UR, UT): one JSON string per
 ///   value, with its padding removed (§F.2), and for AE and CS also the leading spaces, which
 ///   are insignificant there (PS3.5 Table 6.2-1). The multi-valued VRs are split on the backslash,
-///   the byte `05/12` whatever the character set makes of it (§F.2.4); LT, ST, UR and UT are
+///   the byte `05/12` whatever the character set makes of it (§F.2.4) — but under ISO 2022 code
+///   extensions not a 05/12 inside a two-byte character (PS3.5 §6.1.2.3); LT, ST, UR and UT are
 ///   single-valued. Text is decoded under the data set's Specific Character Set for the VRs it
 ///   applies to (PS3.5 §6.1.2.3), and a sequence item without its own uses the enclosing data
 ///   set's (PS3.3 §C.12.1.1.2); the JSON is UTF-8 whatever the source encoding (§F.2), and
-///   Specific Character Set (0008,0005) itself is kept as it was. Under ISO 2022 code
-///   extensions, which this library does not decode, a value without escape sequences is still
-///   decoded, in the repertoire value 1 names (PS3.5 §6.1.2.5.3). An item encoded on its own
-///   keeps only the decoded character set it inherited, not value 1, so under ISO 2022 it takes
-///   an escape-free ASCII value as ASCII.
+///   Specific Character Set (0008,0005) itself is kept as it was. Under several values that are
+///   not all ISO 2022 terms, which this library does not decode, a value without escape
+///   sequences is still decoded if value 1 is an ISO 2022 term, in the repertoire it names
+///   (PS3.5 §6.1.2.5.3). An item encoded on its own keeps only the decoded character set it
+///   inherited, so in that case it takes an escape-free ASCII value as ASCII.
 /// - **Person names** (PN): one object per value with the non-empty component groups as the
 ///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written. A value
 ///   whose groups are all empty (`=`, `==`) is an empty value, since trailing null component
@@ -727,15 +728,15 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         charset: Charset,
         write: fn(&mut Self, &DataElement<'_>, usize, &str) -> Result<(), Stop>,
     ) -> Result<(), Stop> {
-        let values = split_values(vr, bytes).unwrap_or_default();
-        if values.is_empty() {
-            return Ok(());
-        }
         let charset = if vr.uses_specific_character_set() {
             charset
         } else {
             Charset::known(SpecificCharacterSet::Default)
         };
+        let values = charset.set.split_values(vr, bytes).unwrap_or_default();
+        if values.is_empty() {
+            return Ok(());
+        }
         // A PN value whose component groups are all empty is an empty value: trailing null
         // groups and their delimiters may be omitted (PS3.5 §6.2), so `=` is the same name as
         // the zero-length one. A field of only such values holds no value (PS3.5 §6.4), and
@@ -794,11 +795,11 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             // Decoding reports no `Unencodable`; an offset is all either has to tell.
             Err(CharsetError::InvalidByte { offset } | CharsetError::Unencodable { offset }) => {
                 self.nonconformant(element, Reason::InvalidText { index, offset })?;
-                Ok(decode_lossy(value, set))
+                Ok(set.decode_lossy(value))
             }
             Err(CharsetError::Unsupported) => {
                 self.nonconformant(element, Reason::UnsupportedCharacterSet { index })?;
-                Ok(decode_lossy(value, SpecificCharacterSet::Default))
+                Ok(SpecificCharacterSet::Default.decode_lossy(value))
             }
         }
     }
@@ -951,8 +952,9 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
 struct Charset {
     /// Its Specific Character Set.
     set: SpecificCharacterSet,
-    /// For an [`Unsupported`](SpecificCharacterSet::Unsupported) one with code extensions: the
-    /// repertoire value 1 names, if this library decodes it (PS3.5 §6.1.2.5.3).
+    /// For an [`Unsupported`](SpecificCharacterSet::Unsupported) one with several values, value
+    /// 1 an ISO 2022 term: the repertoire value 1 names, if this library decodes it
+    /// (PS3.5 §6.1.2.5.3).
     initial: Option<SpecificCharacterSet>,
 }
 
@@ -987,22 +989,6 @@ fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], fmt::Error> {
 fn name_groups(text: &str) -> [&str; 3] {
     let mut groups = text.splitn(3, '=');
     [(); 3].map(|()| groups.next().unwrap_or_default())
-}
-
-/// `bytes` under `charset`, each byte it cannot decode as U+FFFD.
-fn decode_lossy(bytes: &[u8], charset: SpecificCharacterSet) -> Cow<'_, str> {
-    if charset == SpecificCharacterSet::IsoIr192 {
-        return String::from_utf8_lossy(bytes);
-    }
-    // Every other supported repertoire is single-byte: decode byte by byte.
-    let mut text = String::with_capacity(bytes.len());
-    for byte in bytes {
-        match charset.decode(std::slice::from_ref(byte)) {
-            Ok(decoded) => text.push_str(&decoded),
-            Err(_) => text.push(char::REPLACEMENT_CHARACTER),
-        }
-    }
-    Cow::Owned(text)
 }
 
 /// A float value for writing, at its own precision.

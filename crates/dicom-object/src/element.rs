@@ -13,7 +13,7 @@ use crate::encapsulated::EncapsulatedPixelData;
 use crate::number::{parse_decimal_string, parse_integer_string};
 use crate::numeric::{self, LeValue};
 use crate::person_name::PersonName;
-use crate::text::{TextError, split_values, trim_padding};
+use crate::text::{TextError, trim_padding};
 
 /// Why a typed accessor of [`DataElement`] could not produce its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
@@ -333,19 +333,23 @@ impl<'a> DataElement<'a> {
     /// [`text`](Self::text) decoded under `charset` — the data set's
     /// [`character_set`](Dataset::character_set) — when the VR is one Specific Character Set
     /// applies to (PS3.5 §6.1.2.3); for any other VR `charset` is ignored and the default
-    /// repertoire applies. Borrows when the bytes already are the text.
+    /// repertoire applies. Borrows when the bytes already are the text. Under
+    /// [`CodeExtensions`](crate::CodeExtensions) each value of a multi-valued VR starts in value
+    /// 1's character set again, as PS3.5 §6.1.2.5.3 has it.
     pub fn text_in(&self, charset: SpecificCharacterSet) -> Result<Cow<'_, str>, ValueError> {
         self.check_loaded()?;
         let bytes = self
             .value_bytes()
             .ok_or(ValueError::NotText { vr: self.vr })?;
         let field = trim_padding(self.vr, bytes).ok_or(ValueError::NotText { vr: self.vr })?;
-        decode_text(field, 0, self.charset_for(charset))
+        self.charset_for(charset)
+            .decode_field(self.vr, field)
+            .map_err(|error| decode_error(error, 0))
     }
 
     /// The individual values of a character-string VR (PS3.5 §6.4): split on the backslash for
     /// [multi-valued VRs](Vr::is_backslash_delimited), trailing padding stripped; see
-    /// [`split_values`] for the rules. Empty for an empty value field.
+    /// [`split_values`](crate::split_values) for the rules. Empty for an empty value field.
     ///
     /// Decoded under the default repertoire; use [`strings_in`](Self::strings_in) with the data
     /// set's [`character_set`](Dataset::character_set) for LO, LT, PN, SH, ST, UC and UT.
@@ -370,7 +374,9 @@ impl<'a> DataElement<'a> {
 
     /// [`strings`](Self::strings) decoded under `charset` for the charset-sensitive VRs, as
     /// [`text_in`](Self::text_in) describes. Each value is decoded on its own, as the standard's
-    /// code-extension rules require (PS3.5 §6.1.2.5.3).
+    /// code-extension rules require (PS3.5 §6.1.2.5.3); under [`CodeExtensions`](crate::CodeExtensions)
+    /// the field is split only at a 05/12 of a single-byte set in G0, not at one inside a two-byte
+    /// character (PS3.5 §6.1.2.3).
     ///
     /// # Examples
     /// ```
@@ -393,7 +399,7 @@ impl<'a> DataElement<'a> {
         charset: SpecificCharacterSet,
     ) -> Result<Vec<Cow<'_, str>>, ValueError> {
         let charset = self.charset_for(charset);
-        self.raw_values()?
+        self.raw_values(charset)?
             .into_iter()
             .enumerate()
             .map(|(index, value)| decode_text(value, index, charset))
@@ -460,13 +466,17 @@ impl<'a> DataElement<'a> {
         self.parsed_in(&[Vr::Pn], charset, PersonName::parse)
     }
 
-    /// The values of a character-string VR as bytes, split and stripped of padding.
-    fn raw_values(&self) -> Result<Vec<&[u8]>, ValueError> {
+    /// The values of a character-string VR as bytes, split and stripped of padding; `charset`
+    /// is the one they are decoded under, whose code extensions may have a 05/12 inside a
+    /// character.
+    fn raw_values(&self, charset: SpecificCharacterSet) -> Result<Vec<&[u8]>, ValueError> {
         self.check_loaded()?;
         let bytes = self
             .value_bytes()
             .ok_or(ValueError::NotText { vr: self.vr })?;
-        split_values(self.vr, bytes).ok_or(ValueError::NotText { vr: self.vr })
+        charset
+            .split_values(self.vr, bytes)
+            .ok_or(ValueError::NotText { vr: self.vr })
     }
 
     /// The values of an element of the charset-insensitive VR `expected`, each run through
@@ -500,7 +510,7 @@ impl<'a> DataElement<'a> {
             });
         }
         let charset = self.charset_for(charset);
-        self.raw_values()?
+        self.raw_values(charset)?
             .into_iter()
             .enumerate()
             .map(|(index, value)| {
@@ -671,13 +681,20 @@ fn decode_text(
     index: usize,
     charset: SpecificCharacterSet,
 ) -> Result<Cow<'_, str>, ValueError> {
-    charset.decode(bytes).map_err(|e| match e {
+    charset
+        .decode(bytes)
+        .map_err(|error| decode_error(error, index))
+}
+
+/// The error of value number `index` that decoding failed on with `error`.
+const fn decode_error(error: CharsetError, index: usize) -> ValueError {
+    match error {
         CharsetError::Unsupported => ValueError::UnsupportedCharacterSet,
         // Decoding reports no `Unencodable`; an offset is all either has to tell.
         CharsetError::InvalidByte { offset } | CharsetError::Unencodable { offset } => {
             ValueError::InvalidEncoding { index, offset }
         }
-    })
+    }
 }
 
 impl<'a> From<RawElement<'a>> for DataElement<'a> {

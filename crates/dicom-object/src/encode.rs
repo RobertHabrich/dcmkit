@@ -4,13 +4,14 @@
 //! [`Vr::is_backslash_delimited`] hold).
 //!
 //! Every string goes through [`encode_text`], which alone knows the VR, the character set and all
-//! the values of a field at once: what code extensions (#41) need for their resets at delimiters.
+//! the values of a field at once: what code extensions need for their resets at delimiters
+//! (PS3.5 §6.1.2.5.3).
 
 use std::borrow::Cow;
 
 use dicom_core::{Tag, Uid, UidError, ValueLength, Vr};
 
-use crate::charset::{CharsetError, SpecificCharacterSet};
+use crate::charset::{EncodeError, SpecificCharacterSet};
 use crate::date_time::{Date, DateTime, Time};
 use crate::element::{DataElement, expected_vrs};
 use crate::number::{parse_decimal_string, parse_integer_string};
@@ -333,25 +334,17 @@ fn encode_value(
     if let Some((offset, _)) = value.char_indices().find(|&(_, c)| !permitted(vr, c)) {
         return Err(invalid(TextError::InvalidCharacter { offset }));
     }
-    let encoded = charset.encode(value).map_err(|error| match error {
-        CharsetError::Unencodable { offset } | CharsetError::InvalidByte { offset } => {
-            SetError::Unencodable { index, offset }
-        }
-        CharsetError::Unsupported => SetError::UnsupportedCharacterSet,
-    })?;
+    // The delimiter is a byte: ISO_IR 13 has its yen sign there, which is no backslash in the
+    // text, and under code extensions a two-byte character may hold it, which is no delimiter.
+    let encoded = charset
+        .encode_value(vr, value)
+        .map_err(|error| match error {
+            EncodeError::Unencodable { offset } => SetError::Unencodable { index, offset },
+            EncodeError::Delimiter { offset } => invalid(TextError::InvalidCharacter { offset }),
+            EncodeError::Unsupported => SetError::UnsupportedCharacterSet,
+        })?;
     check_value_len(vr, index, value, encoded.len())?;
     check_syntax(vr, value).map_err(invalid)?;
-    // The delimiter is a byte: ISO_IR 13 has its yen sign there, which is no backslash in the text.
-    if vr.is_backslash_delimited()
-        && let Some(at) = encoded.iter().position(|&byte| byte == b'\\')
-    {
-        // Only a single-byte set gets here: UTF-8 has that byte for the backslash alone.
-        let offset = value
-            .char_indices()
-            .nth(at)
-            .map_or(at, |(offset, _)| offset);
-        return Err(invalid(TextError::InvalidCharacter { offset }));
-    }
     Ok(encoded)
 }
 

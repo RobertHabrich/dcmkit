@@ -74,6 +74,12 @@ pub enum TextError {
 /// Splitting works on bytes so that each value can be decoded separately under Specific
 /// Character Set, whose code extensions reset at the delimiter (PS3.5 §6.1.2.5.3).
 ///
+/// It does not know the character set: every byte 05/12 is a delimiter. Under ISO 2022 code
+/// extensions (a [`CodeExtensions`](crate::CodeExtensions) Specific Character Set) a multi-byte
+/// set in G0, such as JIS X 0208, can have that byte inside a character, which is no delimiter
+/// (PS3.5 §6.1.2.3); [`DataElement::strings_in`](crate::DataElement::strings_in) and the other
+/// accessors that take the character set split such a field right.
+///
 /// # Examples
 /// ```
 /// use dicom_core::Vr;
@@ -90,10 +96,20 @@ pub enum TextError {
 /// ```
 #[must_use]
 pub fn split_values(vr: Vr, bytes: &[u8]) -> Option<Vec<&[u8]>> {
+    split_values_with(vr, bytes, |field| field.split(|&b| b == b'\\').collect())
+}
+
+/// [`split_values`] with `split` to split a backslash-delimited field, padding stripped, into
+/// its values.
+pub(crate) fn split_values_with<'b>(
+    vr: Vr,
+    bytes: &'b [u8],
+    split: impl FnOnce(&'b [u8]) -> Vec<&'b [u8]>,
+) -> Option<Vec<&'b [u8]>> {
     let field = trim_padding(vr, bytes)?;
     let values: Vec<&[u8]> = if vr.is_backslash_delimited() {
-        field
-            .split(|&b| b == b'\\')
+        split(field)
+            .into_iter()
             .map(|v| trim_value_spaces(vr, v))
             .collect()
     } else {
