@@ -552,6 +552,9 @@ struct Aimed<'t> {
     tag: Tag,
     /// The bytes it replaces: the element, or for an insertion the empty run where it goes.
     span: (usize, usize),
+    /// How many bytes take their place: the element replaced or inserted, header included, or
+    /// none for a removal.
+    size: usize,
     /// What the element must read as afterwards.
     expected: After,
     /// The element edited, for a replacement or removal.
@@ -563,6 +566,12 @@ struct Aimed<'t> {
 }
 
 impl Aimed<'_> {
+    /// The change in size the edit makes: what takes the place of [`span`](Self::span), less it.
+    fn delta(&self) -> i64 {
+        let signed = |n: usize| i64::try_from(n).expect("fits");
+        signed(self.size) - signed(self.span.1 - self.span.0)
+    }
+
     /// The offsets of the enclosing sequences and items, and of the element replaced or removed:
     /// one chain prefixes another if its edit encloses the other's.
     fn chain(&self) -> Vec<usize> {
@@ -632,6 +641,11 @@ fn aim_insert<'t>(draw: &Draw, place: Place<'t>, meta: bool) -> Aimed<'t> {
     };
     let element = DataElement::bytes(tag, vr, value.clone());
     let path = TagPath::new(place.path.clone());
+    let header = if !place.set.implicit && uses_long_length_form(vr) {
+        12
+    } else {
+        8
+    };
     Aimed {
         edit: if meta {
             Edit::insert_meta(path, element)
@@ -640,6 +654,7 @@ fn aim_insert<'t>(draw: &Draw, place: Place<'t>, meta: bool) -> Aimed<'t> {
         },
         tag,
         span: at.map_or((usize::MAX, usize::MAX), |at| (at, at)),
+        size: header + padded(vr, &value).len(),
         expected: After::Value(padded(vr, &value)),
         place,
         node: None,
@@ -697,6 +712,8 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
             Edit::replace(path.clone(), element)
         }
     };
+    // The header a replacement keeps, length field included (PS3.5 §7.1.2, §7.1.3).
+    let header = node.value_start - node.start;
     let (edit, expected, no_op) = match draw.kind {
         0 if node.items.is_some() => {
             // A sequence, replaced by one of a single item holding one element.
@@ -728,10 +745,26 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
         _ if meta => (Edit::remove_meta(path.clone()), After::Removed, false),
         _ => (Edit::remove(path.clone()), After::Removed, false),
     };
+    let size = match &expected {
+        After::Removed => 0,
+        After::Value(value) => header + value.len(),
+        After::Sequence => {
+            // One item of the UI element, 8 bytes of header and 6 of value in either VR form,
+            // in the length form the sequence was read with: a delimited sequence and its item
+            // each end in an 8-byte delimiter (PS3.5 §7.5.1, Table 7.5-3).
+            let delimiters = if node.length == Length::Undefined {
+                16
+            } else {
+                0
+            };
+            header + 8 + 14 + delimiters
+        }
+    };
     Some(Aimed {
         edit,
         tag: node.tag,
         span,
+        size,
         expected,
         node: Some(node),
         place,
@@ -788,24 +821,32 @@ fn check(
     };
     let edited = match edited {
         Ok(edited) => edited,
-        Err(EditError::LengthOverflow { offset, .. }) => {
-            // Only a removal shrinks, and only a field holding less than the element can underflow.
+        Err(EditError::LengthOverflow {
+            path: reported,
+            offset,
+        }) => {
+            // Any edit that changes the size can take a field out of range: a removal, and a
+            // replacement by a shorter value too, where the field holds less than it shrinks by
+            // — a Group Length that does not count its whole group, say, which is adjusted and
+            // never corrected.
+            prop_assert_eq!(&reported, &path, "the edit named");
             let offset = usize::try_from(offset).expect("fits");
             let field = fields.iter().find(|(at, _)| *at == offset);
-            let removed = aimed.span.1 - aimed.span.0;
-            prop_assert!(
-                matches!(aimed.expected, After::Removed),
-                "an overflow other than by a removal"
-            );
-            let holds = |&(at, order): &(usize, ByteOrder)| {
-                usize::try_from(get(stream, at, order)).expect("fits")
+            let adjusted = |&(at, order): &(usize, ByteOrder)| {
+                i64::from(get(stream, at, order)) + aimed.delta()
             };
-            prop_assert!(field.is_some_and(|field| holds(field) < removed));
+            prop_assert!(
+                field.is_some_and(|field| !(0..=0xFFFF_FFFE).contains(&adjusted(field))),
+                "the length at {} does not leave its range by {}",
+                offset,
+                aimed.delta()
+            );
             return Ok(());
         }
         Err(error) => return Err(TestCaseError::fail(format!("{path}: {error:?}"))),
     };
     let delta = size_change(stream, &edited);
+    prop_assert_eq!(delta, aimed.delta(), "the change in size");
     let totals = fields
         .into_iter()
         .map(|(at, order)| (at, (order, delta)))
