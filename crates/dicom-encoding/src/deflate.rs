@@ -80,17 +80,81 @@ pub fn inflate(deflated: &[u8], max_len: usize) -> Result<Vec<u8>, DecodeError> 
     }
 }
 
+/// How hard [`deflate_with`] compresses: a level from 0, no compression (stored blocks), to 9,
+/// the smallest stream at the most work.
+///
+/// PS3.5 Annex A.5 names the algorithm, RFC 1951, and leaves its parameters to the producer: any
+/// level gives a stream every reader inflates to the same bytes. The level trades the size of the
+/// stream for the time it takes to write; the default, 6, is the usual balance and what
+/// [`deflate`] uses.
+///
+/// # Examples
+/// ```
+/// use dicom_encoding::{DeflateLevel, deflate_with, inflate};
+///
+/// assert_eq!(DeflateLevel::default().get(), 6);
+/// assert_eq!(DeflateLevel::new(10), None, "0 to 9");
+/// let level = DeflateLevel::new(9).expect("in range");
+/// assert_eq!(level, DeflateLevel::BEST);
+///
+/// let bytes = vec![0x5A; 4096];
+/// let smallest = deflate_with(&bytes, DeflateLevel::BEST);
+/// let stored = deflate_with(&bytes, DeflateLevel::NONE);
+/// assert!(smallest.len() < stored.len());
+/// assert_eq!(inflate(&smallest, bytes.len())?, inflate(&stored, bytes.len())?);
+/// # Ok::<(), dicom_encoding::DecodeError>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DeflateLevel(u8);
+
+impl DeflateLevel {
+    /// Level 0: stored blocks, no compression. The stream is a little longer than its input.
+    pub const NONE: Self = Self(0);
+    /// Level 1: the fastest compression.
+    pub const FASTEST: Self = Self(1);
+    /// Level 9: the smallest stream, at the most work.
+    pub const BEST: Self = Self(9);
+    /// Level 6: the default, the usual balance of size and speed.
+    pub const DEFAULT: Self = Self(6);
+
+    /// The level `level`, or `None` if it is above 9.
+    #[must_use]
+    pub const fn new(level: u8) -> Option<Self> {
+        if level <= 9 { Some(Self(level)) } else { None }
+    }
+
+    /// The level, 0 to 9.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for DeflateLevel {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// Deflates `bytes` — an Explicit VR Little Endian data set — into the raw `deflate` stream
 /// (RFC 1951, no zlib or gzip framing) that a [`TransferSyntax::DeflatedExplicitVrLittleEndian`]
-/// file carries after its File Meta Information (PS3.5 Annex A.5). The inverse of [`inflate`].
-///
-/// # Panics
-/// Never: the stream is written into memory, which cannot fail.
+/// file carries after its File Meta Information (PS3.5 Annex A.5), at the default
+/// [`DeflateLevel`]. The inverse of [`inflate`]; [`deflate_with`] chooses the level.
 ///
 /// [`TransferSyntax::DeflatedExplicitVrLittleEndian`]: crate::TransferSyntax::DeflatedExplicitVrLittleEndian
 #[must_use]
 pub fn deflate(bytes: &[u8]) -> Vec<u8> {
-    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+    deflate_with(bytes, DeflateLevel::default())
+}
+
+/// Deflates `bytes` as [`deflate`] does, at compression level `level`. Every level gives a stream
+/// that [`inflate`] turns back into `bytes`; only its length and the time taken differ.
+///
+/// # Panics
+/// Never: the stream is written into memory, which cannot fail.
+#[must_use]
+pub fn deflate_with(bytes: &[u8], level: DeflateLevel) -> Vec<u8> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(u32::from(level.get())));
     encoder
         .write_all(bytes)
         .expect("writing into a Vec<u8> cannot fail");
@@ -106,7 +170,7 @@ fn total_in(decoder: &Decompress) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::deflate;
+    use super::{DeflateLevel, deflate, deflate_with};
 
     /// Inflates without a size limit, for the tests about something else.
     fn inflate(deflated: &[u8]) -> Result<Vec<u8>, DecodeError> {
@@ -124,6 +188,70 @@ mod tests {
             // Covers: REQ-ENC-0015
             prop_assert_eq!(inflate(&deflate(&bytes)).unwrap(), bytes);
         }
+
+        #[test]
+        fn every_level_is_undone_by_inflate(
+            bytes in proptest::collection::vec(any::<u8>(), 0..4096),
+            level in 0_u8..=9,
+        ) {
+            // Covers: REQ-ENC-0015
+            let level = DeflateLevel::new(level).expect("in range");
+            prop_assert_eq!(inflate(&deflate_with(&bytes, level)).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn levels_are_0_to_9_and_the_default_is_6() {
+        // Covers: REQ-ENC-0015
+        for level in 0..=9 {
+            assert_eq!(DeflateLevel::new(level).map(DeflateLevel::get), Some(level));
+        }
+        assert_eq!(DeflateLevel::new(10), None);
+        assert_eq!(DeflateLevel::new(u8::MAX), None);
+        assert_eq!(DeflateLevel::default().get(), 6);
+        assert_eq!(
+            (
+                DeflateLevel::NONE.get(),
+                DeflateLevel::FASTEST.get(),
+                DeflateLevel::BEST.get()
+            ),
+            (0, 1, 9)
+        );
+    }
+
+    /// Bytes that compress well: a few kilobytes under Miri, where compressing is slow, tens of
+    /// kilobytes otherwise.
+    fn compressible() -> Vec<u8> {
+        let values = if cfg!(miri) { 500 } else { 20_000_u32 };
+        (0..values).flat_map(|i| (i % 253).to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn the_default_level_writes_what_deflate_always_wrote() {
+        // Covers: REQ-ENC-0015
+        // `deflate` compressed at flate2's `Compression::default()` before levels were
+        // selectable; its output must not change.
+        let bytes = compressible();
+        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&bytes).unwrap();
+        let before = encoder.finish().unwrap();
+        assert_eq!(deflate(&bytes), before);
+        assert_eq!(deflate_with(&bytes, DeflateLevel::default()), before);
+    }
+
+    #[test]
+    fn higher_levels_give_shorter_streams() {
+        // Covers: REQ-ENC-0015
+        let bytes = compressible();
+        let stored = deflate_with(&bytes, DeflateLevel::NONE);
+        let best = deflate_with(&bytes, DeflateLevel::BEST);
+        assert!(
+            stored.len() > bytes.len(),
+            "stored blocks add their headers"
+        );
+        assert!(best.len() < bytes.len() / 2);
+        assert_eq!(inflate(&stored).unwrap(), bytes);
+        assert_eq!(inflate(&best).unwrap(), bytes);
     }
 
     #[test]

@@ -15,7 +15,7 @@ mod transfer_syntax;
 
 pub use byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
 pub use conformance::{ConformanceWarning, WarningKind};
-pub use deflate::{deflate, inflate};
+pub use deflate::{DeflateLevel, deflate, deflate_with, inflate};
 pub use element::{RawElement, decode_element, encode_element};
 pub use error::{DecodeError, EncodeError};
 pub use header::{
