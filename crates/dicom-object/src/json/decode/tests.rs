@@ -1641,8 +1641,19 @@ fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
                         .map_or(start, |i| i + 1);
                     &value[start..end]
                 }
+                // Trailing null component groups and their delimiters may be omitted (PS3.5
+                // §6.2): `A==` is `A`, and `=` the empty value, which the model cannot tell
+                // apart, so a field of such values only is one without values (PS3.18 §F.2.5).
+                // Only the two delimiters of the three groups go: beyond them, `=` is text the
+                // `Phonetic` group carries (`===` is `{"Phonetic":"="}`).
                 Vr::Pn => {
-                    let end = value.iter().rposition(|&b| b != b'=').map_or(0, |i| i + 1);
+                    let groups: Vec<&[u8]> = value.splitn(3, |&b| b == b'=').collect();
+                    let kept = groups
+                        .iter()
+                        .rposition(|g| !g.is_empty())
+                        .map_or(0, |i| i + 1);
+                    let end = groups[..kept].iter().map(|g| g.len()).sum::<usize>()
+                        + kept.saturating_sub(1);
                     &value[..end]
                 }
                 _ => value,
@@ -2147,6 +2158,64 @@ fn values_the_encoder_carries_leniently_come_back() {
     let items = un.items().unwrap();
     assert_eq!(field(&items[1], tags::PATIENT_NAME), b"M\xFCller");
     assert_eq!(items[1].character_set(), SpecificCharacterSet::IsoIr100);
+}
+
+#[test]
+fn fields_without_values_and_empty_names_are_a_fixpoint() {
+    // Covers: REQ-OBJ-0013, REQ-OBJ-0015
+    // A field the model carries no value of (PS3.5 §6.4, and PN names of empty groups only,
+    // PS3.5 §6.2) encodes without "Value" and decodes as the empty field (§F.2.5), which
+    // encodes the same. The bytes are not kept: `=` and the empty field are one to the model.
+    let tag = Tag::new(0x0011, 0x1010);
+    let mut fields: Vec<(Vr, String, Option<&str>)> = Vec::new();
+    for (vr, sample, _) in super::super::tests::string_vr_samples() {
+        let padding = if vr == Vr::Ui { "\0" } else { " " };
+        // UI pads the field's end only (PS3.5 §6.2): a NULL before a backslash is a value.
+        let inner = if vr == Vr::Ui { "" } else { padding };
+        let multi = vr.is_backslash_delimited();
+        for field in [
+            padding.to_owned(),
+            "\\".to_owned(),
+            format!("\\{padding}"),
+            format!("{inner}\\{padding}"),
+            format!("{sample}\\{padding}"),
+        ] {
+            // Single-valued, the backslash is text (PS3.5 §6.4).
+            let empty = field == padding || (multi && !field.starts_with(sample));
+            fields.push((vr, field, empty.then_some("")));
+        }
+    }
+    for (field, decoded) in [
+        ("=", Some("")),
+        ("= ", Some("")),
+        ("==", Some("")),
+        ("=\\=", Some("")),
+        ("=\\DOE ", Some("\\DOE")),
+        ("DOE\\==", Some("DOE\\")),
+    ] {
+        fields.push((Vr::Pn, field.to_owned(), decoded));
+    }
+    for (vr, written, decoded) in fields {
+        let set = {
+            let mut set = Dataset::new();
+            set.insert(DataElement::bytes(tag, vr, written.as_bytes().to_vec()));
+            set
+        };
+        let text = Json::dataset(&set).to_json().unwrap();
+        let back = JsonDecoder::new().dataset(&text).unwrap();
+        same_dataset(&set, &back).unwrap_or_else(|e| panic!("{vr:?} {written:?}: {e}"));
+        assert_eq!(
+            Json::dataset(&back).to_json().unwrap(),
+            text,
+            "{vr:?} {written:?}"
+        );
+        if let Some(decoded) = decoded {
+            assert_eq!(field(&back, tag), decoded.as_bytes(), "{vr:?} {written:?}");
+            if decoded.is_empty() {
+                assert!(!text.contains("Value"), "{vr:?} {written:?}: {text}");
+            }
+        }
+    }
 }
 
 /// A data set the encoder writes something of every kind for, as the seed of the mutations.

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc fffdec8cf525007cade6486717302cff0f7cd79d5562c9d6c87ecb1856e2e060 # shrinks to charset = 0, elements = [(0, Items([(0, [(0, Items([(0, [(17191434916818331627, Text([" "]))])]))])]))], private = [], pixels = None
+cc 22fe7be001e0c0b4bc952883fa5bc6fd566de32c5c672c2ca594b39f5b14009c # shrinks to charset = 0, elements = [(0, Items([(0, [(16960983422620866830, Text([" "]))])]))], private = [], pixels = None
