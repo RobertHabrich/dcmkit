@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 use dicom_encoding::{
-    ByteOrder, DecodeError, EncodeError, EncodeOptions, Length, RawElement, ReadLengths,
-    SequenceLength, TransferSyntax, encode_element, inflate, swap_value_bytes, swap_word_size,
-    uses_long_length_form,
+    ByteOrder, DecodeError, DeflateLevel, EncodeError, EncodeOptions, Length, RawElement,
+    ReadLengths, SequenceLength, TransferSyntax, encode_element, inflate, swap_value_bytes,
+    swap_word_size, uses_long_length_form,
 };
 use dicom_object::{DataElement, Dataset, Value};
 
@@ -424,7 +424,8 @@ pub fn edit_file(
         let edited = apply(&inflated, plan(&inflated, &tree, &dataset_edits)?)?;
         let head = slice(bytes, 0, layout.meta_end)?;
         let mut out = apply(head, patches)?;
-        append_deflated(&edited, &mut out);
+        // The stream records no level to keep; the edited data set takes the default.
+        append_deflated(&edited, DeflateLevel::DEFAULT, &mut out);
         return Ok(out);
     }
     let tree = Tree::parse(dataset_bytes, layout.meta_end, transfer_syntax);
