@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+#
+# The seed below (#156) lands on gdcm/GE_CT_With_Private_compressed-icon.dcm only with the current
+# pool (7 seeds + 419 cached corpus files); the durable cover is
+# a_replacement_shrinking_more_than_a_short_group_length_holds_is_refused in tests/edit.rs.
+cc 2782b0f873b4fe9deaa23ad7396ca1e5a3799459aeec56159cf52517e496d737 # shrinks to file = Index(4590034910359653689), draw = Draw { kind: 0, target: Index(18364023248266907887), value: [], tag: Index(0) }
