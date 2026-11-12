@@ -43,7 +43,7 @@
 - statement: The object model shall decode character-string values to Unicode according to (0008,0005) Specific Character Set for the default repertoire (ISO_IR 6), the ISO 8859 single-byte repertoires (ISO_IR 100, 101, 109, 110, 144, 127, 126, 138, 148, 203, 166, 13), and ISO_IR 192 (UTF-8), and shall not apply character-set decoding to VRs excluded from it (AE, AS, CS, DA, DS, DT, IS, TM, UI, UR).
 
 ## REQ-OBJ-0008 — Specific Character Set: ISO 2022 code extensions
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §6.1.2.4, §6.1.2.5; PS3.3 §C.12.1.1.2
 - statement: The object model shall decode and encode multi-valued Specific Character Set values using ISO 2022 escape sequences (including ISO 2022 IR 87, IR 159, IR 149, and IR 58), switching G0/G1 designations within a value as the standard specifies and resetting at the delimiters defined for PN and multi-valued strings.
