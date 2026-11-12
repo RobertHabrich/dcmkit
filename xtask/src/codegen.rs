@@ -9,8 +9,9 @@
 //!   keyword.
 //!
 //! Also `crates/dicom-object/src/generated/charset_tables.rs` from the Unicode mapping files under
-//! `standard/unicode-mappings/` (see [`crate::charsets`]), and `multibyte_tables.rs` beside it from
-//! those and the WHATWG index under `standard/whatwg-encoding/` (see [`crate::multibyte`]).
+//! `standard/unicode-mappings/` (see [`crate::charsets`]), `multibyte_tables.rs` beside it from
+//! those and the WHATWG index under `standard/whatwg-encoding/` (see [`crate::multibyte`]), and
+//! `gb18030_tables.rs` from the WHATWG indexes (see [`crate::gb18030`]).
 //!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
@@ -100,6 +101,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         .join("generated");
     let charset_tables = crate::charsets::render(&root.join("standard").join("unicode-mappings"))?;
     let multibyte_tables = crate::multibyte::render(&root.join("standard"))?;
+    let gb18030_tables = crate::gb18030::render(&root.join("standard"))?;
     let outputs = [
         (
             generated_dir.join("data_elements.rs"),
@@ -133,6 +135,14 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
                 .join("multibyte_tables.rs"),
             multibyte_tables,
         ),
+        (
+            root.join("crates")
+                .join("dicom-object")
+                .join("src")
+                .join("generated")
+                .join("gb18030_tables.rs"),
+            gb18030_tables,
+        ),
     ];
 
     for (target, output) in &outputs {
@@ -140,7 +150,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
     }
     println!(
         "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} single-byte and {} \
-         multi-byte character-set tables",
+         multi-byte character-set tables, and GB18030's",
         if check { "OK" } else { "done" },
         literal.len(),
         repeating.len(),

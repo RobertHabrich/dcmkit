@@ -27,6 +27,7 @@ use std::process::ExitCode;
 mod charsets;
 mod check;
 mod codegen;
+mod gb18030;
 mod lint;
 mod multibyte;
 
