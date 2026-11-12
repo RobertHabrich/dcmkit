@@ -18,6 +18,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dicom-object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dicom-parser` | Reading Part-10 DICOM files |
 | `tools/dcmdump` | CLI that prints the elements of a DICOM file |
+| `tools/dcmconv` | CLI that converts a DICOM file between the uncompressed transfer syntaxes |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
 
@@ -123,6 +124,28 @@ again, and then fails the decoding.
 let text = Json::dataset(&file.dataset).to_json()?;
 let set = JsonDecoder::new().dataset(&text)?;
 ```
+
+`dcmconv` converts a DICOM file to another uncompressed transfer syntax — Implicit VR Little
+Endian, Explicit VR Little or Big Endian, or Deflated Explicit VR Little Endian — named by keyword
+(in any case) or UID, and writes it as a Part-10 file with a File Meta Information group:
+
+```bash
+cargo run -p dcmconv -- --ts ExplicitVRLittleEndian in.dcm out.dcm
+cargo run -p dcmconv -- --ts 1.2.840.10008.1.2.1.99 in.dcm out.dcm   # deflated, by UID
+cargo run -p dcmconv -- --raw dataset.bin out.dcm   # a bare data set, in its inferred encoding
+cargo run -p dcmconv -- --sequence-length undefined in.dcm out.dcm
+cargo run -p dcmconv -- --ts DeflatedExplicitVRLittleEndian --deflate-level 9 in.dcm out.dcm
+```
+
+The values do not change; binary values are swapped for big endian, and Group Lengths are
+recomputed (`dicom_parser::transcode`). Without `--ts` the file keeps its transfer syntax.
+Sequences and items are written with defined lengths unless `--sequence-length undefined` asks for
+delimiters, or `keep` for the form each was read with. `--deflate-level` (0 to 9, 6 by default)
+sets how hard a deflated data set is compressed; any level reads back the same, and it changes
+nothing for the other targets. The new file declares this library as its
+implementation and has a zero File Preamble. A bare data set is read only with `--raw`; the
+encapsulated transfer syntaxes are refused, as source and as target, since converting them means
+compressing or decompressing Pixel Data. Nothing is written when reading or converting fails.
 
 ## Reading metadata without the bulk values
 

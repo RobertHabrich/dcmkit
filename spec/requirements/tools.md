@@ -13,7 +13,7 @@
 - statement: The `dcmdump` tool shall dump files in every supported transfer syntax, render sequences and items with nesting indentation, show the dictionary keyword for known tags and mark private and unknown tags, and print encapsulated pixel data as its fragment list.
 
 ## REQ-TOOL-0003 — dcmconv transcodes uncompressed transfer syntaxes
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.10 §7; PS3.5 §10
 - statement: The `dcmconv` tool shall read a Part-10 file (or a raw data set) and write a Part-10 file in a chosen uncompressed transfer syntax, with a valid File Meta Information group.
