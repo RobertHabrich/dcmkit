@@ -12,14 +12,15 @@ use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 use dicom_encoding::{
     ByteOrder, DecodeError, EncodeError, EncodeOptions, Length, RawElement, ReadLengths,
-    SequenceLength, TransferSyntax, deflate, encode_element, inflate, swap_value_bytes,
-    swap_word_size, uses_long_length_form,
+    SequenceLength, TransferSyntax, encode_element, inflate, swap_value_bytes, swap_word_size,
+    uses_long_length_form,
 };
 use dicom_object::{DataElement, Dataset, Value};
 
 use crate::error::{ParseError, TokenError};
 use crate::source::{SliceSource, Source};
 use crate::token::{self, Token, Tokens};
+use crate::writer::append_deflated;
 use crate::{
     MAGIC_END, META_START, META_TRANSFER_SYNTAX, PREAMBLE_LEN, PathStep, ReadOptions, TagPath,
     encode_dataset, read_group_length,
@@ -319,11 +320,13 @@ pub enum EditError {
 /// A deflated data set (PS3.5 Annex A.5) is inflated, as far as
 /// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) of `options` allows, edited, and
 /// deflated again: the inflated stream is what is kept byte for byte, while the compressed bytes
-/// are the compressor's. Without edits of the data set, its compressed bytes are copied as they
-/// are. Offsets in errors about a deflated data set are positions in the inflated stream. A
-/// deflated stream that does not inflate — corrupt, cut short, or past the limit — is refused as a
-/// whole with [`EditError::Read`] rather than edited up to a defect: once anything in it changes,
-/// none of its compressed bytes can be kept.
+/// are the compressor's, with a NULL byte after a stream of odd length as
+/// [`write_file`](crate::write_file) writes it. Without edits of the data set, its compressed
+/// bytes are copied as they are, with or without such a pad. Offsets in errors about a deflated
+/// data set are positions in the inflated stream. A deflated stream that does not inflate —
+/// corrupt, cut short, or past the limit — is refused as a whole with [`EditError::Read`] rather
+/// than edited up to a defect: once anything in it changes, none of its compressed bytes can be
+/// kept.
 ///
 /// The File Preamble, and any part of the File Meta Information not edited, are copied as they
 /// are. Only Part-10 input is edited: [`ReadOptions::allow_raw`] does not apply.
@@ -421,7 +424,7 @@ pub fn edit_file(
         let edited = apply(&inflated, plan(&inflated, &tree, &dataset_edits)?)?;
         let head = slice(bytes, 0, layout.meta_end)?;
         let mut out = apply(head, patches)?;
-        out.extend_from_slice(&deflate(&edited));
+        append_deflated(&edited, &mut out);
         return Ok(out);
     }
     let tree = Tree::parse(dataset_bytes, layout.meta_end, transfer_syntax);
