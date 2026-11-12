@@ -162,7 +162,8 @@ pub enum IdentityPolicy {
 /// The output is a 128-byte zero preamble, the `DICM` magic, the File Meta Information in
 /// Explicit VR Little Endian, and the data set encoded by [`encode_dataset`] with
 /// `options.encoding` — deflated for [`TransferSyntax::DeflatedExplicitVrLittleEndian`]
-/// (PS3.5 Annex A.5).
+/// (PS3.5 Annex A.5): one raw `deflate` stream, followed by a single NULL byte if the stream has
+/// an odd number of bytes, so that the file is of even length.
 ///
 /// The writer owns the File Meta Information elements whose values follow from what it writes
 /// (PS3.10 Table 7.1-1): the group length (0002,0000), computed from the encoded group; the
@@ -293,11 +294,23 @@ pub(crate) fn write_file_with(
     if transfer_syntax.is_deflated() {
         let mut dataset = Vec::new();
         encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset)?;
-        out.extend_from_slice(&deflate(&dataset));
+        append_deflated(&dataset, &mut out);
     } else {
         encode_elements(&file.dataset, transfer_syntax, encoder, &mut out)?;
     }
     Ok(out)
+}
+
+/// Appends to `out` the deflated data set of a Deflated Explicit VR Little Endian file: the raw
+/// `deflate` stream (RFC 1951) of `dataset`, the data set encoded as Explicit VR Little Endian,
+/// followed by a single trailing NULL byte if the stream has an odd number of bytes, as PS3.5
+/// Annex A.5 requires. The pad comes after the end of the stream, so inflating ignores it.
+pub(crate) fn append_deflated(dataset: &[u8], out: &mut Vec<u8>) {
+    let stream = deflate(dataset);
+    out.extend_from_slice(&stream);
+    if stream.len() % 2 == 1 {
+        out.push(0);
+    }
 }
 
 /// What refuses `file` up front, before anything is encoded.
@@ -1937,6 +1950,10 @@ mod tests {
             for ts in [EXPLICIT, IMPLICIT, DEFLATED] {
                 for options in [DEFINED, UNDEFINED] {
                     let bytes = write_file(&file, ts, file_options(options)).expect("writes");
+                    if ts == DEFLATED {
+                        // An odd stream is padded with a NULL byte (PS3.5 Annex A.5).
+                        prop_assert_eq!(bytes.len() % 2, 0);
+                    }
                     let read = read_file(&bytes).expect("re-parses");
                     prop_assert_eq!(read.meta.transfer_syntax(), Some(ts));
                     prop_assert_eq!(&read.dataset, &file.dataset);
