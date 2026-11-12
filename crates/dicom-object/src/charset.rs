@@ -8,14 +8,19 @@ use dicom_core::Vr;
 use crate::generated::charset_tables as tables;
 use crate::text::split_values;
 
+mod code_extensions;
+
+pub use code_extensions::CodeExtensions;
+
 /// The value of Specific Character Set (0008,0005) as this library understands it: the
-/// repertoire that replaces the default one for LO, LT, PN, SH, ST, UC and UT
-/// (PS3.5 §6.1.2.3), when it is a single-byte repertoire without code extensions or UTF-8
-/// (PS3.3 §C.12.1.1.2 Tables C.12-2 and C.12-5).
+/// repertoire that replaces or extends the default one for LO, LT, PN, SH, ST, UC and UT
+/// (PS3.5 §6.1.2.3, §6.1.2.4): a single-byte repertoire without code extensions, UTF-8
+/// (PS3.3 §C.12.1.1.2 Tables C.12-2 and C.12-5), or ISO 2022 code extensions
+/// ([`CodeExtensions`]; Tables C.12-3 and C.12-4).
 ///
-/// Every other value — the ISO 2022 code-extension sets (`ISO 2022 IR …`, multi-valued), GB18030,
-/// GBK, or a term the standard does not define — is [`Unsupported`](Self::Unsupported): its
-/// charset-sensitive values cannot be decoded, everything else in the data set can.
+/// Every other value — GB18030, GBK, a term the standard does not define, or several values that
+/// are not all ISO 2022 terms — is [`Unsupported`](Self::Unsupported): its charset-sensitive
+/// values cannot be decoded, everything else in the data set can.
 ///
 /// # Examples
 /// ```
@@ -27,8 +32,12 @@ use crate::text::split_values;
 ///
 /// assert_eq!(SpecificCharacterSet::from_value(b""), SpecificCharacterSet::Default);
 /// assert!(SpecificCharacterSet::Default.decode(b"M\xFCller").is_err(), "not ASCII");
-/// assert_eq!(
+/// assert!(matches!(
 ///     SpecificCharacterSet::from_value(b"ISO 2022 IR 100\\ISO 2022 IR 87"),
+///     SpecificCharacterSet::CodeExtensions(_)
+/// ));
+/// assert_eq!(
+///     SpecificCharacterSet::from_value(b"GB18030"),
 ///     SpecificCharacterSet::Unsupported
 /// );
 /// # Ok::<(), dicom_object::CharsetError>(())
@@ -68,8 +77,10 @@ pub enum SpecificCharacterSet {
     IsoIr13,
     /// `ISO_IR 192` — Unicode in UTF-8.
     IsoIr192,
-    /// A value this library cannot decode: ISO 2022 code extensions (deferred to #41), GB18030,
-    /// GBK, or an undefined term.
+    /// ISO 2022 code extensions: Defined Terms of Tables C.12-3 and C.12-4 (`ISO 2022 IR …`),
+    /// one or several, value 1 possibly empty (PS3.5 §6.1.2.5).
+    CodeExtensions(CodeExtensions),
+    /// A value this library cannot decode: GB18030, GBK, or an undefined term.
     Unsupported,
 }
 
@@ -92,8 +103,9 @@ const TERMS: &[(&str, SpecificCharacterSet)] = &[
 
 impl SpecificCharacterSet {
     /// Interprets the value field of a Specific Character Set (0008,0005) element (a CS, padding
-    /// and all). Empty means the default repertoire; more than one value means code extensions,
-    /// which are [`Unsupported`](Self::Unsupported).
+    /// and all). Empty means the default repertoire; more than one value means code extensions:
+    /// [`CodeExtensions`](Self::CodeExtensions) if value 1 is empty or a term of Table C.12-3
+    /// or C.12-4 and every other value one of those, else [`Unsupported`](Self::Unsupported).
     #[must_use]
     pub fn from_value(bytes: &[u8]) -> Self {
         let values = split_values(Vr::Cs, bytes).unwrap_or_default();
@@ -103,24 +115,35 @@ impl SpecificCharacterSet {
                 .ok()
                 .and_then(Self::from_term)
                 .unwrap_or(Self::Unsupported),
-            _ => Self::Unsupported,
+            several => several
+                .iter()
+                .map(|value| std::str::from_utf8(value).ok())
+                .collect::<Option<Vec<&str>>>()
+                .and_then(CodeExtensions::from_terms)
+                .map_or(Self::Unsupported, Self::CodeExtensions),
         }
     }
 
-    /// The repertoire for one defined term of Table C.12-2 or C.12-5 (leading and trailing
-    /// spaces ignored, as in any CS value), or `None` if the term is not one this library
-    /// decodes.
+    /// The repertoire for one defined term of Table C.12-2 or C.12-5, or code extensions for one
+    /// of Table C.12-3 or C.12-4 (`ISO 2022 IR 100`: no further set declared, but escape
+    /// sequences are decoded), leading and trailing spaces ignored, as in any CS value. `None` if
+    /// the term is not one this library decodes.
     #[must_use]
     pub fn from_term(term: &str) -> Option<Self> {
         let term = term.trim_matches(' ');
         if term.is_empty() || term == "ISO_IR 6" {
             return Some(Self::Default);
         }
-        TERMS.iter().find(|(t, _)| *t == term).map(|(_, set)| *set)
+        TERMS
+            .iter()
+            .find(|(t, _)| *t == term)
+            .map(|(_, set)| *set)
+            .or_else(|| CodeExtensions::from_terms([term]).map(Self::CodeExtensions))
     }
 
     /// The defined term, or `None` for [`Default`](Self::Default) (encoded as an empty or absent
-    /// element) and [`Unsupported`](Self::Unsupported).
+    /// element), [`CodeExtensions`](Self::CodeExtensions) (see [`CodeExtensions::terms`]) and
+    /// [`Unsupported`](Self::Unsupported).
     #[must_use]
     pub fn term(self) -> Option<&'static str> {
         TERMS
@@ -139,7 +162,10 @@ impl SpecificCharacterSet {
     /// (ASCII, or UTF-8 under `ISO_IR 192`), copies when they must be mapped.
     ///
     /// Byte values the repertoire does not define, non-ASCII bytes under the default repertoire,
-    /// and malformed UTF-8 are [`CharsetError::InvalidByte`] at the offending offset.
+    /// and malformed UTF-8 are [`CharsetError::InvalidByte`] at the offending offset; so are, under
+    /// code extensions, the escape sequences and bytes [`CodeExtensions`] describes. The bytes
+    /// are one value: a 05/12 among them is no delimiter here, where
+    /// [`DataElement::strings_in`](crate::DataElement::strings_in) splits a whole field.
     pub fn decode(self, bytes: &[u8]) -> Result<Cow<'_, str>, CharsetError> {
         let Some(table) = self.table() else {
             return match self {
@@ -149,6 +175,7 @@ impl SpecificCharacterSet {
                         offset: e.valid_up_to(),
                     }
                 }),
+                Self::CodeExtensions(extensions) => extensions.decode(bytes, false, false),
                 _ => Err(CharsetError::Unsupported),
             };
         };
@@ -176,6 +203,12 @@ impl SpecificCharacterSet {
     /// offset in `text`: nothing is replaced or transliterated. Whether the text is a valid
     /// value of a VR is not looked at here; see [`Dataset::set_str`](crate::Dataset::set_str).
     ///
+    /// Under [`CodeExtensions`] the text is taken as one value of a VR other than PN: the escape
+    /// sequences return to value 1's sets before each control and at the end, as that type
+    /// describes, but not at `^` and `=`, which only PN needs. The typed setters and
+    /// [`DataElement::from_strs`](crate::DataElement::from_strs) know the VR and apply PN's rules
+    /// too.
+    ///
     /// # Examples
     /// ```
     /// use dicom_object::{CharsetError, SpecificCharacterSet};
@@ -196,6 +229,17 @@ impl SpecificCharacterSet {
                     Some((offset, _)) => Err(CharsetError::Unencodable { offset }),
                 },
                 Self::IsoIr192 => Ok(Cow::Borrowed(text.as_bytes())),
+                Self::CodeExtensions(extensions) => {
+                    extensions
+                        .encode(text, false, false)
+                        .map_err(|error| match error {
+                            EncodeError::Unsupported => CharsetError::Unsupported,
+                            EncodeError::Unencodable { offset }
+                            | EncodeError::Delimiter { offset } => {
+                                CharsetError::Unencodable { offset }
+                            }
+                        })
+                }
                 _ => Err(CharsetError::Unsupported),
             };
         };
@@ -210,10 +254,94 @@ impl SpecificCharacterSet {
         Ok(Cow::Owned(bytes))
     }
 
+    /// Encodes one value of the VR `vr`, which uses Specific Character Set: as
+    /// [`encode`](Self::encode), with PN's resets under code extensions. A character only
+    /// encodable as the byte 05/12 of a single-byte set, the value delimiter of a
+    /// [backslash-delimited](Vr::is_backslash_delimited) VR (PS3.5 §6.1.2.3), is
+    /// [`EncodeError::Delimiter`].
+    pub(crate) fn encode_value(self, vr: Vr, text: &str) -> Result<Cow<'_, [u8]>, EncodeError> {
+        let delimited = vr.is_backslash_delimited();
+        if let Self::CodeExtensions(extensions) = self {
+            return extensions.encode(text, vr == Vr::Pn, delimited);
+        }
+        let encoded = self.encode(text).map_err(|error| match error {
+            CharsetError::Unsupported => EncodeError::Unsupported,
+            CharsetError::InvalidByte { offset } | CharsetError::Unencodable { offset } => {
+                EncodeError::Unencodable { offset }
+            }
+        })?;
+        if delimited && let Some(at) = encoded.iter().position(|&byte| byte == DELIMITER) {
+            // A single-byte set has one byte per character; ASCII and UTF-8 have the byte for
+            // the backslash alone, at the same offset as in the text.
+            let offset = if self.table().is_some() {
+                text.char_indices().nth(at).map_or(at, |(offset, _)| offset)
+            } else {
+                at
+            };
+            return Err(EncodeError::Delimiter { offset });
+        }
+        Ok(encoded)
+    }
+
+    /// The whole value field (padding stripped) of the charset-sensitive VR `vr` as text: as
+    /// [`decode`](Self::decode), but under code extensions a delimited field goes back to value
+    /// 1's sets at each delimiter, as at the start of each value (PS3.5 §6.1.2.5.3).
+    pub(crate) fn decode_field(self, vr: Vr, bytes: &[u8]) -> Result<Cow<'_, str>, CharsetError> {
+        match self {
+            Self::CodeExtensions(extensions) => {
+                extensions.decode(bytes, vr.is_backslash_delimited(), false)
+            }
+            _ => self.decode(bytes),
+        }
+    }
+
+    /// The values of the field `bytes` of the character-string VR `vr` under this set, as
+    /// [`split_values`] gives them, but under code extensions only a 05/12 of a single-byte set
+    /// in G0 is a delimiter (PS3.5 §6.1.2.3): a two-byte character in G0 may hold that byte.
+    /// `None` if `vr` has no character repertoire.
+    pub(crate) fn split_values(self, vr: Vr, bytes: &[u8]) -> Option<Vec<&[u8]>> {
+        match self {
+            Self::CodeExtensions(extensions)
+                if vr.uses_specific_character_set() && vr.is_backslash_delimited() =>
+            {
+                crate::text::split_values_with(vr, bytes, |field| extensions.split(field))
+            }
+            _ => split_values(vr, bytes),
+        }
+    }
+
+    /// `bytes` decoded leniently, each byte that cannot be as U+FFFD; under an unsupported set,
+    /// as ASCII.
+    pub(crate) fn decode_lossy(self, bytes: &[u8]) -> Cow<'_, str> {
+        match self {
+            Self::IsoIr192 => String::from_utf8_lossy(bytes),
+            Self::CodeExtensions(extensions) => extensions
+                .decode(bytes, false, true)
+                .unwrap_or_else(|_| Cow::Owned(char::REPLACEMENT_CHARACTER.to_string())),
+            Self::Unsupported => Self::Default.decode_lossy(bytes),
+            // One byte per character.
+            _ => self.decode(bytes).unwrap_or_else(|_| {
+                Cow::Owned(
+                    bytes
+                        .iter()
+                        .map(|byte| {
+                            self.decode(std::slice::from_ref(byte))
+                                .ok()
+                                .and_then(|text| text.chars().next())
+                                .unwrap_or(char::REPLACEMENT_CHARACTER)
+                        })
+                        .collect(),
+                )
+            }),
+        }
+    }
+
     /// The table of a single-byte repertoire, or `None` for the others.
     const fn table(self) -> Option<&'static [u16; 256]> {
         Some(match self {
-            Self::Default | Self::IsoIr192 | Self::Unsupported => return None,
+            Self::Default | Self::IsoIr192 | Self::CodeExtensions(_) | Self::Unsupported => {
+                return None;
+            }
             Self::IsoIr100 => &tables::ISO_IR_100,
             Self::IsoIr101 => &tables::ISO_IR_101,
             Self::IsoIr109 => &tables::ISO_IR_109,
@@ -245,20 +373,29 @@ fn table_byte(table: &[u16; 256], c: char) -> Option<u8> {
 /// (PS3.5 §6.1.2.5.3; Table C.12-3), the default repertoire when value 1 is empty or
 /// `ISO 2022 IR 6`. `None` if value 1 is not an ISO 2022 single-byte term this library decodes.
 ///
-/// A value without escape sequences is all in that repertoire, G0 and G1.
+/// A value without escape sequences is all in that repertoire, G0 and G1. Of use where other
+/// values make the set [`Unsupported`](SpecificCharacterSet::Unsupported); it is the same as
+/// the [`CodeExtensions`] of a value field that has them.
 pub(crate) fn initial_repertoire(bytes: &[u8]) -> Option<SpecificCharacterSet> {
     let field = crate::text::trim_padding(Vr::Cs, bytes)?;
-    let first = field.split(|&b| b == b'\\').next().unwrap_or_default();
-    let term = std::str::from_utf8(first).ok()?.trim_matches(' ');
-    if term.is_empty() {
-        return Some(SpecificCharacterSet::Default);
-    }
-    let number = term.strip_prefix("ISO 2022 IR ")?;
-    if number == "6" {
-        return Some(SpecificCharacterSet::Default);
-    }
-    SpecificCharacterSet::from_term(&format!("ISO_IR {number}"))
-        .filter(|set| *set != SpecificCharacterSet::IsoIr192)
+    let first = field.split(|&b| b == DELIMITER).next().unwrap_or_default();
+    let term = std::str::from_utf8(first).ok()?;
+    CodeExtensions::from_terms([term])?.initial_repertoire()
+}
+
+/// The value delimiter (PS3.5 §6.4).
+const DELIMITER: u8 = b'\\';
+
+/// Why one value could not be encoded by [`SpecificCharacterSet::encode_value`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EncodeError {
+    /// The character set is one this library cannot encode.
+    Unsupported,
+    /// A character the set cannot encode (none of them, under code extensions), at this byte
+    /// offset in the text.
+    Unencodable { offset: usize },
+    /// A character that only encodes as the value delimiter, at this byte offset in the text.
+    Delimiter { offset: usize },
 }
 
 /// The bytes as text if they are all ASCII.
@@ -353,13 +490,18 @@ mod tests {
             "terms are exact"
         );
         assert_eq!(Cs::from_value(b"GB18030"), Cs::Unsupported);
-        assert_eq!(Cs::from_value(b"ISO 2022 IR 100"), Cs::Unsupported);
-        assert_eq!(
-            Cs::from_value(b"\\ISO 2022 IR 87"),
-            Cs::Unsupported,
-            "multi-valued"
-        );
         assert_eq!(Cs::from_value(b"ISO_IR 100\\ISO_IR 144"), Cs::Unsupported);
+        assert_eq!(
+            Cs::from_value(b"ISO_IR 100\\ISO 2022 IR 87"),
+            Cs::Unsupported,
+            "value 1 without code extensions"
+        );
+        assert_eq!(
+            Cs::from_value(b"\\ISO 2022 IR 87\\GB18030"),
+            Cs::Unsupported,
+            "a term not of Table C.12-4"
+        );
+        assert_eq!(Cs::from_value(b"\\ISO 2022 IR 192"), Cs::Unsupported);
     }
 
     #[test]

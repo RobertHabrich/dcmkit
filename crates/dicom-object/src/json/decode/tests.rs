@@ -1214,6 +1214,30 @@ fn a_specific_character_set_after_a_sequence_still_applies_to_its_items() {
 }
 
 #[test]
+fn under_iso_2022_code_extensions_text_is_encoded_with_escape_sequences() {
+    // Covers: REQ-OBJ-0008, REQ-OBJ-0015
+    // PS3.5 Example H.3-2, from its JSON: PN's resets at `^` and `=` included.
+    let text = r#"{"00080005":{"vr":"CS","Value":["ISO 2022 IR 13","ISO 2022 IR 87"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"ﾔﾏﾀﾞ^ﾀﾛｳ","Ideographic":"山田^太郎","Phonetic":"やまだ^たろう"}]}}"#;
+    let set = decode(text);
+    assert_eq!(
+        field(&set, tags::PATIENT_NAME),
+        b"\xD4\xCF\xC0\xDE^\xC0\xDB\xB3=\x1B$B;3ED\x1B(J^\x1B$BB@O:\x1B(J=\x1B$B$d$^$@\x1B(J^\x1B$B$?$m$&\x1B(J"
+    );
+    assert_eq!(Json::dataset(&set).to_json().unwrap(), text);
+    // A two-byte character holding 05/12 is no delimiter; a yen sign, 05/12 in the romaji of
+    // value 1, is.
+    let text = r#"{"00080005":{"vr":"CS","Value":["ISO 2022 IR 13","ISO 2022 IR 87"]},"00100020":{"vr":"LO","Value":["棔","＋"]}}"#;
+    let set = decode(text);
+    assert_eq!(
+        field(&set, tags::PATIENT_ID),
+        b"\x1B$B\\!\x1B(J\\\x1B$B!\\\x1B(J "
+    );
+    assert_eq!(Json::dataset(&set).to_json().unwrap(), text);
+    let text = r#"{"00080005":{"vr":"CS","Value":["ISO 2022 IR 13","ISO 2022 IR 87"]},"00100020":{"vr":"LO","Value":["¥"]}}"#;
+    assert_eq!(invalid(text).2, Malformed::Backslash { index: 0 });
+}
+
+#[test]
 fn under_iso_2022_text_is_encoded_in_the_repertoire_value_1_names() {
     // Covers: REQ-OBJ-0015
     let text = r#"{"00080005":{"vr":"CS","Value":["ISO 2022 IR 13","ISO 2022 IR 87"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"ﾔﾏﾀﾞ^ﾀﾛｳ"}]}}"#;
@@ -1747,8 +1771,8 @@ const ALPHABET: &[char] = &[
     'A', 'z', '0', '9', ' ', ' ', '^', '.', '-', '_', '/', '\n', 'é', 'Ø', 'ü', '山', 'ｱ', '"',
 ];
 
-/// The character sets a generated data set or item declares: none, single-byte, UTF-8, and code
-/// extensions with value 1 decoded or not.
+/// The character sets a generated data set or item declares: none, single-byte, UTF-8, code
+/// extensions, and values this library does not decode, with an ISO 2022 value 1 or not.
 const CHARSETS: &[Option<&str>] = &[
     None,
     Some("ISO_IR 100"),
@@ -1756,6 +1780,8 @@ const CHARSETS: &[Option<&str>] = &[
     Some("ISO_IR 13"),
     Some("ISO 2022 IR 100"),
     Some("ISO 2022 IR 13\\ISO 2022 IR 87"),
+    Some("\\ISO 2022 IR 87\\ISO 2022 IR 149"),
+    Some("ISO 2022 IR 13\\GB18030"),
     Some("GB18030"),
 ];
 
@@ -1858,15 +1884,19 @@ fn encode_lossy(text: &str, charset: Option<&str>, vr: Vr) -> Vec<u8> {
         }
         _ => SpecificCharacterSet::Default,
     };
-    let mut bytes = Vec::new();
+    // Character by character what can be encoded, then the whole text: under code extensions
+    // the escape sequences depend on the characters around.
+    let mut kept = String::new();
     for c in text.chars() {
         let mut buffer = [0; 4];
-        match set.encode(c.encode_utf8(&mut buffer)) {
-            Ok(encoded) if !encoded.contains(&b'\\') => bytes.extend_from_slice(&encoded),
-            _ => bytes.push(b'?'),
+        match set.encode_value(vr, c.encode_utf8(&mut buffer)) {
+            Ok(encoded) if !encoded.contains(&b'\\') => kept.push(c),
+            _ => kept.push('?'),
         }
     }
-    bytes
+    set.encode_value(vr, &kept)
+        .map(std::borrow::Cow::into_owned)
+        .unwrap_or_default()
 }
 
 /// Builds the element for `pick` from `spec`, in a data set of character set `charset`.

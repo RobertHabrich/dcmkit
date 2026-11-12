@@ -577,7 +577,8 @@ impl<'a> Dataset<'a> {
     ///
     /// # Errors
     /// [`SetError::UnsupportedCharacterSet`] for [`SpecificCharacterSet::Unsupported`], which has
-    /// no term to write. A term with code extensions can be set with [`set_strs`](Self::set_strs).
+    /// no term to write. [`SpecificCharacterSet::CodeExtensions`] writes its
+    /// [terms](crate::CodeExtensions::terms), value 1 first.
     ///
     /// # Examples
     /// ```
@@ -603,6 +604,10 @@ impl<'a> Dataset<'a> {
     pub fn set_character_set(&mut self, charset: SpecificCharacterSet) -> Result<(), SetError> {
         if !charset.is_supported() {
             return Err(SetError::UnsupportedCharacterSet);
+        }
+        if let SpecificCharacterSet::CodeExtensions(extensions) = charset {
+            let terms: Vec<&str> = extensions.terms().collect();
+            return self.set_strs(SPECIFIC_CHARACTER_SET, &terms);
         }
         match charset.term() {
             Some(term) => self.set_str(SPECIFIC_CHARACTER_SET, term),
@@ -1070,7 +1075,7 @@ mod tests {
         );
 
         let mut unsupported = Dataset::new();
-        unsupported.insert(charset_element("ISO 2022 IR 87"));
+        unsupported.insert(charset_element("GB18030"));
         assert_eq!(
             unsupported.set_str(tags::PATIENT_ID, "a"),
             Err(SetError::UnsupportedCharacterSet)
