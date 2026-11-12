@@ -27,9 +27,11 @@ use std::fmt;
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 
+use crate::charset::SpecificCharacterSet;
 use crate::dataset::Dataset;
 use crate::element::{DataElement, Value};
 use crate::file::{DicomFile, Origin};
+use crate::text::trim_padding;
 
 /// A human-readable listing of a file's File Meta group and data set, or of a data set alone.
 ///
@@ -54,6 +56,13 @@ use crate::file::{DicomFile, Origin};
 ///   > fragment 0 #4
 /// ```
 ///
+/// Text values of LO, LT, PN, SH, ST, UC and UT are shown decoded under their data set's
+/// [`character_set`](Dataset::character_set) (PS3.5 §6.1.2.3), an item's own or the one it
+/// inherits, ISO 2022 code extensions included. Any other text value, and one that does not
+/// decode (a byte its character set does not define, a set this library does not decode), is
+/// shown as its bytes read as UTF-8, with U+FFFD for what is not; [`undecoded`](Self::undecoded)
+/// shows every text value so, as DCMTK's `dcmdump` does without its conversion option.
+///
 /// The listing is for people to read, not a stable format to parse: its layout may change.
 ///
 /// # Examples
@@ -70,6 +79,8 @@ use crate::file::{DicomFile, Origin};
 #[derive(Debug, Clone, Copy)]
 pub struct Listing<'a> {
     subject: Subject<'a>,
+    /// Whether charset-sensitive text is decoded under its data set's character set.
+    decoded: bool,
 }
 
 /// What a [`Listing`] renders.
@@ -90,6 +101,7 @@ impl<'a> Listing<'a> {
     pub fn file(file: &'a DicomFile<'a>) -> Self {
         Self {
             subject: Subject::File(file),
+            decoded: true,
         }
     }
 
@@ -98,6 +110,32 @@ impl<'a> Listing<'a> {
     pub fn dataset(set: &'a Dataset<'a>) -> Self {
         Self {
             subject: Subject::Dataset(set),
+            decoded: true,
+        }
+    }
+
+    /// The same listing with every text value shown as its bytes read as UTF-8 (U+FFFD for what
+    /// is not), whatever the Specific Character Set: what DCMTK's `dcmdump` prints unless told
+    /// to convert, and what a comparison with it needs.
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_object::listing::Listing;
+    /// use dicom_object::{DataElement, Dataset};
+    ///
+    /// let mut set = Dataset::new();
+    /// set.insert(DataElement::bytes(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, &b"ISO_IR 100"[..]));
+    /// set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"M\xFCller"[..]));
+    /// assert!(Listing::dataset(&set).to_string().contains("[Müller]"));
+    /// assert!(Listing::dataset(&set).undecoded().to_string().contains("[M\u{FFFD}ller]"));
+    /// ```
+    #[must_use]
+    pub const fn undecoded(self) -> Self {
+        Self {
+            decoded: false,
+            ..self
         }
     }
 }
@@ -105,8 +143,8 @@ impl<'a> Listing<'a> {
 impl fmt::Display for Listing<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.subject {
-            Subject::File(file) => write_file(file, f),
-            Subject::Dataset(set) => write_dataset(set, 0, f),
+            Subject::File(file) => write_file(file, self.decoded, f),
+            Subject::Dataset(set) => write_dataset(set, 0, self.decoded, f),
         }
     }
 }
@@ -163,7 +201,7 @@ pub fn keyword(tag: Tag) -> &'static str {
 /// The width the keyword column is padded to; a longer keyword widens only its own line.
 const KEYWORD_WIDTH: usize = 28;
 
-fn write_file(file: &DicomFile<'_>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+fn write_file(file: &DicomFile<'_>, decoded: bool, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("# File Meta Information\n")?;
     let mut added_transfer_syntax = false;
     if let Origin::Raw {
@@ -181,25 +219,35 @@ fn write_file(file: &DicomFile<'_>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     }
     for element in file.meta.elements() {
         if !(added_transfer_syntax && element.tag == tags::TRANSFER_SYNTAX_UID) {
-            write_element(element, 0, f)?;
+            // The File Meta group holds no charset-sensitive text (PS3.10 §7.1).
+            write_element(element, 0, None, f)?;
         }
     }
     f.write_str("# Data Set\n")?;
-    write_dataset(&file.dataset, 0, f)
+    write_dataset(&file.dataset, 0, decoded, f)
 }
 
 /// Writes one line per element of `set`, indented by `depth`; sequence items are listed
-/// beneath their element, one level deeper.
-fn write_dataset(set: &Dataset<'_>, depth: usize, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// beneath their element, one level deeper. With `decoded`, text is decoded under the
+/// character set of the data set it is in.
+fn write_dataset(
+    set: &Dataset<'_>,
+    depth: usize,
+    decoded: bool,
+    f: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    let charset = decoded.then(|| set.character_set());
     for element in set {
-        write_element(element, depth, f)?;
+        write_element(element, depth, charset, f)?;
     }
     Ok(())
 }
 
+/// Writes the line of `element`, its text decoded under `charset` if there is one.
 fn write_element(
     element: &DataElement<'_>,
     depth: usize,
+    charset: Option<SpecificCharacterSet>,
     f: &mut fmt::Formatter<'_>,
 ) -> fmt::Result {
     let indent = Indent(depth);
@@ -210,14 +258,14 @@ fn write_element(
     match &element.value {
         Value::Bytes(bytes) => {
             write!(f, " #{:<6} ", bytes.len())?;
-            write_preview(element.vr, bytes, f)?;
+            write_preview(element.vr, bytes, charset, f)?;
             f.write_str("\n")
         }
         Value::Sequence(items) => {
             writeln!(f, " ({})", Counted(items.len(), "item", "items"))?;
             for (index, item) in items.iter().enumerate() {
                 writeln!(f, "{indent}  > item {index}")?;
-                write_dataset(item, depth + 2, f)?;
+                write_dataset(item, depth + 2, charset.is_some(), f)?;
             }
             Ok(())
         }
@@ -291,9 +339,21 @@ impl fmt::Display for Counted {
 }
 
 /// A short, human-readable rendering of a value: text VRs as a string, others as a byte count.
-fn write_preview(vr: Vr, value: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// The text of a charset-sensitive VR is decoded under `charset` if there is one and it can be.
+fn write_preview(
+    vr: Vr,
+    value: &[u8],
+    charset: Option<SpecificCharacterSet>,
+    f: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
     if is_textual(vr) {
-        let text = String::from_utf8_lossy(value);
+        let decoded = charset
+            .filter(|_| vr.uses_specific_character_set())
+            .and_then(|charset| {
+                let field = trim_padding(vr, value)?;
+                charset.decode_field(vr, field).ok()
+            });
+        let text = decoded.unwrap_or_else(|| String::from_utf8_lossy(value));
         write!(f, "[{}]", text.trim_end_matches(['\0', ' ']))
     } else {
         write!(f, "<{} bytes>", value.len())
@@ -466,6 +526,54 @@ mod tests {
              \x20     > fragment 0 #6\n\
              \x20     > fragment 1 #4\n"
         );
+    }
+
+    #[test]
+    fn text_is_decoded_under_each_data_sets_character_set() {
+        // Covers: REQ-OBJ-0008, REQ-OBJ-0012
+        let mut set = Dataset::new();
+        set.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            b"ISO 2022 IR 13\\ISO 2022 IR 87 ".to_vec(),
+        ));
+        // PS3.5 Example H.3-2.
+        let name = b"\xD4\xCF\xC0\xDE^\xC0\xDB\xB3=\x1B$B;3ED\x1B(J^\x1B$BB@O:\x1B(J";
+        set.insert(DataElement::bytes(
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            name.to_vec(),
+        ));
+        set.insert(DataElement::bytes(
+            tags::PATIENT_ID,
+            Vr::Lo,
+            b"\xFF\xFF".to_vec(),
+        ));
+        let mut item = Dataset::inheriting(set.character_set());
+        item.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            b"\\ISO 2022 IR 149".to_vec(),
+        ));
+        item.insert(DataElement::bytes(
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            b"\x1B$)C\xC8\xAB^\x1B$)C\xB1\xE6\xB5\xBF".to_vec(),
+        ));
+        set.insert(DataElement::new(
+            tags::REFERENCED_PATIENT_SEQUENCE,
+            Vr::Sq,
+            Value::Sequence(vec![item]),
+        ));
+        let text = Listing::dataset(&set).to_string();
+        assert!(text.contains("[ﾔﾏﾀﾞ^ﾀﾛｳ=山田^太郎]"), "{text}");
+        assert!(text.contains("[홍^길동]"), "the item's own set: {text}");
+        assert!(
+            text.contains("[\u{FFFD}\u{FFFD}]"),
+            "what does not decode is shown as before: {text}"
+        );
+        let raw = Listing::dataset(&set).undecoded().to_string();
+        assert!(raw.contains("=\x1B$B;3ED\x1B(J^"), "{raw}");
     }
 
     #[test]

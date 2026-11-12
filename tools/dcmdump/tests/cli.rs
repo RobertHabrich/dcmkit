@@ -218,3 +218,37 @@ fn format_json_strict_names_the_item_a_failing_element_is_in() {
          a number: invalid character at offset 0"
     );
 }
+
+#[test]
+fn iso_2022_person_names_are_shown_decoded() {
+    // Covers: REQ-OBJ-0008, REQ-TOOL-0002
+    // Implicit VR LE: Specific Character Set `\ISO 2022 IR 87`, and the Patient's Name of
+    // PS3.5 Example H.3-1, whose bytes hold escape sequences.
+    let charset = b"\\ISO 2022 IR 87 ";
+    let name: &[u8] =
+        b"Yamada^Tarou=\x1B$B;3ED\x1B(B^\x1B$BB@O:\x1B(B=\x1B$B$d$^$@\x1B(B^\x1B$B$?$m$&\x1B(B";
+    let mut bytes = vec![0x08, 0x00, 0x05, 0x00];
+    bytes.extend_from_slice(&u32::try_from(charset.len()).unwrap().to_le_bytes());
+    bytes.extend_from_slice(charset);
+    bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00]);
+    bytes.extend_from_slice(&u32::try_from(name.len()).unwrap().to_le_bytes());
+    bytes.extend_from_slice(name);
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-iso-2022.dcm");
+    std::fs::write(&path, bytes).expect("writes the fixture");
+    let output = dcmdump(&[path.as_os_str()]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains("[Yamada^Tarou=山田^太郎=やまだ^たろう]"),
+        "{stdout}"
+    );
+    let output = dcmdump(&["--format=json".as_ref(), path.as_os_str()]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains(
+            r#""Value":[{"Alphabetic":"Yamada^Tarou","Ideographic":"山田^太郎","Phonetic":"やまだ^たろう"}]"#
+        ),
+        "{stdout}"
+    );
+}
