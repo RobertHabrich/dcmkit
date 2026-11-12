@@ -227,7 +227,9 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   keeps only the decoded character set it inherited, not value 1, so under ISO 2022 it takes
 ///   an escape-free ASCII value as ASCII.
 /// - **Person names** (PN): one object per value with the non-empty component groups as the
-///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written.
+///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written. A value
+///   whose groups are all empty (`=`, `==`) is an empty value, since trailing null component
+///   groups and their delimiters may be omitted (PS3.5 §6.2).
 /// - **Numbers**: DS and IS as JSON numbers (Table F.2.3-1), written from their text so that no
 ///   digit is lost — `+1.50E+02` as `1.50E+02`, `.5` as `0.5`; US, SS, UL, SL, FL and FD as
 ///   JSON numbers, a float in the shortest form that reads back as the same value. SV and UV
@@ -244,7 +246,11 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   `BulkDataURI` from [`bulk_data`](Self::bulk_data), or else [`JsonError::DeferredValue`], in
 ///   lenient mode too: nothing here reads the source.
 /// - **Empty values**: an empty value among others is `null`; an element without any value has
-///   no `Value` at all (§F.2.5).
+///   no `Value` at all (§F.2.5). A string field of padding and backslashes only holds no value
+///   (PS3.5 §6.4), nor does a PN field whose every value is empty as above: `=` and `=\=` have
+///   no `Value`, as an empty field has, and `=\DOE` is `[null,{"Alphabetic":"DOE"}]`. The
+///   model carries values, not bytes, so this loses the bytes: such a field decodes as an
+///   empty one, and an empty PN value written `=` or `==` as an empty value (`\DOE`).
 ///
 /// # Non-conformant values
 /// By default, the encoding never fails on a value: one that does not conform to its VR is
@@ -711,7 +717,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     }
 
     /// The `Value` array of a character-string VR: each value decoded and written by `write`,
-    /// an empty one as `null` (§F.2.5). None if the field holds no values.
+    /// an empty one as `null` (§F.2.5). None if the field holds no values, or (PN) only empty
+    /// ones.
     fn text_values(
         &mut self,
         element: &DataElement<'_>,
@@ -729,6 +736,14 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         } else {
             Charset::known(SpecificCharacterSet::Default)
         };
+        // A PN value whose component groups are all empty is an empty value: trailing null
+        // groups and their delimiters may be omitted (PS3.5 §6.2), so `=` is the same name as
+        // the zero-length one. A field of only such values holds no value (PS3.5 §6.4), and
+        // an element without a value has no `Value` (PS3.18 §F.2.5) — not `[null]`, which
+        // says one empty value (and decodes to a Value Length of 0, encoded without `Value`).
+        if vr == Vr::Pn && self.only_null_names(element, &values, charset)? {
+            return Ok(());
+        }
         // AE and CS: leading spaces are insignificant too (PS3.5 Table 6.2-1).
         let leading_spaces = matches!(vr, Vr::Ae | Vr::Cs);
         self.out.write_str(",\"Value\":[")?;
@@ -816,6 +831,28 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         }
     }
 
+    /// Whether every one of the PN `values` (as split, non-empty or not) has only empty
+    /// component groups, decoded under `charset` as `person_name` sees them.
+    /// Stops at the first value that has a group; a value that cannot be decoded fails here
+    /// in strict mode as it would when written.
+    fn only_null_names(
+        &self,
+        element: &DataElement<'_>,
+        values: &[&[u8]],
+        charset: Charset,
+    ) -> Result<bool, Stop> {
+        for (index, value) in values.iter().enumerate() {
+            if value.is_empty() {
+                continue;
+            }
+            let text = self.decode(element, index, value, charset)?;
+            if name_groups(&text).iter().any(|group| !group.is_empty()) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// A PN value: an object of its non-empty component groups (§F.2.2), or `null` if all are
     /// empty.
     fn person_name(
@@ -824,10 +861,7 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         index: usize,
         text: &str,
     ) -> Result<(), Stop> {
-        let mut groups = text.splitn(3, '=');
-        let alphabetic = groups.next().unwrap_or_default();
-        let ideographic = groups.next().unwrap_or_default();
-        let phonetic = groups.next().unwrap_or_default();
+        let [alphabetic, ideographic, phonetic] = name_groups(text);
         if phonetic.contains('=') {
             self.nonconformant(element, Reason::TooManyGroups { index })?;
         }
@@ -946,6 +980,13 @@ const ESC: u8 = 0x1B;
 /// A slice of exactly `N` bytes as an array.
 fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], fmt::Error> {
     bytes.try_into().map_err(|_| fmt::Error)
+}
+
+/// A PN value's alphabetic, ideographic and phonetic component groups (PS3.5 §6.2.1), each
+/// empty if absent; the phonetic one keeps any further `=` delimiters.
+fn name_groups(text: &str) -> [&str; 3] {
+    let mut groups = text.splitn(3, '=');
+    [(); 3].map(|()| groups.next().unwrap_or_default())
 }
 
 /// `bytes` under `charset`, each byte it cannot decode as U+FFFD.
