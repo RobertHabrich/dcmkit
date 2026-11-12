@@ -4,9 +4,9 @@
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 use dicom_encoding::{
-    ByteOrder, ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement, ReadLengths,
-    SequenceLength, TransferSyntax, deflate, encode_element, encode_element_header, encode_header,
-    implicit_vr, padding_for, uses_long_length_form,
+    ByteOrder, DeflateLevel, ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement,
+    ReadLengths, SequenceLength, TransferSyntax, deflate_with, encode_element,
+    encode_element_header, encode_header, implicit_vr, padding_for, uses_long_length_form,
 };
 use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
 
@@ -65,6 +65,10 @@ pub struct WriteOptions {
     pub identity: IdentityPolicy,
     /// What the 128-byte File Preamble holds.
     pub preamble: PreamblePolicy,
+    /// How hard the data set of a [`TransferSyntax::DeflatedExplicitVrLittleEndian`] file is
+    /// compressed (PS3.5 Annex A.5); ignored for every other transfer syntax. Any level reads back
+    /// to the same data set. Default: [`DeflateLevel::DEFAULT`], 6.
+    pub deflate_level: DeflateLevel,
 }
 
 impl WriteOptions {
@@ -77,6 +81,7 @@ impl WriteOptions {
             implementation: Implementation::LIBRARY,
             identity: IdentityPolicy::Stamp,
             preamble: PreamblePolicy::Zero,
+            deflate_level: DeflateLevel::DEFAULT,
         }
     }
 
@@ -117,6 +122,13 @@ impl WriteOptions {
     #[must_use]
     pub const fn with_identity(mut self, identity: IdentityPolicy) -> Self {
         self.identity = identity;
+        self
+    }
+
+    /// These options compressing a deflated data set at `deflate_level`.
+    #[must_use]
+    pub const fn with_deflate_level(mut self, deflate_level: DeflateLevel) -> Self {
+        self.deflate_level = deflate_level;
         self
     }
 }
@@ -294,7 +306,7 @@ pub(crate) fn write_file_with(
     if transfer_syntax.is_deflated() {
         let mut dataset = Vec::new();
         encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset)?;
-        append_deflated(&dataset, &mut out);
+        append_deflated(&dataset, options.deflate_level, &mut out);
     } else {
         encode_elements(&file.dataset, transfer_syntax, encoder, &mut out)?;
     }
@@ -303,10 +315,11 @@ pub(crate) fn write_file_with(
 
 /// Appends to `out` the deflated data set of a Deflated Explicit VR Little Endian file: the raw
 /// `deflate` stream (RFC 1951) of `dataset`, the data set encoded as Explicit VR Little Endian,
-/// followed by a single trailing NULL byte if the stream has an odd number of bytes, as PS3.5
-/// Annex A.5 requires. The pad comes after the end of the stream, so inflating ignores it.
-pub(crate) fn append_deflated(dataset: &[u8], out: &mut Vec<u8>) {
-    let stream = deflate(dataset);
+/// compressed at `level` and followed by a single trailing NULL byte if the stream has an odd
+/// number of bytes, as PS3.5 Annex A.5 requires. The pad comes after the end of the stream, so
+/// inflating ignores it.
+pub(crate) fn append_deflated(dataset: &[u8], level: DeflateLevel, out: &mut Vec<u8>) {
+    let stream = deflate_with(dataset, level);
     out.extend_from_slice(&stream);
     if stream.len() % 2 == 1 {
         out.push(0);
@@ -791,7 +804,8 @@ mod tests {
     use dicom_core::{Tag, Vr};
     use dicom_dictionary::{tags, uids};
     use dicom_encoding::{
-        EncodeError, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax, implicit_vr,
+        DeflateLevel, EncodeError, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax,
+        implicit_vr,
     };
     use dicom_object::{
         ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, DicomFile,
@@ -1720,6 +1734,40 @@ mod tests {
             dicom_encoding::inflate(&deflated[meta_end..], usize::MAX).expect("inflates"),
             explicit
         );
+    }
+
+    #[test]
+    fn the_deflate_level_changes_the_stream_and_not_the_data_set() {
+        // Covers: REQ-ENC-0015
+        let items = (0..32).map(|_| dataset(vec![patient_name()])).collect();
+        let file = instance(vec![DataElement::sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            items,
+        )]);
+        let at = |level| {
+            let level = DeflateLevel::new(level).expect("in range");
+            let options = file_options(DEFINED).with_deflate_level(level);
+            write_file(&file, DEFLATED, options).expect("writes")
+        };
+        let (stored, best) = (at(0), at(9));
+        assert!(best.len() < stored.len());
+        for bytes in [&stored, &best] {
+            assert_eq!(read_file(bytes).expect("reads back").dataset, file.dataset);
+        }
+
+        // The default is level 6, what deflated files were always written with, and the level
+        // means nothing to the other transfer syntaxes.
+        assert_eq!(WriteOptions::new().deflate_level, DeflateLevel::DEFAULT);
+        assert_eq!(
+            write_file(&file, DEFLATED, file_options(DEFINED)).expect("writes"),
+            at(6)
+        );
+        let explicit = |level| {
+            let level = DeflateLevel::new(level).expect("in range");
+            let options = file_options(DEFINED).with_deflate_level(level);
+            write_file(&file, EXPLICIT, options).expect("writes")
+        };
+        assert_eq!(explicit(0), explicit(9));
     }
 
     #[test]
