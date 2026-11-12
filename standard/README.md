@@ -43,8 +43,16 @@ the value delimiter.
 The indexes of the WHATWG Encoding Standard's gb18030 encoding, for the Chinese character sets:
 
 - GB18030 and GBK (`GB18030`, `GBK`; PS3.5 §6.1.2.5.4): the two-byte codes, which both share,
-  in `index-gb18030.txt`, and the four-byte codes of GB18030 in the BMP in
-  `index-gb18030-ranges.txt`.
+  from `index-gb18030.txt`, and the four-byte codes of GB18030 in the BMP from
+  `index-gb18030-ranges.txt`. The generated mapping is GB 18030-2022's, one code per character:
+  the indexes with two kinds of explicit, checked overrides in `xtask/src/gb18030.rs` (owner
+  decision on #167, 2026-11-12):
+  - 0xA3A0 is U+E5E5 (Private Use), as GB 18030 has it, not the index's U+3000, a web
+    compatibility choice that would map IDEOGRAPHIC SPACE twice.
+  - The 18 characters GB 18030-2022 gave two-byte codes (0xA6D9 U+FE10 … 0xFEA0 U+9FBB, as the
+    index has them) still have their GB 18030-2005 four-byte codes in the ranges. GB 18030-2022,
+    as ICU 73 and later map it, gives those four-byte codes the Private Use code points the
+    two-byte codes had under 2005 (0x84318236 is U+E78D), and so do the tables.
 - GB 2312 (ISO-IR 58, `ISO 2022 IR 58`), for which Unicode no longer publishes a table: only the
   positions of GB 2312's own 7445 characters in `index-gb18030.txt` (rows 1–9 and 16–87 of its
   94 × 94 table, as laid out in `xtask/src/multibyte.rs`).
@@ -59,10 +67,10 @@ Same integrity check (`SHA256SUMS`). The files are from the
 Microsoft), licensed under a [Creative Commons Attribution 4.0 International
 License](https://creativecommons.org/licenses/by/4.0/); they are vendored unmodified, and the
 generated tables are derived from them. The standard licenses the portions of it incorporated
-into source code under the BSD 3-Clause License instead, so the generated table in
-`crates/dicom-object/src/generated/multibyte_tables.rs` is BSD-3-Clause, a license CLAUDE.md
-allows. The CC BY 4.0 files themselves are vendored data, not a dependency, as the DICOM XML is
-(owner decision on #41, 2026-11-12).
+into source code under the BSD 3-Clause License instead, so the generated tables in
+`crates/dicom-object/src/generated/multibyte_tables.rs` and `gb18030_tables.rs` are BSD-3-Clause,
+a license CLAUDE.md allows. The CC BY 4.0 files themselves are vendored data, not a dependency, as
+the DICOM XML is (owner decision on #41, 2026-11-12).
 
 ## What is generated from it
 - `crates/dicom-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
@@ -78,6 +86,9 @@ allows. The CC BY 4.0 files themselves are vendored data, not a dependency, as t
 - `crates/dicom-object/src/generated/multibyte_tables.rs` — one `[u16; 8836]` (94 × 94)
   table per multi-byte set of ISO 2022 code extensions (JIS X 0208, JIS X 0212, KS X 1001,
   GB 2312), from `standard/unicode-mappings/` and `standard/whatwg-encoding/`.
+- `crates/dicom-object/src/generated/gb18030_tables.rs` — the two-byte codes of GB18030 and GBK
+  (`[u16; 23940]`), and the runs of GB18030's four-byte codes in the BMP with the 19 pointers
+  outside them, from `standard/whatwg-encoding/`.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.

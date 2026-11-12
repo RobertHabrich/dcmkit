@@ -187,11 +187,15 @@ fn parse_94x94(text: &str, column: usize) -> Result<Box<[u16; CELLS]>, String> {
     Ok(table)
 }
 
-/// The GB 2312 table from the WHATWG `index-gb18030.txt`: `pointer<TAB>0xXXXX<TAB>...` lines,
-/// `#` comments. A pointer is `(lead - 0x81) * 190 + (trail - offset)`, with `offset` 0x40 below
-/// trail byte 0x7F and 0x41 from 0x80 (WHATWG Encoding Standard §11.1.1, gb18030 decoder).
-fn gb2312(text: &str) -> Result<Box<[u16; CELLS]>, String> {
-    let mut index = vec![None; 126 * 190];
+/// Pointers of the two-byte region of the WHATWG `index-gb18030.txt`: lead bytes 0x81–0xFE,
+/// 190 trail bytes each (0x40–0x7E, 0x80–0xFE).
+pub(crate) const GB18030_POINTERS: usize = 126 * 190;
+
+/// Parses the WHATWG `index-gb18030.txt`: `pointer<TAB>0xXXXX<TAB>...` lines, `#` comments. A
+/// pointer is `(lead - 0x81) * 190 + (trail - offset)`, with `offset` 0x40 below trail byte 0x7F
+/// and 0x41 from 0x80 (WHATWG Encoding Standard §11.1.1, gb18030 decoder).
+pub(crate) fn parse_gb18030_index(text: &str) -> Result<Vec<Option<u32>>, String> {
+    let mut index = vec![None; GB18030_POINTERS];
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -214,6 +218,12 @@ fn gb2312(text: &str) -> Result<Box<[u16; CELLS]>, String> {
             return Err(context("pointer listed twice"));
         }
     }
+    Ok(index)
+}
+
+/// The GB 2312 table from the WHATWG `index-gb18030.txt` (see [`parse_gb18030_index`]).
+fn gb2312(text: &str) -> Result<Box<[u16; CELLS]>, String> {
+    let index = parse_gb18030_index(text)?;
     let mut table = Box::new([UNMAPPED; CELLS]);
     let rows = GB2312_ROWS
         .iter()
@@ -287,7 +297,7 @@ fn check_unique(table: &[u16; CELLS]) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_hex(field: &str) -> Option<u32> {
+pub(crate) fn parse_hex(field: &str) -> Option<u32> {
     u32::from_str_radix(field.trim().strip_prefix("0x")?, 16).ok()
 }
 
