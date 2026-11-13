@@ -1471,6 +1471,105 @@ fn under_a_single_iso_2022_term_no_escape_sequence_is_written() {
     assert_eq!(Json::dataset(&set).to_json().unwrap(), text);
 }
 
+#[test]
+fn a_value_of_escape_sequences_alone_is_an_empty_value() {
+    // Covers: REQ-OBJ-0013, REQ-OBJ-0015
+    // Escape sequences are not characters (PS3.5 §6.2), and one goes in only before the first
+    // use of its character set (§6.1.2.5.3): `ESC - A` alone uses none, so it is an empty value,
+    // `null` among others and no `Value` for a field of empty values only (PS3.18 §F.2.5).
+    let charset = DataElement::bytes(
+        tags::SPECIFIC_CHARACTER_SET,
+        Vr::Cs,
+        b"\\ISO 2022 IR 100".to_vec(),
+    );
+    let mut item = Dataset::new();
+    item.insert(charset.clone());
+    item.insert(DataElement::bytes(
+        tags::PATIENT_ID,
+        Vr::Lo,
+        b"\x1B-A".to_vec(),
+    ));
+    let mut set = Dataset::new();
+    // The item declares the code extensions; the data set around it does not.
+    set.insert(DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![item],
+    ));
+    let item = r#""00081140":{"vr":"SQ","Value":[{"00080005":{"vr":"CS","Value":[null,"ISO 2022 IR 100"]},"00100020":{"vr":"LO"}}]}"#;
+    for lossless in [false, true] {
+        let (text, decoded) = trip(&set, lossless);
+        assert_eq!(text, format!("{{{item}}}"));
+        let back = decoded.item(tags::REFERENCED_IMAGE_SEQUENCE, 0).unwrap();
+        assert_eq!(field(back, tags::PATIENT_ID), b"");
+    }
+
+    set.insert(charset);
+    for (tag, vr, bytes, value) in [
+        // Single-valued, and the spaces before the escape sequence pad the value.
+        (tags::IMAGE_COMMENTS, Vr::Lt, &b"\x1B-A"[..], None),
+        (
+            tags::INSTITUTION_ADDRESS,
+            Vr::St,
+            b"A \x1B-A ",
+            Some(r#"["A"]"#),
+        ),
+        // Among text and other empty values.
+        (
+            tags::OTHER_PATIENT_I_DS,
+            Vr::Lo,
+            b"\x1B-A\\\x1B-A\xC4\\\\\x1B-A",
+            Some(r#"[null,"Ä",null,null]"#),
+        ),
+        // Only empty values, of either kind.
+        (tags::INSTITUTION_NAME, Vr::Lo, b"\x1B-A\\\\\x1B-A ", None),
+        (tags::PATIENT_COMMENTS, Vr::Lt, b" \x1B-A", None),
+        // PN: escape sequences alone are a null name.
+        (tags::PATIENT_NAME, Vr::Pn, b"\x1B-A\\\x1B-A", None),
+        (
+            tags::OTHER_PATIENT_NAMES,
+            Vr::Pn,
+            b"\x1B-A\\\x1B-A\xC4^B",
+            Some(r#"[null,{"Alphabetic":"Ä^B"}]"#),
+        ),
+    ] {
+        let mut set = set.clone();
+        set.insert(DataElement::bytes(tag, vr, bytes.to_vec()));
+        let attribute = match value {
+            Some(value) => format!(r#""{}":{{"vr":"{}","Value":{value}}}"#, key(tag), vr.code()),
+            None => format!(r#""{}":{{"vr":"{}"}}"#, key(tag), vr.code()),
+        };
+        for lossless in [false, true] {
+            let (text, _) = trip(&set, lossless);
+            assert!(text.contains(&attribute), "{attribute} in {text}");
+        }
+        // Conformant: strict mode writes it too.
+        let strict = Json::dataset(&set).strict().to_json().unwrap();
+        assert!(strict.contains(&attribute), "{attribute} in {strict}");
+    }
+
+    // In component groups too, a null name — which lossless keeps byte for byte, as it keeps
+    // `=`, a value ending with an empty group.
+    set.insert(DataElement::bytes(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        b"\x1B-A=\x1B-A\\\x1B-A\xC4^B=\x1B-A".to_vec(),
+    ));
+    let (text, _) = trip(&set, false);
+    assert!(
+        text.contains(r#""00100010":{"vr":"PN","Value":[null,{"Alphabetic":"Ä^B"}]}"#),
+        "{text}"
+    );
+    let (text, decoded) = trip(&set, true);
+    assert!(
+        text.contains(r#""00100010":{"vr":"PN","InlineBinary":"#),
+        "{text}"
+    );
+    assert_eq!(
+        field(&decoded, tags::PATIENT_NAME),
+        field(&set, tags::PATIENT_NAME)
+    );
+}
+
 /// `depth` sequences, each in the one item of the one before, the innermost holding a PN.
 fn nested(depth: usize) -> String {
     let mut text = String::new();

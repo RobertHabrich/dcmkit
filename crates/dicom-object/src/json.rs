@@ -243,7 +243,8 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 /// - **Person names** (PN): one object per value with the non-empty component groups as the
 ///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written. A value
 ///   whose groups are all empty (`=`, `==`) is an empty value, since trailing null component
-///   groups and their delimiters may be omitted (PS3.5 §6.2).
+///   groups and their delimiters may be omitted (PS3.5 §6.2), as is one of escape sequences
+///   alone (see [empty values](#values)).
 /// - **Numbers**: DS and IS as JSON numbers (Table F.2.3-1), written from their text so that no
 ///   digit is lost — `+1.50E+02` as `1.50E+02`, `.5` as `0.5`; US, SS, UL, SL, FL and FD as
 ///   JSON numbers, a float in the shortest form that reads back as the same value. SV and UV
@@ -260,12 +261,17 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   `BulkDataURI` from [`bulk_data`](Self::bulk_data), or else [`JsonError::DeferredValue`], in
 ///   lenient mode too: nothing here reads the source.
 /// - **Empty values**: an empty value among others is `null`; an element without any value has
-///   no `Value` at all (§F.2.5). A string field of padding and backslashes only holds no value
-///   (PS3.5 §6.4), nor does a PN field whose every value is empty as above: `=` and `=\=` have
-///   no `Value`, as an empty field has, and `=\DOE` is `[null,{"Alphabetic":"DOE"}]`. The
-///   model carries values, not bytes, so this loses the bytes: such a field decodes as an
-///   empty one, and an empty PN value written `=` or `==` as an empty value (`\DOE`), unless
-///   the encoding is [`lossless`](Self::lossless).
+///   no `Value` at all (§F.2.5). Under ISO 2022 code extensions a value of escape sequences
+///   alone (`ESC - A` under `\ISO 2022 IR 100`) is empty too: escape sequences are not
+///   characters (PS3.5 §6.2), and one goes in only before the first use of its character set
+///   (§6.1.2.5.3), so no character set is used. The spaces before trailing escape sequences
+///   are padding, as at the end of any value. A string field of padding and backslashes only holds no
+///   value (PS3.5 §6.4), nor does any field whose every value is empty as above — PN values
+///   included: `=`, `=\=` and `ESC - A\ESC - A` have no `Value`, as an empty field has, and
+///   `=\DOE` is `[null,{"Alphabetic":"DOE"}]`. The model carries values, not bytes, so this
+///   loses the bytes, in [`lossless`](Self::lossless) mode too for escape sequences: such a
+///   field decodes as an empty one, an escape-only value as an empty value, and an empty PN
+///   value written `=` or `==` as an empty value (`\DOE`), unless the encoding is lossless.
 ///
 /// # Non-conformant values
 /// By default, the encoding never fails on a value: one that does not conform to its VR is
@@ -794,7 +800,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
                 continue;
             }
             let text = self.decode(element, index, value, charset)?;
-            if name_groups(&text)[2].contains('=') {
+            let text = characters(Vr::Pn, &text);
+            if name_groups(text)[2].contains('=') {
                 self.nonconformant(element, Reason::TooManyGroups { index })?;
             }
             found |= text.ends_with('=');
@@ -931,8 +938,11 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     }
 
     /// The `Value` array of a character-string VR: each value decoded and written by `write`,
-    /// an empty one as `null` (§F.2.5). None if the field holds no values, or (PN) only empty
-    /// ones.
+    /// an empty one as `null` (§F.2.5). None if the field holds only empty values.
+    ///
+    /// A value is empty if it has no characters ([`characters`]): zero length, or under ISO
+    /// 2022 code extensions escape sequences alone, which are not characters (PS3.5 §6.2); for
+    /// PN, also a value of empty component groups only.
     fn text_values(
         &mut self,
         element: &DataElement<'_>,
@@ -947,38 +957,72 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             Charset::known(SpecificCharacterSet::Default)
         };
         let values = charset.set.split_values(vr, bytes).unwrap_or_default();
-        if values.is_empty() {
+        // A field of empty values only holds no value (PS3.5 §6.4), and an element without a
+        // value has no `Value` (PS3.18 §F.2.5) — not `[null]`, which says one empty value (and
+        // decodes to a Value Length of 0, encoded without `Value`). Splitting leaves no values
+        // of a field of padding and backslashes; what decodes to no characters is found here.
+        if self.only_empty_values(element, vr, &values, charset)? {
             return Ok(());
         }
-        // A PN value whose component groups are all empty is an empty value: trailing null
-        // groups and their delimiters may be omitted (PS3.5 §6.2), so `=` is the same name as
-        // the zero-length one. A field of only such values holds no value (PS3.5 §6.4), and
-        // an element without a value has no `Value` (PS3.18 §F.2.5) — not `[null]`, which
-        // says one empty value (and decodes to a Value Length of 0, encoded without `Value`).
-        if vr == Vr::Pn && self.only_null_names(element, &values, charset)? {
-            return Ok(());
-        }
-        // AE and CS: leading spaces are insignificant too (PS3.5 Table 6.2-1).
-        let leading_spaces = matches!(vr, Vr::Ae | Vr::Cs);
         self.out.write_str(",\"Value\":[")?;
-        for (index, mut value) in values.into_iter().enumerate() {
+        for (index, value) in values.into_iter().enumerate() {
             if index > 0 {
                 self.out.write_char(',')?;
             }
-            if leading_spaces {
-                while let [b' ', rest @ ..] = value {
-                    value = rest;
-                }
-            }
+            let value = without_leading_spaces(vr, value);
             if value.is_empty() {
                 self.out.write_str("null")?;
                 continue;
             }
             let text = self.decode(element, index, value, charset)?;
-            write(self, element, index, &text)?;
+            let text = characters(vr, &text);
+            if text.is_empty() {
+                // Escape sequences alone: no characters, an empty value.
+                self.out.write_str("null")?;
+                continue;
+            }
+            write(self, element, index, text)?;
         }
         self.out.write_char(']')?;
         Ok(())
+    }
+
+    /// Whether every one of the `values` of `vr` (as split) is empty as
+    /// [`text_values`](Self::text_values) writes it: no characters, or for PN only empty
+    /// component groups, decoded under `charset`. A PN value whose component groups are all
+    /// empty is an empty value, since trailing null groups and their delimiters may be omitted
+    /// (PS3.5 §6.2): `=` is the same name as the zero-length one.
+    ///
+    /// Stops at the first value that has a character; a value that cannot be decoded fails here
+    /// in strict mode as it would when written, every value before it being empty.
+    fn only_empty_values(
+        &self,
+        element: &DataElement<'_>,
+        vr: Vr,
+        values: &[&[u8]],
+        charset: Charset,
+    ) -> Result<bool, Stop> {
+        for (index, &value) in values.iter().enumerate() {
+            let value = without_leading_spaces(vr, value);
+            if value.is_empty() {
+                continue;
+            }
+            // Its padding trimmed, a value without escape sequences has a character.
+            if vr != Vr::Pn && !value.contains(&ESC) {
+                return Ok(false);
+            }
+            let text = self.decode(element, index, value, charset)?;
+            let text = characters(vr, &text);
+            let empty = if vr == Vr::Pn {
+                name_groups(text).iter().all(|group| group.is_empty())
+            } else {
+                text.is_empty()
+            };
+            if !empty {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Value number `index` decoded under `charset`; leniently, with U+FFFD for what cannot be.
@@ -1032,28 +1076,6 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
                 Ok(write_string(self.out, text)?)
             }
         }
-    }
-
-    /// Whether every one of the PN `values` (as split, non-empty or not) has only empty
-    /// component groups, decoded under `charset` as `person_name` sees them.
-    /// Stops at the first value that has a group; a value that cannot be decoded fails here
-    /// in strict mode as it would when written.
-    fn only_null_names(
-        &self,
-        element: &DataElement<'_>,
-        values: &[&[u8]],
-        charset: Charset,
-    ) -> Result<bool, Stop> {
-        for (index, value) in values.iter().enumerate() {
-            if value.is_empty() {
-                continue;
-            }
-            let text = self.decode(element, index, value, charset)?;
-            if name_groups(&text).iter().any(|group| !group.is_empty()) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     /// A PN value: an object of its non-empty component groups (§F.2.2), or `null` if all are
@@ -1261,6 +1283,30 @@ fn carries(vr: Vr, bytes: &[u8], charset: Charset) -> bool {
 /// A slice of exactly `N` bytes as an array.
 fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], fmt::Error> {
     bytes.try_into().map_err(|_| fmt::Error)
+}
+
+/// The value `value` of `vr`, for AE and CS without the leading spaces that are insignificant
+/// there too (PS3.5 Table 6.2-1).
+fn without_leading_spaces(vr: Vr, mut value: &[u8]) -> &[u8] {
+    if matches!(vr, Vr::Ae | Vr::Cs) {
+        while let [b' ', rest @ ..] = value {
+            value = rest;
+        }
+    }
+    value
+}
+
+/// The characters of the decoded value `text` of `vr`, without the trailing spaces that pad it
+/// (PS3.5 §6.2). Its bytes come with their padding trimmed, but under ISO 2022 code extensions
+/// escape sequences may follow the spaces: they are not characters (PS3.5 §6.2, "Escape
+/// Sequences used for Code Extension shall not be included in the count of characters"), so
+/// the spaces before them end the value as well. A value of escape sequences alone has none.
+fn characters(vr: Vr, text: &str) -> &str {
+    if vr.uses_specific_character_set() {
+        text.trim_end_matches(' ')
+    } else {
+        text
+    }
 }
 
 /// A PN value's alphabetic, ideographic and phonetic component groups (PS3.5 §6.2.1), each
