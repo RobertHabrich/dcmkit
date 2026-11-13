@@ -281,7 +281,9 @@ impl<'a> Dataset<'a> {
     /// # Errors
     /// - [`SetError::NoDictionaryVr`] and [`SetError::VrMismatch`] for the tag.
     /// - [`SetError::InvalidValue`], [`SetError::ValueTooLong`] for a value, as above.
-    /// - [`SetError::Unencodable`] for a character the character set does not have.
+    /// - [`SetError::Unencodable`] for a character the character set does not have; under a
+    ///   single `ISO 2022 IR …` term, one value 1's sets do not have without an escape sequence,
+    ///   since a single value allows no Code Extension (PS3.5 §6.1.2.5.4).
     /// - [`SetError::UnsupportedCharacterSet`] if that is one this library cannot encode.
     /// - [`SetError::Deferred`] if (0008,0005) was left unread.
     ///

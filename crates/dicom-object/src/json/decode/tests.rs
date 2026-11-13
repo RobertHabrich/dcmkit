@@ -1261,6 +1261,24 @@ fn under_iso_2022_text_is_encoded_in_the_repertoire_value_1_names() {
     );
 }
 
+#[test]
+fn under_a_single_iso_2022_term_no_escape_sequence_is_written() {
+    // Covers: REQ-OBJ-0008, REQ-OBJ-0015
+    // PS3.5 §6.1.2.5.4: a single value of (0008,0005) allows no Code Extension.
+    let text = r#"{"00080005":{"vr":"CS","Value":["ISO 2022 IR 87"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"Yamada^Tarou","Ideographic":"山田^太郎"}]}}"#;
+    assert_eq!(
+        invalid(text).2,
+        Malformed::Unencodable {
+            index: 0,
+            offset: 13
+        }
+    );
+    let text = r#"{"00080005":{"vr":"CS","Value":["ISO 2022 IR 100"]},"00100010":{"vr":"PN","Value":[{"Alphabetic":"Müller"}]}}"#;
+    let set = decode(text);
+    assert_eq!(field(&set, tags::PATIENT_NAME), b"M\xFCller");
+    assert_eq!(Json::dataset(&set).to_json().unwrap(), text);
+}
+
 /// `depth` sequences, each in the one item of the one before, the innermost holding a PN.
 fn nested(depth: usize) -> String {
     let mut text = String::new();
