@@ -12,7 +12,8 @@
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on the weekly schedule, on demand,
 //!   and on pull requests labelled `ci:interop`; this gate whenever the tools are there;
-//! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one).
+//! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
+//! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
 //!
 //! Miri, the fuzz smoke and the Windows and macOS legs are not part of a pull request's CI
 //! (`.github/workflows/hardening.yml`, `cross.yml`), and not of this gate.
@@ -91,6 +92,11 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     gate.step(machine, "generated tables", Task::Codegen)?;
     gate.step(machine, "standard tags", Task::Tags)?;
     gate.step(machine, "standard UIDs", Task::Uids)?;
+    if machine.has(Need::Mdbook) {
+        gate.step(machine, "user guide", Task::Book)?;
+    } else {
+        gate.skip("building the user guide: needs mdbook on the PATH, the version ci.yml pins");
+    }
 
     if machine.has(Need::LlvmCov) {
         let floor = coverage_floor(root)?;
@@ -162,6 +168,8 @@ enum Task {
     Codegen,
     Tags,
     Uids,
+    /// `mdbook build` of the user guide, `docs/book`.
+    Book,
     /// The corpus harness with these arguments.
     Corpus(Vec<String>),
 }
@@ -174,6 +182,7 @@ fn cargo(args: &[&str]) -> Task {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Need {
     Sha256sum,
+    Mdbook,
     LlvmCov,
     CorpusCache,
     /// DCMTK's `dcmdump`, named in `DCMTK_DCMDUMP`.
@@ -207,6 +216,7 @@ impl Machine for Local<'_> {
             Task::Codegen => codegen::run(self.root, true),
             Task::Tags => lint::tags::run(self.root),
             Task::Uids => lint::uids::run(self.root),
+            Task::Book => build_book(self.root),
             Task::Corpus(args) => run_corpus(args),
         }
     }
@@ -214,6 +224,7 @@ impl Machine for Local<'_> {
     fn has(&self, need: Need) -> bool {
         match need {
             Need::Sha256sum => runs("sha256sum", &["--version"]),
+            Need::Mdbook => runs("mdbook", &["--version"]),
             Need::LlvmCov => runs(&cargo_program(), &["llvm-cov", "--version"]),
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some(),
@@ -318,6 +329,22 @@ fn checksums(edition: &Path) -> ExitCode {
     }
 }
 
+/// Builds the user guide, `docs/book`, into `docs/book/book` (ignored by git).
+fn build_book(root: &Path) -> ExitCode {
+    let status = Command::new("mdbook")
+        .args(["build", "docs/book"])
+        .current_dir(root)
+        .status();
+    match status {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("cannot run mdbook: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// The corpus cache, found as the harness finds it.
 fn corpus_dir(root: &Path) -> PathBuf {
     std::env::var_os("CORPUS_DIR").map_or_else(|| root.join("target").join("corpus"), PathBuf::from)
@@ -401,8 +428,9 @@ mod tests {
         ])
     }
 
-    /// The steps before the tests, which every machine runs; the checksums where it can.
-    fn static_steps(checksums: bool) -> Vec<Task> {
+    /// The steps before the tests, which every machine runs; the checksums and the user guide
+    /// where it can.
+    fn static_steps(checksums: bool, book: bool) -> Vec<Task> {
         let mut tasks = vec![
             Task::Markers,
             cargo(&["fmt", "--all", "--check"]),
@@ -416,6 +444,9 @@ mod tests {
             tasks.extend(editions.into_iter().map(Task::Checksums));
         }
         tasks.extend([Task::Codegen, Task::Tags, Task::Uids]);
+        if book {
+            tasks.push(Task::Book);
+        }
         tasks
     }
 
@@ -425,6 +456,7 @@ mod tests {
         let root = crate::repo_root();
         let all = [
             Need::Sha256sum,
+            Need::Mdbook,
             Need::LlvmCov,
             Need::CorpusCache,
             Need::Dcmtk,
@@ -435,7 +467,7 @@ mod tests {
         steps(&root, &mut machine, &mut gate).expect("every step passes");
 
         let floor = coverage_floor(&root).expect("a floor in ci.yml");
-        let mut expected = static_steps(true);
+        let mut expected = static_steps(true, true);
         expected.extend([
             cargo(&["llvm-cov", "--no-report", "--workspace"]),
             cargo(&["test", "--workspace", "--doc"]),
@@ -461,13 +493,13 @@ mod tests {
         let mut gate = Gate::default();
         steps(&root, &mut machine, &mut gate).expect("every step passes");
 
-        let mut expected = static_steps(false);
+        let mut expected = static_steps(false, false);
         expected.extend([
             cargo(&["test", "--workspace", "--all-targets"]),
             cargo(&["test", "--workspace", "--doc"]),
         ]);
         assert_eq!(machine.ran, expected);
-        assert_eq!(gate.skipped.len(), 3, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 4, "{:?}", gate.skipped);
         assert!(
             gate.skipped.iter().all(|s| s.contains("needs")),
             "{:?}",
@@ -491,7 +523,7 @@ mod tests {
         steps(&root, &mut machine, &mut gate).expect("every step passes");
         let parity = Task::Corpus(vec!["test".into(), "--parity".into()]);
         assert_eq!(machine.ran.last(), Some(&parity));
-        assert_eq!(gate.skipped.len(), 3, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 4, "{:?}", gate.skipped);
         assert!(
             gate.skipped.last().is_some_and(|s| s.contains("pydicom")),
             "{:?}",
