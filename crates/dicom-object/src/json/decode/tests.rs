@@ -6,7 +6,7 @@ use super::super::{Json, write_decimal};
 use super::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
 use crate::{
     DataElement, Dataset, EncapsulatedPixelData, SpecificCharacterSet, Value, parse_decimal_string,
-    parse_integer_string, split_values,
+    parse_integer_string,
 };
 
 fn decode(text: &str) -> Dataset<'static> {
@@ -1952,14 +1952,30 @@ fn the_example_of_f_4_decodes() {
 
 // --- Round trip ---------------------------------------------------------------------------
 
-/// The values of a string VR's field as the model carries them: split, padding removed, AE and
-/// CS without leading spaces, DS and IS numbers by their digits, PN without empty groups at the
-/// end; no values at all if all are empty.
-fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
-    let values: Vec<Vec<u8>> = split_values(vr, bytes)
+/// The values of a string VR's field in a data set of `charset` as the model carries them:
+/// split, padding removed, AE and CS without leading spaces, DS and IS numbers by their digits,
+/// PN without empty groups at the end; no values at all if all are empty. The values of the VRs
+/// that use the Specific Character Set are compared as their text where it decodes, without
+/// escape sequences, which are not characters (PS3.5 §6.2): a value of escape sequences alone
+/// is empty, and the spaces before trailing ones are padding.
+fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u8>> {
+    let charset = if vr.uses_specific_character_set() {
+        charset
+    } else {
+        SpecificCharacterSet::Default
+    };
+    let values: Vec<Vec<u8>> = charset
+        .split_values(vr, bytes)
         .unwrap_or_default()
         .into_iter()
         .map(|value| {
+            let text = match charset.decode(value) {
+                Ok(text) if vr.uses_specific_character_set() => {
+                    Some(text.trim_end_matches(' ').as_bytes().to_vec())
+                }
+                _ => None,
+            };
+            let value = text.as_deref().unwrap_or(value);
             let value = match vr {
                 Vr::Ae | Vr::Cs => {
                     let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
@@ -2013,11 +2029,12 @@ fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
     }
 }
 
-/// Whether two value fields of `vr` hold the same values as the model carries them.
-fn same_field(vr: Vr, original: &[u8], decoded: &[u8]) -> bool {
+/// Whether two value fields of `vr` in a data set of `charset` hold the same values as the model
+/// carries them.
+fn same_field(vr: Vr, original: &[u8], decoded: &[u8], charset: SpecificCharacterSet) -> bool {
     match vr {
         _ if vr.repertoire() != CharacterRepertoire::NotApplicable => {
-            text_values(vr, original) == text_values(vr, decoded)
+            text_values(vr, original, charset) == text_values(vr, decoded, charset)
         }
         Vr::Fl | Vr::Fd => {
             let size = if vr == Vr::Fl { 4 } else { 8 };
@@ -2064,7 +2081,9 @@ fn same_dataset(original: &Dataset<'_>, decoded: &Dataset<'_>) -> Result<(), Str
                 }
             }
             (Value::Encapsulated(x), Value::Encapsulated(y)) => a.vr == b.vr && x == y,
-            (Value::Bytes(x), Value::Bytes(y)) => a.vr == b.vr && same_field(a.vr, x, y),
+            (Value::Bytes(x), Value::Bytes(y)) => {
+                a.vr == b.vr && same_field(a.vr, x, y, original.character_set())
+            }
             _ => false,
         };
         if !same {
@@ -2417,37 +2436,67 @@ fn valued_entries() -> Vec<(Tag, Vr)> {
         .collect()
 }
 
-/// A value field: arbitrary bytes, or text of the bytes the VRs delimit and pad with.
+/// A value field: arbitrary bytes, text of the bytes the VRs delimit and pad with, or text of
+/// whole ISO 2022 escape sequences (of the code extensions of [`CHARSETS`] and others) among
+/// those bytes, so that values of escape sequences alone, or of spaces before them, come up.
 fn raw_field() -> impl Strategy<Value = Vec<u8>> {
+    const PIECES: &[&[u8]] = &[
+        b"\x1B-A", b"\x1B(B", b"\x1B$B", b"\x1B(J", b"\x1B)I", b"\x1B$)C", b" ", b"\\", b"=", b"^",
+        b"A", b"\xC4", b"\xB3", b";3",
+    ];
     prop_oneof![
         proptest::collection::vec(any::<u8>(), 1..24),
         proptest::collection::vec(
             proptest::sample::select(&b"AZ09 =^\\.-\0\xC3\xA9\xFC\x1B$B("[..]),
             1..24
         ),
+        proptest::collection::vec(proptest::sample::select(PIECES), 1..8)
+            .prop_map(|pieces| pieces.concat()),
     ]
 }
 
-/// An element per `(pick, field)`, of a dictionary tag of `entries`. Under code extensions
-/// (`escapes` false) without ESCAPE: there a value of escape sequences alone decodes as an empty
-/// string, which `Json::lossless` does not cover.
+/// An element per `(pick, field)`, of a dictionary tag of `entries`, in a data set of
+/// `charset`.
+///
+/// Under code extensions, a field with a value whose text the character set cannot encode is
+/// taken without ESCAPE: decoding accepts the escape sequence of a set (0008,0005) does not
+/// declare (see [`CodeExtensions`](crate::CodeExtensions)), and the JSON of such text does not
+/// decode ([`Malformed::Unencodable`]), a case this does not check.
 fn raw_elements(
     entries: &[(Tag, Vr)],
     fields: &[(usize, Vec<u8>)],
-    escapes: bool,
+    charset: SpecificCharacterSet,
 ) -> Vec<DataElement<'static>> {
     fields
         .iter()
         .map(|(pick, field)| {
             let (tag, vr) = entries[pick % entries.len()];
-            let field: Vec<u8> = field
-                .iter()
-                .copied()
-                .filter(|&byte| escapes || byte != 0x1B)
-                .collect();
+            let field = if encodes_back(charset, vr, field) {
+                field.clone()
+            } else {
+                field.iter().copied().filter(|&byte| byte != 0x1B).collect()
+            };
             DataElement::bytes(tag, vr, field)
         })
         .collect()
+}
+
+/// Whether, under code extensions, the text of each value of `field` of `vr` that decodes in
+/// `charset` encodes back in it; true under any other character set.
+fn encodes_back(charset: SpecificCharacterSet, vr: Vr, field: &[u8]) -> bool {
+    if !(vr.uses_specific_character_set()
+        && matches!(charset, SpecificCharacterSet::CodeExtensions(_)))
+    {
+        return true;
+    }
+    charset
+        .split_values(vr, field)
+        .unwrap_or_default()
+        .into_iter()
+        .all(|value| match charset.decode(value) {
+            Ok(text) => charset.encode(&text).is_ok(),
+            Err(_) => true,
+        })
 }
 
 proptest! {
@@ -2467,8 +2516,8 @@ proptest! {
         // under their VR or as UN with their value field.
         //
         // Not every field of decodable text is a fixpoint of the `Value` form, which this does
-        // not check: a PN group ending with spaces before `=`, or under code extensions a value
-        // of escape sequences alone (kept out). Lossless writes the former as InlineBinary.
+        // not check: a PN group ending with spaces before `=`, which lossless writes as
+        // InlineBinary. A value of escape sequences alone is an empty value, in either mode.
         let entries = valued_entries();
         let mut set = Dataset::new();
         if let Some(term) = CHARSETS[charset] {
@@ -2478,15 +2527,12 @@ proptest! {
                 pad(Vr::Cs, term.as_bytes().to_vec()),
             ));
         }
-        let escapes = !matches!(
-            SpecificCharacterSet::from_value(CHARSETS[charset].unwrap_or_default().as_bytes()),
-            SpecificCharacterSet::CodeExtensions(_)
-        );
-        for element in raw_elements(&entries, &fields, escapes) {
+        let declared = set.character_set();
+        for element in raw_elements(&entries, &fields, declared) {
             set.insert(element);
         }
         let mut item = Dataset::new();
-        for element in raw_elements(&entries, &nested, escapes) {
+        for element in raw_elements(&entries, &nested, declared) {
             item.insert(element);
         }
         set.insert(DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item]));
@@ -2506,7 +2552,10 @@ proptest! {
                 if attribute.get("InlineBinary").is_some() {
                     prop_assert_eq!(x, y, "{}", text);
                 } else {
-                    prop_assert!(same_field(element.vr, x, y), "{} {:?} {:?}: {}", element.tag, x, y, text);
+                    prop_assert!(
+                        same_field(element.vr, x, y, original.character_set()),
+                        "{} {:?} {:?}: {}", element.tag, x, y, text
+                    );
                 }
             }
             Ok(())
