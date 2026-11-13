@@ -1125,12 +1125,19 @@ mod tests {
 
     #[test]
     fn finds_dcmftest_beside_dcmdump() {
-        let found = beside_dcmdump(r"C:\dcmtk\bin\dcmdump.exe");
+        // `\` separates path components only on Windows.
+        if cfg!(windows) {
+            let found = beside_dcmdump(r"C:\dcmtk\bin\dcmdump.exe");
+            assert_eq!(
+                std::path::Path::new(&found).file_name().unwrap(),
+                "dcmftest.exe"
+            );
+            assert!(found.starts_with(r"C:\dcmtk\bin"));
+        }
         assert_eq!(
-            std::path::Path::new(&found).file_name().unwrap(),
-            "dcmftest.exe"
+            std::path::PathBuf::from(beside_dcmdump("/opt/dcmtk/bin/dcmdump.exe")),
+            std::path::Path::new("/opt/dcmtk/bin").join("dcmftest.exe")
         );
-        assert!(found.starts_with(r"C:\dcmtk\bin"));
         assert_eq!(
             std::path::PathBuf::from(beside_dcmdump("/opt/dcmtk/bin/dcmdump")),
             std::path::Path::new("/opt/dcmtk/bin").join("dcmftest")
