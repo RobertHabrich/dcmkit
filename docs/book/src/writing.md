@@ -1,0 +1,211 @@
+# Writing and transcoding
+
+`dicom_parser` writes in three ways: `write_file` encodes a `DicomFile` as a new Part-10 file,
+`transcode` converts a file read in one transfer syntax to another, and `edit_file` changes a few
+elements of a file's bytes and copies every other byte as it is.
+
+## Writing a file
+
+`write_file` writes the 128-byte File Preamble, the `DICM` prefix, the File Meta Information and
+the data set in the transfer syntax asked for (PS3.10 §7.1), and returns the bytes:
+
+```rust
+use dicom_dictionary::uids;
+use dicom_encoding::TransferSyntax;
+use dicom_object::{DatasetBuilder, DicomFile, FileMeta};
+use dicom_parser::{WriteOptions, read_file, write_file};
+
+let dataset = DatasetBuilder::new()
+    .sop_class_uid(uids::CT_IMAGE_STORAGE)
+    .sop_instance_uid("1.2.826.0.1.3680043.9.9999.3")
+    .patient_name("Doe^John")
+    .build()?;
+let file = DicomFile::new(FileMeta::default(), dataset);
+let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+
+let meta = read_file(&bytes)?.meta;
+assert_eq!(meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrLittleEndian));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The writer owns the File Meta Information elements that follow from what it writes (PS3.10
+Table 7.1-1): the group length, the version, the Media Storage SOP Class and Instance UIDs, copied
+from the data set's SOP Class UID (0008,0016) and SOP Instance UID (0008,0018), and the Transfer
+Syntax UID. A data set without them fails with `WriteError::MissingSopClassUid` or
+`MissingSopInstanceUid`, unless the File Meta Information holds them, as a DICOMDIR's does.
+Other group-0002 elements of `file.meta` are carried over. Values are written as they are, padded
+to even length with the padding byte of their VR (PS3.5 §6.2, §7.1.1); what cannot be encoded
+conformantly, such as a value too long for its length field or an odd-length value of a VR
+without a padding byte, is refused with `WriteError::Encode`, never repaired.
+
+Writing compresses and decompresses nothing: under an encapsulated transfer syntax, Pixel Data
+is written as the offset table and fragments the data set holds (PS3.5 Annex A.4).
+
+## Write options
+
+`WriteOptions` collects the choices; the defaults suit an application that creates or changes
+files:
+
+```rust
+use dicom_encoding::{DeflateLevel, EncodeOptions, SequenceLength};
+use dicom_parser::{Implementation, WriteOptions};
+
+// Declare your application, not this library, as the implementation (0002,0012)/(0002,0013).
+const ACME: Implementation = match Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1") {
+    Ok(implementation) => implementation,
+    Err(_) => panic!("invalid implementation identity"),
+};
+
+let options = WriteOptions::new()
+    .with_implementation(ACME)
+    .with_encoding(EncodeOptions::new().with_sequence_length(SequenceLength::Undefined))
+    .with_deflate_level(DeflateLevel::BEST);
+assert_eq!(options.deflate_level.get(), 9);
+```
+
+- **Implementation identity.** By default the file declares this library
+  (`Implementation::LIBRARY`); an application with its own conformance statement declares its
+  own, once, as a `const`. `IdentityPolicy::Preserve` keeps a read file's identity instead.
+- **Sequence lengths.** Sequences and items are written with defined lengths by default;
+  `SequenceLength::Undefined` writes delimiters instead (PS3.5 §7.5).
+- **Deflate level.** `DeflateLevel` (0 to 9, `DEFAULT` 6) sets how hard the data set of a
+  Deflated Explicit VR Little Endian file is compressed (PS3.5 Annex A.5); any level reads back
+  the same, and it is ignored for every other transfer syntax.
+- **Preamble.** It is zeros unless `PreamblePolicy::Preserve` keeps the one read: a preamble
+  can make a copy of a file readable as something else.
+
+`WriteOptions::pass_through()` writes a file back as it was read: its preamble, its identity,
+and each sequence and item in the length form it was read with. A conformant file read and
+written in the same transfer syntax comes out byte for byte.
+
+## Converting between transfer syntaxes
+
+`transcode` converts a file among the uncompressed transfer syntaxes (Implicit and Explicit VR
+Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) without touching its
+values (PS3.5 §7.3, Annex A.1 to A.3, A.5). Binary values are swapped for big endian, Group
+Lengths are recomputed, and an element read from Implicit VR gets the VR the dictionary gives it:
+
+```rust
+# use dicom_dictionary::uids;
+# use dicom_object::{DatasetBuilder, DicomFile, FileMeta};
+# use dicom_parser::write_file;
+use dicom_dictionary::tags;
+use dicom_encoding::{DeflateLevel, TransferSyntax};
+use dicom_parser::{WriteOptions, read_file, transcode};
+
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# dataset.set_u16s(tags::ROWS, &[512])?;
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let implicit = write_file(&file, TransferSyntax::ImplicitVrLittleEndian, WriteOptions::new())?;
+let file = read_file(&implicit)?;
+let big = transcode(&file, TransferSyntax::ExplicitVrBigEndian, WriteOptions::pass_through())?;
+let deflated = transcode(
+    &file,
+    TransferSyntax::DeflatedExplicitVrLittleEndian,
+    WriteOptions::new().with_deflate_level(DeflateLevel::BEST),
+)?;
+
+let rows = |bytes: &[u8]| -> Result<Vec<u16>, Box<dyn std::error::Error>> {
+    let file = read_file(bytes)?;
+    Ok(file.dataset.get(tags::ROWS).ok_or("missing")?.as_u16s()?.to_vec())
+};
+assert_eq!(rows(&big)?, [512]);
+assert_eq!(rows(&deflated)?, [512]);
+
+// And back, byte for byte.
+let back = transcode(&read_file(&big)?, TransferSyntax::ImplicitVrLittleEndian, WriteOptions::pass_through())?;
+assert_eq!(back, implicit);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+With `pass_through`, a conformant file converted from A to B and back to A reproduces its bytes
+if A is Implicit VR Little Endian or neither is (deflated files compared inflated). An explicit-VR
+file taken through Implicit VR and back may lose only the VRs Implicit VR cannot recover: a
+private VR becomes UN, OB Pixel Data OW, SS US. `transcode` refuses
+with a `TranscodeError` what it cannot convert faithfully: an encapsulated source or target
+(converting those means compressing or decompressing Pixel Data), a DICOMDIR whose byte offsets
+a new encoding would make stale, a sequence Implicit VR could not carry, and values left unread.
+
+## Editing a file without rewriting it
+
+`edit_file` replaces, removes or inserts elements, at any depth, and leaves every other byte as
+it was: a deliberately broken test file stays broken everywhere but in the edit. Only the
+lengths that enclose an edit change, by its change in size (PS3.5 §7.1, §7.2, §7.5): those of
+defined-length sequences and items, and a Group Length of the group concerned.
+
+```rust
+# use dicom_dictionary::uids;
+# use dicom_encoding::TransferSyntax;
+# use dicom_object::{DatasetBuilder, DicomFile, FileMeta};
+# use dicom_parser::{WriteOptions, write_file};
+use dicom_core::Vr;
+use dicom_dictionary::tags;
+use dicom_object::{DataElement, Dataset};
+use dicom_parser::{Edit, PathStep, ReadOptions, TagPath, edit_file, read_file};
+
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .patient_name("Doe^John")
+#     .patient_birth_date("19700102".parse()?)
+#     .build()?;
+# dataset
+#     .push_item(tags::REFERENCED_IMAGE_SEQUENCE, Dataset::new())?
+#     .set_uid(tags::REFERENCED_SOP_INSTANCE_UID, "1.2.3.5")?;
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+let at = |tag| TagPath::new(vec![PathStep::Tag(tag)]);
+// (0008,1140)[0].(0008,1155): in the first item of Referenced Image Sequence.
+let nested = TagPath::new(vec![
+    PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+    PathStep::Item(0),
+    PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+]);
+let edits = [
+    Edit::replace(at(tags::PATIENT_NAME), DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANONYMOUS "[..])),
+    Edit::remove(at(tags::PATIENT_BIRTH_DATE)),
+    Edit::insert(TagPath::default(), DataElement::bytes(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, &b"YES "[..])),
+    Edit::replace(nested, DataElement::bytes(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, &b"1.2.3.6\0"[..])),
+];
+let edited = edit_file(&bytes, &edits, &ReadOptions::new())?;
+
+let file = read_file(&edited)?;
+assert!(file.dataset.get(tags::PATIENT_BIRTH_DATE).is_none());
+assert_eq!(file.dataset.get(tags::PATIENT_NAME).ok_or("missing")?.strings()?, ["ANONYMOUS"]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A replacement keeps the element's header, so it must have the VR the element was read with; an
+insertion goes where its tag sorts. The empty path is the top-level data set, and
+`Edit::replace_meta` and its siblings edit the File Meta Information. A damaged file is edited up
+to its first defect and copied from there. What cannot be edited so is refused as a whole with an
+`EditError` naming the edit, and nothing is written.
+
+A deflated data set is edited inflated and compressed again; `edit_file_with` takes
+`EditOptions` with the `DeflateLevel` for that, where `edit_file` uses the default:
+
+```rust
+# use dicom_core::Vr;
+# use dicom_dictionary::{tags, uids};
+# use dicom_object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dicom_parser::{Edit, PathStep, ReadOptions, TagPath, WriteOptions, write_file};
+use dicom_encoding::{DeflateLevel, TransferSyntax};
+use dicom_parser::{EditOptions, edit_file_with};
+
+# let dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .patient_name("Doe^John")
+#     .build()?;
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let bytes = write_file(&file, TransferSyntax::DeflatedExplicitVrLittleEndian, WriteOptions::new())?;
+# let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+# let edits = [Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]))];
+let options = EditOptions::new().with_deflate_level(DeflateLevel::BEST);
+let edited = edit_file_with(&bytes, &edits, &ReadOptions::new(), &options)?;
+# assert!(dicom_parser::read_file(&edited).is_ok());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```

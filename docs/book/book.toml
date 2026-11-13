@@ -1,0 +1,10 @@
+[book]
+title = "The dicom Guide"
+description = "Reading, inspecting, building and writing DICOM files with the dicom crates."
+language = "en"
+src = "src"
+
+# The examples link this workspace's crates, which the Rust playground does not have: they run as
+# doc tests of the `dicom-book` crate instead (`cargo test --doc -p dicom-book`), not here.
+[output.html.playground]
+runnable = false

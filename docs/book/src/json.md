@@ -1,0 +1,111 @@
+# The DICOM JSON Model
+
+`dicom_object::json` encodes a data set as the DICOM JSON Model of PS3.18 Annex F, the form
+DICOMweb services exchange, and decodes it back. Unlike [the listing](reading.md#showing-a-file-to-people),
+it is a stable, machine-readable form.
+
+## Encoding
+
+`Json::dataset` encodes a data set; `to_json` returns the text, `write_to` streams it into any
+`io::Write`:
+
+```rust
+use dicom_core::Vr;
+use dicom_dictionary::tags;
+use dicom_object::json::Json;
+use dicom_object::{DataElement, Dataset};
+
+let mut dataset = Dataset::new();
+dataset.set_str(tags::PATIENT_NAME, "Doe^John")?;
+dataset.set_u16s(tags::ROWS, &[512])?;
+dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 6]));
+
+assert_eq!(
+    Json::dataset(&dataset).to_json()?,
+    r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"Doe^John"}]},"00280010":{"vr":"US","Value":[512]},"7FE00010":{"vr":"OW","InlineBinary":"AAAAAAAA"}}"#
+);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Bulk data is inline as `InlineBinary` by default. `bulk_data` lets a callback replace any value
+by a `BulkDataURI` of its choosing (PS3.18 §F.2.6), with the path of the item that holds it:
+
+```rust
+# use dicom_core::Vr;
+# use dicom_dictionary::tags;
+# use dicom_object::json::Json;
+# use dicom_object::{DataElement, Dataset};
+# let mut dataset = Dataset::new();
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 4096]));
+let text = Json::dataset(&dataset)
+    .bulk_data(&|path, element| {
+        (path.is_empty() && element.value_len() > 1024)
+            .then(|| format!("https://example.com/bulk/{:08X}", element.tag.as_u32()))
+    })
+    .to_json()?;
+assert_eq!(
+    text,
+    r#"{"7FE00010":{"vr":"OW","BulkDataURI":"https://example.com/bulk/7FE00010"}}"#
+);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Values the model cannot carry
+
+The encoding is lenient by default: a value that does not conform to its VR is still encoded as
+faithfully as the model allows (a DS that is no number becomes a string). `strict()` fails on it
+instead, with a `JsonError` naming the attribute and the reason.
+
+Some values have no JSON form at all: text that does not decode in its character set, and a
+binary value whose length is not a whole number of values. By default these are written as VR
+`UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2), which loses their VR. `lossless()` keeps
+it: they are written as `InlineBinary` under their own VR, and so is a person name with empty
+trailing component groups, which the `Value` form drops. This departs from §F.2.2, which allows
+`InlineBinary` only for the binary VRs and UN, so a consumer that follows it to the letter
+rejects such attributes; `JsonDecoder` accepts them and gives back the value field byte for
+byte:
+
+```rust
+use dicom_core::Vr;
+use dicom_dictionary::tags;
+use dicom_object::json::{Json, JsonDecoder};
+use dicom_object::{DataElement, Dataset};
+
+let mut dataset = Dataset::new();
+// No ASCII, under the default repertoire.
+dataset.insert(DataElement::bytes(tags::PATIENT_ID, Vr::Lo, b"ID\xFC".to_vec()));
+
+let default = Json::dataset(&dataset).to_json()?;
+assert_eq!(default, r#"{"00100020":{"vr":"UN","InlineBinary":"SUT8"}}"#);
+
+let lossless = Json::dataset(&dataset).lossless().to_json()?;
+assert_eq!(lossless, r#"{"00100020":{"vr":"LO","InlineBinary":"SUT8"}}"#);
+assert_eq!(JsonDecoder::new().dataset(&lossless)?, dataset);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+## Decoding
+
+`JsonDecoder` reads the model back: `dataset` decodes one JSON object, `datasets` the array of
+results a DICOMweb search returns. Text is encoded in the Specific Character Set the JSON
+declares; each `BulkDataURI` is fetched through a resolver the caller supplies (`bulk_data`), and
+without one it is an error.
+
+```rust
+use dicom_dictionary::tags;
+use dicom_object::json::JsonDecoder;
+
+let results = JsonDecoder::new().datasets(
+    r#"[{"0020000D":{"vr":"UI","Value":["1.2.3"]}},{"0020000D":{"vr":"UI","Value":["1.2.4"]}}]"#,
+)?;
+assert_eq!(results.len(), 2);
+let uid = results[1].get(tags::STUDY_INSTANCE_UID).ok_or("missing")?;
+assert_eq!(uid.strings()?, ["1.2.4"]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Decoding is strict about the model: keys in ascending order, each value of the JSON type its VR
+maps to, integers in range, padded base64. A `DecodeError` names the attribute and the item it
+is in. What the encoder writes decodes to the same elements, with one exception: a sequence item
+encoded on its own does not carry the character set it inherited, so its text is encoded back in
+the default repertoire.

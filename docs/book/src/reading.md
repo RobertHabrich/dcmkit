@@ -1,0 +1,288 @@
+# Reading files
+
+`dicom_parser` reads a DICOM file into a `DicomFile` (`dicom_object`): its 128-byte File
+Preamble, its File Meta Information (group 0002, `file.meta`), the main data set
+(`file.dataset`), and what reading noticed on the way (PS3.10 §7). Sequences become nested data
+sets, and encapsulated Pixel Data its offset table and fragments, never decoded.
+
+## The normal read
+
+`read_file` takes the bytes of a Part-10 file:
+
+```rust
+# use dicom_dictionary::uids;
+# use dicom_encoding::TransferSyntax;
+# use dicom_object::{DatasetBuilder, FileMeta};
+# use dicom_parser::{WriteOptions, write_file};
+# let dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .patient_name("Doe^John")
+#     .build()?;
+# let written = DicomFile::new(FileMeta::default(), dataset);
+# let bytes = write_file(&written, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+use dicom_object::DicomFile;
+use dicom_parser::read_file;
+
+let file = read_file(&bytes)?;
+assert_eq!(file.meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrLittleEndian));
+for element in file.dataset.iter() {
+    println!("{} {} {} bytes", element.tag, element.vr, element.value_len());
+}
+
+// Values borrow from `bytes`; `into_owned` detaches the file from the buffer.
+let owned: DicomFile<'static> = file.into_owned();
+# drop(owned);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Values borrow from the input instead of being copied, so a file read from a slice cannot outlive
+it; only what must be transformed is copied (the binary values of a big-endian data set, a
+deflated data set). Implicit and Explicit VR Little Endian, the retired Explicit VR Big Endian and
+Deflated Explicit VR Little Endian are read, and so are the encapsulated (compressed) transfer
+syntaxes of PS3.5 Annex A.4, whose Pixel Data stays compressed. The others are refused with
+`ParseError::UnsupportedTransferSyntax`: JPIP referenced (Annex A.6, pixel data fetched from a
+provider), real-time video (PS3.22, not a file encoding), and the retired MIME, XML and Papyrus 3
+encodings.
+
+## Lenient and strict
+
+Reading is lenient about departures from the encoding rules that it can work around, such as a
+value of odd length (PS3.5 §7.1.1): each becomes a `ConformanceWarning` in `file.warnings`, with
+its byte offset and tag, and reading goes on. `ReadOptions::with_strict(true)` makes each one an
+error instead:
+
+```rust
+# use dicom_dictionary::uids;
+# use dicom_encoding::TransferSyntax;
+# use dicom_object::{DatasetBuilder, DicomFile, FileMeta};
+# use dicom_parser::{WriteOptions, write_file};
+# // A file whose last element, Patient ID "ABC", has the odd length 3: written as "ABC " with
+# // length 4, then the length patched and the padding cut off.
+# let dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .patient_id("ABC")
+#     .build()?;
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# assert!(bytes.ends_with(b"LO\x04\x00ABC "));
+# let at = bytes.len() - 6;
+# bytes[at] = 3;
+# bytes.pop();
+use dicom_parser::{ParseError, ReadOptions, read_file, read_file_with};
+
+let file = read_file(&bytes)?;
+assert_eq!(file.warnings.len(), 1);
+println!("{}", file.warnings[0]); // (0010,0020) at byte offset …: odd value length 3 (PS3.5 §7.1.1)
+
+let strict = ReadOptions::new().with_strict(true);
+assert!(matches!(read_file_with(&bytes, strict), Err(ParseError::NonConformant(_))));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`read_file_with` takes `ReadOptions`. Besides `strict`, `with_allow_raw(true)` also reads a bare
+data set without the Part-10 header, an ACR-NEMA file for instance: its encoding is inferred
+from its first elements and recorded in `file.origin` (`Origin::Raw`), and input that does not
+read as a data set in exactly one encoding is refused, never guessed at.
+
+## The recovering read
+
+A malformed file fails `read_file` at its first defect. `read_file_recovering` reads it as far as
+it is readable instead: it returns the data set decoded up to the defect that stopped it, and a
+`Diagnostic` for each defect met, with a stable code, the byte offset, and the path of what was
+being decoded. A defect confined to one value whose length is known is read past; one that
+leaves the structure after it unknowable stops the read, and nothing after it is guessed at.
+
+```rust
+# use dicom_core::Vr;
+# use dicom_dictionary::{tags, uids};
+# use dicom_encoding::TransferSyntax;
+# use dicom_object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dicom_parser::{WriteOptions, write_file};
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .patient_name("Doe^John")
+#     .build()?;
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 1024]));
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+// A file cut short inside its Pixel Data, as an interrupted transfer leaves it.
+bytes.truncate(bytes.len() - 100);
+
+use dicom_parser::{ErrorCode, ReadOptions, read_file, read_file_recovering};
+
+assert!(read_file(&bytes).is_err());
+let read = read_file_recovering(&bytes, ReadOptions::new())?;
+assert!(read.file.dataset.get(tags::PATIENT_NAME).is_some(), "what precedes the cut");
+assert!(read.file.dataset.get(tags::PIXEL_DATA).is_none(), "the element cut short");
+for diagnostic in &read.diagnostics {
+    println!("{diagnostic}"); // P0101 (7FE0,0010): the input ends at byte offset …
+}
+assert_eq!(read.diagnostics[0].code, ErrorCode::UnexpectedEof);
+assert!(read.stopped_at.is_some(), "where reading stopped");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Its only error is input that is not recognizably DICOM at all, where there is nothing to recover.
+With `strict`, a recovering read reports each departure from the encoding rules as a diagnostic
+too, and reads on. The codes are listed under [Error handling](errors.md).
+
+## Reading the headers only
+
+To index files by their metadata, reading their Pixel Data is wasted work. `read_file_from`
+reads from any `Read + Seek` source, such as a `BufReader<File>`, and two options keep it to the
+headers: `with_defer_values_above(n)` leaves every value longer than `n` bytes, and all of
+encapsulated Pixel Data, unread, recording where it is (`Value::Deferred`, and
+`Value::DeferredEncapsulated` for encapsulated Pixel Data); `with_stop_before(tag)`
+ends the read before the first top-level element at or past `tag`.
+
+```rust
+# use dicom_core::Vr;
+# use dicom_dictionary::uids;
+# use dicom_encoding::TransferSyntax;
+# use dicom_object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dicom_parser::{WriteOptions, write_file};
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .patient_name("Doe^John")
+#     .build()?;
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![7; 64 * 1024]));
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let path = std::env::temp_dir().join(format!("dicom-book-{}-index.dcm", std::process::id()));
+# std::fs::write(&path, &bytes)?;
+use std::fs::File;
+use std::io::BufReader;
+
+use dicom_dictionary::tags;
+use dicom_parser::{ReadOptions, read_file_from};
+
+let mut source = BufReader::new(File::open(&path)?);
+let options = ReadOptions::new().with_defer_values_above(4096);
+let file = read_file_from(&mut source, options)?;
+
+let pixels = file.dataset.get(tags::PIXEL_DATA).expect("present");
+assert!(pixels.is_deferred());
+assert_eq!(pixels.value_len(), 64 * 1024, "its length is known without reading it");
+
+// Later, what was left unread: one element, or the whole data set.
+let loaded = pixels.load(&mut source)?;
+assert_eq!(loaded.value_bytes().map(<[u8]>::len), Some(64 * 1024));
+let complete = file.dataset.load_deferred(&mut source)?;
+assert!(!complete.get(tags::PIXEL_DATA).expect("present").is_deferred());
+
+// Nothing of Pixel Data but its tag is read:
+let headers = ReadOptions::new().with_stop_before(tags::PIXEL_DATA);
+let file = read_file_from(&mut source, headers)?;
+assert!(file.dataset.get(tags::PIXEL_DATA).is_none());
+# drop(source);
+# std::fs::remove_file(&path)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A deflated data set has no offsets in the source, so it is inflated and read whatever the
+threshold. `read_file_recovering_from` is the recovering read of a source.
+
+## Bounds on hostile input
+
+Reading never panics on malformed input, and checks every length against the input that remains
+before it allocates for it. What the input does not bound is bounded otherwise: the nesting of
+sequences by `TokenReader::MAX_DEPTH`, and by `Limits` the size a deflated data set may inflate
+to (256 MiB by default), so that a "deflate bomb" fails with a typed error. Raise that with
+`ReadOptions::new().with_limits(Limits::new().with_max_inflated_len(n))` for large deflated
+multi-frame images.
+
+## A DICOMDIR's directory
+
+A DICOMDIR links its directory records by byte offsets (PS3.3 Annex F, PS3.10 §8):
+`dicom_object::dicomdir::Directory` follows them into a tree of patients, studies, series and
+instances, using the offset the reader records for every sequence item. Building it never
+fails: a link that does not resolve is dropped with a numbered diagnostic (`D0101`…), a record no
+link reaches is kept and reported, and the rest of the tree is built all the same.
+
+```rust
+# use dicom_dictionary::{tags, uids};
+# use dicom_encoding::TransferSyntax;
+# use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
+# use dicom_parser::{WriteOptions, read_file, write_file};
+# // A DICOMDIR of one patient with one study. Its offsets are found by writing it once, reading
+# // where the items are, and writing it again: the offsets are 4-byte values, so the second
+# // file has its items where the first had them.
+# fn dicomdir(patient: u32, study: u32) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+#     let mut patient_record = Dataset::new();
+#     patient_record.set_u32s(tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD, &[0])?;
+#     patient_record.set_u16s(tags::RECORD_IN_USE_FLAG, &[0xFFFF])?;
+#     let lower = tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY;
+#     patient_record.set_u32s(lower, &[study])?;
+#     patient_record.set_str(tags::DIRECTORY_RECORD_TYPE, "PATIENT")?;
+#     patient_record.set_str(tags::PATIENT_ID, "12345")?;
+#     let mut study_record = Dataset::new();
+#     study_record.set_u32s(tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD, &[0])?;
+#     study_record.set_u16s(tags::RECORD_IN_USE_FLAG, &[0xFFFF])?;
+#     study_record.set_u32s(lower, &[0])?;
+#     study_record.set_str(tags::DIRECTORY_RECORD_TYPE, "STUDY")?;
+#     study_record.set_uid(tags::STUDY_INSTANCE_UID, "1.2.3")?;
+#     let mut dataset = Dataset::new();
+#     dataset.set_str(tags::FILE_SET_ID, "BOOK")?;
+#     let root = tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
+#     dataset.set_u32s(root, &[patient])?;
+#     let last = tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
+#     dataset.set_u32s(last, &[patient])?;
+#     dataset.set_u16s(tags::FILE_SET_CONSISTENCY_FLAG, &[0])?;
+#     let records = vec![patient_record, study_record];
+#     dataset.insert(DataElement::sequence(tags::DIRECTORY_RECORD_SEQUENCE, records));
+#     let mut meta = Dataset::new();
+#     meta.set_uid(tags::MEDIA_STORAGE_SOP_CLASS_UID, uids::MEDIA_STORAGE_DIRECTORY_STORAGE)?;
+#     meta.set_uid(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3.9")?;
+#     let file = DicomFile::new(FileMeta::new(meta), dataset);
+#     Ok(write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?)
+# }
+# let first = dicomdir(0, 0)?;
+# let read = read_file(&first)?;
+# let item = |index| read.dataset.item(tags::DIRECTORY_RECORD_SEQUENCE, index)?.item_offset();
+# let (patient, study) = (item(0).ok_or("no offset")?, item(1).ok_or("no offset")?);
+# let bytes = dicomdir(u32::try_from(patient)?, u32::try_from(study)?)?;
+use dicom_object::dicomdir::Directory;
+use dicom_parser::{ReadOptions, read_file_recovering};
+
+let read = read_file_recovering(&bytes, ReadOptions::new())?;
+let directory = Directory::new(&read.file, u64::try_from(bytes.len())?, read.stopped_at);
+for patient in directory.roots() {
+    println!("{:?} at byte {}", patient.record_type(), patient.offset());
+    for study in patient.children() {
+        assert_eq!(study.record_type(), Some("STUDY"));
+    }
+}
+for diagnostic in directory.diagnostics() {
+    eprintln!("{diagnostic}"); // e.g. D0104: … names byte offset 2316, where no directory record starts
+}
+assert!(directory.is_consistent());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each record gives its type, Referenced File ID, referenced SOP Class, SOP Instance and Transfer
+Syntax UIDs, and its whole data set (`record.dataset()`). With the recovering read and its
+`stopped_at`, a damaged DICOMDIR yields what it still holds: an offset past where reading stopped
+is reported as such, not as one that names no record. Writing a DICOMDIR again with other
+sequence or item lengths moves its records without updating the offsets, so `transcode` refuses
+to change its transfer syntax.
+
+## Showing a file to people
+
+`dicom_object::listing::Listing` renders a file or data set as the human-readable listing that
+`dcmdump` prints, one line per element:
+
+```rust
+# use dicom_dictionary::uids;
+# use dicom_object::DatasetBuilder;
+use dicom_object::listing::Listing;
+
+# let dataset = DatasetBuilder::new().sop_class_uid(uids::CT_IMAGE_STORAGE).build()?;
+print!("{}", Listing::dataset(&dataset));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+It is for people to read, not a format to parse: for that, use [the DICOM JSON Model](json.md).
