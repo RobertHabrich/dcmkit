@@ -45,8 +45,8 @@
 ## REQ-OBJ-0008 — Specific Character Set: ISO 2022 code extensions
 - status: implemented
 - milestone: 0.2
-- reference: PS3.5 §6.1.2.4, §6.1.2.5; PS3.3 §C.12.1.1.2
-- statement: The object model shall decode and encode multi-valued Specific Character Set values using ISO 2022 escape sequences (including ISO 2022 IR 87, IR 159, IR 149, and IR 58), switching G0/G1 designations within a value as the standard specifies and resetting at the delimiters defined for PN and multi-valued strings.
+- reference: PS3.5 §6.1.2.4, §6.1.2.5, §6.1.2.5.4; PS3.3 §C.12.1.1.2
+- statement: The object model shall decode and encode multi-valued Specific Character Set values using ISO 2022 escape sequences (including ISO 2022 IR 87, IR 159, IR 149, and IR 58), switching G0/G1 designations within a value as the standard specifies and resetting at the delimiters defined for PN and multi-valued strings. Under a single-valued ISO 2022 term it shall encode no escape sequence, refusing a character the G0 and G1 in effect at the start of a value do not have (for a multi-byte term ASCII in G0, and for IR 149 and IR 58 their set in G1), since a single value allows no Code Extension (PS3.5 §6.1.2.5.4).
 
 ## REQ-OBJ-0016 — Specific Character Set: GB18030 and GBK
 - status: implemented
