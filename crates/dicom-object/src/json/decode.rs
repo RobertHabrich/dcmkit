@@ -167,7 +167,9 @@ pub enum Malformed {
     },
 
     /// A member the attribute's VR does not have: `Value` for OB, OD, OF, OL, OV, OW and UN,
-    /// `InlineBinary` for any other VR, or `BulkDataURI` for one §F.2.2 does not list.
+    /// `InlineBinary` for SQ, or `BulkDataURI` for one §F.2.2 does not list. (`InlineBinary`
+    /// under the other VRs is accepted, beyond §F.2.2: it is what
+    /// [`Json::lossless`](super::Json::lossless) writes.)
     #[error("{member} is not allowed for VR {vr}")]
     NotAllowed {
         /// The member.
@@ -376,11 +378,10 @@ pub enum DecodeError {
 ///   sequences that type describes, PN's resets at `^` and `=` included. Under several values
 ///   that are not all ISO 2022 terms, text is encoded in the repertoire value 1 names if it is
 ///   an ISO 2022 term, as the encoder decodes it, and else must be ASCII. Text the set cannot
-///   encode is [`Malformed::Unencodable`]: nothing is replaced. That includes what the lenient
-///   encoder could not decode and wrote as U+FFFD, or text with escape sequences under such an
-///   unsupported set, which it reads as ASCII: such text does not decode back. LT, ST, UR and UT
-///   have one value, which may hold a backslash; in the others a value holding a character
-///   encoded as the delimiter 05/12 is [`Malformed::Backslash`] (§F.2.4).
+///   encode is [`Malformed::Unencodable`]: nothing is replaced. (The encoder writes no such text:
+///   what it cannot decode it writes as `InlineBinary`, below.) LT, ST, UR and UT have one
+///   value, which may hold a backslash; in the others a value holding a character encoded as the
+///   delimiter 05/12 is [`Malformed::Backslash`] (§F.2.4).
 /// - **Person names** (PN): the component groups joined with `=`, the empty ones at the end left
 ///   out; `null` or `{}` is an empty value.
 /// - **Numbers**: DS and IS as the number's text as written (no digit is lost to a conversion),
@@ -397,6 +398,12 @@ pub enum DecodeError {
 ///   whose length is a multiple of four, fragment items of defined length, and a Sequence
 ///   Delimitation Item of length zero that ends the bytes — is
 ///   [`Value::Encapsulated`], the form the encoder writes it in; any other is native.
+/// - **`InlineBinary` under any other VR but SQ**: the value field, as is — no character set
+///   translation, no padding added. §F.2.2 allows `InlineBinary` only for the binary VRs; this
+///   departs from it to be the inverse of [`Json::lossless`](super::Json::lossless), which
+///   writes text that does not decode, binary values of partial length, and PN values ending
+///   with an empty component group so, under their own VR. Under SQ it is
+///   [`Malformed::NotAllowed`].
 /// - **`BulkDataURI`**: the bytes the [resolver](Self::bulk_data) returns, taken like
 ///   `InlineBinary` for the binary VRs (UN too: its source bytes are kept, §F.2.2 Note); for LT,
 ///   ST, UC and UT as UTF-8 text (§F.2.2 Note), encoded like the strings of `Value`; and as the
@@ -412,8 +419,9 @@ pub enum DecodeError {
 /// value holding the delimiter, are found when the data set holding them is complete. The forms the encoder writes for values the model cannot hold are accepted, so
 /// that what it encodes decodes back: DS and IS as strings (Table F.2.3-1 permits them), FL and
 /// FD as the strings for NaN and the infinities (which the table does not), a `Phonetic` group
-/// holding `=` for a name of more than three groups, and the VR it writes for a value of a kind
-/// the element's VR cannot hold. Sequences may nest [`MAX_DEPTH`](Self::MAX_DEPTH) deep; the
+/// holding `=` for a name of more than three groups, the VR it writes for a value of a kind
+/// the element's VR cannot hold, and `InlineBinary` under a VR other than the binary ones
+/// (which §F.2.2 does not allow). Sequences may nest [`MAX_DEPTH`](Self::MAX_DEPTH) deep; the
 /// reading itself does not recurse on anything but them, however deep the JSON nests.
 ///
 /// # Examples
@@ -926,7 +934,9 @@ impl<'t, 'r> Decoding<'t, 'r> {
     ) -> Result<PendingValue<'t>, DecodeError> {
         let allowed = match member {
             Member::Value => !is_binary(vr),
-            Member::InlineBinary => is_binary(vr),
+            // Beyond §F.2.2's binary VRs: the form `Json::lossless` writes. Never SQ, whose
+            // value is items.
+            Member::InlineBinary => vr != Vr::Sq,
             Member::BulkDataUri => allows_bulk_data(vr),
         };
         if !allowed {

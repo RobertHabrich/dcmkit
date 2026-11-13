@@ -106,19 +106,24 @@ stable machine-readable form, on one line:
 ```
 
 Values that do not conform to their VR are still encoded, as faithfully as the model allows (a DS
-that is no number as a string, for example); with `--strict` they fail instead. The encoding is
+that is no number as a string, for example); with `--strict` they fail instead. Text that does not
+decode in its character set and binary values of partial length, which no JSON value carries,
+are written as VR `UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2). The encoding is
 library API too, `dicom_object::json::Json`, with bulk data inline as `InlineBinary` by default
-or replaced by a `BulkDataURI` the caller chooses per element.
+or replaced by a `BulkDataURI` the caller chooses per element, and a `lossless()` option that
+keeps the VR of those elements as well, and empty trailing person name groups, at the cost of a
+departure from §F.2.2.
 
 `dicom_object::json::JsonDecoder` reads the model back: one object into a data set, or the
 array of results a DICOMweb search returns into several, with each `BulkDataURI` fetched through
 a resolver the caller supplies. Text is encoded back in the Specific Character Set the JSON
 declares. Decoding is strict about the model (keys in ascending order, each value of the JSON
 type its VR maps to, integers in range, padded base64) and fails with an error naming the
-attribute and the item it is in. What the encoder writes, non-conformant values included,
-decodes to the same elements, with one exception: text the encoder could not decode, which it
-wrote with U+FFFD (such as text under an undefined term), may not be encodable in the declared
-character set again, and then fails the decoding.
+attribute and the item it is in; it accepts `InlineBinary` under any VR but SQ, as `lossless()`
+writes it. What the encoder writes, non-conformant values included, decodes to the same elements
+(those written as `UN` as UN, with their bytes), with one exception: a sequence item encoded on
+its own does not carry the character set it inherited, so its text is encoded back in the
+default repertoire, and text beyond it fails the decoding.
 
 ```rust
 let text = Json::dataset(&file.dataset).to_json()?;
