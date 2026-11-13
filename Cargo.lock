@@ -127,6 +127,7 @@ dependencies = [
 name = "dicom-core"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.3",
  "proptest",
  "thiserror",
 ]

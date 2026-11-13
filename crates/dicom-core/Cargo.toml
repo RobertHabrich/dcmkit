@@ -8,6 +8,8 @@ authors.workspace = true
 description = "Core DICOM primitives: data-element tags, Value Representations and UIDs."
 
 [dependencies]
+# The operating system's random number generator, for UID generation (PS3.5 Annex B).
+getrandom = { version = "0.4", features = ["std"] }
 thiserror = "2"
 
 [dev-dependencies]
