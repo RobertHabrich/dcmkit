@@ -76,7 +76,7 @@ mod transcode;
 mod writer;
 
 pub use diagnostic::{Diagnostic, ErrorCode, PathStep, RecoveredFile, TagPath};
-pub use edit::{Edit, EditError, edit_file};
+pub use edit::{Edit, EditError, EditOptions, edit_file, edit_file_with};
 pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,

@@ -331,6 +331,9 @@ pub enum EditError {
 /// The File Preamble, and any part of the File Meta Information not edited, are copied as they
 /// are. Only Part-10 input is edited: [`ReadOptions::allow_raw`] does not apply.
 ///
+/// An edited deflated data set is compressed at [`DeflateLevel::DEFAULT`];
+/// [`edit_file_with`] takes the level.
+///
 /// # Errors
 /// An [`EditError`] naming the first edit that cannot be applied as asked, or
 /// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set.
@@ -367,6 +370,103 @@ pub fn edit_file(
     bytes: &[u8],
     edits: &[Edit<'_>],
     options: &ReadOptions,
+) -> Result<Vec<u8>, EditError> {
+    edit_file_with(bytes, edits, options, &EditOptions::new())
+}
+
+/// How [`edit_file_with`] writes what it changes.
+///
+/// # Examples
+/// ```
+/// use dicom_encoding::DeflateLevel;
+/// use dicom_parser::EditOptions;
+///
+/// let options = EditOptions::new().with_deflate_level(DeflateLevel::BEST);
+/// assert_eq!(options.deflate_level, DeflateLevel::BEST);
+/// assert_eq!(EditOptions::default().deflate_level, DeflateLevel::DEFAULT);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EditOptions {
+    /// How hard an edited deflated data set is compressed again (PS3.5 Annex A.5); ignored for
+    /// every other transfer syntax, and when no edit is of the data set, as its compressed bytes
+    /// are then copied as they are. Any level reads back to the same data set. Default:
+    /// [`DeflateLevel::DEFAULT`], 6.
+    pub deflate_level: DeflateLevel,
+}
+
+impl EditOptions {
+    /// The defaults, usable in a `const` context: an edited deflated data set is compressed at
+    /// [`DeflateLevel::DEFAULT`], as [`edit_file`] compresses it.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            deflate_level: DeflateLevel::DEFAULT,
+        }
+    }
+
+    /// These options compressing an edited deflated data set at `deflate_level`.
+    #[must_use]
+    pub const fn with_deflate_level(mut self, deflate_level: DeflateLevel) -> Self {
+        self.deflate_level = deflate_level;
+        self
+    }
+}
+
+impl Default for EditOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Applies `edits` to the Part-10 file `bytes` as [`edit_file`] does, writing what it changes as
+/// `options` says (REQ-PARSE-0014).
+///
+/// `read` is to reading what `options` of [`edit_file`] is: its
+/// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) bounds the inflated data set.
+/// An edited deflated data set (PS3.5 Annex A.5) is compressed again at
+/// [`EditOptions::deflate_level`], with a NULL byte after a stream of odd length; with no edit of
+/// the data set its compressed bytes are copied as they are, whatever the level. With
+/// [`EditOptions::new`] the output is [`edit_file`]'s, byte for byte.
+///
+/// # Errors
+/// As [`edit_file`]: an [`EditError`] naming the first edit that cannot be applied as asked, or
+/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set.
+///
+/// # Examples
+/// ```
+/// use dicom_core::Vr;
+/// use dicom_dictionary::tags;
+/// use dicom_encoding::{DeflateLevel, TransferSyntax};
+/// use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
+/// use dicom_parser::{
+///     Edit, EditOptions, PathStep, ReadOptions, TagPath, WriteOptions, edit_file_with,
+///     read_file, write_file,
+/// };
+///
+/// let mut dataset = Dataset::new();
+/// dataset.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, &b"1.2.3\0"[..]));
+/// dataset.insert(DataElement::bytes(tags::SOP_INSTANCE_UID, Vr::Ui, &b"1.2.3.4\0"[..]));
+/// dataset.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]));
+/// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
+/// let deflated = TransferSyntax::DeflatedExplicitVrLittleEndian;
+/// let bytes = write_file(&file, deflated, WriteOptions::new())?;
+///
+/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
+/// let stored = EditOptions::new().with_deflate_level(DeflateLevel::NONE);
+/// let edited = edit_file_with(&bytes, &[edit], &ReadOptions::new(), &stored)?;
+///
+/// let read = read_file(&edited)?;
+/// let value = read.dataset.get(tags::PATIENT_NAME).and_then(DataElement::value_bytes);
+/// assert_eq!(value, Some(&b"ANON"[..]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn edit_file_with(
+    bytes: &[u8],
+    edits: &[Edit<'_>],
+    read: &ReadOptions,
+    options: &EditOptions,
 ) -> Result<Vec<u8>, EditError> {
     let layout = Layout::read(bytes)?;
     let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
@@ -413,19 +513,18 @@ pub fn edit_file(
     }
     let dataset_bytes = slice(bytes, layout.meta_end, stream_offset(bytes.len()))?;
     if transfer_syntax.is_deflated() {
-        let inflated =
-            inflate(dataset_bytes, options.limits.max_inflated_len).map_err(|source| {
-                ParseError::Decode {
-                    offset: layout.meta_end,
-                    source,
-                }
-            })?;
+        let inflated = inflate(dataset_bytes, read.limits.max_inflated_len).map_err(|source| {
+            ParseError::Decode {
+                offset: layout.meta_end,
+                source,
+            }
+        })?;
         let tree = Tree::parse(&inflated, 0, transfer_syntax);
         let edited = apply(&inflated, plan(&inflated, &tree, &dataset_edits)?)?;
         let head = slice(bytes, 0, layout.meta_end)?;
         let mut out = apply(head, patches)?;
-        // The stream records no level to keep; the edited data set takes the default.
-        append_deflated(&edited, DeflateLevel::DEFAULT, &mut out);
+        // The stream records no level to keep; the edited data set takes the caller's.
+        append_deflated(&edited, options.deflate_level, &mut out);
         return Ok(out);
     }
     let tree = Tree::parse(dataset_bytes, layout.meta_end, transfer_syntax);
