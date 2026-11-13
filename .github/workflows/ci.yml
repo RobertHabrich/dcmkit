@@ -11,6 +11,13 @@
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
 #     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
 #     coverage grows. One job, not a test job and a coverage job running the same tests (#109).
+#   - `corpus` reads the conformance corpus and compares our dcmdump with DCMTK's. Weekly, on
+#     demand, and on PRs labelled `ci:interop` (for a change to writing, encoding, transcoding or
+#     dcmconv), it also has DCMTK and pydicom read every file the corpus run writes (`--interop`,
+#     #43); other PRs skip it and its pydicom install. The job asks for the PR's labels when it
+#     runs, so a label given at creation (`gh pr create --label ci:interop`) counts; one added
+#     later counts from the next push or re-run. Labelling alone starts no run, so that a label
+#     never re-runs the other jobs.
 #   - Windows and macOS run in cross.yml: monthly, on demand, and on PRs labelled `ci:cross`.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 #   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
@@ -69,15 +76,38 @@ jobs:
   # Conformance corpus (docs/decisions/0001-conformance-corpus.md, corpus/README.md): every file
   # of corpus/manifest.toml reads as listed, and our dcmdump matches DCMTK's. The files are
   # fetched from their pinned sources and cached by manifest hash; DCMTK is the official OFFIS
-  # build the parity expectations were calibrated against, pinned by SHA-256.
+  # build the parity expectations were calibrated against, pinned by SHA-256 and cached by it.
+  # Where INTEROP holds (see the header), DCMTK and pydicom also read what the run writes.
   corpus:
     name: corpus
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # pull-requests: to read the PR's labels when the job runs.
+    permissions:
+      contents: read
+      pull-requests: read
     env:
       CORPUS_DIR: ${{ github.workspace }}/../corpus-cache
       DCMTK_VERSION: 3.7.0
       DCMTK_SHA256: e350c3641ad84a88e40eea361ea81f33c9a2fb40ce0101c84a8a983c18dcf488
+      # The files the run writes for the interop readers, about 1 GB: outside the workspace, so
+      # that no cache picks them up.
+      INTEROP_DIR: ${{ github.workspace }}/../interop-out
     steps:
+      # From the PR's labels now, not the event's: a label given with `gh pr create` may come
+      # after the `opened` event.
+      - name: Interop wanted (not a PR, or labelled ci:interop)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            wanted=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels \
+              --jq 'any(.labels[]; .name == "ci:interop")')
+          else
+            wanted=true
+          fi
+          echo "INTEROP=$wanted" | tee -a "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned toolchain
         run: rustup show
@@ -88,23 +118,51 @@ jobs:
           path: ${{ env.CORPUS_DIR }}
           key: corpus-${{ hashFiles('corpus/manifest.toml') }}
           restore-keys: corpus-
-      - name: Install DCMTK (official OFFIS build)
+      - name: Cache DCMTK download
+        id: dcmtk-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dcmtk.tar.bz2
+          key: dcmtk-${{ env.DCMTK_VERSION }}-${{ env.DCMTK_SHA256 }}
+      - name: Download DCMTK (official OFFIS build)
+        if: steps.dcmtk-cache.outputs.cache-hit != 'true'
         run: |
           # From the folder of this release (dcmtk370 for 3.7.0), which stays put; `release/`
           # holds only the newest release and drops the pinned one when the next comes out.
           curl -fsSL -o "$RUNNER_TEMP/dcmtk.tar.bz2" \
             "https://dicom.offis.de/download/dcmtk/dcmtk${DCMTK_VERSION//./}/bin/dcmtk-$DCMTK_VERSION-linux-x86_64.tar.bz2"
+      - name: Install DCMTK
+        run: |
+          # Checked on every run, the cached download as well.
           echo "$DCMTK_SHA256  $RUNNER_TEMP/dcmtk.tar.bz2" | sha256sum --check
           tar -xjf "$RUNNER_TEMP/dcmtk.tar.bz2" -C "$RUNNER_TEMP"
           home="$RUNNER_TEMP/dcmtk-$DCMTK_VERSION-linux-x86_64"
           echo "DCMTK_DCMDUMP=$home/bin/dcmdump" >> "$GITHUB_ENV"
+          echo "DCMTK_DCMFTEST=$home/bin/dcmftest" >> "$GITHUB_ENV"
           # The Linux build reads its dictionary from a file. The public one only, as built into
           # the Windows build and as we read: a private dictionary makes DCMTK parse some private
           # elements as sequences that we, without one, keep as UN.
           echo "DCMDICTPATH=$home/share/dcmtk-$DCMTK_VERSION/dicom.dic" >> "$GITHUB_ENV"
       - run: '"$DCMTK_DCMDUMP" --version'
+      - name: Cache pip downloads
+        if: env.INTEROP == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-interop-${{ hashFiles('corpus/interop-requirements.txt') }}
+      - name: Install pydicom (pinned by hash)
+        if: env.INTEROP == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/interop-venv"
+          "$RUNNER_TEMP/interop-venv/bin/python" -m pip install --require-hashes --only-binary :all: \
+            -r corpus/interop-requirements.txt
+          echo "PYTHON=$RUNNER_TEMP/interop-venv/bin/python" >> "$GITHUB_ENV"
       - run: cargo xtask corpus fetch
-      - run: cargo xtask corpus test --parity
+      - name: cargo xtask corpus test --parity, and --interop where INTEROP holds
+        run: |
+          args=(--parity)
+          if [ "$INTEROP" = true ]; then args+=(--interop); fi
+          cargo xtask corpus test "${args[@]}"
 
   test:
     name: test (ubuntu, with coverage)
