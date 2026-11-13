@@ -1,18 +1,18 @@
 //! The trailing NULL byte after a deflated data set of odd length (PS3.5 Annex A.5): "If the
 //! Deflate algorithm produces an odd number of bytes then a single trailing NULL byte shall be
 //! added after the last byte of the deflated bit stream." Both writers — [`write_file`] and a
-//! data-set edit of [`edit_file`] — add it; every reader takes a deflated data set with it, and
-//! one without it as older writers left it, without a diagnostic.
+//! data-set edit of [`edit_file`], at any [`DeflateLevel`] — add it; every reader takes a
+//! deflated data set with it, and one without it as older writers left it, without a diagnostic.
 
 use std::io::Cursor;
 
 use dicom_core::Vr;
 use dicom_dictionary::tags;
-use dicom_encoding::{EncodeOptions, TransferSyntax, deflate};
+use dicom_encoding::{DeflateLevel, EncodeOptions, TransferSyntax, deflate, deflate_with};
 use dicom_object::{DataElement, Dataset, DicomFile, FileMeta};
 use dicom_parser::{
-    Edit, PathStep, ReadOptions, TagPath, WriteOptions, edit_file, encode_dataset, read_file,
-    read_file_from, read_file_recovering, write_file,
+    Edit, EditOptions, PathStep, ReadOptions, TagPath, WriteOptions, edit_file, edit_file_with,
+    encode_dataset, read_file, read_file_from, read_file_recovering, write_file,
 };
 use proptest::prelude::*;
 
@@ -57,6 +57,15 @@ fn dataset_with_stream(odd: bool) -> Dataset<'static> {
         .map(dataset)
         .find(|set| (deflate(&explicit(set)).len() % 2 == 1) == odd)
         .expect("some name length gives a stream of each parity")
+}
+
+/// The first data set of [`dataset`]'s family whose `deflate_with` stream at `level` has odd
+/// length.
+fn dataset_with_odd_stream_at(level: DeflateLevel) -> Dataset<'static> {
+    (0..64)
+        .map(dataset)
+        .find(|set| deflate_with(&explicit(set), level).len() % 2 == 1)
+        .expect("some name length gives an odd stream")
 }
 
 /// Where the data set of a Part-10 file starts: after the File Meta Information, whose group
@@ -176,6 +185,41 @@ fn an_edit_of_a_deflated_data_set_leaves_an_even_stream_unpadded() {
         "the stream alone"
     );
     reads_cleanly(&edited, &after);
+}
+
+#[test]
+fn an_edit_at_another_deflate_level_pads_an_odd_stream() {
+    // Covers: REQ-ENC-0015, REQ-PARSE-0014
+    // From an input whose stream is even, so the pad comes from the edit at that level.
+    let before = dataset_with_stream(false);
+    let input = write(&before);
+    for level in [
+        DeflateLevel::NONE,
+        DeflateLevel::FASTEST,
+        DeflateLevel::BEST,
+    ] {
+        let after = dataset_with_odd_stream_at(level);
+        let name = after.get(tags::PATIENT_NAME).expect("present").clone();
+        let stream = deflate_with(&explicit(&after), level);
+        assert_eq!(stream.len() % 2, 1, "{level:?}: the case of an odd stream");
+
+        let edited = edit_file_with(
+            &input,
+            &[Edit::replace(patient_name_path(), name)],
+            &ReadOptions::new(),
+            &EditOptions::new().with_deflate_level(level),
+        )
+        .expect("edits");
+        let data = &edited[meta_end(&edited)..];
+        assert_eq!(
+            data.len(),
+            stream.len() + 1,
+            "{level:?}: one byte of padding"
+        );
+        assert_eq!(data[..stream.len()], stream[..], "{level:?}: the stream");
+        assert_eq!(data.last(), Some(&0), "{level:?}: a NULL byte");
+        reads_cleanly(&edited, &after);
+    }
 }
 
 #[test]

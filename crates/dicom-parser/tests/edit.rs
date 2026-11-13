@@ -3,10 +3,13 @@
 
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::{tags, uids};
-use dicom_encoding::{ByteOrder, DecodeError, EncodeError, TransferSyntax, deflate, inflate};
+use dicom_encoding::{
+    ByteOrder, DecodeError, DeflateLevel, EncodeError, TransferSyntax, deflate, inflate,
+};
 use dicom_object::{ByteRange, DataElement, Dataset, DeferredValue, EncapsulatedPixelData, Value};
 use dicom_parser::{
-    Edit, EditError, Limits, ParseError, PathStep, ReadOptions, TagPath, edit_file, read_file,
+    Edit, EditError, EditOptions, Limits, ParseError, PathStep, ReadOptions, TagPath, edit_file,
+    edit_file_with, read_file,
 };
 
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -652,6 +655,93 @@ fn a_deflated_data_set_is_edited_inflated_and_deflated_again() {
             offset: u64::try_from(start).expect("fits"),
             source: DecodeError::InflatedSizeExceeded { limit: 16 }
         }))
+    );
+}
+
+#[test]
+fn an_edited_deflated_data_set_is_deflated_again_at_the_level_asked() {
+    // Covers: REQ-PARSE-0014
+    // A data set that compresses: stored (level 0) it cannot come out as small as at level 9.
+    let dataset = [
+        nested(LE, None),
+        LE.element(tags::PATIENT_COMMENTS, Vr::Lt, &b"DEFLATE ".repeat(64)),
+    ]
+    .concat();
+    let (file, start) = part10(DEFLATED, &dataset);
+    let edits = [Edit::replace(
+        rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE),
+        bytes(tags::ROWS, Vr::Us, &[1, 0, 2, 0]),
+    )];
+    let at_level = |level: DeflateLevel| {
+        let chosen = EditOptions::new().with_deflate_level(level);
+        edit_file_with(&file, &edits, &options(), &chosen).expect("edits")
+    };
+    let stored = at_level(DeflateLevel::NONE);
+    let best = at_level(DeflateLevel::BEST);
+    assert!(
+        best.len() < stored.len(),
+        "level 9 ({} bytes) compresses more than level 0 ({} bytes)",
+        best.len(),
+        stored.len()
+    );
+
+    // Both are the edit applied: the same inflated stream, and the same data set read back.
+    let (plain, plain_start) = part10(EXPLICIT, &dataset);
+    let expected = edit(&plain, &edits).expect("edits");
+    let expected_set = read_file(&expected).expect("reads").dataset;
+    for edited in [&stored, &best] {
+        assert_eq!(
+            &edited[..start],
+            &file[..start],
+            "preamble and meta as they were"
+        );
+        let inflated = inflate(&edited[start..], usize::MAX).expect("inflates");
+        assert_eq!(inflated, &expected[plain_start..]);
+        assert_eq!(read_file(edited).expect("reads").dataset, expected_set);
+    }
+}
+
+#[test]
+fn edit_file_is_edit_file_with_the_default_options() {
+    // Covers: REQ-PARSE-0014
+    // This pins the delegation; that the default output itself is unchanged is pinned by the
+    // deflate_pad tests, which compare `edit_file` with `deflate` at the default level.
+    let dataset = nested(LE, None);
+    let edits = [Edit::replace(
+        rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE),
+        bytes(tags::ROWS, Vr::Us, &[1, 0, 2, 0]),
+    )];
+    assert_eq!(EditOptions::default(), EditOptions::new());
+    assert_eq!(EditOptions::new().deflate_level, DeflateLevel::DEFAULT);
+    for ts in [EXPLICIT, DEFLATED] {
+        let (file, _) = part10(ts, &dataset);
+        for edits in [&edits[..], &[][..]] {
+            assert_eq!(
+                edit_file_with(&file, edits, &options(), &EditOptions::new()),
+                edit(&file, edits),
+                "{ts:?}: byte for byte"
+            );
+        }
+    }
+}
+
+#[test]
+fn without_data_set_edits_a_deflated_data_set_is_copied_whatever_the_level() {
+    // Covers: REQ-PARSE-0014
+    let (file, start) = part10(DEFLATED, &nested(LE, None));
+    let stored = EditOptions::new().with_deflate_level(DeflateLevel::NONE);
+    assert_eq!(
+        edit_file_with(&file, &[], &options(), &stored).expect("edits"),
+        file
+    );
+    let title = bytes(tags::SOURCE_APPLICATION_ENTITY_TITLE, Vr::Ae, b"STATION1");
+    let meta_only = [Edit::insert_meta(TagPath::default(), title)];
+    let edited = edit_file_with(&file, &meta_only, &options(), &stored).expect("edits");
+    let grown = edited.len() - file.len();
+    assert_eq!(
+        &edited[start + grown..],
+        &file[start..],
+        "the compressed bytes as they were"
     );
 }
 
