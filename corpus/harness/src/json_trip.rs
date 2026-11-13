@@ -1,15 +1,22 @@
 //! The DICOM JSON Model both ways (REQ-OBJ-0013, REQ-OBJ-0015): a file's data set is encoded
-//! leniently, decoded back, and compared element by element, and the decoded data set must encode
-//! to the same text again.
+//! leniently and [lossless](Json::lossless), decoded back, and compared element by element, and
+//! the decoded data set must encode to the same text again.
 //!
-//! What the lenient encoding cannot carry is exempt: an element whose value the strict encoding
-//! refuses as text that does not decode in its character set (`InvalidText`,
-//! `UnsupportedCharacterSet`), a binary value of partial length (`LengthNotMultiple`), or a
-//! value of a kind its VR cannot hold (`VrMismatch`). Such an element must come back under its
-//! tag, with whatever value; and if the decoding fails on one — U+FFFD that its character set
-//! cannot encode, say — the trip is checked again without the exempt elements. Which of these a
-//! file comes to is its [`Outcome`], which the manifest's `expect.json` must state for every file
-//! with an exempt element.
+//! The lossless trip is the one `expect.json` states. Lossless, text that does not decode in its
+//! character set (`InvalidText`, `UnsupportedCharacterSet`) and a binary value of partial length
+//! (`LengthNotMultiple`) are `InlineBinary` under their own VR, and come back byte for byte. What
+//! it still cannot carry is exempt: an element whose value the strict encoding refuses as of a
+//! kind its VR cannot hold (`VrMismatch`). Such an element must come back under its tag, with
+//! whatever value; and if the decoding fails on one, the trip is checked again without the
+//! exempt elements. Which of these a file comes to is its [`Outcome`], which the manifest's
+//! `expect.json` must state for every file with an exempt element.
+//!
+//! The default encoding is checked too, whatever `expect.json` says: it writes the elements of
+//! those three reasons as `UN` with their value field as `InlineBinary` (PS3.18 §F.2.2), so the
+//! decoding must succeed, each of them must come back under its tag as UN (or its own VR) with
+//! the same value field, the other elements as in the lossless trip (`VrMismatch` exempt
+//! alike), and the decoded data set must encode to the same text again. Where the decoding fails
+//! on a `VrMismatch` element, the lossless trip has failed on it too, and reports it.
 //!
 //! Elements are the same when their tags and VRs are (a UN read as a sequence comes back as SQ)
 //! and their values are as the model carries them: string values split, without padding, AE and
@@ -71,22 +78,38 @@ impl Findings {
     }
 }
 
-/// Takes `set` through the DICOM JSON Model and back.
+/// An element by the path to its item and its tag.
+type At = (Vec<(Tag, usize)>, Tag);
+
+/// Takes `set` through the DICOM JSON Model and back, lossless and by default.
 pub fn run(set: &Dataset<'_>) -> Findings {
     let mut findings = Findings::default();
     let mut lost = Vec::new();
     collect_exempt(set, &mut Vec::new(), None, &mut lost);
-    findings.exempt = lost
+    let (mismatched, inline): (Vec<Lost>, Vec<Lost>) = lost
+        .into_iter()
+        .partition(|(_, _, reason)| *reason == Reason::VrMismatch);
+    findings.exempt = mismatched
         .iter()
         .map(|(path, tag, reason)| {
             let steps: String = path.iter().map(|(t, i)| format!("{t}[{i}] > ")).collect();
             format!("{steps}{tag}: {reason:?}")
         })
         .collect();
-    let exempt: Vec<(Vec<(Tag, usize)>, Tag)> =
-        lost.into_iter().map(|(path, tag, _)| (path, tag)).collect();
+    let exempt: Vec<At> = mismatched
+        .into_iter()
+        .map(|(path, tag, _)| (path, tag))
+        .collect();
+    let inline: Vec<At> = inline
+        .into_iter()
+        .map(|(path, tag, _)| (path, tag))
+        .collect();
 
-    let text = match encode(set) {
+    findings
+        .problems
+        .extend(default_mode(set, &inline, &exempt));
+
+    let text = match encode(set, Mode::Lossless) {
         Ok(text) => text,
         Err(problem) => {
             findings.problems.push(problem);
@@ -98,7 +121,9 @@ pub fn run(set: &Dataset<'_>) -> Findings {
             findings
                 .problems
                 .extend(compare(set, &decoded, &exempt, &mut Vec::new()).err());
-            findings.problems.extend(fixpoint(&decoded, &text));
+            findings
+                .problems
+                .extend(fixpoint(&decoded, &text, Mode::Lossless));
         }
         Err(error) => {
             if !on_exempt(&error, &exempt) {
@@ -115,7 +140,7 @@ pub fn run(set: &Dataset<'_>) -> Findings {
                     item.remove(*tag);
                 }
             }
-            let text = match encode(&clean) {
+            let text = match encode(&clean, Mode::Lossless) {
                 Ok(text) => text,
                 Err(problem) => {
                     findings.problems.push(problem);
@@ -127,7 +152,9 @@ pub fn run(set: &Dataset<'_>) -> Findings {
                     findings
                         .problems
                         .extend(compare(&clean, &decoded, &[], &mut Vec::new()).err());
-                    findings.problems.extend(fixpoint(&decoded, &text));
+                    findings
+                        .problems
+                        .extend(fixpoint(&decoded, &text, Mode::Lossless));
                 }
                 Err(error) => findings.problems.push(format!(
                     "DICOM JSON decoding without the exempt elements: {error}"
@@ -138,9 +165,73 @@ pub fn run(set: &Dataset<'_>) -> Findings {
     findings
 }
 
-/// The lenient encoding, which must succeed and give a JSON object.
-fn encode(set: &Dataset<'_>) -> Result<String, String> {
-    match Json::dataset(set).to_json() {
+/// The default encoding's trip: `inline` are the elements it writes as UN with `InlineBinary`,
+/// `exempt` those of a kind their VR cannot hold.
+fn default_mode(set: &Dataset<'_>, inline: &[At], exempt: &[At]) -> Vec<String> {
+    let text = match encode(set, Mode::Default) {
+        Ok(text) => text,
+        Err(problem) => return vec![problem],
+    };
+    let decoded = match JsonDecoder::new().dataset(&text) {
+        Ok(decoded) => decoded,
+        // The lossless trip fails on it too, and reports it.
+        Err(error) if on_exempt(&error, exempt) => return Vec::new(),
+        Err(error) => return vec![format!("DICOM JSON (default) decoding: {error}")],
+    };
+    let mut problems = Vec::new();
+    let both: Vec<At> = inline.iter().chain(exempt).cloned().collect();
+    problems.extend(
+        compare(set, &decoded, &both, &mut Vec::new())
+            .err()
+            .map(|problem| problem.replacen("DICOM JSON:", "DICOM JSON (default):", 1)),
+    );
+    for (path, tag) in inline {
+        let (Some(original), Some(back)) = (set.get_path(path, *tag), decoded.get_path(path, *tag))
+        else {
+            // The comparison has reported the missing tag.
+            continue;
+        };
+        if (back.vr != Vr::Un && back.vr != original.vr)
+            || back.value_bytes() != original.value_bytes()
+        {
+            let steps: String = path.iter().map(|(t, i)| format!("{t}[{i}] > ")).collect();
+            problems.push(format!(
+                "DICOM JSON (default): {steps}{tag} {} came back as {} with {} bytes, not as UN \
+                 with its value field",
+                original.vr,
+                back.vr,
+                back.value_bytes().map_or(0, <[u8]>::len)
+            ));
+        }
+    }
+    problems.extend(
+        fixpoint(&decoded, &text, Mode::Default)
+            .map(|problem| problem.replacen("DICOM JSON:", "DICOM JSON (default):", 1)),
+    );
+    problems
+}
+
+/// Which encoding a trip takes.
+#[derive(Clone, Copy)]
+enum Mode {
+    /// [`Json::dataset`] as it is.
+    Default,
+    /// With [`Json::lossless`].
+    Lossless,
+}
+
+impl Mode {
+    fn json<'a>(self, set: &'a Dataset<'a>) -> Json<'a> {
+        match self {
+            Self::Default => Json::dataset(set),
+            Self::Lossless => Json::dataset(set).lossless(),
+        }
+    }
+}
+
+/// The lenient encoding in `mode`, which must succeed and give a JSON object.
+fn encode(set: &Dataset<'_>, mode: Mode) -> Result<String, String> {
+    match mode.json(set).to_json() {
         Ok(text) if text.starts_with('{') && text.ends_with('}') => Ok(text),
         Ok(text) => Err(format!(
             "DICOM JSON: not a JSON object: {}",
@@ -150,9 +241,9 @@ fn encode(set: &Dataset<'_>) -> Result<String, String> {
     }
 }
 
-/// Whether the decoded data set encodes to `text` again.
-fn fixpoint(decoded: &Dataset<'_>, text: &str) -> Option<String> {
-    match Json::dataset(decoded).to_json() {
+/// Whether the decoded data set encodes to `text` again in `mode`.
+fn fixpoint(decoded: &Dataset<'_>, text: &str, mode: Mode) -> Option<String> {
+    match mode.json(decoded).to_json() {
         Ok(again) if again == text => None,
         Ok(again) => {
             let at = again
@@ -180,7 +271,7 @@ fn fixpoint(decoded: &Dataset<'_>, text: &str) -> Option<String> {
 }
 
 /// Whether the decoding failed on an exempt element.
-fn on_exempt(error: &DecodeError, exempt: &[(Vec<(Tag, usize)>, Tag)]) -> bool {
+fn on_exempt(error: &DecodeError, exempt: &[At]) -> bool {
     match error {
         DecodeError::Invalid {
             path,
@@ -191,10 +282,10 @@ fn on_exempt(error: &DecodeError, exempt: &[(Vec<(Tag, usize)>, Tag)]) -> bool {
     }
 }
 
-/// An element the lenient encoding loses data of: the path to its item, its tag, and why.
+/// An element the `Value` form loses data of: the path to its item, its tag, and why.
 type Lost = (Vec<(Tag, usize)>, Tag, Reason);
 
-/// Collects the `(path, tag, reason)` of each element of `set` (at `path`) the lenient encoding
+/// Collects the `(path, tag, reason)` of each element of `set` (at `path`) the `Value` form
 /// cannot carry. `charset` is the Specific Character Set (0008,0005) element in force there.
 fn collect_exempt<'s>(
     set: &'s Dataset<'s>,
@@ -225,7 +316,7 @@ fn collect_exempt<'s>(
 }
 
 /// Why the strict encoding refuses `element`, under the Specific Character Set `charset`, if it
-/// does for a reason the lenient one loses data over.
+/// does for a reason the `Value` form loses data over.
 fn lossy(element: &DataElement<'_>, charset: Option<&DataElement<'_>>) -> Option<Reason> {
     let mut alone = Dataset::new();
     if let Some(charset) = charset {
@@ -254,7 +345,7 @@ fn lossy(element: &DataElement<'_>, charset: Option<&DataElement<'_>>) -> Option
 fn compare(
     original: &Dataset<'_>,
     decoded: &Dataset<'_>,
-    exempt: &[(Vec<(Tag, usize)>, Tag)],
+    exempt: &[At],
     path: &mut Vec<(Tag, usize)>,
 ) -> Result<(), String> {
     let expected: Vec<&DataElement<'_>> = original

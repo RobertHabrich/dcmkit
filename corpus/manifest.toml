@@ -2813,7 +2813,7 @@ path = "DX_J2K_0Padding.dcm"
 sha256 = "27076d1bd19b54efc7bf1aa49913d5c1ee3055aebd1ba37be3d2a82edaed4620"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "Seven text values, (0008,0070) the first, are not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/D_CLUNIE_NM1_JPLY.dcm"
@@ -2907,7 +2907,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", json = { skip = "(0020,4000) is not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/FUJI-ffff-MONO1-J2K.dcm"
@@ -3190,7 +3190,7 @@ path = "KODAK_CompressedIcon.dcm"
 sha256 = "940a41e5da892458fe9887f21eee8d8f409e226128bb537feaa1ed990a7126e8"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", json = { skip = "(0018,5100) is not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-JpegLossless.dcm"
@@ -3835,7 +3835,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", json = { lossy = "Three private UL values of two bytes (LengthNotMultiple): the lenient JSON encoding drops the partial value." } }
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
@@ -4049,7 +4049,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", json = { skip = "(0010,4000) is not valid in the default repertoire (InvalidText): the lenient JSON encoding writes U+FFFD for it, which the character set cannot encode back, so decoding fails on it." } }
+expect = { parse = "ok", dump = "parity" }
 
 [[file]]
 id = "gdcm/TheralysGDCM120Bug.dcm"
