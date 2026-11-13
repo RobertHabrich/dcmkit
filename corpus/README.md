@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON
+cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits
 cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
@@ -121,6 +121,38 @@ must keep every top-level element before the damaged one, find no defect before 
 with `read_file`: no diagnostic if that reads it, and the first diagnostic of that one's error
 if not. A deflated data set is inflated as a whole before it is read, so it is not read in part
 and is left out. No manifest field: every eligible file must pass.
+
+## Minimal-change edits
+
+Every Part-10 file is also edited with `edit_file` (REQ-PARSE-0014) and checked by the oracle of
+`crates/dicom-parser/tests/edit_property.rs`, which lives in `crates/dicom-edit-oracle` for both
+to use. The oracle does not trust the editor: it walks input and output with the token reader,
+works out which length fields enclose each edit — Group Lengths, defined lengths of sequences and
+items — and compares the bytes; a deflated data set is compared inflated. Each file gets six
+trials, their edits drawn from its SHA-256, so the same on every run:
+
+- no edit: the file comes back byte for byte;
+- an element of the data set replaced by the value it has, odd lengths and unexpected VRs and
+  all: byte for byte again (a sequence or fragmented Pixel Data drawn is removed instead);
+- a random edit of the data set — a replacement, removal or insertion, at any depth;
+- the same on the file with non-conformant encodings injected first: an unexpected VR, an odd
+  value length;
+- a random edit of the File Meta Information;
+- three random edits of the data set at once, injected or not as drawn: each length they share
+  changes by the sum of theirs.
+
+An edit must change the edited element and its enclosing lengths, by exactly the change in size,
+and nothing else. A refusal passes only where the oracle works out that the editor must refuse,
+and for the reason it must give: the element is already there, the place lies past a defect, a
+Group Length to adjust is not a 4-byte UL, a length would leave its range; or, without edits,
+the file does not read as a Part-10 file up to its data set (and `read_file` must reject it too).
+A file the other trials do not take — no File Meta Information the oracle can lay out, or one the
+editor refuses whatever the edit, both of which the no-edit trial has checked; nothing to inject
+into — is counted, not failed; so are several edits whose sum the oracle cannot work out (a Group
+Length to adjust is not a 4-byte UL), which are checked one by one but not made together. No
+manifest field: every file must pass. The summary counts each trial's outcomes, and a run over the
+whole corpus in which a trial that draws edits (all but the first two) edits no file fails, naming
+the trial, so that the check cannot pass by checking nothing.
 
 ## DICOM JSON Model
 
