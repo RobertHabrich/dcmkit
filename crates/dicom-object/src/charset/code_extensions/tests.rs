@@ -10,8 +10,8 @@ use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 use proptest::prelude::*;
 
-use super::{CodeExtensions, Graphic};
-use crate::charset::{CharsetError, SpecificCharacterSet as Cs};
+use super::{CodeExtensions, Graphic, TERMS};
+use crate::charset::{CharsetError, EncodeError, SpecificCharacterSet as Cs};
 use crate::generated::charset_tables::UNMAPPED;
 use crate::generated::multibyte_tables;
 use crate::{DataElement, Dataset, PersonName, SetError, TextError};
@@ -480,6 +480,121 @@ fn what_no_declared_set_has_is_refused() {
 }
 
 #[test]
+fn a_single_value_allows_no_code_extensions() {
+    // Covers: REQ-OBJ-0008, REQ-OBJ-0011
+    // PS3.5 §6.1.2.5.4: under a single value of (0008,0005) "Code Extension shall not be used".
+    let unencodable = |offset| Err(SetError::Unencodable { index: 0, offset });
+    let mut set = Dataset::new();
+    set.set_character_set(Cs::from_value(b"ISO 2022 IR 87"))
+        .unwrap();
+    assert_eq!(
+        set.get(tags::SPECIFIC_CHARACTER_SET).unwrap().value_bytes(),
+        Some(&b"ISO 2022 IR 87"[..]),
+        "still the single value"
+    );
+    assert_eq!(
+        set.set_str(tags::PATIENT_ID, "Yamada 山田"),
+        unencodable(7),
+        "no ESC $ B under a lone ISO 2022 IR 87"
+    );
+    let name = PersonName::parse("Yamada^Tarou=山田^太郎").unwrap();
+    assert_eq!(set.set_pn(tags::PATIENT_NAME, &name), unencodable(13));
+    set.set_str(tags::PATIENT_ID, "Yamada").unwrap();
+    assert_eq!(
+        set.get(tags::PATIENT_ID).unwrap().value_bytes(),
+        Some(&b"Yamada"[..])
+    );
+    let mut set = Dataset::new();
+    set.set_character_set(Cs::from_value(b"ISO 2022 IR 159"))
+        .unwrap();
+    assert_eq!(set.set_str(tags::PATIENT_ID, "丂"), unencodable(0));
+    // A lone single-byte term: its G0 and G1, no other set.
+    let mut set = Dataset::new();
+    set.set_character_set(Cs::from_value(b"ISO 2022 IR 100"))
+        .unwrap();
+    set.set_str(tags::PATIENT_NAME, "Müller^Jürgen").unwrap();
+    assert_eq!(
+        set.get(tags::PATIENT_NAME).unwrap().value_bytes(),
+        Some(&b"M\xFCller^J\xFCrgen "[..]),
+        "Latin-1 in G1, without an escape sequence"
+    );
+    assert_eq!(set.set_str(tags::PATIENT_ID, "Mα"), unencodable(1));
+    assert_eq!(set.set_str(tags::PATIENT_ID, "山"), unencodable(0));
+    let katakana = Cs::from_value(b"ISO 2022 IR 13");
+    assert_eq!(field(Vr::Pn, katakana, "ﾔﾏﾀﾞ"), b"\xD4\xCF\xC0\xDE");
+    assert_eq!(
+        katakana.encode_value(Vr::Lo, "ﾔ山"),
+        Err(EncodeError::Unencodable { offset: 3 })
+    );
+    // Value 1 a multi-byte G1 term, which the decoder has in G1 from the start: no escape
+    // sequence needed, so none written.
+    let korean = Cs::from_value(b"ISO 2022 IR 149");
+    assert_eq!(
+        value(Vr::Pn, korean, "홍^길동"),
+        b"\xC8\xAB^\xB1\xE6\xB5\xBF"
+    );
+    assert_eq!(
+        korean.encode("홍ｱ"),
+        Err(CharsetError::Unencodable { offset: 3 })
+    );
+    // A term repeated is kept once: (0008,0005) then declares no other set, and the encoder
+    // takes it as the single value it is written back as.
+    let repeated = Cs::from_value(b"ISO 2022 IR 87\\ISO 2022 IR 87");
+    assert_eq!(repeated, Cs::from_value(b"ISO 2022 IR 87"));
+    assert_eq!(
+        repeated.encode("山"),
+        Err(CharsetError::Unencodable { offset: 0 })
+    );
+    // With a second value, value 1 takes part in Code Extension.
+    let two = Cs::from_value(b"ISO 2022 IR 87\\ISO 2022 IR 159");
+    assert_eq!(value(Vr::Lo, two, "山"), b"\x1B$B;3\x1B(B");
+    let latin = Cs::from_value(b"ISO 2022 IR 100\\ISO 2022 IR 126");
+    assert_eq!(value(Vr::Lo, latin, "Mα"), b"M\x1B-F\xE1\x1B-A");
+}
+
+#[test]
+fn a_single_value_decodes_escape_sequences_as_before() {
+    // Covers: REQ-OBJ-0008
+    // Decoding stays lenient: an escape sequence under a single value, which PS3.5
+    // §6.1.2.5.4 does not allow, still says what follows.
+    let japanese = Cs::from_value(b"ISO 2022 IR 87");
+    assert_eq!(japanese.decode(b"\x1B$B;3ED\x1B(B").unwrap(), "山田");
+    assert_eq!(
+        strings(
+            Vr::Pn,
+            japanese,
+            b"Yamada^Tarou=\x1B$B;3ED\x1B(B^\x1B$BB@O:\x1B(B"
+        ),
+        ["Yamada^Tarou=山田^太郎"]
+    );
+    assert_eq!(
+        strings(
+            Vr::Lo,
+            Cs::from_value(b"ISO 2022 IR 159"),
+            b"\x1B$(D0!\x1B(B"
+        ),
+        ["丂"]
+    );
+    let latin = Cs::from_value(b"ISO 2022 IR 100");
+    assert_eq!(latin.decode(b"M\xFCller").unwrap(), "Müller");
+    assert_eq!(latin.decode(b"M\x1B-F\xE1\x1B-A\xFC").unwrap(), "Mαü");
+    let mut set = Dataset::new();
+    set.set_character_set(japanese).unwrap();
+    set.insert(DataElement::bytes(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        b"\x1B$B;3ED\x1B(B".to_vec(),
+    ));
+    assert_eq!(
+        set.get(tags::PATIENT_NAME)
+            .unwrap()
+            .strings_in(set.character_set())
+            .unwrap(),
+        ["山田"]
+    );
+}
+
+#[test]
 fn setters_encode_under_code_extensions() {
     // Covers: REQ-OBJ-0008, REQ-OBJ-0011
     let mut set = Dataset::new();
@@ -654,5 +769,67 @@ proptest! {
         let _ = extensions.decode(&bytes, true, false);
         let values = extensions.split(&bytes);
         prop_assert_eq!(values.iter().map(|v| v.len()).sum::<usize>() + values.len() - 1, bytes.len());
+    }
+}
+
+/// Text under the single value `term`: mostly characters of its own sets, some of other sets
+/// (which only an escape sequence could reach), controls, delimiters and ESC.
+fn text_under_single(term: &'static str) -> impl Strategy<Value = String> {
+    let set = CodeExtensions::from_terms([term]).expect("a known term");
+    let mut own: Vec<char> = set.candidates().flat_map(characters).collect();
+    own.retain(|&c| c != '\\' && c != '¥');
+    own.sort_unstable();
+    own.dedup();
+    let other = [
+        '山', '丂', '한', '王', 'é', 'α', 'Ж', 'ｱ', 'ก', '\x1B', '\x0E',
+    ];
+    let special = [' ', '^', '=', '\r', '\n', '\t'];
+    proptest::collection::vec(
+        prop_oneof![
+            8 => proptest::sample::select(own),
+            1 => proptest::sample::select(other.to_vec()),
+            1 => proptest::sample::select(special.to_vec()),
+        ],
+        0..24,
+    )
+    .prop_map(|chars| chars.into_iter().collect())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+
+    #[test]
+    fn setters_write_no_escape_under_a_single_value(
+        (term, text) in proptest::sample::select(TERMS.map(|(_, term)| term).to_vec())
+            .prop_flat_map(|term| (Just(term), text_under_single(term))),
+        tag in proptest::sample::select(vec![
+            tags::PATIENT_NAME,
+            tags::PATIENT_ID,
+            tags::STATION_NAME,
+            tags::ADDITIONAL_PATIENT_HISTORY,
+        ]),
+    ) {
+        // Covers: REQ-OBJ-0008, REQ-OBJ-0011
+        // PS3.5 §6.1.2.5.4: no Code Extension under a single value.
+        let charset = Cs::from_value(term.as_bytes());
+        let mut set = Dataset::new();
+        set.set_character_set(charset).map_err(|e| TestCaseError::fail(e.to_string()))?;
+        prop_assert_eq!(set.character_set(), charset);
+        // Leading and trailing spaces are padding to some VRs.
+        let text = text.trim_matches(' ');
+        if set.set_str(tag, text).is_ok() {
+            let element = set.get(tag).ok_or_else(|| TestCaseError::fail("set"))?;
+            let bytes = element.value_bytes().unwrap_or_default();
+            prop_assert!(!bytes.contains(&0x1B), "{term}: {text:?} as {bytes:?}");
+            let values = element
+                .strings_in(charset)
+                .map_err(|e| TestCaseError::fail(e.to_string()))?;
+            prop_assert_eq!(values.concat(), text);
+        }
+        for vr in [Vr::Pn, Vr::Lo, Vr::Lt] {
+            if let Ok(bytes) = charset.encode_value(vr, text) {
+                prop_assert!(!bytes.contains(&0x1B), "{term}: {text:?} as {vr} {bytes:?}");
+            }
+        }
     }
 }

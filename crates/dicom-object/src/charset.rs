@@ -143,8 +143,9 @@ impl SpecificCharacterSet {
     }
 
     /// The repertoire for one defined term of Table C.12-2 or C.12-5, or code extensions for one
-    /// of Table C.12-3 or C.12-4 (`ISO 2022 IR 100`: no further set declared, but escape
-    /// sequences are decoded), leading and trailing spaces ignored, as in any CS value. `None` if
+    /// of Table C.12-3 or C.12-4 (`ISO 2022 IR 100`: no further set declared; escape sequences
+    /// are decoded, but none is encoded, since a single value allows no Code Extension, PS3.5
+    /// §6.1.2.5.4), leading and trailing spaces ignored, as in any CS value. `None` if
     /// the term is not one this library decodes.
     #[must_use]
     pub fn from_term(term: &str) -> Option<Self> {
@@ -230,7 +231,8 @@ impl SpecificCharacterSet {
     /// sequences return to value 1's sets before each control and at the end, as that type
     /// describes, but not at `^` and `=`, which only PN needs. The typed setters and
     /// [`DataElement::from_strs`](crate::DataElement::from_strs) know the VR and apply PN's rules
-    /// too.
+    /// too. Under a single ISO 2022 term no escape sequence is written (PS3.5 §6.1.2.5.4): only
+    /// what value 1's sets have, without one, can be encoded.
     ///
     /// # Examples
     /// ```

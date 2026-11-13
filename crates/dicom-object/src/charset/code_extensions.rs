@@ -49,7 +49,11 @@ const DELIMITER: u8 = 0x5C;
 ///
 /// # Encoding
 /// Each character is encoded in the first set that has it, in this order: value 1's G0 and G1,
-/// then the sets of each term as (0008,0005) lists them. SPACE stays in whatever G0 holds. A set
+/// then the sets of each term as (0008,0005) lists them. Under a single value (a lone
+/// `ISO 2022 IR 87`, say) only value 1's G0 and G1 as the decoder has them at the start, since
+/// there "Code Extension shall not be used" (PS3.5 §6.1.2.5.4): no escape sequence is written,
+/// and a character those sets do not have cannot be encoded (decoding stays lenient and reads
+/// escape sequences all the same). SPACE stays in whatever G0 holds. A set
 /// is designated by its escape sequence where it is first used in a value, line (after CR, LF or
 /// FF) or, in PN, component and component group; value 1's sets are restored before CR, LF, FF,
 /// TAB and every other control, before the end of the value, and in PN before `^` and `=`
@@ -152,15 +156,28 @@ impl CodeExtensions {
         }
     }
 
+    /// Whether (0008,0005) declares no term but value 1: a single value, under which "Code
+    /// Extension shall not be used" (PS3.5 §6.1.2.5.4). A repeated term, kept once, counts once.
+    fn is_single(self) -> bool {
+        self.extensions.iter().all(Option::is_none)
+    }
+
     /// Every set a character may be encoded in, in the order of preference: value 1's G0 and
     /// G1, then the sets of each term in order. Repeats are harmless: the first match wins.
+    ///
+    /// Under a single value, only value 1's G0 and G1 as they are at the start of a value:
+    /// PS3.5 §6.1.2.5.4 designates them initially and forbids Code Extension, so no set may be
+    /// designated by an escape sequence, not even the multi-byte set of value 1 itself (a lone
+    /// `ISO 2022 IR 87`).
     fn candidates(self) -> impl Iterator<Item = Graphic> {
         let initial = self.initial_state();
+        let extended = (!self.is_single()).then_some(self);
         [Some(initial.g0), initial.g1]
             .into_iter()
             .chain(
-                std::iter::once(self.initial)
-                    .chain(self.extensions)
+                extended
+                    .into_iter()
+                    .flat_map(|set| std::iter::once(set.initial).chain(set.extensions))
                     .flatten()
                     .flat_map(|term| {
                         let (g0, g1) = term.designates();
