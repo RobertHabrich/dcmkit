@@ -15,12 +15,13 @@
 //!   recovering read (REQ-PARSE-0012). Every file that parses is also encoded as the DICOM JSON
 //!   Model, leniently and lossless, which must succeed and give a JSON object (REQ-OBJ-0013), and
 //!   decoded back to the same elements, encoding to the same text again (REQ-OBJ-0015); see
-//!   `json_trip` for what is exempt. `--interop` keeps
-//!   every file the round trip and the transcoding trips write, and a sample written as
-//!   `dcmconv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK (`dcmftest`,
-//!   `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of the run; a
-//!   rejection fails the run unless the output's original gets it too, or a tracked exemption
-//!   covers it (see `interop`).
+//!   `json_trip` for what is exempt. Every Part-10 file is also edited, without edits and with
+//!   edits drawn from its hash, and must change only where edited (REQ-PARSE-0014; see `edit`).
+//!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
+//!   written as `dcmconv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK
+//!   (`dcmftest`, `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of
+//!   the run; a rejection fails the run unless the output's original gets it too, or a tracked
+//!   exemption covers it (see `interop`).
 //!
 //! Every run also lists the files whose wrong data-set Group Length comes back corrected, which
 //! a transcoding trip cannot reproduce byte for byte.
@@ -33,6 +34,7 @@ use std::process::ExitCode;
 use dicom_object::listing::Listing;
 
 mod check;
+mod edit;
 mod fetch;
 mod interop;
 mod json_trip;
@@ -140,6 +142,7 @@ fn test(
     let mut tally = Tally::default();
     let mut transcoded = TranscodeTally::default();
     let mut json = JsonTally::default();
+    let mut edits = edit::Tally::default();
     let mut outputs = match &options.interop {
         Some(interop) => match interop::Outputs::new(&interop.dir) {
             Ok(outputs) => Some(outputs),
@@ -174,6 +177,11 @@ fn test(
             && entry.read == ReadMode::Part10
         {
             problems.extend(recover::check(&bytes, file, &entry.sha256));
+        }
+        if !options.report {
+            let findings = edit::check(&bytes, &entry.sha256);
+            edits.count(&findings);
+            problems.extend(findings.problems);
         }
         let json_findings = match &outcome {
             Outcome::Parsed(file) => Some(json_trip::run(&file.dataset)),
@@ -229,9 +237,16 @@ fn test(
     transcoded.print();
     if !options.report {
         json.print();
+        edits.print();
+    }
+    let whole = entries.len() == manifest.files.len();
+    if whole && !options.report {
+        let vacuous = edits.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("edit check".into(), vacuous));
+        }
     }
     if let (Some(outputs), Some(interop)) = (&outputs, &options.interop) {
-        let whole = entries.len() == manifest.files.len();
         failures.extend(interop::read_all(
             outputs,
             &interop.tools,
