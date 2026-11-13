@@ -11,6 +11,7 @@ the harness; the files themselves are never committed.
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
 cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON
 cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
+cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
 cargo xtask corpus test --report      # print what each file actually did, warnings counted; never fails
@@ -140,6 +141,54 @@ of a kind its VR cannot hold. A file with such an element states it in `expect.j
 encode) — the trip is then checked again without them, and must hold. A file without
 `expect.json` must trip exactly; an outcome other than the one listed fails the run, in either
 direction, until the entry is set from `--report`, whose last column is the trip.
+
+## Interoperability
+
+With `--interop`, other toolkits read the files this library writes (#43): independent evidence
+that the output is conformant, beyond our own reader agreeing with our writer.
+
+- **What is written:** every file the round trip writes, for every entry it runs on, and every
+  file the transcoding trips write: the baseline, each output in another syntax, and each one
+  written back and again. And, as `dcmconv` writes, for the files that transcode and whose SHA-256
+  starts with `0` (about one in sixteen, the same on every run): to Deflated Explicit VR Little
+  Endian at each deflate level 0–9, and to each uncompressed syntax with undefined sequence and
+  item lengths. These go through the library calls `dcmconv` makes (`transcode` with
+  `WriteOptions::new()`), not the binary.
+- **Where:** `target/interop/` under the workspace, or `$INTEROP_DIR`; about 1 GB for the whole
+  corpus. Outputs are stored by SHA-256 (`<sha256>.dcm`), each with every entry and trip that
+  wrote it, so identical outputs are read once and reported with all their origins. A run first
+  removes the outputs of the one before, and leaves its own for inspection.
+- **What reads them,** once each, at the end of the run:
+  - DCMTK's `dcmftest` must answer `yes` (a DICOM Part-10 file);
+  - DCMTK's `dcmdump +fo +M -Ep -E -dc` must parse the whole file: as a Part-10 file only, every
+    value loaded, stopping at a parse error, with no automatic data correction. A failing exit or
+    an `E:` or `F:` log line rejects the file; a `W:` line is a warning;
+  - pydicom, with [`harness/interop.py`](harness/interop.py): `dcmread` at default settings, then
+    every element of the File Meta Information and the data set, at every depth, converted to
+    its value (Pixel Data stays bytes; no numpy). An exception rejects the file; a Python
+    warning, or a warning pydicom logs, is a warning.
+- **Outcome:** a rejected output fails the run, listed with each tool's message and every origin.
+  No file is excused by name; a rejection does not fail the run in two cases only:
+  - **inherited:** the output's corpus original gets the same rejection from the same tool (the
+    message compared without the file's name and pydicom's file positions; a bare exit status
+    only when the tool's other rejections of the output are inherited). A file written back as it
+    was keeps its defects. Only a rejected output's original is read.
+  - **an exemption** in `harness/src/interop.rs`: a tool's known fault, matched on the tool and a
+    condition of the output, with the issue that tracks it. #176: pydicom on an Explicit VR Big
+    Endian output holding a UN whose value is items, which stay Implicit VR Little Endian in any
+    transfer syntax (PS3.5 §6.2.2) and which pydicom reads big-endian. #177: pydicom's length
+    error on a private element of an output that went through Implicit VR, where its private
+    dictionary supplies a VR the value does not fit. A run over the whole corpus in which an
+    exemption excuses nothing fails, so that a fixed tool forces its removal.
+
+  The summary line counts the outputs, the distinct ones, those rejected, inherited and exempt,
+  and those with warnings. `--report` lists each as an `INTEROP` line and never fails.
+- **Tools:** DCMTK as for `--parity` — `$DCMTK_DCMDUMP`, else `dcmdump` on the PATH — and
+  `dcmftest` from `$DCMTK_DCMFTEST`, else beside `$DCMTK_DCMDUMP`, else on the PATH. Python from
+  `$PYTHON`, else `python3` or `python`, with pydicom 3.0.2 as CI pins it:
+  `pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt`, in a
+  virtual environment. `cargo xtask check` passes `--interop` when it finds both.
+- **CI** runs it weekly, on demand, and on PRs labelled `ci:interop` (`.github/workflows/ci.yml`).
 
 ## dcmdump parity: normalization rules
 

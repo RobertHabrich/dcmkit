@@ -4,18 +4,23 @@
 //! - `fetch [FILTER]` — download every file of `corpus/manifest.toml` missing from the cache,
 //!   verifying each SHA-256. The cache is `$CORPUS_DIR`, or `target/corpus` under the workspace
 //!   root.
-//! - `test [--parity] [--report] [FILTER]` — check every file against its expectations: that
-//!   it parses as listed — a file listed `read = "raw"` as a bare data set, which strict reading
-//!   must reject — and, where listed, that it is written back byte for byte, and that a file so
-//!   listed in an uncompressed transfer syntax transcodes to the others and back
-//!   (REQ-PARSE-0010). `--parity`
-//!   also compares our `dcmdump` listing with DCMTK's (`$DCMTK_DCMDUMP`, else `dcmdump` on the
-//!   PATH). `--report` prints what each file actually did, for writing or reviewing manifest
-//!   entries, and never fails. Every good Part-10 file is also cut short and damaged at a few
-//!   offsets, and must read up to the defect with a recovering read (REQ-PARSE-0012). Every
-//!   file that parses is also encoded as the DICOM JSON Model, leniently, which must succeed
-//!   and give a JSON object (REQ-OBJ-0013), and decoded back to the same elements, encoding to
-//!   the same text again (REQ-OBJ-0015); see `json_trip` for what is exempt.
+//! - `test [--parity] [--interop] [--report] [FILTER]` — check every file against its
+//!   expectations: that it parses as listed — a file listed `read = "raw"` as a bare data set,
+//!   which strict reading must reject — and, where listed, that it is written back byte for
+//!   byte, and that a file so listed in an uncompressed transfer syntax transcodes to the others
+//!   and back (REQ-PARSE-0010). `--parity` also compares our `dcmdump` listing with DCMTK's
+//!   (`$DCMTK_DCMDUMP`, else `dcmdump` on the PATH). `--report` prints what each file actually
+//!   did, for writing or reviewing manifest entries, and never fails. Every good Part-10 file is
+//!   also cut short and damaged at a few offsets, and must read up to the defect with a
+//!   recovering read (REQ-PARSE-0012). Every file that parses is also encoded as the DICOM JSON
+//!   Model, leniently, which must succeed and give a JSON object (REQ-OBJ-0013), and decoded back
+//!   to the same elements, encoding to the same text again (REQ-OBJ-0015); see `json_trip` for
+//!   what is exempt. `--interop` keeps
+//!   every file the round trip and the transcoding trips write, and a sample written as
+//!   `dcmconv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK (`dcmftest`,
+//!   `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of the run; a
+//!   rejection fails the run unless the output's original gets it too, or a tracked exemption
+//!   covers it (see `interop`).
 //!
 //! Every run also lists the files whose wrong data-set Group Length comes back corrected, which
 //! a transcoding trip cannot reproduce byte for byte.
@@ -29,6 +34,7 @@ use dicom_object::listing::Listing;
 
 mod check;
 mod fetch;
+mod interop;
 mod json_trip;
 mod manifest;
 mod parity;
@@ -74,16 +80,26 @@ fn main() -> ExitCode {
             }
         },
         Some("test") => {
+            let interop = args.iter().any(|a| a == "--interop").then(|| Interop {
+                // Absolute: the readers run in it, and in the corpus cache.
+                dir: interop::absolute(
+                    &std::env::var_os("INTEROP_DIR")
+                        .map_or_else(|| root.join("target").join("interop"), PathBuf::from),
+                ),
+                tools: interop::Tools::from_env(&root),
+            });
             let options = TestOptions {
                 parity: args.iter().any(|a| a == "--parity"),
                 report: args.iter().any(|a| a == "--report"),
                 dcmdump: std::env::var("DCMTK_DCMDUMP").unwrap_or_else(|_| "dcmdump".into()),
+                interop,
             };
             test(&manifest, &dir, wanted, &options)
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--report] [FILTER]>"
+                "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] [--report] \
+                 [FILTER]>"
             );
             ExitCode::FAILURE
         }
@@ -103,6 +119,13 @@ struct TestOptions {
     parity: bool,
     report: bool,
     dcmdump: String,
+    /// Where to keep the files written, and what reads them, under `--interop`.
+    interop: Option<Interop>,
+}
+
+struct Interop {
+    dir: PathBuf,
+    tools: interop::Tools,
 }
 
 fn test(
@@ -117,6 +140,16 @@ fn test(
     let mut tally = Tally::default();
     let mut transcoded = TranscodeTally::default();
     let mut json = JsonTally::default();
+    let mut outputs = match &options.interop {
+        Some(interop) => match interop::Outputs::new(&interop.dir) {
+            Ok(outputs) => Some(outputs),
+            Err(e) => {
+                eprintln!("interop: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
     for entry in &entries {
         let path = fetch::cached(dir, &entry.sha256);
         let bytes = match std::fs::read(&path) {
@@ -154,8 +187,9 @@ fn test(
             problems.extend(json_expectation(entry, findings));
         }
 
-        let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems);
-        if let Some(findings) = transcode_trips(entry, &outcome, &bytes) {
+        let mut sink = interop::Sink::new(outputs.as_mut(), entry);
+        let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems, &mut sink);
+        if let Some(findings) = transcode_trips(entry, &outcome, &bytes, &mut sink) {
             if options.report {
                 println!("TRANSCODE\t{}\t{}", entry.id, findings.describe());
             } else {
@@ -167,6 +201,9 @@ fn test(
                 );
             }
             transcoded.count(entry, &findings);
+        }
+        if let Outcome::Parsed(file) = &outcome {
+            problems.extend(interop::dcmconv(entry, file, &mut sink));
         }
         let dump = if options.parity {
             dump_parity(entry, &outcome, &path, options, &mut problems)
@@ -192,6 +229,16 @@ fn test(
     transcoded.print();
     if !options.report {
         json.print();
+    }
+    if let (Some(outputs), Some(interop)) = (&outputs, &options.interop) {
+        let whole = entries.len() == manifest.files.len();
+        failures.extend(interop::read_all(
+            outputs,
+            &interop.tools,
+            &interop::absolute(dir),
+            whole,
+            options.report,
+        ));
     }
     if failures.is_empty() {
         println!("corpus OK: {} file(s)", entries.len());
@@ -234,6 +281,7 @@ fn round_trip(
     bytes: &[u8],
     options: &TestOptions,
     problems: &mut Vec<String>,
+    sink: &mut interop::Sink<'_>,
 ) -> Option<roundtrip::Outcome> {
     let Outcome::Parsed(file) = outcome else {
         return None;
@@ -242,7 +290,7 @@ fn round_trip(
     if entry.read == ReadMode::Raw || (entry.expect.roundtrip.is_none() && !options.report) {
         return None;
     }
-    let result = roundtrip::run(bytes, file);
+    let result = roundtrip::run(bytes, file, sink);
     if !options.report {
         match (&entry.expect.roundtrip, &result) {
             (Some(RoundTripExpect::Exact(_)), result) if *result != roundtrip::Outcome::Exact => {
@@ -263,6 +311,7 @@ fn transcode_trips(
     entry: &Entry,
     outcome: &Outcome<'_>,
     bytes: &[u8],
+    sink: &mut interop::Sink<'_>,
 ) -> Option<transcode::Findings> {
     let Outcome::Parsed(file) = outcome else {
         return None;
@@ -270,7 +319,7 @@ fn transcode_trips(
     if !matches!(entry.expect.roundtrip, Some(RoundTripExpect::Exact(_))) {
         return None;
     }
-    transcode::run(bytes, file)
+    transcode::run(bytes, file, sink)
 }
 
 /// Compares our listing with DCMTK's where the entry asks, or for the report. Returns the
