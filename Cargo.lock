@@ -151,6 +151,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dicom-edit-oracle"
+version = "0.0.0"
+dependencies = [
+ "dicom-core",
+ "dicom-dictionary",
+ "dicom-encoding",
+ "dicom-object",
+ "dicom-parser",
+]
+
+[[package]]
 name = "dicom-encoding"
 version = "0.0.0"
 dependencies = [
@@ -180,6 +191,7 @@ version = "0.0.0"
 dependencies = [
  "dicom-core",
  "dicom-dictionary",
+ "dicom-edit-oracle",
  "dicom-encoding",
  "dicom-object",
  "flate2",

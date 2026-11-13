@@ -1,0 +1,24 @@
+[package]
+name = "dicom-edit-oracle"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Test support: checks a minimal-change edit (REQ-PARSE-0014) against the token reader's walk of input and output."
+
+# Not a library to use. It holds the oracle of `dicom-parser`'s edit property test
+# (`crates/dicom-parser/tests/edit_property.rs`), which the conformance corpus harness
+# (`corpus/harness`) runs on every corpus file too: one oracle, two drivers. It sits after
+# dicom-parser in the layering, and dicom-parser takes it as a dev-dependency only.
+
+[dependencies]
+dicom-core = { path = "../dicom-core", version = "0.0.0" }
+dicom-dictionary = { path = "../dicom-dictionary", version = "0.0.0" }
+dicom-encoding = { path = "../dicom-encoding", version = "0.0.0" }
+dicom-object = { path = "../dicom-object", version = "0.0.0" }
+dicom-parser = { path = "../dicom-parser", version = "0.0.0" }
+
+[lints]
+workspace = true
