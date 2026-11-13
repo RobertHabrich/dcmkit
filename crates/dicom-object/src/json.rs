@@ -29,10 +29,14 @@
 //! of results a search returns with [`datasets`](JsonDecoder::datasets) (§F.2.1). Decoding is
 //! strict about the model — a text that departs from §F.2 fails with a [`DecodeError`] — and
 //! the inverse of the encoding: what [`Json`] writes, non-conformant values included, decodes to
-//! the same elements. The exception is text the lenient encoding could not decode: what it
-//! replaced with U+FFFD, or text with escape sequences under a Specific Character Set that is
-//! not all ISO 2022 terms, which it reads as ASCII, may not be encodable in the declared character
-//! set again, and fails with [`Malformed::Unencodable`].
+//! the same elements. Text that does not decode in its character set and binary values of
+//! partial length, which no `Value` can carry, are written as `UN` with their value field as
+//! `InlineBinary` (PS3.18 §F.2.2, §F.2.7) and come back as such, their bytes kept but not their
+//! VR; [`Json::lossless`] keeps the VR as well, departing from §F.2.2, and empty trailing PN
+//! component groups too (see [Values the model cannot carry](Json#values-the-model-cannot-carry)).
+//! The exception is a sequence item encoded on its own: the Specific Character Set it inherited
+//! from its enclosing data set is not part of the JSON, so its text is encoded in the default
+//! repertoire when decoded, and text beyond it fails with [`Malformed::Unencodable`].
 //!
 //! ```
 //! # use dicom_core::Vr;
@@ -70,7 +74,10 @@ pub use decode::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
 /// its value does not conform to its VR in a way the JSON type of PS3.18 Table F.2.3-1 cannot
 /// carry.
 ///
-/// Leniently (the default), each of these is still encoded, as its variant describes.
+/// Leniently (the default), each of these is still encoded, as its variant describes. Where
+/// the JSON type would lose bytes of the value (`InvalidText`, `UnsupportedCharacterSet`,
+/// `LengthNotMultiple`), the element is written as `UN` with its value field as `InlineBinary`
+/// (PS3.18 §F.2.2, §F.2.7), or with [`Json::lossless`] under its own VR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 #[non_exhaustive]
 pub enum Reason {
@@ -96,7 +103,9 @@ pub enum Reason {
 
     /// Value number `index` is not valid text in its character set (the data set's Specific
     /// Character Set for LO, LT, PN, SH, ST, UC and UT, the default repertoire for the other
-    /// string VRs; PS3.5 §6.1.2.3). Leniently each undecodable byte becomes U+FFFD.
+    /// string VRs; PS3.5 §6.1.2.3). Leniently the element is written as `UN` with its value
+    /// field as `InlineBinary`, which keeps the source bytes without character set translation
+    /// (§F.2.2 Note), or with [`Json::lossless`] under its own VR.
     #[error("value {index} is not valid text: byte {offset} is not in the character set")]
     InvalidText {
         /// The zero-based value number.
@@ -111,7 +120,8 @@ pub enum Reason {
     /// escape sequence under several values that are not all ISO 2022
     /// terms. A value without escape sequences under such values, value 1 an ISO 2022 term, is
     /// decoded in the repertoire value 1 names (PS3.5 §6.1.2.5.3), and is not this case.
-    /// Leniently it is decoded as ASCII, each other byte as U+FFFD.
+    /// Leniently the element is written as `UN` with its value field as `InlineBinary`, or with
+    /// [`Json::lossless`] under its own VR.
     #[error("value {index} is in an unsupported Specific Character Set")]
     UnsupportedCharacterSet {
         /// The zero-based value number.
@@ -128,7 +138,8 @@ pub enum Reason {
     },
 
     /// The value field of a binary VR is not a whole number of values (PS3.5 Table 6.2-1).
-    /// Leniently the whole values are encoded and the `length % size` trailing bytes dropped.
+    /// Leniently the element is written as `UN` with its value field as `InlineBinary`, the
+    /// partial value included, or with [`Json::lossless`] under its own VR.
     #[error("value length {length} is not a multiple of the value size {size}")]
     LengthNotMultiple {
         /// The value field's length.
@@ -227,7 +238,8 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   not all ISO 2022 terms, which this library does not decode, a value without escape
 ///   sequences is still decoded if value 1 is an ISO 2022 term, in the repertoire it names
 ///   (PS3.5 §6.1.2.5.3). An item encoded on its own keeps only the decoded character set it
-///   inherited, so in that case it takes an escape-free ASCII value as ASCII.
+///   inherited, so in that case it takes an escape-free ASCII value as ASCII. Text that does not
+///   decode is not written as text: see [below](#values-the-model-cannot-carry).
 /// - **Person names** (PN): one object per value with the non-empty component groups as the
 ///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written. A value
 ///   whose groups are all empty (`=`, `==`) is an empty value, since trailing null component
@@ -252,7 +264,8 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   (PS3.5 §6.4), nor does a PN field whose every value is empty as above: `=` and `=\=` have
 ///   no `Value`, as an empty field has, and `=\DOE` is `[null,{"Alphabetic":"DOE"}]`. The
 ///   model carries values, not bytes, so this loses the bytes: such a field decodes as an
-///   empty one, and an empty PN value written `=` or `==` as an empty value (`\DOE`).
+///   empty one, and an empty PN value written `=` or `==` as an empty value (`\DOE`), unless
+///   the encoding is [`lossless`](Self::lossless).
 ///
 /// # Non-conformant values
 /// By default, the encoding never fails on a value: one that does not conform to its VR is
@@ -260,6 +273,33 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 /// describes — a DS that is not a number as a string, for example, as §F.2.3 permits. With
 /// [`strict`](Self::strict), the first such value fails the encoding with
 /// [`JsonError::Value`] instead.
+///
+/// # Values the model cannot carry
+/// The values of a string VR must be in its character repertoire (§F.2.3), as JSON strings in
+/// UTF-8, and a binary VR's values are whole numbers; a value field that is neither is not
+/// one `Value` can hold. By default such an element — text that does not decode in its
+/// character set ([`Reason::InvalidText`], [`Reason::UnsupportedCharacterSet`]), a binary value
+/// field that is not a whole number of values ([`Reason::LengthNotMultiple`]) — is written as
+/// `{"vr":"UN","InlineBinary":"…"}`: the base64 of its whole value field as stored (§F.2.7),
+/// its padding and any partial value included. §F.2.2 allows `InlineBinary` for UN, whose source
+/// bytes are kept "without character set translation", so this conforms; only the VR is lost.
+/// [`JsonDecoder`] gives the element back as UN with the same value field. An element without a
+/// value has none to lose, and stays without `Value` (§F.2.5). A value of a kind the VR cannot
+/// hold ([`Reason::VrMismatch`]) is written for what it is, a byte value as UN in the same form.
+///
+/// With [`lossless`](Self::lossless), the same elements keep their own VR,
+/// `{"vr":"LO","InlineBinary":"…"}`, and so does a PN field with a value that ends with an empty
+/// component group; [`JsonDecoder`] reads them back byte for byte. That departs from §F.2.2,
+/// which allows `InlineBinary` only for OB, OD, OF, OL, OV, OW and UN. Strict mode, which takes
+/// precedence, fails on the reasons above with or without it.
+///
+/// A [`bulk_data`](Self::bulk_data) callback comes first, asked once per element. For an
+/// element of a VR §F.2.2 lists for `BulkDataURI` whose bulk data is its value field (DS, FL,
+/// FD, IS, SL, SS, SV, UL, US, UV), a URI it returns is written under the element's own VR,
+/// conformant either way; only without one does the element become UN. For the others
+/// (LO, PN and the like, which have no `BulkDataURI`, and LT, ST, UC and UT, whose bulk data is
+/// UTF-8 that undecodable text cannot be) it is asked as for UN by default, and its URI then
+/// stands under UN in place of the `InlineBinary`; in lossless mode it is not asked about them.
 ///
 /// # Examples
 /// ```
@@ -299,6 +339,7 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 pub struct Json<'a> {
     set: &'a Dataset<'a>,
     strict: bool,
+    lossless: bool,
     bulk_data: Option<&'a BulkData<'a>>,
 }
 
@@ -307,6 +348,7 @@ impl fmt::Debug for Json<'_> {
         f.debug_struct("Json")
             .field("set", self.set)
             .field("strict", &self.strict)
+            .field("lossless", &self.lossless)
             .field("bulk_data", &self.bulk_data.is_some())
             .finish()
     }
@@ -319,6 +361,7 @@ impl<'a> Json<'a> {
         Self {
             set,
             strict: false,
+            lossless: false,
             bulk_data: None,
         }
     }
@@ -328,6 +371,57 @@ impl<'a> Json<'a> {
     #[must_use]
     pub fn strict(mut self) -> Self {
         self.strict = true;
+        self
+    }
+
+    /// Writes the values the model cannot carry under their own VR, so that
+    /// [`JsonDecoder`] gives back their value field byte for byte; see
+    /// [Values the model cannot carry](Self#values-the-model-cannot-carry).
+    ///
+    /// An element whose text does not decode in its character set ([`Reason::InvalidText`],
+    /// [`Reason::UnsupportedCharacterSet`]) or whose binary value field is not a whole number of
+    /// values ([`Reason::LengthNotMultiple`]) is written as `InlineBinary` (§F.2.7) of its value
+    /// field as stored, under its own VR instead of the `UN` of the default. So is a PN field
+    /// one of whose values, its padding trimmed, ends with a component group delimiter `=`
+    /// (PS3.5 §6.2.1): the trailing empty groups that the `Value` form leaves out, `=`, `==` and
+    /// `=\=` included, which by default have no `Value` at all.
+    ///
+    /// **This departs from PS3.18 §F.2.2**, which allows `InlineBinary` for OB, OD, OF, OL, OV,
+    /// OW and UN only: a consumer that follows it to the letter rejects these attributes.
+    /// [`JsonDecoder`] accepts them. Nothing else changes: a value of a kind its VR cannot hold
+    /// ([`Reason::VrMismatch`]) is written as by default. In [strict](Self::strict) mode, which
+    /// takes precedence, the three reasons still fail the encoding.
+    ///
+    /// # Examples
+    /// ```
+    /// use dicom_core::Vr;
+    /// use dicom_dictionary::tags;
+    /// use dicom_object::json::{Json, JsonDecoder};
+    /// use dicom_object::{DataElement, Dataset};
+    ///
+    /// let mut set = Dataset::new();
+    /// // Not ASCII, in the default repertoire; a name with an empty last group.
+    /// set.insert(DataElement::bytes(tags::PATIENT_ID, Vr::Lo, b"ID\xFC".to_vec()));
+    /// set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^J=".to_vec()));
+    ///
+    /// // By default: UN for the text, and the name without its empty group.
+    /// assert_eq!(
+    ///     Json::dataset(&set).to_json()?,
+    ///     r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^J"}]},"00100020":{"vr":"UN","InlineBinary":"SUT8"}}"#
+    /// );
+    ///
+    /// // Lossless: each under its own VR, and back byte for byte.
+    /// let text = Json::dataset(&set).lossless().to_json()?;
+    /// assert_eq!(
+    ///     text,
+    ///     r#"{"00100010":{"vr":"PN","InlineBinary":"RE9FXko9"},"00100020":{"vr":"LO","InlineBinary":"SUT8"}}"#
+    /// );
+    /// assert_eq!(JsonDecoder::new().dataset(&text)?, set);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn lossless(mut self) -> Self {
+        self.lossless = true;
         self
     }
 
@@ -341,6 +435,15 @@ impl<'a> Json<'a> {
     /// it is empty at the top level. `Some(uri)` encodes the element as that `BulkDataURI`,
     /// `None` encodes its value inline as usual: `InlineBinary` for OB, OD, OF, OL, OV, OW and
     /// UN, `Value` for the others.
+    ///
+    /// `uri` is asked once per element, and gets the element as it is, with its own VR. An
+    /// element the model cannot carry as `Value` (see
+    /// [Values the model cannot carry](Self#values-the-model-cannot-carry)) is asked about under
+    /// its own VR if that VR allows a `BulkDataURI` and its bulk data is the value field (DS, FL,
+    /// FD, IS, SL, SS, SV, UL, US, UV): a URI is written under that VR, and `None` lets it go as
+    /// `InlineBinary` under UN (lossless: its own VR). Any other such element is asked about as
+    /// for UN by default, its URI written under UN; in lossless mode, under a VR without a
+    /// `BulkDataURI` or of UTF-8 bulk data (LT, ST, UC, UT), it is not asked.
     ///
     /// A value left unread is offered too, of any length, and the element gives the callback the
     /// value's offset and length ([`Value::Deferred`], [`Value::DeferredEncapsulated`]). It has
@@ -424,6 +527,7 @@ impl<'a> Json<'a> {
         let mut encoder = Encoder {
             out,
             strict: self.strict,
+            lossless: self.lossless,
             bulk_data: self.bulk_data,
             path: Vec::new(),
         };
@@ -493,10 +597,17 @@ const fn allows_bulk_data(vr: Vr) -> bool {
     )
 }
 
+/// The VRs whose bulk data is UTF-8 text rather than the value field (PS3.18 §F.2.2 Note; SH,
+/// LO and PN have no `BulkDataURI`).
+const fn utf8_bulk_data(vr: Vr) -> bool {
+    matches!(vr, Vr::Lt | Vr::St | Vr::Uc | Vr::Ut)
+}
+
 /// The encoding state: the output, the options, and the path to the current item.
 struct Encoder<'o, 'a, W> {
     out: &'o mut W,
     strict: bool,
+    lossless: bool,
     bulk_data: Option<&'a BulkData<'a>>,
     path: Vec<(Tag, usize)>,
 }
@@ -536,7 +647,34 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     /// One attribute object, with its key.
     fn element(&mut self, element: &DataElement<'_>, charset: Charset) -> Result<(), Stop> {
         let tag = element.tag;
-        let vr = self.json_vr(element)?;
+        let mut vr = self.json_vr(element)?;
+        // A value field the `Value` form cannot carry goes as `InlineBinary`, under the VR this
+        // decides, unless the caller's `BulkDataURI` stands for it: known before the VR is
+        // written.
+        let mut raw = false;
+        // The callback's answer, once it has been asked.
+        let mut asked: Option<Option<String>> = None;
+        if let Value::Bytes(bytes) = &element.value
+            && !bytes.is_empty()
+            && vr == element.vr
+            && let Some(raw_vr) = self.raw_form(element, bytes, charset)?
+        {
+            raw = true;
+            if allows_bulk_data(element.vr) && !utf8_bulk_data(element.vr) {
+                // A URI under the element's own VR, which §F.2.2 lists, keeps the VR: the bulk
+                // data is the value field as it is.
+                let uri = self.uri(element);
+                vr = if uri.is_some() { element.vr } else { raw_vr };
+                asked = Some(uri);
+            } else {
+                vr = raw_vr;
+                // Bulk data of LT, ST, UC and UT is UTF-8 (§F.2.2 Note), which text that does
+                // not decode cannot be: a URI may stand for it only as UN.
+                if vr != Vr::Un {
+                    asked = Some(None);
+                }
+            }
+        }
         write!(
             self.out,
             "\"{:04X}{:04X}\":{{\"vr\":\"{}\"",
@@ -556,8 +694,21 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             // An empty element has no value of any kind (§F.2.5).
             Value::Bytes(bytes) if bytes.is_empty() => {}
             Value::Bytes(bytes) => {
-                if !self.bulk_data_uri(element, vr)? {
-                    self.values(element, vr, bytes, charset)?;
+                // The caller's URI first, for the VR written (§F.2.2 lists UN, not LO).
+                let uri_written = match asked {
+                    Some(Some(uri)) => {
+                        self.write_uri(&uri)?;
+                        true
+                    }
+                    Some(None) => false,
+                    None => self.bulk_data_uri(element, vr)?,
+                };
+                if !uri_written {
+                    if raw {
+                        self.inline_binary(bytes)?;
+                    } else {
+                        self.values(element, vr, bytes, charset)?;
+                    }
                 }
             }
             Value::Deferred(_) | Value::DeferredEncapsulated(_) => {
@@ -602,21 +753,89 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         }
     }
 
+    /// The VR to write the non-empty value field `bytes` of `element` under as `InlineBinary`,
+    /// or `None` to write its values as usual.
+    ///
+    /// Leniently, a field the `Value` form would lose bytes of — text that does not decode in
+    /// its character set, a binary field that is not a whole number of values — goes as
+    /// `InlineBinary`: under `UN`, which §F.2.2 allows it for, or in lossless mode under its own
+    /// VR. Strictly, those fail where the values are written, as before. In lossless mode, a PN
+    /// field with a value that ends with an empty component group goes under PN too.
+    fn raw_form(
+        &self,
+        element: &DataElement<'_>,
+        bytes: &[u8],
+        charset: Charset,
+    ) -> Result<Option<Vr>, Stop> {
+        let vr = element.vr;
+        if !self.strict && !carries(vr, bytes, charset) {
+            return Ok(Some(if self.lossless { vr } else { Vr::Un }));
+        }
+        if self.lossless && vr == Vr::Pn && self.empty_last_group(element, bytes, charset)? {
+            return Ok(Some(Vr::Pn));
+        }
+        Ok(None)
+    }
+
+    /// Whether one of the values of the PN field `bytes`, its padding trimmed, ends with the
+    /// component group delimiter `=` (PS3.5 §6.2.1), which the `Value` form drops. Every value is
+    /// decoded, and in strict mode checked as [`person_name`](Self::person_name) checks it, so
+    /// that strict mode fails here as it would when writing the values.
+    fn empty_last_group(
+        &self,
+        element: &DataElement<'_>,
+        bytes: &[u8],
+        charset: Charset,
+    ) -> Result<bool, Stop> {
+        let values = charset.set.split_values(Vr::Pn, bytes).unwrap_or_default();
+        let mut found = false;
+        for (index, value) in values.into_iter().enumerate() {
+            if value.is_empty() {
+                continue;
+            }
+            let text = self.decode(element, index, value, charset)?;
+            if name_groups(&text)[2].contains('=') {
+                self.nonconformant(element, Reason::TooManyGroups { index })?;
+            }
+            found |= text.ends_with('=');
+        }
+        Ok(found)
+    }
+
+    /// The value field `bytes` as `InlineBinary`, base64 (§F.2.7).
+    fn inline_binary(&mut self, bytes: &[u8]) -> Result<(), Stop> {
+        self.out.write_str(",\"InlineBinary\":\"")?;
+        let mut base64 = Base64::default();
+        base64.feed(bytes, self.out)?;
+        base64.finish(self.out)?;
+        self.out.write_char('"')?;
+        Ok(())
+    }
+
     /// Writes the `BulkDataURI` the caller chose for `element`, if any; returns whether it did.
     /// `vr` is the VR the attribute object names.
     fn bulk_data_uri(&mut self, element: &DataElement<'_>, vr: Vr) -> Result<bool, Stop> {
-        let Some(bulk_data) = self.bulk_data else {
-            return Ok(false);
-        };
         if !allows_bulk_data(vr) {
             return Ok(false);
         }
-        let Some(uri) = bulk_data(&self.path, element) else {
+        let Some(uri) = self.uri(element) else {
             return Ok(false);
         };
-        self.out.write_str(",\"BulkDataURI\":")?;
-        write_string(self.out, &uri)?;
+        self.write_uri(&uri)?;
         Ok(true)
+    }
+
+    /// The URI the caller's callback chooses for `element`, if there is a callback.
+    fn uri(&self, element: &DataElement<'_>) -> Option<String> {
+        self.bulk_data
+            .and_then(|bulk_data| bulk_data(&self.path, element))
+    }
+
+    /// Writes `uri` as the `BulkDataURI` member.
+    fn write_uri(&mut self, uri: &str) -> Result<(), Stop> {
+        self.out.write_str(",\"BulkDataURI\":")?;
+        write_string(self.out, uri)?;
+        Ok(())
     }
 
     /// A sequence's items as nested objects (§F.2.2), none for an empty sequence (§F.2.5).
@@ -707,14 +926,7 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             }),
             // OB, OD, OF, OL, OV, OW, UN, and any VR a later edition adds: the value field as
             // base64 (§F.2.7).
-            _ => {
-                self.out.write_str(",\"InlineBinary\":\"")?;
-                let mut base64 = Base64::default();
-                base64.feed(bytes, self.out)?;
-                base64.finish(self.out)?;
-                self.out.write_char('"')?;
-                Ok(())
-            }
+            _ => self.inline_binary(bytes),
         }
     }
 
@@ -770,6 +982,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     }
 
     /// Value number `index` decoded under `charset`; leniently, with U+FFFD for what cannot be.
+    /// (The lenient encoding writes a field with such a value as `InlineBinary` instead, so that
+    /// replacement is not written.)
     fn decode<'v>(
         &self,
         element: &DataElement<'_>,
@@ -777,20 +991,7 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         value: &'v [u8],
         charset: Charset,
     ) -> Result<Cow<'v, str>, Stop> {
-        let set = match charset.set {
-            SpecificCharacterSet::Unsupported if !value.contains(&ESC) => match charset.initial {
-                // Code extensions, but no escape sequence in this value: it is all in the
-                // repertoire value 1 of (0008,0005) names, which is in effect at the start of
-                // every value (PS3.5 §6.1.2.5.3) — JIS X 0201 for `ISO 2022 IR 13`, where
-                // 05/12 is YEN SIGN and 07/14 OVERLINE.
-                Some(initial) => initial,
-                // A term the standard does not define is taken to keep ASCII as is. Anything
-                // else in it is beyond this library.
-                None if value.is_ascii() => SpecificCharacterSet::Default,
-                None => SpecificCharacterSet::Unsupported,
-            },
-            set => set,
-        };
+        let set = value_set(value, charset);
         match set.decode(value) {
             Ok(text) => Ok(text),
             // Decoding reports no `Unencodable`; an offset is all either has to tell.
@@ -979,6 +1180,83 @@ impl Charset {
 
 /// The ESCAPE that starts an ISO 2022 escape sequence.
 const ESC: u8 = 0x1B;
+
+/// The character set the text `value` is decoded in, in a data set of `charset`.
+fn value_set(value: &[u8], charset: Charset) -> SpecificCharacterSet {
+    match charset.set {
+        SpecificCharacterSet::Unsupported if !value.contains(&ESC) => match charset.initial {
+            // Code extensions, but no escape sequence in this value: it is all in the
+            // repertoire value 1 of (0008,0005) names, which is in effect at the start of
+            // every value (PS3.5 §6.1.2.5.3) — JIS X 0201 for `ISO 2022 IR 13`, where
+            // 05/12 is YEN SIGN and 07/14 OVERLINE.
+            Some(initial) => initial,
+            // A term the standard does not define is taken to keep ASCII as is. Anything
+            // else in it is beyond this library.
+            None if value.is_ascii() => SpecificCharacterSet::Default,
+            None => SpecificCharacterSet::Unsupported,
+        },
+        set => set,
+    }
+}
+
+/// The character-string VRs, whose values the encoding decodes as text (PS3.18 Table F.2.3-1).
+const fn is_text(vr: Vr) -> bool {
+    matches!(
+        vr,
+        Vr::Ae
+            | Vr::As
+            | Vr::Cs
+            | Vr::Da
+            | Vr::Ds
+            | Vr::Dt
+            | Vr::Is
+            | Vr::Lo
+            | Vr::Lt
+            | Vr::Pn
+            | Vr::Sh
+            | Vr::St
+            | Vr::Tm
+            | Vr::Uc
+            | Vr::Ui
+            | Vr::Ur
+            | Vr::Ut
+    )
+}
+
+/// The size of one value of the binary VRs the encoding writes as `Value` numbers or tags
+/// (PS3.5 Table 6.2-1).
+const fn value_size(vr: Vr) -> Option<usize> {
+    match vr {
+        Vr::Us | Vr::Ss => Some(2),
+        Vr::At | Vr::Ul | Vr::Sl | Vr::Fl => Some(4),
+        Vr::Uv | Vr::Sv | Vr::Fd => Some(8),
+        _ => None,
+    }
+}
+
+/// Whether the `Value` form carries every byte of the value field `bytes` of `vr`, in a data
+/// set of `charset`, as far as the encoding can tell: false for text that does not decode in
+/// its character set ([`Reason::InvalidText`], [`Reason::UnsupportedCharacterSet`]) and for a
+/// binary field that is not a whole number of values ([`Reason::LengthNotMultiple`]).
+fn carries(vr: Vr, bytes: &[u8], charset: Charset) -> bool {
+    if let Some(size) = value_size(vr) {
+        return bytes.len().is_multiple_of(size);
+    }
+    if !is_text(vr) {
+        return true;
+    }
+    let charset = if vr.uses_specific_character_set() {
+        charset
+    } else {
+        Charset::known(SpecificCharacterSet::Default)
+    };
+    charset
+        .set
+        .split_values(vr, bytes)
+        .unwrap_or_default()
+        .into_iter()
+        .all(|value| value_set(value, charset).decode(value).is_ok())
+}
 
 /// A slice of exactly `N` bytes as an array.
 fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], fmt::Error> {

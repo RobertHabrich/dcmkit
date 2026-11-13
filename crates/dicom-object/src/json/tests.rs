@@ -38,9 +38,37 @@ fn attribute(element: DataElement<'static>) -> JsonValue {
     object[key.as_str()].take()
 }
 
+/// The lossless encoding of one element, parsed: its attribute object.
+fn lossless_attribute(element: DataElement<'static>) -> JsonValue {
+    let key = key(element.tag);
+    let set = dataset([element]);
+    let text = Json::dataset(&set)
+        .lossless()
+        .to_json()
+        .expect("lenient never fails");
+    let mut object: JsonValue =
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+    object[key.as_str()].take()
+}
+
 /// The strict encoding's error for one element.
 fn strict_error(element: DataElement<'static>) -> (Tag, Vr, Reason) {
-    match Json::dataset(&dataset([element])).strict().to_json() {
+    value_error(Json::dataset(&dataset([element])).strict().to_json())
+}
+
+/// The strict and lossless encoding's error for one element.
+fn strict_lossless_error(element: DataElement<'static>) -> (Tag, Vr, Reason) {
+    value_error(
+        Json::dataset(&dataset([element]))
+            .strict()
+            .lossless()
+            .to_json(),
+    )
+}
+
+/// The tag, VR and reason of a top-level [`JsonError::Value`].
+fn value_error(result: Result<String, JsonError>) -> (Tag, Vr, Reason) {
+    match result {
         Err(JsonError::Value {
             path,
             tag,
@@ -565,44 +593,38 @@ fn attribute_tags_are_eight_uppercase_hex_digits() {
 }
 
 #[test]
-fn a_binary_value_of_partial_length_keeps_its_whole_values_or_strictly_fails() {
+fn a_binary_value_of_partial_length_is_inline_binary_or_strictly_fails() {
     // Covers: REQ-OBJ-0013
+    // No `Value` holds the partial value: by default UN with the whole value field as
+    // InlineBinary (§F.2.2, §F.2.7), lossless under its own VR, strictly an error.
     let cases = [
-        (Vr::Us, vec![1, 0, 2], json!([1]), 2),
-        (Vr::Ul, vec![1, 0, 0], JsonValue::Null, 4),
-        (
-            Vr::Fd,
-            [&1.0_f64.to_le_bytes()[..], &[0]].concat(),
-            json!([1]),
-            8,
-        ),
-        (
-            Vr::At,
-            vec![0x10, 0, 0x10, 0, 0x20, 0],
-            json!(["00100010"]),
-            4,
-        ),
+        (Vr::Us, vec![1, 0, 2], 2),
+        (Vr::Ss, vec![1], 2),
+        (Vr::Ul, vec![1, 0], 4),
+        (Vr::Sl, vec![1, 0, 0, 0, 2, 0], 4),
+        (Vr::Fl, vec![0, 0, 0x80, 0x3F, 9], 4),
+        (Vr::Fd, [&1.0_f64.to_le_bytes()[..], &[0]].concat(), 8),
+        (Vr::Sv, vec![1; 7], 8),
+        (Vr::Uv, vec![1; 9], 8),
+        (Vr::At, vec![0x10, 0, 0x10, 0, 0x20, 0], 4),
     ];
-    for (vr, value, expected, size) in cases {
+    let tag = tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR;
+    for (vr, value, size) in cases {
         let length = value.len();
-        let lenient = attribute(element(
-            tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
-            vr,
-            value.clone(),
-        ));
-        assert_eq!(lenient["Value"], expected, "{vr:?}");
+        let encoded = base64(&value);
         assert_eq!(
-            strict_error(element(
-                tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
-                vr,
-                value
-            )),
-            (
-                tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
-                vr,
-                Reason::LengthNotMultiple { length, size }
-            ),
+            attribute(element(tag, vr, value.clone())),
+            json!({"vr": "UN", "InlineBinary": encoded}),
+            "{vr:?}"
         );
+        assert_eq!(
+            lossless_attribute(element(tag, vr, value.clone())),
+            json!({"vr": vr.code(), "InlineBinary": encoded}),
+            "{vr:?}"
+        );
+        let expected = (tag, vr, Reason::LengthNotMultiple { length, size });
+        assert_eq!(strict_error(element(tag, vr, value.clone())), expected);
+        assert_eq!(strict_lossless_error(element(tag, vr, value)), expected);
     }
 }
 
@@ -717,39 +739,143 @@ fn text_is_decoded_under_the_specific_character_set_inherited_or_overridden_by_i
     );
 }
 
-#[test]
-fn undecodable_text_is_replaced_or_strictly_an_error() {
-    // Covers: REQ-OBJ-0013
-    // A CS is never charset-decoded (PS3.5 §6.1.2.3): 0xFC is not in its repertoire.
-    let set = dataset([
-        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 100"),
-        element(tags::BODY_PART_EXAMINED, Vr::Cs, *b"HEAD\\F\xFCSS"),
-    ]);
+/// The charset, tag, VR, value and strict reason of an undecodable text case.
+type UndecodableCase = (&'static [u8], Tag, Vr, &'static [u8], Reason);
+
+/// One case of `undecodable_text_is_inline_binary_or_strictly_an_error`: `value` of `vr` under
+/// the Specific Character Set `charset` (none if empty), which strict mode refuses for `reason`.
+fn undecodable_case(charset: &[u8], tag: Tag, vr: Vr, value: &[u8], reason: Reason) {
+    let with = |elements: Vec<DataElement<'static>>| {
+        let mut set = dataset(elements);
+        if !charset.is_empty() {
+            set.insert(element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, charset));
+        }
+        set
+    };
+    let set = with(vec![element(tag, vr, value)]);
+    let key = key(tag);
+    let encoded = base64(value);
     assert_eq!(
-        parsed(&set)["00180015"]["Value"],
-        json!(["HEAD", "F\u{FFFD}SS"])
+        parsed(&set)[key.as_str()],
+        json!({"vr": "UN", "InlineBinary": encoded}),
+        "{vr:?} {value:?}"
     );
-    assert!(matches!(
-        Json::dataset(&set).strict().to_json(),
+    let lossless = Json::dataset(&set).lossless().to_json().expect("lenient");
+    let object: JsonValue = serde_json::from_str(&lossless).expect("JSON");
+    assert_eq!(
+        object[key.as_str()],
+        json!({"vr": vr.code(), "InlineBinary": encoded}),
+        "{vr:?} {value:?}"
+    );
+    for json in [
+        Json::dataset(&set).strict(),
+        Json::dataset(&set).strict().lossless(),
+    ] {
+        match json.to_json() {
+            Err(JsonError::Value {
+                tag: at,
+                vr: of,
+                reason: why,
+                ..
+            }) => assert_eq!((at, of, why), (tag, vr, reason)),
+            other => panic!("{vr:?} {value:?}: expected a value error, got {other:?}"),
+        }
+    }
+
+    // Inside a sequence item, which inherits the character set.
+    let item = dataset([element(tag, vr, value)]);
+    let nested = with(vec![DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![Dataset::new(), item],
+    )]);
+    assert_eq!(
+        parsed(&nested)["00081140"]["Value"][1][key.as_str()],
+        json!({"vr": "UN", "InlineBinary": encoded}),
+        "{vr:?} {value:?}"
+    );
+    let lossless = Json::dataset(&nested)
+        .lossless()
+        .to_json()
+        .expect("lenient");
+    let object: JsonValue = serde_json::from_str(&lossless).expect("JSON");
+    assert_eq!(
+        object["00081140"]["Value"][1][key.as_str()],
+        json!({"vr": vr.code(), "InlineBinary": encoded}),
+        "{vr:?} {value:?}"
+    );
+    match Json::dataset(&nested).strict().lossless().to_json() {
         Err(JsonError::Value {
-            reason: Reason::InvalidText {
+            path, reason: why, ..
+        }) => {
+            assert_eq!(path, [(tags::REFERENCED_IMAGE_SEQUENCE, 1)]);
+            assert_eq!(why, reason);
+        }
+        other => panic!("{vr:?} {value:?}: expected a value error, got {other:?}"),
+    }
+}
+
+#[test]
+fn undecodable_text_is_inline_binary_or_strictly_an_error() {
+    // Covers: REQ-OBJ-0013
+    // Text outside its repertoire (§F.2.3) is no JSON string: by default the element is UN with
+    // its whole value field, padding included, as InlineBinary (§F.2.2, §F.2.7); lossless under
+    // its own VR; strictly an error, lossless or not.
+    let cases: [UndecodableCase; 5] = [
+        // A CS is never charset-decoded (PS3.5 §6.1.2.3): 0xFC is not in its repertoire.
+        (
+            b"ISO_IR 100",
+            tags::BODY_PART_EXAMINED,
+            Vr::Cs,
+            b"HEAD\\F\xFCSS",
+            Reason::InvalidText {
                 index: 1,
-                offset: 1
+                offset: 1,
             },
-            ..
-        })
-    ));
+        ),
+        // Malformed UTF-8 under ISO_IR 192.
+        (
+            b"ISO_IR 192",
+            tags::PATIENT_ID,
+            Vr::Lo,
+            b"A\xC3 ",
+            Reason::InvalidText {
+                index: 0,
+                offset: 1,
+            },
+        ),
+        // Not in the default repertoire.
+        (
+            b"",
+            tags::IMAGE_COMMENTS,
+            Vr::Lt,
+            b"caf\xE9",
+            Reason::InvalidText {
+                index: 0,
+                offset: 3,
+            },
+        ),
+        // A character set this library cannot decode: escape sequences under values not all
+        // ISO 2022 terms, and bytes beyond ASCII under a term the standard does not define.
+        (
+            b"ISO 2022 IR 6\\GB18030",
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            b"Yamada=\x1B$B;3ED\x1B(B",
+            Reason::UnsupportedCharacterSet { index: 0 },
+        ),
+        (
+            b"ISO_IR 999",
+            tags::INSTITUTION_NAME,
+            Vr::Lo,
+            b"ACME\\K\xF6ln ",
+            Reason::UnsupportedCharacterSet { index: 1 },
+        ),
+    ];
+    for (charset, tag, vr, value, reason) in cases {
+        undecodable_case(charset, tag, vr, value, reason);
+    }
 
-    // Malformed UTF-8 under ISO_IR 192.
-    let set = dataset([
-        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"ISO_IR 192"),
-        element(tags::PATIENT_ID, Vr::Lo, *b"A\xC3"),
-    ]);
-    assert_eq!(parsed(&set)["00100020"]["Value"], json!(["A\u{FFFD}"]));
-    assert!(Json::dataset(&set).strict().to_json().is_err());
-
-    // A character set this library cannot decode: ASCII is still ASCII; anything else is
-    // replaced, or strictly an error.
+    // ASCII is still ASCII under a character set this library cannot decode.
     let set = dataset([
         element(
             tags::SPECIFIC_CHARACTER_SET,
@@ -760,25 +886,250 @@ fn undecodable_text_is_replaced_or_strictly_an_error() {
     ]);
     assert_eq!(parsed(&set)["00100020"]["Value"], json!(["ID42"]));
     assert!(Json::dataset(&set).strict().to_json().is_ok());
-    let set = dataset([
-        element(
-            tags::SPECIFIC_CHARACTER_SET,
-            Vr::Cs,
-            *b"ISO 2022 IR 6\\GB18030",
+}
+
+#[test]
+fn lossless_keeps_person_names_that_end_with_an_empty_group() {
+    // Covers: REQ-OBJ-0013
+    // The `Value` form drops trailing empty component groups (PS3.5 §6.2): lossless writes such
+    // a field as InlineBinary under PN; by default it keeps the `Value` form (or none at all).
+    let tag = tags::PATIENT_NAME;
+    for (field, default) in [
+        (&b"="[..], json!({"vr": "PN"})),
+        (b"==", json!({"vr": "PN"})),
+        (b"=\\=", json!({"vr": "PN"})),
+        (b"= ", json!({"vr": "PN"})),
+        (
+            b"=\\DOE ",
+            json!({"vr": "PN", "Value": [null, {"Alphabetic": "DOE"}]}),
         ),
-        element(tags::PATIENT_NAME, Vr::Pn, *b"Yamada=\x1B$B;3ED\x1B(B"),
-    ]);
+        (
+            b"DOE^J=",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "DOE^J"}]}),
+        ),
+        (
+            b"DOE\\A=B=",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "DOE"}, {"Alphabetic": "A", "Ideographic": "B"}]}),
+        ),
+    ] {
+        assert_eq!(attribute(element(tag, Vr::Pn, field)), default, "{field:?}");
+        assert_eq!(
+            lossless_attribute(element(tag, Vr::Pn, field)),
+            json!({"vr": "PN", "InlineBinary": base64(field)}),
+            "{field:?}"
+        );
+        // Strictly too: a trailing empty group is conformant.
+        let text = Json::dataset(&dataset([element(tag, Vr::Pn, field)]))
+            .strict()
+            .lossless()
+            .to_json()
+            .expect("conformant");
+        assert!(text.contains("\"InlineBinary\""), "{text}");
+    }
+    // Names without a trailing empty group keep the `Value` form, lossless too.
+    for (field, expected) in [
+        (&b"DOE^JOHN"[..], json!([{"Alphabetic": "DOE^JOHN"}])),
+        (b"DOE\\", json!([{"Alphabetic": "DOE"}, null])),
+        (b"=X", json!([{"Ideographic": "X"}])),
+        (
+            b"A=B=C",
+            json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C"}]),
+        ),
+    ] {
+        assert_eq!(
+            lossless_attribute(element(tag, Vr::Pn, field)),
+            json!({"vr": "PN", "Value": expected}),
+            "{field:?}"
+        );
+    }
+    // Inside a sequence item.
+    let item = dataset([element(tag, Vr::Pn, *b"DOE^J=")]);
+    let set = dataset([DataElement::sequence(
+        tags::REFERENCED_PATIENT_SEQUENCE,
+        vec![item],
+    )]);
+    let text = Json::dataset(&set).lossless().to_json().expect("lenient");
     assert_eq!(
-        parsed(&set)["00100010"]["Value"],
-        json!([{"Alphabetic": "Yamada", "Ideographic": "\u{1B}$B;3ED\u{1B}(B"}])
+        text,
+        r#"{"00081120":{"vr":"SQ","Value":[{"00100010":{"vr":"PN","InlineBinary":"RE9FXko9"}}]}}"#
     );
-    assert!(matches!(
-        Json::dataset(&set).strict().to_json(),
-        Err(JsonError::Value {
-            reason: Reason::UnsupportedCharacterSet { index: 0 },
-            ..
-        })
-    ));
+    // Strict and lossless still fails on a value strict mode refuses, whatever the other values.
+    for (field, reason) in [
+        (
+            &b"=\\\xFF"[..],
+            Reason::InvalidText {
+                index: 1,
+                offset: 0,
+            },
+        ),
+        (b"A=B=C=D=", Reason::TooManyGroups { index: 0 }),
+    ] {
+        assert_eq!(
+            strict_lossless_error(element(tag, Vr::Pn, field)),
+            (tag, Vr::Pn, reason),
+            "{field:?}"
+        );
+    }
+}
+
+#[test]
+fn lossless_changes_nothing_else() {
+    // Covers: REQ-OBJ-0013
+    // Values the model carries, and a value of a kind its VR cannot hold, are written as by
+    // default.
+    let set = dataset([
+        element(tags::PATIENT_NAME, Vr::Pn, *b"DOE^JOHN=\\"),
+        element(tags::PATIENT_ID, Vr::Lo, *b"  ID42 "),
+        element(tags::SLICE_THICKNESS, Vr::Ds, *b"n/a "),
+        element(tags::ROWS, Vr::Us, 512_u16.to_le_bytes()),
+        element(tags::TIME_RANGE, Vr::Fd, f64::NAN.to_le_bytes()),
+        element(tags::REFERENCED_IMAGE_SEQUENCE, Vr::Sq, *b"\x01\x02"),
+        element(tags::PIXEL_DATA, Vr::Ow, vec![0; 6]),
+    ]);
+    let default = Json::dataset(&set).to_json().expect("lenient");
+    assert_eq!(
+        Json::dataset(&set).lossless().to_json().expect("lenient"),
+        {
+            // Only the name with its empty group differs.
+            default.replace(
+                r#"{"vr":"PN","Value":[{"Alphabetic":"DOE^JOHN"},null]}"#,
+                &format!(
+                    r#"{{"vr":"PN","InlineBinary":"{}"}}"#,
+                    base64(b"DOE^JOHN=\\")
+                ),
+            )
+        }
+    );
+    assert!(default.contains(r#""00081140":{"vr":"UN","InlineBinary":"AQI="}"#));
+}
+
+#[test]
+fn the_bulk_data_callback_comes_before_inline_binary_for_the_vr_written() {
+    // Covers: REQ-OBJ-0013
+    // Asked once per element. A VR whose bulk data is the value field (§F.2.2: DS, UL, …) keeps
+    // the VR with a URI; LO has no BulkDataURI and LT's bulk data is UTF-8 (§F.2.2 Note), so by
+    // default they are asked as for UN, and lossless not at all.
+    let set = dataset([
+        element(tags::PATIENT_ID, Vr::Lo, *b"ID\xFC "),
+        element(tags::SLICE_THICKNESS, Vr::Ds, *b"1.5\xFF"),
+        element(tags::IMAGE_COMMENTS, Vr::Lt, *b"caf\xE9"),
+        element(
+            tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+            Vr::Ul,
+            *b"\x01\x00",
+        ),
+    ]);
+    let asked = RefCell::new(Vec::new());
+    let answer = RefCell::new(true);
+    let callback = |_: &[(Tag, usize)], element: &DataElement<'_>| {
+        asked.borrow_mut().push((element.tag, element.vr));
+        answer
+            .borrow()
+            .then(|| format!("bulk/{}", key(element.tag)))
+    };
+    let all = [
+        (tags::PATIENT_ID, Vr::Lo),
+        (tags::SLICE_THICKNESS, Vr::Ds),
+        (tags::IMAGE_COMMENTS, Vr::Lt),
+        (tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR, Vr::Ul),
+    ];
+    let text = Json::dataset(&set)
+        .bulk_data(&callback)
+        .to_json()
+        .expect("lenient");
+    assert_eq!(
+        text,
+        concat!(
+            r#"{"00100020":{"vr":"UN","BulkDataURI":"bulk/00100020"},"#,
+            r#""00180050":{"vr":"DS","BulkDataURI":"bulk/00180050"},"#,
+            r#""00204000":{"vr":"UN","BulkDataURI":"bulk/00204000"},"#,
+            r#""00281101":{"vr":"UL","BulkDataURI":"bulk/00281101"}}"#
+        )
+    );
+    assert_eq!(asked.take(), all, "once each, the element as it is");
+
+    // No URI: InlineBinary under UN, still asked once.
+    *answer.borrow_mut() = false;
+    let text = Json::dataset(&set)
+        .bulk_data(&callback)
+        .to_json()
+        .expect("lenient");
+    assert_eq!(
+        text,
+        concat!(
+            r#"{"00100020":{"vr":"UN","InlineBinary":"SUT8IA=="},"#,
+            r#""00180050":{"vr":"UN","InlineBinary":"MS41/w=="},"#,
+            r#""00204000":{"vr":"UN","InlineBinary":"Y2Fm6Q=="},"#,
+            r#""00281101":{"vr":"UN","InlineBinary":"AQA="}}"#
+        )
+    );
+    assert_eq!(asked.take(), all);
+
+    // Lossless: each under its own VR; LO and LT are not asked.
+    *answer.borrow_mut() = true;
+    let text = Json::dataset(&set)
+        .lossless()
+        .bulk_data(&callback)
+        .to_json()
+        .expect("lenient");
+    assert_eq!(
+        text,
+        concat!(
+            r#"{"00100020":{"vr":"LO","InlineBinary":"SUT8IA=="},"#,
+            r#""00180050":{"vr":"DS","BulkDataURI":"bulk/00180050"},"#,
+            r#""00204000":{"vr":"LT","InlineBinary":"Y2Fm6Q=="},"#,
+            r#""00281101":{"vr":"UL","BulkDataURI":"bulk/00281101"}}"#
+        )
+    );
+    assert_eq!(
+        asked.take(),
+        [
+            (tags::SLICE_THICKNESS, Vr::Ds),
+            (tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR, Vr::Ul)
+        ]
+    );
+}
+
+#[test]
+fn the_vr_lists_of_carries_match_the_values_written() {
+    // Covers: REQ-OBJ-0013
+    // `is_text` and `value_size` must name the VRs `values` writes as text and as fixed-size
+    // binary values: a non-empty field of each is written as `Value`, a field of any other VR
+    // as InlineBinary, and a fixed-size one of partial length falls back to UN.
+    for &vr in Vr::ALL {
+        if vr == Vr::Sq {
+            continue;
+        }
+        let attribute = attribute_of(vr, b"12345678".to_vec());
+        let valued = attribute.get("Value").is_some();
+        assert_eq!(
+            valued,
+            super::is_text(vr) || super::value_size(vr).is_some(),
+            "{vr:?}: {attribute}"
+        );
+        assert!(
+            !(super::is_text(vr) && super::value_size(vr).is_some()),
+            "{vr:?}"
+        );
+        if let Some(size) = super::value_size(vr) {
+            let partial = vec![0; size + 1];
+            assert_eq!(
+                attribute_of(vr, partial)["vr"],
+                "UN",
+                "{vr:?} of {size} bytes per value"
+            );
+            assert_eq!(
+                attribute_of(vr, vec![0; size * 2])["vr"],
+                vr.code(),
+                "{vr:?} of {size} bytes per value"
+            );
+        }
+    }
+}
+
+/// The lenient attribute object of a private element of `vr` and `value`.
+fn attribute_of(vr: Vr, value: Vec<u8>) -> JsonValue {
+    attribute(element(Tag::new(0x0011, 0x1010), vr, value))
 }
 
 #[test]
@@ -1035,7 +1386,8 @@ fn iso_2022_values_without_escapes_are_in_the_repertoire_value_1_names() {
     );
     assert!(Json::dataset(&set).strict().to_json().is_ok());
 
-    // Under values not all ISO 2022 terms, an escape sequence is beyond this library.
+    // Under values not all ISO 2022 terms, an escape sequence is beyond this library: the value
+    // field goes as it is.
     let set = dataset([
         element(
             tags::SPECIFIC_CHARACTER_SET,
@@ -1045,8 +1397,8 @@ fn iso_2022_values_without_escapes_are_in_the_repertoire_value_1_names() {
         element(tags::IMAGE_COMMENTS, Vr::Lt, *b"~\x1B$B;3ED\x1B(J~"),
     ]);
     assert_eq!(
-        parsed(&set)["00204000"]["Value"],
-        json!(["~\u{1B}$B;3ED\u{1B}(J~"])
+        parsed(&set)["00204000"],
+        json!({"vr": "UN", "InlineBinary": base64(b"~\x1B$B;3ED\x1B(J~")})
     );
     assert!(matches!(
         Json::dataset(&set).strict().to_json(),
@@ -1150,7 +1502,8 @@ proptest! {
     ) {
         // Covers: REQ-OBJ-0013
         // Arbitrary bytes under each dictionary tag's VR: lenient encoding never fails, and the
-        // output is valid JSON with one attribute object per element.
+        // output is valid JSON with one attribute object per element, under its VR or, as
+        // InlineBinary for a value field the model cannot carry, UN.
         let mut set = Dataset::new();
         for (&index, value) in &picks {
             let entry = &dicom_dictionary::entries()[index];
@@ -1179,7 +1532,12 @@ proptest! {
         for element in expected {
             let key = key(element.tag);
             let attribute = &object[&key];
-            prop_assert_eq!(attribute["vr"].as_str(), Some(element.vr.code()));
+            let vr = attribute["vr"].as_str();
+            prop_assert!(
+                vr == Some(element.vr.code())
+                    || (vr == Some("UN") && attribute.get("InlineBinary").is_some()),
+                "{} {:?}: {}", key, element, text
+            );
             // "vr", and at most one of "Value", "BulkDataURI" and "InlineBinary" (§F.2.2).
             prop_assert!(attribute.as_object().expect("an object").len() <= 2, "{}", text);
             // Ascending keys (§F.2.2), in the order written.

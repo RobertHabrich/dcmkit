@@ -315,8 +315,9 @@ fn sequences() {
 fn non_conformant_values_leniently() {
     // Covers: REQ-OBJ-0013
     // Each lenient mapping: a DS and an IS that are no numbers as strings (§F.2.3), NaN and an
-    // infinity as strings, a byte outside the repertoire as U+FFFD, a UL of six bytes as its one
-    // whole value. Strictly, the first in tag order fails.
+    // infinity as strings; a CS with a byte outside its repertoire and a UL of six bytes, which
+    // no `Value` carries, as UN with their value field as InlineBinary (§F.2.2, §F.2.7).
+    // Strictly, the first in tag order fails.
     let set = with_sop_common([
         text(tags::SLICE_THICKNESS, Vr::Ds, "n/a\\1.5"),
         text(tags::INSTANCE_NUMBER, Vr::Is, "1.0"),
