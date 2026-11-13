@@ -58,6 +58,9 @@ starts from, `<branch>` the issue's branch name `<type>/<issue>-<slug>`.
      `gh pr create --head <branch> --base main --body-file …` (`Closes #NN`);
    - add `ci:cross` for a platform-sensitive change, and start the Miri job on the branch for one
      that adds or changes `unsafe` code ([git workflow](../../docs/process/git-workflow.md));
+   - for a change to writing, encoding, transcoding or `dcmconv`, create the PR with
+     `--label ci:interop`, so CI has DCMTK and pydicom read the corpus outputs (a label added
+     later counts only from the next push or re-run);
    - switch Auto-fix on, file the follow-ups as issues, and send the summary in chat.
 
    The owner's next reply merges the PR on green, unless it objects

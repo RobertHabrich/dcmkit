@@ -69,6 +69,11 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   (`.github/workflows/cross.yml`, #109). For a platform-sensitive change (paths, file I/O, line
   endings, `cfg(windows)`/`cfg(unix)`), Claude adds the **`ci:cross`** label to the PR, which runs
   them before merge; merge then also waits for those checks.
+- **Interop** (DCMTK and pydicom reading every file the corpus run writes, #43) runs in the
+  `corpus` job weekly, on demand, and on PRs labelled **`ci:interop`**, which Claude adds to a PR
+  touching writing, encoding, transcoding or `dcmconv`, when creating it (`gh pr create --label
+  ci:interop`). The job reads the PR's labels when it runs, so a label given at creation is
+  enough; one added later counts from the next push or re-run, as adding it starts no run.
 - **Miri** runs monthly, on demand, and after `Cargo.lock` changes on `main`, never on a PR
   (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
