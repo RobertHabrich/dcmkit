@@ -19,7 +19,7 @@
 - statement: The library shall validate a UID as a sequence of numeric components separated by "." with a total length of at most 64 characters, where each component is a non-negative integer without leading zeros (a single "0" is permitted), and the first component is 0, 1, or 2.
 
 ## REQ-CORE-0004 — UID generation
-- status: draft
+- status: implemented
 - milestone: 0.2
 - reference: PS3.5 §9, Annex B
-- statement: The library shall generate globally unique UIDs under a caller-supplied organization root (defaulting to a root registered for this implementation), never exceeding 64 characters, with a suffix that is unique across processes and time.
+- statement: The library shall generate globally unique UIDs, by default in the UUID-derived form "2.25.<decimal UUID>" (PS3.5 §B.2) and otherwise under a caller-supplied organization root with a random suffix (PS3.5 §B.1), never exceeding 64 characters, with a suffix that is unique across processes and time.
