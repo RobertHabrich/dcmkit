@@ -15,6 +15,9 @@ dicom-object = { path = "../dicom-object", version = "0.0.0" }
 thiserror = "2"
 
 [dev-dependencies]
+# The oracle of the edit property test, shared with the corpus harness: unpublished, so path
+# only, which publishing strips (deny.toml allows it: allow-wildcard-paths).
+dicom-edit-oracle = { path = "../dicom-edit-oracle" }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 proptest = "1"
 
