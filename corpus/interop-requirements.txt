@@ -1,0 +1,5 @@
+# pydicom for `cargo xtask corpus test --interop` (corpus/README.md, "Interoperability"), pinned
+# with the SHA-256 of its wheel from PyPI. pydicom has no required dependencies.
+# pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt
+pydicom==3.0.2 \
+    --hash=sha256:abf971a5440f84dbaf42c4b6758e30e62480902584f8b270b9a5d146e278a07b

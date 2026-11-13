@@ -18,10 +18,11 @@ use dicom_encoding::{ByteOrder, Length, TransferSyntax, implicit_vr, uses_long_l
 use dicom_object::{DataElement, Dataset, DicomFile, Value};
 use dicom_parser::{Token, TokenReader, TranscodeError, WriteOptions, read_file, transcode};
 
+use crate::interop::Sink;
 use crate::roundtrip;
 
 /// The uncompressed transfer syntaxes, every pair of which converts.
-const UNCOMPRESSED: [TransferSyntax; 4] = [
+pub const UNCOMPRESSED: [TransferSyntax; 4] = [
     TransferSyntax::ImplicitVrLittleEndian,
     TransferSyntax::ExplicitVrLittleEndian,
     TransferSyntax::ExplicitVrBigEndian,
@@ -64,8 +65,8 @@ impl Findings {
 }
 
 /// Takes `file`, read from `original`, through every pair, or `None` if its transfer syntax is
-/// not one of the four.
-pub fn run(original: &[u8], file: &DicomFile<'_>) -> Option<Findings> {
+/// not one of the four. Every file written goes to `sink`.
+pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Option<Findings> {
     let source = file.meta.transfer_syntax()?;
     if !UNCOMPRESSED.contains(&source) {
         return None;
@@ -73,7 +74,13 @@ pub fn run(original: &[u8], file: &DicomFile<'_>) -> Option<Findings> {
     let mut findings = Findings::default();
     let options = WriteOptions::pass_through();
     let baseline = match transcode(file, source, options) {
-        Ok(baseline) => baseline,
+        Ok(baseline) => {
+            sink.keep(
+                || format!("transcode to its own {}", name(source)),
+                &baseline,
+            );
+            baseline
+        }
         Err(e) => {
             findings.problems.push(format!("to its own syntax: {e}"));
             return Some(findings);
@@ -96,7 +103,7 @@ pub fn run(original: &[u8], file: &DicomFile<'_>) -> Option<Findings> {
     }
 
     for target in UNCOMPRESSED.into_iter().filter(|&t| t != source) {
-        if let Err(why) = trip(file, source, target, &baseline, &mut findings) {
+        if let Err(why) = trip(file, source, target, &baseline, &mut findings, sink) {
             findings
                 .problems
                 .push(format!("{} -> {}: {why}", name(source), name(target)));
@@ -112,8 +119,10 @@ fn trip(
     target: TransferSyntax,
     baseline: &[u8],
     findings: &mut Findings,
+    sink: &mut Sink<'_>,
 ) -> Result<(), String> {
     let options = WriteOptions::pass_through();
+    let (from, to) = (name(source), name(target));
     let directory = is_directory(file);
     let there = match (transcode(file, target, options), directory) {
         (Err(TranscodeError::MediaStorageDirectory), true) => {
@@ -124,6 +133,7 @@ fn trip(
         (Ok(there), false) => there,
         (Err(e), false | true) => return Err(format!("there: {e}")),
     };
+    sink.keep(|| format!("transcode {from} -> {to}"), &there);
     let read_there = read_file(&there).map_err(|e| format!("reading there: {e}"))?;
     if read_there.meta.transfer_syntax() != Some(target) {
         return Err("(0002,0010) does not name the target".to_owned());
@@ -143,6 +153,7 @@ fn trip(
         .map_err(|why| format!("there: {why}"))?;
 
     let back = transcode(&read_there, source, options).map_err(|e| format!("back: {e}"))?;
+    sink.keep(|| format!("transcode {from} -> {to} -> {from}"), &back);
     if !drops_vrs {
         return match roundtrip::compare(source, &back, baseline) {
             roundtrip::Outcome::Exact => {
@@ -159,8 +170,16 @@ fn trip(
     same_values(&file.dataset, &read_back.dataset, Vrs::FromImplicit, "")
         .map_err(|why| format!("back: {why}"))?;
     let there_again = transcode(&read_back, target, options).map_err(|e| format!("again: {e}"))?;
+    sink.keep(
+        || format!("transcode {from} -> {to} -> {from} -> {to}"),
+        &there_again,
+    );
     let read_again = read_file(&there_again).map_err(|e| format!("reading again: {e}"))?;
     let back_again = transcode(&read_again, source, options).map_err(|e| format!("again: {e}"))?;
+    sink.keep(
+        || format!("transcode {from} -> {to} -> {from} -> {to} -> {from}"),
+        &back_again,
+    );
     match roundtrip::compare(source, &back_again, &back) {
         roundtrip::Outcome::Exact => {
             findings.through_implicit += 1;
@@ -561,14 +580,14 @@ fn same_value(
 }
 
 /// A transfer syntax's name in a problem.
-fn name(syntax: TransferSyntax) -> &'static str {
+pub fn name(syntax: TransferSyntax) -> &'static str {
     dicom_dictionary::uid(syntax.uid()).map_or_else(|| syntax.uid(), |entry| entry.keyword)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Findings, Vrs, corrected_group_lengths_only, right_group_lengths, run, same_values,
+        Findings, Sink, Vrs, corrected_group_lengths_only, right_group_lengths, run, same_values,
         walk_group_lengths,
     };
     use dicom_core::{Tag, Vr};
@@ -610,7 +629,7 @@ mod tests {
         let file = DicomFile::new(FileMeta::default(), set.clone());
         let bytes = write_file(&file, ts, WriteOptions::pass_through()).expect("writes");
         let read = read_file(&bytes).expect("reads");
-        run(&bytes, &read).expect("an uncompressed syntax")
+        run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax")
     }
 
     #[test]
@@ -664,7 +683,7 @@ mod tests {
         let bytes =
             write_file(&file, TransferSyntax::ExplicitVrLittleEndian, options).expect("writes");
         let read = read_file(&bytes).expect("reads");
-        let found = run(&bytes, &read).expect("an uncompressed syntax");
+        let found = run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax");
         assert_eq!(found.problems, Vec::<String>::new());
         assert_eq!(found.refused, 3);
     }
@@ -949,7 +968,7 @@ mod tests {
         )
         .expect("writes");
         let read = read_file(&bytes).expect("reads");
-        let found = run(&bytes, &read).expect("an uncompressed syntax");
+        let found = run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax");
         assert_eq!(found.problems, Vec::<String>::new());
         assert_eq!(found.refused, 3);
     }

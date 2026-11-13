@@ -7,6 +7,8 @@ use dicom_encoding::{TransferSyntax, inflate};
 use dicom_object::DicomFile;
 use dicom_parser::WriteOptions;
 
+use crate::interop::Sink;
+
 /// What writing a file back produced.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -44,8 +46,8 @@ impl Outcome {
 }
 
 /// Writes `file` — read from `original` — back in its own transfer syntax with
-/// [`WriteOptions::pass_through`], and compares.
-pub fn run(original: &[u8], file: &DicomFile<'_>) -> Outcome {
+/// [`WriteOptions::pass_through`], and compares. What it writes goes to `sink`.
+pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Outcome {
     let Some(ts) = file.meta.transfer_syntax() else {
         return Outcome::Unwritable("no transfer syntax".into());
     };
@@ -53,6 +55,7 @@ pub fn run(original: &[u8], file: &DicomFile<'_>) -> Outcome {
         Ok(written) => written,
         Err(e) => return Outcome::Unwritable(e.to_string()),
     };
+    sink.keep(|| "roundtrip".to_owned(), &written);
     compare(ts, &written, original)
 }
 
