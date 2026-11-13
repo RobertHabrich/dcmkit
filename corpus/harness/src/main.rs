@@ -13,9 +13,9 @@
 //!   did, for writing or reviewing manifest entries, and never fails. Every good Part-10 file is
 //!   also cut short and damaged at a few offsets, and must read up to the defect with a
 //!   recovering read (REQ-PARSE-0012). Every file that parses is also encoded as the DICOM JSON
-//!   Model, leniently, which must succeed and give a JSON object (REQ-OBJ-0013), and decoded back
-//!   to the same elements, encoding to the same text again (REQ-OBJ-0015); see `json_trip` for
-//!   what is exempt. `--interop` keeps
+//!   Model, leniently and lossless, which must succeed and give a JSON object (REQ-OBJ-0013), and
+//!   decoded back to the same elements, encoding to the same text again (REQ-OBJ-0015); see
+//!   `json_trip` for what is exempt. `--interop` keeps
 //!   every file the round trip and the transcoding trips write, and a sample written as
 //!   `dcmconv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK (`dcmftest`,
 //!   `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of the run; a
@@ -256,7 +256,7 @@ fn test(
 }
 
 /// What is wrong with the JSON trip's outcome against the entry's `expect.json`: every file with
-/// an element the lenient encoding loses data of is listed, and a listed one that now trips
+/// an element the lossless encoding loses data of is listed, and a listed one that now trips
 /// exactly fails until its entry is updated.
 fn json_expectation(entry: &Entry, findings: &json_trip::Findings) -> Option<String> {
     let expected = match &entry.expect.json {
@@ -455,7 +455,7 @@ impl JsonTally {
     fn print(&self) {
         println!(
             "DICOM JSON Model: {} file(s) encoded and decoded back: {} exactly, {} with values \
-             the lenient encoding loses (expect.json lossy), {} that decode only without them \
+             the lossless encoding loses (expect.json lossy), {} that decode only without them \
              (expect.json skip)",
             self.files,
             self.files - self.lossy - self.skipped,
