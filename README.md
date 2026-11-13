@@ -19,6 +19,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dicom-parser` | Reading Part-10 DICOM files |
 | `tools/dcmdump` | CLI that prints the elements of a DICOM file |
 | `tools/dcmconv` | CLI that converts a DICOM file between the uncompressed transfer syntaxes |
+| `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
 

@@ -3,3 +3,6 @@
 
 # Git worktrees of sub-agents (.claude/agents/README.md).
 /.claude/worktrees/
+
+# The rendered user guide (`mdbook build docs/book`).
+/docs/book/book/

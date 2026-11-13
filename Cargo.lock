@@ -124,6 +124,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dicom-book"
+version = "0.0.0"
+dependencies = [
+ "dicom-core",
+ "dicom-dictionary",
+ "dicom-encoding",
+ "dicom-object",
+ "dicom-parser",
+]
+
+[[package]]
 name = "dicom-core"
 version = "0.0.0"
 dependencies = [
