@@ -8,6 +8,10 @@
 //! - the coverage floor needs `cargo-llvm-cov`; without it the tests run uninstrumented;
 //! - the conformance corpus needs its cache (`cargo xtask corpus fetch`), and its comparison with
 //!   DCMTK needs `DCMTK_DCMDUMP` set to the `dcmdump` of DCMTK 3.7.0, the build CI pins;
+//! - having DCMTK and pydicom read the files the corpus run writes (`--interop`) needs, besides
+//!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
+//!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on the weekly schedule, on demand,
+//!   and on pull requests labelled `ci:interop`; this gate whenever the tools are there;
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one).
 //!
 //! Miri, the fuzz smoke and the Windows and macOS legs are not part of a pull request's CI
@@ -118,15 +122,26 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
 
     if machine.has(Need::CorpusCache) {
         let parity = machine.has(Need::Dcmtk);
+        let interop = parity && machine.has(Need::Interop);
         let mut args = vec!["test".to_string()];
         if parity {
             args.push("--parity".into());
+        }
+        if interop {
+            args.push("--interop".into());
         }
         gate.step(machine, "conformance corpus", Task::Corpus(args))?;
         if !parity {
             gate.skip(
                 "the corpus's dcmdump parity with DCMTK: needs DCMTK_DCMDUMP, the dcmdump of \
                  DCMTK 3.7.0",
+            );
+        }
+        if !interop {
+            gate.skip(
+                "DCMTK and pydicom reading the files the corpus run writes: needs DCMTK_DCMDUMP \
+                 with dcmftest beside it (or DCMTK_DCMFTEST), and a Python with pydicom \
+                 (PYTHON, else python3 or python)",
             );
         }
     } else {
@@ -163,6 +178,9 @@ enum Need {
     CorpusCache,
     /// DCMTK's `dcmdump`, named in `DCMTK_DCMDUMP`.
     Dcmtk,
+    /// DCMTK's `dcmftest`, named in `DCMTK_DCMFTEST` or beside `dcmdump`, and a Python that
+    /// imports pydicom.
+    Interop,
 }
 
 /// The machine the gate runs on: what it does for a step, and what it has.
@@ -199,7 +217,38 @@ impl Machine for Local<'_> {
             Need::LlvmCov => runs(&cargo_program(), &["llvm-cov", "--version"]),
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some(),
+            Need::Interop => has_dcmftest() && has_pydicom(),
         }
+    }
+}
+
+/// Whether DCMTK's `dcmftest` is there, where the corpus harness looks for it: `DCMTK_DCMFTEST`,
+/// else beside `DCMTK_DCMDUMP`.
+fn has_dcmftest() -> bool {
+    if let Some(dcmftest) = std::env::var_os("DCMTK_DCMFTEST") {
+        // Without files it fails, but it starts.
+        return Command::new(dcmftest).output().is_ok();
+    }
+    std::env::var_os("DCMTK_DCMDUMP").is_some_and(|dcmdump| {
+        let dcmdump = Path::new(&dcmdump);
+        let mut dcmftest = dcmdump.with_file_name("dcmftest");
+        if let Some(extension) = dcmdump.extension() {
+            dcmftest.set_extension(extension);
+        }
+        dcmftest.is_file()
+    })
+}
+
+/// Whether the Python the corpus harness picks imports pydicom, isolated (`-I`) as the harness
+/// runs it: `PYTHON`, else the first of `python3` and `python` that runs.
+fn has_pydicom() -> bool {
+    let import = ["-I", "-c", "import pydicom"];
+    match std::env::var("PYTHON") {
+        Ok(python) => runs(&python, &import),
+        Err(_) => ["python3", "python"]
+            .into_iter()
+            .find(|python| runs(python, &["--version"]))
+            .is_some_and(|python| runs(python, &import)),
     }
 }
 
@@ -379,6 +428,7 @@ mod tests {
             Need::LlvmCov,
             Need::CorpusCache,
             Need::Dcmtk,
+            Need::Interop,
         ];
         let mut machine = Fake::with(&all);
         let mut gate = Gate::default();
@@ -396,7 +446,7 @@ mod tests {
                 "--fail-under-lines",
                 &floor,
             ]),
-            Task::Corpus(vec!["test".into(), "--parity".into()]),
+            Task::Corpus(vec!["test".into(), "--parity".into(), "--interop".into()]),
         ]);
         assert_eq!(machine.ran, expected);
         assert_eq!(gate.passed, expected.len());
@@ -431,6 +481,30 @@ mod tests {
         assert_eq!(machine.ran.last(), Some(&Task::Corpus(vec!["test".into()])));
         assert!(
             gate.skipped.iter().any(|s| s.contains("DCMTK_DCMDUMP")),
+            "{:?}",
+            gate.skipped
+        );
+
+        // DCMTK without pydicom: compared with DCMTK's listing, the outputs not read.
+        let mut machine = Fake::with(&[Need::CorpusCache, Need::Dcmtk]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        let parity = Task::Corpus(vec!["test".into(), "--parity".into()]);
+        assert_eq!(machine.ran.last(), Some(&parity));
+        assert_eq!(gate.skipped.len(), 3, "{:?}", gate.skipped);
+        assert!(
+            gate.skipped.last().is_some_and(|s| s.contains("pydicom")),
+            "{:?}",
+            gate.skipped
+        );
+
+        // The readers without DCMTK's dcmdump: neither compared nor read.
+        let mut machine = Fake::with(&[Need::CorpusCache, Need::Interop]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        assert_eq!(machine.ran.last(), Some(&Task::Corpus(vec!["test".into()])));
+        assert!(
+            gate.skipped.iter().any(|s| s.contains("pydicom")),
             "{:?}",
             gate.skipped
         );
