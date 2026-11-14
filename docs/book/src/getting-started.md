@@ -78,8 +78,9 @@ they fit together.
 ## The command-line tools
 
 Two tools are built on the library: `dcmdump` lists a file's elements (`--format json` prints
-the DICOM JSON Model, `--raw` shows text as stored rather than decoded), and `dcmconv` converts
-a file between the uncompressed transfer syntaxes.
+the DICOM JSON Model, `--lossless` with it keeps the VR of values the model cannot carry, `--raw`
+shows text as stored rather than decoded), and `dcmconv` converts a file between the
+uncompressed transfer syntaxes.
 
 ```text
 cargo run -p dcmdump -- path/to/file.dcm

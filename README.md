@@ -73,6 +73,7 @@ cargo run -p dcmdump -- path/to/file.dcm
 cargo run -p dcmdump -- --strict path/to/file.dcm   # fail on non-conformant encoding
 cargo run -p dcmdump -- --raw path/to/file.dcm      # text as stored, not decoded
 cargo run -p dcmdump -- --format json path/to/file.dcm
+cargo run -p dcmdump -- --format json --lossless path/to/file.dcm   # keep the VR of values JSON cannot carry
 ```
 
 ```text
@@ -116,7 +117,8 @@ are written as VR `UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2). The 
 library API too, `dicom_object::json::Json`, with bulk data inline as `InlineBinary` by default
 or replaced by a `BulkDataURI` the caller chooses per element, and a `lossless()` option that
 keeps the VR of those elements as well, and empty trailing person name groups, at the cost of a
-departure from §F.2.2.
+departure from §F.2.2. `dcmdump --format json --lossless` prints that form; with `--strict`,
+which takes precedence, those values still fail.
 
 `dicom_object::json::JsonDecoder` reads the model back: one object into a data set, or the
 array of results a DICOMweb search returns into several, with each `BulkDataURI` fetched through
