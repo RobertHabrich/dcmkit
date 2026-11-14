@@ -36,7 +36,10 @@ const DELIMITER: u8 = 0x5C;
 /// is a space whichever set G0 holds, as in ISO-2022-JP (PS3.5 Annex H). Leniently:
 ///
 /// - The escape sequence of any of the sets above is accepted, whether or not (0008,0005)
-///   declares its term: it says unambiguously what follows.
+///   declares its term: it says unambiguously what follows. The text may then hold characters
+///   that encoding, which uses the declared sets only, cannot write; the DICOM JSON encoding
+///   ([`Json`](crate::json::Json)) does not write such text as a `Value`, and fails on any
+///   undeclared escape sequence in strict mode.
 /// - The decoder does not go back to value 1's sets at `^` and `=`: it does not know the VR,
 ///   and PS3.5 requires an encoder to designate a set again before its first use in a component
 ///   anyway, so conformant data decodes the same.
@@ -261,6 +264,28 @@ impl CodeExtensions {
             }
         }
         Ok(Cow::Owned(text))
+    }
+
+    /// The byte offset of the ESC of the first escape sequence in `bytes` that designates a set
+    /// (0008,0005) does not declare, if any: one [`decode`](Self::decode) accepts all the same.
+    ///
+    /// Declared are the sets value 1 designates and, unless value 1 is the only value, those of
+    /// values 2 to n (PS3.5 §6.1.2.4: "the related Specific Character Set or Sets shall be
+    /// specified by Value 2 to Value n"); under a single value, where "Code Extension shall not
+    /// be used" (PS3.5 §6.1.2.5.4), only what value 1 puts in G0 and G1 at the start, so that an
+    /// escape sequence designating either is the only kind that is declared. These are the sets
+    /// [`encode`](Self::encode) writes in. An escape sequence this type does not know is not
+    /// looked at here: decoding fails on it. An ESC is never a byte of a two-byte character,
+    /// whose bytes are 0x21–0x7E or 0xA1–0xFE, so each one starts an escape sequence.
+    pub(crate) fn undeclared_escape(self, bytes: &[u8]) -> Option<usize> {
+        bytes
+            .iter()
+            .enumerate()
+            .filter(|&(_, &byte)| byte == ESC)
+            .find_map(|(at, _)| {
+                let (graphic, _) = Graphic::from_escape(bytes.get(at + 1..)?)?;
+                (!self.candidates().any(|declared| declared == graphic)).then_some(at)
+            })
     }
 
     /// Encodes one value; `pn` applies the resets of a PN at `^` and `=`, and `delimited` refuses

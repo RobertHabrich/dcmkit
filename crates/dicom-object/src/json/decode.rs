@@ -1491,33 +1491,21 @@ fn text_field(
             return Err(invalid(Malformed::Backslash { index }));
         }
         // The yen sign of JIS X 0201 is 05/12 too.
-        let bytes = encode(vr, text, charset).map_err(|error| match error {
-            EncodeError::Delimiter { .. } => invalid(Malformed::Backslash { index }),
-            EncodeError::Unencodable { offset } => {
-                invalid(Malformed::Unencodable { index, offset })
-            }
-            EncodeError::Unsupported => invalid(Malformed::Unencodable { index, offset: 0 }),
-        })?;
+        let bytes = charset
+            .encode_value(vr, text)
+            .map_err(|error| match error {
+                EncodeError::Delimiter { .. } => invalid(Malformed::Backslash { index }),
+                EncodeError::Unencodable { offset } => {
+                    invalid(Malformed::Unencodable { index, offset })
+                }
+                EncodeError::Unsupported => invalid(Malformed::Unencodable { index, offset: 0 }),
+            })?;
         field.extend_from_slice(&bytes);
     }
     if field.len() % 2 == 1 {
         field.push(vr.padding().unwrap_or(b' '));
     }
     Ok(field)
-}
-
-/// `text`, a value of `vr`, encoded in `charset`, the inverse of the encoder's decoding: under an
-/// unsupported set that names an ISO 2022 term in value 1, in the repertoire value 1 names, else
-/// as ASCII.
-fn encode(vr: Vr, text: &str, charset: Charset) -> Result<Cow<'_, [u8]>, EncodeError> {
-    let set = match charset.set {
-        SpecificCharacterSet::Unsupported => match charset.initial {
-            Some(initial) => initial,
-            None => SpecificCharacterSet::Default,
-        },
-        set => set,
-    };
-    set.encode_value(vr, text)
 }
 
 #[cfg(test)]

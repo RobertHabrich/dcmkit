@@ -29,8 +29,10 @@
 //! of results a search returns with [`datasets`](JsonDecoder::datasets) (§F.2.1). Decoding is
 //! strict about the model — a text that departs from §F.2 fails with a [`DecodeError`] — and
 //! the inverse of the encoding: what [`Json`] writes, non-conformant values included, decodes to
-//! the same elements. Text that does not decode in its character set and binary values of
-//! partial length, which no `Value` can carry, are written as `UN` with their value field as
+//! the same elements. Text that does not decode in its character set, or that decodes only
+//! through an escape sequence of a set Specific Character Set (0008,0005) does not declare and
+//! does not encode back in the declared ones, and binary values of partial length, which no
+//! `Value` can carry, are written as `UN` with their value field as
 //! `InlineBinary` (PS3.18 §F.2.2, §F.2.7) and come back as such, their bytes kept but not their
 //! VR; [`Json::lossless`] keeps the VR as well, departing from §F.2.2, and empty trailing PN
 //! component groups too (see [Values the model cannot carry](Json#values-the-model-cannot-carry)).
@@ -58,7 +60,7 @@ use std::io;
 use dicom_core::{Tag, Vr};
 use dicom_dictionary::tags;
 
-use crate::charset::{CharsetError, SpecificCharacterSet, initial_repertoire};
+use crate::charset::{CharsetError, EncodeError, SpecificCharacterSet, initial_repertoire};
 use crate::dataset::Dataset;
 use crate::element::{DataElement, Value};
 use crate::encapsulated::EncapsulatedPixelData;
@@ -76,7 +78,8 @@ pub use decode::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
 ///
 /// Leniently (the default), each of these is still encoded, as its variant describes. Where
 /// the JSON type would lose bytes of the value (`InvalidText`, `UnsupportedCharacterSet`,
-/// `LengthNotMultiple`), the element is written as `UN` with its value field as `InlineBinary`
+/// `LengthNotMultiple`, and `UndeclaredCharacterSet` with text the declared character sets
+/// cannot encode), the element is written as `UN` with its value field as `InlineBinary`
 /// (PS3.18 §F.2.2, §F.2.7), or with [`Json::lossless`] under its own VR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 #[non_exhaustive]
@@ -126,6 +129,29 @@ pub enum Reason {
     UnsupportedCharacterSet {
         /// The zero-based value number.
         index: usize,
+    },
+
+    /// Value number `index`, under ISO 2022 code extensions, has an escape sequence that
+    /// designates a character set Specific Character Set (0008,0005) does not declare: the sets
+    /// escape sequences switch to "shall be specified by Value 2 to Value n" (PS3.5 §6.1.2.4),
+    /// and under a single value "Code Extension shall not be used" (PS3.5 §6.1.2.5.4), so that
+    /// only an escape sequence for what value 1 puts in G0 or G1 is declared there. The text is
+    /// then not in the character repertoire of the data set, which the JSON encoding conforms to
+    /// (PS3.18 §F.2.3). This holds for an escape sequence followed by no character too, and for
+    /// one whose characters a declared set also has.
+    ///
+    /// Decoding accepts such an escape sequence (see [`CodeExtensions`](crate::CodeExtensions)),
+    /// and leniently the value is written as decoded if its text encodes back in the declared
+    /// sets, as [`JsonDecoder`] encodes it; if not, the element is written as `UN` with its value
+    /// field as `InlineBinary`, or with [`Json::lossless`] under its own VR.
+    #[error(
+        "value {index} has an escape sequence at byte {offset} for a character set that (0008,0005) does not declare"
+    )]
+    UndeclaredCharacterSet {
+        /// The zero-based value number.
+        index: usize,
+        /// The byte offset of the escape sequence's ESC within that value.
+        offset: usize,
     },
 
     /// Value number `index` of a PN has more than the three component groups of PS3.5 §6.2.1,
@@ -239,7 +265,8 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   sequences is still decoded if value 1 is an ISO 2022 term, in the repertoire it names
 ///   (PS3.5 §6.1.2.5.3). An item encoded on its own keeps only the decoded character set it
 ///   inherited, so in that case it takes an escape-free ASCII value as ASCII. Text that does not
-///   decode is not written as text: see [below](#values-the-model-cannot-carry).
+///   decode, or does not encode back in the declared character sets, is not written as text:
+///   see [below](#values-the-model-cannot-carry).
 /// - **Person names** (PN): one object per value with the non-empty component groups as the
 ///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written. A value
 ///   whose groups are all empty (`=`, `==`) is an empty value, since trailing null component
@@ -284,20 +311,28 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 /// The values of a string VR must be in its character repertoire (§F.2.3), as JSON strings in
 /// UTF-8, and a binary VR's values are whole numbers; a value field that is neither is not
 /// one `Value` can hold. By default such an element — text that does not decode in its
-/// character set ([`Reason::InvalidText`], [`Reason::UnsupportedCharacterSet`]), a binary value
-/// field that is not a whole number of values ([`Reason::LengthNotMultiple`]) — is written as
+/// character set ([`Reason::InvalidText`], [`Reason::UnsupportedCharacterSet`]), text that
+/// decodes only through the escape sequence of a set (0008,0005) does not declare and that the
+/// declared sets cannot encode back, as [`JsonDecoder`] would have to
+/// ([`Reason::UndeclaredCharacterSet`]; `ESC $ B ; 3`, "山", under `\ISO 2022 IR 100`), a binary
+/// value field that is not a whole number of values ([`Reason::LengthNotMultiple`]) — is written as
 /// `{"vr":"UN","InlineBinary":"…"}`: the base64 of its whole value field as stored (§F.2.7),
 /// its padding and any partial value included. §F.2.2 allows `InlineBinary` for UN, whose source
 /// bytes are kept "without character set translation", so this conforms; only the VR is lost.
 /// [`JsonDecoder`] gives the element back as UN with the same value field. An element without a
 /// value has none to lose, and stays without `Value` (§F.2.5). A value of a kind the VR cannot
 /// hold ([`Reason::VrMismatch`]) is written for what it is, a byte value as UN in the same form.
+/// Text an undeclared escape sequence leads to that the declared sets do encode (`ESC ( J abc`
+/// under `\ISO 2022 IR 100`, "abc") is written as `Value`, and an escape sequence followed by no
+/// character is an empty value, as any value of escape sequences alone; strict mode fails on
+/// both.
 ///
 /// With [`lossless`](Self::lossless), the same elements keep their own VR,
 /// `{"vr":"LO","InlineBinary":"…"}`, and so does a PN field with a value that ends with an empty
 /// component group; [`JsonDecoder`] reads them back byte for byte. That departs from §F.2.2,
 /// which allows `InlineBinary` only for OB, OD, OF, OL, OV, OW and UN. Strict mode, which takes
-/// precedence, fails on the reasons above with or without it.
+/// precedence, fails on the reasons above with or without it, and on every escape sequence of
+/// a set (0008,0005) does not declare.
 ///
 /// A [`bulk_data`](Self::bulk_data) callback comes first, asked once per element. For an
 /// element of a VR §F.2.2 lists for `BulkDataURI` whose bulk data is its value field (DS, FL,
@@ -385,7 +420,8 @@ impl<'a> Json<'a> {
     /// [Values the model cannot carry](Self#values-the-model-cannot-carry).
     ///
     /// An element whose text does not decode in its character set ([`Reason::InvalidText`],
-    /// [`Reason::UnsupportedCharacterSet`]) or whose binary value field is not a whole number of
+    /// [`Reason::UnsupportedCharacterSet`]) or does not encode back in it
+    /// ([`Reason::UndeclaredCharacterSet`]), or whose binary value field is not a whole number of
     /// values ([`Reason::LengthNotMultiple`]) is written as `InlineBinary` (§F.2.7) of its value
     /// field as stored, under its own VR instead of the `UN` of the default. So is a PN field
     /// one of whose values, its padding trimmed, ends with a component group delimiter `=`
@@ -396,7 +432,7 @@ impl<'a> Json<'a> {
     /// OW and UN only: a consumer that follows it to the letter rejects these attributes.
     /// [`JsonDecoder`] accepts them. Nothing else changes: a value of a kind its VR cannot hold
     /// ([`Reason::VrMismatch`]) is written as by default. In [strict](Self::strict) mode, which
-    /// takes precedence, the three reasons still fail the encoding.
+    /// takes precedence, the four reasons still fail the encoding.
     ///
     /// # Examples
     /// ```
@@ -763,7 +799,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     /// or `None` to write its values as usual.
     ///
     /// Leniently, a field the `Value` form would lose bytes of — text that does not decode in
-    /// its character set, a binary field that is not a whole number of values — goes as
+    /// its character set or does not encode back in it, a binary field that is not a whole
+    /// number of values — goes as
     /// `InlineBinary`: under `UN`, which §F.2.2 allows it for, or in lossless mode under its own
     /// VR. Strictly, those fail where the values are written, as before. In lossless mode, a PN
     /// field with a value that ends with an empty component group goes under PN too.
@@ -1027,7 +1064,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
 
     /// Value number `index` decoded under `charset`; leniently, with U+FFFD for what cannot be.
     /// (The lenient encoding writes a field with such a value as `InlineBinary` instead, so that
-    /// replacement is not written.)
+    /// replacement is not written.) Strictly, an escape sequence of a set (0008,0005) does not
+    /// declare fails as well.
     fn decode<'v>(
         &self,
         element: &DataElement<'_>,
@@ -1037,7 +1075,18 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     ) -> Result<Cow<'v, str>, Stop> {
         let set = value_set(value, charset);
         match set.decode(value) {
-            Ok(text) => Ok(text),
+            Ok(text) => {
+                // Decoding reads an escape sequence of any set it knows; the data set's
+                // character repertoire is the sets (0008,0005) declares (PS3.5 §6.1.2.4,
+                // §6.1.2.5.4; PS3.18 §F.2.3).
+                if self.strict
+                    && let SpecificCharacterSet::CodeExtensions(extensions) = set
+                    && let Some(offset) = extensions.undeclared_escape(value)
+                {
+                    self.nonconformant(element, Reason::UndeclaredCharacterSet { index, offset })?;
+                }
+                Ok(text)
+            }
             // Decoding reports no `Unencodable`; an offset is all either has to tell.
             Err(CharsetError::InvalidByte { offset } | CharsetError::Unencodable { offset }) => {
                 self.nonconformant(element, Reason::InvalidText { index, offset })?;
@@ -1198,6 +1247,20 @@ impl Charset {
     const fn known(set: SpecificCharacterSet) -> Self {
         Self { set, initial: None }
     }
+
+    /// `text`, a value of `vr`, encoded in this character set as [`JsonDecoder`] encodes it, the
+    /// inverse of the encoder's decoding: under an unsupported set that names an ISO 2022 term
+    /// in value 1, in the repertoire value 1 names, else as ASCII.
+    fn encode_value(self, vr: Vr, text: &str) -> Result<Cow<'_, [u8]>, EncodeError> {
+        let set = match self.set {
+            SpecificCharacterSet::Unsupported => match self.initial {
+                Some(initial) => initial,
+                None => SpecificCharacterSet::Default,
+            },
+            set => set,
+        };
+        set.encode_value(vr, text)
+    }
 }
 
 /// The ESCAPE that starts an ISO 2022 escape sequence.
@@ -1258,8 +1321,13 @@ const fn value_size(vr: Vr) -> Option<usize> {
 
 /// Whether the `Value` form carries every byte of the value field `bytes` of `vr`, in a data
 /// set of `charset`, as far as the encoding can tell: false for text that does not decode in
-/// its character set ([`Reason::InvalidText`], [`Reason::UnsupportedCharacterSet`]) and for a
-/// binary field that is not a whole number of values ([`Reason::LengthNotMultiple`]).
+/// its character set ([`Reason::InvalidText`], [`Reason::UnsupportedCharacterSet`]) or does not
+/// encode back in it as [`JsonDecoder`] encodes it ([`Reason::UndeclaredCharacterSet`]), and for
+/// a binary field that is not a whole number of values ([`Reason::LengthNotMultiple`]).
+///
+/// Text decoding accepts the escape sequence of a set (0008,0005) does not declare, whose
+/// characters the declared sets may not have. Text that decodes borrowed from its bytes is
+/// ASCII or UTF-8 that those bytes encode, and is not encoded again.
 fn carries(vr: Vr, bytes: &[u8], charset: Charset) -> bool {
     if let Some(size) = value_size(vr) {
         return bytes.len().is_multiple_of(size);
@@ -1277,7 +1345,11 @@ fn carries(vr: Vr, bytes: &[u8], charset: Charset) -> bool {
         .split_values(vr, bytes)
         .unwrap_or_default()
         .into_iter()
-        .all(|value| value_set(value, charset).decode(value).is_ok())
+        .all(|value| match value_set(value, charset).decode(value) {
+            Ok(Cow::Borrowed(_)) => true,
+            Ok(Cow::Owned(text)) => charset.encode_value(vr, &text).is_ok(),
+            Err(_) => false,
+        })
 }
 
 /// A slice of exactly `N` bytes as an array.

@@ -345,6 +345,46 @@ fn decoding_is_lenient_where_the_type_says() {
 }
 
 #[test]
+fn undeclared_escape_sequences_are_found_at_their_esc() {
+    // Covers: REQ-OBJ-0008
+    // PS3.5 §6.1.2.4: the sets escape sequences switch to are Values 2 to n; under a single
+    // value (§6.1.2.5.4) only value 1's initial G0 and G1 are declared.
+    let latin = extensions(b"\\ISO 2022 IR 100");
+    assert_eq!(latin.undeclared_escape(b"\x1B$B;3"), Some(0));
+    assert_eq!(latin.undeclared_escape(b"ab \x1B-A\xE9\x1B(J"), Some(7));
+    assert_eq!(latin.undeclared_escape(b"\x1B-A\xE9\x1B(Bx"), None);
+    assert_eq!(latin.undeclared_escape(b"no escape"), None);
+    // An escape sequence this type does not know is decoding's to refuse.
+    assert_eq!(latin.undeclared_escape(b"\x1B(Z"), None);
+    // A truncated ESC at the end.
+    assert_eq!(latin.undeclared_escape(b"a\x1B"), None);
+
+    let japanese = extensions(b"ISO 2022 IR 13\\ISO 2022 IR 87");
+    assert_eq!(
+        japanese.undeclared_escape(b"\xD4\x1B$B;3\x1B(J"),
+        None,
+        "JIS X 0201 and JIS X 0208"
+    );
+    assert_eq!(
+        japanese.undeclared_escape(b"\x1B$B;3\x1B(B"),
+        Some(5),
+        "ASCII is ISO 2022 IR 6, not declared"
+    );
+    assert_eq!(japanese.undeclared_escape(b"\x1B$)C\xC7\xD1"), Some(0));
+
+    // A single value: only what value 1 designates at the start.
+    let single = extensions(b"ISO 2022 IR 87");
+    assert_eq!(single.undeclared_escape(b"ab\x1B$B;3"), Some(2));
+    assert_eq!(single.undeclared_escape(b"ab\x1B(B"), None);
+    let korean = extensions(b"ISO 2022 IR 149");
+    assert_eq!(korean.undeclared_escape(b"\x1B$)C\xC7\xD1"), None);
+    assert_eq!(korean.undeclared_escape(b"\x1B$)A\xC7\xD1"), Some(0));
+    let latin = extensions(b"ISO 2022 IR 100");
+    assert_eq!(latin.undeclared_escape(b"\x1B-A\xE9"), None);
+    assert_eq!(latin.undeclared_escape(b"\x1B-B\xE9"), Some(0));
+}
+
+#[test]
 fn borrows_when_the_bytes_are_the_text() {
     // Covers: REQ-OBJ-0008
     let set = Cs::from_value(b"\\ISO 2022 IR 87");

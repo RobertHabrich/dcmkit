@@ -6,7 +6,7 @@ use dicom_dictionary::tags;
 use proptest::prelude::*;
 use serde_json::{Value as JsonValue, json};
 
-use super::{Base64, Json, JsonError, Reason, encapsulated_value_field};
+use super::{Base64, Json, JsonDecoder, JsonError, Reason, encapsulated_value_field};
 use crate::{
     ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, EncapsulatedPixelData,
     TextError, Value,
@@ -1407,6 +1407,140 @@ fn iso_2022_values_without_escapes_are_in_the_repertoire_value_1_names() {
             ..
         })
     ));
+}
+
+#[test]
+fn text_of_an_undeclared_character_set_is_inline_binary_unless_it_encodes_back() {
+    // Covers: REQ-OBJ-0013, REQ-OBJ-0015
+    // Decoding reads the escape sequence of a set (0008,0005) does not declare, but the sets
+    // escape sequences switch to "shall be specified by Value 2 to Value n" (PS3.5 §6.1.2.4),
+    // under a single value not at all (§6.1.2.5.4), and the JSON conforms to the repertoire
+    // (PS3.18 §F.2.3): JsonDecoder encodes in the declared sets only. Text they cannot encode
+    // is UN, or lossless under its own VR; strictly, any undeclared escape sequence fails.
+    let cases: [UndecodableCase; 4] = [
+        // JIS X 0208 "山" under Latin-1 code extensions.
+        (
+            b"\\ISO 2022 IR 100",
+            tags::PATIENT_ID,
+            Vr::Lo,
+            b"\x1B$B;3 ",
+            Reason::UndeclaredCharacterSet {
+                index: 0,
+                offset: 0,
+            },
+        ),
+        (
+            b"\\ISO 2022 IR 100",
+            tags::OTHER_PATIENT_NAMES,
+            Vr::Pn,
+            b"DOE\\Yamada=\x1B$B;3ED\x1B(B ",
+            Reason::UndeclaredCharacterSet {
+                index: 1,
+                offset: 7,
+            },
+        ),
+        // KS X 1001 under the Japanese sets.
+        (
+            b"ISO 2022 IR 13\\ISO 2022 IR 87",
+            tags::IMAGE_COMMENTS,
+            Vr::Lt,
+            b"ab\x1B$)C\xC7\xD1",
+            Reason::UndeclaredCharacterSet {
+                index: 0,
+                offset: 2,
+            },
+        ),
+        // A single value: no code extension at all, not even to value 1's own multi-byte set
+        // (PS3.5 §6.1.2.5.4).
+        (
+            b"ISO 2022 IR 87",
+            tags::PATIENT_ID,
+            Vr::Lo,
+            b"ab\x1B$B;3 ",
+            Reason::UndeclaredCharacterSet {
+                index: 0,
+                offset: 2,
+            },
+        ),
+    ];
+    for (charset, tag, vr, value, reason) in cases {
+        undecodable_case(charset, tag, vr, value, reason);
+        // What either lenient mode writes decodes: as UN, or byte for byte.
+        let set = dataset([
+            element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, charset),
+            element(tag, vr, value),
+        ]);
+        let text = Json::dataset(&set).to_json().expect("lenient");
+        let decoded = JsonDecoder::new()
+            .dataset(&text)
+            .unwrap_or_else(|e| panic!("{e}: {text}"));
+        let back = decoded.get(tag).expect("decoded");
+        assert_eq!((back.vr, back.value_bytes()), (Vr::Un, Some(value)));
+        let text = Json::dataset(&set).lossless().to_json().expect("lenient");
+        let decoded = JsonDecoder::new()
+            .dataset(&text)
+            .unwrap_or_else(|e| panic!("{e}: {text}"));
+        assert_eq!(decoded.get(tag), set.get(tag), "{text}");
+    }
+}
+
+#[test]
+fn an_undeclared_escape_sequence_fails_strictly_even_where_its_text_encodes_back() {
+    // Covers: REQ-OBJ-0013, REQ-OBJ-0015
+    // Text the declared sets do encode is written as decoded, and an escape sequence followed
+    // by no character is an empty value; strictly, either fails (PS3.5 §6.1.2.4).
+    for (value, attribute, index) in [
+        // JIS X 0201 romaji, whose "abc" ASCII has too.
+        (&b"\x1B(Jabc "[..], json!({"vr": "LO", "Value": ["abc"]}), 0),
+        (b"\x1B$B ", json!({"vr": "LO"}), 0),
+        (b"x\\\x1B$B", json!({"vr": "LO", "Value": ["x", null]}), 1),
+    ] {
+        let set = dataset([
+            element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"\\ISO 2022 IR 100"),
+            element(tags::PATIENT_ID, Vr::Lo, value),
+        ]);
+        for json in [Json::dataset(&set), Json::dataset(&set).lossless()] {
+            let text = json.to_json().expect("lenient");
+            let object: JsonValue = serde_json::from_str(&text).expect("JSON");
+            assert_eq!(object["00100020"], attribute, "{value:?}");
+            JsonDecoder::new()
+                .dataset(&text)
+                .unwrap_or_else(|e| panic!("{e}: {text}"));
+        }
+        for json in [
+            Json::dataset(&set).strict(),
+            Json::dataset(&set).strict().lossless(),
+        ] {
+            assert_eq!(
+                value_error(json.to_json()),
+                (
+                    tags::PATIENT_ID,
+                    Vr::Lo,
+                    Reason::UndeclaredCharacterSet { index, offset: 0 }
+                ),
+                "{value:?}"
+            );
+        }
+    }
+
+    // Declared escape sequences pass strict mode.
+    let set = dataset([
+        element(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            *b"\\ISO 2022 IR 100\\ISO 2022 IR 87",
+        ),
+        element(tags::PATIENT_ID, Vr::Lo, *b"\x1B$B;3 \x1B-A\xE9\x1B(B "),
+    ]);
+    let text = Json::dataset(&set).strict().to_json().expect("declared");
+    assert_eq!(
+        JsonDecoder::new()
+            .dataset(&text)
+            .expect("decodes")
+            .get(tags::PATIENT_ID),
+        set.get(tags::PATIENT_ID),
+        "{text}"
+    );
 }
 
 #[test]
