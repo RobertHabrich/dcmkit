@@ -1,4 +1,5 @@
-//! The `dcmdump` command: where warnings go, `--strict`, `--format`, `--raw`, and usage errors.
+//! The `dcmdump` command: where warnings go, `--strict`, `--format`, `--raw`, `--lossless`, and
+//! usage errors.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -81,10 +82,9 @@ fn strict_lists_a_conformant_file() {
 fn usage_errors_exit_with_status_2() {
     let none = dcmdump(&[]);
     assert_eq!(none.status.code(), Some(2));
-    assert!(
-        text(&none.stderr)
-            .starts_with("usage: dcmdump [--strict] [--raw] [--format text|json] <file.dcm>")
-    );
+    assert!(text(&none.stderr).starts_with(
+        "usage: dcmdump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>"
+    ));
 
     let unknown = dcmdump(&["--frobnicate".as_ref(), "x.dcm".as_ref()]);
     assert_eq!(unknown.status.code(), Some(2));
@@ -98,6 +98,7 @@ fn usage_errors_exit_with_status_2() {
     assert!(text(&help.stdout).contains("--strict"));
     assert!(text(&help.stdout).contains("--format json"));
     assert!(text(&help.stdout).contains("--raw"));
+    assert!(text(&help.stdout).contains("--lossless"));
 
     for args in [
         &["--format"][..],
@@ -361,6 +362,112 @@ fn raw_with_format_json_is_a_usage_error() {
                 .starts_with("dcmdump: --raw applies to the text listing only\nusage: dcmdump "),
             "{}",
             text(&output.stderr)
+        );
+    }
+}
+
+/// A Simple Frame List (UL) of 6 bytes, one value and a half, and a Patient's Name: a value field
+/// the DICOM JSON Model cannot carry as `Value` (PS3.5 §6.2, Table 6.2-1), with an even length,
+/// so that strict reading accepts it.
+fn partial_value_file(name: &str) -> PathBuf {
+    implicit_le_file(
+        name,
+        &[
+            (tags::SIMPLE_FRAME_LIST, &[1, 0, 0, 0, 2, 0]),
+            (tags::PATIENT_NAME, b"DOE^JOHN"),
+        ],
+    )
+}
+
+#[test]
+fn lossless_writes_a_partial_value_under_its_own_vr() {
+    // Covers: REQ-TOOL-0002
+    let path = partial_value_file("dcmdump-cli-lossless.dcm");
+    let name = r#""00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^JOHN"}]}"#;
+
+    let default = dcmdump(&["--format=json".as_ref(), path.as_os_str()]);
+    assert!(default.status.success(), "{default:?}");
+    assert_eq!(
+        text(&default.stdout),
+        format!(r#"{{"00081161":{{"vr":"UN","InlineBinary":"AQAAAAIA"}},{name}}}"#) + "\n"
+    );
+
+    for args in [
+        &["--lossless", "--format", "json"][..],
+        &["--format=json", "--lossless"],
+    ] {
+        let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
+        args.push(path.as_os_str());
+        let output = dcmdump(&args);
+        assert!(output.status.success(), "{output:?}");
+        let stdout = text(&output.stdout);
+        assert_eq!(
+            stdout,
+            format!(r#"{{"00081161":{{"vr":"UL","InlineBinary":"AQAAAAIA"}},{name}}}"#) + "\n",
+            "{args:?}"
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
+        assert!(parsed["00081161"].get("Value").is_none());
+        assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    }
+}
+
+#[test]
+fn strict_takes_precedence_over_lossless() {
+    // Covers: REQ-TOOL-0002
+    let path = partial_value_file("dcmdump-cli-lossless-strict.dcm");
+    let strict = dcmdump(&[
+        "--strict".as_ref(),
+        "--format=json".as_ref(),
+        path.as_os_str(),
+    ]);
+    assert_eq!(strict.status.code(), Some(1), "{strict:?}");
+    assert!(strict.stdout.is_empty(), "{}", text(&strict.stdout));
+    assert!(
+        text(&strict.stderr).starts_with("dcmdump: cannot encode as DICOM JSON: (0008,1161) UL"),
+        "{}",
+        text(&strict.stderr)
+    );
+    for args in [
+        &["--strict", "--lossless", "--format=json"][..],
+        &["--lossless", "--format=json", "--strict"],
+    ] {
+        let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
+        args.push(path.as_os_str());
+        let output = dcmdump(&args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+        assert_eq!(output.stderr, strict.stderr, "{args:?}");
+    }
+}
+
+#[test]
+fn lossless_without_format_json_is_a_usage_error() {
+    const LOSSLESS: &str = "dcmdump: --lossless applies to --format json only\n";
+    const RAW: &str = "dcmdump: --raw applies to the text listing only\n";
+    let path = partial_value_file("dcmdump-cli-lossless-text.dcm");
+    for (args, message) in [
+        (&["--lossless"][..], LOSSLESS),
+        (&["--lossless", "--format=text"], LOSSLESS),
+        (
+            &["--format", "json", "--format", "text", "--lossless"],
+            LOSSLESS,
+        ),
+        (&["--raw", "--lossless"], LOSSLESS),
+        (&["--lossless", "--raw"], LOSSLESS),
+        // With json, `--raw` is the option at fault.
+        (&["--raw", "--lossless", "--format", "json"], RAW),
+        (&["--format=json", "--lossless", "--raw"], RAW),
+    ] {
+        let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
+        args.push(path.as_os_str());
+        let output = dcmdump(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+        let stderr = text(&output.stderr);
+        assert!(
+            stderr.starts_with(&format!("{message}usage: dcmdump ")),
+            "{args:?}: {stderr}"
         );
     }
 }
