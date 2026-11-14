@@ -59,12 +59,17 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
 - **Commits after the push** (failing checks, also when Auto-fix woke Claude, and changes you
   request) are new commits. Each round is reviewed by the reviewer agent and passes the gate before
   it is pushed, as one push, and is posted as a PR comment. Then the PR merges on green.
-- If `main` advanced, Claude **rebases the branch on `main`** before merge
-  (`--force-with-lease`), re-runs the gate, and merges only once CI is green on the rebased branch:
-  CI does not run again on `main` after a merge (#109), so the tree that lands must be the tree
-  that was tested. A rebase with conflicts goes to you first, and its resolution is reviewed. A
-  weekly scheduled run on `main` catches what changes without a commit (new advisories, moved
-  downloads).
+- If `main` advanced since the push, Claude **merges without rebasing first**: with tasks running
+  in parallel, a rebase and a fresh CI run before every merge costs time and Actions minutes for
+  little gain. GitHub's rebase-and-merge replays the commits onto `main` itself. Only a **merge
+  conflict** stops this: then Claude rebases the branch on `main` (`--force-with-lease`), after
+  bringing the conflict to you; the resolution is reviewed, re-gated, and merges once CI is green.
+  - The accepted trade-off: `main` can hold a combination of two PRs that no run tested as a whole.
+    Each PR's CI already tests it merged with the `main` of its push (`pull_request` runs on the
+    merge ref), and the next PR's CI and the weekly scheduled run on `main` test what landed since.
+    That weekly run also catches what changes without a commit (new advisories, moved downloads).
+  - A red run that comes from `main` itself, not from the PR's change, is fixed first, on its own
+    branch and PR, before anything else merges.
 - **Windows/macOS** run monthly and on demand, not on every PR or merge, to save billed minutes
   (`.github/workflows/cross.yml`, #109). For a platform-sensitive change (paths, file I/O, line
   endings, `cfg(windows)`/`cfg(unix)`), Claude adds the **`ci:cross`** label to the PR, which runs
@@ -79,13 +84,14 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
   merge then also waits for it.
 - After merge: the branch is deleted, the issue closed (`Closes #NN`), and `main` confirmed to hold
-  the tested tree. The agent's worktree and its local branch are removed once the files the branch
-  changed match `origin/main`. That check covers the `git branch -D`, which rebase-and-merge's new
-  SHAs require.
+  the branch's changes: `git range-diff` of the branch's commits against the commits that landed
+  shows no change (the files the branch changed can differ on `main` when another PR touched them
+  meanwhile). The agent's worktree and its local branch are removed after that check, which covers
+  the `git branch -D` that rebase-and-merge's new SHAs require.
 
 ## Guardrails (Claude will not, without asking)
 - Never commit to `main` directly, never merge with failing or pending checks, never force-push a
-  pushed branch except for the rebase onto `main` above.
+  pushed branch except for the rebase onto `main` that resolves a merge conflict (above).
 - Any other history rewrite on a pushed branch, or any other destructive git operation (beyond the
   after-merge cleanup above), is confirmed first.
 
