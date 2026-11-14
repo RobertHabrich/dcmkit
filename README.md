@@ -71,6 +71,7 @@ with its tag, VR, dictionary keyword, value length and a value preview:
 ```bash
 cargo run -p dcmdump -- path/to/file.dcm
 cargo run -p dcmdump -- --strict path/to/file.dcm   # fail on non-conformant encoding
+cargo run -p dcmdump -- --raw path/to/file.dcm      # text as stored, not decoded
 cargo run -p dcmdump -- --format json path/to/file.dcm
 ```
 
@@ -96,7 +97,9 @@ lengths, are reported on stderr; `--strict` fails on them instead. Text is shown
 data set's Specific Character Set: the single-byte repertoires, UTF-8, GB18030 and GBK, and the
 ISO 2022 code extensions with Japanese (JIS X 0201, 0208, 0212), Korean (KS X 1001) and Chinese
 (GB 2312) text (PS3.5 §6.1.2.5); text under a term the standard does not define is shown as its
-bytes. The listing is for people to read, not a stable format to parse; it is library API,
+bytes. `--raw` shows all text as stored instead, its bytes read as UTF-8 with U+FFFD for those
+that are not: the form DCMTK's `dcmdump` prints without `+U8`, which writes such bytes unchanged.
+The listing is for people to read, not a stable format to parse; it is library API,
 `dicom_object::listing::Listing`, so that other tools render a file exactly as `dcmdump` does.
 
 `dcmdump --format json` prints the data set instead as the DICOM JSON Model (PS3.18 Annex F), the
