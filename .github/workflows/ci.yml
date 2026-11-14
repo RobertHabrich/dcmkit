@@ -2,8 +2,9 @@
 #
 # Design:
 #   - Runs on every PR, and weekly on `main` for what changes without a commit: a new RustSec
-#     advisory for cargo-deny, a moved download (#103). Not after a merge (#109): a PR is brought
-#     up to date with `main` before it merges, so `main` then holds the tree its run tested.
+#     advisory for cargo-deny, a moved download (#103). Not after a merge (#109): a PR's run
+#     tests its merge ref (the PR on the `main` of its push), and a PR is not rebased again before
+#     it merges unless it conflicts; the next PR's run and the weekly run test what landed since.
 #   - The jobs run the steps of the local gate `cargo xtask check` (xtask/src/check.rs), split
 #     into jobs and steps for readable logs. A step added to one is added to the other.
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny), and builds

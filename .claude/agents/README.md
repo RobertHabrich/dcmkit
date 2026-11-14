@@ -65,20 +65,22 @@ starts from, `<branch>` the issue's branch name `<type>/<issue>-<slug>`.
 
    The owner's next reply merges the PR on green, unless it objects
    ([git workflow](../../docs/process/git-workflow.md)).
-7. **After merge.** `git fetch origin`. Check that the files the branch changed are identical on
-   `origin/main` (`git diff --stat HEAD origin/main -- <paths>` is empty). Then
-   `git worktree remove <path>` and `git branch -D <worktree branch>`: GitHub's rebase-and-merge
-   writes new SHAs, so `-d` refuses. After the content check, this is covered by the standing
-   authorization. CI does not run on `main` after a merge (#109): the tree that lands is the tree
-   the PR tested, which the content check confirms.
+   Merge without rebasing onto a `main` that moved meanwhile: only a merge conflict needs a
+   rebase, and that goes to the owner first ([git workflow](../../docs/process/git-workflow.md)).
+7. **After merge.** `git fetch origin`. Check that the branch's commits landed unchanged:
+   `git range-diff <base>..HEAD <first landed>^..<last landed>` shows every commit as equal (`=`).
+   Then `git worktree remove <path>` and `git branch -D <worktree branch>`: GitHub's
+   rebase-and-merge writes new SHAs, so `-d` refuses. After the content check, this is covered by
+   the standing authorization. CI does not run on `main` after a merge (#109): the next PR's run
+   and the weekly run test what landed.
 
 After step 6 the worktree stays the task's working copy. Auto-fix events and the owner's change
 requests are handled there. The fix is made by the orchestrator, or by the implementer through
 `SendMessage`; the orchestrator then runs a `reviewer` on the new commits (from the last
 reviewed HEAD), re-runs the gate, pushes (`git push origin HEAD:<branch>`), and posts the round
 as a PR comment. Actions minutes are scarce: a round goes out as one push, never a push per
-commit. A pushed branch is never force-pushed: a merge conflict that needs a rebase goes to the
-owner first ([git workflow](../../docs/process/git-workflow.md)).
+commit. A pushed branch is not rebased just because `main` moved, and never force-pushed: a merge
+conflict that needs a rebase goes to the owner first ([git workflow](../../docs/process/git-workflow.md)).
 
 ### Important decisions
 The task stops for the owner on:
