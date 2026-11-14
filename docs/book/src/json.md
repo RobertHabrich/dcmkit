@@ -84,6 +84,10 @@ assert_eq!(JsonDecoder::new().dataset(&lossless)?, dataset);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+`dcmdump --format json --lossless` prints a file in this form. In strict mode, which takes
+precedence, these values still fail: `strict().lossless()`, like `dcmdump --strict --lossless`,
+fails on them as `strict()` alone does.
+
 ## Decoding
 
 `JsonDecoder` reads the model back: `dataset` decodes one JSON object, `datasets` the array of
