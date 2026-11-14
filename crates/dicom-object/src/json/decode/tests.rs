@@ -2,7 +2,7 @@ use dicom_core::{CharacterRepertoire, Tag, Vr};
 use dicom_dictionary::tags;
 use proptest::prelude::*;
 
-use super::super::{Json, write_decimal};
+use super::super::{Json, JsonError, Reason, write_decimal};
 use super::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
 use crate::{
     DataElement, Dataset, EncapsulatedPixelData, SpecificCharacterSet, Value, parse_decimal_string,
@@ -2110,6 +2110,7 @@ const CHARSETS: &[Option<&str>] = &[
     Some("GB18030"),
     Some("GBK"),
     Some("ISO 2022 IR 100"),
+    Some("\\ISO 2022 IR 100"),
     Some("ISO 2022 IR 13\\ISO 2022 IR 87"),
     Some("\\ISO 2022 IR 87\\ISO 2022 IR 149"),
     Some("ISO 2022 IR 13\\GB18030"),
@@ -2455,48 +2456,19 @@ fn raw_field() -> impl Strategy<Value = Vec<u8>> {
     ]
 }
 
-/// An element per `(pick, field)`, of a dictionary tag of `entries`, in a data set of
-/// `charset`.
+/// An element per `(pick, field)`, of a dictionary tag of `entries`.
 ///
-/// Under code extensions, a field with a value whose text the character set cannot encode is
-/// taken without ESCAPE: decoding accepts the escape sequence of a set (0008,0005) does not
-/// declare (see [`CodeExtensions`](crate::CodeExtensions)), and the JSON of such text does not
-/// decode ([`Malformed::Unencodable`]), a case this does not check.
-fn raw_elements(
-    entries: &[(Tag, Vr)],
-    fields: &[(usize, Vec<u8>)],
-    charset: SpecificCharacterSet,
-) -> Vec<DataElement<'static>> {
+/// Under code extensions, a field may hold the escape sequence of a set (0008,0005) does not
+/// declare, which decoding accepts (see [`CodeExtensions`](crate::CodeExtensions)): the
+/// encoder writes its text as `Value` only if the declared sets encode it back.
+fn raw_elements(entries: &[(Tag, Vr)], fields: &[(usize, Vec<u8>)]) -> Vec<DataElement<'static>> {
     fields
         .iter()
         .map(|(pick, field)| {
             let (tag, vr) = entries[pick % entries.len()];
-            let field = if encodes_back(charset, vr, field) {
-                field.clone()
-            } else {
-                field.iter().copied().filter(|&byte| byte != 0x1B).collect()
-            };
-            DataElement::bytes(tag, vr, field)
+            DataElement::bytes(tag, vr, field.clone())
         })
         .collect()
-}
-
-/// Whether, under code extensions, the text of each value of `field` of `vr` that decodes in
-/// `charset` encodes back in it; true under any other character set.
-fn encodes_back(charset: SpecificCharacterSet, vr: Vr, field: &[u8]) -> bool {
-    if !(vr.uses_specific_character_set()
-        && matches!(charset, SpecificCharacterSet::CodeExtensions(_)))
-    {
-        return true;
-    }
-    charset
-        .split_values(vr, field)
-        .unwrap_or_default()
-        .into_iter()
-        .all(|value| match charset.decode(value) {
-            Ok(text) => charset.encode(&text).is_ok(),
-            Err(_) => true,
-        })
 }
 
 proptest! {
@@ -2527,12 +2499,11 @@ proptest! {
                 pad(Vr::Cs, term.as_bytes().to_vec()),
             ));
         }
-        let declared = set.character_set();
-        for element in raw_elements(&entries, &fields, declared) {
+        for element in raw_elements(&entries, &fields) {
             set.insert(element);
         }
         let mut item = Dataset::new();
-        for element in raw_elements(&entries, &nested, declared) {
+        for element in raw_elements(&entries, &nested) {
             item.insert(element);
         }
         set.insert(DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item]));
@@ -2591,7 +2562,67 @@ proptest! {
                 prop_assert_eq!(back.vr, element.vr, "{}", text);
             }
         }
+
+        // Strictly, a value with an escape sequence of a set (0008,0005) does not declare fails
+        // the encoding, for that reason or one met before it; what strict mode writes decodes.
+        let charset = set.character_set();
+        let undeclared: Vec<(bool, Tag, usize, usize)> = undeclared_escapes(&set, charset, false)
+            .into_iter()
+            .chain(undeclared_escapes(&original_items[0], charset, true))
+            .collect();
+        match Json::dataset(&set).strict().to_json() {
+            Ok(text) => {
+                prop_assert!(undeclared.is_empty(), "{:?}: {}", undeclared, text);
+                JsonDecoder::new()
+                    .dataset(&text)
+                    .map_err(|e| TestCaseError::fail(format!("{e}: {text}")))?;
+            }
+            Err(JsonError::Value {
+                path,
+                tag,
+                reason: Reason::UndeclaredCharacterSet { index, offset },
+                ..
+            }) => prop_assert!(
+                undeclared.contains(&(!path.is_empty(), tag, index, offset)),
+                "{} {} {} {:?}",
+                tag,
+                index,
+                offset,
+                undeclared
+            ),
+            Err(JsonError::Value { .. }) => {}
+            Err(other) => return Err(TestCaseError::fail(format!("{other}"))),
+        }
     }
+}
+
+/// Each value of the elements of `set` (not those of its items) of a VR that uses (0008,0005)
+/// with an escape sequence of a set `charset` does not declare, as `(nested, tag, value index,
+/// offset of the first such ESC)`; none unless `charset` has code extensions.
+fn undeclared_escapes(
+    set: &Dataset<'_>,
+    charset: SpecificCharacterSet,
+    nested: bool,
+) -> Vec<(bool, Tag, usize, usize)> {
+    let SpecificCharacterSet::CodeExtensions(extensions) = charset else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for element in set {
+        let Some(bytes) = element.value_bytes() else {
+            continue;
+        };
+        if !element.vr.uses_specific_character_set() {
+            continue;
+        }
+        let values = charset.split_values(element.vr, bytes).unwrap_or_default();
+        for (index, value) in values.into_iter().enumerate() {
+            if let Some(offset) = extensions.undeclared_escape(value) {
+                found.push((nested, element.tag, index, offset));
+            }
+        }
+    }
+    found
 }
 
 #[test]

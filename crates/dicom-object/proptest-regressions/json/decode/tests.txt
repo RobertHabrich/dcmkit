@@ -8,3 +8,5 @@ cc fffdec8cf525007cade6486717302cff0f7cd79d5562c9d6c87ecb1856e2e060 # shrinks to
 cc 22fe7be001e0c0b4bc952883fa5bc6fd566de32c5c672c2ca594b39f5b14009c # shrinks to charset = 0, elements = [(0, Items([(0, [(16960983422620866830, Text([" "]))])]))], private = [], pixels = None
 cc 1228394c7b6435b0ae37ee329537037f027f593176046886ec52cf884b2b29b6 # shrinks to charset = 6, fields = [(141007606021666288, [27, 45, 65])], nested = []
 cc 2b226e30b548e0b7ace7dc90fb7d67789125c3d39c0962224c310f50653c9dc6 # shrinks to charset = 6, fields = [(16501985681397073766, [32, 61, 32])], nested = []
+cc a57b2ce7585f8ad41a2ee01663b0f94025891c7143ab663946c7faa0ae6d2f96 # shrinks to charset = 6, fields = [], nested = [(3098614403556133109, [27, 36, 66, 92, 92])]
+cc 3bc8b0e2c591e3e59482bbc73e13ee18021978547dc1e8b34c0a8ebd5d76c769 # shrinks to charset = 6, fields = [(16240637234798570488, [27, 36, 66])], nested = []
