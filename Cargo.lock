@@ -119,6 +119,8 @@ dependencies = [
 name = "dcmdump"
 version = "0.0.0"
 dependencies = [
+ "dicom-core",
+ "dicom-dictionary",
  "dicom-object",
  "dicom-parser",
  "serde_json",

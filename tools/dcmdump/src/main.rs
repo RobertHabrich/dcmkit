@@ -1,15 +1,22 @@
 //! `dcmdump` — print the elements of a DICOM file.
 //!
-//! Usage: `dcmdump [--strict] [--format text|json] <file.dcm>`. A Part-10 file is read as such,
-//! in any supported transfer syntax; input without the Part-10 header is read as a bare data set
-//! whose encoding is inferred, as DCMTK's `dcmdump` does by default. Departures from the encoding
-//! rules that reading accepted, such as odd value lengths, are reported on stderr as warnings;
-//! with `--strict` the first of them fails the read instead, and nothing is listed.
+//! Usage: `dcmdump [--strict] [--raw] [--format text|json] <file.dcm>`. A Part-10 file is read
+//! as such, in any supported transfer syntax; input without the Part-10 header is read as a bare
+//! data set whose encoding is inferred, as DCMTK's `dcmdump` does by default. Departures from the
+//! encoding rules that reading accepted, such as odd value lengths, are reported on stderr as
+//! warnings; with `--strict` the first of them fails the read instead, and nothing is listed.
 //!
 //! `--format text`, the default, prints the human-readable listing of
 //! `dicom_object::listing`; `--format json` prints the data set as the DICOM JSON Model
 //! (PS3.18 Annex F) of `dicom_object::json`, on one line. With `--strict`, a value the JSON
 //! Model cannot carry as its VR's type fails too, and nothing is printed.
+//!
+//! The listing shows the text of LO, LT, PN, SH, ST, UC and UT decoded under the data set's
+//! Specific Character Set (PS3.5 §6.1.2.3); `--raw` shows it as stored instead, its bytes read as
+//! UTF-8 with U+FFFD for what is not (`Listing::undecoded`): the form DCMTK's `dcmdump` prints
+//! without `+U8`, which writes such bytes unchanged. The DICOM JSON Model is UTF-8 whatever the
+//! Specific Character Set (PS3.18 §F.2, §F.2.2; RFC 8259 §8.1), so `--raw` with `--format json`
+//! is a usage error.
 //!
 //! Exit status: 0 when the file was printed, 1 when it could not be read or encoded, 2 for a
 //! usage error.
@@ -21,7 +28,7 @@ use dicom_object::json::Json;
 use dicom_object::listing::Listing;
 use dicom_parser::ReadOptions;
 
-const USAGE: &str = "usage: dcmdump [--strict] [--format text|json] <file.dcm>
+const USAGE: &str = "usage: dcmdump [--strict] [--raw] [--format text|json] <file.dcm>
 
 Prints the File Meta Information and data set of a DICOM file, one line per element. The
 listing is for people to read, not a stable format to parse; for that, `--format json` prints
@@ -33,6 +40,8 @@ the data set as the DICOM JSON Model (PS3.18 Annex F).
   --strict       fail on any departure from the encoding rules (such as an odd value length)
                  instead of reporting it as a warning; with json, also on a value the model
                  cannot carry as its VR's type (such as a DS that is no number)
+  --raw          show text as stored, its bytes read as UTF-8 (U+FFFD for what is not),
+                 instead of decoded under the Specific Character Set (text listing only)
   -h, --help     print this help";
 
 /// What dcmdump prints.
@@ -47,6 +56,8 @@ enum Format {
 /// What the command line asks for.
 struct Args {
     strict: bool,
+    /// Whether the listing shows text undecoded.
+    raw: bool,
     format: Format,
     path: OsString,
 }
@@ -64,12 +75,14 @@ fn parse_format(name: Option<&str>) -> Result<Format, (u8, String)> {
 /// Parses the arguments after the program name; `Err` carries the exit status and message.
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
     let mut strict = false;
+    let mut raw = false;
     let mut format = Format::Text;
     let mut path = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--strict") => strict = true,
+            Some("--raw") => raw = true,
             Some("--format") => {
                 let name = args.next();
                 format = parse_format(name.as_ref().map(|name| name.to_str().unwrap_or("")))?;
@@ -88,8 +101,15 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         }
     }
     let path = path.ok_or_else(|| (2, USAGE.to_owned()))?;
+    if raw && format == Format::Json {
+        return Err((
+            2,
+            format!("dcmdump: --raw applies to the text listing only\n{USAGE}"),
+        ));
+    }
     Ok(Args {
         strict,
+        raw,
         format,
         path,
     })
@@ -131,6 +151,7 @@ fn main() -> ExitCode {
             // Rendered whole first, so stdout gets it in one write rather than line by line, and
             // nothing at all when strict encoding fails.
             let output = match args.format {
+                Format::Text if args.raw => Listing::file(&file).undecoded().to_string(),
                 Format::Text => Listing::file(&file).to_string(),
                 Format::Json => {
                     let json = Json::dataset(&file.dataset);

@@ -1,7 +1,13 @@
-//! The `dcmdump` command: where warnings go, `--strict`, `--format`, and usage errors.
+//! The `dcmdump` command: where warnings go, `--strict`, `--format`, `--raw`, and usage errors.
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use dicom_core::Tag;
+use dicom_dictionary::tags;
+use dicom_object::listing::Listing;
+use dicom_parser::ReadOptions;
 
 /// Runs the built `dcmdump` with `args`.
 fn dcmdump(args: &[&std::ffi::OsStr]) -> Output {
@@ -76,7 +82,8 @@ fn usage_errors_exit_with_status_2() {
     let none = dcmdump(&[]);
     assert_eq!(none.status.code(), Some(2));
     assert!(
-        text(&none.stderr).starts_with("usage: dcmdump [--strict] [--format text|json] <file.dcm>")
+        text(&none.stderr)
+            .starts_with("usage: dcmdump [--strict] [--raw] [--format text|json] <file.dcm>")
     );
 
     let unknown = dcmdump(&["--frobnicate".as_ref(), "x.dcm".as_ref()]);
@@ -90,6 +97,7 @@ fn usage_errors_exit_with_status_2() {
     assert!(help.status.success());
     assert!(text(&help.stdout).contains("--strict"));
     assert!(text(&help.stdout).contains("--format json"));
+    assert!(text(&help.stdout).contains("--raw"));
 
     for args in [
         &["--format"][..],
@@ -219,22 +227,61 @@ fn format_json_strict_names_the_item_a_failing_element_is_in() {
     );
 }
 
+/// A bare Implicit VR Little Endian data set (PS3.5 §7.1.3) of `elements`, each a tag and its
+/// value, written to the target's temporary directory as `name`.
+fn implicit_le_file(name: &str, elements: &[(Tag, &[u8])]) -> PathBuf {
+    let mut bytes = Vec::new();
+    for &(tag, value) in elements {
+        bytes.extend_from_slice(&tag.group.to_le_bytes());
+        bytes.extend_from_slice(&tag.element.to_le_bytes());
+        bytes.extend_from_slice(&u32::try_from(value.len()).unwrap().to_le_bytes());
+        bytes.extend_from_slice(value);
+    }
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, bytes).expect("writes the fixture");
+    path
+}
+
+/// Specific Character Set `\ISO 2022 IR 87`, and the Patient's Name of PS3.5 Example H.3-1,
+/// whose bytes hold escape sequences.
+fn iso_2022_file(name: &str) -> PathBuf {
+    implicit_le_file(
+        name,
+        &[
+            (tags::SPECIFIC_CHARACTER_SET, b"\\ISO 2022 IR 87 "),
+            (
+                tags::PATIENT_NAME,
+                b"Yamada^Tarou=\x1B$B;3ED\x1B(B^\x1B$BB@O:\x1B(B=\x1B$B$d$^$@\x1B(B^\x1B$B$?$m$&\x1B(B",
+            ),
+        ],
+    )
+}
+
+/// Specific Character Set `ISO_IR 100` (Latin alphabet No. 1, PS3.3 §C.12.1.1.2), and an
+/// Institution Name and Patient's Name with umlauts: bytes 0xE4 and 0xFC, which are no UTF-8.
+fn latin1_file(name: &str) -> PathBuf {
+    implicit_le_file(
+        name,
+        &[
+            (tags::SPECIFIC_CHARACTER_SET, b"ISO_IR 100"),
+            (tags::INSTITUTION_NAME, b"Universit\xE4tsklinik"),
+            (tags::PATIENT_NAME, b"M\xFCller^Hanna"),
+        ],
+    )
+}
+
+/// The `Listing::undecoded` rendering of the file at `path`, read as dcmdump reads it.
+fn undecoded_listing(path: &Path) -> String {
+    let bytes = std::fs::read(path).expect("reads the fixture");
+    let file = dicom_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
+        .expect("parses the fixture");
+    Listing::file(&file).undecoded().to_string()
+}
+
 #[test]
 fn iso_2022_person_names_are_shown_decoded() {
     // Covers: REQ-OBJ-0008, REQ-TOOL-0002
-    // Implicit VR LE: Specific Character Set `\ISO 2022 IR 87`, and the Patient's Name of
-    // PS3.5 Example H.3-1, whose bytes hold escape sequences.
-    let charset = b"\\ISO 2022 IR 87 ";
-    let name: &[u8] =
-        b"Yamada^Tarou=\x1B$B;3ED\x1B(B^\x1B$BB@O:\x1B(B=\x1B$B$d$^$@\x1B(B^\x1B$B$?$m$&\x1B(B";
-    let mut bytes = vec![0x08, 0x00, 0x05, 0x00];
-    bytes.extend_from_slice(&u32::try_from(charset.len()).unwrap().to_le_bytes());
-    bytes.extend_from_slice(charset);
-    bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00]);
-    bytes.extend_from_slice(&u32::try_from(name.len()).unwrap().to_le_bytes());
-    bytes.extend_from_slice(name);
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-iso-2022.dcm");
-    std::fs::write(&path, bytes).expect("writes the fixture");
+    let path = iso_2022_file("dcmdump-cli-iso-2022.dcm");
     let output = dcmdump(&[path.as_os_str()]);
     assert!(output.status.success(), "{output:?}");
     let stdout = text(&output.stdout);
@@ -251,4 +298,69 @@ fn iso_2022_person_names_are_shown_decoded() {
         ),
         "{stdout}"
     );
+}
+
+#[test]
+fn raw_prints_the_undecoded_listing() {
+    // Covers: REQ-TOOL-0002
+    for (path, decoded, raw) in [
+        (
+            latin1_file("dcmdump-cli-raw-latin1.dcm"),
+            "[Müller^Hanna]",
+            "[M\u{FFFD}ller^Hanna]",
+        ),
+        (
+            iso_2022_file("dcmdump-cli-raw-iso-2022.dcm"),
+            "[Yamada^Tarou=山田^太郎=やまだ^たろう]",
+            "[Yamada^Tarou=\u{1B}$B;3ED\u{1B}(B^\u{1B}$BB@O:\u{1B}(B=",
+        ),
+    ] {
+        let expected = undecoded_listing(&path);
+        assert!(expected.contains(raw), "{expected}");
+        for args in [
+            [OsStr::new("--raw"), path.as_os_str()],
+            [path.as_os_str(), OsStr::new("--raw")],
+        ] {
+            let output = dcmdump(&args);
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(output.stdout, expected.as_bytes(), "{args:?}");
+            assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+        }
+
+        // The default decodes; `--raw` combines with `--strict` and `--format text`.
+        let default = text(&dcmdump(&[path.as_os_str()]).stdout);
+        assert!(default.contains(decoded), "{default}");
+        assert_ne!(default, expected);
+        let strict_text = dcmdump(&[
+            OsStr::new("--strict"),
+            OsStr::new("--raw"),
+            OsStr::new("--format=text"),
+            path.as_os_str(),
+        ]);
+        assert!(strict_text.status.success(), "{strict_text:?}");
+        assert_eq!(strict_text.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn raw_with_format_json_is_a_usage_error() {
+    let path = latin1_file("dcmdump-cli-raw-json.dcm");
+    for args in [
+        &["--raw", "--format", "json"][..],
+        &["--format", "json", "--raw"],
+        &["--raw", "--format=json"],
+        &["--format=json", "--raw"],
+    ] {
+        let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
+        args.push(path.as_os_str());
+        let output = dcmdump(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+        assert!(
+            text(&output.stderr)
+                .starts_with("dcmdump: --raw applies to the text listing only\nusage: dcmdump "),
+            "{}",
+            text(&output.stderr)
+        );
+    }
 }
