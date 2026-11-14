@@ -286,3 +286,8 @@ print!("{}", Listing::dataset(&dataset));
 ```
 
 It is for people to read, not a format to parse: for that, use [the DICOM JSON Model](json.md).
+
+Text is shown decoded under the data set's Specific Character Set; `Listing::undecoded()` shows
+it as stored instead, its bytes read as UTF-8 with U+FFFD for those that are not. That is what
+`dcmdump --raw` prints, and the form DCMTK's `dcmdump` prints without `+U8`, which writes such
+bytes unchanged.
