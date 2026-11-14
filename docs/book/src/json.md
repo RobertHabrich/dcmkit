@@ -54,10 +54,13 @@ assert_eq!(
 
 The encoding is lenient by default: a value that does not conform to its VR is still encoded as
 faithfully as the model allows (a DS that is no number becomes a string). `strict()` fails on it
-instead, with a `JsonError` naming the attribute and the reason.
+instead, with a `JsonError` naming the attribute and the reason; that includes any escape sequence
+of a character set (0008,0005) does not declare, which decoding reads all the same.
 
-Some values have no JSON form at all: text that does not decode in its character set, and a
-binary value whose length is not a whole number of values. By default these are written as VR
+Some values have no JSON form at all: text that does not decode in its character set, text that
+decodes only through an ISO 2022 escape sequence of a set Specific Character Set (0008,0005) does
+not declare and that the declared sets cannot encode back (PS3.5 §6.1.2.4), and a binary value
+whose length is not a whole number of values. By default these are written as VR
 `UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2), which loses their VR. `lossless()` keeps
 it: they are written as `InlineBinary` under their own VR, and so is a person name with empty
 trailing component groups, which the `Value` form drops. This departs from §F.2.2, which allows
