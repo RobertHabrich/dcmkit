@@ -1,15 +1,26 @@
 //! `dcmdump` — print the elements of a DICOM file.
 //!
-//! Usage: `dcmdump [--strict] [--raw] [--format text|json] <file.dcm>`. A Part-10 file is read
-//! as such, in any supported transfer syntax; input without the Part-10 header is read as a bare
-//! data set whose encoding is inferred, as DCMTK's `dcmdump` does by default. Departures from the
-//! encoding rules that reading accepted, such as odd value lengths, are reported on stderr as
-//! warnings; with `--strict` the first of them fails the read instead, and nothing is listed.
+//! Usage: `dcmdump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>`. A Part-10
+//! file is read as such, in any supported transfer syntax; input without the Part-10 header is
+//! read as a bare data set whose encoding is inferred, as DCMTK's `dcmdump` does by default.
+//! Departures from the encoding rules that reading accepted, such as odd value lengths, are
+//! reported on stderr as warnings; with `--strict` the first of them fails the read instead, and
+//! nothing is listed.
 //!
 //! `--format text`, the default, prints the human-readable listing of
 //! `dicom_object::listing`; `--format json` prints the data set as the DICOM JSON Model
 //! (PS3.18 Annex F) of `dicom_object::json`, on one line. With `--strict`, a value the JSON
 //! Model cannot carry as its VR's type fails too, and nothing is printed.
+//!
+//! `--lossless`, for `--format json` only, writes the values the model cannot carry at all, by
+//! default `InlineBinary` under `UN` or left out, as `InlineBinary` under their own VR
+//! (`Json::lossless`): text that does not decode in its character set, a binary value field
+//! that is not a whole number of values, and a PN value that ends with a component group
+//! delimiter `=` (PS3.5 §6.2.1). That departs from PS3.18 §F.2.2, which allows `InlineBinary`
+//! for OB, OD, OF, OL, OV, OW and UN only, so a consumer that follows it to the letter rejects
+//! those attributes; the library's `JsonDecoder` reads them back byte for byte. With `--strict`,
+//! which takes precedence, those values still fail. With the text listing, `--lossless` is a
+//! usage error.
 //!
 //! The listing shows the text of LO, LT, PN, SH, ST, UC and UT decoded under the data set's
 //! Specific Character Set (PS3.5 §6.1.2.3); `--raw` shows it as stored instead, its bytes read as
@@ -28,7 +39,7 @@ use dicom_object::json::Json;
 use dicom_object::listing::Listing;
 use dicom_parser::ReadOptions;
 
-const USAGE: &str = "usage: dcmdump [--strict] [--raw] [--format text|json] <file.dcm>
+const USAGE: &str = "usage: dcmdump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>
 
 Prints the File Meta Information and data set of a DICOM file, one line per element. The
 listing is for people to read, not a stable format to parse; for that, `--format json` prints
@@ -42,6 +53,12 @@ the data set as the DICOM JSON Model (PS3.18 Annex F).
                  cannot carry as its VR's type (such as a DS that is no number)
   --raw          show text as stored, its bytes read as UTF-8 (U+FFFD for what is not),
                  instead of decoded under the Specific Character Set (text listing only)
+  --lossless     write a value the model cannot carry (text that does not decode, a binary
+                 value that is not a whole number of values, a PN ending with `=`) as
+                 InlineBinary under its own VR rather than under UN or trimmed, so that it
+                 reads back byte for byte, though PS3.18 F.2.2 allows InlineBinary for OB, OD,
+                 OF, OL, OV, OW and UN only; --strict takes precedence and still fails on them
+                 (json only)
   -h, --help     print this help";
 
 /// What dcmdump prints.
@@ -58,6 +75,8 @@ struct Args {
     strict: bool,
     /// Whether the listing shows text undecoded.
     raw: bool,
+    /// Whether the JSON writes the values the model cannot carry under their own VR.
+    lossless: bool,
     format: Format,
     path: OsString,
 }
@@ -76,6 +95,7 @@ fn parse_format(name: Option<&str>) -> Result<Format, (u8, String)> {
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
     let mut strict = false;
     let mut raw = false;
+    let mut lossless = false;
     let mut format = Format::Text;
     let mut path = None;
     let mut args = args.into_iter();
@@ -83,6 +103,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         match arg.to_str() {
             Some("--strict") => strict = true,
             Some("--raw") => raw = true,
+            Some("--lossless") => lossless = true,
             Some("--format") => {
                 let name = args.next();
                 format = parse_format(name.as_ref().map(|name| name.to_str().unwrap_or("")))?;
@@ -107,9 +128,17 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             format!("dcmdump: --raw applies to the text listing only\n{USAGE}"),
         ));
     }
+    // After the `--raw` check: with json, `--raw --lossless` is at fault for `--raw`.
+    if lossless && format != Format::Json {
+        return Err((
+            2,
+            format!("dcmdump: --lossless applies to --format json only\n{USAGE}"),
+        ));
+    }
     Ok(Args {
         strict,
         raw,
+        lossless,
         format,
         path,
     })
@@ -156,6 +185,8 @@ fn main() -> ExitCode {
                 Format::Json => {
                     let json = Json::dataset(&file.dataset);
                     let json = if args.strict { json.strict() } else { json };
+                    // Strict takes precedence: the values lossless would write still fail.
+                    let json = if args.lossless { json.lossless() } else { json };
                     match json.to_json() {
                         Ok(text) => text + "\n",
                         Err(err) => {
