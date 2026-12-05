@@ -14,6 +14,9 @@
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
 //! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
 //!
+//! The API docs of the library crates are built with rustdoc's warnings denied, as `pages.yml`
+//! builds them for the site, so that a broken intra-doc link fails before it merges.
+//!
 //! The Windows, macOS and ARM64 Linux test legs (`.github/workflows/cross.yml`), Miri and fuzzing
 //! (`hardening.yml`) are not part of this gate: it runs the tests on this machine only.
 //!
@@ -31,6 +34,18 @@ const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 
 /// The variable of [`CI_WORKFLOW`] that holds the floor, in percent of lines.
 const FLOOR_VARIABLE: &str = "COVERAGE_MIN_LINES:";
+
+/// The crates whose API docs are published (`.github/workflows/pages.yml`): the `dcmkit` facade
+/// and the crates it re-exports, documented together so that the links between them resolve.
+/// ci.yml and pages.yml name the same crates.
+const API_CRATES: [&str; 6] = [
+    "dcmkit",
+    "dcmkit-core",
+    "dcmkit-dictionary",
+    "dcmkit-encoding",
+    "dcmkit-object",
+    "dcmkit-parser",
+];
 
 pub fn run(root: &Path) -> ExitCode {
     run_on(root, &mut Local { root })
@@ -91,6 +106,7 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     gate.step(machine, "generated tables", Task::Codegen)?;
     gate.step(machine, "standard tags", Task::Tags)?;
     gate.step(machine, "standard UIDs", Task::Uids)?;
+    gate.step(machine, "API docs", Task::ApiDocs)?;
     if machine.has(Need::Mdbook) {
         gate.step(machine, "user guide", Task::Book)?;
     } else {
@@ -167,6 +183,8 @@ enum Task {
     Codegen,
     Tags,
     Uids,
+    /// `cargo doc` of [`API_CRATES`], without their dependencies, with rustdoc's warnings denied.
+    ApiDocs,
     /// `mdbook build` of the user guide, `docs/book`.
     Book,
     /// The corpus harness with these arguments.
@@ -215,6 +233,7 @@ impl Machine for Local<'_> {
             Task::Codegen => codegen::run(self.root, true),
             Task::Tags => lint::tags::run(self.root),
             Task::Uids => lint::uids::run(self.root),
+            Task::ApiDocs => api_docs(self.root),
             Task::Book => build_book(self.root),
             Task::Corpus(args) => run_corpus(args),
         }
@@ -344,6 +363,28 @@ fn build_book(root: &Path) -> ExitCode {
     }
 }
 
+/// Builds the API docs of [`API_CRATES`] into `target/doc`, failing on a rustdoc warning (a broken
+/// intra-doc link, say), as ci.yml and pages.yml build them.
+fn api_docs(root: &Path) -> ExitCode {
+    let mut command = Command::new(cargo_program());
+    command.args(["doc", "--no-deps"]);
+    for name in API_CRATES {
+        command.args(["-p", name]);
+    }
+    let status = command
+        .env("RUSTDOCFLAGS", "-D warnings")
+        .current_dir(root)
+        .status();
+    match status {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("cannot run cargo doc: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// The corpus cache, found as the harness finds it.
 fn corpus_dir(root: &Path) -> PathBuf {
     std::env::var_os("CORPUS_DIR").map_or_else(|| root.join("target").join("corpus"), PathBuf::from)
@@ -442,7 +483,7 @@ mod tests {
             assert!(!editions.is_empty(), "no edition under standard/");
             tasks.extend(editions.into_iter().map(Task::Checksums));
         }
-        tasks.extend([Task::Codegen, Task::Tags, Task::Uids]);
+        tasks.extend([Task::Codegen, Task::Tags, Task::Uids, Task::ApiDocs]);
         if book {
             tasks.push(Task::Book);
         }

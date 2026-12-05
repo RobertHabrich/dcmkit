@@ -1,0 +1,105 @@
+# Publishes the user guide and the API docs on GitHub Pages (#216):
+# https://roberthabrich.github.io/dcmkit/
+#
+# Design:
+#   - Runs on every push to `main`, so the site follows each merge, and on demand. Never on a PR:
+#     ci.yml's `check` job builds the guide and the API docs of a PR the same way, so a PR that
+#     breaks either fails there, before it merges.
+#   - The guide (`docs/book`, mdBook) is the site's root; the rustdoc of the library crates is
+#     under `/api/`, the `dcmkit` facade at `/api/dcmkit/`, and `/api/` redirects there.
+#   - The API docs are those of the facade and of the `dcmkit-*` crates it re-exports, documented
+#     together so that the links between them resolve. Not the CLI, xtask, the corpus harness,
+#     the guide's doc-test crate or the edit oracle: none is a library to use. `--no-deps` leaves
+#     out the third-party crates, whose docs are on docs.rs. Warnings fail the build, a broken
+#     intra-doc link among them.
+#   - Two jobs, each with only the permissions it needs: `build` reads the repository (and the
+#     Pages settings, which `configure-pages` checks) and uploads the site as an artifact;
+#     `deploy` publishes that artifact with GitHub's Pages actions, which need `pages: write` and
+#     an OIDC token (`id-token: write`), and nothing else.
+#   - The repository serves Pages from GitHub Actions (Settings > Pages > Source), not from a
+#     branch: nothing is committed for the site.
+#   - Toolchain, cache and mdbook as in ci.yml; actions are pinned to a full commit SHA with its
+#     release noted after it, and Dependabot (.github/dependabot.yml) proposes the bumps.
+
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deployment at a time, and none cancelled halfway: a run queued behind another waits, and
+# a newer one replaces a run still waiting, so the last push to `main` is the one published.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    name: build (guide, API docs)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    env:
+      SITE: ${{ github.workspace }}/_site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        with:
+          tool: mdbook@0.5.4
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Build the user guide
+        run: mdbook build docs/book --dest-dir "$SITE"
+      - name: Build the API docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: >-
+          cargo doc --no-deps
+          -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
+          -p dcmkit-parser
+      - name: Assemble the site
+        run: |
+          cp -R target/doc "$SITE/api"
+          # rustdoc writes no index of its own for several crates (stable has no
+          # `--enable-index-page`): `/api/` redirects to the facade.
+          cat > "$SITE/api/index.html" <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <title>dcmkit API docs</title>
+          <meta http-equiv="refresh" content="0; url=dcmkit/">
+          <link rel="canonical" href="dcmkit/">
+          </head>
+          <body><p><a href="dcmkit/">dcmkit API docs</a></p></body>
+          </html>
+          EOF
+          test -f "$SITE/index.html"
+          test -f "$SITE/api/dcmkit/index.html"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

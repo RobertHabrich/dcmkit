@@ -11,7 +11,8 @@
 #   - The jobs run the steps of the local gate `cargo xtask check` (xtask/src/check.rs), split
 #     into jobs and steps for readable logs. A step added to one is added to the other.
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny), and builds
-#     the user guide (`mdbook build docs/book`); its examples run as doc tests in `test`.
+#     the API docs with rustdoc's warnings denied and the user guide (`mdbook build docs/book`),
+#     as pages.yml publishes them after merge; the guide's examples run as doc tests in `test`.
 #   - `test` runs the test suite once, on Linux, instrumented by cargo-llvm-cov under nextest, then
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
 #     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
@@ -77,6 +78,15 @@ jobs:
         run: cargo xtask lint-tags
       - name: Standard UIDs come from the dictionary
         run: cargo xtask lint-uids
+      # The crates pages.yml publishes, built as it builds them: a broken intra-doc link fails here,
+      # before it merges, not in the deployment after.
+      - name: API docs build
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: >-
+          cargo doc --no-deps
+          -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
+          -p dcmkit-parser
       - name: User guide builds
         run: mdbook build docs/book
 
