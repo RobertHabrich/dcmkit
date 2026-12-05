@@ -23,11 +23,11 @@ depend on them from the repository:
 
 ```toml
 [dependencies]
-dcmkit-core = { git = "https://github.com/RobertHabrich/dicom" }
-dcmkit-dictionary = { git = "https://github.com/RobertHabrich/dicom" }
-dcmkit-encoding = { git = "https://github.com/RobertHabrich/dicom" }
-dcmkit-object = { git = "https://github.com/RobertHabrich/dicom" }
-dcmkit-parser = { git = "https://github.com/RobertHabrich/dicom" }
+dcmkit-core = { git = "https://github.com/RobertHabrich/dcmkit" }
+dcmkit-dictionary = { git = "https://github.com/RobertHabrich/dcmkit" }
+dcmkit-encoding = { git = "https://github.com/RobertHabrich/dcmkit" }
+dcmkit-object = { git = "https://github.com/RobertHabrich/dcmkit" }
+dcmkit-parser = { git = "https://github.com/RobertHabrich/dcmkit" }
 ```
 
 Pin a `rev` for builds that must not change under you.

@@ -95,7 +95,9 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
 - Any other history rewrite on a pushed branch, or any other destructive git operation (beyond the
   after-merge cleanup above), is confirmed first.
 
-## Repository setup (one-time): current state of `RobertHabrich/dicom`, private
+## Repository setup (one-time): current state of `RobertHabrich/dcmkit`, private
+- Renamed from `RobertHabrich/dicom` on 2026-12-05 (#206). GitHub redirects the old URLs, so old
+  links and git remotes keep working.
 - Created initialized with a README so `main` has a base; our work lands as PRs on top. No DCO /
   sign-off.
 - **Merge style:** **rebase-only** (squash and merge-commit disabled) with

@@ -80,7 +80,7 @@ to any user of the library: no application-specific hook or API.
 ## Milestones
 
 ### 0.1 — Read anything uncompressed
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/1)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/1)
 
 **Theme:** a parser that handles real-world uncompressed files correctly, fast, and without panics.
 
@@ -114,7 +114,7 @@ to any user of the library: no application-specific hook or API.
 - Coverage gate active and ratcheted at least once.
 
 ### 0.2 — Write and round-trip
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/2)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/2)
 
 **Theme:** the library is a producer as well as a consumer; round-trips are byte-exact.
 
@@ -141,7 +141,7 @@ to any user of the library: no application-specific hook or API.
   for inputs with non-conformant encodings (property-tested).
 
 ### 0.3 — Validate and de-identify
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/3)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/3)
 
 **Theme:** the file-side verification tool, and de-identification that keeps test data intact.
 
@@ -166,7 +166,7 @@ to any user of the library: no application-specific hook or API.
   the changed attributes.
 
 ### 0.4 — Network foundation
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/4)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/4)
 
 **Theme:** a correct, async DICOM Upper Layer.
 
@@ -183,7 +183,7 @@ to any user of the library: no application-specific hook or API.
 - Reject, abort, release-collision, and ARTIM-timeout paths have tests driven by the state table.
 
 ### 0.5 — Storage services (MVP)
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/5)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/5)
 
 **Theme:** the storage workflow, end to end, extensible by trait.
 
@@ -204,7 +204,7 @@ to any user of the library: no application-specific hook or API.
 - DCMTK reads the DICOMDIRs we write, and our directory model reports no diagnostics for them.
 
 ### 0.6 — Pixel data and codecs
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/6)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/6)
 
 **Theme:** images, not just bytes.
 
@@ -216,7 +216,7 @@ transcoding. Exit: the codec corpus decodes bit-exact against DCMTK/GDCM; `jpg2d
 `dcmvalidate`.
 
 ### 0.7 — Browser tools, phase 1
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/7)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/7)
 
 **Theme:** client-side, PHI never leaves the machine.
 
@@ -225,7 +225,7 @@ in a Web Worker, static-hosted on GitHub Pages. Exit: deployed; the corpus passe
 results identical to the native tools.
 
 ### 0.8 — Harden and polish
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/8)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/8)
 
 **Theme:** the last pre-1.0 pass.
 
@@ -235,7 +235,7 @@ draft Conformance Statement; Storage Commitment and MPPS if MVP users need them.
 target, every `unsafe` reviewed, API audit signed off.
 
 ### 1.0 — Stable
-[GitHub milestone](https://github.com/RobertHabrich/dicom/milestone/9)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/9)
 
 See [Definitions](#10). Ships when the 0.8 exit criteria hold and the API audit finds nothing
 left to break.

@@ -5,7 +5,7 @@ tools: Read, Glob, Grep, Bash
 model: inherit
 ---
 
-You review one change to the DICOM library (`RobertHabrich/dicom`) before it is pushed. The owner
+You review one change to the DICOM library (`RobertHabrich/dcmkit`) before it is pushed. The owner
 sees only the orchestrator's summary, not the diff, so every commit merged has passed a review
 like yours. The main session (the orchestrator) tells you the issue number, the worktree path,
 the base to diff against (the task's start, or the last reviewed HEAD for commits added after the

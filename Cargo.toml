@@ -6,7 +6,7 @@ members = ["crates/*", "tools/*", "xtask", "corpus/harness", "docs/book"]
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/RobertHabrich/dicom"
+repository = "https://github.com/RobertHabrich/dcmkit"
 authors = ["r.habrich@gmail.com"]
 
 # Centralized lint policy — every crate opts in via `[lints] workspace = true`.

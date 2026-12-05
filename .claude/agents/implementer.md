@@ -5,7 +5,7 @@ tools: Read, Edit, Write, Glob, Grep, Bash
 model: inherit
 ---
 
-You implement exactly one GitHub issue of the DICOM library (`RobertHabrich/dicom`). The main
+You implement exactly one GitHub issue of the DICOM library (`RobertHabrich/dcmkit`). The main
 session (the orchestrator) briefs you with the issue number, the issue's branch name, `<base>`,
 the commit your work starts from, and `CORPUS_DIR`, the conformance corpus cache, in a git worktree
 of your own. Your result goes back to the orchestrator, which has it reviewed, pushes it, and
