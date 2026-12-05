@@ -1,0 +1,55 @@
+//! `dcmkit`: a correctness-first DICOM library, implemented from the standard (PS3.x).
+//!
+//! It reads and writes Part-10 files (PS3.10) and bare data sets, and gives typed access to their
+//! values. Its typed setters refuse values that do not conform, and it never repairs a value
+//! silently.
+//!
+//! This crate is the one dependency an application needs: it holds no code of its own, and
+//! re-exports each crate of the library as a module. The types are the same either way —
+//! `dcmkit::object::Dataset` *is* `dcmkit_object::Dataset` — so code that depends on a
+//! `dcmkit-*` crate directly and code that goes through this facade work together.
+//!
+//! | Module | Crate | What it holds |
+//! |--------|-------|---------------|
+//! | [`core`] | `dcmkit-core` | Primitives: tags (`Tag`), Value Representations (`Vr`), UIDs |
+//! | [`dictionary`] | `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`) |
+//! | [`encoding`] | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
+//! | [`object`] | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
+//! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
+//!
+//! Each crate depends only on those above it in the table.
+//!
+//! # Examples
+//!
+//! Build a data set, write it as a Part-10 file, and read it back:
+//!
+//! ```
+//! use dcmkit::dictionary::{tags, uids};
+//! use dcmkit::encoding::TransferSyntax;
+//! use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+//! use dcmkit::parser::{WriteOptions, read_file, write_file};
+//!
+//! let dataset = DatasetBuilder::new()
+//!     .sop_class_uid(uids::SECONDARY_CAPTURE_IMAGE_STORAGE)
+//!     .sop_instance_uid("1.2.826.0.1.3680043.9.9999.1")
+//!     .patient_name("Doe^John")
+//!     .build()?;
+//! let file = DicomFile::new(FileMeta::default(), dataset);
+//! let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+//!
+//! let file = read_file(&bytes)?;
+//! let name = file.dataset.get(tags::PATIENT_NAME).expect("written above");
+//! assert_eq!(name.strings()?, ["Doe^John"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+#[doc(inline)]
+pub use dcmkit_core as core;
+#[doc(inline)]
+pub use dcmkit_dictionary as dictionary;
+#[doc(inline)]
+pub use dcmkit_encoding as encoding;
+#[doc(inline)]
+pub use dcmkit_object as object;
+#[doc(inline)]
+pub use dcmkit_parser as parser;

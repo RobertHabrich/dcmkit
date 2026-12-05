@@ -81,7 +81,7 @@ jobs:
       - name: Miri over the library crates
         run: >-
           cargo "+$NIGHTLY_TOOLCHAIN" miri test
-          -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object -p dcmkit-parser
+          -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object -p dcmkit-parser -p dcmkit
 
   fuzz:
     name: fuzz (${{ matrix.target }})
