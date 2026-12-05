@@ -15,6 +15,8 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 - **Licenses:** dependencies must be permissive (MIT/Apache/BSD/ISC/Zlib). `cargo deny check` gates this.
 - **Public API is documented:** `missing_docs` is a warning that CI denies. Every public item gets a doc comment.
 - **Unsafe is exceptional:** justify each `unsafe` block with a `// SAFETY:` comment; it must pass Miri.
+- **Public repository:** never name or link the owner's private projects or repositories here (code,
+  docs, commits, issues, PRs); describe a need by its use case instead.
 
 ## Definition of Done (per change)
 1. `cargo fmt --check` clean.
