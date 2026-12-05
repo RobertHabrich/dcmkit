@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use dicom_core::{Tag, Vr};
+use dcmkit_core::{Tag, Vr};
 
 /// One fact both listings state about an element.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,7 +133,7 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections) -> bool 
     // Rule: DCMTK's internal "US, SS or OW" for LUT Data prints as LT. Only where the
     // dictionary does not list LT for the element, so a real LT is never matched this way.
     if theirs.vr == "LT"
-        && let Some(entry) = dicom_dictionary::get(ours.tag)
+        && let Some(entry) = dcmkit_dictionary::get(ours.tag)
         && !entry.vrs.contains(&Vr::Lt)
         && entry.vrs.iter().any(|vr| vr.code() == ours.vr)
     {
@@ -141,7 +141,7 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections) -> bool 
     }
     // Rule: an element the dictionary gives several VRs ("US or SS", "OB or OW") may resolve to
     // either under implicit VR; DCMTK decides from other elements, we take the first.
-    if let Some(entry) = dicom_dictionary::get(ours.tag) {
+    if let Some(entry) = dcmkit_dictionary::get(ours.tag) {
         let listed = |code: &str| entry.vrs.iter().any(|vr| vr.code() == code);
         if listed(&ours.vr) && listed(&theirs.vr) {
             return same_shape(&ours.body, &theirs.body, corrections);
@@ -669,10 +669,10 @@ mod tests {
 ";
 
     /// The file both listings above describe, as the library holds it.
-    fn file() -> dicom_object::DicomFile<'static> {
-        use dicom_core::Vr;
-        use dicom_dictionary::{tags, uids};
-        use dicom_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
+    fn file() -> dcmkit_object::DicomFile<'static> {
+        use dcmkit_core::Vr;
+        use dcmkit_dictionary::{tags, uids};
+        use dcmkit_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
         let mut meta = Dataset::new();
         let ts = format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN);
         meta.insert(DataElement::bytes(
@@ -714,7 +714,7 @@ mod tests {
     #[test]
     fn the_listing_dcmdump_prints_is_the_one_parsed_here() {
         // The dialect parsed as ours is dcmdump's own: a change to its listing fails here first.
-        let listing = dicom_object::listing::Listing::file(&file()).to_string();
+        let listing = dcmkit_object::listing::Listing::file(&file()).to_string();
         assert_eq!(listing, OURS);
         compare(&listing, DCMTK, Corrections::None).expect("parity");
     }

@@ -1,0 +1,562 @@
+//! Materializing a token stream into a [`Dataset`]: sequences as nested data sets (PS3.5 §7.5),
+//! encapsulated Pixel Data as its offset table and fragments (PS3.5 Annex A.4).
+//!
+//! A defect stops the materialization with what was decoded before it ([`Stopped`]): a read that
+//! does not recover drops that and fails with the error, a recovering read returns it with a
+//! [`Diagnostic`] (REQ-PARSE-0012). A [`Walk`] carries what both need to know besides the tokens:
+//! where in the tree of sequences and items the reader is, for the path of a defect, and whether
+//! a defect confined to a value whose length is known is read past or stopped at.
+
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::tags::{ITEM, SPECIFIC_CHARACTER_SET};
+use dcmkit_encoding::{ElementHeader, Length, SequenceLength};
+use dcmkit_object::{
+    ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, EncapsulatedPixelData,
+    SpecificCharacterSet, Value,
+};
+
+use crate::diagnostic::{Diagnostic, PathStep, TagPath};
+use crate::error::{ParseError, TokenError};
+use crate::source::Source;
+use crate::token::{self, Token, Tokens};
+
+/// A byte stream reading met a defect in: what it is, for the diagnostic's wording, and where it
+/// ends, where a diagnostic of input that ends too soon is located.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stream {
+    pub(crate) kind: StreamKind,
+    /// The offset just past the stream's last byte.
+    pub(crate) end: u64,
+}
+
+impl Stream {
+    /// The input from some offset on, ending at `end`.
+    pub(crate) const fn input(end: u64) -> Self {
+        Self {
+            kind: StreamKind::Input,
+            end,
+        }
+    }
+}
+
+/// What a [`Stream`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamKind {
+    /// The input, from some offset to its end.
+    Input,
+    /// The File Meta Information group, as long as (0002,0000) declares it.
+    MetaGroup,
+    /// The inflated data set of a Deflated Explicit VR Little Endian file (PS3.5 Annex A.5).
+    Inflated,
+}
+
+/// A defect reading stopped at.
+#[derive(Debug)]
+pub(crate) struct Stop {
+    /// What a read that does not recover fails with.
+    pub(crate) error: ParseError,
+    /// What a recovering read reports.
+    pub(crate) diagnostic: Diagnostic,
+    /// The offset of the first input not decoded: of the element, item or delimiter at fault, or
+    /// where the stream ended.
+    pub(crate) stopped_at: u64,
+}
+
+impl Stop {
+    /// The stop at `error`, met in `stream` while decoding what `path` names.
+    pub(crate) fn new(error: ParseError, path: TagPath, stopped_at: u64, stream: Stream) -> Self {
+        let diagnostic = Diagnostic::of(&error, path, stream);
+        Self {
+            error,
+            diagnostic,
+            stopped_at,
+        }
+    }
+}
+
+/// A structure decoded up to the defect that stopped reading it.
+#[derive(Debug)]
+pub(crate) struct Stopped<T> {
+    /// What was decoded before the defect.
+    pub(crate) partial: T,
+    /// Boxed: stops are rare, and the results that carry one stay small.
+    pub(crate) stop: Box<Stop>,
+}
+
+impl<T> Stopped<T> {
+    /// `partial`, stopped at `stop`.
+    pub(crate) fn new(partial: T, stop: Stop) -> Self {
+        Self {
+            partial,
+            stop: Box::new(stop),
+        }
+    }
+
+    /// The same stop, with `f` applied to what was decoded.
+    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> Stopped<U> {
+        Stopped {
+            partial: f(self.partial),
+            stop: self.stop,
+        }
+    }
+}
+
+/// What was decoded, and the defect that cut it short, if one did.
+fn split<T>(result: Result<T, Stopped<T>>) -> (T, Option<Box<Stop>>) {
+    match result {
+        Ok(value) => (value, None),
+        Err(stopped) => (stopped.partial, Some(stopped.stop)),
+    }
+}
+
+/// What of an element stream is left unread (REQ-PARSE-0013). Only the main data set of a file
+/// that is not deflated has anything left unread; the default reads all of a stream.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Unread {
+    /// Values longer than this many bytes, and encapsulated Pixel Data, are recorded as where
+    /// they are in the source.
+    pub(crate) defer_above: Option<u32>,
+    /// The stream ends before the first top-level element whose tag is at least this one.
+    pub(crate) stop_before: Option<Tag>,
+}
+
+/// The context of materializing one element stream.
+pub(crate) struct Walk<'d> {
+    /// The stream's kind and end, for the diagnostics of defects in it.
+    stream: Stream,
+    /// The steps to the innermost open sequence, item or encapsulated Pixel Data.
+    path: Vec<PathStep>,
+    /// Where defects read past are recorded; `None` to stop at every defect.
+    read_past: Option<&'d mut Vec<Diagnostic>>,
+    /// Whether departures from the encoding rules are defects read past, recorded with the rest,
+    /// rather than warnings left with the token reader.
+    conformance_defects: bool,
+    /// What is left unread.
+    unread: Unread,
+}
+
+impl<'d> Walk<'d> {
+    /// The context of materializing `stream`. Defects that can be read past are recorded in
+    /// `read_past`, if given, and so are departures from the encoding rules if `strict`; without
+    /// `read_past`, every defect stops the materialization.
+    pub(crate) fn new(
+        stream: Stream,
+        read_past: Option<&'d mut Vec<Diagnostic>>,
+        strict: bool,
+        unread: Unread,
+    ) -> Self {
+        let conformance_defects = strict && read_past.is_some();
+        Self {
+            stream,
+            path: Vec::new(),
+            read_past,
+            conformance_defects,
+            unread,
+        }
+    }
+
+    /// The length of the value of the element `header` announces, if it is to be left unread.
+    /// Specific Character Set (0008,0005) never is: the data set's text is decoded by it, and an
+    /// item inherits it (PS3.3 §C.12.1.1.2).
+    fn deferred_length(&self, header: &ElementHeader) -> Option<u32> {
+        match (self.unread.defer_above, header.length) {
+            (Some(above), Length::Defined(length))
+                if length > above && header.tag != SPECIFIC_CHARACTER_SET =>
+            {
+                Some(length)
+            }
+            _ => None,
+        }
+    }
+
+    /// The path to the innermost open structure, and on to `step` if given.
+    fn path_with(&self, step: Option<PathStep>) -> TagPath {
+        self.path.iter().copied().chain(step).collect()
+    }
+
+    /// Runs `f` with `step` — a sequence or encapsulated Pixel Data, or an item of one — open.
+    fn within<T>(&mut self, step: PathStep, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.path.push(step);
+        let result = f(self);
+        self.path.pop();
+        result
+    }
+
+    /// The step to whatever starts at `offset`, read off its tag in the byte order `tokens`
+    /// decodes in: the item numbered `next_item` if it is an item and items are what may come,
+    /// or else the tag. `None` if not even the tag is there.
+    fn step_at<'a, S: Source<'a>>(
+        tokens: &mut Tokens<S>,
+        offset: u64,
+        next_item: Option<usize>,
+    ) -> Option<PathStep> {
+        let tag = tokens.tag_at(offset)?;
+        Some(match next_item {
+            Some(index) if tag == ITEM => PathStep::Item(index),
+            _ => PathStep::Tag(tag),
+        })
+    }
+
+    /// The stop at `error`, met decoding `step` and leaving the input from `stopped_at` on
+    /// undecoded.
+    fn stop(&self, error: ParseError, step: Option<PathStep>, stopped_at: u64) -> Stop {
+        Stop::new(error, self.path_with(step), stopped_at, self.stream)
+    }
+
+    /// `partial`, stopped at `error` from `tokens`. Items numbered from `next_item` on are what
+    /// may come, if any.
+    fn stopped<'a, S: Source<'a>, T>(
+        &self,
+        tokens: &mut Tokens<S>,
+        error: TokenError,
+        next_item: Option<usize>,
+        partial: T,
+    ) -> Stopped<T> {
+        let stop = match error {
+            // The input ended between tokens, inside the innermost open structure.
+            TokenError::UnterminatedSequence { .. }
+            | TokenError::UnterminatedItem { .. }
+            | TokenError::UnterminatedPixelData { .. } => {
+                self.stop(error.into(), None, self.stream.end)
+            }
+            // The source failed, so it has nothing to tell about what is at the offset.
+            TokenError::Io { offset, .. } => self.stop(error.into(), None, offset),
+            // The token the error is about starts at its offset.
+            error => {
+                let at = error.offset();
+                self.stop(error.into(), Self::step_at(tokens, at, next_item), at)
+            }
+        };
+        Stopped::new(partial, stop)
+    }
+
+    /// Reads past `error`, a defect confined to the value of `step` that starts at `at`, by
+    /// recording it — or, without anywhere to record it, stops at it.
+    fn read_past(&mut self, error: ParseError, step: PathStep, at: u64) -> Result<(), Stop> {
+        let defect = self.stop(error, Some(step), at);
+        match self.read_past.as_deref_mut() {
+            Some(diagnostics) => {
+                diagnostics.push(defect.diagnostic);
+                Ok(())
+            }
+            None => Err(defect),
+        }
+    }
+
+    /// Records the departures from the encoding rules that `tokens` accepted in yielding `step`,
+    /// if they are defects here.
+    fn take_warnings<S>(&mut self, tokens: &mut Tokens<S>, step: PathStep) {
+        if !self.conformance_defects || tokens.warnings().is_empty() {
+            return;
+        }
+        let path = self.path_with(Some(step));
+        let stream = self.stream;
+        if let Some(diagnostics) = self.read_past.as_deref_mut() {
+            for warning in tokens.take_warnings() {
+                let error = ParseError::NonConformant(warning);
+                diagnostics.push(Diagnostic::of(&error, path.clone(), stream));
+            }
+        }
+    }
+}
+
+/// Reads elements into a data set until the input is spent or, inside an item, until the item
+/// ends, or, at the top level, until the element `walk` stops before. Sequences are descended into
+/// recursively; the token reader bounds the depth.
+pub(crate) fn read_dataset<'a, S: Source<'a>>(
+    tokens: &mut Tokens<S>,
+    in_item: Option<SpecificCharacterSet>,
+    walk: &mut Walk<'_>,
+) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
+    let mut set = in_item.map_or_else(Dataset::new, Dataset::inheriting);
+    loop {
+        // Only the tag is looked at, so that nothing about the element stopped before can fail.
+        if in_item.is_none()
+            && let Some(stop_before) = walk.unread.stop_before
+        {
+            match tokens.peek() {
+                Ok(Some(bytes)) => {
+                    let order = tokens.transfer_syntax().byte_order();
+                    if token::tag_of(bytes, order) >= stop_before {
+                        return Ok(set);
+                    }
+                }
+                // Too little left for a tag: reading it fails, or the input is spent.
+                Ok(None) => {}
+                Err(error) => return Err(walk.stopped(tokens, error, None, set)),
+            }
+        }
+        let token = match tokens.next_token() {
+            Ok(Some(token)) => token,
+            // The reader guarantees an open item is closed before the input ends.
+            Ok(None) => return Ok(set),
+            Err(error) => return Err(walk.stopped(tokens, error, None, set)),
+        };
+        match token {
+            Token::Element { header, .. } if is_sequence(&header) => {
+                // Items inherit this data set's Specific Character Set (PS3.3 §C.12.1.1.2);
+                // (0008,0005) sorts before any sequence a data set can hold, so it is in `set`.
+                let character_set = set.character_set();
+                let (items, stop) = split(walk.within(PathStep::Tag(header.tag), |walk| {
+                    read_items(tokens, character_set, walk)
+                }));
+                // Every insert here is `insert_as_read`: items are built in step, and input may
+                // repeat (0008,0005) at will, under any VR, where walking the items read so far
+                // each time would give it quadratic time.
+                set.insert_as_read(
+                    DataElement::new(header.tag, header.vr, Value::Sequence(items))
+                        .with_sequence_length(Some(length_form(header.length))),
+                );
+                if let Some(stop) = stop {
+                    return Err(Stopped { partial: set, stop });
+                }
+            }
+            Token::Element { header, .. } if header.length == Length::Undefined => {
+                // The reader admits undefined length only for sequences and Pixel Data.
+                let here = PathStep::Tag(header.tag);
+                let (value, stop) = if walk.unread.defer_above.is_some() {
+                    let read = walk.within(here, |walk| read_encapsulated(tokens, walk));
+                    let (data, stop) = split(read);
+                    (Value::DeferredEncapsulated(data), stop)
+                } else {
+                    let read = walk.within(here, |walk| read_encapsulated(tokens, walk));
+                    let (data, stop) = split(read);
+                    (Value::Encapsulated(data), stop)
+                };
+                set.insert_as_read(DataElement::new(header.tag, header.vr, value));
+                if let Some(stop) = stop {
+                    return Err(Stopped { partial: set, stop });
+                }
+            }
+            Token::Element { offset, header } => {
+                let here = PathStep::Tag(header.tag);
+                walk.take_warnings(tokens, here);
+                let value = match walk.deferred_length(&header) {
+                    Some(length) => {
+                        let range = ByteRange {
+                            offset: tokens.position(),
+                            length,
+                        };
+                        let byte_order = tokens.current_transfer_syntax().byte_order();
+                        tokens
+                            .skip_value()
+                            .map(|()| Value::Deferred(DeferredValue { range, byte_order }))
+                    }
+                    None => tokens.read_value_le().map(Value::Bytes),
+                };
+                match value {
+                    Ok(value) => {
+                        set.insert_as_read(DataElement::new(header.tag, header.vr, value));
+                    }
+                    Err(error) => {
+                        let stop = walk.stop(error.into(), Some(here), offset);
+                        return Err(Stopped::new(set, stop));
+                    }
+                }
+            }
+            Token::ItemEnd { .. } if in_item.is_some() => return Ok(set),
+            Token::ItemStart { .. }
+            | Token::ItemEnd { .. }
+            | Token::SequenceEnd { .. }
+            | Token::OffsetTable { .. }
+            | Token::Fragment { .. } => {
+                return Err(unexpected(tokens, walk, token.offset(), None, set));
+            }
+        }
+    }
+}
+
+/// What encapsulated Pixel Data is read into: its offset table and fragments, or where they are.
+trait PixelData<'a>: Default {
+    /// Consumes the Basic Offset Table of `length` bytes that `tokens` just announced, if that is
+    /// a whole number of entries, and otherwise leaves it empty; reading goes past it either way.
+    fn offset_table<S: Source<'a>>(
+        &mut self,
+        tokens: &mut Tokens<S>,
+        length: u32,
+    ) -> Result<(), TokenError>;
+
+    /// Consumes the fragment of `length` bytes that `tokens` just announced.
+    fn fragment<S: Source<'a>>(
+        &mut self,
+        tokens: &mut Tokens<S>,
+        length: u32,
+    ) -> Result<(), TokenError>;
+}
+
+impl<'a> PixelData<'a> for EncapsulatedPixelData<'a> {
+    fn offset_table<S: Source<'a>>(
+        &mut self,
+        tokens: &mut Tokens<S>,
+        length: u32,
+    ) -> Result<(), TokenError> {
+        let table = tokens.read_value()?;
+        // Table A.4-1: 32-bit unsigned little-endian byte offsets, one per frame.
+        if length.is_multiple_of(4) {
+            self.offset_table = table
+                .chunks_exact(4)
+                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect();
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn fragment<S: Source<'a>>(
+        &mut self,
+        tokens: &mut Tokens<S>,
+        _: u32,
+    ) -> Result<(), TokenError> {
+        self.fragments.push(tokens.read_value()?);
+        Ok(())
+    }
+}
+
+impl<'a> PixelData<'a> for DeferredPixelData {
+    fn offset_table<S: Source<'a>>(
+        &mut self,
+        tokens: &mut Tokens<S>,
+        length: u32,
+    ) -> Result<(), TokenError> {
+        self.offset_table = ByteRange {
+            offset: tokens.position(),
+            length: if length.is_multiple_of(4) { length } else { 0 },
+        };
+        tokens.skip_value()
+    }
+
+    #[inline]
+    fn fragment<S: Source<'a>>(
+        &mut self,
+        tokens: &mut Tokens<S>,
+        length: u32,
+    ) -> Result<(), TokenError> {
+        self.fragments.push(ByteRange {
+            offset: tokens.position(),
+            length,
+        });
+        tokens.skip_value()
+    }
+}
+
+/// Reads the offset table and fragments of encapsulated Pixel Data whose element token was just
+/// yielded, up to its end (PS3.5 Annex A.4): into [`EncapsulatedPixelData`], or, when values are
+/// being left unread, into [`DeferredPixelData`], with none of it read whatever its size.
+fn read_encapsulated<'a, S: Source<'a>, P: PixelData<'a>>(
+    tokens: &mut Tokens<S>,
+    walk: &mut Walk<'_>,
+) -> Result<P, Stopped<P>> {
+    let mut data = P::default();
+    // The items read so far: the Basic Offset Table, item 0, and the fragments after it.
+    let mut items = 0;
+    loop {
+        let token = match tokens.next_token() {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                let at = tokens.position();
+                return Err(unexpected(tokens, walk, at, None, data));
+            }
+            Err(error) => return Err(walk.stopped(tokens, error, Some(items), data)),
+        };
+        match token {
+            Token::OffsetTable { offset, length } => {
+                let here = PathStep::Item(items);
+                walk.take_warnings(tokens, here);
+                items += 1;
+                if let Err(error) = data.offset_table(tokens, length) {
+                    let stop = walk.stop(error.into(), Some(here), offset);
+                    return Err(Stopped::new(data, stop));
+                }
+                if !length.is_multiple_of(4) {
+                    // Read past, the table stays empty: what an encoder that does not fill it
+                    // in writes, which leaves the frames to be found from the fragments.
+                    let error = ParseError::InvalidOffsetTable { offset };
+                    if let Err(stop) = walk.read_past(error, here, offset) {
+                        return Err(Stopped::new(data, stop));
+                    }
+                }
+            }
+            Token::Fragment { offset, length } => {
+                let here = PathStep::Item(items);
+                walk.take_warnings(tokens, here);
+                items += 1;
+                if let Err(error) = data.fragment(tokens, length) {
+                    let stop = walk.stop(error.into(), Some(here), offset);
+                    return Err(Stopped::new(data, stop));
+                }
+            }
+            Token::SequenceEnd { .. } => return Ok(data),
+            token => {
+                return Err(unexpected(tokens, walk, token.offset(), Some(items), data));
+            }
+        }
+    }
+}
+
+/// Reads the items of a sequence whose element token was just yielded, up to its end. Each item
+/// inherits `character_set` from the enclosing data set.
+fn read_items<'a, S: Source<'a>>(
+    tokens: &mut Tokens<S>,
+    character_set: SpecificCharacterSet,
+    walk: &mut Walk<'_>,
+) -> Result<Vec<Dataset<'a>>, Stopped<Vec<Dataset<'a>>>> {
+    let mut items = Vec::new();
+    loop {
+        let token = match tokens.next_token() {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                let at = tokens.position();
+                return Err(unexpected(tokens, walk, at, None, items));
+            }
+            Err(error) => return Err(walk.stopped(tokens, error, Some(items.len()), items)),
+        };
+        match token {
+            Token::ItemStart { offset, length } => {
+                let (mut item, stop) = split(walk.within(PathStep::Item(items.len()), |walk| {
+                    read_dataset(tokens, Some(character_set), walk)
+                }));
+                item.set_item_length(Some(length_form(length)));
+                item.set_item_offset(Some(offset));
+                items.push(item);
+                if let Some(stop) = stop {
+                    return Err(Stopped {
+                        partial: items,
+                        stop,
+                    });
+                }
+            }
+            Token::SequenceEnd { .. } => return Ok(items),
+            token => {
+                let next_item = Some(items.len());
+                return Err(unexpected(tokens, walk, token.offset(), next_item, items));
+            }
+        }
+    }
+}
+
+/// `partial`, stopped at a token at `offset` that the structure does not allow there — or at
+/// the end of the input, where the token reader would have failed first.
+fn unexpected<'a, S: Source<'a>, T>(
+    tokens: &mut Tokens<S>,
+    walk: &Walk<'_>,
+    offset: u64,
+    next_item: Option<usize>,
+    partial: T,
+) -> Stopped<T> {
+    let step = Walk::step_at(tokens, offset, next_item);
+    let error = ParseError::UnexpectedToken { offset };
+    Stopped::new(partial, walk.stop(error, step, offset))
+}
+
+/// The form a sequence or item was encoded with, as the writer's options name it.
+fn length_form(length: Length) -> SequenceLength {
+    match length {
+        Length::Defined(_) => SequenceLength::Defined,
+        Length::Undefined => SequenceLength::Undefined,
+    }
+}
+
+/// Whether an element token opens a sequence: VR SQ, or UN with undefined length (PS3.5 §6.2.2).
+fn is_sequence(header: &ElementHeader) -> bool {
+    header.vr == Vr::Sq || (header.vr == Vr::Un && header.length == Length::Undefined)
+}

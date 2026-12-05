@@ -3,6 +3,6 @@
 
 #![no_main]
 
-libfuzzer_sys::fuzz_target!(|file: dicom_fuzz::File| {
-    dicom_fuzz::check(&file.render());
+libfuzzer_sys::fuzz_target!(|file: dcmkit_fuzz::File| {
+    dcmkit_fuzz::check(&file.render());
 });

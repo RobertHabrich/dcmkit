@@ -3,5 +3,5 @@
 #![no_main]
 
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
-    dicom_fuzz::check(bytes);
+    dcmkit_fuzz::check(bytes);
 });

@@ -1,5 +1,5 @@
 //! Decoding tables of the multi-byte character sets that ISO 2022 code extensions designate in
-//! DICOM (PS3.3 §C.12.1.1.2 Table C.12-4), for `dicom-object`.
+//! DICOM (PS3.3 §C.12.1.1.2 Table C.12-4), for `dcmkit-object`.
 //!
 //! Each is a 94 × 94 code table: the two bytes of a character, with the high bit cleared, are in
 //! 0x21–0x7E (PS3.5 §6.1.2.5; ISO/IEC 2022). One `[u16; 8836]` table per set maps

@@ -1,0 +1,406 @@
+use dcmkit_dictionary::uids;
+
+use crate::byte_order::ByteOrder;
+
+/// The encapsulated transfer syntaxes (PS3.5 Annex A.4): Explicit VR Little Endian data elements
+/// with the Pixel Data encapsulated as fragments of an encoded bit stream. Which encoding the
+/// fragments hold is the transfer syntax's identity; none is decoded by this crate.
+///
+/// Every entry is an [`ENCAPSULATED`] transfer syntax of Annex A.4 — the JPEG family (A.4.1),
+/// RLE (A.4.2), JPEG-LS (A.4.3), JPEG 2000 (A.4.4), MPEG-2 / MPEG-4 / HEVC video (A.4.5–A.4.9),
+/// JPEG XL (A.4.11), High-Throughput JPEG 2000 (A.4.10), Encapsulated Uncompressed (A.4.12)
+/// and Deflated Image Frame Compression (A.4.13) — including the retired JPEG processes, which
+/// read like any other fragments.
+pub const ENCAPSULATED: &[&str] = &[
+    uids::JPEG_BASELINE8_BIT,
+    uids::JPEG_EXTENDED12_BIT,
+    uids::JPEG_EXTENDED35,
+    uids::JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL68,
+    uids::JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL79,
+    uids::JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1012,
+    uids::JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1113,
+    uids::JPEG_LOSSLESS,
+    uids::JPEG_LOSSLESS_NON_HIERARCHICAL15,
+    uids::JPEG_EXTENDED_HIERARCHICAL1618,
+    uids::JPEG_EXTENDED_HIERARCHICAL1719,
+    uids::JPEG_SPECTRAL_SELECTION_HIERARCHICAL2022,
+    uids::JPEG_SPECTRAL_SELECTION_HIERARCHICAL2123,
+    uids::JPEG_FULL_PROGRESSION_HIERARCHICAL2426,
+    uids::JPEG_FULL_PROGRESSION_HIERARCHICAL2527,
+    uids::JPEG_LOSSLESS_HIERARCHICAL28,
+    uids::JPEG_LOSSLESS_HIERARCHICAL29,
+    uids::JPEG_LOSSLESS_SV1,
+    uids::JPEGLS_LOSSLESS,
+    uids::JPEGLS_NEAR_LOSSLESS,
+    uids::JPEG2000_LOSSLESS,
+    uids::JPEG2000,
+    uids::JPEG2000MC_LOSSLESS,
+    uids::JPEG2000MC,
+    uids::MPEG2MPML,
+    uids::MPEG2MPMLF,
+    uids::MPEG2MPHL,
+    uids::MPEG2MPHLF,
+    uids::MPEG4HP41,
+    uids::MPEG4HP41F,
+    uids::MPEG4HP41BD,
+    uids::MPEG4HP41BDF,
+    uids::MPEG4HP422D,
+    uids::MPEG4HP422DF,
+    uids::MPEG4HP423D,
+    uids::MPEG4HP423DF,
+    uids::MPEG4HP42STEREO,
+    uids::MPEG4HP42STEREOF,
+    uids::HEVCMP51,
+    uids::HEVCM10P51,
+    uids::JPEGXL_LOSSLESS,
+    uids::JPEGXLJPEG_RECOMPRESSION,
+    uids::JPEGXL,
+    uids::HTJ2K_LOSSLESS,
+    uids::HTJ2K_LOSSLESS_RPCL,
+    uids::HTJ2K,
+    uids::RLE_LOSSLESS,
+    uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
+    uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
+];
+
+/// A supported DICOM transfer syntax (PS3.5 §10, Annex A).
+///
+/// The UIDs come from the dictionary's UID registry (PS3.6 Table A-1, [`dcmkit_dictionary::uids`]);
+/// this enum names the subset the library can decode: the four uncompressed syntaxes by name,
+/// and the encapsulated family of Annex A.4 as [`Encapsulated`](Self::Encapsulated). Not
+/// readable, and rejected by [`from_uid`](Self::from_uid): the JPIP referenced syntaxes (Annex
+/// A.6, pixel data fetched from a provider URL), the SMPTE ST 2110 real-time video syntaxes
+/// (PS3.22, not a file encoding), and the retired MIME, XML and Papyrus 3 encodings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TransferSyntax {
+    /// Implicit VR Little Endian — [`uids::IMPLICIT_VR_LITTLE_ENDIAN`] (PS3.5 Annex A.1). The
+    /// default transfer syntax every conforming implementation must support (PS3.5 §10.1).
+    ImplicitVrLittleEndian,
+    /// Explicit VR Little Endian — [`uids::EXPLICIT_VR_LITTLE_ENDIAN`] (PS3.5 Annex A.2).
+    ExplicitVrLittleEndian,
+    /// Explicit VR Big Endian — [`uids::EXPLICIT_VR_BIG_ENDIAN`] (PS3.5 Annex A.3). **Retired**
+    /// since 2006, still found in legacy archives. Tags, lengths and binary values are big endian
+    /// on the wire; decoders normalize values to little endian, and encoders swap them back.
+    ExplicitVrBigEndian,
+    /// Deflated Explicit VR Little Endian — [`uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN`] (PS3.5
+    /// Annex A.5): the whole data set after the File Meta Information is one raw `deflate`
+    /// stream (RFC 1951) of Explicit VR Little Endian bytes. Element decoders see the inflated
+    /// bytes and treat this syntax exactly as Explicit VR Little Endian; inflating is the file
+    /// reader's job (see [`inflate`](crate::inflate)).
+    DeflatedExplicitVrLittleEndian,
+    /// One of the encapsulated transfer syntaxes of PS3.5 Annex A.4 (see [`ENCAPSULATED`]):
+    /// data elements are Explicit VR Little Endian and the Pixel Data (7FE0,0010) is encoded as
+    /// fragments of a compressed — or, for two of them, uncompressed or deflated — bit stream,
+    /// read as an offset table and fragments and never decoded here. `uid` says which encoding
+    /// the fragments hold, e.g. [`uids::JPEG_BASELINE8_BIT`] or [`uids::RLE_LOSSLESS`].
+    Encapsulated {
+        /// The transfer syntax UID, one of [`ENCAPSULATED`] (a `'static` value from the
+        /// registry).
+        uid: &'static str,
+    },
+}
+
+impl TransferSyntax {
+    /// Returns the transfer syntax identified by `uid`, or `None` if it is not supported.
+    ///
+    /// Trailing null or space padding (as UIDs are encoded to an even length) is ignored.
+    #[must_use]
+    pub fn from_uid(uid: &str) -> Option<Self> {
+        match uid.trim_end_matches(['\0', ' ']) {
+            uids::IMPLICIT_VR_LITTLE_ENDIAN => Some(Self::ImplicitVrLittleEndian),
+            uids::EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::ExplicitVrLittleEndian),
+            uids::EXPLICIT_VR_BIG_ENDIAN => Some(Self::ExplicitVrBigEndian),
+            uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::DeflatedExplicitVrLittleEndian),
+            other => ENCAPSULATED
+                .iter()
+                .find(|known| **known == other)
+                .map(|known| Self::Encapsulated { uid: known }),
+        }
+    }
+
+    /// Returns the UID of this transfer syntax.
+    #[must_use]
+    pub const fn uid(self) -> &'static str {
+        match self {
+            Self::ImplicitVrLittleEndian => uids::IMPLICIT_VR_LITTLE_ENDIAN,
+            Self::ExplicitVrLittleEndian => uids::EXPLICIT_VR_LITTLE_ENDIAN,
+            Self::ExplicitVrBigEndian => uids::EXPLICIT_VR_BIG_ENDIAN,
+            Self::DeflatedExplicitVrLittleEndian => uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN,
+            Self::Encapsulated { uid } => uid,
+        }
+    }
+
+    /// Returns `true` if element headers carry a VR field (PS3.5 §7.1.2), `false` if the VR is
+    /// implicit and must be resolved from the data dictionary (PS3.5 §7.1.3).
+    #[must_use]
+    pub const fn is_explicit_vr(self) -> bool {
+        match self {
+            Self::ImplicitVrLittleEndian => false,
+            Self::ExplicitVrLittleEndian
+            | Self::ExplicitVrBigEndian
+            | Self::DeflatedExplicitVrLittleEndian
+            | Self::Encapsulated { .. } => true,
+        }
+    }
+
+    /// The byte order of tags, lengths and binary values on the wire (PS3.5 §7.3).
+    #[must_use]
+    pub const fn byte_order(self) -> ByteOrder {
+        match self {
+            Self::ImplicitVrLittleEndian
+            | Self::ExplicitVrLittleEndian
+            | Self::DeflatedExplicitVrLittleEndian
+            | Self::Encapsulated { .. } => ByteOrder::LittleEndian,
+            Self::ExplicitVrBigEndian => ByteOrder::BigEndian,
+        }
+    }
+
+    /// Returns `true` if the Pixel Data is encapsulated as fragments of an encoded bit stream
+    /// (PS3.5 Annex A.4) rather than stored as native pixel values.
+    #[must_use]
+    pub const fn is_encapsulated(self) -> bool {
+        matches!(self, Self::Encapsulated { .. })
+    }
+
+    /// Returns `true` if the data set is a `deflate` stream that must be inflated before its
+    /// elements can be decoded (PS3.5 Annex A.5).
+    #[must_use]
+    pub const fn is_deflated(self) -> bool {
+        matches!(self, Self::DeflatedExplicitVrLittleEndian)
+    }
+
+    /// Returns `true` if this transfer syntax is retired by the standard (PS3.6 Table A-1) and
+    /// supported for reading legacy data only.
+    #[must_use]
+    pub fn is_retired(self) -> bool {
+        dcmkit_dictionary::uid(self.uid()).is_some_and(|entry| entry.retired)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ENCAPSULATED, TransferSyntax};
+    use crate::byte_order::ByteOrder;
+    use dcmkit_dictionary::{transfer_syntax, uids};
+
+    /// The uncompressed variants; the encapsulated ones are enumerated from [`ENCAPSULATED`].
+    const UNCOMPRESSED: [TransferSyntax; 4] = [
+        TransferSyntax::ImplicitVrLittleEndian,
+        TransferSyntax::ExplicitVrLittleEndian,
+        TransferSyntax::ExplicitVrBigEndian,
+        TransferSyntax::DeflatedExplicitVrLittleEndian,
+    ];
+
+    /// Every supported transfer syntax.
+    fn all() -> Vec<TransferSyntax> {
+        UNCOMPRESSED
+            .into_iter()
+            .chain(
+                ENCAPSULATED
+                    .iter()
+                    .map(|uid| TransferSyntax::Encapsulated { uid }),
+            )
+            .collect()
+    }
+
+    /// Registered transfer syntaxes the library deliberately does not read, each with why.
+    const UNSUPPORTED: &[(&str, &str)] = &[
+        (
+            uids::JPIP_REFERENCED,
+            "pixel data fetched from a provider URL (PS3.5 A.6)",
+        ),
+        (
+            uids::JPIP_REFERENCED_DEFLATE,
+            "JPIP referenced, deflated data set (PS3.5 A.6)",
+        ),
+        (
+            uids::JPIPHTJ2K_REFERENCED,
+            "JPIP referenced, HTJ2K (PS3.5 A.6)",
+        ),
+        (
+            uids::JPIPHTJ2K_REFERENCED_DEFLATE,
+            "JPIP referenced, HTJ2K, deflated (PS3.5 A.6)",
+        ),
+        (
+            uids::SMPTEST211020_UNCOMPRESSED_PROGRESSIVE_ACTIVE_VIDEO,
+            "real-time video, not a file encoding (PS3.22)",
+        ),
+        (
+            uids::SMPTEST211020_UNCOMPRESSED_INTERLACED_ACTIVE_VIDEO,
+            "real-time video, not a file encoding (PS3.22)",
+        ),
+        (
+            uids::SMPTEST211030PCM_DIGITAL_AUDIO,
+            "real-time audio, not a file encoding (PS3.22)",
+        ),
+        (
+            uids::RFC2557MIME_ENCAPSULATION,
+            "retired MIME encoding, not a binary data set",
+        ),
+        (
+            uids::XML_ENCODING,
+            "retired XML encoding, not a binary data set",
+        ),
+        (
+            uids::PAPYRUS3_IMPLICIT_VR_LITTLE_ENDIAN,
+            "retired Papyrus 3 private format",
+        ),
+    ];
+
+    #[test]
+    fn explicit_vr_le_uid_round_trip() {
+        // Covers: REQ-ENC-0003
+        let ts = TransferSyntax::from_uid(uids::EXPLICIT_VR_LITTLE_ENDIAN)
+            .expect("explicit VR LE is supported");
+        assert_eq!(ts, TransferSyntax::ExplicitVrLittleEndian);
+        assert_eq!(ts.uid(), uids::EXPLICIT_VR_LITTLE_ENDIAN);
+        assert!(ts.is_explicit_vr());
+    }
+
+    #[test]
+    fn implicit_vr_le_uid_round_trip() {
+        // Covers: REQ-ENC-0004
+        let ts = TransferSyntax::from_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN)
+            .expect("implicit VR LE is supported");
+        assert_eq!(ts, TransferSyntax::ImplicitVrLittleEndian);
+        assert_eq!(ts.uid(), uids::IMPLICIT_VR_LITTLE_ENDIAN);
+        assert!(!ts.is_explicit_vr());
+    }
+
+    #[test]
+    fn explicit_vr_be_uid_round_trip() {
+        // Covers: REQ-ENC-0005
+        let ts = TransferSyntax::from_uid(uids::EXPLICIT_VR_BIG_ENDIAN)
+            .expect("explicit VR BE is supported for reading");
+        assert_eq!(ts, TransferSyntax::ExplicitVrBigEndian);
+        assert_eq!(ts.uid(), uids::EXPLICIT_VR_BIG_ENDIAN);
+        assert!(ts.is_explicit_vr());
+        assert_eq!(ts.byte_order(), ByteOrder::BigEndian);
+        assert!(ts.is_retired());
+    }
+
+    #[test]
+    fn little_endian_syntaxes_are_little_endian_and_current() {
+        // Covers: REQ-ENC-0003, REQ-ENC-0004, REQ-ENC-0010
+        for ts in [
+            TransferSyntax::ImplicitVrLittleEndian,
+            TransferSyntax::ExplicitVrLittleEndian,
+            TransferSyntax::DeflatedExplicitVrLittleEndian,
+        ] {
+            assert_eq!(ts.byte_order(), ByteOrder::LittleEndian);
+            assert!(!ts.is_retired());
+            assert!(!ts.is_encapsulated());
+        }
+        assert!(all().iter().filter(|ts| ts.is_deflated()).count() == 1);
+    }
+
+    #[test]
+    fn encapsulated_syntaxes_are_explicit_vr_le_with_fragments() {
+        // Covers: REQ-PARSE-0004
+        let jpeg = TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT).expect("supported");
+        assert_eq!(
+            jpeg,
+            TransferSyntax::Encapsulated {
+                uid: uids::JPEG_BASELINE8_BIT
+            }
+        );
+        assert_eq!(jpeg.uid(), uids::JPEG_BASELINE8_BIT);
+        assert!(jpeg.is_encapsulated());
+        assert!(jpeg.is_explicit_vr());
+        assert_eq!(jpeg.byte_order(), ByteOrder::LittleEndian);
+        assert!(!jpeg.is_deflated());
+        assert!(!jpeg.is_retired());
+        assert!(
+            TransferSyntax::from_uid(uids::JPEG_EXTENDED35)
+                .expect("retired JPEG process 3 & 5 still reads")
+                .is_retired()
+        );
+        assert_eq!(
+            TransferSyntax::from_uid(&format!("{}\0", uids::RLE_LOSSLESS)),
+            Some(TransferSyntax::Encapsulated {
+                uid: uids::RLE_LOSSLESS
+            }),
+            "padding is trimmed for encapsulated syntaxes too"
+        );
+        assert_eq!(ENCAPSULATED.len(), 49);
+        let mut sorted = ENCAPSULATED.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ENCAPSULATED.len(), "no duplicates");
+    }
+
+    #[test]
+    fn every_registered_transfer_syntax_is_classified() {
+        // Covers: REQ-PARSE-0004
+        // Each transfer syntax of the registry is either supported or listed as deliberately
+        // unsupported, so an edition bump that adds one fails here until it is classified.
+        for entry in dcmkit_dictionary::transfer_syntaxes() {
+            let supported = TransferSyntax::from_uid(entry.value).is_some();
+            let unsupported = UNSUPPORTED.iter().any(|(uid, _)| *uid == entry.value);
+            assert!(
+                supported ^ unsupported,
+                "{} ({}) is {}",
+                entry.keyword,
+                entry.value,
+                if supported {
+                    "both supported and listed as unsupported"
+                } else {
+                    "neither supported nor listed as unsupported"
+                }
+            );
+        }
+        for (uid, _) in UNSUPPORTED {
+            assert_eq!(TransferSyntax::from_uid(uid), None, "{uid}");
+        }
+    }
+
+    #[test]
+    fn deflated_explicit_vr_le_uid_round_trip() {
+        // Covers: REQ-ENC-0010
+        let ts = TransferSyntax::from_uid(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN)
+            .expect("deflated explicit VR LE is supported");
+        assert_eq!(ts, TransferSyntax::DeflatedExplicitVrLittleEndian);
+        assert_eq!(ts.uid(), uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN);
+        assert!(ts.is_deflated());
+        assert!(ts.is_explicit_vr(), "the inflated bytes are Explicit VR LE");
+        assert!(!TransferSyntax::ExplicitVrLittleEndian.is_deflated());
+    }
+
+    #[test]
+    fn every_variant_is_a_registered_transfer_syntax() {
+        // Covers: REQ-DICT-0004, REQ-ENC-0003, REQ-ENC-0004, REQ-ENC-0005, REQ-PARSE-0004
+        for ts in all() {
+            let entry = transfer_syntax(ts.uid())
+                .unwrap_or_else(|| panic!("{ts:?} is not a registered transfer syntax"));
+            assert_eq!(entry.retired, ts.is_retired(), "{ts:?}");
+            assert_eq!(TransferSyntax::from_uid(entry.value), Some(ts));
+        }
+    }
+
+    #[test]
+    fn accepts_even_length_null_padding() {
+        // Covers: REQ-ENC-0003
+        assert_eq!(
+            TransferSyntax::from_uid(&format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN)),
+            Some(TransferSyntax::ExplicitVrLittleEndian)
+        );
+        assert_eq!(
+            TransferSyntax::from_uid(&format!("{} ", uids::IMPLICIT_VR_LITTLE_ENDIAN)),
+            Some(TransferSyntax::ImplicitVrLittleEndian)
+        );
+    }
+
+    #[test]
+    fn unsupported_uid_is_none() {
+        assert_eq!(TransferSyntax::from_uid(uids::JPIP_REFERENCED), None);
+        assert_eq!(TransferSyntax::from_uid(uids::XML_ENCODING), None);
+        assert_eq!(
+            TransferSyntax::from_uid(uids::CT_IMAGE_STORAGE),
+            None,
+            "not a transfer syntax"
+        );
+        // A prefix of a supported UID is not a supported UID.
+        assert_eq!(TransferSyntax::from_uid("1.2.840.10008.1"), None);
+    }
+}

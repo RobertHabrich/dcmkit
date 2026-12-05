@@ -1,4 +1,4 @@
-//! Character-set decoding tables for `dicom-object`, generated from the Unicode Consortium's
+//! Character-set decoding tables for `dcmkit-object`, generated from the Unicode Consortium's
 //! mapping files vendored under `standard/unicode-mappings/`.
 //!
 //! One `[u16; 256]` table per single-byte repertoire that Specific Character Set (0008,0005) can

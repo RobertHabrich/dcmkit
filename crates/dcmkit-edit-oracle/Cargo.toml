@@ -1,0 +1,24 @@
+[package]
+name = "dcmkit-edit-oracle"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Test support: checks a minimal-change edit (REQ-PARSE-0014) against the token reader's walk of input and output."
+
+# Not a library to use. It holds the oracle of `dcmkit-parser`'s edit property test
+# (`crates/dcmkit-parser/tests/edit_property.rs`), which the conformance corpus harness
+# (`corpus/harness`) runs on every corpus file too: one oracle, two drivers. It sits after
+# dcmkit-parser in the layering, and dcmkit-parser takes it as a dev-dependency only.
+
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
+dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
+dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+
+[lints]
+workspace = true

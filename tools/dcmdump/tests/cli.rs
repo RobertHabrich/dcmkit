@@ -5,10 +5,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use dicom_core::Tag;
-use dicom_dictionary::tags;
-use dicom_object::listing::Listing;
-use dicom_parser::ReadOptions;
+use dcmkit_core::Tag;
+use dcmkit_dictionary::tags;
+use dcmkit_object::listing::Listing;
+use dcmkit_parser::ReadOptions;
 
 /// Runs the built `dcmdump` with `args`.
 fn dcmdump(args: &[&std::ffi::OsStr]) -> Output {
@@ -274,7 +274,7 @@ fn latin1_file(name: &str) -> PathBuf {
 /// The `Listing::undecoded` rendering of the file at `path`, read as dcmdump reads it.
 fn undecoded_listing(path: &Path) -> String {
     let bytes = std::fs::read(path).expect("reads the fixture");
-    let file = dicom_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
+    let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
         .expect("parses the fixture");
     Listing::file(&file).undecoded().to_string()
 }

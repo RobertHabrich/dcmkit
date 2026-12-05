@@ -23,10 +23,10 @@
 //! CS without leading spaces, DS and IS numbers by their digits, PN without empty component
 //! groups at the end; FL and FD bit for bit but for which NaN; everything else byte for byte.
 
-use dicom_core::{CharacterRepertoire, Tag, Vr};
-use dicom_dictionary::tags;
-use dicom_object::json::{DecodeError, Json, JsonDecoder, JsonError, Reason};
-use dicom_object::{
+use dcmkit_core::{CharacterRepertoire, Tag, Vr};
+use dcmkit_dictionary::tags;
+use dcmkit_object::json::{DecodeError, Json, JsonDecoder, JsonError, Reason};
+use dcmkit_object::{
     DataElement, Dataset, Value, parse_decimal_string, parse_integer_string, split_values,
 };
 
@@ -499,7 +499,7 @@ fn canonical_decimal(text: &str) -> String {
 
 /// The value field of encapsulated Pixel Data (PS3.5 Annex A.4): the Basic Offset Table item,
 /// an item per fragment, and the Sequence Delimitation Item.
-fn item_stream(data: &dicom_object::EncapsulatedPixelData<'_>) -> Vec<u8> {
+fn item_stream(data: &dcmkit_object::EncapsulatedPixelData<'_>) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut item = |tag: Tag, content: &[u8]| {
         bytes.extend_from_slice(&tag.group.to_le_bytes());

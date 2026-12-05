@@ -3,16 +3,16 @@
 //!
 //! The expected data sets are spelled out here from PS3.5 (§7.1.2, §7.1.3, §7.3, §7.5) rather than
 //! taken from the library, and the whole output is compared with what
-//! `dicom_parser::transcode` gives, which is what the tool promises to write.
+//! `dcmkit_parser::transcode` gives, which is what the tool promises to write.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use dicom_core::Tag;
-use dicom_dictionary::{tags, uids};
-use dicom_encoding::{DeflateLevel, TransferSyntax, inflate};
-use dicom_parser::{ReadOptions, WriteOptions, read_file, read_file_with, transcode};
+use dcmkit_core::Tag;
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_encoding::{DeflateLevel, TransferSyntax, inflate};
+use dcmkit_parser::{ReadOptions, WriteOptions, read_file, read_file_with, transcode};
 
 /// Runs the built `dcmconv` with `args`.
 fn dcmconv(args: &[&OsStr]) -> Output {

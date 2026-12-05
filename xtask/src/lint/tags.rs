@@ -1,14 +1,14 @@
 //! `cargo xtask lint-tags` — standard tags are named once, in the generated dictionary.
 //!
 //! Fails on a `Tag::new(0xGGGG, 0xEEEE)` literal whose tag has a constant in
-//! `crates/dicom-dictionary/src/generated/tags.rs`, naming the constant to use instead. Tags
+//! `crates/dcmkit-dictionary/src/generated/tags.rs`, naming the constant to use instead. Tags
 //! without a constant (private tags, deliberately unknown tags) are fine.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-const TAGS_TABLE: &str = "crates/dicom-dictionary/src/generated/tags.rs";
+const TAGS_TABLE: &str = "crates/dcmkit-dictionary/src/generated/tags.rs";
 
 pub fn run(root: &Path) -> ExitCode {
     super::run_lint(
@@ -23,7 +23,7 @@ pub fn run(root: &Path) -> ExitCode {
                 .filter_map(|tag| {
                     constants.get(&tag).map(|name| {
                         format!(
-                            "Tag::new({:#06X}, {:#06X}) — use dicom_dictionary::tags::{name}",
+                            "Tag::new({:#06X}, {:#06X}) — use dcmkit_dictionary::tags::{name}",
                             tag.0, tag.1
                         )
                     })

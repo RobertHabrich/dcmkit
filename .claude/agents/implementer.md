@@ -49,7 +49,7 @@ handles the PR. You never talk to the owner directly.
   that can panic, lengths validated against the remaining input before allocating, resources
   bounded by `Limits` where the input does not bound them (REQ-PARSE-0006).
 - No `unsafe` and no new dependency unless the issue says so; report the need under *Questions*.
-- Standard tags and UIDs come from `dicom_dictionary::tags` / `::uids`, never literals
+- Standard tags and UIDs come from `dcmkit_dictionary::tags` / `::uids`, never literals
   (`cargo xtask lint-tags`, `lint-uids`). Respect the crate layering: core → dictionary →
   encoding → object → parser → net → services.
 - Every public item is documented; prefer zero-copy where it does not hurt clarity; `Dataset` is

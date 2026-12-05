@@ -7,21 +7,21 @@ license.workspace = true
 authors.workspace = true
 description = "CLI that prints the elements of a DICOM file: Part-10, or a bare data set."
 
-# Argument handling and I/O only: the listing is `dicom_object::listing`, the JSON
-# `dicom_object::json`.
+# Argument handling and I/O only: the listing is `dcmkit_object::listing`, the JSON
+# `dcmkit_object::json`.
 [[bin]]
 name = "dcmdump"
 path = "src/main.rs"
 doc = false
 
 [dependencies]
-dicom-object = { path = "../../crates/dicom-object", version = "0.0.0" }
-dicom-parser = { path = "../../crates/dicom-parser", version = "0.0.0" }
+dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
+dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
 
 [dev-dependencies]
 # The tests spell out their inputs by tag.
-dicom-core = { path = "../../crates/dicom-core", version = "0.0.0" }
-dicom-dictionary = { path = "../../crates/dicom-dictionary", version = "0.0.0" }
+dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
 # The tests parse `--format json` output.
 serde_json = "1"
 

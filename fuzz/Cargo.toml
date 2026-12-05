@@ -1,5 +1,5 @@
 [package]
-name = "dicom-fuzz"
+name = "dcmkit-fuzz"
 version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -12,10 +12,10 @@ cargo-fuzz = true
 [dependencies]
 arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
-dicom-core = { path = "../crates/dicom-core" }
-dicom-dictionary = { path = "../crates/dicom-dictionary" }
-dicom-encoding = { path = "../crates/dicom-encoding" }
-dicom-parser = { path = "../crates/dicom-parser" }
+dcmkit-core = { path = "../crates/dcmkit-core" }
+dcmkit-dictionary = { path = "../crates/dcmkit-dictionary" }
+dcmkit-encoding = { path = "../crates/dcmkit-encoding" }
+dcmkit-parser = { path = "../crates/dcmkit-parser" }
 
 # A workspace of its own: fuzz targets build with a nightly toolchain and libFuzzer, which the
 # stable workspace (and its `cargo test`, clippy and deny runs) must not depend on.

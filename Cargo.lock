@@ -66,12 +66,12 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 name = "corpus-harness"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-edit-oracle",
- "dicom-encoding",
- "dicom-object",
- "dicom-parser",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-edit-oracle",
+ "dcmkit-encoding",
+ "dcmkit-object",
+ "dcmkit-parser",
  "ruzstd",
  "serde",
  "sha2",
@@ -109,36 +109,36 @@ dependencies = [
 name = "dcmconv"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
- "dicom-parser",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-parser",
 ]
 
 [[package]]
 name = "dcmdump"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-object",
- "dicom-parser",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-object",
+ "dcmkit-parser",
  "serde_json",
 ]
 
 [[package]]
-name = "dicom-book"
+name = "dcmkit-book"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
- "dicom-object",
- "dicom-parser",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-object",
+ "dcmkit-parser",
 ]
 
 [[package]]
-name = "dicom-core"
+name = "dcmkit-core"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
@@ -147,56 +147,56 @@ dependencies = [
 ]
 
 [[package]]
-name = "dicom-dictionary"
+name = "dcmkit-dictionary"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
+ "dcmkit-core",
 ]
 
 [[package]]
-name = "dicom-edit-oracle"
+name = "dcmkit-edit-oracle"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
- "dicom-object",
- "dicom-parser",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-object",
+ "dcmkit-parser",
 ]
 
 [[package]]
-name = "dicom-encoding"
+name = "dcmkit-encoding"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
+ "dcmkit-core",
+ "dcmkit-dictionary",
  "flate2",
  "proptest",
  "thiserror",
 ]
 
 [[package]]
-name = "dicom-object"
+name = "dcmkit-object"
 version = "0.0.0"
 dependencies = [
  "bytemuck",
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
  "proptest",
  "serde_json",
  "thiserror",
 ]
 
 [[package]]
-name = "dicom-parser"
+name = "dcmkit-parser"
 version = "0.0.0"
 dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-edit-oracle",
- "dicom-encoding",
- "dicom-object",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-edit-oracle",
+ "dcmkit-encoding",
+ "dcmkit-object",
  "flate2",
  "proptest",
  "thiserror",

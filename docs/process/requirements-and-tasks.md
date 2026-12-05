@@ -43,6 +43,6 @@ into range.
 
 ## Rollout (decided: lightweight now, formalize with the DICOM work)
 - **Now (bring-up):** GitHub issues serve as tasks. No formal `spec/` requirements for infra work.
-- **When the standard-behavioral crates begin (`dicom-encoding`, `dicom-parser`):** stand up the
+- **When the standard-behavioral crates begin (`dcmkit-encoding`, `dcmkit-parser`):** stand up the
   `spec/` requirement format and the `xtask` traceability gate, and start tracing behavioral
   changes from that point.

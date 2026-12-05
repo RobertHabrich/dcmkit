@@ -21,7 +21,7 @@ confidence-threshold = 0.9
 multiple-versions = "warn"
 # Deny wildcard (`*`) version requirements. Internal path deps carry an explicit version instead.
 wildcards = "deny"
-# A path-only dev-dependency on an unpublished workspace crate (dicom-edit-oracle) is not a
+# A path-only dev-dependency on an unpublished workspace crate (dcmkit-edit-oracle) is not a
 # wildcard: publishing strips dev-dependencies without a version.
 allow-wildcard-paths = true
 

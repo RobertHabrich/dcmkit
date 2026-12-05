@@ -2,7 +2,7 @@
 standard/**/*.xml linguist-vendored
 standard/**/*.TXT linguist-vendored
 standard/**/*.txt linguist-vendored
-crates/dicom-dictionary/src/generated/*.rs linguist-generated
-crates/dicom-object/src/generated/*.rs linguist-generated
+crates/dcmkit-dictionary/src/generated/*.rs linguist-generated
+crates/dcmkit-object/src/generated/*.rs linguist-generated
 # Golden listings and JSON are compared byte for byte: LF on every platform.
-crates/dicom-parser/tests/golden/* text eol=lf
+crates/dcmkit-parser/tests/golden/* text eol=lf

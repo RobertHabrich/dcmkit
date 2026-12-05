@@ -1,5 +1,5 @@
-//! Minimal-change edits of every corpus file (REQ-PARSE-0014), checked by `dicom-edit-oracle`,
-//! the oracle `crates/dicom-parser/tests/edit_property.rs` draws edits for: an edit changes only
+//! Minimal-change edits of every corpus file (REQ-PARSE-0014), checked by `dcmkit-edit-oracle`,
+//! the oracle `crates/dcmkit-parser/tests/edit_property.rs` draws edits for: an edit changes only
 //! the element edited and the length fields enclosing it, by the change in size, and with no
 //! edit, or an edit that changes nothing, the file comes back byte for byte. The property test
 //! sees the corpus only where its cache is; this runs on every file, in CI's corpus job.
@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dicom_edit_oracle::{Draw, Outcome, Random, no_edit, run, run_many};
+use dcmkit_edit_oracle::{Draw, Outcome, Random, no_edit, run, run_many};
 
 /// The trials each file gets, in order.
 pub const TRIALS: [Trial; 6] = [
@@ -110,7 +110,7 @@ pub fn check(bytes: &[u8], sha256: &str) -> Findings {
         outcomes: Vec::new(),
         problems: Vec::new(),
     };
-    if !dicom_edit_oracle::is_part10(bytes) {
+    if !dcmkit_edit_oracle::is_part10(bytes) {
         return findings;
     }
     let seed = u64::from_str_radix(sha256.get(16..32).unwrap_or("1"), 16).unwrap_or(1);
@@ -215,7 +215,7 @@ mod tests {
 
     use std::collections::BTreeSet;
 
-    use dicom_edit_oracle::Outcome;
+    use dcmkit_edit_oracle::Outcome;
 
     use super::{TRIALS, Tally, check};
     use crate::fetch::sha256_hex;

@@ -1,6 +1,6 @@
 # Fuzzing the reader
 
-Coverage-guided fuzzing of `dicom_parser::read_file_with` with [cargo-fuzz] and libFuzzer, for
+Coverage-guided fuzzing of `dcmkit_parser::read_file_with` with [cargo-fuzz] and libFuzzer, for
 REQ-PARSE-0006: whatever the input, reading returns a data set or a typed error with its byte
 offset, and never panics, hangs or allocates without bound.
 
@@ -44,7 +44,7 @@ seeded from the conformance corpus.
   `<target>-<short description>.dcm`. For a `structured` finding, that is the rendered file, not
   libFuzzer's artifact.
 
-Both are replayed by `crates/dicom-parser/tests/fuzz_inputs.rs` under the same checks on the
+Both are replayed by `crates/dcmkit-parser/tests/fuzz_inputs.rs` under the same checks on the
 stable toolchain, so a finding stays fixed in every `cargo test`. To land a finding: fix it, add
 its reproducer to `regressions/`, and keep `check` and that test in step.
 
