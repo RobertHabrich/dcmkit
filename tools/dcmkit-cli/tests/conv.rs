@@ -1,4 +1,4 @@
-//! The `dcmconv` command: each uncompressed target byte for byte, the File Meta Information it
+//! The `dcmkit conv` command: each uncompressed target byte for byte, the File Meta Information it
 //! writes, `--raw`, `--sequence-length`, and failures that leave no output behind.
 //!
 //! The expected data sets are spelled out here from PS3.5 (§7.1.2, §7.1.3, §7.3, §7.5) rather than
@@ -14,12 +14,13 @@ use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{DeflateLevel, TransferSyntax, inflate};
 use dcmkit_parser::{ReadOptions, WriteOptions, read_file, read_file_with, transcode};
 
-/// Runs the built `dcmconv` with `args`.
-fn dcmconv(args: &[&OsStr]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_dcmconv"))
+/// Runs the built `dcmkit conv` with `args`.
+fn conv(args: &[&OsStr]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+        .arg("conv")
         .args(args)
         .output()
-        .expect("runs dcmconv")
+        .expect("runs dcmkit conv")
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -161,7 +162,7 @@ fn dataset_bytes(bytes: &[u8]) -> &[u8] {
     &bytes[144 + usize::try_from(group_len).expect("fits")..]
 }
 
-/// What `transcode` makes of the file at `input`, read as `dcmconv --raw` reads it.
+/// What `transcode` makes of the file at `input`, read as `dcmkit conv --raw` reads it.
 fn library_output(input: &PathBuf, to: TransferSyntax, options: WriteOptions) -> Vec<u8> {
     let bytes = std::fs::read(input).expect("reads the fixture");
     let file = read_file_with(&bytes, ReadOptions::new().with_allow_raw(true)).expect("reads");
@@ -195,10 +196,10 @@ const TARGETS: [(&str, TransferSyntax, Encoding); 4] = [
 #[test]
 fn converts_to_each_uncompressed_transfer_syntax() {
     // Covers: REQ-TOOL-0003
-    let input = raw_input("dcmconv-cli-targets-in.dcm");
+    let input = raw_input("dcmkit-conv-cli-targets-in.dcm");
     for (keyword, syntax, encoding) in TARGETS {
-        let out = scratch(&format!("dcmconv-cli-targets-{keyword}.dcm"));
-        let output = dcmconv(&[
+        let out = scratch(&format!("dcmkit-conv-cli-targets-{keyword}.dcm"));
+        let output = conv(&[
             "--raw".as_ref(),
             "--ts".as_ref(),
             keyword.as_ref(),
@@ -250,10 +251,10 @@ fn converts_to_each_uncompressed_transfer_syntax() {
 #[test]
 fn converts_part10_input_and_keeps_its_transfer_syntax_without_ts() {
     // Covers: REQ-TOOL-0003
-    let input = raw_input("dcmconv-cli-chain-in.dcm");
-    let big = scratch("dcmconv-cli-chain-big.dcm");
+    let input = raw_input("dcmkit-conv-cli-chain-in.dcm");
+    let big = scratch("dcmkit-conv-cli-chain-big.dcm");
     let by_uid = format!("--ts={}", uids::EXPLICIT_VR_BIG_ENDIAN);
-    let output = dcmconv(&[
+    let output = conv(&[
         "--raw".as_ref(),
         by_uid.as_ref(),
         input.as_os_str(),
@@ -262,8 +263,8 @@ fn converts_part10_input_and_keeps_its_transfer_syntax_without_ts() {
     assert!(output.status.success(), "{output:?}");
 
     // A Part-10 input needs no --raw; without --ts it stays in its own transfer syntax.
-    let same = scratch("dcmconv-cli-chain-same.dcm");
-    let output = dcmconv(&[big.as_os_str(), same.as_os_str()]);
+    let same = scratch("dcmkit-conv-cli-chain-same.dcm");
+    let output = conv(&[big.as_os_str(), same.as_os_str()]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         std::fs::read(&same).expect("written"),
@@ -271,16 +272,16 @@ fn converts_part10_input_and_keeps_its_transfer_syntax_without_ts() {
     );
 
     // Big endian, deflated, and back to Implicit VR Little Endian: the direct conversion.
-    let deflated = scratch("dcmconv-cli-chain-deflated.dcm");
-    let output = dcmconv(&[
+    let deflated = scratch("dcmkit-conv-cli-chain-deflated.dcm");
+    let output = conv(&[
         "--ts".as_ref(),
         "deflatedexplicitvrlittleendian".as_ref(),
         big.as_os_str(),
         deflated.as_os_str(),
     ]);
     assert!(output.status.success(), "{output:?}");
-    let implicit = scratch("dcmconv-cli-chain-implicit.dcm");
-    let output = dcmconv(&[
+    let implicit = scratch("dcmkit-conv-cli-chain-implicit.dcm");
+    let output = conv(&[
         "--ts".as_ref(),
         "ImplicitVRLittleEndian".as_ref(),
         deflated.as_os_str(),
@@ -300,7 +301,7 @@ fn converts_part10_input_and_keeps_its_transfer_syntax_without_ts() {
 #[test]
 fn sequence_length_forms_show_in_the_output() {
     // Covers: REQ-TOOL-0003
-    let input = raw_input("dcmconv-cli-forms-in.dcm");
+    let input = raw_input("dcmkit-conv-cli-forms-in.dcm");
     // The input has an undefined-length sequence of a defined-length item.
     for (option, sequence, item) in [
         (None, Form::Defined, Form::Defined),
@@ -309,7 +310,7 @@ fn sequence_length_forms_show_in_the_output() {
         (Some("keep"), Form::Undefined, Form::Defined),
     ] {
         let out = scratch(&format!(
-            "dcmconv-cli-forms-{}.dcm",
+            "dcmkit-conv-cli-forms-{}.dcm",
             option.unwrap_or("default")
         ));
         let mut args: Vec<&OsStr> = vec!["--raw".as_ref(), "--ts".as_ref()];
@@ -317,7 +318,7 @@ fn sequence_length_forms_show_in_the_output() {
         let form = option.map(|option| format!("--sequence-length={option}"));
         args.extend(form.as_deref().map(OsStr::new));
         args.extend([input.as_os_str(), out.as_os_str()]);
-        let output = dcmconv(&args);
+        let output = conv(&args);
         assert!(output.status.success(), "{option:?}: {output:?}");
         let bytes = std::fs::read(&out).expect("written");
         assert_eq!(
@@ -331,17 +332,17 @@ fn sequence_length_forms_show_in_the_output() {
 #[test]
 fn the_deflate_level_changes_only_deflated_output() {
     // Covers: REQ-TOOL-0003
-    let input = raw_input("dcmconv-cli-level-in.dcm");
+    let input = raw_input("dcmkit-conv-cli-level-in.dcm");
     let convert = |ts: &str, level: Option<&str>| {
         let out = scratch(&format!(
-            "dcmconv-cli-level-{ts}-{}.dcm",
+            "dcmkit-conv-cli-level-{ts}-{}.dcm",
             level.unwrap_or("default")
         ));
         let mut args: Vec<&OsStr> = vec!["--raw".as_ref(), "--ts".as_ref(), ts.as_ref()];
         let level = level.map(|level| format!("--deflate-level={level}"));
         args.extend(level.as_deref().map(OsStr::new));
         args.extend([input.as_os_str(), out.as_os_str()]);
-        let output = dcmconv(&args);
+        let output = conv(&args);
         assert!(output.status.success(), "{output:?}");
         std::fs::read(&out).expect("written")
     };
@@ -377,12 +378,12 @@ fn the_deflate_level_changes_only_deflated_output() {
 #[test]
 fn a_bare_dataset_needs_raw() {
     // Covers: REQ-TOOL-0003
-    let input = raw_input("dcmconv-cli-raw-in.dcm");
-    let out = scratch("dcmconv-cli-raw-out.dcm");
-    let output = dcmconv(&[input.as_os_str(), out.as_os_str()]);
+    let input = raw_input("dcmkit-conv-cli-raw-in.dcm");
+    let out = scratch("dcmkit-conv-cli-raw-out.dcm");
+    let output = conv(&[input.as_os_str(), out.as_os_str()]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = text(&output.stderr);
-    assert!(stderr.starts_with("dcmconv: "), "{stderr}");
+    assert!(stderr.starts_with("dcmkit conv: "), "{stderr}");
     assert!(
         stderr
             .trim_end()
@@ -392,7 +393,7 @@ fn a_bare_dataset_needs_raw() {
     assert!(!out.exists(), "nothing written");
 
     // With --raw, and no --ts, it is written in the encoding inferred for it.
-    let output = dcmconv(&["--raw".as_ref(), input.as_os_str(), out.as_os_str()]);
+    let output = conv(&["--raw".as_ref(), input.as_os_str(), out.as_os_str()]);
     assert!(output.status.success(), "{output:?}");
     let bytes = std::fs::read(&out).expect("written");
     let file = read_file(&bytes).expect("reads back");
@@ -411,32 +412,32 @@ fn a_failed_conversion_writes_nothing() {
     // Covers: REQ-TOOL-0003
     // Without its SOP Class and Instance UIDs a data set has nothing for the File Meta
     // Information's Media Storage SOP UIDs (PS3.10 Table 7.1-1).
-    let input = scratch("dcmconv-cli-no-sop-in.dcm");
+    let input = scratch("dcmkit-conv-cli-no-sop-in.dcm");
     let bytes = Encoding::Implicit.element(tags::PATIENT_NAME, *b"PN", b"DOE^JOHN");
     std::fs::write(&input, bytes).expect("writes the fixture");
-    let out = scratch("dcmconv-cli-no-sop-out.dcm");
-    let output = dcmconv(&["--raw".as_ref(), input.as_os_str(), out.as_os_str()]);
+    let out = scratch("dcmkit-conv-cli-no-sop-out.dcm");
+    let output = conv(&["--raw".as_ref(), input.as_os_str(), out.as_os_str()]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
-        text(&output.stderr).starts_with("dcmconv: cannot convert "),
+        text(&output.stderr).starts_with("dcmkit conv: cannot convert "),
         "{}",
         text(&output.stderr)
     );
     assert!(!out.exists(), "nothing written");
 
-    let missing = scratch("dcmconv-cli-missing.dcm");
-    let output = dcmconv(&[missing.as_os_str(), out.as_os_str()]);
+    let missing = scratch("dcmkit-conv-cli-missing.dcm");
+    let output = conv(&[missing.as_os_str(), out.as_os_str()]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(text(&output.stderr).starts_with("dcmconv: cannot read"));
+    assert!(text(&output.stderr).starts_with("dcmkit conv: cannot read"));
     assert!(!out.exists(), "nothing written");
 }
 
 #[test]
 fn usage_errors_exit_with_status_2() {
     // Covers: REQ-TOOL-0003
-    let none = dcmconv(&[]);
+    let none = conv(&[]);
     assert_eq!(none.status.code(), Some(2));
-    assert!(text(&none.stderr).starts_with("usage: dcmconv [--raw] [--ts <name|uid>]"));
+    assert!(text(&none.stderr).starts_with("usage: dcmkit conv [--raw] [--ts <name|uid>]"));
 
     for args in [
         &["in.dcm"][..],
@@ -451,12 +452,15 @@ fn usage_errors_exit_with_status_2() {
         &["--deflate-level"],
     ] {
         let args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
-        let output = dcmconv(&args);
+        let output = conv(&args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
-        assert!(text(&output.stderr).contains("usage: dcmconv"), "{args:?}");
+        assert!(
+            text(&output.stderr).contains("usage: dcmkit conv"),
+            "{args:?}"
+        );
     }
 
-    let help = dcmconv(&["--help".as_ref()]);
+    let help = conv(&["--help".as_ref()]);
     assert!(help.status.success());
     let help = text(&help.stdout);
     for option in [

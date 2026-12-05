@@ -1,28 +1,29 @@
 [package]
-name = "dcmdump"
+name = "dcmkit-cli"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "CLI that prints the elements of a DICOM file: Part-10, or a bare data set."
+description = "The dcmkit command: prints the elements of a DICOM file (dump) and converts one between the uncompressed transfer syntaxes (conv)."
 
 # Argument handling and I/O only: the listing is `dcmkit_object::listing`, the JSON
-# `dcmkit_object::json`.
+# `dcmkit_object::json`, the conversion `dcmkit_parser::transcode`.
 [[bin]]
-name = "dcmdump"
+name = "dcmkit"
 path = "src/main.rs"
 doc = false
 
 [dependencies]
+dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
+dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
 dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
 
 [dev-dependencies]
 # The tests spell out their inputs by tag.
 dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
-dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
-# The tests parse `--format json` output.
+# The tests parse `dump --format json` output.
 serde_json = "1"
 
 [lints]

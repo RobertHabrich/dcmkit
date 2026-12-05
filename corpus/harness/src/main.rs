@@ -8,7 +8,7 @@
 //!   expectations: that it parses as listed — a file listed `read = "raw"` as a bare data set,
 //!   which strict reading must reject — and, where listed, that it is written back byte for
 //!   byte, and that a file so listed in an uncompressed transfer syntax transcodes to the others
-//!   and back (REQ-PARSE-0010). `--parity` also compares our `dcmdump` listing with DCMTK's
+//!   and back (REQ-PARSE-0010). `--parity` also compares our `dcmkit dump` listing with DCMTK's
 //!   (`$DCMTK_DCMDUMP`, else `dcmdump` on the PATH). `--report` prints what each file actually
 //!   did, for writing or reviewing manifest entries, and never fails. Every good Part-10 file is
 //!   also cut short and damaged at a few offsets, and must read up to the defect with a
@@ -18,7 +18,7 @@
 //!   `json_trip` for what is exempt. Every Part-10 file is also edited, without edits and with
 //!   edits drawn from its hash, and must change only where edited (REQ-PARSE-0014; see `edit`).
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
-//!   written as `dcmconv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK
+//!   written as `dcmkit conv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK
 //!   (`dcmftest`, `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of
 //!   the run; a rejection fails the run unless the output's original gets it too, or a tracked
 //!   exemption covers it (see `interop`).
@@ -211,7 +211,7 @@ fn test(
             transcoded.count(entry, &findings);
         }
         if let Outcome::Parsed(file) = &outcome {
-            problems.extend(interop::dcmconv(entry, file, &mut sink));
+            problems.extend(interop::dcmkit_conv(entry, file, &mut sink));
         }
         let dump = if options.parity {
             dump_parity(entry, &outcome, &path, options, &mut problems)

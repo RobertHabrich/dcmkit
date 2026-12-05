@@ -17,7 +17,7 @@
 //! [`as_f64s`](DataElement::as_f64s), [`as_tags`](DataElement::as_tags), … — borrowed from the
 //! value field where its alignment allows.
 //!
-//! [`listing::Listing`] renders a file or data set as the human-readable listing `dcmdump`
+//! [`listing::Listing`] renders a file or data set as the human-readable listing `dcmkit dump`
 //! prints, one line per element; [`json::Json`] encodes a data set as the DICOM JSON Model
 //! (PS3.18 Annex F), the stable machine-readable form, and [`json::JsonDecoder`] decodes it back.
 //!

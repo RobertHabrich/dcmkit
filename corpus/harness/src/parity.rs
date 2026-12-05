@@ -1,4 +1,4 @@
-//! `dcmdump` parity with DCMTK: both listings are reduced to the same normalized records and
+//! `dcmkit dump` parity with DCMTK: both listings are reduced to the same normalized records and
 //! compared record by record. The rules are documented in `corpus/README.md`; each is here
 //! because the two tools print the same fact differently, never to hide a disagreement about
 //! the file.
@@ -712,8 +712,9 @@ mod tests {
     }
 
     #[test]
-    fn the_listing_dcmdump_prints_is_the_one_parsed_here() {
-        // The dialect parsed as ours is dcmdump's own: a change to its listing fails here first.
+    fn the_listing_dcmkit_dump_prints_is_the_one_parsed_here() {
+        // The dialect parsed as ours is `dcmkit dump`'s own: a change to its listing fails here
+        // first.
         let listing = dcmkit_object::listing::Listing::file(&file()).to_string();
         assert_eq!(listing, OURS);
         compare(&listing, DCMTK, Corrections::None).expect("parity");

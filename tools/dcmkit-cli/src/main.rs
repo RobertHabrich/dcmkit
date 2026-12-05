@@ -1,0 +1,80 @@
+//! `dcmkit` — the command-line tools of the library, one subcommand each.
+//!
+//! Usage: `dcmkit <command> [<args>]`, where the command is `dump` (print the elements of a
+//! DICOM file, see [`dump`]) or `conv` (convert a DICOM file to another uncompressed transfer
+//! syntax, see [`conv`]). `dcmkit help <command>` is `dcmkit <command> --help`.
+//!
+//! Exit status: that of the command; 0 for `--help` and `help`; 2 for a usage error, such as no
+//! command or an unknown one.
+
+use std::ffi::OsString;
+use std::process::ExitCode;
+
+mod conv;
+mod dump;
+
+const USAGE: &str = "usage: dcmkit <command> [<args>]
+
+Commands:
+  dump          print the elements of a DICOM file
+  conv          convert a DICOM file to another uncompressed transfer syntax
+  help [<command>]
+                print this help, or that of a command
+
+Run `dcmkit <command> --help` for the options of a command.";
+
+/// The function that runs a subcommand on the arguments after its name.
+type Command = fn(Vec<OsString>) -> ExitCode;
+
+/// The subcommand named `name`, if there is one.
+fn command(name: &str) -> Option<Command> {
+    match name {
+        "dump" => Some(dump::main),
+        "conv" => Some(conv::main),
+        _ => None,
+    }
+}
+
+/// A usage error: `message` and the usage on stderr, exit status 2.
+fn usage_error(message: &str) -> ExitCode {
+    eprintln!("dcmkit: {message}\n{USAGE}");
+    ExitCode::from(2)
+}
+
+/// Runs what `args`, the arguments after the program name, ask for.
+fn run(mut args: Vec<OsString>) -> ExitCode {
+    if args.is_empty() {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    let rest = args.split_off(1);
+    let name = args.swap_remove(0);
+    let Some(name) = name.to_str() else {
+        return usage_error(&format!("unknown command {}", name.to_string_lossy()));
+    };
+    if matches!(name, "-h" | "--help") || (name == "help" && rest.is_empty()) {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    match name {
+        "help" => {
+            let [topic] = rest.as_slice() else {
+                return usage_error("help takes one command");
+            };
+            let topic = topic.to_string_lossy();
+            match command(&topic) {
+                Some(command) => command(vec![OsString::from("--help")]),
+                None => usage_error(&format!("unknown command {topic}")),
+            }
+        }
+        option if option.starts_with('-') => usage_error(&format!("unknown option {option}")),
+        name => match command(name) {
+            Some(command) => command(rest),
+            None => usage_error(&format!("unknown command {name}")),
+        },
+    }
+}
+
+fn main() -> ExitCode {
+    run(std::env::args_os().skip(1).collect())
+}

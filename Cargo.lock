@@ -106,27 +106,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dcmconv"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-parser",
-]
-
-[[package]]
-name = "dcmdump"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-object",
- "dcmkit-parser",
- "serde_json",
-]
-
-[[package]]
 name = "dcmkit-book"
 version = "0.0.0"
 dependencies = [
@@ -135,6 +114,18 @@ dependencies = [
  "dcmkit-encoding",
  "dcmkit-object",
  "dcmkit-parser",
+]
+
+[[package]]
+name = "dcmkit-cli"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-object",
+ "dcmkit-parser",
+ "serde_json",
 ]
 
 [[package]]

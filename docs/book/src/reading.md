@@ -273,7 +273,7 @@ to change its transfer syntax.
 ## Showing a file to people
 
 `dcmkit_object::listing::Listing` renders a file or data set as the human-readable listing that
-`dcmdump` prints, one line per element:
+`dcmkit dump` prints, one line per element:
 
 ```rust
 # use dcmkit_dictionary::uids;
@@ -289,5 +289,5 @@ It is for people to read, not a format to parse: for that, use [the DICOM JSON M
 
 Text is shown decoded under the data set's Specific Character Set; `Listing::undecoded()` shows
 it as stored instead, its bytes read as UTF-8 with U+FFFD for those that are not. That is what
-`dcmdump --raw` prints, and the form DCMTK's `dcmdump` prints without `+U8`, which writes such
+`dcmkit dump --raw` prints, and the form DCMTK's `dcmdump` prints without `+U8`, which writes such
 bytes unchanged.

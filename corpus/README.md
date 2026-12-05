@@ -10,7 +10,7 @@ the harness; the files themselves are never committed.
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
 cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits
-cargo xtask corpus test --parity      # plus dcmdump parity with DCMTK
+cargo xtask corpus test --parity      # plus `dcmkit dump` parity with DCMTK
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
@@ -173,7 +173,7 @@ and must hold. A file without `expect.json` must trip exactly; an outcome other 
 listed fails the run, in either direction, until the entry is set from `--report`, whose last
 column is the trip.
 
-The default encoding, as `dcmdump --format json` prints it, writes the elements of text that
+The default encoding, as `dcmkit dump --format json` prints it, writes the elements of text that
 does not decode and of partial binary values as `UN` with their value field as `InlineBinary`
 (PS3.18 §F.2.2): it must decode, give each of them back under its tag with the same bytes and
 the other elements as above, and encode to the same text again, whatever `expect.json` says.
@@ -185,10 +185,10 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 
 - **What is written:** every file the round trip writes, for every entry it runs on, and every
   file the transcoding trips write: the baseline, each output in another syntax, and each one
-  written back and again. And, as `dcmconv` writes, for the files that transcode and whose SHA-256
-  starts with `0` (about one in sixteen, the same on every run): to Deflated Explicit VR Little
-  Endian at each deflate level 0–9, and to each uncompressed syntax with undefined sequence and
-  item lengths. These go through the library calls `dcmconv` makes (`transcode` with
+  written back and again. And, as `dcmkit conv` writes, for the files that transcode and whose
+  SHA-256 starts with `0` (about one in sixteen, the same on every run): to Deflated Explicit VR
+  Little Endian at each deflate level 0–9, and to each uncompressed syntax with undefined sequence
+  and item lengths. These go through the library calls `dcmkit conv` makes (`transcode` with
   `WriteOptions::new()`), not the binary.
 - **Where:** `target/interop/` under the workspace, or `$INTEROP_DIR`; about 1 GB for the whole
   corpus. Outputs are stored by SHA-256 (`<sha256>.dcm`), each with every entry and trip that
@@ -226,10 +226,10 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   virtual environment. `cargo xtask check` passes `--interop` when it finds both.
 - **CI** runs it weekly, on demand, and on PRs labelled `ci:interop` (`.github/workflows/ci.yml`).
 
-## dcmdump parity: normalization rules
+## `dcmkit dump` parity: normalization rules
 
-Both listings — ours from `dcmkit_object::listing::Listing`, as `dcmdump` prints it but with text
-`undecoded()` (as stored, read as UTF-8, as DCMTK prints it without `+U8`), DCMTK's from
+Both listings — ours from `dcmkit_object::listing::Listing`, as `dcmkit dump` prints it but
+with text `undecoded()` (as stored, read as UTF-8, as DCMTK prints it without `+U8`), DCMTK's from
 `dcmdump -q +L -Un` — are reduced to records of *(path, tag, VR, body)*, where the path names the
 enclosing sequence items and the body is a value's length and, for textual VRs, its text; a
 sequence's item count; or encapsulated
