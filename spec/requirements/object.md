@@ -76,7 +76,7 @@
 - status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7 (informative); PS3.6 §6
-- statement: The library shall provide, as public API, a human-readable rendering of a data set — one line per element with tag, VR, value length, dictionary keyword, and a value preview; sequences and items indented by nesting depth; private and unknown tags marked; encapsulated Pixel Data as its fragment list — so that `dcmdump` and other consumers share one implementation.
+- statement: The library shall provide, as public API, a human-readable rendering of a data set — one line per element with tag, VR, value length, dictionary keyword, and a value preview; sequences and items indented by nesting depth; private and unknown tags marked; encapsulated Pixel Data as its fragment list — so that `dcmkit dump` and other consumers share one implementation.
 
 ## REQ-OBJ-0013 — DICOM JSON Model encoding
 - status: implemented
