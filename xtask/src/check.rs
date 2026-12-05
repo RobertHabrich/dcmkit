@@ -1,7 +1,6 @@
-//! The local gate (`cargo xtask check`): the checks of a pull request's CI in one command, run
-//! before a push, and in place of CI when it cannot run (#109). `.github/workflows/ci.yml` runs
-//! the same steps, split into jobs and steps for readable logs: a step added to one is added to
-//! the other.
+//! The local gate (`cargo xtask check`): the checks of `.github/workflows/ci.yml` in one command,
+//! run before a push (#109). The workflow runs the same steps, split into jobs and steps for
+//! readable logs: a step added to one is added to the other.
 //!
 //! The gate stops at the first failing step. A step whose tool or data this machine lacks is
 //! skipped, and the summary names it with what it needs:
@@ -10,13 +9,13 @@
 //!   DCMTK needs `DCMTK_DCMDUMP` set to the `dcmdump` of DCMTK 3.7.0, the build CI pins;
 //! - having DCMTK and pydicom read the files the corpus run writes (`--interop`) needs, besides
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
-//!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on the weekly schedule, on demand,
-//!   and on pull requests labelled `ci:interop`; this gate whenever the tools are there;
+//!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
+//!   the tools are there;
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
 //! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
 //!
-//! Miri, the fuzz smoke and the Windows and macOS legs are not part of a pull request's CI
-//! (`.github/workflows/hardening.yml`, `cross.yml`), and not of this gate.
+//! The Windows, macOS and ARM64 Linux test legs (`.github/workflows/cross.yml`), Miri and fuzzing
+//! (`hardening.yml`) are not part of this gate: it runs the tests on this machine only.
 //!
 //! The steps ask a [`Machine`] to do their work and whether it has a tool, so that the tests check
 //! the order of the steps and what is skipped without running them.

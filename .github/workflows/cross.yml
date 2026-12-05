@@ -1,24 +1,28 @@
-# Windows and macOS test legs (#7).
+# The test legs beside Linux x86-64 (#7, #214): Windows, macOS (ARM64) and ARM64 Linux.
 #
-# Private-repo Actions minutes bill at Windows 2x and macOS 10x, and per job rounded up to the
-# minute: a 30-second macOS leg bills 10 minutes (#109). So these legs run only:
-#   - monthly on `main`, and on demand (before a milestone release, say);
-#   - on a PR labelled `ci:cross`, for a change that is platform-sensitive (paths, file I/O, line
-#     endings, `cfg(windows)`/`cfg(unix)`, the corpus fetcher), so it is caught before merge.
-#     Adding the label starts a run; later pushes run again while the label stays on.
-# Windows is also the development platform, so every local test run is a Windows run.
+# On the triggers of ci.yml: every PR, every push to `main`, weekly on `main` (a new runner image
+# or tool release changes what runs without a commit), and on demand. The legs run in parallel
+# with ci.yml's jobs and none behind another, so that a PR waits for them no longer than for
+# ci.yml's slowest job, `corpus`, as long as each leg stays shorter than it.
+# They run the tests uninstrumented; the coverage floor is ci.yml's `test` job.
 #
-# Kept out of ci.yml so that labelling a PR does not re-run the Linux jobs. A run triggered by
-# some other label is skipped before any runner starts, so it costs nothing.
+# A workflow of its own, so that one of these legs can be re-run without the Linux jobs.
 
 name: Cross-platform
 
 on:
-  schedule:
-    - cron: "17 5 1 * *" # the 1st of each month, 05:17 UTC
-  workflow_dispatch:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+# As in ci.yml: a PR's new push cancels its run in progress; a run of any other event is a group
+# of its own and is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -31,18 +35,10 @@ env:
 jobs:
   test-cross:
     name: test (${{ matrix.os }})
-    if: >-
-      github.event_name != 'pull_request' ||
-      (contains(github.event.pull_request.labels.*.name, 'ci:cross') &&
-       (github.event.action != 'labeled' || github.event.label.name == 'ci:cross'))
-    # At job level, so a skipped run (another label) never cancels a real one.
-    concurrency:
-      group: cross-${{ github.ref }}-${{ matrix.os }}
-      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,4 +50,3 @@ jobs:
           tool: cargo-nextest
       - run: cargo nextest run --all-targets
       - run: cargo test --doc
-

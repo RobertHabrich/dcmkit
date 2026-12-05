@@ -224,7 +224,7 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   `$PYTHON`, else `python3` or `python`, with pydicom 3.0.2 as CI pins it:
   `pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt`, in a
   virtual environment. `cargo xtask check` passes `--interop` when it finds both.
-- **CI** runs it weekly, on demand, and on PRs labelled `ci:interop` (`.github/workflows/ci.yml`).
+- **CI** runs it in every run of the `corpus` job (`.github/workflows/ci.yml`).
 
 ## `dcmkit dump` parity: normalization rules
 
