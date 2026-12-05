@@ -1,4 +1,4 @@
-# Hardening stage: Miri over the library crates' tests (#4), and a fuzz smoke run (#26).
+# Hardening stage: Miri over the library crates' tests (#4), and fuzzing (#26).
 #
 # Miri interprets the tests and reports undefined behaviour: out-of-bounds or misaligned access,
 # use of uninitialized memory, invalid values, data races. The library has no `unsafe` of its own
@@ -14,10 +14,10 @@
 # (one 40 MiB inflate took 84 minutes), keeping what it proves: a buffer that must grow, values
 # far larger than an allocation bound.
 #
-# The fuzz smoke run gives each cargo-fuzz target (fuzz/README.md) 60 seconds, `read_file`
-# seeded with the committed seeds and the conformance corpus: weekly, on demand, and on a PR that
-# changes the targets or this workflow. libFuzzer builds with AddressSanitizer by default, which
-# also covers the C++ of libFuzzer itself.
+# The fuzz job runs each cargo-fuzz target (fuzz/README.md) in parallel, `read_file` seeded with
+# the committed seeds and the conformance corpus: nightly and on demand for 5 minutes each, and as
+# a 60-second smoke run on a PR that changes the targets or this workflow (#214). libFuzzer builds
+# with AddressSanitizer by default, which also covers the C++ of libFuzzer itself.
 #
 # Each schedule below starts one of the jobs, whose `if` names its cron line: change them together.
 #
@@ -28,7 +28,7 @@ name: Hardening
 
 on:
   schedule:
-    - cron: "17 3 * * 1" # Mondays 03:17 UTC: fuzz
+    - cron: "17 3 * * *" # nightly, 03:17 UTC: fuzz
     - cron: "47 3 1 * *" # the 1st of each month, 03:47 UTC: Miri
   workflow_dispatch:
   pull_request: # fuzz
@@ -44,7 +44,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Per trigger as well, so that the weekly fuzz run does not cancel a Miri run on `main`.
+  # Per trigger as well, so that the nightly fuzz run does not cancel a Miri run on `main`.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.schedule }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -87,7 +87,7 @@ jobs:
     name: fuzz (${{ matrix.target }})
     if: >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' ||
-      github.event.schedule == '17 3 * * 1'
+      github.event.schedule == '17 3 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -96,6 +96,8 @@ jobs:
         target: [read_file, structured]
     env:
       CORPUS_DIR: ${{ github.workspace }}/../corpus-cache
+      # Seconds per target: a smoke run on a PR, a longer search otherwise.
+      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '60' || '300' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchains (stable for xtask, pinned nightly for cargo-fuzz)
@@ -122,7 +124,7 @@ jobs:
       - name: Fetch missing corpus files
         if: matrix.target == 'read_file'
         run: cargo xtask corpus fetch
-      - name: Fuzz for 60 seconds
+      - name: Fuzz for ${{ env.FUZZ_SECONDS }} seconds
         working-directory: fuzz
         run: |
           # libFuzzer adds what it finds to the first directory; the rest are read-only seeds.
@@ -136,7 +138,7 @@ jobs:
           host="$(rustc "+$NIGHTLY_TOOLCHAIN" -vV | sed -n 's/^host: //p')"
           cargo "+$NIGHTLY_TOOLCHAIN" fuzz run --target "$host" "${{ matrix.target }}" \
             "corpus/${{ matrix.target }}" "${seeds[@]}" \
-            -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
+            -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048
       - name: Keep the finding
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

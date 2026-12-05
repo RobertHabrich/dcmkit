@@ -31,9 +31,10 @@ cargo +nightly fuzz run read_file seeds -- -max_total_time=60
 cargo +nightly fuzz run structured -- -max_total_time=60
 ```
 
-libFuzzer is Linux and macOS territory; on Windows, run it in WSL. CI runs both targets for 60
-seconds each, weekly and on demand (`.github/workflows/hardening.yml`), with `read_file` also
-seeded from the conformance corpus.
+libFuzzer is Linux and macOS territory; on Windows, run it in WSL. CI runs both targets in
+parallel (`.github/workflows/hardening.yml`), with `read_file` also seeded from the conformance
+corpus: for 5 minutes each nightly and on demand, and for 60 seconds on a pull request that
+changes this workspace or the workflow.
 
 ## Seeds and regressions
 
