@@ -1,5 +1,8 @@
 //! In-memory DICOM object model.
 //!
+//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
+//! `dcmkit::object`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//!
 //! [`Dataset`] holds [`DataElement`]s keyed and iterated in ascending tag order; a sequence
 //! element's [`Value`] holds its items as nested data sets (PS3.5 §7.5), and encapsulated Pixel
 //! Data its offset table and fragments as [`EncapsulatedPixelData`] (PS3.5 Annex A.4).

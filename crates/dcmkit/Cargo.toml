@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Correctness-first DICOM library: the dcmkit-* crates in one dependency, one module each."
+documentation = "https://roberthabrich.github.io/dcmkit/api/dcmkit/"
 
 # Re-exports only: every item lives in the crate its module re-exports, so that depending on
 # `dcmkit` and on a `dcmkit-*` crate directly gives the same types.

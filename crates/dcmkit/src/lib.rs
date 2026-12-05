@@ -19,6 +19,10 @@
 //!
 //! Each crate depends only on those above it in the table.
 //!
+//! The [user guide](https://roberthabrich.github.io/dcmkit/) walks through reading, inspecting,
+//! building and writing files; these [API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/)
+//! are published beside it, from `main`.
+//!
 //! # Examples
 //!
 //! Build a data set, write it as a Part-10 file, and read it back:

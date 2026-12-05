@@ -76,6 +76,9 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
   merge then also waits for it.
+- Every push to `main` publishes the user guide and the API docs on GitHub Pages
+  (`.github/workflows/pages.yml`, https://roberthabrich.github.io/dcmkit/); a PR's `check` job
+  builds both the same way, so a PR that breaks them fails before it merges.
 - After merge: the branch is deleted, the issue closed (`Closes #NN`), and `main` confirmed to hold
   the branch's changes: `git range-diff` of the branch's commits against the commits that landed
   shows no change (the files the branch changed can differ on `main` when another PR touched them
@@ -102,3 +105,6 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   vulnerability reporting are on.
 - **Actions:** a public repository runs GitHub's standard runners free of charge, Windows, macOS
   and ARM64 Linux included, so CI is not rationed (#214).
+- **Pages:** served from GitHub Actions (Settings > Pages > Source: "GitHub Actions"), deployed
+  by `.github/workflows/pages.yml` into the `github-pages` environment; no branch holds the site
+  (#216).

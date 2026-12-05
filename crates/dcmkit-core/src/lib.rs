@@ -1,5 +1,8 @@
 //! Core DICOM primitives shared across the library.
 //!
+//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
+//! `dcmkit::core`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//!
 //! This crate defines the foundational value types — [`Tag`], [`Vr`] and [`Uid`] — with no
 //! dependencies on encoding, I/O, or networking. Higher layers (encoding, parser, object model,
 //! networking) build on these. [`Uid::generate`] and [`UidGenerator`] create new UIDs.
