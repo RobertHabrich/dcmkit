@@ -25,6 +25,10 @@ cargo xtask corpus test --report      # print what each file actually did, warni
   data dictionary only — no private dictionary, which the library does not have either (a
   private dictionary makes DCMTK parse some private elements as sequences). The Windows build
   has exactly that built in; on Linux, set `DCMDICTPATH` to its `share/dcmtk-3.7.0/dicom.dic`.
+  Likewise the tables of its character set conversion: built into the Windows build, read by the
+  Linux build from `esdb/` and `csmapper/` under `/usr/local/share/dcmtk-3.7.0/` unless
+  `DCMICONVPATH` names the directory that holds them, its `share/dcmtk-3.7.0` wherever it was
+  unpacked. Without them `dcmdump +U8` refuses every file ("Cannot open character encoding").
   Another version or dictionary may print differently.
 
 ## The manifest

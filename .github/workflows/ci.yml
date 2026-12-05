@@ -143,6 +143,11 @@ jobs:
           # the Windows build and as we read: a private dictionary makes DCMTK parse some private
           # elements as sequences that we, without one, keep as UN.
           echo "DCMDICTPATH=$home/share/dcmtk-$DCMTK_VERSION/dicom.dic" >> "$GITHUB_ENV"
+          # Its character set conversion (oficonv, for `dcmdump +U8`) reads its tables from files
+          # too, the esdb/ and csmapper/ beside the dictionary; the Windows build has them built
+          # in. Without this it looks in /usr/local/share/dcmtk-3.7.0/, where it was built for,
+          # and refuses every conversion ("Cannot open character encoding").
+          echo "DCMICONVPATH=$home/share/dcmtk-$DCMTK_VERSION" >> "$GITHUB_ENV"
       - run: '"$DCMTK_DCMDUMP" --version'
       - name: Cache pip downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

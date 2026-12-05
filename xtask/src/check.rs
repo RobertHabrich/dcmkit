@@ -7,7 +7,8 @@
 //! - the coverage floor needs `cargo-llvm-cov`; without it the tests run uninstrumented;
 //! - the conformance corpus needs its cache (`cargo xtask corpus fetch`), and its comparison with
 //!   DCMTK, text as stored and decoded (`dcmdump +U8`), needs `DCMTK_DCMDUMP` set to the
-//!   `dcmdump` of DCMTK 3.7.0, the build CI pins;
+//!   `dcmdump` of DCMTK 3.7.0, the build CI pins, and for its Linux build `DCMDICTPATH` and
+//!   `DCMICONVPATH`, where its dictionary and character set tables are (`corpus/README.md`);
 //! - having DCMTK and pydicom read the files the corpus run writes (`--interop`) needs, besides
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
@@ -156,7 +157,8 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
         if !parity {
             gate.skip(
                 "the corpus's dcmdump parity with DCMTK, text as stored and decoded (+U8): \
-                 needs DCMTK_DCMDUMP, the dcmdump of DCMTK 3.7.0",
+                 needs DCMTK_DCMDUMP, the dcmdump of DCMTK 3.7.0 (its Linux build also \
+                 DCMDICTPATH and DCMICONVPATH: see corpus/README.md)",
             );
         }
         if !interop {
