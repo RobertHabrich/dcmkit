@@ -1,6 +1,6 @@
 # Writing and transcoding
 
-`dcmkit_parser` writes in three ways: `write_file` encodes a `DicomFile` as a new Part-10 file,
+`dcmkit::parser` writes in three ways: `write_file` encodes a `DicomFile` as a new Part-10 file,
 `transcode` converts a file read in one transfer syntax to another, and `edit_file` changes a few
 elements of a file's bytes and copies every other byte as it is.
 
@@ -10,10 +10,10 @@ elements of a file's bytes and copies every other byte as it is.
 the data set in the transfer syntax asked for (PS3.10 §7.1), and returns the bytes:
 
 ```rust
-use dcmkit_dictionary::uids;
-use dcmkit_encoding::TransferSyntax;
-use dcmkit_object::{DatasetBuilder, DicomFile, FileMeta};
-use dcmkit_parser::{WriteOptions, read_file, write_file};
+use dcmkit::dictionary::uids;
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+use dcmkit::parser::{WriteOptions, read_file, write_file};
 
 let dataset = DatasetBuilder::new()
     .sop_class_uid(uids::CT_IMAGE_STORAGE)
@@ -47,8 +47,8 @@ is written as the offset table and fragments the data set holds (PS3.5 Annex A.4
 files:
 
 ```rust
-use dcmkit_encoding::{DeflateLevel, EncodeOptions, SequenceLength};
-use dcmkit_parser::{Implementation, WriteOptions};
+use dcmkit::encoding::{DeflateLevel, EncodeOptions, SequenceLength};
+use dcmkit::parser::{Implementation, WriteOptions};
 
 // Declare your application, not this library, as the implementation (0002,0012)/(0002,0013).
 const ACME: Implementation = match Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1") {
@@ -86,12 +86,12 @@ values (PS3.5 §7.3, Annex A.1 to A.3, A.5). Binary values are swapped for big e
 Lengths are recomputed, and an element read from Implicit VR gets the VR the dictionary gives it:
 
 ```rust
-# use dcmkit_dictionary::uids;
-# use dcmkit_object::{DatasetBuilder, DicomFile, FileMeta};
-# use dcmkit_parser::write_file;
-use dcmkit_dictionary::tags;
-use dcmkit_encoding::{DeflateLevel, TransferSyntax};
-use dcmkit_parser::{WriteOptions, read_file, transcode};
+# use dcmkit::dictionary::uids;
+# use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::write_file;
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::{DeflateLevel, TransferSyntax};
+use dcmkit::parser::{WriteOptions, read_file, transcode};
 
 # let mut dataset = DatasetBuilder::new()
 #     .sop_class_uid(uids::CT_IMAGE_STORAGE)
@@ -137,14 +137,14 @@ lengths that enclose an edit change, by its change in size (PS3.5 §7.1, §7.2, 
 defined-length sequences and items, and a Group Length of the group concerned.
 
 ```rust
-# use dcmkit_dictionary::uids;
-# use dcmkit_encoding::TransferSyntax;
-# use dcmkit_object::{DatasetBuilder, DicomFile, FileMeta};
-# use dcmkit_parser::{WriteOptions, write_file};
-use dcmkit_core::Vr;
-use dcmkit_dictionary::tags;
-use dcmkit_object::{DataElement, Dataset};
-use dcmkit_parser::{Edit, PathStep, ReadOptions, TagPath, edit_file, read_file};
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::parser::{Edit, PathStep, ReadOptions, TagPath, edit_file, read_file};
 
 # let mut dataset = DatasetBuilder::new()
 #     .sop_class_uid(uids::CT_IMAGE_STORAGE)
@@ -188,12 +188,12 @@ A deflated data set is edited inflated and compressed again; `edit_file_with` ta
 `EditOptions` with the `DeflateLevel` for that, where `edit_file` uses the default:
 
 ```rust
-# use dcmkit_core::Vr;
-# use dcmkit_dictionary::{tags, uids};
-# use dcmkit_object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
-# use dcmkit_parser::{Edit, PathStep, ReadOptions, TagPath, WriteOptions, write_file};
-use dcmkit_encoding::{DeflateLevel, TransferSyntax};
-use dcmkit_parser::{EditOptions, edit_file_with};
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{Edit, PathStep, ReadOptions, TagPath, WriteOptions, write_file};
+use dcmkit::encoding::{DeflateLevel, TransferSyntax};
+use dcmkit::parser::{EditOptions, edit_file_with};
 
 # let dataset = DatasetBuilder::new()
 #     .sop_class_uid(uids::CT_IMAGE_STORAGE)
@@ -206,6 +206,6 @@ use dcmkit_parser::{EditOptions, edit_file_with};
 # let edits = [Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]))];
 let options = EditOptions::new().with_deflate_level(DeflateLevel::BEST);
 let edited = edit_file_with(&bytes, &edits, &ReadOptions::new(), &options)?;
-# assert!(dcmkit_parser::read_file(&edited).is_ok());
+# assert!(dcmkit::parser::read_file(&edited).is_ok());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

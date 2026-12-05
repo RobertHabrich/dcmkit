@@ -1,6 +1,6 @@
 # Reading files
 
-`dcmkit_parser` reads a DICOM file into a `DicomFile` (`dcmkit_object`): its 128-byte File
+`dcmkit::parser` reads a DICOM file into a `DicomFile` (`dcmkit::object`): its 128-byte File
 Preamble, its File Meta Information (group 0002, `file.meta`), the main data set
 (`file.dataset`), and what reading noticed on the way (PS3.10 §7). Sequences become nested data
 sets, and encapsulated Pixel Data its offset table and fragments, never decoded.
@@ -10,10 +10,10 @@ sets, and encapsulated Pixel Data its offset table and fragments, never decoded.
 `read_file` takes the bytes of a Part-10 file:
 
 ```rust
-# use dcmkit_dictionary::uids;
-# use dcmkit_encoding::TransferSyntax;
-# use dcmkit_object::{DatasetBuilder, FileMeta};
-# use dcmkit_parser::{WriteOptions, write_file};
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DatasetBuilder, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
 # let dataset = DatasetBuilder::new()
 #     .sop_class_uid(uids::CT_IMAGE_STORAGE)
 #     .sop_instance_uid("1.2.3.4")
@@ -21,8 +21,8 @@ sets, and encapsulated Pixel Data its offset table and fragments, never decoded.
 #     .build()?;
 # let written = DicomFile::new(FileMeta::default(), dataset);
 # let bytes = write_file(&written, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
-use dcmkit_object::DicomFile;
-use dcmkit_parser::read_file;
+use dcmkit::object::DicomFile;
+use dcmkit::parser::read_file;
 
 let file = read_file(&bytes)?;
 assert_eq!(file.meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrLittleEndian));
@@ -53,10 +53,10 @@ its byte offset and tag, and reading goes on. `ReadOptions::with_strict(true)` m
 error instead:
 
 ```rust
-# use dcmkit_dictionary::uids;
-# use dcmkit_encoding::TransferSyntax;
-# use dcmkit_object::{DatasetBuilder, DicomFile, FileMeta};
-# use dcmkit_parser::{WriteOptions, write_file};
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
 # // A file whose last element, Patient ID "ABC", has the odd length 3: written as "ABC " with
 # // length 4, then the length patched and the padding cut off.
 # let dataset = DatasetBuilder::new()
@@ -70,7 +70,7 @@ error instead:
 # let at = bytes.len() - 6;
 # bytes[at] = 3;
 # bytes.pop();
-use dcmkit_parser::{ParseError, ReadOptions, read_file, read_file_with};
+use dcmkit::parser::{ParseError, ReadOptions, read_file, read_file_with};
 
 let file = read_file(&bytes)?;
 assert_eq!(file.warnings.len(), 1);
@@ -95,11 +95,11 @@ being decoded. A defect confined to one value whose length is known is read past
 leaves the structure after it unknowable stops the read, and nothing after it is guessed at.
 
 ```rust
-# use dcmkit_core::Vr;
-# use dcmkit_dictionary::{tags, uids};
-# use dcmkit_encoding::TransferSyntax;
-# use dcmkit_object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
-# use dcmkit_parser::{WriteOptions, write_file};
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
 # let mut dataset = DatasetBuilder::new()
 #     .sop_class_uid(uids::CT_IMAGE_STORAGE)
 #     .sop_instance_uid("1.2.3.4")
@@ -111,7 +111,7 @@ leaves the structure after it unknowable stops the read, and nothing after it is
 // A file cut short inside its Pixel Data, as an interrupted transfer leaves it.
 bytes.truncate(bytes.len() - 100);
 
-use dcmkit_parser::{ErrorCode, ReadOptions, read_file, read_file_recovering};
+use dcmkit::parser::{ErrorCode, ReadOptions, read_file, read_file_recovering};
 
 assert!(read_file(&bytes).is_err());
 let read = read_file_recovering(&bytes, ReadOptions::new())?;
@@ -139,11 +139,11 @@ encapsulated Pixel Data, unread, recording where it is (`Value::Deferred`, and
 ends the read before the first top-level element at or past `tag`.
 
 ```rust
-# use dcmkit_core::Vr;
-# use dcmkit_dictionary::uids;
-# use dcmkit_encoding::TransferSyntax;
-# use dcmkit_object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
-# use dcmkit_parser::{WriteOptions, write_file};
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
 # let mut dataset = DatasetBuilder::new()
 #     .sop_class_uid(uids::CT_IMAGE_STORAGE)
 #     .sop_instance_uid("1.2.3.4")
@@ -157,8 +157,8 @@ ends the read before the first top-level element at or past `tag`.
 use std::fs::File;
 use std::io::BufReader;
 
-use dcmkit_dictionary::tags;
-use dcmkit_parser::{ReadOptions, read_file_from};
+use dcmkit::dictionary::tags;
+use dcmkit::parser::{ReadOptions, read_file_from};
 
 let mut source = BufReader::new(File::open(&path)?);
 let options = ReadOptions::new().with_defer_values_above(4096);
@@ -198,16 +198,16 @@ multi-frame images.
 ## A DICOMDIR's directory
 
 A DICOMDIR links its directory records by byte offsets (PS3.3 Annex F, PS3.10 §8):
-`dcmkit_object::dicomdir::Directory` follows them into a tree of patients, studies, series and
+`dcmkit::object::dicomdir::Directory` follows them into a tree of patients, studies, series and
 instances, using the offset the reader records for every sequence item. Building it never
 fails: a link that does not resolve is dropped with a numbered diagnostic (`D0101`…), a record no
 link reaches is kept and reported, and the rest of the tree is built all the same.
 
 ```rust
-# use dcmkit_dictionary::{tags, uids};
-# use dcmkit_encoding::TransferSyntax;
-# use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
-# use dcmkit_parser::{WriteOptions, read_file, write_file};
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, read_file, write_file};
 # // A DICOMDIR of one patient with one study. Its offsets are found by writing it once, reading
 # // where the items are, and writing it again: the offsets are 4-byte values, so the second
 # // file has its items where the first had them.
@@ -245,8 +245,8 @@ link reaches is kept and reported, and the rest of the tree is built all the sam
 # let item = |index| read.dataset.item(tags::DIRECTORY_RECORD_SEQUENCE, index)?.item_offset();
 # let (patient, study) = (item(0).ok_or("no offset")?, item(1).ok_or("no offset")?);
 # let bytes = dicomdir(u32::try_from(patient)?, u32::try_from(study)?)?;
-use dcmkit_object::dicomdir::Directory;
-use dcmkit_parser::{ReadOptions, read_file_recovering};
+use dcmkit::object::dicomdir::Directory;
+use dcmkit::parser::{ReadOptions, read_file_recovering};
 
 let read = read_file_recovering(&bytes, ReadOptions::new())?;
 let directory = Directory::new(&read.file, u64::try_from(bytes.len())?, read.stopped_at);
@@ -272,13 +272,13 @@ to change its transfer syntax.
 
 ## Showing a file to people
 
-`dcmkit_object::listing::Listing` renders a file or data set as the human-readable listing that
+`dcmkit::object::listing::Listing` renders a file or data set as the human-readable listing that
 `dcmkit dump` prints, one line per element:
 
 ```rust
-# use dcmkit_dictionary::uids;
-# use dcmkit_object::DatasetBuilder;
-use dcmkit_object::listing::Listing;
+# use dcmkit::dictionary::uids;
+# use dcmkit::object::DatasetBuilder;
+use dcmkit::object::listing::Listing;
 
 # let dataset = DatasetBuilder::new().sop_class_uid(uids::CT_IMAGE_STORAGE).build()?;
 print!("{}", Listing::dataset(&dataset));

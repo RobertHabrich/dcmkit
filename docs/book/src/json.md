@@ -1,6 +1,6 @@
 # The DICOM JSON Model
 
-`dcmkit_object::json` encodes a data set as the DICOM JSON Model of PS3.18 Annex F, the form
+`dcmkit::object::json` encodes a data set as the DICOM JSON Model of PS3.18 Annex F, the form
 DICOMweb services exchange, and decodes it back. Unlike [the listing](reading.md#showing-a-file-to-people),
 it is a stable, machine-readable form.
 
@@ -10,10 +10,10 @@ it is a stable, machine-readable form.
 `io::Write`:
 
 ```rust
-use dcmkit_core::Vr;
-use dcmkit_dictionary::tags;
-use dcmkit_object::json::Json;
-use dcmkit_object::{DataElement, Dataset};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::object::json::Json;
+use dcmkit::object::{DataElement, Dataset};
 
 let mut dataset = Dataset::new();
 dataset.set_str(tags::PATIENT_NAME, "Doe^John")?;
@@ -31,10 +31,10 @@ Bulk data is inline as `InlineBinary` by default. `bulk_data` lets a callback re
 by a `BulkDataURI` of its choosing (PS3.18 §F.2.6), with the path of the item that holds it:
 
 ```rust
-# use dcmkit_core::Vr;
-# use dcmkit_dictionary::tags;
-# use dcmkit_object::json::Json;
-# use dcmkit_object::{DataElement, Dataset};
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::tags;
+# use dcmkit::object::json::Json;
+# use dcmkit::object::{DataElement, Dataset};
 # let mut dataset = Dataset::new();
 # dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 4096]));
 let text = Json::dataset(&dataset)
@@ -69,10 +69,10 @@ rejects such attributes; `JsonDecoder` accepts them and gives back the value fie
 byte:
 
 ```rust
-use dcmkit_core::Vr;
-use dcmkit_dictionary::tags;
-use dcmkit_object::json::{Json, JsonDecoder};
-use dcmkit_object::{DataElement, Dataset};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::object::json::{Json, JsonDecoder};
+use dcmkit::object::{DataElement, Dataset};
 
 let mut dataset = Dataset::new();
 // No ASCII, under the default repertoire.
@@ -99,8 +99,8 @@ declares; each `BulkDataURI` is fetched through a resolver the caller supplies (
 without one it is an error.
 
 ```rust
-use dcmkit_dictionary::tags;
-use dcmkit_object::json::JsonDecoder;
+use dcmkit::dictionary::tags;
+use dcmkit::object::json::JsonDecoder;
 
 let results = JsonDecoder::new().datasets(
     r#"[{"0020000D":{"vr":"UI","Value":["1.2.3"]}},{"0020000D":{"vr":"UI","Value":["1.2.4"]}}]"#,

@@ -12,6 +12,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 
 | Path | Contents |
 |------|----------|
+| `crates/dcmkit` | The library in one dependency: re-exports each crate below as a module (`dcmkit::parser`, `dcmkit::object`, …) |
 | `crates/dcmkit-core` | Primitives: data-element tags, Value Representations and UIDs |
 | `crates/dcmkit-dictionary` | Data dictionary (PS3.6) generated from the vendored standard |
 | `crates/dcmkit-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
@@ -21,6 +22,11 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
+
+To use the library, depend on `dcmkit`, which gives every library crate through one dependency
+line (`dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }`; it is not on crates.io
+yet). A `dcmkit-*` crate can still be depended on directly; its types are the same as through
+`dcmkit`. The [user guide](docs/book/src/getting-started.md) starts from there.
 
 ## Prerequisites
 
@@ -100,7 +106,7 @@ ISO 2022 code extensions with Japanese (JIS X 0201, 0208, 0212), Korean (KS X 10
 bytes. `--raw` shows all text as stored instead, its bytes read as UTF-8 with U+FFFD for those
 that are not: the form DCMTK's `dcmdump` prints without `+U8`, which writes such bytes unchanged.
 The listing is for people to read, not a stable format to parse; it is library API,
-`dcmkit_object::listing::Listing`, so that other tools render a file exactly as `dcmkit dump` does.
+`dcmkit::object::listing::Listing`, so that other tools render a file exactly as `dcmkit dump` does.
 
 `dcmkit dump --format json` prints the data set instead as the DICOM JSON Model (PS3.18 Annex F), the
 stable machine-readable form, on one line:
@@ -113,13 +119,13 @@ Values that do not conform to their VR are still encoded, as faithfully as the m
 that is no number as a string, for example); with `--strict` they fail instead. Text that does not
 decode in its character set and binary values of partial length, which no JSON value carries,
 are written as VR `UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2). The encoding is
-library API too, `dcmkit_object::json::Json`, with bulk data inline as `InlineBinary` by default
+library API too, `dcmkit::object::json::Json`, with bulk data inline as `InlineBinary` by default
 or replaced by a `BulkDataURI` the caller chooses per element, and a `lossless()` option that
 keeps the VR of those elements as well, and empty trailing person name groups, at the cost of a
 departure from §F.2.2. `dcmkit dump --format json --lossless` prints that form; with `--strict`,
 which takes precedence, those values still fail.
 
-`dcmkit_object::json::JsonDecoder` reads the model back: one object into a data set, or the
+`dcmkit::object::json::JsonDecoder` reads the model back: one object into a data set, or the
 array of results a DICOMweb search returns into several, with each `BulkDataURI` fetched through
 a resolver the caller supplies. Text is encoded back in the Specific Character Set the JSON
 declares. Decoding is strict about the model (keys in ascending order, each value of the JSON
@@ -148,7 +154,7 @@ cargo run -p dcmkit-cli -- conv --ts DeflatedExplicitVRLittleEndian --deflate-le
 ```
 
 The values do not change; binary values are swapped for big endian, and Group Lengths are
-recomputed (`dcmkit_parser::transcode`). Without `--ts` the file keeps its transfer syntax.
+recomputed (`dcmkit::parser::transcode`). Without `--ts` the file keeps its transfer syntax.
 Sequences and items are written with defined lengths unless `--sequence-length undefined` asks for
 delimiters, or `keep` for the form each was read with. `--deflate-level` (0 to 9, 6 by default)
 sets how hard a deflated data set is compressed; any level reads back the same, and it changes
@@ -159,7 +165,7 @@ compressing or decompressing Pixel Data. Nothing is written when reading or conv
 
 ## Reading metadata without the bulk values
 
-`dcmkit_parser::read_file_from` reads from any `Read + Seek` source, such as a `BufReader<File>`,
+`dcmkit::parser::read_file_from` reads from any `Read + Seek` source, such as a `BufReader<File>`,
 and `ReadOptions` keep it to the headers, so that indexing a file costs its header size, not its
 file size:
 
@@ -179,7 +185,7 @@ threshold.
 
 ## Building and editing a data set
 
-The typed setters of `dcmkit_object::Dataset` take the VR from the dictionary, delimit and pad the
+The typed setters of `dcmkit::object::Dataset` take the VR from the dictionary, delimit and pad the
 value, and refuse what is not a conformant value of the VR; nothing is truncated or repaired:
 
 ```rust
@@ -202,7 +208,7 @@ conform takes the raw path, which validates nothing:
 
 ## Editing a file without touching the rest
 
-`dcmkit_parser::edit_file` replaces, removes, or inserts elements of a Part-10 file at any depth
+`dcmkit::parser::edit_file` replaces, removes, or inserts elements of a Part-10 file at any depth
 and leaves every other byte as it was — a deliberately broken test file stays broken everywhere
 but in the edit. Only the lengths enclosing an edit change, by its change in size: those of
 defined-length sequences and items, and a Group Length of the group concerned where there is one.
@@ -225,7 +231,7 @@ deflated again. What cannot be edited so is refused with an `EditError`.
 
 ## Reading a DICOMDIR's directory
 
-`dcmkit_object::dicomdir::Directory` follows the offsets that link a DICOMDIR's directory records
+`dcmkit::object::dicomdir::Directory` follows the offsets that link a DICOMDIR's directory records
 (PS3.3 Annex F) into a tree — patients, their studies, series and instances — with each record's
 type, Referenced File ID, and referenced SOP Class, SOP Instance and Transfer Syntax UIDs, and
 all its other elements. A directory that does not hold together is reported, not refused: each

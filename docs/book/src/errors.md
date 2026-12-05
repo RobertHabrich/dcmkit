@@ -32,7 +32,7 @@ is read from (`Io`, `P0006`), `P01xx` decoding a header or value (PS3.5 §7.1, A
 and `P03xx` departures from the encoding rules that only strict reading reports.
 
 ```rust
-use dcmkit_parser::{ErrorCode, ParseError, read_file};
+use dcmkit::parser::{ErrorCode, ParseError, read_file};
 
 let not_dicom = vec![0_u8; 200];
 match read_file(&not_dicom) {
@@ -71,9 +71,9 @@ one, and a tool for broken files the recovering one.
 The getters and setters say what is wrong with the value rather than guess:
 
 ```rust
-use dcmkit_core::Vr;
-use dcmkit_dictionary::tags;
-use dcmkit_object::{DataElement, Dataset, SetError, ValueError};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::object::{DataElement, Dataset, SetError, ValueError};
 
 let element = DataElement::bytes(tags::SLICE_THICKNESS, Vr::Ds, &b"n/a "[..]);
 assert!(matches!(element.decimals(), Err(ValueError::Parse { index: 0, .. })));
@@ -98,10 +98,10 @@ value the encoder cannot encode, such as one too long for its length field (`Enc
 alone, never a partial file.
 
 ```rust
-use dcmkit_dictionary::tags;
-use dcmkit_encoding::TransferSyntax;
-use dcmkit_object::{Dataset, DicomFile, FileMeta};
-use dcmkit_parser::{WriteError, WriteOptions, write_file};
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::object::{Dataset, DicomFile, FileMeta};
+use dcmkit::parser::{WriteError, WriteOptions, write_file};
 
 let mut dataset = Dataset::new();
 dataset.set_str(tags::PATIENT_ID, "12345")?;
