@@ -183,6 +183,24 @@ mod tests {
     }
 
     #[test]
+    fn finds_literals_whatever_path_uses_them() {
+        // Through the facade crate (`dcmkit::…`) a literal is the same literal, and the constant
+        // it should use, `dcmkit::dictionary::uids::…`, holds none.
+        assert_eq!(
+            uid_literals(r#"const CT: &str = "1.2.840.10008.5.1.4.1.1.2"; // dcmkit::dictionary"#),
+            ["1.2.840.10008.5.1.4.1.1.2"]
+        );
+        assert_eq!(
+            uid_literals(r#"dcmkit::encoding::TransferSyntax::from_uid("1.2.840.10008.1.2.1")"#),
+            ["1.2.840.10008.1.2.1"]
+        );
+        assert_eq!(
+            uid_literals("let uid = dcmkit::dictionary::uids::CT_IMAGE_STORAGE;"),
+            [""; 0]
+        );
+    }
+
+    #[test]
     fn reads_constants_from_the_generated_table() {
         let table = "// ---- Transfer Syntax (2) ----\n\n\
                      /// `1.2.840.10008.1.2` Implicit VR Little Endian — Transfer Syntax.\n\

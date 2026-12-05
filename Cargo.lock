@@ -106,6 +106,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-object",
+ "dcmkit-parser",
+]
+
+[[package]]
 name = "dcmkit-book"
 version = "0.0.0"
 dependencies = [

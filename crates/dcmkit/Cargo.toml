@@ -1,0 +1,21 @@
+[package]
+name = "dcmkit"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Correctness-first DICOM library: the dcmkit-* crates in one dependency, one module each."
+
+# Re-exports only: every item lives in the crate its module re-exports, so that depending on
+# `dcmkit` and on a `dcmkit-*` crate directly gives the same types.
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
+dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
+dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+
+[lints]
+workspace = true

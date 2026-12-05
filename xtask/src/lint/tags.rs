@@ -104,6 +104,25 @@ mod tests {
     }
 
     #[test]
+    fn finds_literals_written_through_any_path() {
+        // The facade crate re-exports `dcmkit_core` as `dcmkit::core`: a literal or a local
+        // constant written through it is the same literal, and the constant it should use is
+        // reached as `dcmkit::dictionary::tags::…`, which holds no literal.
+        assert_eq!(
+            tag_literals("const NAME: dcmkit::core::Tag = dcmkit::core::Tag::new(0x0010, 0x0010);"),
+            [(0x0010, 0x0010)]
+        );
+        assert_eq!(
+            tag_literals("core::Tag::new(0x0008, 0x0018)"),
+            [(0x0008, 0x0018)]
+        );
+        assert_eq!(
+            tag_literals("let t = dcmkit::dictionary::tags::PATIENT_NAME;"),
+            []
+        );
+    }
+
+    #[test]
     fn reads_constants_from_the_generated_table() {
         let table = "pub const PATIENT_NAME: Tag = Tag::new(0x0010, 0x0010);\n\
                      pub const ITEM: Tag = Tag::new(0xFFFE, 0xE000);\n\
