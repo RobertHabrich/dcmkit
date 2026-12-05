@@ -158,6 +158,10 @@ pub const UNDEFINED_BYTES: Exemption = Exemption {
     ascii: false,
 };
 
+/// How DCMTK's reason starts when it cannot open a conversion at all, as when its character set
+/// tables are not where it looks: never exempt, since it then converts no file.
+const NO_TABLES: &str = "Cannot open character encoding";
+
 /// The exemptions of the decoded comparison.
 pub const EXEMPTIONS: [&Exemption; 2] = [&UNSUPPORTED_CHARACTER_SET, &UNDEFINED_BYTES];
 
@@ -204,7 +208,14 @@ pub fn compare_decoded(
                 Some(exemption) => Decoded::Exempt(exemption, reason.clone()),
                 None => Decoded::Differs(format!(
                     "dcmdump +U8 refuses to convert the file, for a reason no exemption covers: \
-                     {reason}"
+                     {reason}{}",
+                    if reason.starts_with(NO_TABLES) {
+                        " (a DCMTK that reads its character set tables from files, as on Linux, \
+                         needs DCMICONVPATH set to the directory holding its esdb/ and \
+                         csmapper/, share/dcmtk-3.7.0)"
+                    } else {
+                        ""
+                    }
                 )),
             }
         }
@@ -1109,6 +1120,13 @@ Two
             compare_decoded(&decoded, listing, &bytes, Corrections::None),
             Decoded::Differs(_)
         ));
+        // A DCMTK that cannot find its tables converts nothing: a failure, with a hint.
+        let tables = refused("Cannot open character encoding: Invalid argument");
+        let Decoded::Differs(diff) = compare_decoded(&ascii, &ascii, &tables, Corrections::None)
+        else {
+            panic!("a DCMTK without its tables is excused");
+        };
+        assert!(diff.contains("DCMICONVPATH"), "{diff}");
         // Nor is a reason no exemption names.
         assert!(matches!(
             compare_decoded(
