@@ -4,6 +4,12 @@ description = "Reading, inspecting, building and writing DICOM files with dcmkit
 language = "en"
 src = "src"
 
+# The site is served under https://roberthabrich.github.io/dcmkit/ (.github/workflows/pages.yml).
+# Pages answers any missing URL there with the guide's 404.html, whose links mdBook makes absolute
+# from this path: with the default `/`, its styles and navigation would leave `/dcmkit/`.
+[output.html]
+site-url = "/dcmkit/"
+
 # The examples link this workspace's crates, which the Rust playground does not have: they run as
 # doc tests of the `dcmkit-book` crate instead (`cargo test --doc -p dcmkit-book`), not here.
 [output.html.playground]
