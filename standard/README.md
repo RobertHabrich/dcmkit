@@ -68,25 +68,25 @@ Microsoft), licensed under a [Creative Commons Attribution 4.0 International
 License](https://creativecommons.org/licenses/by/4.0/); they are vendored unmodified, and the
 generated tables are derived from them. The standard licenses the portions of it incorporated
 into source code under the BSD 3-Clause License instead, so the generated tables in
-`crates/dicom-object/src/generated/multibyte_tables.rs` and `gb18030_tables.rs` are BSD-3-Clause,
+`crates/dcmkit-object/src/generated/multibyte_tables.rs` and `gb18030_tables.rs` are BSD-3-Clause,
 a license CLAUDE.md allows. The CC BY 4.0 files themselves are vendored data, not a dependency, as
 the DICOM XML is (owner decision on #41, 2026-11-12).
 
 ## What is generated from it
-- `crates/dicom-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
+- `crates/dcmkit-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
   7-1 (File Meta elements), 8-1 (directory structuring elements).
-- `crates/dicom-dictionary/src/generated/tags.rs` — one `Tag` constant per keyword
+- `crates/dcmkit-dictionary/src/generated/tags.rs` — one `Tag` constant per keyword
   (`tags::PATIENT_NAME`).
-- `crates/dicom-dictionary/src/generated/uid_registry.rs` — PS3.6 Table A-1 (UID values: transfer
+- `crates/dcmkit-dictionary/src/generated/uid_registry.rs` — PS3.6 Table A-1 (UID values: transfer
   syntaxes, SOP Classes, well-known instances, …).
-- `crates/dicom-dictionary/src/generated/uids.rs` — one `&str` constant per UID keyword
+- `crates/dcmkit-dictionary/src/generated/uids.rs` — one `&str` constant per UID keyword
   (`uids::EXPLICIT_VR_LITTLE_ENDIAN`).
-- `crates/dicom-object/src/generated/charset_tables.rs` — one `[u16; 256]` byte-to-code-point
+- `crates/dcmkit-object/src/generated/charset_tables.rs` — one `[u16; 256]` byte-to-code-point
   table per single-byte repertoire, from `standard/unicode-mappings/`.
-- `crates/dicom-object/src/generated/multibyte_tables.rs` — one `[u16; 8836]` (94 × 94)
+- `crates/dcmkit-object/src/generated/multibyte_tables.rs` — one `[u16; 8836]` (94 × 94)
   table per multi-byte set of ISO 2022 code extensions (JIS X 0208, JIS X 0212, KS X 1001,
   GB 2312), from `standard/unicode-mappings/` and `standard/whatwg-encoding/`.
-- `crates/dicom-object/src/generated/gb18030_tables.rs` — the two-byte codes of GB18030 and GBK
+- `crates/dcmkit-object/src/generated/gb18030_tables.rs` — the two-byte codes of GB18030 and GBK
   (`[u16; 23940]`), and the runs of GB18030's four-byte codes in the BMP with the 19 pointers
   outside them, from `standard/whatwg-encoding/`.
 

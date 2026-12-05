@@ -1,0 +1,24 @@
+[package]
+name = "dcmkit-object"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "In-memory DICOM object model: data sets, file meta, and files."
+
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
+# Safe `&[u8]` → `&[u16]`/`&[f64]`/… reinterpretation for zero-copy numeric values.
+bytemuck = "1"
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+# Tests parse the DICOM JSON Model output; the library writes JSON itself.
+serde_json = "1"
+
+[lints]
+workspace = true

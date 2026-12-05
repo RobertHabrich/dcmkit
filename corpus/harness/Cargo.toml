@@ -13,12 +13,12 @@ description = "Conformance corpus harness: fetch the manifest's files, check par
 # code for. Like xtask, uses default clippy rather than the workspace pedantic set.
 
 [dependencies]
-dicom-core = { path = "../../crates/dicom-core", version = "0.0.0" }
-dicom-dictionary = { path = "../../crates/dicom-dictionary", version = "0.0.0" }
-dicom-edit-oracle = { path = "../../crates/dicom-edit-oracle", version = "0.0.0" }
-dicom-encoding = { path = "../../crates/dicom-encoding", version = "0.0.0" }
-dicom-object = { path = "../../crates/dicom-object", version = "0.0.0" }
-dicom-parser = { path = "../../crates/dicom-parser", version = "0.0.0" }
+dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
+dcmkit-edit-oracle = { path = "../../crates/dcmkit-edit-oracle", version = "0.0.0" }
+dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
+dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
+dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
 ruzstd = "0.9"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"

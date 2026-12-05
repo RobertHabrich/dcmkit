@@ -8,8 +8,8 @@
 //! nothing is listed.
 //!
 //! `--format text`, the default, prints the human-readable listing of
-//! `dicom_object::listing`; `--format json` prints the data set as the DICOM JSON Model
-//! (PS3.18 Annex F) of `dicom_object::json`, on one line. With `--strict`, a value the JSON
+//! `dcmkit_object::listing`; `--format json` prints the data set as the DICOM JSON Model
+//! (PS3.18 Annex F) of `dcmkit_object::json`, on one line. With `--strict`, a value the JSON
 //! Model cannot carry as its VR's type fails too, and nothing is printed.
 //!
 //! `--lossless`, for `--format json` only, writes the values the model cannot carry at all, by
@@ -35,9 +35,9 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-use dicom_object::json::Json;
-use dicom_object::listing::Listing;
-use dicom_parser::ReadOptions;
+use dcmkit_object::json::Json;
+use dcmkit_object::listing::Listing;
+use dcmkit_parser::ReadOptions;
 
 const USAGE: &str = "usage: dcmdump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>
 
@@ -171,7 +171,7 @@ fn main() -> ExitCode {
     let options = ReadOptions::new()
         .with_allow_raw(true)
         .with_strict(args.strict);
-    match dicom_parser::read_file_with(&bytes, options) {
+    match dcmkit_parser::read_file_with(&bytes, options) {
         Ok(file) => {
             // On stderr, so the listing itself stays comparable with DCMTK's.
             for warning in &file.warnings {

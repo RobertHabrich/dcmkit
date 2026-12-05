@@ -5,7 +5,7 @@
 //! encoding is inferred; it is written to `<out>` as a Part-10 file with a File Meta Information
 //! group (PS3.10 §7.1) in the transfer syntax `--ts` names, one of the uncompressed ones (PS3.5
 //! §10, Annex A.1–A.3, A.5), or in its own when `--ts` is absent. The conversion is
-//! `dicom_parser::transcode`: values do not change, and the writer stamps this library's
+//! `dcmkit_parser::transcode`: values do not change, and the writer stamps this library's
 //! implementation identity and a zero File Preamble on the new encoding.
 //!
 //! `--sequence-length` chooses the length form of sequences and items (PS3.5 §7.5): `defined`,
@@ -20,8 +20,8 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-use dicom_encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
-use dicom_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions};
+use dcmkit_encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
+use dcmkit_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions};
 
 const USAGE: &str =
     "usage: dcmconv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
@@ -86,7 +86,7 @@ fn parse_transfer_syntax(name: &str) -> Result<TransferSyntax, (u8, String)> {
     if name.is_empty() {
         return Err(usage_error("--ts needs a transfer syntax keyword or UID"));
     }
-    let entry = dicom_dictionary::transfer_syntaxes()
+    let entry = dcmkit_dictionary::transfer_syntaxes()
         .find(|entry| entry.value == name || entry.keyword.eq_ignore_ascii_case(name))
         .ok_or_else(|| usage_error(&format!("unknown transfer syntax {name}")))?;
     match TransferSyntax::from_uid(entry.value) {
@@ -178,13 +178,13 @@ fn run(args: &Args) -> Result<(), String> {
     let bytes =
         std::fs::read(&args.input).map_err(|err| format!("dcmconv: cannot read {input}: {err}"))?;
 
-    let file = dicom_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(args.raw))
+    let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(args.raw))
         .map_err(|err| match err {
-            ParseError::Truncated { .. } | ParseError::MissingMagic { .. } if !args.raw => {
-                format!("dcmconv: {input}: {err}; to read a bare data set, use --raw")
-            }
-            err => format!("dcmconv: {input}: {err}"),
-        })?;
+        ParseError::Truncated { .. } | ParseError::MissingMagic { .. } if !args.raw => {
+            format!("dcmconv: {input}: {err}; to read a bare data set, use --raw")
+        }
+        err => format!("dcmconv: {input}: {err}"),
+    })?;
     for warning in &file.warnings {
         eprintln!("dcmconv: warning: {warning}");
     }
@@ -201,7 +201,7 @@ fn run(args: &Args) -> Result<(), String> {
     let options = WriteOptions::new()
         .with_encoding(args.encoding)
         .with_deflate_level(args.deflate_level);
-    let converted = dicom_parser::transcode(&file, to, options)
+    let converted = dcmkit_parser::transcode(&file, to, options)
         .map_err(|err| format!("dcmconv: cannot convert {input}: {err}"))?;
 
     // Only now, so that a failure above leaves no partial output behind.
@@ -237,8 +237,8 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{Args, parse_args};
-    use dicom_dictionary::uids;
-    use dicom_encoding::{
+    use dcmkit_dictionary::uids;
+    use dcmkit_encoding::{
         DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax,
     };
     use std::ffi::OsString;

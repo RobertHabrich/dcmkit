@@ -1,6 +1,6 @@
 //! Decoding tables of GB18030 and GBK, the variable-length Chinese character sets that Specific
 //! Character Set (0008,0005) names with the single values `GB18030` and `GBK` (PS3.3 §C.12.1.1.2
-//! Table C.12-5; PS3.5 §6.1.2.5.4), for `dicom-object`.
+//! Table C.12-5; PS3.5 §6.1.2.5.4), for `dcmkit-object`.
 //!
 //! The mapping is GB 18030-2022's. It is derived from the WHATWG Encoding Standard's indexes
 //! under `standard/whatwg-encoding/`, with explicit, checked overrides (owner decision on #167,

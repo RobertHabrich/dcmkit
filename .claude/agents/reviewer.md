@@ -43,7 +43,7 @@ repository: other agents may share the scratchpad at the same time.
    - `unsafe` without a `// SAFETY:` comment and the Miri run, or a dependency outside
      MIT/Apache/BSD/ISC/Zlib.
 5. **The rules:**
-   - tags and UIDs from `dicom_dictionary`, never literals for registered ones;
+   - tags and UIDs from `dcmkit_dictionary`, never literals for registered ones;
    - the crate layering (core → dictionary → encoding → object → parser → net → services);
    - typed errors (`thiserror`), no `unwrap`/`panic` on parser input;
    - every public item documented, examples that compile;

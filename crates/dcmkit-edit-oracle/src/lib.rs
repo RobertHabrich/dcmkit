@@ -1,0 +1,1300 @@
+//! The oracle of minimal-change editing (REQ-PARSE-0014): a random edit — replace, remove,
+//! insert, at any depth, of the data set or the File Meta Information — of a real file must change
+//! only the element edited and the length fields enclosing it, by exactly the change in size;
+//! several edits at once must change each length they share by the sum of theirs; and with no
+//! edit, or an edit that changes nothing, the file must come back byte for byte. Each file may be
+//! taken with non-conformant encodings injected first: an unexpected VR, an odd value length.
+//!
+//! The check does not trust the editor: it walks input and output with the token reader itself,
+//! works out which length fields enclose the edit, and compares the bytes.
+//!
+//! Test support, not a library to use. Two drivers share it: `dcmkit-parser`'s property test
+//! (`tests/edit_property.rs`), which draws files and edits with `proptest`, and the conformance
+//! corpus harness (`corpus/harness`), which edits every corpus file with draws seeded by its hash.
+//! A check returns `Err` with what is wrong; a refusal is accepted only where the oracle works
+//! out that the editor must refuse, and for the reason it must give.
+
+use std::borrow::Cow;
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::tags;
+use dcmkit_encoding::{
+    ByteOrder, Length, TransferSyntax, deflate, inflate, padding_for, swap_value_bytes,
+    swap_word_size, uses_long_length_form,
+};
+use dcmkit_object::{DataElement, Dataset, Value};
+use dcmkit_parser::{
+    Edit, EditError, PathStep, ReadOptions, TagPath, Token, TokenReader, edit_file,
+};
+
+/// Where the File Meta Information starts, and where its Group Length's value is.
+const META_START: usize = 132;
+const META_GROUP_LENGTH_VALUE: usize = 140;
+
+/// `Err` with the message formatted from the rest unless `cond` holds.
+macro_rules! ensure {
+    ($cond:expr, $($message:tt)+) => {
+        if !$cond {
+            return Err(format!($($message)+));
+        }
+    };
+}
+
+/// `Err` naming both values unless `left == right`, with the message formatted from the rest.
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        ensure_eq!($left, $right, "{}", stringify!($left))
+    };
+    ($left:expr, $right:expr, $($message:tt)+) => {
+        match (&$left, &$right) {
+            (left, right) => {
+                if left != right {
+                    return Err(format!(
+                        "{}: {:?} where {:?} was expected",
+                        format!($($message)+),
+                        left,
+                        right
+                    ));
+                }
+            }
+        }
+    };
+}
+
+/// Whether `bytes` start as a Part-10 file: a File Preamble and the `DICM` prefix (PS3.10 §7.1).
+#[must_use]
+pub fn is_part10(bytes: &[u8]) -> bool {
+    bytes.get(128..132) == Some(b"DICM")
+}
+
+// ---- What the token reader finds in a file ---------------------------------------------------
+
+/// A data set as the token reader yields it, with where everything is.
+#[derive(Debug)]
+struct Set {
+    order: ByteOrder,
+    implicit: bool,
+    elements: Vec<Node>,
+    /// Where an element appended goes; `None` if the stream stops inside it.
+    end: Option<usize>,
+}
+
+#[derive(Debug)]
+struct Node {
+    tag: Tag,
+    vr: Vr,
+    start: usize,
+    value_start: usize,
+    length: Length,
+    end: Option<usize>,
+    items: Option<Vec<Item>>,
+    fragments: bool,
+}
+
+#[derive(Debug)]
+struct Item {
+    start: usize,
+    defined: bool,
+    set: Set,
+}
+
+impl Set {
+    fn get(&self, tag: Tag) -> Option<&Node> {
+        self.elements.iter().find(|node| node.tag == tag)
+    }
+
+    fn transfer_syntax(&self) -> TransferSyntax {
+        match (self.implicit, self.order) {
+            (true, _) => TransferSyntax::ImplicitVrLittleEndian,
+            (false, ByteOrder::BigEndian) => TransferSyntax::ExplicitVrBigEndian,
+            (false, ByteOrder::LittleEndian) => TransferSyntax::ExplicitVrLittleEndian,
+        }
+    }
+}
+
+fn offset(position: u64) -> usize {
+    usize::try_from(position).expect("fits")
+}
+
+/// Walks the stream `bytes` in `ts`, whose offsets are those of `base` onwards, into its data
+/// set, as far as it reads.
+fn walk(bytes: &[u8], base: usize, ts: TransferSyntax) -> Set {
+    let base = u64::try_from(base).expect("fits");
+    let mut reader = TokenReader::with_base_offset(bytes, ts, base);
+    let order = ts.byte_order();
+    let (set, _) = read_set(&mut reader, order, !ts.is_explicit_vr());
+    set
+}
+
+/// Reads a data set up to the end of its item or the stream; `false` if it stops at a defect.
+fn read_set(reader: &mut TokenReader<'_>, order: ByteOrder, implicit: bool) -> (Set, bool) {
+    let mut set = Set {
+        order,
+        implicit,
+        elements: Vec::new(),
+        end: None,
+    };
+    loop {
+        if reader.skip_value().is_err() {
+            return (set, false);
+        }
+        let at = offset(reader.position());
+        match reader.next_token() {
+            Ok(None) => {
+                set.end = Some(at);
+                return (set, true);
+            }
+            Ok(Some(Token::ItemEnd { offset: end })) => {
+                set.end = Some(offset(end));
+                return (set, true);
+            }
+            Ok(Some(Token::Element {
+                offset: start,
+                header,
+            })) => {
+                let value_start = offset(reader.position());
+                let mut node = Node {
+                    tag: header.tag,
+                    vr: header.vr,
+                    start: offset(start),
+                    value_start,
+                    length: header.length,
+                    end: None,
+                    items: None,
+                    fragments: false,
+                };
+                let complete = match (header.vr, header.length) {
+                    (Vr::Sq, _) | (Vr::Un, Length::Undefined) => {
+                        let un = header.vr == Vr::Un;
+                        let (items, end) = if un {
+                            read_items(reader, ByteOrder::LittleEndian, true, header.length)
+                        } else {
+                            read_items(reader, order, implicit, header.length)
+                        };
+                        node.items = Some(items);
+                        node.end = end;
+                        end.is_some()
+                    }
+                    (_, Length::Defined(n)) => {
+                        node.end = Some(value_start + offset(u64::from(n)));
+                        true
+                    }
+                    (_, Length::Undefined) => {
+                        node.fragments = true;
+                        node.end = loop {
+                            match reader.next_token() {
+                                Ok(Some(Token::SequenceEnd { offset: end })) => {
+                                    break Some(offset(end) + 8);
+                                }
+                                Ok(Some(_)) => {}
+                                Ok(None) | Err(_) => break None,
+                            }
+                        };
+                        node.end.is_some()
+                    }
+                };
+                set.elements.push(node);
+                if !complete {
+                    return (set, false);
+                }
+            }
+            Ok(Some(_)) | Err(_) => return (set, false),
+        }
+    }
+}
+
+/// Reads the items of a sequence of `length`, and where it ends, if it does.
+fn read_items(
+    reader: &mut TokenReader<'_>,
+    order: ByteOrder,
+    implicit: bool,
+    length: Length,
+) -> (Vec<Item>, Option<usize>) {
+    let mut items = Vec::new();
+    loop {
+        match reader.next_token() {
+            Ok(Some(Token::ItemStart {
+                offset: start,
+                length: item_length,
+            })) => {
+                let (set, complete) = read_set(reader, order, implicit);
+                items.push(Item {
+                    start: offset(start),
+                    defined: item_length != Length::Undefined,
+                    set,
+                });
+                if !complete {
+                    return (items, None);
+                }
+            }
+            Ok(Some(Token::SequenceEnd { offset: end })) => {
+                let end = offset(end);
+                return (
+                    items,
+                    Some(if length == Length::Undefined {
+                        end + 8
+                    } else {
+                        end
+                    }),
+                );
+            }
+            Ok(_) | Err(_) => return (items, None),
+        }
+    }
+}
+
+/// The File Meta Information's end and the transfer syntax it names, if supported.
+fn layout(bytes: &[u8]) -> Option<(usize, TransferSyntax)> {
+    let group_length: [u8; 4] = bytes.get(META_GROUP_LENGTH_VALUE..144)?.try_into().ok()?;
+    let meta_end = 144 + usize::try_from(u32::from_le_bytes(group_length)).ok()?;
+    let meta = walk(
+        bytes.get(META_START..meta_end)?,
+        META_START,
+        TransferSyntax::ExplicitVrLittleEndian,
+    );
+    let node = meta.get(tags::TRANSFER_SYNTAX_UID)?;
+    let value = bytes.get(node.value_start..node.end?)?;
+    let uid = std::str::from_utf8(value)
+        .ok()?
+        .trim_end_matches(['\0', ' ']);
+    Some((meta_end, TransferSyntax::from_uid(uid)?))
+}
+
+/// The data set stream of a file: its bytes, and the offset of its first byte in the
+/// coordinates the editor reports (the file's, or the inflated stream's).
+fn dataset_stream(bytes: &[u8], meta_end: usize, ts: TransferSyntax) -> Option<(Vec<u8>, usize)> {
+    let tail = bytes.get(meta_end..)?;
+    if ts.is_deflated() {
+        Some((inflate(tail, 64 * 1024 * 1024).ok()?, 0))
+    } else {
+        Some((bytes.to_vec(), meta_end))
+    }
+}
+
+// ---- Injected non-conformance ------------------------------------------------------------------
+
+/// `bytes` with non-conformant encodings injected at its top level, chosen by `seed`: some
+/// elements given another VR of the short form (explicit VR only), and one even value cut to an
+/// odd length, its length field and its group's Group Length made to agree.
+#[must_use]
+pub fn inject(bytes: &[u8], seed: u64) -> Option<Vec<u8>> {
+    let (meta_end, ts) = layout(bytes)?;
+    let (mut stream, base) = dataset_stream(bytes, meta_end, ts)?;
+    let set = walk(&stream[base..], base, ts);
+    let plain: Vec<&Node> = set
+        .elements
+        .iter()
+        .filter(|node| node.items.is_none() && !node.fragments && node.end.is_some())
+        .filter(|node| !node.tag.is_group_length())
+        .collect();
+    if plain.is_empty() {
+        return None;
+    }
+    let pick = |n: u64| plain[usize::try_from((seed >> (8 * n)) % 251).unwrap_or(0) % plain.len()];
+    if ts.is_explicit_vr() {
+        for n in 0..2 {
+            let node = pick(n);
+            if !uses_long_length_form(node.vr) {
+                let other: &[u8; 2] = if node.vr == Vr::Lo { b"SH" } else { b"LO" };
+                stream[node.start + 4..node.start + 6].copy_from_slice(other);
+            }
+        }
+    }
+    let node = pick(3);
+    let length = node.length.defined()?;
+    if length >= 2 && length % 2 == 0 {
+        let short = ts.is_explicit_vr() && node.value_start - node.start == 8;
+        let field = if short {
+            node.value_start - 2
+        } else {
+            node.value_start - 4
+        };
+        put(
+            &mut stream,
+            field,
+            if short { 2 } else { 4 },
+            ts.byte_order(),
+            length - 1,
+        );
+        if let Some(group_length) = set.get(Tag::new(node.tag.group, 0))
+            && group_length.length == Length::Defined(4)
+        {
+            let at = group_length.value_start;
+            let value = get(&stream, at, ts.byte_order());
+            put(&mut stream, at, 4, ts.byte_order(), value.wrapping_sub(1));
+        }
+        stream.remove(node.end? - 1);
+    }
+    Some(if ts.is_deflated() {
+        [&bytes[..meta_end], &deflate(&stream)].concat()
+    } else {
+        stream
+    })
+}
+
+fn get(bytes: &[u8], at: usize, order: ByteOrder) -> u32 {
+    let field: [u8; 4] = bytes[at..at + 4].try_into().expect("four bytes");
+    match order {
+        ByteOrder::LittleEndian => u32::from_le_bytes(field),
+        ByteOrder::BigEndian => u32::from_be_bytes(field),
+    }
+}
+
+fn put(bytes: &mut [u8], at: usize, width: usize, order: ByteOrder, value: u32) {
+    let field = match (order, width) {
+        (ByteOrder::LittleEndian, 2) => u16::try_from(value).expect("short").to_le_bytes().to_vec(),
+        (ByteOrder::BigEndian, 2) => u16::try_from(value).expect("short").to_be_bytes().to_vec(),
+        (ByteOrder::LittleEndian, _) => value.to_le_bytes().to_vec(),
+        (ByteOrder::BigEndian, _) => value.to_be_bytes().to_vec(),
+    };
+    bytes[at..at + width].copy_from_slice(&field);
+}
+
+// ---- Edits, and what they must do ------------------------------------------------------------
+
+/// What a drawn edit does, before it is aimed at a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draw {
+    /// What the edit does, `0..4`: 0 replaces an element by a new value (a sequence by one of a
+    /// single item; Pixel Data in fragments is removed instead), 2 inserts one, 3 replaces an
+    /// element by the value it has, as it is (a sequence or fragments are removed instead); 1 and
+    /// anything else removes one.
+    pub kind: u8,
+    /// Which data set to insert into, or which element to replace or remove, among those of the
+    /// file, at every depth; scaled to their number by [`index`].
+    pub target: usize,
+    /// The bytes a new value is made from, as the VR allows: a text VR's letters, a binary
+    /// VR's whole 8-byte units.
+    pub value: Vec<u8>,
+    /// Which dictionary tag to insert, scaled by [`index`] to the tags of the part edited.
+    pub tag: usize,
+}
+
+impl Draw {
+    /// The longest [`value`](Self::value) [`random`](Self::random) draws, exclusive.
+    pub const VALUE_LENGTHS: usize = 24;
+
+    /// A draw made by `random`: as `proptest` would draw it, from a seeded generator.
+    pub fn random(random: &mut Random) -> Self {
+        let kind = u8::try_from(random.below(4)).unwrap_or(0);
+        let target = random.next_usize();
+        let length = random.below(Self::VALUE_LENGTHS);
+        let value = (0..length)
+            .map(|_| u8::try_from(random.below(256)).unwrap_or(0))
+            .collect();
+        let tag = random.next_usize();
+        Self {
+            kind,
+            target,
+            value,
+            tag,
+        }
+    }
+}
+
+/// `raw` scaled to an index below `len`, which is not zero: a fixed-point multiply, as
+/// `proptest::sample::Index` scales, so that a draw of the whole `usize` range picks uniformly.
+#[must_use]
+pub fn index(raw: usize, len: usize) -> usize {
+    let wide = |n: usize| u128::from(u64::try_from(n).unwrap_or(u64::MAX));
+    let scaled = (wide(raw) * wide(len)) >> usize::BITS;
+    usize::try_from(scaled).unwrap_or(0)
+}
+
+/// A small deterministic generator (`SplitMix64`), for draws seeded by a file's hash, the same on
+/// every run.
+#[derive(Debug, Clone)]
+pub struct Random(u64);
+
+impl Random {
+    /// A generator seeded with `seed`.
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    /// The next 64 bits.
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// The next `usize`, over its whole range.
+    pub fn next_usize(&mut self) -> usize {
+        // Truncation on a 32-bit target keeps the low bits, which are as random.
+        #[allow(clippy::cast_possible_truncation)]
+        let value = self.next_u64() as usize;
+        value
+    }
+
+    /// A number below `bound`, which is not zero.
+    pub fn below(&mut self, bound: usize) -> usize {
+        index(self.next_usize(), bound)
+    }
+}
+
+/// An element somewhere in a set, with the levels enclosing it.
+struct Place<'t> {
+    path: Vec<PathStep>,
+    /// The enclosing (set, sequence, item) levels, outermost first.
+    levels: Vec<(&'t Set, &'t Node, &'t Item)>,
+    set: &'t Set,
+}
+
+/// Every data set of `set`, at every depth, with the levels enclosing it.
+fn places(set: &Set) -> Vec<Place<'_>> {
+    let mut out = vec![Place {
+        path: Vec::new(),
+        levels: Vec::new(),
+        set,
+    }];
+    let mut next = 0;
+    while next < out.len() {
+        let (path, levels, current) = (
+            out[next].path.clone(),
+            out[next].levels.clone(),
+            out[next].set,
+        );
+        for node in &current.elements {
+            for (index, item) in node.items.iter().flatten().enumerate() {
+                let mut path = path.clone();
+                path.extend([PathStep::Tag(node.tag), PathStep::Item(index)]);
+                let mut levels = levels.clone();
+                levels.push((current, node, item));
+                out.push(Place {
+                    path,
+                    levels,
+                    set: &item.set,
+                });
+            }
+        }
+        next += 1;
+    }
+    out
+}
+
+/// The dictionary's tags of one VR other than SQ, outside the File Meta group: real tags, as
+/// an inserted element has.
+static INSERTABLE: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
+    dcmkit_dictionary::entries()
+        .iter()
+        .filter(|entry| entry.vrs.len() == 1 && entry.vrs[0] != Vr::Sq)
+        .filter(|entry| entry.tag.group != 0x0002 && entry.tag.group != 0xFFFE)
+        .filter(|entry| !entry.tag.is_group_length())
+        .map(|entry| (entry.tag, entry.vrs[0]))
+        .collect()
+});
+
+/// A value of `vr` made from `seed`: text for text VRs, whole 8-byte units for binary ones.
+fn value_for(vr: Vr, seed: &[u8]) -> Vec<u8> {
+    if swap_word_size(vr) > 1 {
+        seed[..seed.len() / 8 * 8].to_vec()
+    } else if matches!(vr, Vr::Ob | Vr::Un) {
+        seed.to_vec()
+    } else {
+        seed.iter().map(|b| b'A' + b % 26).collect()
+    }
+}
+
+/// `value` padded as the writer pads it (PS3.5 §6.2).
+fn padded(vr: Vr, value: &[u8]) -> Vec<u8> {
+    let mut out = value.to_vec();
+    out.extend(padding_for(vr, value.len()).ok().flatten());
+    out
+}
+
+/// The 4-byte fields enclosing an edit of `tag` in `place`, with their byte order: the Group
+/// Length of the group concerned in each enclosing data set — (0002,0000) at the top of the File
+/// Meta Information if `meta` — unless it is the element edited or one of `edited`, and every
+/// defined length of an enclosing sequence or item. `Err` with the offset of a Group Length that
+/// is not a 4-byte UL.
+fn enclosing(
+    place: &Place<'_>,
+    tag: Tag,
+    edited: &[usize],
+    meta: bool,
+) -> Result<Vec<(usize, ByteOrder)>, usize> {
+    let mut fields = Vec::new();
+    // The File Meta Information is bounded by (0002,0000), whatever the group edited in it.
+    let concerned = |tag: Tag, top: bool| {
+        if meta && top {
+            (0x0002, tag == tags::FILE_META_INFORMATION_GROUP_LENGTH)
+        } else {
+            (tag.group, tag.is_group_length())
+        }
+    };
+    let group_length = |set: &Set, (group, is_self): (u16, bool), fields: &mut Vec<_>| {
+        if is_self {
+            return Ok(());
+        }
+        match set.get(Tag::new(group, 0)) {
+            Some(node) if edited.contains(&node.start) => Ok(()),
+            Some(node) if node.vr == Vr::Ul && node.length == Length::Defined(4) => {
+                fields.push((node.value_start, set.order));
+                Ok(())
+            }
+            Some(node) => Err(node.start),
+            None => Ok(()),
+        }
+    };
+    group_length(
+        place.set,
+        concerned(tag, place.levels.is_empty()),
+        &mut fields,
+    )?;
+    for (depth, (set, sequence, item)) in place.levels.iter().enumerate() {
+        group_length(set, concerned(sequence.tag, depth == 0), &mut fields)?;
+        if sequence.length != Length::Undefined {
+            fields.push((sequence.value_start - 4, set.order));
+        }
+        if item.defined {
+            fields.push((item.start + 4, item.set.order));
+        }
+    }
+    Ok(fields)
+}
+
+/// What an edited element reads as afterwards.
+#[derive(Debug)]
+enum After {
+    Removed,
+    /// Its value as read, little endian.
+    Value(Vec<u8>),
+    /// A sequence of one item holding one element.
+    Sequence,
+}
+
+/// A drawn edit aimed at a file: the edit, and what the check needs to know of it.
+struct Aimed<'t> {
+    edit: Edit<'static>,
+    place: Place<'t>,
+    /// The tag edited or inserted.
+    tag: Tag,
+    /// The bytes it replaces: the element, or for an insertion the empty run where it goes.
+    span: (usize, usize),
+    /// How many bytes take their place: the element replaced or inserted, header included, or
+    /// none for a removal.
+    size: usize,
+    /// What the element must read as afterwards.
+    expected: After,
+    /// The element edited, for a replacement or removal.
+    node: Option<&'t Node>,
+    /// Whether the edit leaves the bytes as they are.
+    no_op: bool,
+    /// Whether it is an edit of the File Meta Information.
+    meta: bool,
+}
+
+impl Aimed<'_> {
+    /// The change in size the edit makes: what takes the place of [`span`](Self::span), less it.
+    fn delta(&self) -> i64 {
+        let signed = |n: usize| i64::try_from(n).expect("fits");
+        signed(self.size) - signed(self.span.1 - self.span.0)
+    }
+
+    /// The offsets of the enclosing sequences and items, and of the element replaced or removed:
+    /// one chain prefixes another if its edit encloses the other's.
+    fn chain(&self) -> Vec<usize> {
+        let mut chain: Vec<usize> = self
+            .place
+            .levels
+            .iter()
+            .flat_map(|(_, sequence, item)| [sequence.start, item.start])
+            .collect();
+        chain.extend(self.node.map(|node| node.start));
+        chain
+    }
+
+    /// Whether this edit and `other` may not go together (see [`EditError::Conflicting`]).
+    fn conflicts_with(&self, other: &Self) -> bool {
+        let (mine, theirs) = (self.chain(), other.chain());
+        match (self.node, other.node) {
+            (None, None) => mine == theirs && self.tag == other.tag,
+            (None, Some(_)) => mine.starts_with(&theirs),
+            (Some(_), None) => theirs.starts_with(&mine),
+            (Some(_), Some(_)) => mine.starts_with(&theirs) || theirs.starts_with(&mine),
+        }
+    }
+
+    /// The order the edited runs come in, in the output: by offset, an insertion before what is
+    /// replaced there, the File Meta Information's before the data set's (where one ends and the
+    /// other starts), a deeper one first (it closes an item that ends there), then by tag.
+    fn order(&self) -> (usize, bool, bool, Reverse<usize>, Tag) {
+        let insertion = self.node.is_none();
+        (
+            self.span.0,
+            !insertion,
+            !self.meta,
+            Reverse(if insertion {
+                self.place.levels.len()
+            } else {
+                0
+            }),
+            self.tag,
+        )
+    }
+}
+
+/// The File Meta Information tags an edit of it may draw: one VR other than SQ, and neither of
+/// the two that describe the encoding.
+static META_TAGS: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
+    dcmkit_dictionary::entries()
+        .iter()
+        .filter(|entry| entry.tag.group == 0x0002 && entry.vrs.len() == 1)
+        .filter(|entry| entry.vrs[0] != Vr::Sq && !protected(entry.tag))
+        .map(|entry| (entry.tag, entry.vrs[0]))
+        .collect()
+});
+
+fn protected(tag: Tag) -> bool {
+    tag == tags::FILE_META_INFORMATION_GROUP_LENGTH || tag == tags::TRANSFER_SYNTAX_UID
+}
+
+/// Aims an insertion drawn as `draw` at `place`.
+fn aim_insert<'t>(draw: &Draw, place: Place<'t>, meta: bool) -> Aimed<'t> {
+    let tags = if meta { &META_TAGS } else { &INSERTABLE };
+    let (tag, vr) = tags[index(draw.tag, tags.len())];
+    let value = value_for(vr, &draw.value);
+    let at = match place.set.elements.iter().find(|node| node.tag > tag) {
+        Some(next) => Some(next.start),
+        None => place.set.end,
+    };
+    let element = DataElement::bytes(tag, vr, value.clone());
+    let path = TagPath::new(place.path.clone());
+    let header = if !place.set.implicit && uses_long_length_form(vr) {
+        12
+    } else {
+        8
+    };
+    Aimed {
+        edit: if meta {
+            Edit::insert_meta(path, element)
+        } else {
+            Edit::insert(path, element)
+        },
+        tag,
+        span: at.map_or((usize::MAX, usize::MAX), |at| (at, at)),
+        size: header + padded(vr, &value).len(),
+        expected: After::Value(padded(vr, &value)),
+        place,
+        node: None,
+        no_op: false,
+        meta,
+    }
+}
+
+/// Aims `draw` at `set`, read from `stream` (the File Meta Information if `meta`): `None` if
+/// there is nothing to aim it at.
+fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed<'t>> {
+    let mut all = places(set);
+    if draw.kind == 2 {
+        // Insert into one of the data sets.
+        let place = all.swap_remove(index(draw.target, all.len()));
+        return Some(aim_insert(draw, place, meta));
+    }
+    // Replace or remove an element read whole.
+    let elements: Vec<(usize, usize)> = all
+        .iter()
+        .enumerate()
+        .flat_map(|(p, place)| {
+            (0..place.set.elements.len())
+                .filter(move |&e| place.set.elements[e].end.is_some())
+                .map(move |e| (p, e))
+        })
+        .collect();
+    if elements.is_empty() {
+        return None;
+    }
+    let (p, e) = elements[index(draw.target, elements.len())];
+    let mut place = all.swap_remove(p);
+    let node = &place.set.elements[e];
+    // The first element with a tag is the one a path names.
+    if place.set.get(node.tag).map(|first| first.start) != Some(node.start) {
+        return None;
+    }
+    if meta && protected(node.tag) {
+        return None;
+    }
+    place.path.push(PathStep::Tag(node.tag));
+    let path = TagPath::new(place.path.clone());
+    let span = (node.start, node.end?);
+    let read_le = || {
+        let mut read = stream[node.value_start..node.end.unwrap_or(node.value_start)].to_vec();
+        if place.set.order == ByteOrder::BigEndian && swap_word_size(node.vr) > 1 {
+            swap_value_bytes(node.vr, &mut read);
+        }
+        read
+    };
+    let replace = |element| {
+        if meta {
+            Edit::replace_meta(path.clone(), element)
+        } else {
+            Edit::replace(path.clone(), element)
+        }
+    };
+    // The header a replacement keeps, length field included (PS3.5 §7.1.2, §7.1.3).
+    let header = node.value_start - node.start;
+    let (edit, expected, no_op) = match draw.kind {
+        0 if node.items.is_some() => {
+            // A sequence, replaced by one of a single item holding one element.
+            let mut item = Dataset::new();
+            item.insert(DataElement::bytes(
+                tags::REFERENCED_SOP_INSTANCE_UID,
+                Vr::Ui,
+                b"1.2.3\0".to_vec(),
+            ));
+            let element = DataElement::new(node.tag, node.vr, Value::Sequence(vec![item]));
+            (replace(element), After::Sequence, false)
+        }
+        0 if !node.fragments => {
+            let value = value_for(node.vr, &draw.value);
+            let no_op = value == read_le();
+            let element = DataElement::bytes(node.tag, node.vr, value.clone());
+            let expected = if no_op {
+                read_le()
+            } else {
+                padded(node.vr, &value)
+            };
+            (replace(element), After::Value(expected), no_op)
+        }
+        3 if node.items.is_none() && !node.fragments => {
+            // Replaced by the value it has: odd lengths, unexpected VRs and all.
+            let element = DataElement::bytes(node.tag, node.vr, read_le());
+            (replace(element), After::Value(read_le()), true)
+        }
+        _ if meta => (Edit::remove_meta(path.clone()), After::Removed, false),
+        _ => (Edit::remove(path.clone()), After::Removed, false),
+    };
+    let size = match &expected {
+        After::Removed => 0,
+        After::Value(value) => header + value.len(),
+        After::Sequence => {
+            // One item of the UI element, 8 bytes of header and 6 of value in either VR form,
+            // in the length form the sequence was read with: a delimited sequence and its item
+            // each end in an 8-byte delimiter (PS3.5 §7.5.1, Table 7.5-3).
+            let delimiters = if node.length == Length::Undefined {
+                16
+            } else {
+                0
+            };
+            header + 8 + 14 + delimiters
+        }
+    };
+    Some(Aimed {
+        edit,
+        tag: node.tag,
+        span,
+        size,
+        expected,
+        node: Some(node),
+        place,
+        no_op,
+        meta,
+    })
+}
+
+/// Checks `edited`, the editor's answer to `aimed` on `stream`.
+fn check(
+    stream: &[u8],
+    aimed: &Aimed<'_>,
+    edited: Result<Vec<u8>, EditError>,
+) -> Result<Outcome, String> {
+    let path = aimed.edit.path().clone();
+    let node = aimed.node.map(|node| node.start);
+    let enclosing = enclosing(&aimed.place, aimed.tag, &Vec::from_iter(node), aimed.meta);
+    if aimed.node.is_none() {
+        if aimed.place.set.get(aimed.tag).is_some() {
+            ensure_eq!(
+                edited,
+                Err(EditError::AlreadyPresent {
+                    path,
+                    tag: aimed.tag
+                })
+            );
+            return Ok(Outcome::Refused("AlreadyPresent"));
+        }
+        if aimed.span.0 == usize::MAX {
+            ensure!(
+                matches!(edited, Err(EditError::BeyondDefect { .. })),
+                "{:?}",
+                edited
+            );
+            return Ok(Outcome::Refused("BeyondDefect"));
+        }
+    }
+    if aimed.no_op {
+        ensure_eq!(edited.as_deref(), Ok(stream), "a no-op changes nothing");
+        return Ok(Outcome::Unchanged);
+    }
+    let fields = match (enclosing, &edited) {
+        (Ok(fields), _) => fields,
+        // A change of no size adjusts nothing, so it has no Group Length to read.
+        (Err(_), Ok(edited)) if edited.len() == stream.len() => Vec::new(),
+        (Err(offset), _) => {
+            let offset = u64::try_from(offset).expect("fits");
+            ensure_eq!(
+                edited,
+                Err(EditError::UnreadableGroupLength { path, offset })
+            );
+            return Ok(Outcome::Refused("UnreadableGroupLength"));
+        }
+    };
+    let edited = match edited {
+        Ok(edited) => edited,
+        Err(EditError::LengthOverflow {
+            path: reported,
+            offset,
+        }) => {
+            // Any edit that changes the size can take a field out of range: a removal, and a
+            // replacement by a shorter value too, where the field holds less than it shrinks by
+            // — a Group Length that does not count its whole group, say, which is adjusted and
+            // never corrected.
+            ensure_eq!(&reported, &path, "the edit named");
+            let offset = usize::try_from(offset).expect("fits");
+            let field = fields.iter().find(|(at, _)| *at == offset);
+            let adjusted = |&(at, order): &(usize, ByteOrder)| {
+                i64::from(get(stream, at, order)) + aimed.delta()
+            };
+            ensure!(
+                field.is_some_and(|field| !(0..=0xFFFF_FFFE).contains(&adjusted(field))),
+                "the length at {} does not leave its range by {}",
+                offset,
+                aimed.delta()
+            );
+            return Ok(Outcome::Refused("LengthOverflow"));
+        }
+        Err(error) => return Err(format!("{path}: {error:?}")),
+    };
+    let delta = size_change(stream, &edited);
+    ensure_eq!(delta, aimed.delta(), "the change in size");
+    let totals = fields
+        .into_iter()
+        .map(|(at, order)| (at, (order, delta)))
+        .collect();
+    check_all(stream, &edited, &[(aimed, delta)], &totals)?;
+    Ok(Outcome::Edited)
+}
+
+/// `edited.len() - stream.len()`.
+fn size_change(stream: &[u8], edited: &[u8]) -> i64 {
+    i64::try_from(edited.len()).expect("fits") - i64::try_from(stream.len()).expect("fits")
+}
+
+/// Checks that `edited` is `stream` with each of `edits` (with its change in size), in output
+/// order, applied: every byte outside them as it was, but for the length fields `fields`, each
+/// grown by its total, and each edited run reading as its element.
+fn check_all(
+    stream: &[u8],
+    edited: &[u8],
+    edits: &[(&Aimed<'_>, i64)],
+    fields: &BTreeMap<usize, (ByteOrder, i64)>,
+) -> Result<(), String> {
+    let (mut input, mut output) = (0, 0);
+    let unchanged = |from: usize, to: usize, output: usize| -> Result<(), String> {
+        let shift = |at: usize| output + (at - from);
+        // Run by run between the length fields, which must have grown by their totals.
+        let mut run = from;
+        for (&at, &(order, delta)) in fields.range(from..to) {
+            ensure!(
+                stream[run..at] == edited[shift(run)..shift(at)],
+                "bytes changed in {}..{}, outside any length",
+                run,
+                at
+            );
+            let before = i64::from(get(stream, at, order));
+            let after = i64::from(get(edited, shift(at), order));
+            ensure_eq!(after, before + delta, "the length at {}", at);
+            run = at + 4;
+        }
+        ensure!(
+            stream[run..to] == edited[shift(run)..shift(to)],
+            "bytes changed in {}..{}, outside any length",
+            run,
+            to
+        );
+        Ok(())
+    };
+    for &(aimed, delta) in edits {
+        let (start, end) = aimed.span;
+        unchanged(input, start, output)?;
+        output += start - input;
+        let new_len = usize::try_from(i64::try_from(end - start).expect("fits") + delta)
+            .expect("not negative");
+        check_element(&edited[output..output + new_len], stream, aimed)?;
+        output += new_len;
+        input = end;
+    }
+    ensure_eq!(
+        edited.len() - output,
+        stream.len() - input,
+        "the tail's length"
+    );
+    unchanged(input, stream.len(), output)
+}
+
+/// Checks that `region`, the bytes an edit of `stream` left where `aimed` was, read as the
+/// element it asked for, in its data set's syntax.
+fn check_element(region: &[u8], stream: &[u8], aimed: &Aimed<'_>) -> Result<(), String> {
+    let path = aimed.edit.path();
+    if matches!(aimed.expected, After::Removed) {
+        ensure!(region.is_empty(), "removed");
+        return Ok(());
+    }
+    if let Some(node) = aimed.node {
+        // The header up to the length field is the one read.
+        let kept = if aimed.place.set.implicit { 4 } else { 6 };
+        ensure_eq!(&region[..kept], &stream[node.start..node.start + kept]);
+    }
+    let ts = aimed.place.set.transfer_syntax();
+    let mut reader = TokenReader::new(region, ts);
+    let Ok(Some(Token::Element { header, .. })) = reader.next_token() else {
+        return Err(format!("{path}: no element in {region:?}"));
+    };
+    ensure_eq!(header.tag, aimed.tag);
+    if let After::Value(value) = &aimed.expected {
+        let read = reader.read_value_le().map(Cow::into_owned).ok();
+        ensure_eq!(read.as_deref(), Some(&value[..]));
+        ensure!(
+            matches!(reader.next_token(), Ok(None)),
+            "more after the element"
+        );
+    } else {
+        let mut tokens = 0;
+        while let Ok(Some(_)) = reader.next_token() {
+            tokens += 1;
+        }
+        ensure_eq!(tokens, 4, "one item of one element, and the ends");
+        ensure_eq!(reader.remaining(), 0);
+    }
+    Ok(())
+}
+
+/// What the oracle found an edit, or edits, of a file to come to, when the editor did what it
+/// must.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Outcome {
+    /// The file was not taken, for the reason given: not a Part-10 file the oracle can lay out,
+    /// one whose File Meta Information the editor refuses whatever the edit (as it must), one
+    /// with nothing to inject non-conformance into, or a data set that does not inflate.
+    NotTaken(&'static str),
+    /// The file holds nothing the drawn edit can be aimed at (or, for several edits, fewer than
+    /// two of them go together).
+    NoTarget,
+    /// The edit changes nothing, and the file came back byte for byte.
+    Unchanged,
+    /// The file was edited, and the output differs from it in the edited elements and the
+    /// lengths enclosing them only.
+    Edited,
+    /// The editor refused the edit with the [`EditError`] variant named, where the oracle works
+    /// out that it must.
+    Refused(&'static str),
+    /// Several edits were each checked alone, but not made together, for the reason given: the
+    /// oracle cannot work out what their sum must come to.
+    NotChecked(&'static str),
+}
+
+/// A file, ready to be edited: its bytes, and the stream an edit of its data set, or of its File
+/// Meta Information if `meta`, is checked on, with its offsets.
+struct Subject {
+    bytes: Vec<u8>,
+    meta_end: usize,
+    ts: TransferSyntax,
+    /// The bytes edits are checked on: the file's, or its inflated data set.
+    stream: Vec<u8>,
+    /// Where in `stream` the part edited starts.
+    base: usize,
+    /// Where it ends.
+    end: usize,
+    meta: bool,
+}
+
+impl Subject {
+    /// `original`, injected with `seed` if given, if it is an editable Part-10 file; else why not.
+    fn new(original: &[u8], injected: Option<u64>, meta: bool) -> Result<Self, &'static str> {
+        layout(original).ok_or("no File Meta Information laid out")?;
+        let bytes = match injected {
+            Some(seed) => inject(original, seed).ok_or("nothing to inject")?,
+            None => original.to_vec(),
+        };
+        let (meta_end, ts) = layout(&bytes).ok_or("no File Meta Information laid out")?;
+        // A file whose File Meta Information does not read is refused whatever the edit.
+        edit_file(&bytes, &[], &ReadOptions::new()).map_err(|_| "refused unedited")?;
+        let (stream, base, end) = if meta {
+            (bytes.clone(), META_START, meta_end)
+        } else {
+            let (stream, base) =
+                dataset_stream(&bytes, meta_end, ts).ok_or("data set does not inflate")?;
+            let end = stream.len();
+            (stream, base, end)
+        };
+        Ok(Self {
+            bytes,
+            meta_end,
+            ts,
+            stream,
+            base,
+            end,
+            meta,
+        })
+    }
+
+    /// What the token reader finds in the part edited.
+    fn walk(&self) -> Set {
+        let ts = if self.meta {
+            TransferSyntax::ExplicitVrLittleEndian
+        } else {
+            self.ts
+        };
+        walk(&self.stream[self.base..self.end], self.base, ts)
+    }
+
+    /// Applies `edits`, giving the editor's answer as the stream it is checked on; `Err` if an
+    /// edit of a deflated data set changes the File Meta Information or does not inflate.
+    fn edit(&self, edits: &[Edit<'_>]) -> Result<Result<Vec<u8>, EditError>, String> {
+        let edited = match edit_file(&self.bytes, edits, &ReadOptions::new()) {
+            Ok(edited) => edited,
+            Err(error) => return Ok(Err(error)),
+        };
+        if self.meta || !self.ts.is_deflated() {
+            return Ok(Ok(edited));
+        }
+        let meta_end = self.meta_end;
+        ensure!(
+            edited.get(..meta_end) == self.bytes.get(..meta_end),
+            "an edit of the data set changed the File Meta Information"
+        );
+        let inflated = inflate(&edited[meta_end..], usize::MAX)
+            .map_err(|error| format!("the edited data set does not inflate: {error}"))?;
+        Ok(Ok(inflated))
+    }
+}
+
+/// Edits `bytes` as the editor must without edits: it comes back byte for byte, or, only if it
+/// does not read as a Part-10 file up to its data set, is refused with [`EditError::Read`].
+pub fn no_edit(bytes: &[u8]) -> Result<Outcome, String> {
+    match edit_file(bytes, &[], &ReadOptions::new()) {
+        Ok(edited) => {
+            ensure!(
+                edited == bytes,
+                "without edits, the file does not come back as it was"
+            );
+            Ok(Outcome::Unchanged)
+        }
+        // Only what does not read as a Part-10 file up to its data set.
+        Err(EditError::Read(error)) => {
+            ensure!(
+                dcmkit_parser::read_file(bytes).is_err(),
+                "refused without edits, yet it reads: {error}"
+            );
+            Ok(Outcome::Refused("Read"))
+        }
+        Err(error) => Err(format!("refused without edits: {error}")),
+    }
+}
+
+/// Aims `draw` at `bytes` — at its File Meta Information if `meta`, else its data set; with
+/// non-conformant encodings injected by [`inject`] first if `injected` gives a seed — has the
+/// editor make it, and checks the result.
+pub fn run(
+    bytes: &[u8],
+    injected: Option<u64>,
+    meta: bool,
+    draw: &Draw,
+) -> Result<Outcome, String> {
+    let subject = match Subject::new(bytes, injected, meta) {
+        Ok(subject) => subject,
+        Err(reason) => return Ok(Outcome::NotTaken(reason)),
+    };
+    let set = subject.walk();
+    let Some(aimed) = aim(draw, &subject.stream, &set, meta) else {
+        return Ok(Outcome::NoTarget);
+    };
+    let edited = subject.edit(std::slice::from_ref(&aimed.edit))?;
+    check(&subject.stream, &aimed, edited)
+}
+
+/// Aims each of `draws` at `bytes` as [`run`] does, keeps those at distinct places, and checks
+/// each alone; then has the editor make the edits that go alone in one call, and checks the
+/// result: each length field enclosing several edits grown by the sum of their changes, and each
+/// element replaced or inserted found at its own path when the output is walked again.
+pub fn run_many(
+    bytes: &[u8],
+    injected: Option<u64>,
+    meta: bool,
+    draws: &[Draw],
+) -> Result<Outcome, String> {
+    let subject = match Subject::new(bytes, injected, meta) {
+        Ok(subject) => subject,
+        Err(reason) => return Ok(Outcome::NotTaken(reason)),
+    };
+    let set = subject.walk();
+    let stream = &subject.stream;
+    // Each edit that goes alone and goes with those before it, with its change in size and the
+    // fields enclosing it.
+    let mut kept: Vec<(Aimed<'_>, i64)> = Vec::new();
+    for draw in draws {
+        let Some(aimed) = aim(draw, stream, &set, meta) else {
+            continue;
+        };
+        if kept.iter().any(|(other, _)| aimed.conflicts_with(other)) {
+            continue;
+        }
+        let edited = subject.edit(std::slice::from_ref(&aimed.edit))?;
+        let alone = edited
+            .as_ref()
+            .map(|edited| size_change(stream, edited))
+            .ok();
+        check(stream, &aimed, edited)?;
+        if let Some(delta) = alone {
+            kept.push((aimed, delta));
+        }
+    }
+    if kept.len() < 2 {
+        return Ok(Outcome::NoTarget);
+    }
+    let edited: Vec<usize> = kept
+        .iter()
+        .filter_map(|(a, _)| a.node.map(|n| n.start))
+        .collect();
+    let mut fields: BTreeMap<usize, (ByteOrder, i64)> = BTreeMap::new();
+    for (aimed, delta) in &kept {
+        if *delta == 0 {
+            continue;
+        }
+        let Ok(enclosing) = enclosing(&aimed.place, aimed.tag, &edited, meta) else {
+            // Each was checked alone, refused for its unreadable Group Length or not; the editor
+            // is not asked to make them together.
+            return Ok(Outcome::NotChecked(
+                "a Group Length to adjust is not a 4-byte UL",
+            ));
+        };
+        for (at, order) in enclosing {
+            fields.entry(at).or_insert((order, 0)).1 += delta;
+        }
+    }
+    let edits: Vec<Edit<'_>> = kept.iter().map(|(aimed, _)| aimed.edit.clone()).collect();
+    let result = subject.edit(&edits)?;
+    let out_of_range = fields.iter().find(|&(&at, &(order, delta))| {
+        !(0..=0xFFFF_FFFE).contains(&(i64::from(get(stream, at, order)) + delta))
+    });
+    if let Some((&at, _)) = out_of_range {
+        let overflow = matches!(result, Err(EditError::LengthOverflow { .. }));
+        ensure!(overflow, "the length at {} overflows: {:?}", at, result);
+        return Ok(Outcome::Refused("LengthOverflow"));
+    }
+    let edited = match result {
+        Ok(edited) => edited,
+        Err(error) => return Err(format!("{edits:?}: {error:?}")),
+    };
+    kept.sort_by_key(|(aimed, _)| aimed.order());
+    let in_order: Vec<(&Aimed<'_>, i64)> = kept.iter().map(|(a, d)| (a, *d)).collect();
+    check_all(stream, &edited, &in_order, &fields)?;
+    check_paths(&subject, &edited, &in_order)?;
+    Ok(Outcome::Edited)
+}
+
+/// Checks, independently of the order [`check_all`] assumes, that each element `edits` replaced
+/// or inserted is found at its own path when `edited` (the stream `subject` is checked on) is
+/// walked again: in the File Meta Information for a meta edit, in the data set otherwise.
+fn check_paths(
+    subject: &Subject,
+    edited: &[u8],
+    edits: &[(&Aimed<'_>, i64)],
+) -> Result<(), String> {
+    let set = if subject.meta {
+        let length: [u8; 4] = edited[META_GROUP_LENGTH_VALUE..144]
+            .try_into()
+            .expect("four bytes");
+        let meta_end = 144 + usize::try_from(u32::from_le_bytes(length)).expect("fits");
+        walk(
+            &edited[META_START..meta_end],
+            META_START,
+            TransferSyntax::ExplicitVrLittleEndian,
+        )
+    } else {
+        walk(&edited[subject.base..], subject.base, subject.ts)
+    };
+    for (aimed, _) in edits {
+        if matches!(aimed.expected, After::Removed) {
+            continue;
+        }
+        let mut steps = aimed.edit.path().steps().to_vec();
+        if aimed.node.is_none() {
+            steps.push(PathStep::Tag(aimed.tag));
+        }
+        let found = find(&set, &steps);
+        ensure!(
+            found.is_some_and(|node| node.tag == aimed.tag),
+            "{} not found at its path (meta: {})",
+            aimed.tag,
+            subject.meta
+        );
+    }
+    Ok(())
+}
+
+/// The element `steps` lead to in `set`.
+fn find<'t>(set: &'t Set, steps: &[PathStep]) -> Option<&'t Node> {
+    let (last, init) = steps.split_last()?;
+    let mut set = set;
+    for pair in init.chunks(2) {
+        let [PathStep::Tag(tag), PathStep::Item(index)] = pair else {
+            return None;
+        };
+        set = &set.get(*tag)?.items.as_ref()?.get(*index)?.set;
+    }
+    match last {
+        PathStep::Tag(tag) => set.get(*tag),
+        PathStep::Item(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{Draw, Subject, aim, check};
+
+    fn seed(name: &str) -> Vec<u8> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fuzz/seeds")
+            .join(name);
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// The oracle fails an output that differs from the input outside the edit, or whose edited
+    /// element is not what was asked: it can tell a wrong edit from a right one.
+    #[test]
+    fn a_change_outside_the_edit_fails_the_check() {
+        let subject = Subject::new(&seed("explicit-le.dcm"), None, false).expect("editable");
+        let set = subject.walk();
+        let draw = Draw {
+            kind: 0,
+            target: 0,
+            value: b"ABCDEFGH".to_vec(),
+            tag: 0,
+        };
+        let aimed = aim(&draw, &subject.stream, &set, false).expect("an element to replace");
+        let edited = subject
+            .edit(std::slice::from_ref(&aimed.edit))
+            .expect("checkable")
+            .expect("edited");
+        let right = check(&subject.stream, &aimed, Ok(edited.clone()));
+        assert_eq!(right, Ok(super::Outcome::Edited));
+
+        // A byte of the data set after the edit, changed.
+        let mut outside = edited.clone();
+        let last = outside.len() - 1;
+        outside[last] ^= 0xFF;
+        assert!(check(&subject.stream, &aimed, Ok(outside)).is_err());
+
+        // The input back, as if the edit had not been made.
+        assert!(check(&subject.stream, &aimed, Ok(subject.stream.clone())).is_err());
+    }
+}

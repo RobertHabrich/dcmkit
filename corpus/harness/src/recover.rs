@@ -1,11 +1,11 @@
 //! Recovering reads of damaged copies (REQ-PARSE-0012): every good Part-10 file of the corpus,
 //! cut short and damaged at a few offsets drawn from its hash, must read up to the defect, with
-//! a diagnostic located at it. These are the properties `crates/dicom-parser/tests/recovering.rs`
+//! a diagnostic located at it. These are the properties `crates/dcmkit-parser/tests/recovering.rs`
 //! tests on the fuzz seeds, here over real files; keep the two in step.
 
-use dicom_core::Tag;
-use dicom_object::DicomFile;
-use dicom_parser::{ReadOptions, Token, TokenReader, read_file, read_file_recovering};
+use dcmkit_core::Tag;
+use dcmkit_object::DicomFile;
+use dcmkit_parser::{ReadOptions, Token, TokenReader, read_file, read_file_recovering};
 
 /// How many cuts and how many damaged bytes each file gets.
 const TRIALS: usize = 4;
@@ -184,8 +184,8 @@ fn dataset_start(bytes: &[u8]) -> Option<usize> {
 fn extents(
     bytes: &[u8],
     start: usize,
-    transfer_syntax: dicom_encoding::TransferSyntax,
-) -> Result<Vec<Extent>, dicom_parser::TokenError> {
+    transfer_syntax: dcmkit_encoding::TransferSyntax,
+) -> Result<Vec<Extent>, dcmkit_parser::TokenError> {
     let mut tokens = TokenReader::with_base_offset(
         bytes.get(start..).unwrap_or_default(),
         transfer_syntax,
@@ -251,9 +251,9 @@ mod tests {
     use std::borrow::Cow;
     use std::path::Path;
 
-    use dicom_core::Vr;
-    use dicom_object::{DataElement, DicomFile, Value};
-    use dicom_parser::read_file;
+    use dcmkit_core::Vr;
+    use dcmkit_object::{DataElement, DicomFile, Value};
+    use dcmkit_parser::read_file;
 
     use super::{Extent, check, check_cut, check_damage, dataset_start, extents};
     use crate::fetch::sha256_hex;

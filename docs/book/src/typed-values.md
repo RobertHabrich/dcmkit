@@ -2,7 +2,7 @@
 
 A `Dataset` holds its `DataElement`s in ascending tag order. Each element has a tag, a VR and a
 value; the value is kept as the bytes of its value field, and read as numbers, dates or names
-only when asked. Standard tags are named by the constants of `dicom_dictionary::tags`.
+only when asked. Standard tags are named by the constants of `dcmkit_dictionary::tags`.
 
 ## Finding an element
 
@@ -10,8 +10,8 @@ only when asked. Standard tags are named by the constants of `dicom_dictionary::
 inside nested items:
 
 ```rust
-# use dicom_dictionary::tags;
-# use dicom_object::Dataset;
+# use dcmkit_dictionary::tags;
+# use dcmkit_object::Dataset;
 # let mut dataset = Dataset::new();
 # dataset.set_str(tags::PATIENT_ID, "12345")?;
 # dataset
@@ -43,8 +43,8 @@ padding and split into its values (PS3.5 §6.4):
 | `items` | SQ | the items, each a `Dataset` |
 
 ```rust
-use dicom_dictionary::tags;
-use dicom_object::{Dataset, Date};
+use dcmkit_dictionary::tags;
+use dcmkit_object::{Dataset, Date};
 
 # let mut dataset = Dataset::new();
 # dataset.set_strs(tags::IMAGE_TYPE, &["ORIGINAL", "PRIMARY"])?;
@@ -84,9 +84,9 @@ repertoire, ASCII. `Dataset::character_set` gives the set in effect, inherited b
 sequence, and the `_in` getters decode under it:
 
 ```rust
-use dicom_core::Vr;
-use dicom_dictionary::tags;
-use dicom_object::{DataElement, Dataset, SpecificCharacterSet};
+use dcmkit_core::Vr;
+use dcmkit_dictionary::tags;
+use dcmkit_object::{DataElement, Dataset, SpecificCharacterSet};
 
 let mut dataset = Dataset::new();
 dataset.insert(DataElement::bytes(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, &b"ISO_IR 100"[..]));
@@ -108,8 +108,8 @@ decode is `SpecificCharacterSet::Unsupported`: the text under it cannot be read,
 else in the data set can. Encoding is the inverse, and the setters below use it:
 
 ```rust
-use dicom_dictionary::tags;
-use dicom_object::{Dataset, PersonName, SpecificCharacterSet};
+use dcmkit_dictionary::tags;
+use dcmkit_object::{Dataset, PersonName, SpecificCharacterSet};
 
 // GB18030: Chinese, all of Unicode (PS3.5 §6.1.2.5.4).
 let mut chinese = Dataset::new();
@@ -136,8 +136,8 @@ set's character set, delimit and pad it (PS3.5 §6.2, §6.4), and refuse what is
 value of the VR: nothing is truncated, replaced or repaired.
 
 ```rust
-use dicom_dictionary::tags;
-use dicom_object::{Dataset, SetError};
+use dcmkit_dictionary::tags;
+use dcmkit_object::{Dataset, SetError};
 
 let mut dataset = Dataset::new();
 dataset.set_str(tags::PATIENT_ID, "12345")?;
@@ -183,8 +183,8 @@ sequences and character sets.
 Series modules by name, and keeps the first error for `build`, so that a chain needs one `?`:
 
 ```rust
-use dicom_dictionary::{tags, uids};
-use dicom_object::{DatasetBuilder, Date, SpecificCharacterSet};
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_object::{DatasetBuilder, Date, SpecificCharacterSet};
 
 let dataset = DatasetBuilder::with_character_set(SpecificCharacterSet::IsoIr192)
     .sop_class_uid(uids::CT_IMAGE_STORAGE)
@@ -208,9 +208,9 @@ For a tag the dictionary does not know, give the VR yourself: `DataElement::from
 the raw path, which validates nothing:
 
 ```rust
-use dicom_core::{Tag, Vr};
-use dicom_dictionary::tags;
-use dicom_object::{DataElement, Dataset, SpecificCharacterSet};
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::tags;
+use dcmkit_object::{DataElement, Dataset, SpecificCharacterSet};
 
 let mut dataset = Dataset::new();
 let creator = Tag::new(0x0009, 0x0010);

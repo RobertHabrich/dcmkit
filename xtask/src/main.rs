@@ -1,21 +1,21 @@
 //! Repository automation (`cargo xtask`).
 //!
 //! Commands:
-//! - `codegen [--check]` — generate `dicom-dictionary` tables from the vendored standard under
-//!   `standard/`, and `dicom-object`'s character-set tables from the vendored Unicode mapping
+//! - `codegen [--check]` — generate `dcmkit-dictionary` tables from the vendored standard under
+//!   `standard/`, and `dcmkit-object`'s character-set tables from the vendored Unicode mapping
 //!   files. With `--check`, fails if the checked-in output is not what would be generated.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
 //!   and the `REQ-…` references in `crates/` and `tools/`. With `--check`, exits non-zero if an
 //!   `accepted`/`implemented` requirement has no covering reference, or a reference is undefined.
-//! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the crates above `dicom-dictionary`
-//!   for tags that have a generated `dicom_dictionary::tags` constant.
+//! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the crates above `dcmkit-dictionary`
+//!   for tags that have a generated `dcmkit_dictionary::tags` constant.
 //! - `lint-uids` — likewise for `"1.2.840.10008.…"` string literals of UIDs that have a generated
-//!   `dicom_dictionary::uids` constant.
+//!   `dcmkit_dictionary::uids` constant.
 //! - `corpus <fetch | test …>` — the conformance corpus harness (`corpus/README.md`). It lives in
 //!   its own crate, `corpus-harness`, because it links the library crates, which `codegen`
 //!   must be able to regenerate even when they do not compile; this only runs it.
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs in `fuzz/seeds/` (`fuzz/README.md`), with
-//!   the `fuzz_seeds` example of `dicom-parser`, which links the library for the same reason.
+//!   the `fuzz_seeds` example of `dcmkit-parser`, which links the library for the same reason.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
 //! - `check` — the local gate: every check of a pull request's CI, in one command (`check.rs`).
 
@@ -69,7 +69,7 @@ fn run_fuzz_seeds() -> ExitCode {
             "run",
             "--quiet",
             "--package",
-            "dicom-parser",
+            "dcmkit-parser",
             "--example",
             "fuzz_seeds",
             "--",

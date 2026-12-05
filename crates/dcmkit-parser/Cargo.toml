@@ -1,0 +1,25 @@
+[package]
+name = "dcmkit-parser"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Reading and writing Part-10 DICOM files."
+
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
+dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
+thiserror = "2"
+
+[dev-dependencies]
+# The oracle of the edit property test, shared with the corpus harness: unpublished, so path
+# only, which publishing strips (deny.toml allows it: allow-wildcard-paths).
+dcmkit-edit-oracle = { path = "../dcmkit-edit-oracle" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+proptest = "1"
+
+[lints]
+workspace = true

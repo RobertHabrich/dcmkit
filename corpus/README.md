@@ -53,7 +53,7 @@ also be rejected by strict `read_file`, and, when it parses, read as a bare data
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
 with `"parity"` or `"exact"`.
 
-Error names are the variant path of `dicom_parser::ParseError`, down through any error it wraps:
+Error names are the variant path of `dcmkit_parser::ParseError`, down through any error it wraps:
 `MissingMagic`, `UnrecognizedEncoding`, `Token.UnexpectedItem`, `Token.Decode.UnexpectedEof`.
 
 Categories by transfer syntax and codec are not stored: they follow from `transfer_syntax`, and
@@ -125,7 +125,7 @@ and is left out. No manifest field: every eligible file must pass.
 ## Minimal-change edits
 
 Every Part-10 file is also edited with `edit_file` (REQ-PARSE-0014) and checked by the oracle of
-`crates/dicom-parser/tests/edit_property.rs`, which lives in `crates/dicom-edit-oracle` for both
+`crates/dcmkit-parser/tests/edit_property.rs`, which lives in `crates/dcmkit-edit-oracle` for both
 to use. The oracle does not trust the editor: it walks input and output with the token reader,
 works out which length fields enclose each edit — Group Lengths, defined lengths of sequences and
 items — and compares the bytes; a deflated data set is compared inflated. Each file gets six
@@ -228,7 +228,7 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 
 ## dcmdump parity: normalization rules
 
-Both listings — ours from `dicom_object::listing::Listing`, as `dcmdump` prints it but with text
+Both listings — ours from `dcmkit_object::listing::Listing`, as `dcmdump` prints it but with text
 `undecoded()` (as stored, read as UTF-8, as DCMTK prints it without `+U8`), DCMTK's from
 `dcmdump -q +L -Un` — are reduced to records of *(path, tag, VR, body)*, where the path names the
 enclosing sequence items and the body is a value's length and, for textual VRs, its text; a

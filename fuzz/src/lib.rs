@@ -1,14 +1,14 @@
 //! What the fuzz targets check, and the structured input of the `structured` target.
 //!
-//! [`check`] is the oracle of both targets (REQ-PARSE-0006). `crates/dicom-parser/tests/
+//! [`check`] is the oracle of both targets (REQ-PARSE-0006). `crates/dcmkit-parser/tests/
 //! fuzz_inputs.rs` replays the committed seeds and regressions under the same checks on the
 //! stable toolchain; keep the two in step.
 
 use arbitrary::Arbitrary;
-use dicom_core::{Tag, Vr};
-use dicom_dictionary::{tags, uids};
-use dicom_encoding::{deflate, uses_long_length_form};
-use dicom_parser::{
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_encoding::{deflate, uses_long_length_form};
+use dcmkit_parser::{
     Limits, ReadOptions, WriteOptions, read_file, read_file_recovering, read_file_with, write_file,
 };
 

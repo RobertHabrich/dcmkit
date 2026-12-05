@@ -51,6 +51,65 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-core"
+version = "0.0.0"
+dependencies = [
+ "getrandom",
+ "thiserror",
+]
+
+[[package]]
+name = "dcmkit-dictionary"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+]
+
+[[package]]
+name = "dcmkit-encoding"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "flate2",
+ "thiserror",
+]
+
+[[package]]
+name = "dcmkit-fuzz"
+version = "0.0.0"
+dependencies = [
+ "arbitrary",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-parser",
+ "libfuzzer-sys",
+]
+
+[[package]]
+name = "dcmkit-object"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "thiserror",
+]
+
+[[package]]
+name = "dcmkit-parser"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-object",
+ "thiserror",
+]
+
+[[package]]
 name = "derive_arbitrary"
 version = "1.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -59,64 +118,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "dicom-core"
-version = "0.0.0"
-dependencies = [
- "thiserror",
-]
-
-[[package]]
-name = "dicom-dictionary"
-version = "0.0.0"
-dependencies = [
- "dicom-core",
-]
-
-[[package]]
-name = "dicom-encoding"
-version = "0.0.0"
-dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "flate2",
- "thiserror",
-]
-
-[[package]]
-name = "dicom-fuzz"
-version = "0.0.0"
-dependencies = [
- "arbitrary",
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
- "dicom-parser",
- "libfuzzer-sys",
-]
-
-[[package]]
-name = "dicom-object"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
- "thiserror",
-]
-
-[[package]]
-name = "dicom-parser"
-version = "0.0.0"
-dependencies = [
- "dicom-core",
- "dicom-dictionary",
- "dicom-encoding",
- "dicom-object",
- "thiserror",
 ]
 
 [[package]]

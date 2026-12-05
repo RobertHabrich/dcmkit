@@ -31,7 +31,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use dicom_object::listing::Listing;
+use dcmkit_object::listing::Listing;
 
 mod check;
 mod edit;
@@ -509,7 +509,7 @@ impl Tally {
             let name = match category.strip_prefix("encapsulated ") {
                 Some(uid) => format!(
                     "encapsulated: {}",
-                    dicom_dictionary::uid(uid).map_or(uid, |e| e.keyword)
+                    dcmkit_dictionary::uid(uid).map_or(uid, |e| e.keyword)
                 ),
                 None => category.clone(),
             };

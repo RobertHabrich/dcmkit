@@ -1,7 +1,7 @@
 //! `cargo xtask lint-uids` — standard UIDs are named once, in the generated registry.
 //!
 //! Fails on a `"…"` or `b"…"` literal containing a UID under the DICOM root (`1.2.840.10008.`)
-//! that has a constant in `crates/dicom-dictionary/src/generated/uids.rs`, naming the constant
+//! that has a constant in `crates/dcmkit-dictionary/src/generated/uids.rs`, naming the constant
 //! to use instead. Unregistered values (made-up UIDs, prefixes) and mentions in comments are
 //! fine.
 
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-const UIDS_TABLE: &str = "crates/dicom-dictionary/src/generated/uids.rs";
+const UIDS_TABLE: &str = "crates/dcmkit-dictionary/src/generated/uids.rs";
 
 /// The root of every UID the standard registers (PS3.5 §9.1, PS3.6 Annex A).
 const DICOM_ROOT: &str = "1.2.840.10008.";
@@ -27,7 +27,7 @@ pub fn run(root: &Path) -> ExitCode {
                 .filter_map(|uid| {
                     constants
                         .get(uid)
-                        .map(|name| format!("{uid:?} — use dicom_dictionary::uids::{name}"))
+                        .map(|name| format!("{uid:?} — use dcmkit_dictionary::uids::{name}"))
                 })
                 .collect()
         },

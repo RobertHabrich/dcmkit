@@ -1,5 +1,5 @@
 //! Source lints (`cargo xtask lint-tags`, `cargo xtask lint-uids`): the crates above
-//! `dicom-dictionary` name standard tags and UIDs through its generated constants, never as
+//! `dcmkit-dictionary` name standard tags and UIDs through its generated constants, never as
 //! literals. And [`todo`] (`cargo xtask lint-todo`): deferred-work markers name their issue.
 //!
 //! The tag and UID lints scan every crate under `crates/` and `tools/` — present and future — and
@@ -20,11 +20,11 @@ const CRATE_ROOTS: &[&str] = &["crates", "tools"];
 /// or removed crate does not leave a stale exemption behind.
 const EXEMPT_CRATES: &[(&str, &str)] = &[
     (
-        "crates/dicom-core",
+        "crates/dcmkit-core",
         "sits below the dictionary in the layering",
     ),
     (
-        "crates/dicom-dictionary",
+        "crates/dcmkit-dictionary",
         "defines the constants; its tests verify them against literals",
     ),
 ];

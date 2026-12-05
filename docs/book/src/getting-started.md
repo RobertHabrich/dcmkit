@@ -11,23 +11,23 @@ The library is a stack of small crates, each depending only on those before it:
 
 | Crate | What it holds |
 |-------|---------------|
-| `dicom-core` | Tags (`Tag`), Value Representations (`Vr`), UIDs |
-| `dicom-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`) |
-| `dicom-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
-| `dicom-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
-| `dicom-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
+| `dcmkit-core` | Tags (`Tag`), Value Representations (`Vr`), UIDs |
+| `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`) |
+| `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
+| `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
+| `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
 
-An application usually needs `dicom-parser` and `dicom-object`, plus `dicom-dictionary` for the
-tag and UID constants and `dicom-core` for `Vr`. The crates are not published on crates.io yet;
+An application usually needs `dcmkit-parser` and `dcmkit-object`, plus `dcmkit-dictionary` for the
+tag and UID constants and `dcmkit-core` for `Vr`. The crates are not published on crates.io yet;
 depend on them from the repository:
 
 ```toml
 [dependencies]
-dicom-core = { git = "https://github.com/RobertHabrich/dicom" }
-dicom-dictionary = { git = "https://github.com/RobertHabrich/dicom" }
-dicom-encoding = { git = "https://github.com/RobertHabrich/dicom" }
-dicom-object = { git = "https://github.com/RobertHabrich/dicom" }
-dicom-parser = { git = "https://github.com/RobertHabrich/dicom" }
+dcmkit-core = { git = "https://github.com/RobertHabrich/dicom" }
+dcmkit-dictionary = { git = "https://github.com/RobertHabrich/dicom" }
+dcmkit-encoding = { git = "https://github.com/RobertHabrich/dicom" }
+dcmkit-object = { git = "https://github.com/RobertHabrich/dicom" }
+dcmkit-parser = { git = "https://github.com/RobertHabrich/dicom" }
 ```
 
 Pin a `rev` for builds that must not change under you.
@@ -37,10 +37,10 @@ Pin a `rev` for builds that must not change under you.
 Build a data set, write it as a Part-10 file, read it back, and look at a value:
 
 ```rust
-use dicom_dictionary::{tags, uids};
-use dicom_encoding::TransferSyntax;
-use dicom_object::{DatasetBuilder, DicomFile, FileMeta};
-use dicom_parser::{WriteOptions, read_file, write_file};
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_encoding::TransferSyntax;
+use dcmkit_object::{DatasetBuilder, DicomFile, FileMeta};
+use dcmkit_parser::{WriteOptions, read_file, write_file};
 
 let dataset = DatasetBuilder::new()
     .sop_class_uid(uids::SECONDARY_CAPTURE_IMAGE_STORAGE)
@@ -50,7 +50,7 @@ let dataset = DatasetBuilder::new()
     .build()?;
 let file = DicomFile::new(FileMeta::default(), dataset);
 let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
-let path = std::env::temp_dir().join(format!("dicom-book-{}-start.dcm", std::process::id()));
+let path = std::env::temp_dir().join(format!("dcmkit-book-{}-start.dcm", std::process::id()));
 std::fs::write(&path, &bytes)?;
 
 let bytes = std::fs::read(&path)?;

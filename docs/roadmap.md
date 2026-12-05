@@ -21,8 +21,8 @@ into range.
 ## Where we are (0.0)
 
 Landed: workspace, CI, and the requirement→test traceability gate; a vertical slice that reads
-Part-10 **Explicit VR Little Endian** files end-to-end (`dicom-core`, `dicom-encoding`,
-`dicom-object`, `dicom-parser`, `tools/dcmdump`) with defined lengths only, owned values, no
+Part-10 **Explicit VR Little Endian** files end-to-end (`dcmkit-core`, `dcmkit-encoding`,
+`dcmkit-object`, `dcmkit-parser`, `tools/dcmdump`) with defined lengths only, owned values, no
 dictionary, no sequences, no typed values, and no writer. Eight traced requirements.
 
 ## Definitions
@@ -85,7 +85,7 @@ to any user of the library: no application-specific hook or API.
 **Theme:** a parser that handles real-world uncompressed files correctly, fast, and without panics.
 
 **Scope**
-- `dicom-dictionary`: data elements, repeating groups, File Meta/Directory elements, and the UID
+- `dcmkit-dictionary`: data elements, repeating groups, File Meta/Directory elements, and the UID
   registry generated from the **vendored, edition-pinned PS3.6 DocBook XML** (`REQ-DICT-*`).
 - Transfer syntaxes: Implicit VR Little Endian, Explicit VR Big Endian (read-only until 0.2, legacy),
   Deflated Explicit VR Little Endian; data-set decoding driven by (0002,0010)
@@ -171,7 +171,7 @@ to any user of the library: no application-specific hook or API.
 **Theme:** a correct, async DICOM Upper Layer.
 
 **Scope**
-- `dicom-net`: PDU codec, association negotiation items, UL state machine with ARTIM timer,
+- `dcmkit-net`: PDU codec, association negotiation items, UL state machine with ARTIM timer,
   DIMSE-C message codec, PDV fragmentation/reassembly, tokio-based association handling
   (`REQ-NET-0001…0006`).
 - Verification SOP Class (C-ECHO) SCU and SCP (`REQ-SVC-0001`); `echoscu`/`echoscp`
@@ -188,7 +188,7 @@ to any user of the library: no application-specific hook or API.
 **Theme:** the storage workflow, end to end, extensible by trait.
 
 **Scope**
-- `dicom-services`: Storage (C-STORE), Query/Retrieve (C-FIND, C-MOVE, C-GET) SCU and SCP with
+- `dcmkit-services`: Storage (C-STORE), Query/Retrieve (C-FIND, C-MOVE, C-GET) SCU and SCP with
   the standard information models; SCP behavior as async traits with default implementations;
   association-acceptance and presentation-context policies as hooks (`REQ-SVC-0002…0006`).
 - `storescu`, `storescp`, `findscu`, `movescu`; association probe tool (`REQ-TOOL-0006/0007`).
@@ -208,7 +208,7 @@ to any user of the library: no application-specific hook or API.
 
 **Theme:** images, not just bytes.
 
-`dicom-codecs`: frame and plane access for native pixel data (photometric interpretation,
+`dcmkit-codecs`: frame and plane access for native pixel data (photometric interpretation,
 planar configuration, bits allocated/stored, multi-frame); RLE Lossless in pure Rust;
 JPEG (baseline, lossless), JPEG-LS, and JPEG 2000 per the **codec strategy decision** (wrap
 permissive C libraries vs pure Rust; WASM feasibility is a criterion). `jpg2dcm` and compressed
@@ -220,7 +220,7 @@ transcoding. Exit: the codec corpus decodes bit-exact against DCMTK/GDCM; `jpg2d
 
 **Theme:** client-side, PHI never leaves the machine.
 
-`dicom-wasm` (wasm-bindgen), `web/` React + TS apps for dump, validate, and JPEG→DICOM, heavy work
+`dcmkit-wasm` (wasm-bindgen), `web/` React + TS apps for dump, validate, and JPEG→DICOM, heavy work
 in a Web Worker, static-hosted on GitHub Pages. Exit: deployed; the corpus passes in-browser with
 results identical to the native tools.
 
@@ -241,6 +241,6 @@ See [Definitions](#10). Ships when the 0.8 exit criteria hold and the API audit 
 left to break.
 
 ## Deferred beyond 1.0
-`dicom-ffi` (C ABI) — added when C++ interop is actually needed. Browser tools phase 2 (local
+`dcmkit-ffi` (C ABI) — added when C++ interop is actually needed. Browser tools phase 2 (local
 backend driving real associations from the browser). DICOM over TLS (`REQ-NET-0007`) lands when
 the first network user needs it, no later than 1.0 if that user exists.
