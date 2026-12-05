@@ -1,22 +1,22 @@
 # Tooling requirements
 
-## REQ-TOOL-0001 — dcmdump lists file elements
+## REQ-TOOL-0001 — dcmkit dump lists file elements
 - status: accepted
 - milestone: 0.0
 - reference: PS3.10 §7 (informative)
-- statement: The `dcmdump` tool shall read a Part-10 file and print each File Meta and data-set element with its tag, VR, value length, and a value preview.
+- statement: The `dcmkit dump` command shall read a Part-10 file and print each File Meta and data-set element with its tag, VR, value length, and a value preview.
 
-## REQ-TOOL-0002 — dcmdump for all supported transfer syntaxes and nesting
+## REQ-TOOL-0002 — dcmkit dump for all supported transfer syntaxes and nesting
 - status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.5, Annex A; PS3.6 §6
-- statement: The `dcmdump` tool shall dump files in every supported transfer syntax, render sequences and items with nesting indentation, show the dictionary keyword for known tags and mark private and unknown tags, and print encapsulated pixel data as its fragment list.
+- statement: The `dcmkit dump` command shall dump files in every supported transfer syntax, render sequences and items with nesting indentation, show the dictionary keyword for known tags and mark private and unknown tags, and print encapsulated pixel data as its fragment list.
 
-## REQ-TOOL-0003 — dcmconv transcodes uncompressed transfer syntaxes
+## REQ-TOOL-0003 — dcmkit conv transcodes uncompressed transfer syntaxes
 - status: implemented
 - milestone: 0.2
 - reference: PS3.10 §7; PS3.5 §10
-- statement: The `dcmconv` tool shall read a Part-10 file (or a raw data set) and write a Part-10 file in a chosen uncompressed transfer syntax, with a valid File Meta Information group.
+- statement: The `dcmkit conv` command shall read a Part-10 file (or a raw data set) and write a Part-10 file in a chosen uncompressed transfer syntax, with a valid File Meta Information group.
 
 ## REQ-TOOL-0004 — dcmvalidate reports findings
 - status: draft
