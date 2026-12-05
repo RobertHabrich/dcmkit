@@ -4,6 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "DICOM data dictionary (PS3.6) generated from the standard's DocBook sources."
 

@@ -4,6 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "The dcmkit command: prints the elements of a DICOM file (dump) and converts one between the uncompressed transfer syntaxes (conv)."
 
