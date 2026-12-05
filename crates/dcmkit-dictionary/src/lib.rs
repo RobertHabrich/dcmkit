@@ -2,6 +2,9 @@
 //! (Table 7-1, File Meta Information) and §8 (Table 8-1, directory structuring elements), and
 //! the registry of UIDs from PS3.6 Annex A (Table A-1).
 //!
+//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
+//! `dcmkit::dictionary`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//!
 //! The tables are **generated** from the vendored `DocBook` XML of a single, pinned edition of the
 //! standard (see [`EDITION`]) by `cargo xtask codegen`; nothing in them is hand-maintained.
 //!

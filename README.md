@@ -26,7 +26,10 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 To use the library, depend on `dcmkit`, which gives every library crate through one dependency
 line (`dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }`; it is not on crates.io
 yet). A `dcmkit-*` crate can still be depended on directly; its types are the same as through
-`dcmkit`. The [user guide](docs/book/src/getting-started.md) starts from there.
+`dcmkit`. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from there (its source
+is [`docs/book`](docs/book/)), and the
+[API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) document every public item; both
+are published from `main` on each merge.
 
 ## Prerequisites
 

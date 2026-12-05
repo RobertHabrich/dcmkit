@@ -27,7 +27,8 @@ dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }
 
 The `dcmkit-*` crates can still be depended on one by one, for a smaller build; their types are
 the same as through `dcmkit` (`dcmkit::object::Dataset` is `dcmkit_object::Dataset`), so the two
-mix freely. This guide uses the `dcmkit::…` paths throughout.
+mix freely. This guide uses the `dcmkit::…` paths throughout; the
+[API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) describe every item they name.
 
 Pin a `rev` for builds that must not change under you.
 

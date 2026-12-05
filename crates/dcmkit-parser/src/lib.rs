@@ -1,5 +1,8 @@
 //! Reading Part-10 DICOM files (PS3.10 §7).
 //!
+//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
+//! `dcmkit::parser`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//!
 //! [`read_file`] parses the 128-byte preamble, the `DICM` magic, the File Meta Information group,
 //! and the main data set into an in-memory [`DicomFile`]. It is built on [`TokenReader`], a
 //! pull-based reader that yields element headers, sequence structure, and values, and lets the
