@@ -1,12 +1,14 @@
 //! `dcmkit dump` parity with DCMTK: both listings are reduced to the same normalized records and
-//! compared record by record. The rules are documented in `corpus/README.md`; each is here
-//! because the two tools print the same fact differently, never to hide a disagreement about
-//! the file.
+//! compared record by record, text as stored (`Listing::undecoded` and `dcmdump`), and decoded
+//! under the Specific Character Set (`Listing` and `dcmdump +U8`). The rules are documented in
+//! `corpus/README.md`; each is here because the two tools print the same fact differently,
+//! never to hide a disagreement about the file.
 
 use std::path::Path;
 use std::process::Command;
 
 use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::tags;
 
 /// One fact both listings state about an element.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,11 +58,7 @@ impl std::fmt::Display for Record {
 /// `-q` quiet; `+L` long values in full, so text is never truncated; `-Un` UID numbers rather
 /// than names.
 pub fn dcmtk_dump(program: &str, file: &Path) -> Result<String, String> {
-    let output = Command::new(program)
-        .args(["-q", "+L", "-Un"])
-        .arg(file)
-        .output()
-        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    let output = run(program, &["-q", "+L", "-Un"], file)?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
@@ -68,6 +66,148 @@ pub fn dcmtk_dump(program: &str, file: &Path) -> Result<String, String> {
             "{program} failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ))
+    }
+}
+
+fn run(program: &str, args: &[&str], file: &Path) -> Result<std::process::Output, String> {
+    Command::new(program)
+        .args(args)
+        .arg(file)
+        .output()
+        .map_err(|e| format!("cannot run {program}: {e}"))
+}
+
+/// What `dcmdump +U8` made of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Converted {
+    /// Its listing, every value the Specific Character Set governs converted to UTF-8.
+    Listing(String),
+    /// It would not convert the file, for the reason given: it then lists nothing.
+    Refused(String),
+}
+
+/// Runs DCMTK's `dcmdump +U8` on `file`: as [`dcmtk_dump`], with every value the Specific
+/// Character Set governs converted to UTF-8. Errors only (`-ll error`) rather than quiet, to tell
+/// a refusal to convert from a failure to read.
+pub fn dcmtk_dump_utf8(program: &str, file: &Path) -> Result<Converted, String> {
+    let output = run(program, &["-ll", "error", "+L", "-Un", "+U8"], file)?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if output.status.success() {
+        Ok(Converted::Listing(
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+        ))
+    } else if let Some(reason) = refusal(&stderr) {
+        Ok(Converted::Refused(reason.to_owned()))
+    } else {
+        Err(format!("{program} +U8 failed: {}", stderr.trim()))
+    }
+}
+
+/// The reason in `dcmdump`'s refusal to convert a file it has read: the error line
+/// `E: dcmdump: <reason>: converting file to UTF-8: <file>`.
+fn refusal(stderr: &str) -> Option<&str> {
+    stderr.lines().find_map(|line| {
+        let message = line.strip_prefix("E: dcmdump: ")?;
+        message
+            .find(": converting file to UTF-8")
+            .map(|end| &message[..end])
+    })
+}
+
+/// A file `dcmdump +U8` refuses to convert, whose decoded listing is therefore not compared:
+/// matched on DCMTK's reason, never on a file, and only where our listing decodes nothing
+/// either, so that no text we decode goes unchecked (and, where the exemption says so, where
+/// the text is ASCII, so that nothing was there to decode). Every run lists what it excused, and a
+/// run over the whole corpus fails when one no longer excuses anything.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Exemption {
+    /// Short, for the summary.
+    pub name: &'static str,
+    /// How DCMTK's reason starts.
+    dcmtk: &'static str,
+    /// Why neither tool converts the file.
+    pub reason: &'static str,
+    /// Whether the file's text, as stored, must be ASCII as well: where our decoding nothing
+    /// is right only if there is nothing to decode.
+    ascii: bool,
+}
+
+/// A Specific Character Set DCMTK 3.7.0 does not convert from: a single `ISO 2022 IR 100`, which
+/// PS3.5 §6.1.2.5.4 allows as an 8-bit code without code extensions and which we decode; a value
+/// that is no defined term (`ISO IR 100`), which we do not decode either; or one in an element
+/// of VR UN, whose bytes DCMTK takes for numbers. Only for a file whose text is all ASCII, the
+/// same in any of these sets: a file with more, which we might decode wrongly or not at all where
+/// we should, is not excused. So no corpus file exercises our decoding of a single
+/// `ISO 2022 IR 100` against DCMTK: the one that declares it holds ASCII only.
+pub const UNSUPPORTED_CHARACTER_SET: Exemption = Exemption {
+    name: "unsupported character set",
+    dcmtk: "Cannot select source character set",
+    reason: "dcmdump +U8 does not convert from the file's Specific Character Set; the file's \
+             text is ASCII, which the undecoded comparison has compared",
+    ascii: true,
+};
+
+/// A value holds bytes its character set does not define; in the corpus, bytes above 0x7F where
+/// the data set has no Specific Character Set, whose default repertoire is ISO-IR 6 (PS3.5
+/// §6.1.2.2). DCMTK then converts no value of the file; we show such a value undecoded.
+pub const UNDEFINED_BYTES: Exemption = Exemption {
+    name: "bytes the character set does not define",
+    dcmtk: "Cannot convert character encoding",
+    reason: "a value holds bytes its character set does not define: dcmdump +U8 converts no \
+             value of the file, and our listing shows that one undecoded",
+    ascii: false,
+};
+
+/// The exemptions of the decoded comparison.
+pub const EXEMPTIONS: [&Exemption; 2] = [&UNSUPPORTED_CHARACTER_SET, &UNDEFINED_BYTES];
+
+/// How the decoded listing compared with `dcmdump +U8`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Decoded {
+    /// At parity.
+    Parity,
+    /// DCMTK refused to convert the file, as the exemption allows; its reason.
+    Exempt(&'static Exemption, String),
+    /// The first difference, or a refusal no exemption covers.
+    Differs(String),
+}
+
+/// Compares our decoded listing, `ours` (and `undecoded`, the same file's undecoded listing), with
+/// what `dcmdump +U8` made of the file.
+pub fn compare_decoded(
+    ours: &str,
+    undecoded: &str,
+    dcmtk: &Converted,
+    corrections: Corrections,
+) -> Decoded {
+    match dcmtk {
+        Converted::Listing(theirs) => match compare(ours, theirs, corrections, Text::Decoded) {
+            Ok(()) => Decoded::Parity,
+            Err(diff) => Decoded::Differs(diff),
+        },
+        Converted::Refused(reason) => {
+            let exemption = EXEMPTIONS
+                .into_iter()
+                .find(|exemption| reason.starts_with(exemption.dcmtk));
+            match exemption {
+                Some(_) if ours != undecoded => Decoded::Differs(format!(
+                    "dcmdump +U8 refuses to convert the file ({reason}), and our listing decodes \
+                     text it then does not compare"
+                )),
+                Some(exemption) if exemption.ascii && !undecoded.is_ascii() => {
+                    Decoded::Differs(format!(
+                        "dcmdump +U8 refuses to convert the file ({reason}), whose text is not \
+                         all ASCII: not excused as {}",
+                        exemption.name
+                    ))
+                }
+                Some(exemption) => Decoded::Exempt(exemption, reason.clone()),
+                None => Decoded::Differs(format!(
+                    "dcmdump +U8 refuses to convert the file, for a reason no exemption covers: \
+                     {reason}"
+                )),
+            }
+        }
     }
 }
 
@@ -82,12 +222,32 @@ pub enum Corrections {
     Allowed,
 }
 
+/// How text is listed on both sides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Text {
+    /// As stored: `Listing::undecoded`, and `dcmdump` without conversion.
+    Undecoded,
+    /// Decoded under the Specific Character Set: `Listing`'s default, and `dcmdump +U8`.
+    Decoded,
+}
+
 /// Compares the two listings. `Ok` on parity; otherwise the first difference, both sides.
-pub fn compare(ours: &str, dcmtk: &str, corrections: Corrections) -> Result<(), String> {
-    let ours = records(ours, Dialect::Ours)?;
-    let theirs = records(dcmtk, Dialect::Dcmtk)?;
+pub fn compare(
+    ours: &str,
+    dcmtk: &str,
+    corrections: Corrections,
+    text: Text,
+) -> Result<(), String> {
+    let mut ours = records(ours, Dialect::Ours)?;
+    let mut theirs = records(dcmtk, Dialect::Dcmtk)?;
+    if text == Text::Decoded {
+        // Rule: `dcmdump +U8` rewrites Specific Character Set as `ISO_IR 192`, the set it
+        // converted to. The undecoded comparison has compared the value stored.
+        ours.retain(|r| r.tag != tags::SPECIFIC_CHARACTER_SET);
+        theirs.retain(|r| r.tag != tags::SPECIFIC_CHARACTER_SET);
+    }
     for (i, pair) in ours.iter().zip(&theirs).enumerate() {
-        if !equivalent(pair.0, pair.1, corrections) {
+        if !equivalent(pair.0, pair.1, corrections, text) {
             return Err(format!(
                 "record {i}:\n      ours:  {}\n      dcmtk: {}",
                 pair.0, pair.1
@@ -109,13 +269,20 @@ pub fn compare(ours: &str, dcmtk: &str, corrections: Corrections) -> Result<(), 
     }
 }
 
+/// Whether the VR's text is in the data set's Specific Character Set (PS3.5 §6.1.2.3).
+fn charset_sensitive(vr: &str) -> bool {
+    let code: Option<[u8; 2]> = vr.as_bytes().try_into().ok();
+    code.and_then(Vr::from_code)
+        .is_some_and(Vr::uses_specific_character_set)
+}
+
 /// Equal, or differing only where the rules allow.
-fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections) -> bool {
+fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections, text: Text) -> bool {
     if ours.path != theirs.path || ours.tag != theirs.tag {
         return false;
     }
     if ours.vr == theirs.vr {
-        return same_body(&ours.vr, &ours.body, &theirs.body, corrections);
+        return same_body(&ours.vr, &ours.body, &theirs.body, corrections, text);
     }
     // Rule: DCMTK prints its internal VRs where it cannot resolve an ambiguous one: XS for
     // "US or SS", OX for "OB or OW", ?? when it has no VR at all (we read UN), and UP, its
@@ -156,7 +323,7 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections) -> bool 
 }
 
 /// Equal, allowing for DCMTK's corrections where `corrections` does.
-fn same_body(vr: &str, ours: &Body, theirs: &Body, corrections: Corrections) -> bool {
+fn same_body(vr: &str, ours: &Body, theirs: &Body, corrections: Corrections, text: Text) -> bool {
     match (ours, theirs) {
         (
             Body::Value {
@@ -167,7 +334,13 @@ fn same_body(vr: &str, ours: &Body, theirs: &Body, corrections: Corrections) -> 
                 length: y,
                 text: ty,
             },
-        ) => same_length(*x, *y, corrections) && same_text(vr, tx, ty, corrections),
+        ) => {
+            // Rule: decoded, the text of a VR the Specific Character Set governs is compared
+            // without its length: `dcmdump +U8` gives the length of the value it converted to
+            // UTF-8, not of the value stored, which the undecoded comparison has compared.
+            let converted = text == Text::Decoded && charset_sensitive(vr);
+            (converted || same_length(*x, *y, corrections)) && same_text(vr, tx, ty, corrections)
+        }
         _ => same_shape(ours, theirs, corrections),
     }
 }
@@ -621,7 +794,10 @@ fn is_textual(vr: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Corrections, compare};
+    use super::{
+        Converted, Corrections, Decoded, Text, UNDEFINED_BYTES, UNSUPPORTED_CHARACTER_SET, compare,
+        compare_decoded, refusal,
+    };
 
     /// The shape of DCMTK 3.6 `dcmdump -q +L -Un` output.
     const DCMTK: &str = "
@@ -717,27 +893,27 @@ mod tests {
         // first.
         let listing = dcmkit_object::listing::Listing::file(&file()).to_string();
         assert_eq!(listing, OURS);
-        compare(&listing, DCMTK, Corrections::None).expect("parity");
+        compare(&listing, DCMTK, Corrections::None, Text::Undecoded).expect("parity");
     }
 
     #[test]
     fn equivalent_listings_are_at_parity() {
-        compare(OURS, DCMTK, Corrections::None).expect("parity");
+        compare(OURS, DCMTK, Corrections::None, Text::Undecoded).expect("parity");
     }
 
     #[test]
     fn a_difference_reports_both_sides() {
         let ours = OURS.replace("[1.2.3]", "[1.2.4]");
-        let err = compare(&ours, DCMTK, Corrections::None).unwrap_err();
+        let err = compare(&ours, DCMTK, Corrections::None, Text::Undecoded).unwrap_err();
         assert!(err.contains("[1.2.4]") && err.contains("[1.2.3]"), "{err}");
 
         let ours = OURS
             .replace("(2 items)", "(1 item)")
             .replace("  > item 1\n", "");
-        assert!(compare(&ours, DCMTK, Corrections::None).is_err());
+        assert!(compare(&ours, DCMTK, Corrections::None, Text::Undecoded).is_err());
 
         let ours = OURS.replace("6 bytes", "7 bytes");
-        assert!(compare(&ours, DCMTK, Corrections::None).is_err());
+        assert!(compare(&ours, DCMTK, Corrections::None, Text::Undecoded).is_err());
     }
 
     #[test]
@@ -746,7 +922,7 @@ mod tests {
             "(0028,0010) US Rows                         #2      <2 bytes>\n",
             "",
         );
-        let err = compare(&ours, DCMTK, Corrections::None).unwrap_err();
+        let err = compare(&ours, DCMTK, Corrections::None, Text::Undecoded).unwrap_err();
         assert!(
             err.contains("(0028,0010)") || err.contains("(7FE0,0010)"),
             "{err}"
@@ -776,12 +952,12 @@ Two
   (fffe,e00d) na (ItemDelimitationItem for re-encoding)   #   0, 0 ItemDelimitationItem
 (fffe,e0dd) na (SequenceDelimitationItem for re-encod.) #   0, 0 SequenceDelimitationItem
 ";
-        compare(ours, dcmtk, Corrections::Allowed).expect("normalized to parity");
+        compare(ours, dcmtk, Corrections::Allowed, Text::Undecoded).expect("normalized to parity");
         // The odd length and the spaced UID are DCMTK repairs: not excused in a good file.
-        assert!(compare(ours, dcmtk, Corrections::None).is_err());
+        assert!(compare(ours, dcmtk, Corrections::None, Text::Undecoded).is_err());
         // Padding is one byte, never more.
         let dcmtk = dcmtk.replace("#   6, 3 Red", "#   8, 3 Red");
-        assert!(compare(ours, &dcmtk, Corrections::Allowed).is_err());
+        assert!(compare(ours, &dcmtk, Corrections::Allowed, Text::Undecoded).is_err());
     }
 
     #[test]
@@ -789,9 +965,171 @@ Two
         // (0028,0106) is "US or SS": either resolution agrees if the length does.
         let ours = "# Data Set\n(0028,0106) US SmallestImagePixelValue      #2      <2 bytes>\n(0009,1001) UN <private>                    #4      <4 bytes>\n";
         let dcmtk = "# Dicom-Data-Set\n(0028,0106) SS -1                                      #   2, 1 SmallestImagePixelValue\n(0009,1001) SL 7                                       #   4, 1 PrivateThing\n";
-        compare(ours, dcmtk, Corrections::None).expect("tolerated");
+        compare(ours, dcmtk, Corrections::None, Text::Undecoded).expect("tolerated");
         // But not a VR the dictionary does not list for the element.
         let dcmtk = dcmtk.replace("(0028,0106) SS", "(0028,0106) FL");
-        assert!(compare(ours, &dcmtk, Corrections::Allowed).is_err());
+        assert!(compare(ours, &dcmtk, Corrections::Allowed, Text::Undecoded).is_err());
+    }
+
+    /// DCMTK 3.7.0 `dcmdump -ll error +L -Un +U8` on a file in ISO_IR 100 whose item inherits the
+    /// character set: Specific Character Set rewritten, the converted values' lengths in UTF-8.
+    const DCMTK_UTF8: &str = "
+# Dicom-File-Format
+
+# Dicom-Meta-Information-Header
+# Used TransferSyntax: Little Endian Explicit
+(0002,0010) UI [1.2.840.10008.1.2.1]                    #  20, 1 TransferSyntaxUID
+
+# Dicom-Data-Set
+# Used TransferSyntax: Little Endian Explicit
+(0008,0005) CS [ISO_IR 192]                             #  10, 1 SpecificCharacterSet
+(0008,1032) SQ (Sequence with explicit length #=1)      #  22, 1 ProcedureCodeSequence
+  (fffe,e000) na (Item with explicit length #=1)          #  14, 1 Item
+    (0008,0104) LO [Röntge]                                #   8, 1 CodeMeaning
+  (fffe,e00d) na (ItemDelimitationItem for re-encoding)   #   0, 0 ItemDelimitationItem
+(fffe,e0dd) na (SequenceDelimitationItem for re-encod.) #   0, 0 SequenceDelimitationItem
+(0010,0010) PN [Müller]                                #   8, 1 PatientName
+";
+
+    /// The file `DCMTK_UTF8` lists, as the library holds it.
+    fn latin1_file() -> dcmkit_object::DicomFile<'static> {
+        use dcmkit_core::Vr;
+        use dcmkit_dictionary::{tags, uids};
+        use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+        let mut meta = Dataset::new();
+        let ts = format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN);
+        meta.insert(DataElement::bytes(
+            tags::TRANSFER_SYNTAX_UID,
+            Vr::Ui,
+            ts.into_bytes(),
+        ));
+        let mut set = Dataset::new();
+        set.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            b"ISO_IR 100".to_vec(),
+        ));
+        let mut item = Dataset::new();
+        item.insert(DataElement::bytes(
+            tags::CODE_MEANING,
+            Vr::Lo,
+            b"R\xF6ntge".to_vec(),
+        ));
+        set.insert(DataElement::sequence(
+            tags::PROCEDURE_CODE_SEQUENCE,
+            vec![item],
+        ));
+        set.insert(DataElement::bytes(
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            b"M\xFCller".to_vec(),
+        ));
+        DicomFile::new(FileMeta::new(meta), set)
+    }
+
+    #[test]
+    fn the_decoded_listing_is_compared_by_text_without_the_converted_length() {
+        use dcmkit_object::listing::Listing;
+        let file = latin1_file();
+        let decoded = Listing::file(&file).to_string();
+        compare(&decoded, DCMTK_UTF8, Corrections::None, Text::Decoded).expect("parity");
+        // Undecoded, the text differs, and so do the lengths and the character set.
+        let undecoded = Listing::file(&file).undecoded().to_string();
+        assert!(compare(&undecoded, DCMTK_UTF8, Corrections::None, Text::Undecoded).is_err());
+        assert!(compare(&undecoded, DCMTK_UTF8, Corrections::None, Text::Decoded).is_err());
+        // Another character is a difference, at any depth.
+        for (from, to) in [("Müller", "Muller"), ("Röntge", "Rœntge")] {
+            let dcmtk = DCMTK_UTF8.replace(from, to);
+            let err = compare(&decoded, &dcmtk, Corrections::None, Text::Decoded).unwrap_err();
+            assert!(err.contains(from) && err.contains(to), "{err}");
+        }
+        // A length is still compared where the character set does not govern the text.
+        let dcmtk = DCMTK_UTF8.replace("#  20, 1 TransferSyntaxUID", "#  22, 1 TransferSyntaxUID");
+        assert!(compare(&decoded, &dcmtk, Corrections::None, Text::Decoded).is_err());
+        // Specific Character Set is left to the undecoded comparison; an element missing is not.
+        let dcmtk = DCMTK_UTF8.replace("[ISO_IR 192]", "[ISO_IR 100]");
+        compare(&decoded, &dcmtk, Corrections::None, Text::Decoded).expect("parity");
+        let dcmtk = DCMTK_UTF8.replace("(0010,0010) PN [Müller]", "(0010,0020) LO [Müller]");
+        assert!(compare(&decoded, &dcmtk, Corrections::None, Text::Decoded).is_err());
+    }
+
+    #[test]
+    fn a_refusal_to_convert_is_read_off_dcmdumps_error() {
+        // DCMTK 3.7.0's stderr, `-ll error`, on two corpus files.
+        let stderr = "E: dcmdump: Cannot convert character encoding: Illegal byte sequence: \
+                      converting file to UTF-8: C:/corpus/66c9b6\n";
+        assert_eq!(
+            refusal(stderr),
+            Some("Cannot convert character encoding: Illegal byte sequence")
+        );
+        let stderr = "W: DcmItem: Wrong VR for encapsulated PixelData (7fe0,0010)\nE: dcmdump: \
+                      Cannot select source character set: SpecificCharacterSet (0008,0005) \
+                      value 'ISO IR 100' not supported: converting file to UTF-8: x.dcm\n";
+        assert_eq!(
+            refusal(stderr),
+            Some(
+                "Cannot select source character set: SpecificCharacterSet (0008,0005) value \
+                 'ISO IR 100' not supported"
+            )
+        );
+        // A file it cannot read is no refusal to convert.
+        let stderr = "E: dcmdump: Pixel data in top level dataset in compressed Transfer Syntax \
+                      uses explicit length: reading file: x.dcm\n";
+        assert_eq!(refusal(stderr), None);
+    }
+
+    #[test]
+    fn a_refusal_is_exempt_only_where_we_decode_nothing_either() {
+        let listing = "# Data Set\n(0010,4000) LT PatientComments              #6      [A \u{FFFD}\u{FFFD}]\n";
+        let refused = |reason: &str| Converted::Refused(reason.to_owned());
+        let bytes = refused("Cannot convert character encoding: Illegal byte sequence");
+        assert_eq!(
+            compare_decoded(listing, listing, &bytes, Corrections::None),
+            Decoded::Exempt(
+                &UNDEFINED_BYTES,
+                "Cannot convert character encoding: Illegal byte sequence".to_owned()
+            )
+        );
+        // A character set DCMTK does not convert from: excused only where the text is ASCII,
+        // the same in any set. Text we fell back on, as here, might be ours to decode.
+        let term = refused("Cannot select source character set: value 'ISO IR 100' not supported");
+        let ascii = listing.replace("\u{FFFD}\u{FFFD}", "BC");
+        assert!(matches!(
+            compare_decoded(&ascii, &ascii, &term, Corrections::None),
+            Decoded::Exempt(e, _) if *e == UNSUPPORTED_CHARACTER_SET
+        ));
+        let Decoded::Differs(diff) = compare_decoded(listing, listing, &term, Corrections::None)
+        else {
+            panic!("a fallback on text that is not ASCII is excused");
+        };
+        assert!(diff.contains("not all ASCII"), "{diff}");
+        // Text we decode, which DCMTK then does not convert, is not excused.
+        let decoded = listing.replace("\u{FFFD}\u{FFFD}", "éé");
+        assert!(matches!(
+            compare_decoded(&decoded, listing, &bytes, Corrections::None),
+            Decoded::Differs(_)
+        ));
+        // Nor is a reason no exemption names.
+        assert!(matches!(
+            compare_decoded(
+                listing,
+                listing,
+                &refused("Out of memory"),
+                Corrections::None
+            ),
+            Decoded::Differs(_)
+        ));
+        // A listing it converts is compared.
+        let theirs = Converted::Listing(
+            "# Dicom-Data-Set\n(0010,4000) LT [A éé]  #   6, 1 PatientComments\n".to_owned(),
+        );
+        assert_eq!(
+            compare_decoded(&decoded, listing, &theirs, Corrections::None),
+            Decoded::Parity
+        );
+        assert!(matches!(
+            compare_decoded(listing, listing, &theirs, Corrections::None),
+            Decoded::Differs(_)
+        ));
     }
 }
