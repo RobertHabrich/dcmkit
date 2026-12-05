@@ -56,11 +56,8 @@ starts from, `<branch>` the issue's branch name `<type>/<issue>-<slug>`.
    - push from the worktree: `git push -u origin HEAD:refs/heads/<branch>`;
    - open the PR with the **summary** (below) as its body:
      `gh pr create --head <branch> --base main --body-file …` (`Closes #NN`);
-   - add `ci:cross` for a platform-sensitive change, and start the Miri job on the branch for one
-     that adds or changes `unsafe` code ([git workflow](../../docs/process/git-workflow.md));
-   - for a change to writing, encoding, transcoding or `dcmkit conv`, create the PR with
-     `--label ci:interop`, so CI has DCMTK and pydicom read the corpus outputs (a label added
-     later counts only from the next push or re-run);
+   - start the Miri job on the branch for a change that adds or changes `unsafe` code
+     ([git workflow](../../docs/process/git-workflow.md));
    - switch Auto-fix on, file the follow-ups as issues, and send the summary in chat.
 
    The owner's next reply merges the PR on green, unless it objects
@@ -71,14 +68,14 @@ starts from, `<branch>` the issue's branch name `<type>/<issue>-<slug>`.
    `git range-diff <base>..HEAD <first landed>^..<last landed>` shows every commit as equal (`=`).
    Then `git worktree remove <path>` and `git branch -D <worktree branch>`: GitHub's
    rebase-and-merge writes new SHAs, so `-d` refuses. After the content check, this is covered by
-   the standing authorization. CI does not run on `main` after a merge (#109): the next PR's run
-   and the weekly run test what landed.
+   the standing authorization. CI runs again on `main` after the merge: a red run there is fixed
+   first ([git workflow](../../docs/process/git-workflow.md)).
 
 After step 6 the worktree stays the task's working copy. Auto-fix events and the owner's change
 requests are handled there. The fix is made by the orchestrator, or by the implementer through
 `SendMessage`; the orchestrator then runs a `reviewer` on the new commits (from the last
 reviewed HEAD), re-runs the gate, pushes (`git push origin HEAD:<branch>`), and posts the round
-as a PR comment. Actions minutes are scarce: a round goes out as one push, never a push per
+as a PR comment. A round goes out as one push once reviewed and gated, never a push per
 commit. A pushed branch is not rebased just because `main` moved, and never force-pushed: a merge
 conflict that needs a rebase goes to the owner first ([git workflow](../../docs/process/git-workflow.md)).
 
@@ -112,8 +109,9 @@ the PR's body, so the record of how the change was made and reviewed stays on Gi
 5. **Deviations** from the issue, an ADR, or the standard, with the evidence.
 6. **Review**: implemented by the `implementer` agent and reviewed by the `reviewer` agent; the
    rounds, the findings fixed, and the findings dropped and why.
-7. **Verification**: the gate, and what it does not cover (the steps `cargo xtask check` skipped,
-   such as DCMTK parity; Miri; Windows and macOS).
+7. **Verification**: the gate, and what neither it nor the PR's CI covers (the steps
+   `cargo xtask check` skipped locally, such as DCMTK parity, run in CI; Miri and the long fuzz
+   run do not run on a PR).
 8. **Follow-ups**: the issues filed.
 9. **Next**: the next ready issue. The next task starts only when the owner asks for it.
 
