@@ -41,7 +41,8 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
   literal (`cargo xtask lint-uids` gates this). Literals are for UIDs the registry does not name:
   instance UIDs, private/made-up UIDs in tests.
 - Keep crates focused; respect the dependency layering (each depends only on those before it):
-  core → dictionary → encoding → object → parser → net → services.
+  core → dictionary → encoding → object → parser → net → services; the `dcmkit` facade sits on
+  top and only re-exports them.
 
 ## Deferred work — no bare TODOs
 Deferred work is tracked as a **GitHub issue** (the backlog), never as a rotting `// TODO`. Where a
