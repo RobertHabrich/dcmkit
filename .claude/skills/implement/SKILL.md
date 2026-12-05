@@ -17,6 +17,6 @@ it.
   and list it in the summary.
 - The owner does not commit or review the diff. Commits come from the implementer, and pushes,
   the PR, and the merge on green follow `docs/process/git-workflow.md`.
-- Actions minutes are scarce: run `cargo xtask check` before every push, push each round once,
-  and trigger Miri or the Windows/macOS legs only as the git workflow says.
+- Run `cargo xtask check` before every push, and push each reviewed round once; trigger Miri only
+  as the git workflow says.
 - End with the summary in the README's format, as the open PR's body and in chat.
