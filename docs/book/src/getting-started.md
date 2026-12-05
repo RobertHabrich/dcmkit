@@ -1,34 +1,33 @@
 # Getting started
 
-`dicom` is a correctness-first DICOM library in Rust: it reads and writes Part-10 files
+`dcmkit` is a correctness-first DICOM library in Rust: it reads and writes Part-10 files
 (PS3.10) and bare data sets, and gives typed access to their values. Its typed setters refuse
 values that do not conform, and it never repairs a value silently. It is implemented from the
 standard; each rule it applies cites its part and section of PS3.x.
 
 ## The crates
 
-The library is a stack of small crates, each depending only on those before it:
+The library is a stack of small crates, each depending only on those before it. The `dcmkit`
+crate re-exports each of them as a module, so one dependency gives all of them:
 
-| Crate | What it holds |
-|-------|---------------|
-| `dcmkit-core` | Tags (`Tag`), Value Representations (`Vr`), UIDs |
-| `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`) |
-| `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
-| `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
-| `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
+| Module | Crate | What it holds |
+|--------|-------|---------------|
+| `dcmkit::core` | `dcmkit-core` | Tags (`Tag`), Value Representations (`Vr`), UIDs |
+| `dcmkit::dictionary` | `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`) |
+| `dcmkit::encoding` | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
+| `dcmkit::object` | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
+| `dcmkit::parser` | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
 
-An application usually needs `dcmkit-parser` and `dcmkit-object`, plus `dcmkit-dictionary` for the
-tag and UID constants and `dcmkit-core` for `Vr`. The crates are not published on crates.io yet;
-depend on them from the repository:
+The crates are not published on crates.io yet; depend on `dcmkit` from the repository:
 
 ```toml
 [dependencies]
-dcmkit-core = { git = "https://github.com/RobertHabrich/dcmkit" }
-dcmkit-dictionary = { git = "https://github.com/RobertHabrich/dcmkit" }
-dcmkit-encoding = { git = "https://github.com/RobertHabrich/dcmkit" }
-dcmkit-object = { git = "https://github.com/RobertHabrich/dcmkit" }
-dcmkit-parser = { git = "https://github.com/RobertHabrich/dcmkit" }
+dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }
 ```
+
+The `dcmkit-*` crates can still be depended on one by one, for a smaller build; their types are
+the same as through `dcmkit` (`dcmkit::object::Dataset` is `dcmkit_object::Dataset`), so the two
+mix freely. This guide uses the `dcmkit::…` paths throughout.
 
 Pin a `rev` for builds that must not change under you.
 
@@ -37,10 +36,10 @@ Pin a `rev` for builds that must not change under you.
 Build a data set, write it as a Part-10 file, read it back, and look at a value:
 
 ```rust
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::TransferSyntax;
-use dcmkit_object::{DatasetBuilder, DicomFile, FileMeta};
-use dcmkit_parser::{WriteOptions, read_file, write_file};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+use dcmkit::parser::{WriteOptions, read_file, write_file};
 
 let dataset = DatasetBuilder::new()
     .sop_class_uid(uids::SECONDARY_CAPTURE_IMAGE_STORAGE)

@@ -14,13 +14,10 @@ description = "The user guide (docs/book), whose Rust examples run as doc tests 
 [lib]
 path = "lib.rs"
 
-# Only the doc tests link these; the crate itself uses none of them.
+# Only the doc tests link it; the crate itself uses none of it. The guide recommends the
+# facade, so its examples use the `dcmkit::…` paths.
 [dev-dependencies]
-dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
-dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
-dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
-dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
-dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
+dcmkit = { path = "../../crates/dcmkit", version = "0.0.0" }
 
 [lints]
 workspace = true

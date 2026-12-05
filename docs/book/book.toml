@@ -1,6 +1,6 @@
 [book]
-title = "The dicom Guide"
-description = "Reading, inspecting, building and writing DICOM files with the dicom crates."
+title = "The dcmkit Guide"
+description = "Reading, inspecting, building and writing DICOM files with dcmkit."
 language = "en"
 src = "src"
 

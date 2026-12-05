@@ -1,4 +1,4 @@
-//! The user guide of the `dicom` crates, as doc tests.
+//! The user guide of `dcmkit`, as doc tests.
 //!
 //! The guide is an mdBook (`docs/book/src`, rendered by `mdbook build docs/book`). Each chapter is
 //! the documentation of one module here, so that `cargo test --doc` compiles and runs every Rust
