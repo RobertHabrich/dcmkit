@@ -3,8 +3,8 @@
 Project-scoped sub-agents for Claude Code, one Markdown file per agent, and the protocol the main
 session follows to run a task through them. They work under the same rules as everything else: the
 [git workflow](../../docs/process/git-workflow.md) and the Definition of Done in
-[CLAUDE.md](../../CLAUDE.md). The shape follows the workflow of Medical Test DB, the library's
-driving consumer, adapted to a library that is read against the DICOM standard.
+[CLAUDE.md](../../CLAUDE.md). The shape follows a workflow first used in another project, adapted
+to a library that is read against the DICOM standard.
 
 | Agent | Role |
 |---|---|
@@ -16,9 +16,9 @@ below runs in the main session; `/implement <issue>` ([skill](../skills/implemen
 starts it.
 
 ## Why this shape
-Until now the owner reviewed and committed every change, one commit at a time. In Medical Test DB
-the same agents caught what that review would have caught, so the owner's time goes to decisions,
-and the agents do the rest:
+Until now the owner reviewed and committed every change, one commit at a time. In the earlier
+project the same agents caught what that review would have caught, so the owner's time goes to
+decisions, and the agents do the rest:
 
 - the implementer builds the change and commits it;
 - the reviewer checks the commits before anything is pushed;
@@ -96,7 +96,7 @@ The task stops for the owner on:
 - a resource limit or default that bounds what untrusted input may claim;
 - a dependency that neither the issue nor its ADR foresees, and any non-permissive license;
 - `unsafe` code, a new nightly-only tool, or a toolchain or MSRV change;
-- a request from Medical Test DB that the library cannot meet as asked.
+- a request from a downstream application that the library cannot meet as asked.
 
 The orchestrator decides everything else (private names, internal structure, test design, how the
 commits are cut), and the summary lists it.
@@ -127,5 +127,5 @@ the PR's body, so the record of how the change was made and reviewed stays on Gi
 - **Process changes** like this file's.
 
 One implementer at a time. The first task through this workflow is its pilot: record its effort,
-review findings, and friction here, as Medical Test DB did, before running implementers in
+review findings, and friction here, as the earlier project did, before running implementers in
 parallel.

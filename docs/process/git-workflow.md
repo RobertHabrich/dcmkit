@@ -2,7 +2,7 @@
 
 How we work with the repository. Split of responsibility: **Claude implements, reviews, and
 commits through agents; you take the important decisions and get one summary per task; Claude
-handles push/PR/merge under the standing rules below.** The same split as in Medical Test DB.
+handles push/PR/merge under the standing rules below.**
 
 ## Principles
 - **Claude authors the commits**, through the agent workflow in
