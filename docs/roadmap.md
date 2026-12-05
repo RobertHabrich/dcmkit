@@ -33,8 +33,8 @@ dictionary, no sequences, no typed values, and no writer. Eight traced requireme
 Concretely: read and write every **uncompressed** transfer syntax; validate files against their
 IOD; run **C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET** as SCU and SCP on tokio, with SCP behavior
 supplied through async traits (the `DcmScu` extensibility fix) and batteries-included defaults;
-and drive each of those from a CLI (`dcmkit dump`, `dcmkit conv`, `dcmvalidate`, `echoscu/scp`,
-`storescu/scp`, `findscu`, `movescu`, plus an association probe). Pixel data is accessible as
+and drive each of those from one `dcmkit` CLI (`dump`, `conv`, `validate`, `echo`, `store`, `find`,
+`move`, `listen` as SCP, and `probe` for association checks). Pixel data is accessible as
 raw frames/fragments only — no codecs. No browser tools. The API is still pre-1.0.
 
 Pillar coverage at MVP: **library** usable for file + network; **verification tools** usable for
@@ -151,7 +151,7 @@ to any user of the library: no application-specific hook or API.
 - Validator: attribute types 1/1C/2/2C/3, VR/VM against the dictionary, per-VR value format rules,
   enumerated values; structured findings with rule id, severity, tag path, and citation
   (`REQ-VAL-0003…0007`).
-- `dcmvalidate` CLI with human and JSON output (`REQ-TOOL-0004`).
+- `dcmkit validate` with human and JSON output (`REQ-TOOL-0004`).
 - De-identification: profile tables generated from vendored PS3.15, the Basic Profile with its
   attribute-level options, consistent replacement through a replaceable mapping, the method
   recorded in the data set, and defect preservation through the minimal-change edit
@@ -174,8 +174,8 @@ to any user of the library: no application-specific hook or API.
 - `dcmkit-net`: PDU codec, association negotiation items, UL state machine with ARTIM timer,
   DIMSE-C message codec, PDV fragmentation/reassembly, tokio-based association handling
   (`REQ-NET-0001…0006`).
-- Verification SOP Class (C-ECHO) SCU and SCP (`REQ-SVC-0001`); `echoscu`/`echoscp`
-  (`REQ-TOOL-0005`).
+- Verification SOP Class (C-ECHO) SCU and SCP (`REQ-SVC-0001`); `dcmkit echo`, and C-ECHO in
+  `dcmkit listen` (`REQ-TOOL-0005`).
 - Interop CI stage against DCMTK and pynetdicom (#5). Decision: async-trait strategy.
 
 **Exit criteria**
@@ -191,7 +191,8 @@ to any user of the library: no application-specific hook or API.
 - `dcmkit-services`: Storage (C-STORE), Query/Retrieve (C-FIND, C-MOVE, C-GET) SCU and SCP with
   the standard information models; SCP behavior as async traits with default implementations;
   association-acceptance and presentation-context policies as hooks (`REQ-SVC-0002…0006`).
-- `storescu`, `storescp`, `findscu`, `movescu`; association probe tool (`REQ-TOOL-0006/0007`).
+- `dcmkit store`, `find`, `move`, Storage SCP in `dcmkit listen`; `dcmkit probe`
+  (`REQ-TOOL-0006/0007`).
 - Storage SCU sends stored data sets unchanged (`REQ-SVC-0007`); DICOMDIR writing
   (`REQ-PARSE-0015`).
 
@@ -211,9 +212,9 @@ to any user of the library: no application-specific hook or API.
 `dcmkit-codecs`: frame and plane access for native pixel data (photometric interpretation,
 planar configuration, bits allocated/stored, multi-frame); RLE Lossless in pure Rust;
 JPEG (baseline, lossless), JPEG-LS, and JPEG 2000 per the **codec strategy decision** (wrap
-permissive C libraries vs pure Rust; WASM feasibility is a criterion). `jpg2dcm` and compressed
-transcoding. Exit: the codec corpus decodes bit-exact against DCMTK/GDCM; `jpg2dcm` output passes
-`dcmvalidate`.
+permissive C libraries vs pure Rust; WASM feasibility is a criterion). `dcmkit encapsulate`
+(a JPEG image into a DICOM file) and compressed transcoding. Exit: the codec corpus decodes
+bit-exact against DCMTK/GDCM; `dcmkit encapsulate` output passes `dcmkit validate`.
 
 ### 0.7 — Browser tools, phase 1
 [GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/7)
