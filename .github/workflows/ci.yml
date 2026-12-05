@@ -156,6 +156,8 @@ jobs:
             -r corpus/interop-requirements.txt
           echo "PYTHON=$RUNNER_TEMP/interop-venv/bin/python" >> "$GITHUB_ENV"
       - run: cargo xtask corpus fetch
+      # --parity compares `dcmkit dump`'s listing with dcmdump's, text as stored, and decoded
+      # with `dcmdump +U8` (corpus/README.md).
       - run: cargo xtask corpus test --parity --interop
 
   test:

@@ -9,7 +9,9 @@
 //!   which strict reading must reject — and, where listed, that it is written back byte for
 //!   byte, and that a file so listed in an uncompressed transfer syntax transcodes to the others
 //!   and back (REQ-PARSE-0010). `--parity` also compares our `dcmkit dump` listing with DCMTK's
-//!   (`$DCMTK_DCMDUMP`, else `dcmdump` on the PATH). `--report` prints what each file actually
+//!   (`$DCMTK_DCMDUMP`, else `dcmdump` on the PATH), text as stored, and then decoded under the
+//!   Specific Character Set with `dcmdump +U8`'s (see `parity` for the files that conversion
+//!   refuses, which are exempt). `--report` prints what each file actually
 //!   did, for writing or reviewing manifest entries, and never fails. Every good Part-10 file is
 //!   also cut short and damaged at a few offsets, and must read up to the defect with a
 //!   recovering read (REQ-PARSE-0012). Every file that parses is also encoded as the DICOM JSON
@@ -143,6 +145,7 @@ fn test(
     let mut transcoded = TranscodeTally::default();
     let mut json = JsonTally::default();
     let mut edits = edit::Tally::default();
+    let mut decoded = DecodedTally::default();
     let mut outputs = match &options.interop {
         Some(interop) => match interop::Outputs::new(&interop.dir) {
             Ok(outputs) => Some(outputs),
@@ -218,6 +221,9 @@ fn test(
         } else {
             None
         };
+        if let Some(found) = dump.as_ref().and_then(|dump| dump.decoded.as_ref()) {
+            decoded.count(&entry.id, found);
+        }
         if options.report {
             report(
                 entry,
@@ -239,11 +245,18 @@ fn test(
         json.print();
         edits.print();
     }
+    if options.parity {
+        decoded.print();
+    }
     let whole = entries.len() == manifest.files.len();
     if whole && !options.report {
         let vacuous = edits.vacuous();
         if !vacuous.is_empty() {
             failures.push(("edit check".into(), vacuous));
+        }
+        let stale = decoded.stale();
+        if options.parity && !stale.is_empty() {
+            failures.push(("decoded dump parity".into(), stale));
         }
     }
     if let (Some(outputs), Some(interop)) = (&outputs, &options.interop) {
@@ -345,7 +358,7 @@ fn dump_parity(
     path: &Path,
     options: &TestOptions,
     problems: &mut Vec<String>,
-) -> Option<Result<(), String>> {
+) -> Option<Dump> {
     let Outcome::Parsed(file) = outcome else {
         return None;
     };
@@ -356,10 +369,10 @@ fn dump_parity(
         Class::Good => parity::Corrections::None,
         Class::Bad => parity::Corrections::Allowed,
     };
+    // DCMTK prints text as it is stored unless told to convert it: so do we, here.
+    let undecoded = Listing::file(file).undecoded().to_string();
     let result = parity::dcmtk_dump(&options.dcmdump, path).and_then(|theirs| {
-        // DCMTK prints text as it is stored unless told to convert it: so do we, here.
-        let ours = Listing::file(file).undecoded().to_string();
-        parity::compare(&ours, &theirs, corrections)
+        parity::compare(&undecoded, &theirs, corrections, parity::Text::Undecoded)
     });
     if !options.report {
         match (&entry.expect.dump, &result) {
@@ -372,7 +385,101 @@ fn dump_parity(
             _ => {}
         }
     }
-    Some(result)
+    // The decoded listing, `dcmkit dump`'s default, against `dcmdump +U8`: where the undecoded
+    // listings are at parity, since it leaves to that comparison what it has compared.
+    let decoded = result.is_ok().then(|| {
+        let ours = Listing::file(file).to_string();
+        match parity::dcmtk_dump_utf8(&options.dcmdump, path) {
+            Ok(theirs) => parity::compare_decoded(&ours, &undecoded, &theirs, corrections),
+            Err(e) => parity::Decoded::Differs(e),
+        }
+    });
+    if let Some(parity::Decoded::Differs(diff)) = &decoded
+        && !options.report
+    {
+        problems.push(format!("decoded dump parity (dcmdump +U8): {diff}"));
+    }
+    Some(Dump { result, decoded })
+}
+
+/// What the comparisons with DCMTK's listing came to.
+struct Dump {
+    /// Of the undecoded listing with `dcmdump`'s.
+    result: Result<(), String>,
+    /// Of the decoded listing with `dcmdump +U8`'s, where the undecoded ones are at parity.
+    decoded: Option<parity::Decoded>,
+}
+
+impl Dump {
+    /// For the report's dump column.
+    fn describe(&self) -> String {
+        match (&self.result, &self.decoded) {
+            (Err(diff), _) => format!("differs: {}", diff.replace('\n', " | ")),
+            (Ok(()), None | Some(parity::Decoded::Parity)) => "parity".to_owned(),
+            (Ok(()), Some(parity::Decoded::Exempt(exemption, reason))) => {
+                format!("parity, decoded exempt ({}): {reason}", exemption.name)
+            }
+            (Ok(()), Some(parity::Decoded::Differs(diff))) => {
+                format!("parity, decoded differs: {}", diff.replace('\n', " | "))
+            }
+        }
+    }
+}
+
+/// What the decoded comparisons came to, over all files.
+#[derive(Default)]
+struct DecodedTally {
+    parity: usize,
+    differs: usize,
+    /// The files each exemption excused, by its index in `parity::EXEMPTIONS`, with DCMTK's
+    /// reason.
+    exempt: [Vec<(String, String)>; parity::EXEMPTIONS.len()],
+}
+
+impl DecodedTally {
+    fn count(&mut self, id: &str, decoded: &parity::Decoded) {
+        match decoded {
+            parity::Decoded::Parity => self.parity += 1,
+            parity::Decoded::Differs(_) => self.differs += 1,
+            parity::Decoded::Exempt(exemption, reason) => {
+                if let Some(index) = parity::EXEMPTIONS.iter().position(|e| e == exemption) {
+                    self.exempt[index].push((id.to_owned(), reason.clone()));
+                }
+            }
+        }
+    }
+
+    fn print(&self) {
+        println!(
+            "decoded listing against dcmdump +U8: {} file(s) at parity, {} differ, {} that \
+             dcmdump +U8 refuses to convert:",
+            self.parity,
+            self.differs,
+            self.exempt.iter().map(Vec::len).sum::<usize>()
+        );
+        for (exemption, files) in parity::EXEMPTIONS.iter().zip(&self.exempt) {
+            println!("  {} exempt as {}", files.len(), exemption.name);
+            for (id, reason) in files {
+                println!("    {id}: {reason}");
+            }
+        }
+    }
+
+    /// The failures for the exemptions that excused no file, in a run over the whole corpus.
+    fn stale(&self) -> Vec<String> {
+        parity::EXEMPTIONS
+            .iter()
+            .zip(&self.exempt)
+            .filter(|(_, files)| files.is_empty())
+            .map(|(exemption, _)| {
+                format!(
+                    "the decoded comparison's exemption \"{}\" no longer holds: no file of the \
+                     corpus needs it; remove it",
+                    exemption.name
+                )
+            })
+            .collect()
+    }
 }
 
 /// One line per file of what it did, as manifest fields.
@@ -380,18 +487,14 @@ fn report(
     entry: &Entry,
     outcome: &Outcome<'_>,
     roundtrip: Option<&roundtrip::Outcome>,
-    dump: Option<&Result<(), String>>,
+    dump: Option<&Dump>,
     json: Option<&json_trip::Findings>,
 ) {
     let transfer_syntax = match outcome {
         Outcome::Parsed(file) => check::transfer_syntax_keyword(file).unwrap_or("?"),
         Outcome::Failed(_, message) => message,
     };
-    let dump = match dump {
-        None => "-".to_owned(),
-        Some(Ok(())) => "parity".to_owned(),
-        Some(Err(diff)) => format!("differs: {}", diff.replace('\n', " | ")),
-    };
+    let dump = dump.map_or_else(|| "-".to_owned(), Dump::describe);
     let roundtrip = roundtrip.map_or_else(|| "-".to_owned(), roundtrip::Outcome::describe);
     // How many conformance warnings reading accepted (REQ-ENC-0009).
     let warnings = match outcome {
@@ -516,5 +619,42 @@ impl Tally {
             println!("{name:<44} {files:>6} {passed:>6}");
         }
         println!("{:<44} {total:>6}", "total");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DecodedTally;
+    use crate::parity::{Decoded, UNDEFINED_BYTES, UNSUPPORTED_CHARACTER_SET};
+
+    #[test]
+    fn a_decoded_exemption_that_excuses_no_file_is_stale() {
+        let mut tally = DecodedTally::default();
+        tally.count("a", &Decoded::Parity);
+        tally.count("b", &Decoded::Differs("record 0".into()));
+        let stale = tally.stale();
+        assert_eq!(stale.len(), 2, "{stale:?}");
+        assert!(
+            stale[0].contains(UNSUPPORTED_CHARACTER_SET.name),
+            "{stale:?}"
+        );
+        assert!(stale[1].contains(UNDEFINED_BYTES.name), "{stale:?}");
+
+        tally.count("c", &Decoded::Exempt(&UNDEFINED_BYTES, "why".into()));
+        let stale = tally.stale();
+        assert_eq!(stale.len(), 1, "{stale:?}");
+        assert!(
+            stale[0].contains(UNSUPPORTED_CHARACTER_SET.name),
+            "{stale:?}"
+        );
+
+        tally.count(
+            "d",
+            &Decoded::Exempt(&UNSUPPORTED_CHARACTER_SET, "why".into()),
+        );
+        assert_eq!(tally.stale(), Vec::<String>::new());
+        assert_eq!((tally.parity, tally.differs), (1, 1));
+        assert_eq!(tally.exempt[0], [("d".to_owned(), "why".to_owned())]);
+        assert_eq!(tally.exempt[1], [("c".to_owned(), "why".to_owned())]);
     }
 }

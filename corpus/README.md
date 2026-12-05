@@ -10,7 +10,7 @@ the harness; the files themselves are never committed.
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
 cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits
-cargo xtask corpus test --parity      # plus `dcmkit dump` parity with DCMTK
+cargo xtask corpus test --parity      # plus `dcmkit dump` parity with DCMTK, text as stored and decoded
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
@@ -19,8 +19,9 @@ cargo xtask corpus test --report      # print what each file actually did, warni
 
 - **Cache:** files are stored by SHA-256 under `target/corpus/`, or `$CORPUS_DIR` if set.
   `fetch` needs `curl` and `tar` on the PATH (both ship with Linux, macOS and Windows 10+).
-- **DCMTK:** `--parity` runs `dcmdump` from the PATH, or `$DCMTK_DCMDUMP`. Expectations are
-  calibrated against **DCMTK 3.7.0**, the official OFFIS build that CI uses, with the public
+- **DCMTK:** `--parity` runs `dcmdump` from the PATH, or `$DCMTK_DCMDUMP`, as it is and with
+  `+U8`, which needs a build with character set conversion (`char-conv` in `dcmdump --version`).
+  Expectations are calibrated against **DCMTK 3.7.0**, the official OFFIS build that CI uses, with the public
   data dictionary only — no private dictionary, which the library does not have either (a
   private dictionary makes DCMTK parse some private elements as sequences). The Windows build
   has exactly that built in; on Linux, set `DCMDICTPATH` to its `share/dcmtk-3.7.0/dicom.dic`.
@@ -267,3 +268,41 @@ data as it loads it; in a `good` file they are reported as differences:
 
 - DCMTK pads an odd-length value (PS3.5 §7.1.1) or fragment to even length.
 - DCMTK removes spaces from inside a UID (PS3.5 §9.1).
+
+## Decoded text: parity with `dcmdump +U8`
+
+The comparison above checks the text as stored. `--parity` also checks it decoded (#170): the
+listing as `dcmkit dump` prints it by default, each LO, LT, PN, SH, ST, UC and UT value decoded
+under its data set's Specific Character Set (PS3.5 §6.1.2.3), against DCMTK's
+`dcmdump -ll error +L -Un +U8`, which converts every such value to UTF-8. It runs on every file
+whose undecoded listing is at parity, `dump = "parity"` or a skip that has started to hold, and
+leaves to that comparison what it has compared. No manifest field: every such file must pass.
+
+- Every file, not only those that declare a character set: a file without one is in the default
+  repertoire, ISO-IR 6 (PS3.5 §6.1.2.2), and bytes it does not define are a disagreement to
+  find there as anywhere.
+- The rules of the undecoded comparison apply, and two more: Specific Character Set (0008,0005)
+  is not compared, as `dcmdump +U8` rewrites it as `ISO_IR 192`, the set it converted to; and a
+  value whose text the character set governs is compared by its text, not its length, as
+  `dcmdump +U8` gives the length of the value converted to UTF-8.
+- `dcmdump +U8` converts all of a file or none of it. Where it refuses, the file is exempt if
+  DCMTK's reason is one of the two below, and our decoded listing is the undecoded one, so that
+  no text we decode goes unchecked; anything else fails the run. Each run lists the files each
+  exemption excused, and a run over the whole corpus fails on an exemption that excused none.
+  - *Unsupported character set* (`Cannot select source character set`): DCMTK 3.7.0 does not
+    convert from a single `ISO 2022 IR 100`, an 8-bit code that PS3.5 §6.1.2.5.4 allows without
+    code extensions and that we decode; from `ISO IR 100`, no defined term, which we do not
+    decode either; nor from a Specific Character Set of VR UN, whose bytes it takes for
+    numbers. Only where the file's text is all ASCII, the same in any of these sets: that we
+    decode nothing is then right, not merely the same as stored. The corpus file in a single
+    `ISO 2022 IR 100` holds ASCII only, so our decoding of that set is not checked against
+    DCMTK.
+  - *Bytes the character set does not define* (`Cannot convert character encoding`): in the
+    corpus, bytes above 0x7F in a data set without Specific Character Set. We show such a value
+    as its bytes read as UTF-8, as undecoded.
+
+DCMTK 3.7.0 maps two characters of GB 2312 (ISO 2022 IR 58) otherwise than we do: 0xA1A4 to
+U+30FB KATAKANA MIDDLE DOT and 0xA1AA to U+2015 HORIZONTAL BAR, where our table, from the WHATWG
+Encoding Standard's index, has U+00B7 MIDDLE DOT and U+2014 EM DASH. No corpus file holds GB 2312
+text; one that does will report them. JIS X 0208 0x2140 is U+FF3C FULLWIDTH REVERSE SOLIDUS in
+both.
