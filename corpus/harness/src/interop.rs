@@ -1,8 +1,8 @@
 //! Interoperability (`--interop`): the files this library writes, read by other toolkits.
 //!
 //! Every file the round trip and the transcoding trips write is kept, and so are files written as
-//! `dcmconv` writes them, for a sample of the files that transcode: to Deflated Explicit VR Little
-//! Endian at every deflate level, and with undefined sequence and item lengths to each
+//! `dcmkit conv` writes them, for a sample of the files that transcode: to Deflated Explicit VR
+//! Little Endian at every deflate level, and with undefined sequence and item lengths to each
 //! uncompressed transfer syntax. The outputs are stored by content hash, each with every origin
 //! that wrote it, so that identical outputs are read once and reported with all their origins.
 //!
@@ -228,24 +228,24 @@ impl<'a> Sink<'a> {
     }
 }
 
-/// Whether `entry` is in the sample written as `dcmconv` writes: a good Part-10 file that writes
-/// back byte for byte, as the transcoding trips take, and whose SHA-256 starts with `0`, for about
-/// one in sixteen, the same on every run.
-pub fn in_dcmconv_sample(entry: &Entry) -> bool {
+/// Whether `entry` is in the sample written as `dcmkit conv` writes: a good Part-10 file that
+/// writes back byte for byte, as the transcoding trips take, and whose SHA-256 starts with `0`,
+/// for about one in sixteen, the same on every run.
+pub fn in_conv_sample(entry: &Entry) -> bool {
     entry.class == Class::Good
         && entry.read == ReadMode::Part10
         && matches!(entry.expect.roundtrip, Some(RoundTripExpect::Exact(_)))
         && entry.sha256.starts_with('0')
 }
 
-/// Writes `file` as `dcmconv` does (`dcmkit_parser::transcode` with `WriteOptions::new()`), if
+/// Writes `file` as `dcmkit conv` does (`dcmkit_parser::transcode` with `WriteOptions::new()`), if
 /// `entry` is in the sample and its transfer syntax is uncompressed: to Deflated Explicit VR Little
 /// Endian at each deflate level (`--deflate-level 0` to `9`), and to each uncompressed syntax with
 /// undefined sequence and item lengths (`--sequence-length undefined`). Returns what failed; a
 /// Media Storage Directory is refused another syntax, as it must be.
-pub fn dcmconv(entry: &Entry, file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Vec<String> {
+pub fn dcmkit_conv(entry: &Entry, file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Vec<String> {
     let mut problems = Vec::new();
-    if !sink.is_on() || !in_dcmconv_sample(entry) {
+    if !sink.is_on() || !in_conv_sample(entry) {
         return problems;
     }
     let Some(source) = file.meta.transfer_syntax() else {
@@ -274,7 +274,7 @@ pub fn dcmconv(entry: &Entry, file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Vec<
         )
     }));
     for (target, options, flags) in runs {
-        let origin = || format!("dcmconv --ts {} {flags}", name(target));
+        let origin = || format!("dcmkit conv --ts {} {flags}", name(target));
         match transcode(file, target, options) {
             Ok(bytes) => sink.keep(origin, &bytes),
             Err(TranscodeError::MediaStorageDirectory) if target != source => {}
@@ -401,7 +401,7 @@ fn exemption(kept: &Kept, failure: &str) -> Option<&'static Exemption> {
     }
     let implicit = name(TransferSyntax::ImplicitVrLittleEndian);
     let through_implicit = kept.origins.iter().any(|origin| {
-        (origin.what.starts_with("transcode") || origin.what.starts_with("dcmconv"))
+        (origin.what.starts_with("transcode") || origin.what.starts_with("dcmkit conv"))
             && origin.what.contains(implicit)
     });
     (through_implicit
@@ -1363,7 +1363,7 @@ mod tests {
         let implicit = [
             "transcode ExplicitVRLittleEndian -> ImplicitVRLittleEndian",
             "transcode ExplicitVRLittleEndian -> ImplicitVRLittleEndian -> ExplicitVRLittleEndian",
-            "dcmconv --ts ImplicitVRLittleEndian --sequence-length undefined",
+            "dcmkit conv --ts ImplicitVRLittleEndian --sequence-length undefined",
         ];
         for what in implicit {
             assert_eq!(

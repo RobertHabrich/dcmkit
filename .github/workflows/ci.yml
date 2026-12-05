@@ -13,13 +13,13 @@
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
 #     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
 #     coverage grows. One job, not a test job and a coverage job running the same tests (#109).
-#   - `corpus` reads the conformance corpus and compares our dcmdump with DCMTK's. Weekly, on
-#     demand, and on PRs labelled `ci:interop` (for a change to writing, encoding, transcoding or
-#     dcmconv), it also has DCMTK and pydicom read every file the corpus run writes (`--interop`,
-#     #43); other PRs skip it and its pydicom install. The job asks for the PR's labels when it
-#     runs, so a label given at creation (`gh pr create --label ci:interop`) counts; one added
-#     later counts from the next push or re-run. Labelling alone starts no run, so that a label
-#     never re-runs the other jobs.
+#   - `corpus` reads the conformance corpus and compares our `dcmkit dump` with DCMTK's dcmdump.
+#     Weekly, on demand, and on PRs labelled `ci:interop` (for a change to writing, encoding,
+#     transcoding or `dcmkit conv`), it also has DCMTK and pydicom read every file the corpus run
+#     writes (`--interop`, #43); other PRs skip it and its pydicom install. The job asks for the
+#     PR's labels when it runs, so a label given at creation (`gh pr create --label ci:interop`)
+#     counts; one added later counts from the next push or re-run. Labelling alone starts no run,
+#     so that a label never re-runs the other jobs.
 #   - Windows and macOS run in cross.yml: monthly, on demand, and on PRs labelled `ci:cross`.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 #   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
@@ -79,9 +79,10 @@ jobs:
         run: mdbook build docs/book
 
   # Conformance corpus (docs/decisions/0001-conformance-corpus.md, corpus/README.md): every file
-  # of corpus/manifest.toml reads as listed, and our dcmdump matches DCMTK's. The files are
-  # fetched from their pinned sources and cached by manifest hash; DCMTK is the official OFFIS
-  # build the parity expectations were calibrated against, pinned by SHA-256 and cached by it.
+  # of corpus/manifest.toml reads as listed, and our `dcmkit dump` matches DCMTK's dcmdump. The
+  # files are fetched from their pinned sources and cached by manifest hash; DCMTK is the official
+  # OFFIS build the parity expectations were calibrated against, pinned by SHA-256 and cached by
+  # it.
   # Where INTEROP holds (see the header), DCMTK and pydicom also read what the run writes.
   corpus:
     name: corpus

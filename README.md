@@ -17,8 +17,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dcmkit-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dcmkit-object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dcmkit-parser` | Reading Part-10 DICOM files |
-| `tools/dcmdump` | CLI that prints the elements of a DICOM file |
-| `tools/dcmconv` | CLI that converts a DICOM file between the uncompressed transfer syntaxes |
+| `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes |
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
@@ -65,15 +64,15 @@ cargo deny check
 
 ## Try it
 
-`dcmdump` prints the File Meta Information and data set of a DICOM file, one line per element
+`dcmkit dump` prints the File Meta Information and data set of a DICOM file, one line per element
 with its tag, VR, dictionary keyword, value length and a value preview:
 
 ```bash
-cargo run -p dcmdump -- path/to/file.dcm
-cargo run -p dcmdump -- --strict path/to/file.dcm   # fail on non-conformant encoding
-cargo run -p dcmdump -- --raw path/to/file.dcm      # text as stored, not decoded
-cargo run -p dcmdump -- --format json path/to/file.dcm
-cargo run -p dcmdump -- --format json --lossless path/to/file.dcm   # keep the VR of values JSON cannot carry
+cargo run -p dcmkit-cli -- dump path/to/file.dcm
+cargo run -p dcmkit-cli -- dump --strict path/to/file.dcm   # fail on non-conformant encoding
+cargo run -p dcmkit-cli -- dump --raw path/to/file.dcm      # text as stored, not decoded
+cargo run -p dcmkit-cli -- dump --format json path/to/file.dcm
+cargo run -p dcmkit-cli -- dump --format json --lossless path/to/file.dcm   # keep the VR of values JSON cannot carry
 ```
 
 ```text
@@ -101,9 +100,9 @@ ISO 2022 code extensions with Japanese (JIS X 0201, 0208, 0212), Korean (KS X 10
 bytes. `--raw` shows all text as stored instead, its bytes read as UTF-8 with U+FFFD for those
 that are not: the form DCMTK's `dcmdump` prints without `+U8`, which writes such bytes unchanged.
 The listing is for people to read, not a stable format to parse; it is library API,
-`dcmkit_object::listing::Listing`, so that other tools render a file exactly as `dcmdump` does.
+`dcmkit_object::listing::Listing`, so that other tools render a file exactly as `dcmkit dump` does.
 
-`dcmdump --format json` prints the data set instead as the DICOM JSON Model (PS3.18 Annex F), the
+`dcmkit dump --format json` prints the data set instead as the DICOM JSON Model (PS3.18 Annex F), the
 stable machine-readable form, on one line:
 
 ```json
@@ -117,7 +116,7 @@ are written as VR `UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2). The 
 library API too, `dcmkit_object::json::Json`, with bulk data inline as `InlineBinary` by default
 or replaced by a `BulkDataURI` the caller chooses per element, and a `lossless()` option that
 keeps the VR of those elements as well, and empty trailing person name groups, at the cost of a
-departure from §F.2.2. `dcmdump --format json --lossless` prints that form; with `--strict`,
+departure from §F.2.2. `dcmkit dump --format json --lossless` prints that form; with `--strict`,
 which takes precedence, those values still fail.
 
 `dcmkit_object::json::JsonDecoder` reads the model back: one object into a data set, or the
@@ -136,16 +135,16 @@ let text = Json::dataset(&file.dataset).to_json()?;
 let set = JsonDecoder::new().dataset(&text)?;
 ```
 
-`dcmconv` converts a DICOM file to another uncompressed transfer syntax — Implicit VR Little
+`dcmkit conv` converts a DICOM file to another uncompressed transfer syntax — Implicit VR Little
 Endian, Explicit VR Little or Big Endian, or Deflated Explicit VR Little Endian — named by keyword
 (in any case) or UID, and writes it as a Part-10 file with a File Meta Information group:
 
 ```bash
-cargo run -p dcmconv -- --ts ExplicitVRLittleEndian in.dcm out.dcm
-cargo run -p dcmconv -- --ts 1.2.840.10008.1.2.1.99 in.dcm out.dcm   # deflated, by UID
-cargo run -p dcmconv -- --raw dataset.bin out.dcm   # a bare data set, in its inferred encoding
-cargo run -p dcmconv -- --sequence-length undefined in.dcm out.dcm
-cargo run -p dcmconv -- --ts DeflatedExplicitVRLittleEndian --deflate-level 9 in.dcm out.dcm
+cargo run -p dcmkit-cli -- conv --ts ExplicitVRLittleEndian in.dcm out.dcm
+cargo run -p dcmkit-cli -- conv --ts 1.2.840.10008.1.2.1.99 in.dcm out.dcm   # deflated, by UID
+cargo run -p dcmkit-cli -- conv --raw dataset.bin out.dcm   # a bare data set, in its inferred encoding
+cargo run -p dcmkit-cli -- conv --sequence-length undefined in.dcm out.dcm
+cargo run -p dcmkit-cli -- conv --ts DeflatedExplicitVRLittleEndian --deflate-level 9 in.dcm out.dcm
 ```
 
 The values do not change; binary values are swapped for big endian, and Group Lengths are

@@ -1,4 +1,5 @@
-//! A human-readable listing of a file or data set: one line per element, as `dcmdump` prints it.
+//! A human-readable listing of a file or data set: one line per element, as `dcmkit dump`
+//! prints it.
 //!
 //! [`Listing`] renders a [`DicomFile`] or a [`Dataset`] through [`Display`](fmt::Display), so it
 //! writes straight into any formatter, or into a `String` with `to_string()`; [`keyword`] is what

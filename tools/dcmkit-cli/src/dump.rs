@@ -1,6 +1,6 @@
-//! `dcmdump` — print the elements of a DICOM file.
+//! `dcmkit dump` — print the elements of a DICOM file.
 //!
-//! Usage: `dcmdump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>`. A Part-10
+//! Usage: `dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>`. A Part-10
 //! file is read as such, in any supported transfer syntax; input without the Part-10 header is
 //! read as a bare data set whose encoding is inferred, as DCMTK's `dcmdump` does by default.
 //! Departures from the encoding rules that reading accepted, such as odd value lengths, are
@@ -39,7 +39,8 @@ use dcmkit_object::json::Json;
 use dcmkit_object::listing::Listing;
 use dcmkit_parser::ReadOptions;
 
-const USAGE: &str = "usage: dcmdump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>
+const USAGE: &str =
+    "usage: dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>
 
 Prints the File Meta Information and data set of a DICOM file, one line per element. The
 listing is for people to read, not a stable format to parse; for that, `--format json` prints
@@ -61,7 +62,7 @@ the data set as the DICOM JSON Model (PS3.18 Annex F).
                  (json only)
   -h, --help     print this help";
 
-/// What dcmdump prints.
+/// What `dcmkit dump` prints.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
     /// The human-readable listing.
@@ -86,8 +87,11 @@ fn parse_format(name: Option<&str>) -> Result<Format, (u8, String)> {
     match name {
         Some("text") => Ok(Format::Text),
         Some("json") => Ok(Format::Json),
-        Some(other) => Err((2, format!("dcmdump: unknown format {other}\n{USAGE}"))),
-        None => Err((2, format!("dcmdump: --format needs text or json\n{USAGE}"))),
+        Some(other) => Err((2, format!("dcmkit dump: unknown format {other}\n{USAGE}"))),
+        None => Err((
+            2,
+            format!("dcmkit dump: --format needs text or json\n{USAGE}"),
+        )),
     }
 }
 
@@ -113,10 +117,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             }
             Some("-h" | "--help") => return Err((0, USAGE.to_owned())),
             Some(option) if option.starts_with('-') && option.len() > 1 => {
-                return Err((2, format!("dcmdump: unknown option {option}\n{USAGE}")));
+                return Err((2, format!("dcmkit dump: unknown option {option}\n{USAGE}")));
             }
             _ if path.is_some() => {
-                return Err((2, format!("dcmdump: more than one file given\n{USAGE}")));
+                return Err((2, format!("dcmkit dump: more than one file given\n{USAGE}")));
             }
             _ => path = Some(arg),
         }
@@ -125,14 +129,14 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     if raw && format == Format::Json {
         return Err((
             2,
-            format!("dcmdump: --raw applies to the text listing only\n{USAGE}"),
+            format!("dcmkit dump: --raw applies to the text listing only\n{USAGE}"),
         ));
     }
     // After the `--raw` check: with json, `--raw --lossless` is at fault for `--raw`.
     if lossless && format != Format::Json {
         return Err((
             2,
-            format!("dcmdump: --lossless applies to --format json only\n{USAGE}"),
+            format!("dcmkit dump: --lossless applies to --format json only\n{USAGE}"),
         ));
     }
     Ok(Args {
@@ -144,8 +148,9 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     })
 }
 
-fn main() -> ExitCode {
-    let args = match parse_args(std::env::args_os().skip(1)) {
+/// Runs the subcommand with the arguments after its name; returns the exit status.
+pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args = match parse_args(args) {
         Ok(args) => args,
         Err((0, message)) => {
             println!("{message}");
@@ -161,7 +166,7 @@ fn main() -> ExitCode {
         Ok(bytes) => bytes,
         Err(err) => {
             eprintln!(
-                "dcmdump: cannot read {}: {err}",
+                "dcmkit dump: cannot read {}: {err}",
                 args.path.to_string_lossy()
             );
             return ExitCode::FAILURE;
@@ -175,7 +180,7 @@ fn main() -> ExitCode {
         Ok(file) => {
             // On stderr, so the listing itself stays comparable with DCMTK's.
             for warning in &file.warnings {
-                eprintln!("dcmdump: warning: {warning}");
+                eprintln!("dcmkit dump: warning: {warning}");
             }
             // Rendered whole first, so stdout gets it in one write rather than line by line, and
             // nothing at all when strict encoding fails.
@@ -190,7 +195,7 @@ fn main() -> ExitCode {
                     match json.to_json() {
                         Ok(text) => text + "\n",
                         Err(err) => {
-                            eprintln!("dcmdump: cannot encode as DICOM JSON: {err}");
+                            eprintln!("dcmkit dump: cannot encode as DICOM JSON: {err}");
                             return ExitCode::FAILURE;
                         }
                     }
@@ -200,7 +205,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("dcmdump: {err}");
+            eprintln!("dcmkit dump: {err}");
             ExitCode::FAILURE
         }
     }

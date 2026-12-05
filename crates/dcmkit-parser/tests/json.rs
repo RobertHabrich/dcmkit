@@ -1,4 +1,4 @@
-//! Golden-file tests of the DICOM JSON Model (`dcmkit_object::json`, as `dcmdump --format json`
+//! Golden-file tests of the DICOM JSON Model (`dcmkit_object::json`, as `dcmkit dump --format json`
 //! prints it) of files the reader read: one synthetic fixture per VR family, written and read
 //! back, whose JSON must equal `tests/golden/<name>.json`.
 //!
@@ -24,7 +24,7 @@ fn assert_golden(name: &str, actual: &str) {
     ]
     .iter()
     .collect();
-    // One line, ending in a newline as `dcmdump --format json` prints it.
+    // One line, ending in a newline as `dcmkit dump --format json` prints it.
     let actual = format!("{actual}\n");
     if std::env::var_os("JSON_BLESS").is_some() {
         std::fs::write(&path, &actual).expect("writes the golden file");

@@ -76,7 +76,7 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   them before merge; merge then also waits for those checks.
 - **Interop** (DCMTK and pydicom reading every file the corpus run writes, #43) runs in the
   `corpus` job weekly, on demand, and on PRs labelled **`ci:interop`**, which Claude adds to a PR
-  touching writing, encoding, transcoding or `dcmconv`, when creating it (`gh pr create --label
+  touching writing, encoding, transcoding or `dcmkit conv`, when creating it (`gh pr create --label
   ci:interop`). The job reads the PR's labels when it runs, so a label given at creation is
   enough; one added later counts from the next push or re-run, as adding it starts no run.
 - **Miri** runs monthly, on demand, and after `Cargo.lock` changes on `main`, never on a PR

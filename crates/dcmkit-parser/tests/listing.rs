@@ -1,4 +1,4 @@
-//! Golden-file tests of the data-set listing (`dcmkit_object::listing`, as `dcmdump` prints it)
+//! Golden-file tests of the data-set listing (`dcmkit_object::listing`, as `dcmkit dump` prints it)
 //! of files the reader read: one synthetic fixture per feature, written and read back, whose
 //! listing must equal `tests/golden/<name>.txt`.
 //!

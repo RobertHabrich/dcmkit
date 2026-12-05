@@ -22,7 +22,7 @@ into range.
 
 Landed: workspace, CI, and the requirement→test traceability gate; a vertical slice that reads
 Part-10 **Explicit VR Little Endian** files end-to-end (`dcmkit-core`, `dcmkit-encoding`,
-`dcmkit-object`, `dcmkit-parser`, `tools/dcmdump`) with defined lengths only, owned values, no
+`dcmkit-object`, `dcmkit-parser`, `tools/dcmkit-cli`) with defined lengths only, owned values, no
 dictionary, no sequences, no typed values, and no writer. Eight traced requirements.
 
 ## Definitions
@@ -33,7 +33,7 @@ dictionary, no sequences, no typed values, and no writer. Eight traced requireme
 Concretely: read and write every **uncompressed** transfer syntax; validate files against their
 IOD; run **C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET** as SCU and SCP on tokio, with SCP behavior
 supplied through async traits (the `DcmScu` extensibility fix) and batteries-included defaults;
-and drive each of those from a CLI (`dcmdump`, `dcmconv`, `dcmvalidate`, `echoscu/scp`,
+and drive each of those from a CLI (`dcmkit dump`, `dcmkit conv`, `dcmvalidate`, `echoscu/scp`,
 `storescu/scp`, `findscu`, `movescu`, plus an association probe). Pixel data is accessible as
 raw frames/fragments only — no codecs. No browser tools. The API is still pre-1.0.
 
@@ -98,15 +98,15 @@ to any user of the library: no application-specific hook or API.
 - Streaming element reader; lenient odd-length values; raw data sets without a Part-10 header;
   errors carry byte offsets (`REQ-PARSE-0005/0006/0007`, `REQ-ENC-0009`).
 - Zero-copy values (#10); parser fuzz target (#4); CI hardening (#2, #3, #7).
-- Conformance corpus: source decision + CI harness; `dcmdump` parity with DCMTK.
-- `dcmdump`: all supported transfer syntaxes, nested sequences, dictionary names (`REQ-TOOL-0002`).
+- Conformance corpus: source decision + CI harness; `dcmkit dump` parity with DCMTK.
+- `dcmkit dump`: all supported transfer syntaxes, nested sequences, dictionary names (`REQ-TOOL-0002`).
 - For the driving use cases: recovering read with located diagnostics, deferred reading of bulk
-  values, and data-set rendering as a library API that `dcmdump` uses (`REQ-PARSE-0012/0013`,
+  values, and data-set rendering as a library API that `dcmkit dump` uses (`REQ-PARSE-0012/0013`,
   `REQ-OBJ-0012`); the DICOM JSON Model as its stable machine-readable form, also as
-  `dcmdump --format json` (`REQ-OBJ-0013`).
+  `dcmkit dump --format json` (`REQ-OBJ-0013`).
 
 **Exit criteria**
-- Every uncompressed file in the corpus parses; `dcmdump` output matches DCMTK's `dcmdump`
+- Every uncompressed file in the corpus parses; `dcmkit dump` output matches DCMTK's `dcmdump`
   (after normalization) on that corpus.
 - A recovering read of a conformant corpus file truncated or corrupted at a random offset returns
   the data set up to the defect and a diagnostic located at it (property-tested).
@@ -127,7 +127,7 @@ to any user of the library: no application-specific hook or API.
   (`REQ-ENC-0016`).
 - `Dataset` mutation/builder API with typed setters (`REQ-OBJ-0011`); UID generation
   (`REQ-CORE-0004`); ISO 2022 multi-character-set support (`REQ-OBJ-0008`).
-- `dcmconv` CLI (`REQ-TOOL-0003`).
+- `dcmkit conv` CLI (`REQ-TOOL-0003`).
 - Docs: mdBook skeleton with the read/write guide; docs CI stage + Pages (#6).
 - DICOM JSON Model decoding (`REQ-OBJ-0015`); DICOMDIR directory model (`REQ-OBJ-0014`);
   minimal-change value edit (`REQ-PARSE-0014`).

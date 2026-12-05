@@ -77,12 +77,13 @@ they fit together.
 
 ## The command-line tools
 
-Two tools are built on the library: `dcmdump` lists a file's elements (`--format json` prints
-the DICOM JSON Model, `--lossless` with it keeps the VR of values the model cannot carry, `--raw`
-shows text as stored rather than decoded), and `dcmconv` converts a file between the
-uncompressed transfer syntaxes.
+The `dcmkit` command carries the tools built on the library as subcommands: `dcmkit dump` lists
+a file's elements (`--format json` prints the DICOM JSON Model, `--lossless` with it keeps the VR
+of values the model cannot carry, `--raw` shows text as stored rather than decoded), and
+`dcmkit conv` converts a file between the uncompressed transfer syntaxes. `dcmkit help` lists
+them, and `dcmkit help <command>` gives the options of one.
 
 ```text
-cargo run -p dcmdump -- path/to/file.dcm
-cargo run -p dcmconv -- --ts ExplicitVRLittleEndian in.dcm out.dcm
+cargo run -p dcmkit-cli -- dump path/to/file.dcm
+cargo run -p dcmkit-cli -- conv --ts ExplicitVRLittleEndian in.dcm out.dcm
 ```

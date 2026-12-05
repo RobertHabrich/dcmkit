@@ -1,4 +1,4 @@
-//! The `dcmdump` command: where warnings go, `--strict`, `--format`, `--raw`, `--lossless`, and
+//! The `dcmkit dump` command: where warnings go, `--strict`, `--format`, `--raw`, `--lossless`, and
 //! usage errors.
 
 use std::ffi::OsStr;
@@ -10,12 +10,13 @@ use dcmkit_dictionary::tags;
 use dcmkit_object::listing::Listing;
 use dcmkit_parser::ReadOptions;
 
-/// Runs the built `dcmdump` with `args`.
-fn dcmdump(args: &[&std::ffi::OsStr]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_dcmdump"))
+/// Runs the built `dcmkit dump` with `args`.
+fn dump(args: &[&std::ffi::OsStr]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+        .arg("dump")
         .args(args)
         .output()
-        .expect("runs dcmdump")
+        .expect("runs dcmkit dump")
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -37,8 +38,8 @@ fn odd_length_file(name: &str) -> PathBuf {
 #[test]
 fn warnings_go_to_stderr_and_the_listing_to_stdout() {
     // Covers: REQ-TOOL-0002
-    let path = odd_length_file("dcmdump-cli-lenient.dcm");
-    let output = dcmdump(&[path.as_os_str()]);
+    let path = odd_length_file("dcmkit-dump-cli-lenient.dcm");
+    let output = dump(&[path.as_os_str()]);
     assert!(output.status.success(), "{output:?}");
     let stdout = text(&output.stdout);
     assert!(stdout.contains("(0010,0010) PN PatientName"), "{stdout}");
@@ -47,20 +48,20 @@ fn warnings_go_to_stderr_and_the_listing_to_stdout() {
     assert!(!stdout.contains("warning"), "{stdout}");
     assert_eq!(
         text(&output.stderr).trim_end(),
-        "dcmdump: warning: (0010,0010) at byte offset 0: odd value length 7 (PS3.5 §7.1.1)"
+        "dcmkit dump: warning: (0010,0010) at byte offset 0: odd value length 7 (PS3.5 §7.1.1)"
     );
 }
 
 #[test]
 fn strict_fails_on_the_first_departure_and_lists_nothing() {
     // Covers: REQ-TOOL-0002
-    let path = odd_length_file("dcmdump-cli-strict.dcm");
-    let output = dcmdump(&["--strict".as_ref(), path.as_os_str()]);
+    let path = odd_length_file("dcmkit-dump-cli-strict.dcm");
+    let output = dump(&["--strict".as_ref(), path.as_os_str()]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     assert_eq!(
         text(&output.stderr).trim_end(),
-        "dcmdump: not conformant: (0010,0010) at byte offset 0: odd value length 7 (PS3.5 \
+        "dcmkit dump: not conformant: (0010,0010) at byte offset 0: odd value length 7 (PS3.5 \
          §7.1.1)"
     );
 }
@@ -70,9 +71,9 @@ fn strict_lists_a_conformant_file() {
     // Covers: REQ-TOOL-0002
     let mut bytes = vec![0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0];
     bytes.extend_from_slice(b"DOE^JOHN");
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-conformant.dcm");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-dump-cli-conformant.dcm");
     std::fs::write(&path, bytes).expect("writes the fixture");
-    let output = dcmdump(&[path.as_os_str(), "--strict".as_ref()]);
+    let output = dump(&[path.as_os_str(), "--strict".as_ref()]);
     assert!(output.status.success(), "{output:?}");
     assert!(text(&output.stdout).contains("[DOE^JOHN]"));
     assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
@@ -80,20 +81,20 @@ fn strict_lists_a_conformant_file() {
 
 #[test]
 fn usage_errors_exit_with_status_2() {
-    let none = dcmdump(&[]);
+    let none = dump(&[]);
     assert_eq!(none.status.code(), Some(2));
     assert!(text(&none.stderr).starts_with(
-        "usage: dcmdump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>"
+        "usage: dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>"
     ));
 
-    let unknown = dcmdump(&["--frobnicate".as_ref(), "x.dcm".as_ref()]);
+    let unknown = dump(&["--frobnicate".as_ref(), "x.dcm".as_ref()]);
     assert_eq!(unknown.status.code(), Some(2));
-    assert!(text(&unknown.stderr).starts_with("dcmdump: unknown option --frobnicate"));
+    assert!(text(&unknown.stderr).starts_with("dcmkit dump: unknown option --frobnicate"));
 
-    let two = dcmdump(&["a.dcm".as_ref(), "b.dcm".as_ref()]);
+    let two = dump(&["a.dcm".as_ref(), "b.dcm".as_ref()]);
     assert_eq!(two.status.code(), Some(2));
 
-    let help = dcmdump(&["--help".as_ref()]);
+    let help = dump(&["--help".as_ref()]);
     assert!(help.status.success());
     assert!(text(&help.stdout).contains("--strict"));
     assert!(text(&help.stdout).contains("--format json"));
@@ -106,18 +107,21 @@ fn usage_errors_exit_with_status_2() {
         &["--format=yaml", "x.dcm"],
     ] {
         let args: Vec<&std::ffi::OsStr> = args.iter().map(AsRef::as_ref).collect();
-        let output = dcmdump(&args);
+        let output = dump(&args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
-        assert!(text(&output.stderr).starts_with("dcmdump: "), "{args:?}");
+        assert!(
+            text(&output.stderr).starts_with("dcmkit dump: "),
+            "{args:?}"
+        );
     }
 }
 
 #[test]
 fn an_unreadable_file_exits_with_status_1() {
-    let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-missing.dcm");
-    let output = dcmdump(&[missing.as_os_str()]);
+    let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-dump-cli-missing.dcm");
+    let output = dump(&[missing.as_os_str()]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(text(&output.stderr).starts_with("dcmdump: cannot read"));
+    assert!(text(&output.stderr).starts_with("dcmkit dump: cannot read"));
 }
 
 /// A bare Implicit VR Little Endian data set: Patient's Name, and a Slice Thickness that is no
@@ -135,11 +139,11 @@ fn not_a_number_file(name: &str) -> PathBuf {
 #[test]
 fn format_json_prints_the_data_set_as_the_dicom_json_model() {
     // Covers: REQ-OBJ-0013, REQ-TOOL-0002
-    let path = not_a_number_file("dcmdump-cli-json.dcm");
+    let path = not_a_number_file("dcmkit-dump-cli-json.dcm");
     for format in [&["--format", "json"][..], &["--format=json"]] {
         let mut args: Vec<&std::ffi::OsStr> = format.iter().map(AsRef::as_ref).collect();
         args.push(path.as_os_str());
-        let output = dcmdump(&args);
+        let output = dump(&args);
         assert!(output.status.success(), "{output:?}");
         let stdout = text(&output.stdout);
         assert_eq!(
@@ -154,8 +158,8 @@ fn format_json_prints_the_data_set_as_the_dicom_json_model() {
     }
 
     // The default is the listing, which `--format text` names.
-    let listing = dcmdump(&[path.as_os_str()]);
-    let text_format = dcmdump(&["--format".as_ref(), "text".as_ref(), path.as_os_str()]);
+    let listing = dump(&[path.as_os_str()]);
+    let text_format = dump(&["--format".as_ref(), "text".as_ref(), path.as_os_str()]);
     assert_eq!(listing.stdout, text_format.stdout);
     assert!(text(&listing.stdout).starts_with("# File Meta Information"));
 }
@@ -163,8 +167,8 @@ fn format_json_prints_the_data_set_as_the_dicom_json_model() {
 #[test]
 fn format_json_strict_fails_on_a_value_the_model_cannot_carry() {
     // Covers: REQ-OBJ-0013, REQ-TOOL-0002
-    let path = not_a_number_file("dcmdump-cli-json-strict.dcm");
-    let output = dcmdump(&[
+    let path = not_a_number_file("dcmkit-dump-cli-json-strict.dcm");
+    let output = dump(&[
         "--strict".as_ref(),
         "--format".as_ref(),
         "json".as_ref(),
@@ -174,26 +178,26 @@ fn format_json_strict_fails_on_a_value_the_model_cannot_carry() {
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     assert_eq!(
         text(&output.stderr).trim_end(),
-        "dcmdump: cannot encode as DICOM JSON: (0018,0050) DS: value 0 is not a number: invalid \
+        "dcmkit dump: cannot encode as DICOM JSON: (0018,0050) DS: value 0 is not a number: invalid \
          character at offset 0"
     );
 
     // Reading is strict too: the odd length fails first.
-    let odd = odd_length_file("dcmdump-cli-json-strict-odd.dcm");
-    let output = dcmdump(&[
+    let odd = odd_length_file("dcmkit-dump-cli-json-strict-odd.dcm");
+    let output = dump(&[
         "--format=json".as_ref(),
         "--strict".as_ref(),
         odd.as_os_str(),
     ]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert!(text(&output.stderr).starts_with("dcmdump: not conformant:"));
+    assert!(text(&output.stderr).starts_with("dcmkit dump: not conformant:"));
 
     // A conformant file passes.
-    let ok = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-json-conformant.dcm");
+    let ok = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-dump-cli-json-conformant.dcm");
     let mut bytes = vec![0x10, 0x00, 0x10, 0x00, 8, 0, 0, 0];
     bytes.extend_from_slice(b"DOE^JOHN");
     std::fs::write(&ok, bytes).expect("writes the fixture");
-    let output = dcmdump(&[
+    let output = dump(&[
         "--format=json".as_ref(),
         "--strict".as_ref(),
         ok.as_os_str(),
@@ -212,9 +216,9 @@ fn format_json_strict_names_the_item_a_failing_element_is_in() {
     bytes.extend_from_slice(b"abc ");
     bytes.extend_from_slice(&[0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0]);
     bytes.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmdump-cli-json-nested.dcm");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-dump-cli-json-nested.dcm");
     std::fs::write(&path, bytes).expect("writes the fixture");
-    let output = dcmdump(&[
+    let output = dump(&[
         "--strict".as_ref(),
         "--format=json".as_ref(),
         path.as_os_str(),
@@ -223,7 +227,7 @@ fn format_json_strict_names_the_item_a_failing_element_is_in() {
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     assert_eq!(
         text(&output.stderr).trim_end(),
-        "dcmdump: cannot encode as DICOM JSON: (0008,1140)[0] > (0018,0050) DS: value 0 is not \
+        "dcmkit dump: cannot encode as DICOM JSON: (0008,1140)[0] > (0018,0050) DS: value 0 is not \
          a number: invalid character at offset 0"
     );
 }
@@ -271,7 +275,7 @@ fn latin1_file(name: &str) -> PathBuf {
     )
 }
 
-/// The `Listing::undecoded` rendering of the file at `path`, read as dcmdump reads it.
+/// The `Listing::undecoded` rendering of the file at `path`, read as `dcmkit dump` reads it.
 fn undecoded_listing(path: &Path) -> String {
     let bytes = std::fs::read(path).expect("reads the fixture");
     let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
@@ -282,15 +286,15 @@ fn undecoded_listing(path: &Path) -> String {
 #[test]
 fn iso_2022_person_names_are_shown_decoded() {
     // Covers: REQ-OBJ-0008, REQ-TOOL-0002
-    let path = iso_2022_file("dcmdump-cli-iso-2022.dcm");
-    let output = dcmdump(&[path.as_os_str()]);
+    let path = iso_2022_file("dcmkit-dump-cli-iso-2022.dcm");
+    let output = dump(&[path.as_os_str()]);
     assert!(output.status.success(), "{output:?}");
     let stdout = text(&output.stdout);
     assert!(
         stdout.contains("[Yamada^Tarou=山田^太郎=やまだ^たろう]"),
         "{stdout}"
     );
-    let output = dcmdump(&["--format=json".as_ref(), path.as_os_str()]);
+    let output = dump(&["--format=json".as_ref(), path.as_os_str()]);
     assert!(output.status.success(), "{output:?}");
     let stdout = text(&output.stdout);
     assert!(
@@ -306,12 +310,12 @@ fn raw_prints_the_undecoded_listing() {
     // Covers: REQ-TOOL-0002
     for (path, decoded, raw) in [
         (
-            latin1_file("dcmdump-cli-raw-latin1.dcm"),
+            latin1_file("dcmkit-dump-cli-raw-latin1.dcm"),
             "[Müller^Hanna]",
             "[M\u{FFFD}ller^Hanna]",
         ),
         (
-            iso_2022_file("dcmdump-cli-raw-iso-2022.dcm"),
+            iso_2022_file("dcmkit-dump-cli-raw-iso-2022.dcm"),
             "[Yamada^Tarou=山田^太郎=やまだ^たろう]",
             "[Yamada^Tarou=\u{1B}$B;3ED\u{1B}(B^\u{1B}$BB@O:\u{1B}(B=",
         ),
@@ -322,17 +326,17 @@ fn raw_prints_the_undecoded_listing() {
             [OsStr::new("--raw"), path.as_os_str()],
             [path.as_os_str(), OsStr::new("--raw")],
         ] {
-            let output = dcmdump(&args);
+            let output = dump(&args);
             assert!(output.status.success(), "{output:?}");
             assert_eq!(output.stdout, expected.as_bytes(), "{args:?}");
             assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
         }
 
         // The default decodes; `--raw` combines with `--strict` and `--format text`.
-        let default = text(&dcmdump(&[path.as_os_str()]).stdout);
+        let default = text(&dump(&[path.as_os_str()]).stdout);
         assert!(default.contains(decoded), "{default}");
         assert_ne!(default, expected);
-        let strict_text = dcmdump(&[
+        let strict_text = dump(&[
             OsStr::new("--strict"),
             OsStr::new("--raw"),
             OsStr::new("--format=text"),
@@ -345,7 +349,7 @@ fn raw_prints_the_undecoded_listing() {
 
 #[test]
 fn raw_with_format_json_is_a_usage_error() {
-    let path = latin1_file("dcmdump-cli-raw-json.dcm");
+    let path = latin1_file("dcmkit-dump-cli-raw-json.dcm");
     for args in [
         &["--raw", "--format", "json"][..],
         &["--format", "json", "--raw"],
@@ -354,12 +358,13 @@ fn raw_with_format_json_is_a_usage_error() {
     ] {
         let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
         args.push(path.as_os_str());
-        let output = dcmdump(&args);
+        let output = dump(&args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
         assert!(
-            text(&output.stderr)
-                .starts_with("dcmdump: --raw applies to the text listing only\nusage: dcmdump "),
+            text(&output.stderr).starts_with(
+                "dcmkit dump: --raw applies to the text listing only\nusage: dcmkit dump "
+            ),
             "{}",
             text(&output.stderr)
         );
@@ -382,10 +387,10 @@ fn partial_value_file(name: &str) -> PathBuf {
 #[test]
 fn lossless_writes_a_partial_value_under_its_own_vr() {
     // Covers: REQ-TOOL-0002
-    let path = partial_value_file("dcmdump-cli-lossless.dcm");
+    let path = partial_value_file("dcmkit-dump-cli-lossless.dcm");
     let name = r#""00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^JOHN"}]}"#;
 
-    let default = dcmdump(&["--format=json".as_ref(), path.as_os_str()]);
+    let default = dump(&["--format=json".as_ref(), path.as_os_str()]);
     assert!(default.status.success(), "{default:?}");
     assert_eq!(
         text(&default.stdout),
@@ -398,7 +403,7 @@ fn lossless_writes_a_partial_value_under_its_own_vr() {
     ] {
         let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
         args.push(path.as_os_str());
-        let output = dcmdump(&args);
+        let output = dump(&args);
         assert!(output.status.success(), "{output:?}");
         let stdout = text(&output.stdout);
         assert_eq!(
@@ -415,8 +420,8 @@ fn lossless_writes_a_partial_value_under_its_own_vr() {
 #[test]
 fn strict_takes_precedence_over_lossless() {
     // Covers: REQ-TOOL-0002
-    let path = partial_value_file("dcmdump-cli-lossless-strict.dcm");
-    let strict = dcmdump(&[
+    let path = partial_value_file("dcmkit-dump-cli-lossless-strict.dcm");
+    let strict = dump(&[
         "--strict".as_ref(),
         "--format=json".as_ref(),
         path.as_os_str(),
@@ -424,7 +429,8 @@ fn strict_takes_precedence_over_lossless() {
     assert_eq!(strict.status.code(), Some(1), "{strict:?}");
     assert!(strict.stdout.is_empty(), "{}", text(&strict.stdout));
     assert!(
-        text(&strict.stderr).starts_with("dcmdump: cannot encode as DICOM JSON: (0008,1161) UL"),
+        text(&strict.stderr)
+            .starts_with("dcmkit dump: cannot encode as DICOM JSON: (0008,1161) UL"),
         "{}",
         text(&strict.stderr)
     );
@@ -434,7 +440,7 @@ fn strict_takes_precedence_over_lossless() {
     ] {
         let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
         args.push(path.as_os_str());
-        let output = dcmdump(&args);
+        let output = dump(&args);
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
         assert_eq!(output.stderr, strict.stderr, "{args:?}");
@@ -443,9 +449,9 @@ fn strict_takes_precedence_over_lossless() {
 
 #[test]
 fn lossless_without_format_json_is_a_usage_error() {
-    const LOSSLESS: &str = "dcmdump: --lossless applies to --format json only\n";
-    const RAW: &str = "dcmdump: --raw applies to the text listing only\n";
-    let path = partial_value_file("dcmdump-cli-lossless-text.dcm");
+    const LOSSLESS: &str = "dcmkit dump: --lossless applies to --format json only\n";
+    const RAW: &str = "dcmkit dump: --raw applies to the text listing only\n";
+    let path = partial_value_file("dcmkit-dump-cli-lossless-text.dcm");
     for (args, message) in [
         (&["--lossless"][..], LOSSLESS),
         (&["--lossless", "--format=text"], LOSSLESS),
@@ -461,12 +467,12 @@ fn lossless_without_format_json_is_a_usage_error() {
     ] {
         let mut args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
         args.push(path.as_os_str());
-        let output = dcmdump(&args);
+        let output = dump(&args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
         let stderr = text(&output.stderr);
         assert!(
-            stderr.starts_with(&format!("{message}usage: dcmdump ")),
+            stderr.starts_with(&format!("{message}usage: dcmkit dump ")),
             "{args:?}: {stderr}"
         );
     }

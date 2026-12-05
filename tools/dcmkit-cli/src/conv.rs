@@ -1,6 +1,6 @@
-//! `dcmconv` — convert a DICOM file to another uncompressed transfer syntax.
+//! `dcmkit conv` — convert a DICOM file to another uncompressed transfer syntax.
 //!
-//! Usage: `dcmconv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
+//! Usage: `dcmkit conv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
 //! [--deflate-level 0-9] <in> <out>`. The input is read as a Part-10 file, or with `--raw` also as a bare data set whose
 //! encoding is inferred; it is written to `<out>` as a Part-10 file with a File Meta Information
 //! group (PS3.10 §7.1) in the transfer syntax `--ts` names, one of the uncompressed ones (PS3.5
@@ -24,8 +24,8 @@ use dcmkit_encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, 
 use dcmkit_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions};
 
 const USAGE: &str =
-    "usage: dcmconv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
-               [--deflate-level 0-9] <in> <out>
+    "usage: dcmkit conv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
+                   [--deflate-level 0-9] <in> <out>
 
 Converts a DICOM file to another uncompressed transfer syntax and writes it as a Part-10 file
 with a File Meta Information group. Values do not change; the new file declares this library as
@@ -60,7 +60,7 @@ struct Args {
 
 /// A usage error: exit status 2 and `message` with the usage after it.
 fn usage_error(message: &str) -> (u8, String) {
-    (2, format!("dcmconv: {message}\n{USAGE}"))
+    (2, format!("dcmkit conv: {message}\n{USAGE}"))
 }
 
 /// The value of option `name`, given as the next argument (`--ts X`) or after `=` in this one
@@ -92,7 +92,7 @@ fn parse_transfer_syntax(name: &str) -> Result<TransferSyntax, (u8, String)> {
     match TransferSyntax::from_uid(entry.value) {
         Some(syntax) if !syntax.is_encapsulated() => Ok(syntax),
         _ => Err(usage_error(&format!(
-            "cannot write {} ({}): dcmconv writes the uncompressed transfer syntaxes only",
+            "cannot write {} ({}): dcmkit conv writes the uncompressed transfer syntaxes only",
             entry.keyword, entry.value
         ))),
     }
@@ -175,18 +175,18 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
 /// Reads, converts and writes as `args` say; `Err` is the message for a failure.
 fn run(args: &Args) -> Result<(), String> {
     let input = args.input.to_string_lossy();
-    let bytes =
-        std::fs::read(&args.input).map_err(|err| format!("dcmconv: cannot read {input}: {err}"))?;
+    let bytes = std::fs::read(&args.input)
+        .map_err(|err| format!("dcmkit conv: cannot read {input}: {err}"))?;
 
     let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(args.raw))
         .map_err(|err| match err {
         ParseError::Truncated { .. } | ParseError::MissingMagic { .. } if !args.raw => {
-            format!("dcmconv: {input}: {err}; to read a bare data set, use --raw")
+            format!("dcmkit conv: {input}: {err}; to read a bare data set, use --raw")
         }
-        err => format!("dcmconv: {input}: {err}"),
+        err => format!("dcmkit conv: {input}: {err}"),
     })?;
     for warning in &file.warnings {
-        eprintln!("dcmconv: warning: {warning}");
+        eprintln!("dcmkit conv: warning: {warning}");
     }
 
     let to = args
@@ -194,7 +194,7 @@ fn run(args: &Args) -> Result<(), String> {
         .or_else(|| file.meta.transfer_syntax())
         .ok_or_else(|| {
             format!(
-                "dcmconv: {input}: {}",
+                "dcmkit conv: {input}: {}",
                 TranscodeError::NoSourceTransferSyntax
             )
         })?;
@@ -202,19 +202,20 @@ fn run(args: &Args) -> Result<(), String> {
         .with_encoding(args.encoding)
         .with_deflate_level(args.deflate_level);
     let converted = dcmkit_parser::transcode(&file, to, options)
-        .map_err(|err| format!("dcmconv: cannot convert {input}: {err}"))?;
+        .map_err(|err| format!("dcmkit conv: cannot convert {input}: {err}"))?;
 
     // Only now, so that a failure above leaves no partial output behind.
     std::fs::write(&args.output, converted).map_err(|err| {
         format!(
-            "dcmconv: cannot write {}: {err}",
+            "dcmkit conv: cannot write {}: {err}",
             args.output.to_string_lossy()
         )
     })
 }
 
-fn main() -> ExitCode {
-    let args = match parse_args(std::env::args_os().skip(1)) {
+/// Runs the subcommand with the arguments after its name; returns the exit status.
+pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args = match parse_args(args) {
         Ok(args) => args,
         Err((0, message)) => {
             println!("{message}");
@@ -279,7 +280,7 @@ mod tests {
         let jpeg = parse(&["--ts", "JPEGBaseline8Bit", "a", "b"]).expect_err("refused");
         assert_eq!(jpeg.0, 2);
         let expected = format!(
-            "dcmconv: cannot write JPEGBaseline8Bit ({})",
+            "dcmkit conv: cannot write JPEGBaseline8Bit ({})",
             uids::JPEG_BASELINE8_BIT
         );
         assert!(jpeg.1.starts_with(&expected), "{}", jpeg.1);
@@ -287,16 +288,16 @@ mod tests {
         assert!(
             unknown
                 .1
-                .starts_with("dcmconv: unknown transfer syntax Morse")
+                .starts_with("dcmkit conv: unknown transfer syntax Morse")
         );
         // A SOP Class is no transfer syntax.
         let sop = parse(&["--ts", "CTImageStorage", "a", "b"]).expect_err("refused");
-        assert!(sop.1.starts_with("dcmconv: unknown transfer syntax"));
+        assert!(sop.1.starts_with("dcmkit conv: unknown transfer syntax"));
         for args in [&["--ts"][..], &["--ts=", "a", "b"]] {
             let missing = parse(args).expect_err("refused");
             assert_eq!(missing.0, 2);
             assert!(
-                missing.1.starts_with("dcmconv: --ts needs"),
+                missing.1.starts_with("dcmkit conv: --ts needs"),
                 "{}",
                 missing.1
             );
@@ -329,7 +330,7 @@ mod tests {
         assert!(
             other
                 .1
-                .starts_with("dcmconv: unknown sequence length form sometimes")
+                .starts_with("dcmkit conv: unknown sequence length form sometimes")
         );
     }
 
@@ -351,14 +352,14 @@ mod tests {
         for bad in ["10", "-1", "fast", "6.0", "256"] {
             let refused = parse(&["--deflate-level", bad, "a", "b"]).expect_err("refused");
             assert_eq!(refused.0, 2, "{bad}");
-            let expected = format!("dcmconv: deflate level {bad} is not one of 0 to 9");
+            let expected = format!("dcmkit conv: deflate level {bad} is not one of 0 to 9");
             assert!(refused.1.starts_with(&expected), "{}", refused.1);
         }
         for args in [&["--deflate-level"][..], &["--deflate-level=", "a", "b"]] {
             let missing = parse(args).expect_err("refused");
             assert_eq!(missing.0, 2);
             assert!(
-                missing.1.starts_with("dcmconv: --deflate-level needs"),
+                missing.1.starts_with("dcmkit conv: --deflate-level needs"),
                 "{}",
                 missing.1
             );
