@@ -20,8 +20,9 @@
 //!
 //! Elements are the same when their tags and VRs are (a UN read as a sequence comes back as SQ)
 //! and their values are as the model carries them: string values split, without padding, AE and
-//! CS without leading spaces, DS and IS numbers by their digits, PN without empty component
-//! groups at the end; FL and FD bit for bit but for which NaN; everything else byte for byte.
+//! CS without leading spaces, DS and IS numbers by their digits, PN with its groups of
+//! component delimiters `^` alone empty (PS3.5 §7.4.1) and without empty component groups at
+//! the end; FL and FD bit for bit but for which NaN; everything else byte for byte.
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
@@ -437,15 +438,29 @@ fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
         .unwrap_or_default()
         .into_iter()
         .map(|value| {
+            let name: Vec<u8>;
             let value = match vr {
                 Vr::Ae | Vr::Cs => {
                     let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
                     &value[start..]
                 }
                 Vr::Ds | Vr::Is => trim_spaces(value),
+                // A component group of component delimiters `^` (and spaces) alone is empty
+                // (PS3.5 §7.4.1), and the empty groups at the end go with their delimiters.
                 Vr::Pn => {
-                    let end = value.iter().rposition(|&b| b != b'=').map_or(0, |i| i + 1);
-                    &value[..end]
+                    name = value
+                        .splitn(3, |&b| b == b'=')
+                        .map(|group| {
+                            if group.iter().all(|&b| b == b'^' || b == b' ') {
+                                &group[..0]
+                            } else {
+                                group
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(&b'=');
+                    let end = name.iter().rposition(|&b| b != b'=').map_or(0, |i| i + 1);
+                    &name[..end]
                 }
                 _ => value,
             };
@@ -519,4 +534,31 @@ fn item_stream(data: &dcmkit_object::EncapsulatedPixelData<'_>) -> Vec<u8> {
     }
     item(tags::SEQUENCE_DELIMITATION_ITEM, &[]);
     bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_field;
+    use dcmkit_core::Vr;
+
+    #[test]
+    fn person_names_are_the_same_as_the_model_carries_them() {
+        // Groups of component delimiters alone are empty (PS3.5 §7.4.1), and the empty groups
+        // at the end go with their delimiters (PS3.5 §6.2).
+        for (original, decoded) in [
+            (&b"^^^^"[..], &b""[..]),
+            (b"^=^", b""),
+            (b"^\\DOE", b"\\DOE"),
+            (b"^=B", b"=B"),
+            (b"A=^ ", b"A"),
+            (b"DOE^J==", b"DOE^J"),
+            (b"A=B=^=", b"A=B=^="),
+        ] {
+            assert!(same_field(Vr::Pn, original, decoded), "{original:?}");
+        }
+        // A group with text keeps its delimiters.
+        for (original, decoded) in [(&b"A^"[..], &b"A"[..]), (b"^A", b"A"), (b"^", b"A")] {
+            assert!(!same_field(Vr::Pn, original, decoded), "{original:?}");
+        }
+    }
 }
