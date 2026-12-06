@@ -1,0 +1,115 @@
+//! The findings of one validation as they are found: bounded in number, and reported once per
+//! attribute.
+
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
+use dcmkit_core::Tag;
+use dcmkit_iod::Module;
+
+use crate::finding::{Finding, Rule, TagPath};
+use crate::options::ValidateOptions;
+
+/// Where an attribute is, compactly: the interned item it is in (`None` at the top level) and its
+/// tag.
+pub(crate) type AttributeKey = (Option<u32>, Tag);
+
+/// The findings so far.
+///
+/// Each finding is kept with its [`TagPath`], which holds one step per nesting level: memory is
+/// at most [`ValidateOptions::max_findings`] times the depth of the walk. What de-duplication
+/// needs is kept compact: an attribute is keyed by the item it is in, interned once as its parent
+/// item and its place in it, and its tag.
+pub(crate) struct Collector {
+    max_findings: usize,
+    list: Vec<Finding>,
+    /// The index in `list` of the finding about each attribute.
+    by_attribute: HashMap<AttributeKey, usize>,
+    /// The interned items: `(parent item, sequence tag, item index)` to its number.
+    items: HashMap<(Option<u32>, Tag, usize), u32>,
+    truncated: bool,
+}
+
+impl Collector {
+    /// An empty collection, bounded as `options` say.
+    pub(crate) fn new(options: ValidateOptions) -> Self {
+        Self {
+            max_findings: options.max_findings,
+            list: Vec::new(),
+            by_attribute: HashMap::new(),
+            items: HashMap::new(),
+            truncated: false,
+        }
+    }
+
+    /// Whether the bound was reached: nothing more is collected, and the validation stops.
+    pub(crate) const fn is_truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// The number of item `index` of sequence `tag` in the item numbered `parent`, numbered on
+    /// first use.
+    pub(crate) fn item(&mut self, parent: Option<u32>, tag: Tag, index: usize) -> u32 {
+        let next = u32::try_from(self.items.len()).unwrap_or(u32::MAX);
+        *self.items.entry((parent, tag, index)).or_insert(next)
+    }
+
+    /// Whether one more finding fits; if not, ends the collection with a
+    /// [`Rule::Truncated`] finding.
+    fn admit(&mut self) -> bool {
+        if self.truncated {
+            return false;
+        }
+        if self.list.len() < self.max_findings {
+            return true;
+        }
+        self.truncated = true;
+        let message = format!("report truncated after {} findings", self.max_findings);
+        self.list
+            .push(Finding::new(Rule::Truncated, TagPath::root(), message));
+        false
+    }
+
+    /// Adds a finding that is not about one attribute.
+    pub(crate) fn push(&mut self, finding: Finding) {
+        if self.admit() {
+            self.list.push(finding);
+        }
+    }
+
+    /// Adds a finding of `rule` about the attribute at `key`, in `module`, with the message
+    /// `message` makes, at the path `path` makes, if it is kept.
+    ///
+    /// An attribute is reported once (a policy of this validator, not a rule of the standard):
+    /// when it already has a finding, the stricter of the two is kept, in the place of the first
+    /// — the more severe, and of equal severities the rule with the lower number, as Type 1
+    /// before Type 2. A replacement does not count against the bound, and keeps the path.
+    pub(crate) fn attribute(
+        &mut self,
+        key: AttributeKey,
+        rule: Rule,
+        module: &'static Module,
+        message: impl FnOnce() -> String,
+        path: impl FnOnce() -> TagPath,
+    ) {
+        if let Some(&index) = self.by_attribute.get(&key) {
+            if let Some(old) = self.list.get_mut(index)
+                && (rule.severity(), Reverse(rule)) > (old.severity, Reverse(old.rule))
+            {
+                let path = std::mem::take(&mut old.path);
+                *old = Finding::new(rule, path, message()).in_module(module);
+            }
+            return;
+        }
+        if self.admit() {
+            self.by_attribute.insert(key, self.list.len());
+            self.list
+                .push(Finding::new(rule, path(), message()).in_module(module));
+        }
+    }
+
+    /// The findings, in the order found.
+    pub(crate) fn into_findings(self) -> Vec<Finding> {
+        self.list
+    }
+}
