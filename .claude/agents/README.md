@@ -58,13 +58,16 @@ starts from, `<branch>` the issue's branch name `<type>/<issue>-<slug>`.
      `gh pr create --head <branch> --base main --body-file …` (`Closes #NN`);
    - start the Miri job on the branch for a change that adds or changes `unsafe` code
      ([git workflow](../../docs/process/git-workflow.md));
-   - switch Auto-fix on, file the follow-ups as issues, and send the summary in chat.
+   - switch Auto-fix on, arm GitHub's auto-merge (`gh pr merge <n> --rebase --auto`), file the
+     follow-ups as issues, and send the summary in chat.
 
-   The owner's next reply merges the PR on green, unless it objects
-   ([git workflow](../../docs/process/git-workflow.md)).
+   GitHub merges the PR once its required checks pass. Auto-merge is armed only after an important
+   decision the summary leaves open is answered and after a Miri run the PR waits for has passed;
+   an objection from the owner disarms it ([git workflow](../../docs/process/git-workflow.md)).
    Merge without rebasing onto a `main` that moved meanwhile: only a merge conflict needs a
    rebase, and that goes to the owner first ([git workflow](../../docs/process/git-workflow.md)).
-7. **After merge.** `git fetch origin`. Check that the branch's commits landed unchanged:
+7. **After merge** (at the owner's next message, or when the orchestrator next finds the PR
+   merged). `git fetch origin`. Check that the branch's commits landed unchanged:
    `git range-diff <base>..HEAD <first landed>^..<last landed>` shows every commit as equal (`=`).
    Then `git worktree remove <path>` and `git branch -D <worktree branch>`: GitHub's
    rebase-and-merge writes new SHAs, so `-d` refuses. After the content check, this is covered by
