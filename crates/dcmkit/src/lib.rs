@@ -19,6 +19,10 @@
 //!
 //! Each crate depends only on those above it in the table.
 //!
+//! The optional features are those of the crates, forwarded: `jiff` turns on the conversions
+//! between `object::{Date, Time, DateTime}` and the `jiff` crate's date-time types (see
+//! [`object`]'s crate documentation). All are off by default.
+//!
 //! The [user guide](https://roberthabrich.github.io/dcmkit/) walks through reading, inspecting,
 //! building and writing files; these [API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/)
 //! are published beside it, from `main`.

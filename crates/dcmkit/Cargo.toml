@@ -18,5 +18,9 @@ dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 
+[features]
+# Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
+jiff = ["dcmkit-object/jiff"]
+
 [lints]
 workspace = true

@@ -15,6 +15,12 @@ dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 # Safe `&[u8]` → `&[u16]`/`&[f64]`/… reinterpretation for zero-copy numeric values.
 bytemuck = "1"
 thiserror = "2"
+# Conversions to and from jiff's civil and zoned types (feature `jiff`).
+jiff = { version = "1", optional = true, default-features = false, features = ["std"] }
+
+[features]
+# Conversions between `Date`/`Time`/`DateTime` and the `jiff` crate's types.
+jiff = ["dep:jiff"]
 
 [dev-dependencies]
 proptest = "1"
