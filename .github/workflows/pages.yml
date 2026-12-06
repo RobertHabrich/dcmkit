@@ -67,7 +67,7 @@ jobs:
         run: >-
           cargo doc --no-deps --all-features
           -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
-          -p dcmkit-parser
+          -p dcmkit-parser -p dcmkit-iod
       - name: Assemble the site
         run: |
           cp -R target/doc "$SITE/api"

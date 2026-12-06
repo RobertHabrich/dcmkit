@@ -15,6 +15,7 @@ documentation = "https://roberthabrich.github.io/dcmkit/api/dcmkit/"
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
 dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
 dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
+dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
 dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 

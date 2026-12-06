@@ -113,6 +113,7 @@ dependencies = [
  "dcmkit-core",
  "dcmkit-dictionary",
  "dcmkit-encoding",
+ "dcmkit-iod",
  "dcmkit-object",
  "dcmkit-parser",
 ]
