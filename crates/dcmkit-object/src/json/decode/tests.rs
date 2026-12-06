@@ -2409,6 +2409,8 @@ fn round_trip(set: &Dataset<'_>) -> Result<(), TestCaseError> {
         .dataset(&text)
         .map_err(|e| TestCaseError::fail(format!("{e}: {text}")))?;
     same_dataset(set, &decoded).map_err(|e| TestCaseError::fail(format!("{e}\n{text}")))?;
+    // Read from an `io::Read`, in pieces, it decodes the same.
+    super::stream_tests::agree(&text, &[3, 1, 64])?;
     let again = Json::dataset(&decoded)
         .to_json()
         .expect("lenient never fails");
@@ -3026,20 +3028,23 @@ fn seed_text() -> String {
     Json::dataset(&set).to_json().expect("lenient never fails")
 }
 
-/// Decodes `text` both ways; whatever it is, the result is a value, never a panic.
-fn decode_any(text: &str) {
-    let _ = JsonDecoder::new().dataset(text);
-    let _ = JsonDecoder::new().datasets(text);
-    let _ = JsonDecoder::new().datasets(&format!("[{text},{text}]"));
+/// Decodes `text` both ways, from the text and read in pieces of `sizes`; whatever it is, the
+/// result is a value, never a panic, and the same whichever way it is read.
+fn decode_any(text: &str, sizes: &[usize]) -> Result<(), TestCaseError> {
+    super::stream_tests::agree(text, sizes)?;
+    super::stream_tests::agree(&format!("[{text},{text}]"), sizes)
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 512 }))]
 
     #[test]
-    fn arbitrary_text_never_panics(text in ".{0,64}") {
+    fn arbitrary_text_never_panics(
+        text in ".{0,64}",
+        sizes in proptest::collection::vec(1_usize..8, 1..4),
+    ) {
         // Covers: REQ-OBJ-0015
-        decode_any(&text);
+        decode_any(&text, &sizes)?;
     }
 
     #[test]
@@ -3051,6 +3056,7 @@ proptest! {
             ][..])),
             0..4,
         ),
+        sizes in proptest::collection::vec(1_usize..40, 1..4),
     ) {
         // Covers: REQ-OBJ-0015
         let seed = seed_text();
@@ -3060,8 +3066,8 @@ proptest! {
             chars[at] = c;
         }
         let mutated: String = chars.iter().collect();
-        decode_any(&mutated);
+        decode_any(&mutated, &sizes)?;
         let end = cut.index(chars.len() + 1);
-        decode_any(&chars[..end].iter().collect::<String>());
+        decode_any(&chars[..end].iter().collect::<String>(), &sizes)?;
     }
 }

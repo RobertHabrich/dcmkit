@@ -98,7 +98,9 @@ fails on them as `strict()` alone does.
 `JsonDecoder` reads the model back: `dataset` decodes one JSON object, `datasets` the array of
 results a DICOMweb search returns. Text is encoded in the Specific Character Set the JSON
 declares; each `BulkDataURI` is fetched through a resolver the caller supplies (`bulk_data`), and
-without one it is an error.
+without one it is an error. `read_dataset` and `read_datasets` decode the same from an
+`io::Read` through a buffer of a fixed size, without holding the text whole; to bound how much
+they read, give them a reader that ends there, such as `Read::take`.
 
 ```rust
 use dcmkit::dictionary::tags;
