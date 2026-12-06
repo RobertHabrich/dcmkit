@@ -27,10 +27,57 @@ const INITIAL_CAPACITY_CAP: usize = 16 * 1024 * 1024;
 /// as soon as its output passes `max_len`: the buffer never grows beyond `max_len + 1` bytes, so
 /// hostile input cannot claim more memory than the caller allows.
 ///
+/// [`inflate_measured`] also tells where in `deflated` the stream ends.
+///
 /// [`TransferSyntax::DeflatedExplicitVrLittleEndian`]: crate::TransferSyntax::DeflatedExplicitVrLittleEndian
 pub fn inflate(deflated: &[u8], max_len: usize) -> Result<Vec<u8>, DecodeError> {
+    inflate_measured(deflated, max_len).map(|inflated| inflated.bytes)
+}
+
+/// What [`inflate_measured`] inflated: the bytes, and how much of its input the `deflate` stream
+/// took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Inflated {
+    /// The inflated bytes: what [`inflate`] returns.
+    pub bytes: Vec<u8>,
+    /// How many bytes of the input the `deflate` stream occupies, from its start up to and
+    /// including the last byte of its final block (RFC 1951 §3.2.3): where in the input the
+    /// stream ends, and whatever follows it — the NULL byte that pads a stream of odd length
+    /// (PS3.5 Annex A.5), or anything else — starts. 0 for empty input.
+    pub stream_len: usize,
+}
+
+/// Inflates a raw `deflate` stream as [`inflate`] does, and also measures it: the result's
+/// [`stream_len`](Inflated::stream_len) is where in `deflated` the stream ends, found from the
+/// stream itself (its final block), so a reader can tell the trailing NULL byte that PS3.5
+/// Annex A.5 requires after a stream of odd length from a stream without it, or from other bytes
+/// after it.
+///
+/// # Errors
+/// Those of [`inflate`], in the same cases.
+///
+/// # Examples
+/// ```
+/// use dcmkit_encoding::{deflate, inflate_measured};
+///
+/// let stream = deflate(b"DICOM data set");
+/// let mut padded = stream.clone();
+/// if padded.len() % 2 == 1 {
+///     padded.push(0); // the NULL pad of PS3.5 Annex A.5
+/// }
+/// let inflated = inflate_measured(&padded, 1024)?;
+/// assert_eq!(inflated.bytes, b"DICOM data set");
+/// assert_eq!(inflated.stream_len, stream.len(), "the pad is not part of the stream");
+/// assert!(padded[inflated.stream_len..].iter().all(|&b| b == 0));
+/// # Ok::<(), dcmkit_encoding::DecodeError>(())
+/// ```
+pub fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflated, DecodeError> {
     if deflated.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Inflated {
+            bytes: Vec::new(),
+            stream_len: 0,
+        });
     }
     // One byte past the limit tells a stream of exactly `max_len` bytes from a longer one.
     let ceiling = max_len.saturating_add(1);
@@ -62,7 +109,14 @@ pub fn inflate(deflated: &[u8], max_len: usize) -> Result<Vec<u8>, DecodeError> 
             return Err(exceeded());
         }
         match status {
-            Status::StreamEnd => return Ok(out),
+            // The decoder stops consuming at the end of the final block, so what it has taken is
+            // the stream, and only the stream.
+            Status::StreamEnd => {
+                return Ok(Inflated {
+                    bytes: out,
+                    stream_len: total_in(&decoder),
+                });
+            }
             Status::Ok | Status::BufError => {
                 let all_input_used = total_in(&decoder) == deflated.len();
                 let output_full = out.len() == out.capacity();
@@ -170,7 +224,7 @@ fn total_in(decoder: &Decompress) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{DeflateLevel, deflate, deflate_with};
+    use super::{DeflateLevel, Inflated, deflate, deflate_with, inflate_measured};
 
     /// Inflates without a size limit, for the tests about something else.
     fn inflate(deflated: &[u8]) -> Result<Vec<u8>, DecodeError> {
@@ -187,6 +241,22 @@ mod tests {
         fn deflate_is_undone_by_inflate(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
             // Covers: REQ-ENC-0015
             prop_assert_eq!(inflate(&deflate(&bytes)).unwrap(), bytes);
+        }
+
+        #[test]
+        fn the_measured_stream_is_what_deflate_wrote_whatever_follows(
+            bytes in proptest::collection::vec(any::<u8>(), 0..4096),
+            level in 0_u8..=9,
+            trailing in proptest::collection::vec(any::<u8>(), 0..16),
+        ) {
+            // Covers: REQ-ENC-0010
+            let level = DeflateLevel::new(level).expect("in range");
+            let stream = deflate_with(&bytes, level);
+            let mut input = stream.clone();
+            input.extend_from_slice(&trailing);
+            let inflated = inflate_measured(&input, usize::MAX).unwrap();
+            prop_assert_eq!(inflated.stream_len, stream.len());
+            prop_assert_eq!(&inflated.bytes, &bytes);
         }
 
         #[test]
@@ -298,9 +368,114 @@ mod tests {
     #[test]
     fn trailing_bytes_after_the_stream_are_ignored() {
         // Covers: REQ-ENC-0010
-        let mut deflated = deflate(b"DICOM");
+        let stream = deflate(b"DICOM");
+        let mut deflated = stream.clone();
         deflated.extend_from_slice(&[0x00, 0x00]);
         assert_eq!(inflate(&deflated).unwrap(), b"DICOM");
+        assert_eq!(
+            inflate_measured(&deflated, usize::MAX).unwrap().stream_len,
+            stream.len(),
+            "ignored, and not counted as the stream"
+        );
+    }
+
+    #[test]
+    fn the_stream_length_is_measured_across_sizes_and_trailing_bytes() {
+        // Covers: REQ-ENC-0010
+        // Sizes on both sides of the stored-block limit (65535 bytes) and of the decoder's
+        // initial output buffer; trailing bytes as a pad, as junk, and as a gzip trailer.
+        let sizes: &[usize] = if cfg!(miri) {
+            &[0, 1, 2, 3, 255, 256, 257]
+        } else {
+            &[
+                0, 1, 2, 3, 7, 255, 256, 257, 4095, 4096, 4097, 65_535, 65_536, 200_000,
+            ]
+        };
+        let trailers: [&[u8]; 6] = [
+            &[],
+            &[0],
+            &[0, 0],
+            &[0xFF],
+            &[0, 0xFF, 0x12],
+            &[0x9E, 0x3C, 0x5A, 0x01, 0x1A, 0x02, 0x04, 0x00],
+        ];
+        for &size in sizes {
+            // Half compressible, half not: some blocks fixed or dynamic, some stored.
+            let bytes: Vec<u8> = (0..size)
+                .map(|i| {
+                    let i = u32::try_from(i).expect("small");
+                    if i % 2 == 0 {
+                        (i / 2 % 7) as u8
+                    } else {
+                        (i.wrapping_mul(2_654_435_761) >> 24) as u8
+                    }
+                })
+                .collect();
+            for level in [
+                DeflateLevel::NONE,
+                DeflateLevel::DEFAULT,
+                DeflateLevel::BEST,
+            ] {
+                let stream = deflate_with(&bytes, level);
+                for trailer in trailers {
+                    let input = [&stream[..], trailer].concat();
+                    let Inflated {
+                        bytes: inflated,
+                        stream_len,
+                    } = inflate_measured(&input, usize::MAX).unwrap();
+                    assert_eq!(
+                        stream_len,
+                        stream.len(),
+                        "{size} bytes, {level:?}, {trailer:?}"
+                    );
+                    assert_eq!(inflated, bytes, "{size} bytes, {level:?}, {trailer:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn empty_input_is_a_stream_of_no_bytes() {
+        // Covers: REQ-ENC-0010
+        assert_eq!(
+            inflate_measured(&[], 0),
+            Ok(Inflated {
+                bytes: Vec::new(),
+                stream_len: 0
+            })
+        );
+        // An empty data set deflated is still a stream of a few bytes, all of them measured.
+        let stream = deflate(&[]);
+        assert!(!stream.is_empty());
+        let measured = inflate_measured(&[&stream[..], &[0, 0, 0]].concat(), 0).unwrap();
+        assert_eq!(measured.stream_len, stream.len());
+        assert!(measured.bytes.is_empty());
+    }
+
+    #[test]
+    fn measuring_fails_as_inflating_does() {
+        // Covers: REQ-ENC-0010, REQ-PARSE-0016
+        let stream = deflate(&compressible());
+        let bomb = zero_bomb(100);
+        let reserved = [0x07, 0x00, 0x00, 0x00];
+        let cases: [(&[u8], usize); 5] = [
+            (&stream[..1], usize::MAX),
+            (&stream[..stream.len() / 2], usize::MAX),
+            (&stream[..stream.len() - 1], usize::MAX),
+            (&reserved, usize::MAX),
+            (&bomb, 1000),
+        ];
+        for (input, limit) in cases {
+            let expected = super::inflate(input, limit);
+            assert!(expected.is_err(), "a failing case");
+            assert_eq!(
+                inflate_measured(input, limit).map(|inflated| inflated.bytes),
+                expected
+            );
+        }
+        let measured = inflate_measured(&bomb, usize::MAX).unwrap();
+        assert_eq!(measured.stream_len, bomb.len(), "a hand-built stream too");
+        assert_eq!(measured.bytes.len(), 1 + 258 * 100);
     }
 
     #[test]
