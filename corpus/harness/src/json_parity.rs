@@ -644,7 +644,17 @@ fn normalize(vr: Vr, value: &JsonValue, side: Side) -> Option<JsonValue> {
                 if side == Side::Ours && text.is_empty() {
                     return None;
                 }
-                let text = text.trim_end_matches('\0').trim_end_matches('^');
+                // Rule: dcm2json drops the leading spaces of each component, which we keep:
+                // PS3.5 Table 6.2-1 (PN) calls leading and trailing spaces of a component
+                // insignificant; whether the encoder should drop them is #239. Stripped on both
+                // sides, before the trailing `^` are trimmed.
+                let components: Vec<&str> = text
+                    .trim_end_matches('\0')
+                    .split('^')
+                    .map(|component| component.trim_start_matches(' '))
+                    .collect();
+                let text = components.join("^");
+                let text = text.trim_end_matches('^');
                 if !text.is_empty() {
                     groups.insert(group.clone(), JsonValue::String(text.to_owned()));
                 }
@@ -991,6 +1001,42 @@ mod tests {
             r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"^^"}]}}"#,
             r#"{"00100010":{"vr":"PN"}}"#,
             r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"A"}]}}"#,
+        );
+    }
+
+    #[test]
+    fn person_name_components_lose_leading_spaces_on_both_sides() {
+        // As in gdcm/3E768EB7.dcm (0008,0090).
+        rule(
+            r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^ SSSSSSSS"}]}}"#,
+            r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^SSSSSSSS"}]}}"#,
+            r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^SSSSSSST"}]}}"#,
+        );
+        // Of every component and group, on either side; not the spaces inside a component.
+        rule(
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":" DOE^JOHN","Ideographic":"X^ Y"}]}}"#,
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^ JOHN","Ideographic":"X^Y"}]}}"#,
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^JO HN","Ideographic":"X^Y"}]}}"#,
+        );
+        // A component of spaces alone is empty, and trailing ones go with their delimiters.
+        rule(
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^  "}]}}"#,
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE"}]}}"#,
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^X"}]}}"#,
+        );
+        // A group the rules empty is none; one we write empty is still a difference.
+        rule(
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":" ^ "}]}}"#,
+            r#"{"00100010":{"vr":"PN"}}"#,
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"A"}]}}"#,
+        );
+        assert!(
+            cmp(
+                r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"A","Ideographic":""}]}}"#,
+                r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"A"}]}}"#,
+                Corrections::None
+            )
+            .is_err()
         );
     }
 

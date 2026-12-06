@@ -2598,7 +2598,7 @@ path = "3E768EB7.dcm"
 sha256 = "8da60eac742c8bf6699ba6084a57e22b904d72a5d6c214b5ee9d4649324f02ef"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "dcm2json drops the leading spaces of PN components (0008,0090) and (0032,1032) ('BBBBBBBBB^ SSSSSSSS'), which PS3.5 Table 6.2-1 calls insignificant and our encoding keeps: a difference the comparison does not normalize." } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/ACUSON-24-YBR_FULL-RLE-b.dcm"
