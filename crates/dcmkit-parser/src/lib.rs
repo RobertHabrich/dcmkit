@@ -60,7 +60,9 @@
 //! [`edit_file`] changes a file in place of rewriting it: it replaces, removes, or inserts
 //! elements ([`Edit`]) and copies every other byte as it is, adjusting only the lengths that
 //! enclose an edit by its change in size (PS3.5 §7.1, §7.2, §7.5), so that a non-conformant file
-//! keeps its every departure from the rules outside the edit.
+//! keeps its every departure from the rules outside the edit. With [`ReadOptions::allow_raw`] it
+//! edits a bare data set so too, in the transfer syntax inferred as the reader infers it or given
+//! by [`EditOptions::transfer_syntax`].
 //!
 //! [`transcode`] converts a file among the uncompressed transfer syntaxes (Implicit and Explicit
 //! VR Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) without touching

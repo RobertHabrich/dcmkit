@@ -1408,3 +1408,436 @@ fn an_insertion_at_the_end_of_the_meta_and_one_at_the_start_of_the_data_set_stay
         assert!(read.dataset.get(error_comment).is_some());
     }
 }
+
+// ---- Bare data sets (REQ-PARSE-0007) ------------------------------------------------------------
+
+/// Reading that takes a bare data set, as [`edit_file`] then edits one.
+fn raw() -> ReadOptions {
+    ReadOptions::new().with_allow_raw(true)
+}
+
+/// Edit options giving `given` as the transfer syntax of a bare data set, if it is given.
+fn edit_options(given: Option<TransferSyntax>) -> EditOptions {
+    given.map_or_else(EditOptions::new, |ts| {
+        EditOptions::new().with_transfer_syntax(ts)
+    })
+}
+
+/// [`edit_file_with`] on a bare data set, its transfer syntax given if `given` is.
+fn edit_bare(
+    bare: &[u8],
+    edits: &[Edit<'_>],
+    given: Option<TransferSyntax>,
+) -> Result<Vec<u8>, EditError> {
+    edit_file_with(bare, edits, &raw(), &edit_options(given))
+}
+
+/// The edit of Rows in the first item of [`nested`] that grows it by two bytes.
+fn rows_edit() -> Edit<'static> {
+    Edit::replace(
+        rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE),
+        bytes(tags::ROWS, Vr::Us, &[0x00, 0x02, 0x00, 0x04]),
+    )
+}
+
+/// The leading group-0002 elements of a bare data set, with their Group Length, in `enc`:
+/// Media Storage SOP Class UID, and a Transfer Syntax UID naming `declared` if given.
+fn meta_group(enc: Enc, declared: Option<TransferSyntax>) -> Vec<u8> {
+    let mut elements = enc.element(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3\0");
+    if let Some(ts) = declared {
+        let mut uid = ts.uid().as_bytes().to_vec();
+        if uid.len() % 2 == 1 {
+            uid.push(0);
+        }
+        elements.extend(enc.element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, &uid));
+    }
+    [enc.group_length(0x0002, len(&elements)), elements].concat()
+}
+
+/// Two empty values, which read as well byte-swapped, as (0800,2000) and (1000,1000): nothing
+/// tells the byte order, so no encoding is inferred.
+fn ambiguous() -> Vec<u8> {
+    [
+        LE.element(tags::STUDY_DATE, Vr::Da, b""),
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b""),
+    ]
+    .concat()
+}
+
+#[test]
+fn a_bare_data_set_is_edited_in_the_encoding_inferred_as_its_part10_twin_is() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    for (ts, enc) in [(IMPLICIT, IM), (EXPLICIT, LE), (BIG_ENDIAN, BE)] {
+        let bare = nested(enc, None);
+        let (file, start) = part10(ts, &bare);
+        let edited = edit_bare(&bare, &[rows_edit()], None).expect("edits");
+        let twin = edit(&file, &[rows_edit()]).expect("edits");
+        assert_eq!(
+            edited,
+            &twin[start..],
+            "{ts:?}: as the data set of its twin"
+        );
+        check_nested_edit(&bare, &edited, 0, enc, false);
+
+        let read = dcmkit_parser::read_file_with(&edited, raw()).expect("reads");
+        assert_eq!(read.meta.transfer_syntax(), Some(ts));
+        let item = &read
+            .dataset
+            .get(tags::REFERENCED_IMAGE_SEQUENCE)
+            .and_then(DataElement::items)
+            .expect("items")[0];
+        assert_eq!(
+            value_of(item, tags::ROWS),
+            [0x00, 0x02, 0x00, 0x04],
+            "{ts:?}"
+        );
+
+        // So too, given the transfer syntax it is in.
+        assert_eq!(edit_bare(&bare, &[rows_edit()], Some(ts)), Ok(edited));
+    }
+}
+
+#[test]
+fn a_bare_data_set_comes_back_byte_for_byte_without_edits() {
+    // Covers: REQ-PARSE-0014
+    let odd = LE.element(tags::PATIENT_ID, Vr::Lo, b"ODD");
+    for (ts, bare) in [
+        (IMPLICIT, nested(IM, None)),
+        (EXPLICIT, [nested(LE, None), odd].concat()),
+        (BIG_ENDIAN, nested(BE, None)),
+        (
+            IMPLICIT,
+            [meta_group(LE, Some(IMPLICIT)), nested(IM, None)].concat(),
+        ),
+    ] {
+        for given in [None, Some(ts)] {
+            assert_eq!(edit_bare(&bare, &[], given).as_ref(), Ok(&bare), "{ts:?}");
+        }
+        let no_op = Edit::replace(
+            at(tags::PATIENT_NAME),
+            bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        );
+        assert_eq!(
+            edit_bare(&bare, &[no_op], None).as_ref(),
+            Ok(&bare),
+            "{ts:?}"
+        );
+    }
+    let deflated = deflate(&nested(LE, None));
+    assert_eq!(
+        edit_bare(&deflated, &[], Some(DEFLATED)).as_ref(),
+        Ok(&deflated)
+    );
+}
+
+#[test]
+fn a_given_transfer_syntax_edits_a_bare_data_set_that_reads_more_than_one_way() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    let bare = ambiguous();
+    let name = || Edit::replace(at(tags::PATIENT_NAME), pn(b"ANON"));
+    assert_eq!(
+        edit_bare(&bare, &[name()], None),
+        Err(EditError::Read(ParseError::UnrecognizedEncoding {
+            offset: 0
+        }))
+    );
+    let edited = edit_bare(&bare, &[name()], Some(EXPLICIT)).expect("edits");
+    let (file, start) = part10(EXPLICIT, &bare);
+    assert_eq!(edited, &edit(&file, &[name()]).expect("edits")[start..]);
+
+    // Given the other byte order, the same bytes are another data set, in which the path names
+    // nothing.
+    assert_eq!(
+        edit_bare(&bare, &[name()], Some(BIG_ENDIAN)),
+        Err(EditError::NotFound {
+            path: at(tags::PATIENT_NAME)
+        })
+    );
+}
+
+#[test]
+fn a_bare_deflated_data_set_given_is_inflated_edited_and_deflated_again() {
+    // Covers: REQ-PARSE-0014
+    let plain = nested(LE, None);
+    let bare = deflate(&plain);
+    let edited = edit_bare(&bare, &[rows_edit()], Some(DEFLATED)).expect("edits");
+    let inflated = inflate(&edited, usize::MAX).expect("inflates");
+    assert_eq!(
+        inflated,
+        edit_bare(&plain, &[rows_edit()], None).expect("edits")
+    );
+    // Deflated, the first bytes read as no data set: nothing is inferred.
+    assert_eq!(
+        edit_bare(&bare, &[rows_edit()], None),
+        Err(EditError::Read(ParseError::UnrecognizedEncoding {
+            offset: 0
+        }))
+    );
+
+    // Inflation is bounded by the options' limit.
+    let tight = raw().with_limits(Limits::new().with_max_inflated_len(16));
+    let given = EditOptions::new().with_transfer_syntax(DEFLATED);
+    assert_eq!(
+        edit_file_with(&bare, &[rows_edit()], &tight, &given),
+        Err(EditError::Read(ParseError::Decode {
+            offset: 0,
+            source: DecodeError::InflatedSizeExceeded { limit: 16 }
+        }))
+    );
+
+    // After leading group-0002 elements that declare it, the data set is inflated as in a
+    // Part-10 file.
+    let meta = meta_group(LE, Some(DEFLATED));
+    let bare = [meta.clone(), deflate(&plain)].concat();
+    let edited = edit_bare(&bare, &[rows_edit()], None).expect("edits");
+    assert_eq!(&edited[..meta.len()], &meta[..]);
+    let (file, start) = part10(DEFLATED, &plain);
+    let twin = edit(&file, &[rows_edit()]).expect("edits");
+    assert_eq!(&edited[meta.len()..], &twin[start..]);
+}
+
+#[test]
+fn input_that_is_no_data_set_is_refused_as_the_reader_refuses_it() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    let text = b"Patient: DOE^JOHN\nStudy: CT chest\n".repeat(8);
+    let edits = [Edit::remove(at(tags::PATIENT_NAME))];
+    for (input, short) in [(&text[..], false), (&b"DICOM"[..], true)] {
+        assert_eq!(
+            edit_bare(input, &edits, None),
+            Err(EditError::Read(ParseError::UnrecognizedEncoding {
+                offset: 0
+            }))
+        );
+        assert_eq!(
+            dcmkit_parser::read_file_with(input, raw()).err(),
+            Some(ParseError::UnrecognizedEncoding { offset: 0 })
+        );
+        // Without allow_raw, as before: no Part-10 file, whatever transfer syntax is given.
+        let expected = if short {
+            ParseError::Truncated { offset: 5 }
+        } else {
+            ParseError::MissingMagic { offset: 128 }
+        };
+        assert_eq!(
+            edit_file_with(input, &edits, &options(), &edit_options(Some(EXPLICIT))),
+            Err(EditError::Read(expected))
+        );
+    }
+    // A bare data set lacks the Part-10 header: without allow_raw it is no input to edit.
+    let bare = [
+        nested(LE, None),
+        LE.element(tags::PATIENT_COMMENTS, Vr::Lt, &[b'A'; 32]),
+    ]
+    .concat();
+    assert!(bare.len() > 132, "longer than File Preamble and `DICM`");
+    assert_eq!(
+        edit(&bare, &[]),
+        Err(EditError::Read(ParseError::MissingMagic { offset: 128 }))
+    );
+    assert_eq!(edit_bare(&bare, &[], None).as_ref(), Ok(&bare));
+}
+
+#[test]
+fn a_meta_edit_of_a_bare_data_set_without_group_0002_finds_nothing() {
+    // Covers: REQ-PARSE-0014
+    let bare = nested(LE, None);
+    let class = || bytes(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3\0");
+    let class_path = || at(tags::MEDIA_STORAGE_SOP_CLASS_UID);
+    for (edit, path) in [
+        (Edit::replace_meta(class_path(), class()), class_path()),
+        (Edit::remove_meta(class_path()), class_path()),
+        (
+            Edit::insert_meta(TagPath::default(), class()),
+            TagPath::default(),
+        ),
+    ] {
+        for given in [None, Some(EXPLICIT)] {
+            assert_eq!(
+                edit_bare(&bare, std::slice::from_ref(&edit), given),
+                Err(EditError::NotFound { path: path.clone() })
+            );
+        }
+    }
+    // Nor does group 0002 go into the data set, where it would make File Meta Information.
+    assert_eq!(
+        edit_bare(&bare, &[Edit::insert(TagPath::default(), class())], None),
+        Err(EditError::InvalidPath {
+            path: TagPath::default()
+        })
+    );
+}
+
+#[test]
+fn leading_group_0002_elements_are_edited_as_file_meta_information() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    // Explicit VR LE elements declaring Implicit VR LE for the data set, as in a Part-10 file:
+    // the bare data set is the Part-10 twin without File Preamble and `DICM`.
+    let plain = nested(IM, None);
+    let (file, start) = part10(IMPLICIT, &plain);
+    let bare = file[132..].to_vec();
+    let edits = [
+        Edit::replace_meta(
+            at(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+            bytes(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4.5\0"),
+        ),
+        Edit::insert_meta(
+            TagPath::default(),
+            bytes(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"EDITED"),
+        ),
+        rows_edit(),
+    ];
+    let twin = edit(&file, &edits).expect("edits");
+    for given in [None, Some(EXPLICIT), Some(DEFLATED)] {
+        let edited = edit_bare(&bare, &edits, given).expect("edits");
+        assert_eq!(
+            edited,
+            &twin[132..],
+            "{given:?}: as its twin, in the transfer syntax declared"
+        );
+        assert_eq!(
+            field(&edited, 8, ByteOrder::LittleEndian),
+            field(&bare, 8, ByteOrder::LittleEndian) + 4 + 14
+        );
+        check_nested_edit(
+            &bare[start - 132..],
+            &edited[start - 132 + 18..],
+            0,
+            IM,
+            false,
+        );
+    }
+    for protected in [
+        tags::TRANSFER_SYNTAX_UID,
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+    ] {
+        assert_eq!(
+            edit_bare(&bare, &[Edit::remove_meta(at(protected))], None),
+            Err(EditError::ProtectedElement {
+                path: at(protected)
+            })
+        );
+    }
+    // Only group 0002 goes in there.
+    assert_eq!(
+        edit_bare(
+            &bare,
+            &[Edit::insert_meta(TagPath::default(), pn(b"DOE"))],
+            None
+        ),
+        Err(EditError::InvalidPath {
+            path: TagPath::default()
+        })
+    );
+}
+
+#[test]
+fn after_group_0002_naming_no_transfer_syntax_the_data_set_is_inferred_anew_or_given() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    // The group in Implicit VR LE, the data set after it in Explicit VR Big Endian: each
+    // encoding is inferred on its own, as the reader infers them.
+    let meta = meta_group(IM, None);
+    let plain = nested(BE, None);
+    let bare = [meta.clone(), plain.clone()].concat();
+    let class = Edit::replace_meta(
+        at(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+        bytes(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4\0"),
+    );
+    let edited = edit_bare(&bare, &[class, rows_edit()], None).expect("edits");
+    let expected_meta = [
+        IM.group_length(0x0002, field(&meta, 8, ByteOrder::LittleEndian) + 2),
+        IM.element(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4\0"),
+    ]
+    .concat();
+    assert_eq!(&edited[..expected_meta.len()], &expected_meta[..]);
+    assert_eq!(
+        &edited[expected_meta.len()..],
+        edit_bare(&plain, &[rows_edit()], None).expect("edits")
+    );
+    let read = dcmkit_parser::read_file_with(&edited, raw()).expect("reads");
+    assert_eq!(read.meta.transfer_syntax(), Some(BIG_ENDIAN));
+
+    // A transfer syntax given is the data set's where none is inferred.
+    let bare = [meta.clone(), ambiguous()].concat();
+    let name = || Edit::replace(at(tags::PATIENT_NAME), pn(b"ANON"));
+    let offset = u64::try_from(meta.len()).expect("fits");
+    assert_eq!(
+        edit_bare(&bare, &[name()], None),
+        Err(EditError::Read(ParseError::UnrecognizedEncoding { offset }))
+    );
+    assert_eq!(
+        dcmkit_parser::read_file_with(&bare, raw()).err(),
+        Some(ParseError::UnrecognizedEncoding { offset })
+    );
+    let edited = edit_bare(&bare, &[name()], Some(EXPLICIT)).expect("edits");
+    assert_eq!(&edited[..meta.len()], &meta[..]);
+    assert_eq!(
+        &edited[meta.len()..],
+        edit_bare(&ambiguous(), &[name()], Some(EXPLICIT)).expect("edits")
+    );
+}
+
+#[test]
+fn group_0002_naming_an_unsupported_transfer_syntax_is_refused_as_the_reader_refuses_it() {
+    // Covers: REQ-PARSE-0014
+    let uid = LE.element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, b"1.2.3.4\0");
+    let bare = [uid, nested(LE, None)].concat();
+    let expected = ParseError::UnsupportedTransferSyntax {
+        offset: 0,
+        uid: Some("1.2.3.4".into()),
+    };
+    assert_eq!(
+        dcmkit_parser::read_file_with(&bare, raw()).err(),
+        Some(expected.clone())
+    );
+    for given in [None, Some(EXPLICIT)] {
+        assert_eq!(
+            edit_bare(&bare, &[], given),
+            Err(EditError::Read(expected.clone()))
+        );
+    }
+}
+
+#[test]
+fn a_part10_file_is_edited_as_before_whatever_allow_raw_and_the_transfer_syntax_given() {
+    // Covers: REQ-PARSE-0014
+    let class = Edit::replace_meta(
+        at(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+        bytes(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4\0"),
+    );
+    let mut files: Vec<Vec<u8>> = [
+        (EXPLICIT, LE),
+        (BIG_ENDIAN, BE),
+        (IMPLICIT, IM),
+        (DEFLATED, LE),
+    ]
+    .into_iter()
+    .map(|(ts, enc)| part10(ts, &nested(enc, None)).0)
+    .collect();
+    // Damaged: cut short in the data set, and with no File Meta Information Group Length.
+    let whole = files[0].clone();
+    files.push(whole[..whole.len() - 3].to_vec());
+    let mut no_group_length = whole.clone();
+    no_group_length[132..136].copy_from_slice(&[0x02, 0x00, 0x01, 0x00]);
+    files.push(no_group_length);
+    let edit_sets: [&[Edit<'_>]; 4] = [
+        &[],
+        &[rows_edit()],
+        &[class, rows_edit()],
+        &[Edit::remove_meta(at(tags::TRANSFER_SYNTAX_UID))],
+    ];
+    for file in &files {
+        for edits in edit_sets {
+            let before = edit(file, edits);
+            for read in [options(), raw()] {
+                for given in [None, Some(IMPLICIT), Some(BIG_ENDIAN), Some(DEFLATED)] {
+                    assert_eq!(
+                        edit_file_with(file, edits, &read, &edit_options(given)),
+                        before,
+                        "allow_raw {}, given {given:?}",
+                        read.allow_raw
+                    );
+                }
+            }
+        }
+    }
+}
