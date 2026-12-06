@@ -47,7 +47,10 @@ pub enum Trial {
     /// Transfer Syntax UID, not an element after the first with its tag), so that it finds
     /// nothing to aim at only where there are none.
     Meta,
-    /// Several random edits of the data set at once, injected or not as drawn.
+    /// Several random edits of the data set at once, injected or not as drawn. It finds nothing
+    /// to aim at only where the data set has no element an edit may name; where fewer than two of
+    /// the edits go together (one encloses or equals another, or one is refused alone), each is
+    /// checked alone, and the file counted apart.
     Several,
 }
 
@@ -205,6 +208,7 @@ fn describe(outcome: Outcome) -> String {
     match outcome {
         Outcome::NotTaken(reason) => format!("not taken ({reason})"),
         Outcome::NoTarget => "with nothing to aim at".into(),
+        Outcome::FewTogether => "with fewer than two edits that go together".into(),
         Outcome::Unchanged => "unchanged".into(),
         Outcome::Edited => "edited".into(),
         Outcome::Refused(variant) => format!("refused ({variant})"),

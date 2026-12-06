@@ -999,9 +999,14 @@ pub enum Outcome {
     /// one whose File Meta Information the editor refuses whatever the edit (as it must), one
     /// with nothing to inject non-conformance into, or a data set that does not inflate.
     NotTaken(&'static str),
-    /// The file holds nothing the drawn edit can be aimed at (or, for several edits, fewer than
-    /// two of them go together).
+    /// The file holds nothing the drawn edit can be aimed at: no element an edit may name, for a
+    /// replacement or removal. Of several edits, one or more found nothing so, and fewer than two
+    /// go together.
     NoTarget,
+    /// Of several edits, each aimed at something, fewer than two go together: the others enclose
+    /// or equal one kept before them, or the editor refused them alone (as the oracle works out it
+    /// must). Each was checked alone; none were made together.
+    FewTogether,
     /// The edit changes nothing, and the file came back byte for byte.
     Unchanged,
     /// The file was edited, and the output differs from it in the edited elements and the
@@ -1139,6 +1144,10 @@ pub fn run(
 /// each alone; then has the editor make the edits that go alone in one call, and checks the
 /// result: each length field enclosing several edits grown by the sum of their changes, and each
 /// element replaced or inserted found at its own path when the output is walked again.
+///
+/// Where fewer than two edits go together, none are made together: the outcome is
+/// [`Outcome::NoTarget`] if a draw found nothing to aim at (the file has no element an edit may
+/// name), else [`Outcome::FewTogether`].
 pub fn run_many(
     bytes: &[u8],
     injected: Option<u64>,
@@ -1154,8 +1163,12 @@ pub fn run_many(
     // Each edit that goes alone and goes with those before it, with its change in size and the
     // fields enclosing it.
     let mut kept: Vec<(Aimed<'_>, i64)> = Vec::new();
+    // Whether a draw found nothing to aim at, as only a file with no element an edit may name
+    // gives.
+    let mut no_target = false;
     for draw in draws {
         let Some(aimed) = aim(draw, stream, &set, meta) else {
+            no_target = true;
             continue;
         };
         if kept.iter().any(|(other, _)| aimed.conflicts_with(other)) {
@@ -1172,7 +1185,11 @@ pub fn run_many(
         }
     }
     if kept.len() < 2 {
-        return Ok(Outcome::NoTarget);
+        return Ok(if no_target {
+            Outcome::NoTarget
+        } else {
+            Outcome::FewTogether
+        });
     }
     let edited: Vec<usize> = kept
         .iter()
@@ -1278,7 +1295,7 @@ mod tests {
     use dcmkit_core::Tag;
     use dcmkit_dictionary::{tags, uids};
 
-    use super::{Draw, Outcome, Subject, aim, check, run};
+    use super::{Draw, Outcome, Subject, aim, check, run, run_many};
 
     fn seed(name: &str) -> Vec<u8> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1533,5 +1550,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A draw of `kind` with `target`, whose value is made from `1.2.5`.
+    fn draw(kind: u8, target: usize) -> Draw {
+        Draw {
+            kind,
+            target,
+            value: b"1.2.5".to_vec(),
+            tag: 0,
+        }
+    }
+
+    /// Several edits that each aim at something, but of which fewer than two go together, are
+    /// [`Outcome::FewTogether`], not [`Outcome::NoTarget`]: two replacements of the one element a
+    /// path names in the data set, wherever they fall, aim at the same element.
+    #[test]
+    fn edits_that_do_not_go_together_are_told_apart_from_no_target() {
+        let file = one_nameable_dataset_element();
+        for first in TARGETS {
+            for second in TARGETS {
+                let draws = [draw(0, first), draw(1, second)];
+                let outcome = run_many(&file, None, false, &draws);
+                assert_eq!(
+                    outcome,
+                    Ok(Outcome::FewTogether),
+                    "targets {first}, {second}"
+                );
+            }
+        }
+        // Two that go together are made together.
+        let file = part10(
+            &[
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            &[
+                ui(tags::SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::STUDY_INSTANCE_UID, "1.2.4"),
+            ],
+        );
+        let draws = [draw(0, 0), draw(0, usize::MAX)];
+        assert_eq!(run_many(&file, None, false, &draws), Ok(Outcome::Edited));
+    }
+
+    /// Several edits of a data set with no element an edit may name are [`Outcome::NoTarget`],
+    /// even where an insertion among them finds a place: the replacements and removals find
+    /// nothing to aim at.
+    #[test]
+    fn several_edits_of_a_dataset_with_no_element_find_nothing_to_aim_at() {
+        let file = part10(
+            &[
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            &[],
+        );
+        let draws = [draw(0, 0), draw(1, usize::MAX)];
+        assert_eq!(run_many(&file, None, false, &draws), Ok(Outcome::NoTarget));
+        let draws = [draw(2, 0), draw(1, usize::MAX)];
+        assert_eq!(run_many(&file, None, false, &draws), Ok(Outcome::NoTarget));
     }
 }
