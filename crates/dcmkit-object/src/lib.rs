@@ -69,7 +69,10 @@ mod text;
 pub use builder::DatasetBuilder;
 pub use charset::{CharsetError, CodeExtensions, SpecificCharacterSet};
 pub use dataset::Dataset;
-pub use date_time::{Date, DateTime, Fraction, Time, UtcOffset};
+pub use date_time::{
+    Date, DateTime, DateTimeConversionError, DateTimePrecision, Fraction, Time, TimePrecision,
+    UtcOffset,
+};
 pub use deferred::{ByteRange, DeferredPixelData, DeferredValue};
 pub use element::{DataElement, Value, ValueError};
 pub use encapsulated::EncapsulatedPixelData;
