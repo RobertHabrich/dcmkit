@@ -11,9 +11,12 @@
 //!   and back (REQ-PARSE-0010). `--parity` also compares our `dcmkit dump` listing with DCMTK's
 //!   (`$DCMTK_DCMDUMP`, else `dcmdump` on the PATH), text as stored, and then decoded under the
 //!   Specific Character Set with `dcmdump +U8`'s (see `parity` for the files that conversion
-//!   refuses, which are exempt). `--report` prints what each file actually
-//!   did, for writing or reviewing manifest entries, and never fails. Every good Part-10 file is
-//!   also cut short and damaged at a few offsets, and must read up to the defect with a
+//!   refuses, which are exempt). `--parity` also compares the DICOM JSON Model as
+//!   `dcmkit dump --format json` writes it with DCMTK's `dcm2json` (`$DCMTK_DCM2JSON`, else
+//!   beside `$DCMTK_DCMDUMP`, else on the PATH), as JSON values (see `json_parity`, also for the files whose
+//!   encapsulated Pixel Data is cut off first, and those exempt). `--report` prints what each
+//!   file actually did, for writing or reviewing manifest entries, and never fails. Every good
+//!   Part-10 file is also cut short and damaged at a few offsets, and must read up to the defect with a
 //!   recovering read (REQ-PARSE-0012). Every file that parses is also encoded as the DICOM JSON
 //!   Model, leniently and lossless, which must succeed and give a JSON object (REQ-OBJ-0013), and
 //!   decoded back to the same elements, encoding to the same text again (REQ-OBJ-0015); see
@@ -41,6 +44,7 @@ mod check;
 mod edit;
 mod fetch;
 mod interop;
+mod json_parity;
 mod json_trip;
 mod manifest;
 mod parity;
@@ -99,6 +103,7 @@ fn main() -> ExitCode {
                 parity: args.iter().any(|a| a == "--parity"),
                 report: args.iter().any(|a| a == "--report"),
                 dcmdump: std::env::var("DCMTK_DCMDUMP").unwrap_or_else(|_| "dcmdump".into()),
+                dcm2json: json_parity::program(),
                 dcmkit: raw_dump::program(),
                 interop,
             };
@@ -127,6 +132,8 @@ struct TestOptions {
     parity: bool,
     report: bool,
     dcmdump: String,
+    /// DCMTK's `dcm2json`, for the DICOM JSON Model's parity.
+    dcm2json: String,
     /// The `dcmkit` binary, for `dump --raw`.
     dcmkit: PathBuf,
     /// Where to keep the files written, and what reads them, under `--interop`.
@@ -152,6 +159,7 @@ fn test(
     let mut json = JsonTally::default();
     let mut edits = edit::Tally::default();
     let mut decoded = DecodedTally::default();
+    let mut dcm2json = Dcm2jsonTally::default();
     let mut raw = raw_dump::Tally::default();
     let mut outputs = match &options.interop {
         Some(interop) => match interop::Outputs::new(&interop.dir) {
@@ -240,6 +248,14 @@ fn test(
         if let Some(found) = dump.as_ref().and_then(|dump| dump.decoded.as_ref()) {
             decoded.count(&entry.id, found);
         }
+        let json_parity = if options.parity {
+            dcm2json_parity(entry, &outcome, &bytes, &path, options, &mut problems)
+        } else {
+            None
+        };
+        if let Some(found) = &json_parity {
+            dcm2json.count(entry, found);
+        }
         if options.report {
             report(
                 entry,
@@ -247,6 +263,7 @@ fn test(
                 roundtrip.as_ref(),
                 dump.as_ref(),
                 json_findings.as_ref(),
+                json_parity.as_ref(),
             );
         }
         tally.count(entry, &outcome, problems.is_empty());
@@ -264,6 +281,7 @@ fn test(
     }
     if options.parity {
         decoded.print();
+        dcm2json.print();
     }
     let whole = entries.len() == manifest.files.len();
     if whole && !options.report {
@@ -278,6 +296,10 @@ fn test(
         let stale = decoded.stale();
         if options.parity && !stale.is_empty() {
             failures.push(("decoded dump parity".into(), stale));
+        }
+        let stale = dcm2json.stale();
+        if options.parity && !stale.is_empty() {
+            failures.push(("dcm2json parity".into(), stale));
         }
     }
     if let (Some(outputs), Some(interop)) = (&outputs, &options.interop) {
@@ -423,6 +445,102 @@ fn dump_parity(
     Some(Dump { result, decoded })
 }
 
+/// Compares our DICOM JSON with `dcm2json`'s, for the entry's `expect.dcm2json` or the report.
+/// Returns the comparison's result when it ran: on every file that parses.
+fn dcm2json_parity(
+    entry: &Entry,
+    outcome: &Outcome<'_>,
+    bytes: &[u8],
+    path: &Path,
+    options: &TestOptions,
+    problems: &mut Vec<String>,
+) -> Option<json_parity::Outcome> {
+    let Outcome::Parsed(file) = outcome else {
+        return None;
+    };
+    let corrections = match entry.class {
+        Class::Good => parity::Corrections::None,
+        Class::Bad => parity::Corrections::Allowed,
+    };
+    let result = json_parity::check(&options.dcm2json, file, bytes, path, corrections);
+    if !options.report {
+        match (&entry.expect.dcm2json, &result) {
+            (None, json_parity::Outcome::Differs(diff)) => {
+                problems.push(format!("dcm2json parity: {diff}"));
+            }
+            (Some(_), json_parity::Outcome::Parity | json_parity::Outcome::Exempt(..)) => {
+                problems.push(format!(
+                    "dcm2json parity now holds ({}): remove the skip",
+                    result.describe()
+                ));
+            }
+            _ => {}
+        }
+    }
+    Some(result)
+}
+
+/// What the comparisons with DCMTK's `dcm2json` came to, over all files.
+#[derive(Default)]
+struct Dcm2jsonTally {
+    parity: usize,
+    differs: usize,
+    skipped: usize,
+    /// The files each exemption excused, by its index in `json_parity::EXEMPTIONS`, with
+    /// DCMTK's reason.
+    exempt: [Vec<(String, String)>; json_parity::EXEMPTIONS.len()],
+}
+
+impl Dcm2jsonTally {
+    fn count(&mut self, entry: &Entry, outcome: &json_parity::Outcome) {
+        match outcome {
+            json_parity::Outcome::Parity => self.parity += 1,
+            json_parity::Outcome::Differs(_) if entry.expect.dcm2json.is_some() => {
+                self.skipped += 1;
+            }
+            json_parity::Outcome::Differs(_) => self.differs += 1,
+            json_parity::Outcome::Exempt(exemption, reason) => {
+                if let Some(index) = json_parity::EXEMPTIONS.iter().position(|e| e == exemption) {
+                    self.exempt[index].push((entry.id.clone(), reason.clone()));
+                }
+            }
+        }
+    }
+
+    fn print(&self) {
+        println!(
+            "DICOM JSON Model against dcm2json: {} file(s) at parity, {} differ, {} skipped \
+             (expect.dcm2json), {} that dcm2json refuses:",
+            self.parity,
+            self.differs,
+            self.skipped,
+            self.exempt.iter().map(Vec::len).sum::<usize>()
+        );
+        for (exemption, files) in json_parity::EXEMPTIONS.iter().zip(&self.exempt) {
+            println!("  {} exempt as {}", files.len(), exemption.name);
+            for (id, reason) in files {
+                println!("    {id}: {reason}");
+            }
+        }
+    }
+
+    /// The failures for the exemptions that excused no file, in a run over the whole corpus.
+    fn stale(&self) -> Vec<String> {
+        json_parity::EXEMPTIONS
+            .iter()
+            .zip(&self.exempt)
+            .filter(|(_, files)| files.is_empty())
+            .map(|(exemption, _)| {
+                format!(
+                    "the dcm2json comparison's exemption \"{}\" no longer holds: no file of the \
+                     corpus needs it; remove it",
+                    exemption.name
+                )
+            })
+            .collect()
+    }
+}
+
 /// What the comparisons with DCMTK's listing came to.
 struct Dump {
     /// Of the undecoded listing with `dcmdump`'s.
@@ -510,6 +628,7 @@ fn report(
     roundtrip: Option<&roundtrip::Outcome>,
     dump: Option<&Dump>,
     json: Option<&json_trip::Findings>,
+    dcm2json: Option<&json_parity::Outcome>,
 ) {
     let transfer_syntax = match outcome {
         Outcome::Parsed(file) => check::transfer_syntax_keyword(file).unwrap_or("?"),
@@ -523,8 +642,12 @@ fn report(
         Outcome::Failed(..) => "-".to_owned(),
     };
     let json = json.map_or_else(|| "-".to_owned(), json_trip::Findings::describe);
+    let dcm2json = dcm2json.map_or_else(
+        || "-".to_owned(),
+        |outcome| outcome.describe().replace('\n', " | "),
+    );
     println!(
-        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}\t{warnings}\t{json}",
+        "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}\t{warnings}\t{json}\t{dcm2json}",
         entry.id,
         outcome.describe()
     );
@@ -645,8 +768,64 @@ impl Tally {
 
 #[cfg(test)]
 mod tests {
-    use super::DecodedTally;
+    use super::{Dcm2jsonTally, DecodedTally};
+    use crate::json_parity::{self, Outcome, UNDECLARED_CHARACTER_SET};
+    use crate::manifest::{Class, Dcm2jsonExpect, Entry, Expect, ParseExpect, ReadMode};
     use crate::parity::{Decoded, UNDEFINED_BYTES, UNSUPPORTED_CHARACTER_SET};
+
+    fn entry(id: &str, skip: bool) -> Entry {
+        Entry {
+            id: id.to_owned(),
+            source: "s".to_owned(),
+            path: id.to_owned(),
+            sha256: String::new(),
+            class: Class::Good,
+            read: ReadMode::Part10,
+            transfer_syntax: None,
+            features: Vec::new(),
+            note: None,
+            expect: Expect {
+                parse: ParseExpect::Error {
+                    error: "X".to_owned(),
+                    issue: None,
+                },
+                dump: None,
+                roundtrip: None,
+                json: None,
+                dcm2json: skip.then(|| Dcm2jsonExpect {
+                    skip: "why".to_owned(),
+                    issue: None,
+                }),
+            },
+        }
+    }
+
+    #[test]
+    fn a_dcm2json_exemption_that_excuses_no_file_is_stale() {
+        let mut tally = Dcm2jsonTally::default();
+        tally.count(&entry("a", false), &Outcome::Parity);
+        tally.count(&entry("b", false), &Outcome::Differs("x".into()));
+        tally.count(&entry("c", true), &Outcome::Differs("x".into()));
+        assert_eq!((tally.parity, tally.differs, tally.skipped), (1, 1, 1));
+        assert_eq!(tally.stale().len(), 2);
+        tally.count(
+            &entry("d", false),
+            &Outcome::Exempt(&UNDECLARED_CHARACTER_SET, "why".into()),
+        );
+        let stale = tally.stale();
+        assert_eq!(stale.len(), 1, "{stale:?}");
+        assert!(
+            stale[0].contains(json_parity::UNSUPPORTED_CHARACTER_SET.name),
+            "{stale:?}"
+        );
+        tally.count(
+            &entry("e", false),
+            &Outcome::Exempt(&json_parity::UNSUPPORTED_CHARACTER_SET, "why".into()),
+        );
+        assert_eq!(tally.stale(), Vec::<String>::new());
+        assert_eq!(tally.exempt[0], [("e".to_owned(), "why".to_owned())]);
+        assert_eq!(tally.exempt[1], [("d".to_owned(), "why".to_owned())]);
+    }
 
     #[test]
     fn a_decoded_exemption_that_excuses_no_file_is_stale() {

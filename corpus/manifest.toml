@@ -4,7 +4,7 @@
 # SHA-256; nothing here is vendored. `cargo xtask corpus test [--parity]` checks each file
 # against `expect`. Edit by hand; keep entries grouped by source and sorted by path.
 
-schema = 4
+schema = 5
 
 [sources.pydicom]
 repo = "https://github.com/pydicom/pydicom"

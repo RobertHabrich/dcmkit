@@ -301,9 +301,10 @@ impl Tools {
     pub fn from_env(root: &Path) -> Self {
         let dcmdump_var = std::env::var("DCMTK_DCMDUMP").ok();
         let dcmftest = std::env::var("DCMTK_DCMFTEST").unwrap_or_else(|_| {
-            dcmdump_var
-                .as_deref()
-                .map_or_else(|| "dcmftest".to_owned(), beside_dcmdump)
+            dcmdump_var.as_deref().map_or_else(
+                || "dcmftest".to_owned(),
+                |dcmdump| beside_dcmdump(dcmdump, "dcmftest"),
+            )
         });
         let python = std::env::var("PYTHON").map_err(|_| ()).or_else(|()| {
             ["python3", "python"]
@@ -333,7 +334,7 @@ pub fn absolute(path: &Path) -> PathBuf {
 
 /// `program` made absolute if it names a path, so that it runs from any directory; a bare name is
 /// looked up on the PATH, and stays as it is.
-fn absolute_program(program: &str) -> String {
+pub(crate) fn absolute_program(program: &str) -> String {
     if Path::new(program).components().count() > 1 {
         absolute(Path::new(program)).to_string_lossy().into_owned()
     } else {
@@ -341,10 +342,10 @@ fn absolute_program(program: &str) -> String {
     }
 }
 
-/// The `dcmftest` in the directory of `dcmdump`, with its extension.
-fn beside_dcmdump(dcmdump: &str) -> String {
+/// The DCMTK `tool` in the directory of `dcmdump`, with its extension.
+pub(crate) fn beside_dcmdump(dcmdump: &str, tool: &str) -> String {
     let path = Path::new(dcmdump);
-    let mut beside = path.with_file_name("dcmftest");
+    let mut beside = path.with_file_name(tool);
     if let Some(extension) = path.extension() {
         beside.set_extension(extension);
     }
@@ -1127,7 +1128,7 @@ mod tests {
     fn finds_dcmftest_beside_dcmdump() {
         // `\` separates path components only on Windows.
         if cfg!(windows) {
-            let found = beside_dcmdump(r"C:\dcmtk\bin\dcmdump.exe");
+            let found = beside_dcmdump(r"C:\dcmtk\bin\dcmdump.exe", "dcmftest");
             assert_eq!(
                 std::path::Path::new(&found).file_name().unwrap(),
                 "dcmftest.exe"
@@ -1135,14 +1136,14 @@ mod tests {
             assert!(found.starts_with(r"C:\dcmtk\bin"));
         }
         assert_eq!(
-            std::path::PathBuf::from(beside_dcmdump("/opt/dcmtk/bin/dcmdump.exe")),
+            std::path::PathBuf::from(beside_dcmdump("/opt/dcmtk/bin/dcmdump.exe", "dcmftest")),
             std::path::Path::new("/opt/dcmtk/bin").join("dcmftest.exe")
         );
         assert_eq!(
-            std::path::PathBuf::from(beside_dcmdump("/opt/dcmtk/bin/dcmdump")),
-            std::path::Path::new("/opt/dcmtk/bin").join("dcmftest")
+            std::path::PathBuf::from(beside_dcmdump("/opt/dcmtk/bin/dcmdump", "dcm2json")),
+            std::path::Path::new("/opt/dcmtk/bin").join("dcm2json")
         );
-        assert_eq!(beside_dcmdump("dcmdump"), "dcmftest");
+        assert_eq!(beside_dcmdump("dcmdump", "dcmftest"), "dcmftest");
     }
 
     #[test]
