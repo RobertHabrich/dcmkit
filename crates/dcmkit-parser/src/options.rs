@@ -77,7 +77,13 @@ pub struct ReadOptions {
     /// [`stopped_at`](crate::RecoveredFile::stopped_at) stays `None`, since a stop asked for is no
     /// defect. With fewer than four bytes left there is no tag to look at, and reading carries on
     /// as it would without this option. The File Meta Information is never stopped; the inflated
-    /// stream of a deflated data set is.
+    /// stream of a deflated data set is. With this option set, what follows a deflated data set's
+    /// `deflate` stream is not checked against PS3.5 Annex A.5 either, whether or not the stop is
+    /// reached: no [`WarningKind::MissingDeflatePad`] or [`WarningKind::DataAfterDeflateStream`]
+    /// is reported.
+    ///
+    /// [`WarningKind::MissingDeflatePad`]: dcmkit_encoding::WarningKind::MissingDeflatePad
+    /// [`WarningKind::DataAfterDeflateStream`]: dcmkit_encoding::WarningKind::DataAfterDeflateStream
     ///
     /// The encoding of a bare data set ([`allow_raw`](Self::allow_raw)) is inferred first, from
     /// its first elements whatever this tag is, so a defect within them can still make it
