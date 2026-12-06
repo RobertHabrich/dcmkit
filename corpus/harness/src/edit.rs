@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dcmkit_edit_oracle::{Draw, Outcome, Random, no_edit, run, run_many};
+use dcmkit_edit_oracle::{Draw, Form, Outcome, Random, no_edit, run, run_many};
 
 /// The trials each file gets, in order.
 pub const TRIALS: [Trial; 6] = [
@@ -78,24 +78,30 @@ impl Trial {
     /// Runs the trial on `bytes`, drawing from `random`.
     fn run(self, bytes: &[u8], random: &mut Random) -> Result<Outcome, String> {
         match self {
-            Self::NoEdit => no_edit(bytes),
+            Self::NoEdit => no_edit(bytes, Form::Part10),
             Self::Itself => {
                 let draw = Draw {
                     kind: 3,
                     ..Draw::random(random)
                 };
-                run(bytes, None, false, &draw)
+                run(bytes, Form::Part10, None, false, &draw)
             }
-            Self::Dataset => run(bytes, None, false, &Draw::random(random)),
+            Self::Dataset => run(bytes, Form::Part10, None, false, &Draw::random(random)),
             Self::Injected => {
                 let seed = random.next_u64();
-                run(bytes, Some(seed), false, &Draw::random(random))
+                run(
+                    bytes,
+                    Form::Part10,
+                    Some(seed),
+                    false,
+                    &Draw::random(random),
+                )
             }
-            Self::Meta => run(bytes, None, true, &Draw::random(random)),
+            Self::Meta => run(bytes, Form::Part10, None, true, &Draw::random(random)),
             Self::Several => {
                 let injected = (random.below(2) == 1).then(|| random.next_u64());
                 let draws: Vec<Draw> = (0..SEVERAL).map(|_| Draw::random(random)).collect();
-                run_many(bytes, injected, false, &draws)
+                run_many(bytes, Form::Part10, injected, false, &draws)
             }
         }
     }

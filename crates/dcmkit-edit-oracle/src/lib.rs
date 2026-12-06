@@ -4,6 +4,8 @@
 //! several edits at once must change each length they share by the sum of theirs; and with no
 //! edit, or an edit that changes nothing, the file must come back byte for byte. Each file may be
 //! taken with non-conformant encodings injected first: an unexpected VR, an odd value length.
+//! And each may be edited as a bare data set derived from it ([`Form::Bare`], REQ-PARSE-0007), as
+//! the editor takes one with `ReadOptions::allow_raw`: the same must hold of it.
 //!
 //! The check does not trust the editor: it walks input and output with the token reader itself,
 //! works out which length fields enclose the edit, and compares the bytes.
@@ -25,9 +27,10 @@ use dcmkit_encoding::{
     ByteOrder, Length, TransferSyntax, deflate, inflate, padding_for, swap_value_bytes,
     swap_word_size, uses_long_length_form,
 };
-use dcmkit_object::{DataElement, Dataset, Value};
+use dcmkit_object::{DataElement, Dataset, Origin, Value};
 use dcmkit_parser::{
-    Edit, EditError, PathStep, ReadOptions, TagPath, Token, TokenReader, edit_file,
+    Edit, EditError, EditOptions, ParseError, PathStep, ReadOptions, TagPath, Token, TokenReader,
+    edit_file, edit_file_with, read_file_recovering,
 };
 
 /// Where the File Meta Information starts, and where its Group Length's value is.
@@ -1020,13 +1023,84 @@ pub enum Outcome {
     NotChecked(&'static str),
 }
 
-/// A file, ready to be edited: its bytes, and the stream an edit of its data set, or of its File
-/// Meta Information if `meta`, is checked on, with its offsets.
+/// The form a file is edited in: as it is, or as a bare data set derived from it
+/// (REQ-PARSE-0007), which the editor takes with [`ReadOptions::allow_raw`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Form {
+    /// The Part-10 file as it is.
+    Part10,
+    /// The file without its File Preamble and `DICM` prefix and, unless `keep_meta`, without its
+    /// File Meta Information: the data set alone, or led by the group-0002 elements of the File
+    /// Meta Information, which then declare its transfer syntax.
+    Bare {
+        /// Whether the File Meta Information is kept, as the leading group-0002 elements.
+        keep_meta: bool,
+        /// Whether the editor is given the file's transfer syntax
+        /// ([`EditOptions::transfer_syntax`]) rather than inferring it from the first elements.
+        given: bool,
+    },
+}
+
+impl Form {
+    /// Every form: the file as it is, and each bare one.
+    pub const ALL: [Self; 5] = [
+        Self::Part10,
+        Self::Bare {
+            keep_meta: false,
+            given: false,
+        },
+        Self::Bare {
+            keep_meta: false,
+            given: true,
+        },
+        Self::Bare {
+            keep_meta: true,
+            given: false,
+        },
+        Self::Bare {
+            keep_meta: true,
+            given: true,
+        },
+    ];
+}
+
+/// Why a file is not edited in a form: an [`Outcome`] it comes to as it is, or what is wrong.
+#[derive(Debug)]
+enum Skip {
+    Outcome(Outcome),
+    Problem(String),
+}
+
+impl Skip {
+    fn outcome(self) -> Result<Outcome, String> {
+        match self {
+            Self::Outcome(outcome) => Ok(outcome),
+            Self::Problem(problem) => Err(problem),
+        }
+    }
+}
+
+impl From<&'static str> for Skip {
+    fn from(reason: &'static str) -> Self {
+        Self::Outcome(Outcome::NotTaken(reason))
+    }
+}
+
+/// A file, ready to be edited: the bytes the editor is given, and the stream an edit of its data
+/// set, or of its File Meta Information if `meta`, is checked on, with its offsets.
 struct Subject {
+    /// The input: the Part-10 file, or its bare form.
     bytes: Vec<u8>,
-    meta_end: usize,
+    /// How the editor reads `bytes`, and is told their transfer syntax.
+    read: ReadOptions,
+    options: EditOptions,
+    /// Where the File Meta Information starts in `bytes`, and where it ends, if it is there.
+    meta_span: Option<(usize, usize)>,
+    /// Where the data set starts in `bytes`.
+    dataset_start: usize,
+    /// The data set's transfer syntax.
     ts: TransferSyntax,
-    /// The bytes edits are checked on: the file's, or its inflated data set.
+    /// The bytes edits are checked on: the input, or its inflated data set.
     stream: Vec<u8>,
     /// Where in `stream` the part edited starts.
     base: usize,
@@ -1036,8 +1110,9 @@ struct Subject {
 }
 
 impl Subject {
-    /// `original`, injected with `seed` if given, if it is an editable Part-10 file; else why not.
-    fn new(original: &[u8], injected: Option<u64>, meta: bool) -> Result<Self, &'static str> {
+    /// `original`, injected with `seed` if given, in `form`, if it is an editable Part-10 file
+    /// whose `form` the oracle can lay out; else why not.
+    fn new(original: &[u8], form: Form, injected: Option<u64>, meta: bool) -> Result<Self, Skip> {
         layout(original).ok_or("no File Meta Information laid out")?;
         let bytes = match injected {
             Some(seed) => inject(original, seed).ok_or("nothing to inject")?,
@@ -1046,21 +1121,157 @@ impl Subject {
         let (meta_end, ts) = layout(&bytes).ok_or("no File Meta Information laid out")?;
         // A file whose File Meta Information does not read is refused whatever the edit.
         edit_file(&bytes, &[], &ReadOptions::new()).map_err(|_| "refused unedited")?;
-        let (stream, base, end) = if meta {
-            (bytes.clone(), META_START, meta_end)
+        let mut subject = match form {
+            Form::Part10 => Self {
+                bytes,
+                read: ReadOptions::new(),
+                options: EditOptions::new(),
+                meta_span: Some((META_START, meta_end)),
+                dataset_start: meta_end,
+                ts,
+                stream: Vec::new(),
+                base: 0,
+                end: 0,
+                meta,
+            },
+            Form::Bare { keep_meta, given } => {
+                Self::bare(&bytes, meta_end, ts, keep_meta, given, meta)?
+            }
+        };
+        let (stream, base, end) = match (meta, subject.meta_span) {
+            (true, Some((start, end))) => (subject.bytes.clone(), start, end),
+            // No File Meta Information to edit: an edit of it must find nothing.
+            (true, None) => (Vec::new(), 0, 0),
+            (false, _) => {
+                let (stream, base) =
+                    dataset_stream(&subject.bytes, subject.dataset_start, subject.ts)
+                        .ok_or("data set does not inflate")?;
+                let end = stream.len();
+                (stream, base, end)
+            }
+        };
+        (subject.stream, subject.base, subject.end) = (stream, base, end);
+        Ok(subject)
+    }
+
+    /// The bare form of the Part-10 file `bytes`, whose data set starts at `meta_end` in `ts`:
+    /// without File Meta Information unless `keep_meta`, its transfer syntax given if `given`.
+    ///
+    /// Which encoding the editor must find for the first elements, and so where any File Meta
+    /// Information ends, is the reader's to say ([`read_file_recovering`], with
+    /// [`ReadOptions::allow_raw`]): a form it does not read as written — leading group-0002
+    /// elements that are not the File Meta Information, or File Meta Information whose encoding
+    /// it does not infer — is not taken. A data set whose encoding it infers is edited in that
+    /// one; one whose encoding it does not infer, and is not given, must be refused with
+    /// [`ParseError::UnrecognizedEncoding`], as the reader refuses it.
+    fn bare(
+        bytes: &[u8],
+        meta_end: usize,
+        ts: TransferSyntax,
+        keep_meta: bool,
+        given: bool,
+        meta: bool,
+    ) -> Result<Self, Skip> {
+        let start = if keep_meta { META_START } else { meta_end };
+        let input = bytes[start..].to_vec();
+        let dataset_start = meta_end - start;
+        let read = ReadOptions::new().with_allow_raw(true);
+        let options = if given {
+            EditOptions::new().with_transfer_syntax(ts)
         } else {
-            let (stream, base) =
-                dataset_stream(&bytes, meta_end, ts).ok_or("data set does not inflate")?;
-            let end = stream.len();
-            (stream, base, end)
+            EditOptions::new()
+        };
+        let view = read_file_recovering(&input, read);
+        let first_group = |order: ByteOrder| {
+            let pair: [u8; 2] = input
+                .get(dataset_start..dataset_start + 2)?
+                .try_into()
+                .ok()?;
+            Some(match order {
+                ByteOrder::LittleEndian => u16::from_le_bytes(pair),
+                ByteOrder::BigEndian => u16::from_be_bytes(pair),
+            })
+        };
+        let data_ts = if keep_meta {
+            // The File Meta Information read as written: group-0002 elements in Explicit VR
+            // Little Endian (PS3.10 §7.1), declaring the data set's transfer syntax, and a data
+            // set that does not begin with group 0002 too.
+            let written = Origin::Raw {
+                inferred: TransferSyntax::ExplicitVrLittleEndian,
+                meta_group: true,
+                transfer_syntax_declared: true,
+            };
+            let as_written = view.as_ref().is_ok_and(|file| {
+                file.file.origin == written && file.file.meta.transfer_syntax() == Some(ts)
+            });
+            let group_0002_only = walk(
+                &input[..dataset_start],
+                0,
+                TransferSyntax::ExplicitVrLittleEndian,
+            )
+            .elements
+            .iter()
+            .all(|node| node.tag.group == 0x0002);
+            if !as_written || !group_0002_only || first_group(ByteOrder::LittleEndian) == Some(2) {
+                return Err("bare form not read as written".into());
+            }
+            ts
+        } else {
+            match &view {
+                Ok(file)
+                    if matches!(
+                        file.file.origin,
+                        Origin::Raw {
+                            meta_group: true,
+                            ..
+                        }
+                    ) =>
+                {
+                    return Err("bare data set begins with group 0002".into());
+                }
+                Ok(_) if given => ts,
+                Ok(file) => file
+                    .file
+                    .meta
+                    .transfer_syntax()
+                    .ok_or("bare data set of no transfer syntax")?,
+                // The editor reads the first elements in the transfer syntax given.
+                Err(ParseError::UnrecognizedEncoding { .. }) if given => {
+                    if !ts.is_deflated() && first_group(ts.byte_order()) == Some(2) {
+                        return Err("bare data set begins with group 0002".into());
+                    }
+                    ts
+                }
+                Err(ParseError::UnrecognizedEncoding { offset: 0 }) => {
+                    let refused = edit_file_with(&input, &[], &read, &options);
+                    let must = Err(EditError::Read(ParseError::UnrecognizedEncoding {
+                        offset: 0,
+                    }));
+                    if refused != must {
+                        return Err(Skip::Problem(format!(
+                            "a bare data set that does not infer: {refused:?} where {must:?} \
+                             was expected"
+                        )));
+                    }
+                    return Err(Skip::Outcome(Outcome::Refused("UnrecognizedEncoding")));
+                }
+                Err(error) => {
+                    return Err(Skip::Problem(format!(
+                        "the bare form does not read: {error}"
+                    )));
+                }
+            }
         };
         Ok(Self {
-            bytes,
-            meta_end,
-            ts,
-            stream,
-            base,
-            end,
+            bytes: input,
+            read,
+            options,
+            meta_span: keep_meta.then_some((0, dataset_start)),
+            dataset_start,
+            ts: data_ts,
+            stream: Vec::new(),
+            base: 0,
+            end: 0,
             meta,
         })
     }
@@ -1076,29 +1287,43 @@ impl Subject {
     }
 
     /// Applies `edits`, giving the editor's answer as the stream it is checked on; `Err` if an
-    /// edit of a deflated data set changes the File Meta Information or does not inflate.
+    /// edit of a deflated data set changes what comes before it or does not inflate.
     fn edit(&self, edits: &[Edit<'_>]) -> Result<Result<Vec<u8>, EditError>, String> {
-        let edited = match edit_file(&self.bytes, edits, &ReadOptions::new()) {
+        let edited = match edit_file_with(&self.bytes, edits, &self.read, &self.options) {
             Ok(edited) => edited,
             Err(error) => return Ok(Err(error)),
         };
         if self.meta || !self.ts.is_deflated() {
             return Ok(Ok(edited));
         }
-        let meta_end = self.meta_end;
+        let start = self.dataset_start;
         ensure!(
-            edited.get(..meta_end) == self.bytes.get(..meta_end),
+            edited.get(..start) == self.bytes.get(..start),
             "an edit of the data set changed the File Meta Information"
         );
-        let inflated = inflate(&edited[meta_end..], usize::MAX)
+        let inflated = inflate(&edited[start..], usize::MAX)
             .map_err(|error| format!("the edited data set does not inflate: {error}"))?;
         Ok(Ok(inflated))
     }
 }
 
-/// Edits `bytes` as the editor must without edits: it comes back byte for byte, or, only if it
-/// does not read as a Part-10 file up to its data set, is refused with [`EditError::Read`].
-pub fn no_edit(bytes: &[u8]) -> Result<Outcome, String> {
+/// Edits `bytes` in `form` as the editor must without edits: it comes back byte for byte, or,
+/// only if it does not read as a Part-10 file up to its data set, is refused with
+/// [`EditError::Read`]. A bare form is checked where the oracle takes it (see [`run`]).
+pub fn no_edit(bytes: &[u8], form: Form) -> Result<Outcome, String> {
+    if form != Form::Part10 {
+        let subject = match Subject::new(bytes, form, None, false) {
+            Ok(subject) => subject,
+            Err(skip) => return skip.outcome(),
+        };
+        let edited = edit_file_with(&subject.bytes, &[], &subject.read, &subject.options);
+        ensure!(
+            edited.as_ref() == Ok(&subject.bytes),
+            "without edits, the bare data set does not come back as it was: {:?}",
+            edited.err()
+        );
+        return Ok(Outcome::Unchanged);
+    }
     match edit_file(bytes, &[], &ReadOptions::new()) {
         Ok(edited) => {
             ensure!(
@@ -1119,19 +1344,47 @@ pub fn no_edit(bytes: &[u8]) -> Result<Outcome, String> {
     }
 }
 
-/// Aims `draw` at `bytes` — at its File Meta Information if `meta`, else its data set; with
-/// non-conformant encodings injected by [`inject`] first if `injected` gives a seed — has the
-/// editor make it, and checks the result.
+/// Has the editor make the edit of the File Meta Information drawn as `draw` on `subject`, which
+/// has none, and checks that it finds nothing there: an insertion into it, or a replacement or
+/// removal of an element of it.
+fn no_meta(subject: &Subject, draw: &Draw) -> Result<Outcome, String> {
+    let (tag, vr) = META_TAGS[index(draw.tag, META_TAGS.len())];
+    let element = DataElement::bytes(tag, vr, value_for(vr, &draw.value));
+    let at = TagPath::new(vec![PathStep::Tag(tag)]);
+    let edit = match draw.kind {
+        2 => Edit::insert_meta(TagPath::default(), element),
+        0 | 3 => Edit::replace_meta(at, element),
+        _ => Edit::remove_meta(at),
+    };
+    let edited = subject.edit(std::slice::from_ref(&edit))?;
+    ensure_eq!(
+        edited,
+        Err(EditError::NotFound {
+            path: edit.path().clone()
+        }),
+        "an edit of File Meta Information there is not"
+    );
+    Ok(Outcome::Refused("NotFound"))
+}
+
+/// Aims `draw` at `bytes` in `form` — at its File Meta Information if `meta`, else its data set;
+/// with non-conformant encodings injected by [`inject`] first if `injected` gives a seed — has
+/// the editor make it, and checks the result. A bare form without File Meta Information must
+/// refuse an edit of it as [`EditError::NotFound`].
 pub fn run(
     bytes: &[u8],
+    form: Form,
     injected: Option<u64>,
     meta: bool,
     draw: &Draw,
 ) -> Result<Outcome, String> {
-    let subject = match Subject::new(bytes, injected, meta) {
+    let subject = match Subject::new(bytes, form, injected, meta) {
         Ok(subject) => subject,
-        Err(reason) => return Ok(Outcome::NotTaken(reason)),
+        Err(skip) => return skip.outcome(),
     };
+    if meta && subject.meta_span.is_none() {
+        return no_meta(&subject, draw);
+    }
     let set = subject.walk();
     let Some(aimed) = aim(draw, &subject.stream, &set, meta) else {
         return Ok(Outcome::NoTarget);
@@ -1150,14 +1403,22 @@ pub fn run(
 /// name), else [`Outcome::FewTogether`].
 pub fn run_many(
     bytes: &[u8],
+    form: Form,
     injected: Option<u64>,
     meta: bool,
     draws: &[Draw],
 ) -> Result<Outcome, String> {
-    let subject = match Subject::new(bytes, injected, meta) {
+    let subject = match Subject::new(bytes, form, injected, meta) {
         Ok(subject) => subject,
-        Err(reason) => return Ok(Outcome::NotTaken(reason)),
+        Err(skip) => return skip.outcome(),
     };
+    if meta && subject.meta_span.is_none() {
+        // Nothing to edit together: each must find nothing alone.
+        for draw in draws {
+            no_meta(&subject, draw)?;
+        }
+        return Ok(Outcome::Refused("NotFound"));
+    }
     let set = subject.walk();
     let stream = &subject.stream;
     // Each edit that goes alone and goes with those before it, with its change in size and the
@@ -1241,13 +1502,14 @@ fn check_paths(
     edits: &[(&Aimed<'_>, i64)],
 ) -> Result<(), String> {
     let set = if subject.meta {
-        let length: [u8; 4] = edited[META_GROUP_LENGTH_VALUE..144]
-            .try_into()
-            .expect("four bytes");
-        let meta_end = 144 + usize::try_from(u32::from_le_bytes(length)).expect("fits");
+        // Its end is where its Group Length, kept as the first element, says (PS3.10 §7.1).
+        let start = subject.base;
+        let value = start + META_GROUP_LENGTH_VALUE - META_START;
+        let length: [u8; 4] = edited[value..value + 4].try_into().expect("four bytes");
+        let meta_end = value + 4 + usize::try_from(u32::from_le_bytes(length)).expect("fits");
         walk(
-            &edited[META_START..meta_end],
-            META_START,
+            &edited[start..meta_end],
+            start,
             TransferSyntax::ExplicitVrLittleEndian,
         )
     } else {
@@ -1295,7 +1557,7 @@ mod tests {
     use dcmkit_core::Tag;
     use dcmkit_dictionary::{tags, uids};
 
-    use super::{Draw, Outcome, Subject, aim, check, run, run_many};
+    use super::{Draw, Form, Outcome, Subject, aim, check, run, run_many};
 
     fn seed(name: &str) -> Vec<u8> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1308,7 +1570,8 @@ mod tests {
     /// element is not what was asked: it can tell a wrong edit from a right one.
     #[test]
     fn a_change_outside_the_edit_fails_the_check() {
-        let subject = Subject::new(&seed("explicit-le.dcm"), None, false).expect("editable");
+        let subject =
+            Subject::new(&seed("explicit-le.dcm"), Form::Part10, None, false).expect("editable");
         let set = subject.walk();
         let draw = Draw {
             kind: 0,
@@ -1415,7 +1678,7 @@ mod tests {
     #[test]
     fn a_dataset_draw_aims_only_at_an_element_a_path_names() {
         let file = one_nameable_dataset_element();
-        let subject = Subject::new(&file, None, false).expect("editable");
+        let subject = Subject::new(&file, Form::Part10, None, false).expect("editable");
         let set = subject.walk();
         let first = set.get(tags::SOP_INSTANCE_UID).expect("read").start;
         for kind in [0, 1, 3] {
@@ -1430,7 +1693,7 @@ mod tests {
                     .unwrap_or_else(|| panic!("kind {kind}, target {target}: nothing to aim at"));
                 assert_eq!(aimed.tag, tags::SOP_INSTANCE_UID);
                 assert_eq!(aimed.node.map(|node| node.start), Some(first));
-                let outcome = run(&file, None, false, &draw);
+                let outcome = run(&file, Form::Part10, None, false, &draw);
                 assert!(
                     matches!(outcome, Ok(Outcome::Edited | Outcome::Unchanged)),
                     "kind {kind}, target {target}: {outcome:?}"
@@ -1483,7 +1746,7 @@ mod tests {
                 ),
             ],
         );
-        let subject = Subject::new(&file, None, false).expect("editable");
+        let subject = Subject::new(&file, Form::Part10, None, false).expect("editable");
         let set = subject.walk();
         let second = set
             .elements
@@ -1514,7 +1777,7 @@ mod tests {
                     aimed.node.is_none_or(|node| !inside.contains(&node.start)),
                     "kind {kind}, target {target}: aimed inside the second sequence"
                 );
-                let outcome = run(&file, None, false, &draw);
+                let outcome = run(&file, Form::Part10, None, false, &draw);
                 assert!(outcome.is_ok(), "kind {kind}, target {target}: {outcome:?}");
             }
         }
@@ -1525,7 +1788,8 @@ mod tests {
     /// Length, the Transfer Syntax UID, or the second element with a tag.
     #[test]
     fn a_meta_draw_aims_only_at_an_editable_element() {
-        let subject = Subject::new(&one_editable_meta_element(), None, true).expect("editable");
+        let subject =
+            Subject::new(&one_editable_meta_element(), Form::Part10, None, true).expect("editable");
         let set = subject.walk();
         let first = set
             .get(tags::MEDIA_STORAGE_SOP_INSTANCE_UID)
@@ -1543,7 +1807,13 @@ mod tests {
                     .unwrap_or_else(|| panic!("kind {kind}, target {target}: nothing to aim at"));
                 assert_eq!(aimed.tag, tags::MEDIA_STORAGE_SOP_INSTANCE_UID);
                 assert_eq!(aimed.node.map(|node| node.start), Some(first));
-                let outcome = run(&one_editable_meta_element(), None, true, &draw);
+                let outcome = run(
+                    &one_editable_meta_element(),
+                    Form::Part10,
+                    None,
+                    true,
+                    &draw,
+                );
                 assert!(
                     matches!(outcome, Ok(Outcome::Edited | Outcome::Unchanged)),
                     "kind {kind}, target {target}: {outcome:?}"
@@ -1571,7 +1841,7 @@ mod tests {
         for first in TARGETS {
             for second in TARGETS {
                 let draws = [draw(0, first), draw(1, second)];
-                let outcome = run_many(&file, None, false, &draws);
+                let outcome = run_many(&file, Form::Part10, None, false, &draws);
                 assert_eq!(
                     outcome,
                     Ok(Outcome::FewTogether),
@@ -1591,7 +1861,10 @@ mod tests {
             ],
         );
         let draws = [draw(0, 0), draw(0, usize::MAX)];
-        assert_eq!(run_many(&file, None, false, &draws), Ok(Outcome::Edited));
+        assert_eq!(
+            run_many(&file, Form::Part10, None, false, &draws),
+            Ok(Outcome::Edited)
+        );
     }
 
     /// Several edits of a data set with no element an edit may name are [`Outcome::NoTarget`],
@@ -1607,8 +1880,121 @@ mod tests {
             &[],
         );
         let draws = [draw(0, 0), draw(1, usize::MAX)];
-        assert_eq!(run_many(&file, None, false, &draws), Ok(Outcome::NoTarget));
+        assert_eq!(
+            run_many(&file, Form::Part10, None, false, &draws),
+            Ok(Outcome::NoTarget)
+        );
         let draws = [draw(2, 0), draw(1, usize::MAX)];
-        assert_eq!(run_many(&file, None, false, &draws), Ok(Outcome::NoTarget));
+        assert_eq!(
+            run_many(&file, Form::Part10, None, false, &draws),
+            Ok(Outcome::NoTarget)
+        );
+    }
+
+    /// The bare forms: without File Meta Information, or led by it.
+    const BARE: [Form; 4] = [Form::ALL[1], Form::ALL[2], Form::ALL[3], Form::ALL[4]];
+
+    /// Each seed of an uncompressed encoding is edited in each bare form, as is a deflated one,
+    /// except that the data set alone, deflated, infers no encoding: the editor must refuse it
+    /// unless it is given.
+    #[test]
+    fn a_bare_form_of_each_encoding_is_edited() {
+        for name in [
+            "explicit-le.dcm",
+            "implicit-le.dcm",
+            "explicit-be.dcm",
+            "deflated.dcm",
+        ] {
+            let file = seed(name);
+            for form in BARE {
+                let inferred_alone = form
+                    == Form::Bare {
+                        keep_meta: false,
+                        given: false,
+                    };
+                let expected = if inferred_alone && name == "deflated.dcm" {
+                    Outcome::Refused("UnrecognizedEncoding")
+                } else {
+                    Outcome::Edited
+                };
+                let draws = [draw(2, 0), draw(1, usize::MAX)];
+                let outcome = run(&file, form, None, false, &draw(0, 0));
+                assert_eq!(outcome, Ok(expected), "{name}, {form:?}");
+                let together = run_many(&file, form, None, false, &draws);
+                assert_eq!(together, Ok(expected), "{name}, {form:?}");
+                assert!(
+                    matches!(
+                        super::no_edit(&file, form),
+                        Ok(Outcome::Unchanged | Outcome::Refused("UnrecognizedEncoding"))
+                    ),
+                    "{name}, {form:?}"
+                );
+            }
+        }
+    }
+
+    /// An edit of the File Meta Information is made where the bare form is led by it, and must
+    /// find nothing where it is not.
+    #[test]
+    fn a_meta_edit_of_a_bare_form_edits_its_group_0002_or_finds_nothing() {
+        // File Meta Information and data set in tag order, as a bare form's must be to infer.
+        let file = part10(
+            &[
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            &[
+                ui(tags::SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::STUDY_INSTANCE_UID, "1.2.4"),
+            ],
+        );
+        for form in BARE {
+            let Form::Bare { keep_meta, .. } = form else {
+                unreachable!("bare")
+            };
+            for kind in [0, 1, 2] {
+                let outcome = run(&file, form, None, true, &draw(kind, 0));
+                let expected = if keep_meta {
+                    Outcome::Edited
+                } else {
+                    Outcome::Refused("NotFound")
+                };
+                assert_eq!(outcome, Ok(expected), "{form:?}, kind {kind}");
+            }
+        }
+    }
+
+    /// A data set that reads as well in two encodings — empty values, which read as well
+    /// byte-swapped — infers none: alone, it is edited only with its transfer syntax given.
+    #[test]
+    fn a_bare_data_set_that_infers_no_encoding_is_edited_only_given() {
+        let empty = |tag: Tag, vr: &[u8; 2]| {
+            [
+                &tag.group.to_le_bytes()[..],
+                &tag.element.to_le_bytes(),
+                vr,
+                &[0, 0],
+            ]
+            .concat()
+        };
+        let file = part10(
+            &[
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            &[
+                empty(tags::STUDY_DATE, b"DA"),
+                empty(tags::PATIENT_NAME, b"PN"),
+            ],
+        );
+        for (keep_meta, given, expected) in [
+            (false, false, Outcome::Refused("UnrecognizedEncoding")),
+            (false, true, Outcome::Edited),
+            (true, false, Outcome::Edited),
+        ] {
+            let form = Form::Bare { keep_meta, given };
+            let outcome = run(&file, form, None, false, &draw(1, 0));
+            assert_eq!(outcome, Ok(expected), "{form:?}");
+        }
     }
 }
