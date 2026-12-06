@@ -2130,10 +2130,17 @@ fn same_dataset(original: &Dataset<'_>, decoded: &Dataset<'_>) -> Result<(), Str
 }
 
 /// What a generated string value may hold: ASCII of every kind the VRs see, spaces, the PN
-/// component delimiter, and letters beyond ASCII that some character sets have.
+/// component delimiter, and letters beyond ASCII that some character sets have, among them
+/// [`TRAIL_BACKSLASH`].
+#[rustfmt::skip]
 const ALPHABET: &[char] = &[
     'A', 'z', '0', '9', ' ', ' ', '^', '.', '-', '_', '/', '\n', 'é', 'Ø', 'ü', '山', 'ｱ', '"',
+    TRAIL_BACKSLASH,
 ];
+
+/// U+4E57, the two bytes 0x81 0x5C in GB18030 and GBK: its trail byte is 05/12, which there is
+/// no value delimiter (PS3.5 §6.1.2.3).
+const TRAIL_BACKSLASH: char = '\u{4E57}';
 
 /// The character sets a generated data set or item declares: none, single-byte, UTF-8, GB18030
 /// and GBK, code extensions, and values this library does not decode, with an ISO 2022 value 1
@@ -2238,7 +2245,9 @@ const INTEGERS: &[&str] = &[
 ];
 
 /// The bytes of `text` in the character set `charset` decodes values in, each character it
-/// lacks as `?`.
+/// lacks as `?`, and each whose bytes hold a 05/12 that splitting the values could take for
+/// their delimiter (PS3.5 §6.1.2.3) as `?` too: every 05/12, but under GB18030 and GBK only the
+/// backslash itself, since there a 05/12 that is the trail byte of a two-byte character is none.
 fn encode_lossy(text: &str, charset: Option<&str>, vr: Vr) -> Vec<u8> {
     let set = match charset {
         Some(term) if vr.uses_specific_character_set() => {
@@ -2254,10 +2263,15 @@ fn encode_lossy(text: &str, charset: Option<&str>, vr: Vr) -> Vec<u8> {
     };
     // Character by character what can be encoded, then the whole text: under code extensions
     // the escape sequences depend on the characters around.
+    let multibyte_aware = matches!(
+        set,
+        SpecificCharacterSet::Gb18030 | SpecificCharacterSet::Gbk
+    );
     let mut kept = String::new();
     for c in text.chars() {
         let mut buffer = [0; 4];
         match set.encode_value(vr, c.encode_utf8(&mut buffer)) {
+            Ok(_) if multibyte_aware && c != '\\' => kept.push(c),
             Ok(encoded) if !encoded.contains(&b'\\') => kept.push(c),
             _ => kept.push('?'),
         }
@@ -2411,6 +2425,75 @@ fn round_trip(set: &Dataset<'_>) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+#[test]
+fn a_trail_byte_05_12_under_gb18030_and_gbk_is_kept_and_comes_back() {
+    // Covers: REQ-OBJ-0015
+    // Under GB18030 and GBK a 05/12 that is the trail byte of a two-byte character is no value
+    // delimiter (PS3.5 §6.1.2.3): the generator keeps such a character there, and values that
+    // hold it come back as they were, the values apart.
+    let gb = [0x81, 0x5C];
+    for term in ["GB18030", "GBK"] {
+        let charset = Some(term);
+        let first = encode_lossy(&format!("A{TRAIL_BACKSLASH}"), charset, Vr::Lo);
+        assert_eq!(first, [&b"A"[..], &gb].concat(), "{term}");
+        let second = encode_lossy(&format!("{TRAIL_BACKSLASH}B"), charset, Vr::Lo);
+        // The backslash itself is still the delimiter, and replaced.
+        assert_eq!(encode_lossy("x\\", charset, Vr::Lo), b"x?", "{term}");
+        let name = encode_lossy(
+            &format!("{TRAIL_BACKSLASH}^A={TRAIL_BACKSLASH}"),
+            charset,
+            Vr::Pn,
+        );
+        assert_eq!(name, [&gb[..], b"^A=", &gb].concat(), "{term}");
+
+        let mut set = Dataset::new();
+        set.insert(DataElement::bytes(
+            tags::SPECIFIC_CHARACTER_SET,
+            Vr::Cs,
+            pad(Vr::Cs, term.as_bytes().to_vec()),
+        ));
+        let field = [&first[..], &second].join(&b'\\');
+        set.insert(DataElement::bytes(
+            tags::ADMITTING_DIAGNOSES_DESCRIPTION,
+            Vr::Lo,
+            pad(Vr::Lo, field),
+        ));
+        let names = [&name[..], &name].join(&b'\\');
+        set.insert(DataElement::bytes(
+            tags::OTHER_PATIENT_NAMES,
+            Vr::Pn,
+            pad(Vr::Pn, names),
+        ));
+        round_trip(&set).unwrap_or_else(|e| panic!("{term}: {e}"));
+
+        let text = Json::dataset(&set).to_json().expect("lenient never fails");
+        let object: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        let values = &object[key(tags::ADMITTING_DIAGNOSES_DESCRIPTION).as_str()]["Value"];
+        assert_eq!(
+            values,
+            &serde_json::json!([format!("A{TRAIL_BACKSLASH}"), format!("{TRAIL_BACKSLASH}B")]),
+            "{term}: {text}"
+        );
+        let names = &object[key(tags::OTHER_PATIENT_NAMES).as_str()]["Value"];
+        let name = serde_json::json!({
+            "Alphabetic": format!("{TRAIL_BACKSLASH}^A"),
+            "Ideographic": TRAIL_BACKSLASH.to_string(),
+        });
+        assert_eq!(names, &serde_json::json!([name, name]), "{term}: {text}");
+    }
+    // Elsewhere a character whose bytes hold a 05/12 is still replaced; one whose bytes do not
+    // is kept.
+    assert_eq!(encode_lossy("A\u{A5}", Some("ISO_IR 13"), Vr::Lo), b"A?");
+    assert_eq!(
+        encode_lossy(&TRAIL_BACKSLASH.to_string(), Some("ISO_IR 192"), Vr::Lo),
+        TRAIL_BACKSLASH.to_string().as_bytes()
+    );
+    assert_eq!(
+        encode_lossy(&TRAIL_BACKSLASH.to_string(), Some("ISO_IR 100"), Vr::Lo),
+        b"?"
+    );
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
 
@@ -2445,7 +2528,9 @@ proptest! {
         charset in 0..CHARSETS.len(),
         values in proptest::collection::vec(
             proptest::collection::vec(
-                proptest::sample::select(&["A", "z", "é", "山", " ", " ", "^", "^", "=", "="][..]),
+                proptest::sample::select(
+                    &["A", "z", "é", "山", "\u{4E57}", " ", " ", "^", "^", "=", "="][..],
+                ),
                 0..10,
             ),
             1..4,
