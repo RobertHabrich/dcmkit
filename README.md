@@ -18,6 +18,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dcmkit-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dcmkit-object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dcmkit-parser` | Reading Part-10 DICOM files |
+| `crates/dcmkit-iod` | IOD, module and macro tables (PS3.3) and SOP Class → IOD mapping (PS3.4), generated from the vendored standard |
 | `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes |
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |

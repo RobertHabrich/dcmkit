@@ -16,6 +16,7 @@
 //! | [`encoding`] | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
 //! | [`object`] | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
 //! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
+//! | [`iod`] | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
 //!
 //! Each crate depends only on those above it in the table.
 //!
@@ -57,6 +58,8 @@ pub use dcmkit_core as core;
 pub use dcmkit_dictionary as dictionary;
 #[doc(inline)]
 pub use dcmkit_encoding as encoding;
+#[doc(inline)]
+pub use dcmkit_iod as iod;
 #[doc(inline)]
 pub use dcmkit_object as object;
 #[doc(inline)]
