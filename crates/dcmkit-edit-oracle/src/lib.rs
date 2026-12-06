@@ -364,7 +364,9 @@ pub struct Draw {
     /// anything else removes one.
     pub kind: u8,
     /// Which data set to insert into, or which element to replace or remove, among those of the
-    /// file, at every depth; scaled to their number by [`index`].
+    /// file, at every depth; scaled to their number by [`index`]. The elements are those an edit
+    /// may name: read whole, the first with its tag, and in the File Meta Information neither
+    /// the Group Length nor the Transfer Syntax UID.
     pub target: usize,
     /// The bytes a new value is made from, as the VR allows: a text VR's letters, a binary
     /// VR's whole 8-byte units.
@@ -447,7 +449,9 @@ struct Place<'t> {
     set: &'t Set,
 }
 
-/// Every data set of `set`, at every depth, with the levels enclosing it.
+/// Every data set of `set` a path reaches, at every depth, with the levels enclosing it: the items
+/// of a sequence that is the first with its tag, since a path's tag names that one (see
+/// [`first_with_tag`]); those of a later sequence with the same tag no path reaches.
 fn places(set: &Set) -> Vec<Place<'_>> {
     let mut out = vec![Place {
         path: Vec::new(),
@@ -462,6 +466,9 @@ fn places(set: &Set) -> Vec<Place<'_>> {
             out[next].set,
         );
         for node in &current.elements {
+            if !first_with_tag(current, node) {
+                continue;
+            }
             for (index, item) in node.items.iter().flatten().enumerate() {
                 let mut path = path.clone();
                 path.extend([PathStep::Tag(node.tag), PathStep::Item(index)]);
@@ -697,11 +704,10 @@ fn first_with_tag(set: &Set, node: &Node) -> bool {
 /// Aims `draw` at `set`, read from `stream` (the File Meta Information if `meta`): `None` if
 /// there is nothing to aim it at.
 ///
-/// A replacement or removal draws uniformly among the elements read whole, of every data set at
-/// every depth. In the data set, a draw of an element a path does not name (one after the first
-/// with its tag) aims at nothing. In the File Meta Information, the draw is among the elements an
-/// edit of it may name only — the first with its tag, neither of the two that describe the
-/// encoding — so it aims at nothing only where there are none.
+/// A replacement or removal draws uniformly among the elements an edit may name, of every data set
+/// at every depth: those read whole that are the first with their tag (the one a path names), and
+/// in the File Meta Information neither of the two that describe the encoding. So it aims at
+/// nothing only where there are none.
 fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed<'t>> {
     let mut all = places(set);
     if draw.kind == 2 {
@@ -709,7 +715,8 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
         let place = all.swap_remove(index(draw.target, all.len()));
         return Some(aim_insert(draw, place, meta));
     }
-    // Replace or remove an element read whole; in the File Meta Information, an editable one.
+    // Replace or remove an element read whole that a path names; in the File Meta Information,
+    // not one of the two that describe the encoding.
     let elements: Vec<(usize, usize)> = all
         .iter()
         .enumerate()
@@ -718,7 +725,8 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
                 .filter(move |&e| {
                     let node = &place.set.elements[e];
                     node.end.is_some()
-                        && (!meta || (first_with_tag(place.set, node) && !protected(node.tag)))
+                        && first_with_tag(place.set, node)
+                        && (!meta || !protected(node.tag))
                 })
                 .map(move |e| (p, e))
         })
@@ -729,9 +737,6 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
     let (p, e) = elements[index(draw.target, elements.len())];
     let mut place = all.swap_remove(p);
     let node = &place.set.elements[e];
-    if !first_with_tag(place.set, node) {
-        return None;
-    }
     place.path.push(PathStep::Tag(node.tag));
     let path = TagPath::new(place.path.clone());
     let span = (node.start, node.end?);
@@ -1330,16 +1335,10 @@ mod tests {
         .concat()
     }
 
-    /// A Part-10 file whose File Meta Information holds one element an edit of it may name,
-    /// besides the Group Length, a second element with the same tag, and the Transfer Syntax UID
-    /// (PS3.10 §7.1).
-    fn one_editable_meta_element() -> Vec<u8> {
-        let elements = [
-            ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
-            ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.4"),
-            ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
-        ]
-        .concat();
+    /// A Part-10 file of the explicit-VR little-endian `meta` elements after the Group Length, and
+    /// the `dataset` elements (PS3.10 §7.1).
+    fn part10(meta: &[Vec<u8>], dataset: &[Vec<u8>]) -> Vec<u8> {
+        let elements = meta.concat();
         let group_length = u32::try_from(elements.len()).expect("short");
         let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
         [
@@ -1351,9 +1350,157 @@ mod tests {
             &4u16.to_le_bytes(),
             &group_length.to_le_bytes(),
             &elements,
-            &ui(tags::SOP_INSTANCE_UID, "1.2.3"),
+            &dataset.concat(),
         ]
         .concat()
+    }
+
+    /// A Part-10 file whose File Meta Information holds one element an edit of it may name,
+    /// besides the Group Length, a second element with the same tag, and the Transfer Syntax UID
+    /// (PS3.10 §7.1).
+    fn one_editable_meta_element() -> Vec<u8> {
+        part10(
+            &[
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.4"),
+                ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            &[ui(tags::SOP_INSTANCE_UID, "1.2.3")],
+        )
+    }
+
+    /// A Part-10 file whose data set holds one element a path names, and a second element with
+    /// the same tag after it, which no path names.
+    fn one_nameable_dataset_element() -> Vec<u8> {
+        part10(
+            &[
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            &[
+                ui(tags::SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::SOP_INSTANCE_UID, "1.2.4"),
+            ],
+        )
+    }
+
+    /// The targets a test draws across: both ends of the range and points between.
+    const TARGETS: [usize; 5] = [
+        0,
+        usize::MAX / 4,
+        usize::MAX / 2,
+        usize::MAX / 4 * 3,
+        usize::MAX,
+    ];
+
+    /// A replacement or removal of the data set draws among the elements a path names only:
+    /// wherever the draw falls, it aims at the first element with its tag, never at the second.
+    #[test]
+    fn a_dataset_draw_aims_only_at_an_element_a_path_names() {
+        let file = one_nameable_dataset_element();
+        let subject = Subject::new(&file, None, false).expect("editable");
+        let set = subject.walk();
+        let first = set.get(tags::SOP_INSTANCE_UID).expect("read").start;
+        for kind in [0, 1, 3] {
+            for target in TARGETS {
+                let draw = Draw {
+                    kind,
+                    target,
+                    value: b"1.2.5".to_vec(),
+                    tag: 0,
+                };
+                let aimed = aim(&draw, &subject.stream, &set, false)
+                    .unwrap_or_else(|| panic!("kind {kind}, target {target}: nothing to aim at"));
+                assert_eq!(aimed.tag, tags::SOP_INSTANCE_UID);
+                assert_eq!(aimed.node.map(|node| node.start), Some(first));
+                let outcome = run(&file, None, false, &draw);
+                assert!(
+                    matches!(outcome, Ok(Outcome::Edited | Outcome::Unchanged)),
+                    "kind {kind}, target {target}: {outcome:?}"
+                );
+            }
+        }
+    }
+
+    /// An explicit-VR little-endian sequence of `tag` of defined length, holding one item of
+    /// defined length of `elements` (PS3.5 §7.5.1, Table 7.5-1).
+    fn sequence(tag: Tag, elements: &[u8]) -> Vec<u8> {
+        let item_length = u32::try_from(elements.len()).expect("short");
+        let item = [
+            &tags::ITEM.group.to_le_bytes()[..],
+            &tags::ITEM.element.to_le_bytes(),
+            &item_length.to_le_bytes(),
+            elements,
+        ]
+        .concat();
+        let length = u32::try_from(item.len()).expect("short");
+        [
+            &tag.group.to_le_bytes()[..],
+            &tag.element.to_le_bytes(),
+            b"SQ",
+            &[0, 0],
+            &length.to_le_bytes(),
+            &item,
+        ]
+        .concat()
+    }
+
+    /// No draw aims into the items of a sequence after the first with its tag: a path's tag
+    /// names the first, so `[(0008,1115), item 0]` leads into the first sequence's item, not
+    /// the second's. Replacements, removals and insertions alike.
+    #[test]
+    fn no_draw_aims_into_a_sequence_no_path_reaches() {
+        let file = part10(
+            &[
+                ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+                ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            &[
+                sequence(
+                    tags::REFERENCED_SERIES_SEQUENCE,
+                    &ui(tags::SERIES_INSTANCE_UID, "1.2.3"),
+                ),
+                sequence(
+                    tags::REFERENCED_SERIES_SEQUENCE,
+                    &ui(tags::SERIES_INSTANCE_UID, "1.2.4"),
+                ),
+            ],
+        );
+        let subject = Subject::new(&file, None, false).expect("editable");
+        let set = subject.walk();
+        let second = set
+            .elements
+            .iter()
+            .filter(|node| node.tag == tags::REFERENCED_SERIES_SEQUENCE)
+            .nth(1)
+            .expect("two sequences read");
+        let inside = second.start..second.end.expect("read whole");
+        for kind in [0, 1, 2, 3] {
+            for target in TARGETS {
+                let draw = Draw {
+                    kind,
+                    target,
+                    value: b"1.2.5".to_vec(),
+                    tag: 0,
+                };
+                let aimed = aim(&draw, &subject.stream, &set, false)
+                    .unwrap_or_else(|| panic!("kind {kind}, target {target}: nothing to aim at"));
+                assert!(
+                    aimed
+                        .place
+                        .levels
+                        .iter()
+                        .all(|(_, sequence, _)| sequence.start != second.start),
+                    "kind {kind}, target {target}: aimed into the second sequence"
+                );
+                assert!(
+                    aimed.node.is_none_or(|node| !inside.contains(&node.start)),
+                    "kind {kind}, target {target}: aimed inside the second sequence"
+                );
+                let outcome = run(&file, None, false, &draw);
+                assert!(outcome.is_ok(), "kind {kind}, target {target}: {outcome:?}");
+            }
+        }
     }
 
     /// A replacement or removal of the File Meta Information draws among the elements an edit of
@@ -1368,13 +1515,7 @@ mod tests {
             .expect("read")
             .start;
         for kind in [0, 1, 3] {
-            for target in [
-                0,
-                usize::MAX / 4,
-                usize::MAX / 2,
-                usize::MAX / 4 * 3,
-                usize::MAX,
-            ] {
+            for target in TARGETS {
                 let draw = Draw {
                     kind,
                     target,
