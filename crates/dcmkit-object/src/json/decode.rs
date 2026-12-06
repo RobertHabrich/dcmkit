@@ -4,11 +4,12 @@
 use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
+use std::io;
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 
-use super::reader::Reader;
+use super::reader::{Captured, Reader, Slice, Source, Stream};
 use super::{Charset, Steps, allows_bulk_data};
 use crate::charset::{EncodeError, SpecificCharacterSet};
 use crate::dataset::Dataset;
@@ -71,6 +72,11 @@ pub enum SyntaxError {
     /// A control character (U+0000 to U+001F) in a string, which must be escaped there (§7).
     #[error("unescaped control character in a string")]
     ControlCharacter,
+    /// Bytes that are not UTF-8, which JSON text exchanged between systems is encoded in (§8.1;
+    /// RFC 3629 §4). Only text [read](JsonDecoder::read_dataset) from an [`io::Read`] can have
+    /// them; the position is that of the character they begin.
+    #[error("bytes that are not UTF-8")]
+    InvalidUtf8,
 }
 
 /// How a JSON text departs from the DICOM JSON Model (PS3.18 §F.2), as [`DecodeError::Invalid`]
@@ -299,7 +305,8 @@ type ResolverError = Box<dyn Error + Send + Sync>;
 /// The resolver of [`JsonDecoder::bulk_data`].
 type Resolver<'r> = dyn Fn(&[(Tag, usize)], Tag, Vr, &str) -> Result<Vec<u8>, ResolverError> + 'r;
 
-/// Why [`JsonDecoder::dataset`] or [`JsonDecoder::datasets`] failed.
+/// Why [`JsonDecoder::dataset`], [`JsonDecoder::datasets`], [`JsonDecoder::read_dataset`] or
+/// [`JsonDecoder::read_datasets`] failed.
 ///
 /// The messages name the item the problem is in, as [`JsonError`](super::JsonError)'s do:
 /// `(0008,1140)[0] > (0008,1155): …`.
@@ -357,12 +364,20 @@ pub enum DecodeError {
         /// The URI.
         uri: String,
     },
+
+    /// Reading the text failed: the error of the [`io::Read`] given to
+    /// [`JsonDecoder::read_dataset`] or [`JsonDecoder::read_datasets`].
+    #[error("cannot read the JSON text: {0}")]
+    Io(#[from] io::Error),
 }
 
 /// Decodes the DICOM JSON Model (PS3.18 §F.2) into data sets: the inverse of [`Json`](super::Json).
 ///
 /// [`dataset`](Self::dataset) decodes a JSON object, one data set; [`datasets`](Self::datasets)
-/// the array of them that a search returns (§F.2.1).
+/// the array of them that a search returns (§F.2.1). Both decode text held whole, which strings
+/// are borrowed from while the data sets are built; [`read_dataset`](Self::read_dataset) and
+/// [`read_datasets`](Self::read_datasets) decode the same from an [`io::Read`], with a buffer of a
+/// fixed size, and do not hold the text whole.
 ///
 /// # Values
 /// Each attribute becomes the data element of its tag and `vr`, with the value field its values
@@ -528,7 +543,52 @@ impl<'r> JsonDecoder<'r> {
 
     /// Decodes `text`, a JSON object, into the data set it represents (§F.2.2).
     pub fn dataset(&self, text: &str) -> Result<Dataset<'static>, DecodeError> {
-        let mut decoding = Decoding::new(text, self.bulk_data);
+        self.decode_dataset(Slice::new(text))
+    }
+
+    /// Decodes the JSON object `reader` reads into the data set it represents (§F.2.2), as
+    /// [`dataset`](Self::dataset) does, and with the same errors; the bytes must be UTF-8
+    /// (RFC 8259 §8.1), else they are [`SyntaxError::InvalidUtf8`], and an error of `reader` is
+    /// [`DecodeError::Io`].
+    ///
+    /// The text is not held whole: it is read through a buffer of a fixed size (`reader` need
+    /// not be buffered), and what is held of it is one string or number at a time, but for an
+    /// `InlineBinary`, which is decoded from base64 as it is read, and for a value member that
+    /// comes before the `vr` of its attribute, which is kept as it is written until the `vr`
+    /// says how to read it. The data set it decodes to is held whole. The reading stops at the
+    /// first error, and at the end of the value but for the whitespace after it: the rest is read
+    /// to the end, to check there is no more. To bound how much is read, give a reader that ends
+    /// there, such as [`Read::take`](io::Read::take): what is beyond the bound is then the end of
+    /// the text, [`SyntaxError::UnexpectedEnd`] if it cuts the value short.
+    ///
+    /// # Examples
+    /// ```
+    /// use std::io::Read;
+    ///
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_object::json::{DecodeError, JsonDecoder, SyntaxError};
+    ///
+    /// let text = br#"{"00280010":{"vr":"US","Value":[512]}}"#;
+    /// let set = JsonDecoder::new().read_dataset(&text[..])?;
+    /// assert_eq!(set.get(tags::ROWS).unwrap().as_u16s()?.as_ref(), [512]);
+    ///
+    /// // At most 16 bytes: the text is cut short.
+    /// let error = JsonDecoder::new().read_dataset((&text[..]).take(16)).unwrap_err();
+    /// assert!(matches!(error, DecodeError::Syntax { reason: SyntaxError::UnexpectedEnd, .. }));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn read_dataset<R: io::Read>(
+        &self,
+        mut reader: R,
+    ) -> Result<Dataset<'static>, DecodeError> {
+        self.decode_dataset(Stream::new(&mut reader))
+    }
+
+    fn decode_dataset<'t, S: Source<'t>>(
+        &self,
+        source: S,
+    ) -> Result<Dataset<'static>, DecodeError> {
+        let mut decoding = Decoding::new(Reader::new(source)?, self.bulk_data);
         decoding.expect_object("$", None)?;
         let elements = decoding.dataset()?;
         decoding.reader.finish()?;
@@ -558,7 +618,34 @@ impl<'r> JsonDecoder<'r> {
     /// # Ok::<(), dcmkit_object::json::DecodeError>(())
     /// ```
     pub fn datasets(&self, text: &str) -> Result<Vec<Dataset<'static>>, DecodeError> {
-        let mut decoding = Decoding::new(text, self.bulk_data);
+        self.decode_datasets(Slice::new(text))
+    }
+
+    /// Decodes the JSON array of objects `reader` reads into the data sets they represent, in
+    /// order (§F.2.1), as [`datasets`](Self::datasets) does, and with the same errors; it reads
+    /// as [`read_dataset`](Self::read_dataset) does. The data sets are held whole.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_object::json::JsonDecoder;
+    ///
+    /// let text = br#"[{"0020000D":{"vr":"UI","Value":["1.2.3"]}},{}]"#;
+    /// let sets = JsonDecoder::new().read_datasets(&text[..])?;
+    /// assert_eq!(sets.len(), 2);
+    /// # Ok::<(), dcmkit_object::json::DecodeError>(())
+    /// ```
+    pub fn read_datasets<R: io::Read>(
+        &self,
+        mut reader: R,
+    ) -> Result<Vec<Dataset<'static>>, DecodeError> {
+        self.decode_datasets(Stream::new(&mut reader))
+    }
+
+    fn decode_datasets<'t, S: Source<'t>>(
+        &self,
+        source: S,
+    ) -> Result<Vec<Dataset<'static>>, DecodeError> {
+        let mut decoding = Decoding::new(Reader::new(source)?, self.bulk_data);
         let found = decoding.reader.peek()?;
         if found != JsonKind::Array {
             return Err(decoding.invalid(None, wrong_type("$", None, "an array", found)));
@@ -633,21 +720,21 @@ impl Member {
     }
 }
 
-/// The members of an attribute object read so far.
-struct Scan<'t> {
+/// The members of an attribute object read so far; `C` is what the source captures.
+struct Scan<'t, C> {
     /// Before the first member.
     first: bool,
     vr: Option<Vr>,
     /// The value member, read, or skipped because it came before `vr`.
-    value: Option<(Member, Slot<'t>)>,
+    value: Option<(Member, Slot<'t, C>)>,
 }
 
 /// A value member as [`Scan`] has it.
-enum Slot<'t> {
+enum Slot<'t, C> {
     /// Read.
     Read(PendingValue<'t>),
-    /// Skipped: where it starts in the text, to come back to.
-    At(usize),
+    /// Skipped, and captured to read once the VR is known.
+    At(Captured<C>),
 }
 
 /// The VRs whose value is `InlineBinary` and never `Value` (§F.2.2).
@@ -658,17 +745,17 @@ const fn is_binary(vr: Vr) -> bool {
     )
 }
 
-/// The reading state: the text, the resolver, and the path to the current item.
-struct Decoding<'t, 'r> {
-    reader: Reader<'t>,
+/// The reading state: the reader of the text, the resolver, and the path to the current item.
+struct Decoding<'r, S> {
+    reader: Reader<S>,
     bulk_data: Option<&'r Resolver<'r>>,
     path: Vec<(Tag, usize)>,
 }
 
-impl<'t, 'r> Decoding<'t, 'r> {
-    fn new(text: &'t str, bulk_data: Option<&'r Resolver<'r>>) -> Self {
+impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
+    const fn new(reader: Reader<S>, bulk_data: Option<&'r Resolver<'r>>) -> Self {
         Self {
-            reader: Reader::new(text),
+            reader,
             bulk_data,
             path: Vec::new(),
         }
@@ -792,12 +879,11 @@ impl<'t, 'r> Decoding<'t, 'r> {
             .ok_or_else(|| self.invalid(Some(tag), Malformed::MissingVr))?;
         let value = match scan.value {
             Some((_, Slot::Read(value))) => value,
-            Some((member, Slot::At(at))) => {
-                let end = self.reader.position();
-                self.reader.seek(at);
-                let value = self.value(tag, vr, member)?;
-                self.reader.seek(end);
-                value
+            Some((member, Slot::At(captured))) => {
+                self.reader.replay(captured);
+                let value = self.value(tag, vr, member);
+                self.reader.end_replay();
+                value?
             }
             None if vr == Vr::Sq => PendingValue::Items(Vec::new()),
             None => PendingValue::Empty,
@@ -811,7 +897,7 @@ impl<'t, 'r> Decoding<'t, 'r> {
     fn next_member(
         &mut self,
         tag: Tag,
-        scan: &mut Scan<'t>,
+        scan: &mut Scan<'t, S::Captured>,
     ) -> Result<Option<(Member, Vr)>, DecodeError> {
         while let Some(name) = self.reader.next_key(&mut scan.first)? {
             let member = match &*name {
@@ -844,9 +930,8 @@ impl<'t, 'r> Decoding<'t, 'r> {
             if let Some(vr) = scan.vr {
                 return Ok(Some((member, vr)));
             }
-            let at = self.reader.position();
-            self.reader.skip_value()?;
-            scan.value = Some((member, Slot::At(at)));
+            let captured = self.reader.capture_value()?;
+            scan.value = Some((member, Slot::At(captured)));
         }
         Ok(None)
     }
@@ -955,8 +1040,10 @@ impl<'t, 'r> Decoding<'t, 'r> {
             Member::Value => self.values(tag, vr),
             Member::InlineBinary => {
                 self.expect(tag, "InlineBinary", None, JsonKind::String)?;
-                let text = self.reader.string()?;
-                if text.is_empty() {
+                // Decoded as it is read: the text is not held.
+                let mut base64 = Base64::default();
+                self.reader.string_with(&mut |text| base64.push(text))?;
+                if base64.length == 0 {
                     return Err(self.invalid(
                         Some(tag),
                         Malformed::EmptyValue {
@@ -964,7 +1051,8 @@ impl<'t, 'r> Decoding<'t, 'r> {
                         },
                     ));
                 }
-                let bytes = base64_decode(&text)
+                let bytes = base64
+                    .finish()
                     .map_err(|offset| self.invalid(Some(tag), Malformed::Base64 { offset }))?;
                 Ok(binary(tag, vr, bytes))
             }
@@ -1023,7 +1111,7 @@ impl<'t, 'r> Decoding<'t, 'r> {
             Vr::Pn => self.texts(tag, vr, Self::person_name)?,
             Vr::Ds | Vr::Is => self.texts(tag, vr, |decoding, tag, index| {
                 match decoding.reader.peek()? {
-                    JsonKind::Number => Ok(Some(Cow::Borrowed(decoding.reader.number()?))),
+                    JsonKind::Number => Ok(Some(decoding.reader.number()?)),
                     JsonKind::String => Ok(Some(decoding.reader.string()?)),
                     JsonKind::Null => decoding.reader.literal().map(|_| None),
                     found => Err(decoding.invalid(
@@ -1214,7 +1302,7 @@ impl<'t, 'r> Decoding<'t, 'r> {
         self.binary_values(|decoding, index, out| {
             let found = decoding.reader.peek()?;
             let text = match found {
-                JsonKind::Number => Cow::Borrowed(decoding.reader.number()?),
+                JsonKind::Number => decoding.reader.number()?,
                 JsonKind::String if strings => decoding.reader.string()?,
                 found => {
                     let expected = if strings {
@@ -1259,8 +1347,12 @@ impl<'t, 'r> Decoding<'t, 'r> {
                     ),
                 )
             };
+            let number;
             let float = match decoding.reader.peek()? {
-                JsonKind::Number => Float::Number(decoding.reader.number()?),
+                JsonKind::Number => {
+                    number = decoding.reader.number()?;
+                    Float::Number(&number)
+                }
                 JsonKind::String => match &*decoding.reader.string()? {
                     "NaN" => Float::NaN,
                     "Infinity" => Float::Infinity,
@@ -1276,9 +1368,9 @@ impl<'t, 'r> Decoding<'t, 'r> {
 }
 
 /// An FL or FD value as the text has it.
-enum Float<'t> {
+enum Float<'a> {
     /// A JSON number's lexeme.
-    Number(&'t str),
+    Number(&'a str),
     NaN,
     Infinity,
     NegativeInfinity,
@@ -1378,42 +1470,135 @@ const fn sextet(c: u8) -> Option<u8> {
     })
 }
 
-/// Decodes base64 with padding (RFC 4648 §4): its length a multiple of four, `=` only at the end
-/// of the last quantum, and the bits padding fills zero (§3.5). Fails with the offset of the
-/// first character in error, or the length if that is wrong.
-fn base64_decode(text: &str) -> Result<Vec<u8>, usize> {
-    let bytes = text.as_bytes();
-    if !bytes.len().is_multiple_of(4) {
-        return Err(bytes.len());
+/// Decodes base64 with padding (RFC 4648 §4) as its text comes, in pieces: its length a
+/// multiple of four, `=` only at the end of the last quantum, and the bits padding fills zero
+/// (§3.5). [`finish`](Self::finish) fails with the offset of the first character in error, or the
+/// length if that is wrong.
+#[derive(Default)]
+struct Base64 {
+    /// The characters of the quantum being read.
+    quantum: [u8; 4],
+    filled: usize,
+    /// The last complete quantum, not yet decoded: whether it is the last one, which may be
+    /// padded, is known when the text goes on or ends.
+    held: Option<[u8; 4]>,
+    /// The bytes of text so far.
+    length: usize,
+    /// The first character in error.
+    error: Option<usize>,
+    out: Vec<u8>,
+}
+
+impl Base64 {
+    /// Takes the next piece of the text.
+    fn push(&mut self, text: &[u8]) {
+        if self.error.is_some() {
+            self.length += text.len();
+            return;
+        }
+        let mut rest = text;
+        // Up to the start of a quantum, a character at a time.
+        while self.filled != 0 {
+            let Some((&c, tail)) = rest.split_first() else {
+                return;
+            };
+            self.push_bytes(&[c]);
+            rest = tail;
+        }
+        // Whole quanta at once, but for the last, which is held as `push_bytes` would hold it.
+        if self.error.is_none() && rest.len() >= 4 {
+            let (whole, tail) = rest.split_at(rest.len() / 4 * 4);
+            let (body, last) = whole.split_at(whole.len() - 4);
+            if let Some(held) = self.held.take() {
+                self.decode(held, self.length - 4, false);
+            }
+            self.out.reserve(whole.len() / 4 * 3);
+            for (i, quantum) in body.chunks_exact(4).enumerate() {
+                if self.error.is_some() {
+                    break;
+                }
+                if let Ok(quantum) = quantum.try_into() {
+                    self.decode(quantum, self.length + 4 * i, false);
+                }
+            }
+            if self.error.is_none()
+                && let Ok(last) = last.try_into()
+            {
+                self.held = Some(last);
+            }
+            self.length += whole.len();
+            rest = tail;
+        }
+        self.push_bytes(rest);
     }
-    let count = bytes.len() / 4;
-    let mut out = Vec::with_capacity(count * 3);
-    for (number, quantum) in bytes.chunks_exact(4).enumerate() {
-        let start = number * 4;
-        let last = number + 1 == count;
+
+    /// Takes the next piece of the text a character at a time.
+    fn push_bytes(&mut self, text: &[u8]) {
+        for &c in text {
+            if self.error.is_none() {
+                if self.filled == 0
+                    && let Some(held) = self.held.take()
+                {
+                    // The text goes on: `held` is not the last quantum.
+                    self.decode(held, self.length - 4, false);
+                }
+                if let Some(slot) = self.quantum.get_mut(self.filled) {
+                    *slot = c;
+                }
+                self.filled += 1;
+                if self.filled == 4 {
+                    self.held = Some(self.quantum);
+                    self.filled = 0;
+                }
+            }
+            self.length += 1;
+        }
+    }
+
+    /// Decodes the quantum that starts at `start`, appending its bytes, or records its error.
+    fn decode(&mut self, quantum: [u8; 4], start: usize, last: bool) {
         let mut bits = 0_u32;
         let mut padding = 0;
-        for (i, &c) in quantum.iter().enumerate() {
+        for (i, c) in quantum.into_iter().enumerate() {
             let value = if c == b'=' && last && i >= 2 {
                 padding += 1;
                 0
             } else if padding > 0 {
-                return Err(start + i);
+                self.error = Some(start + i);
+                return;
+            } else if let Some(value) = sextet(c) {
+                u32::from(value)
             } else {
-                u32::from(sextet(c).ok_or(start + i)?)
+                self.error = Some(start + i);
+                return;
             };
             bits = (bits << 6) | value;
         }
         let [_, a, b, c] = bits.to_be_bytes();
         match padding {
-            0 => out.extend_from_slice(&[a, b, c]),
-            1 if c == 0 => out.extend_from_slice(&[a, b]),
-            2 if b == 0 && c == 0 => out.push(a),
+            0 => self.out.extend_from_slice(&[a, b, c]),
+            1 if c == 0 => self.out.extend_from_slice(&[a, b]),
+            2 if b == 0 && c == 0 => self.out.push(a),
             // Pad bits that are not zero: the character before the padding is in error.
-            _ => return Err(start + 3 - padding),
+            _ => self.error = Some(start + 3 - padding),
         }
     }
-    Ok(out)
+
+    /// The decoded bytes, once the text has ended.
+    fn finish(mut self) -> Result<Vec<u8>, usize> {
+        if !self.length.is_multiple_of(4) {
+            return Err(self.length);
+        }
+        if self.error.is_none()
+            && let Some(held) = self.held.take()
+        {
+            self.decode(held, self.length - 4, true);
+        }
+        match self.error {
+            Some(offset) => Err(offset),
+            None => Ok(self.out),
+        }
+    }
 }
 
 /// Builds the data set from its attributes as read, encoding their text in `inherited`, the
@@ -1513,3 +1698,6 @@ fn text_field(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod stream_tests;

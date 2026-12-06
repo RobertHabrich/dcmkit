@@ -2,90 +2,525 @@
 //!
 //! The decoder asks for the value it expects next — an object, an array, a string, a number —
 //! after [peeking](Reader::peek) at what kind of value comes; nothing is read into a generic tree.
-//! So nothing here recurses: the reader keeps no state but its position, and
+//! So nothing here recurses: the reader keeps no state but its place in the text, and
 //! [`skip_value`](Reader::skip_value) walks nested containers with a stack on the heap. Numbers are
 //! handed out as their lexeme, so that no digit is lost to a binary floating-point type.
 //!
-//! Input is untrusted: every defect is a [`SyntaxError`] at a line and column, never a panic.
+//! The text comes from a [`Source`]: [`Slice`], a `&str` held whole, from which strings and numbers
+//! are borrowed, or [`Stream`], an [`io::Read`] read through a buffer of a fixed size, from which
+//! they are copied, one at a time. Both are read by the same code, so that they fail alike; the
+//! line and column of an error are counted as the text is read.
+//!
+//! Input is untrusted: every defect is a [`SyntaxError`] at a line and column, never a panic. The
+//! bytes are checked to be UTF-8 as they are read (RFC 8259 §8.1; RFC 3629 §4), which those of a
+//! [`Slice`] always are, and those of a [`Stream`] need not be.
 
 use std::borrow::Cow;
+use std::io::{self, Read};
+use std::rc::Rc;
 
 use super::decode::{DecodeError, JsonKind, SyntaxError};
 
-/// A position in JSON text, and the reading from there.
-pub(super) struct Reader<'t> {
-    text: &'t str,
-    /// The byte offset of the next byte to read; always on a character boundary.
-    pos: usize,
+/// The UTF-8 encoding of the byte order mark U+FEFF.
+const BYTE_ORDER_MARK: &[u8] = "\u{FEFF}".as_bytes();
+
+/// The size of the buffer a [`Stream`] reads into.
+const BUFFER_SIZE: usize = 64 * 1024;
+
+/// A place in the text: its line and column, both from 1, the column in characters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Position {
+    line: usize,
+    column: usize,
 }
 
-impl<'t> Reader<'t> {
-    /// A reader at the start of `text`. A leading byte order mark is skipped, which RFC 8259 §8.1
-    /// lets a parser do.
-    pub(super) fn new(text: &'t str) -> Self {
-        let pos = if text.starts_with('\u{FEFF}') {
-            '\u{FEFF}'.len_utf8()
-        } else {
-            0
+/// The error `reason` at `at`.
+const fn error_at(at: Position, reason: SyntaxError) -> DecodeError {
+    DecodeError::Syntax {
+        line: at.line,
+        column: at.column,
+        reason,
+    }
+}
+
+/// Where the bytes of the text come from.
+///
+/// Besides reading on, a source keeps two kinds of text it has read: a *token*, the text of one
+/// string or number, and a *capture*, a whole value, which it can [replay](Self::replay) — read
+/// again, before going on where it was.
+pub(super) trait Source<'t> {
+    /// A captured value, to replay.
+    type Captured;
+
+    /// Whether the bytes are known to be UTF-8, as those of a `&str` are, and need no check.
+    const VALIDATED: bool;
+
+    /// The unread bytes at hand, reading more if none are; empty only at the end of the text (or
+    /// of the replayed value).
+    fn fill(&mut self) -> Result<&[u8], DecodeError>;
+
+    /// Consumes the first `n` bytes of what [`fill`](Self::fill) returned.
+    fn consume(&mut self, n: usize);
+
+    /// Whether the unread text starts with `prefix`, which is a few bytes long; only called
+    /// before anything is read.
+    fn starts_with(&mut self, prefix: &[u8]) -> Result<bool, DecodeError>;
+
+    /// Starts a token at the current position.
+    fn begin_token(&mut self);
+
+    /// The text consumed since [`begin_token`](Self::begin_token), or `None` if it is not UTF-8,
+    /// which the reader checks it is.
+    fn end_token(&mut self) -> Option<Cow<'t, str>>;
+
+    /// Starts a capture at the current position.
+    fn begin_capture(&mut self);
+
+    /// The text consumed since [`begin_capture`](Self::begin_capture).
+    fn end_capture(&mut self) -> Self::Captured;
+
+    /// Reads `captured` from its start, until [`end_replay`](Self::end_replay).
+    fn replay(&mut self, captured: Self::Captured);
+
+    /// Goes back to where the reading was when [`replay`](Self::replay) was called.
+    fn end_replay(&mut self);
+}
+
+/// JSON text held whole, which tokens are borrowed from, and a capture is the offset of.
+pub(super) struct Slice<'t> {
+    text: &'t str,
+    /// The offset of the next byte to read; always on a character boundary.
+    pos: usize,
+    token: usize,
+    capture: usize,
+    /// Where to go back to after each replay, innermost last.
+    resume: Vec<usize>,
+}
+
+impl<'t> Slice<'t> {
+    /// The source of `text`.
+    pub(super) const fn new(text: &'t str) -> Self {
+        Self {
+            text,
+            pos: 0,
+            token: 0,
+            capture: 0,
+            resume: Vec::new(),
+        }
+    }
+}
+
+impl<'t> Source<'t> for Slice<'t> {
+    type Captured = usize;
+
+    const VALIDATED: bool = true;
+
+    fn fill(&mut self) -> Result<&[u8], DecodeError> {
+        Ok(self.text.as_bytes().get(self.pos..).unwrap_or_default())
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.pos = self.pos.saturating_add(n).min(self.text.len());
+    }
+
+    fn starts_with(&mut self, prefix: &[u8]) -> Result<bool, DecodeError> {
+        Ok(self.fill()?.starts_with(prefix))
+    }
+
+    fn begin_token(&mut self) {
+        self.token = self.pos;
+    }
+
+    fn end_token(&mut self) -> Option<Cow<'t, str>> {
+        self.text.get(self.token..self.pos).map(Cow::Borrowed)
+    }
+
+    fn begin_capture(&mut self) {
+        self.capture = self.pos;
+    }
+
+    fn end_capture(&mut self) -> usize {
+        self.capture
+    }
+
+    fn replay(&mut self, captured: usize) {
+        self.resume.push(self.pos);
+        self.pos = captured;
+    }
+
+    fn end_replay(&mut self) {
+        if let Some(pos) = self.resume.pop() {
+            self.pos = pos;
+        }
+    }
+}
+
+/// JSON text read from an [`io::Read`] through a buffer of [`BUFFER_SIZE`] bytes. Tokens and
+/// captures are copied out of the buffer before it is refilled.
+pub(super) struct Stream<'a> {
+    reader: &'a mut dyn Read,
+    buffer: Box<[u8]>,
+    /// The unread bytes are `buffer[start..end]`.
+    start: usize,
+    end: usize,
+    /// The reader has returned the end of its bytes, and is not read again.
+    eof: bool,
+    /// The captures being replayed, innermost last; they are read instead of the buffer.
+    replays: Vec<Replay>,
+    token: Option<Mark>,
+    capture: Option<Mark>,
+}
+
+/// A captured value of a [`Stream`]: `bytes[pos..end]` are still to read.
+pub(super) struct Replay {
+    bytes: Rc<[u8]>,
+    pos: usize,
+    end: usize,
+}
+
+/// Where a token or capture of a [`Stream`] starts.
+struct Mark {
+    /// How many replays were in progress: none if it is in the buffer, else it is in the
+    /// innermost one.
+    depth: usize,
+    /// Its start in the buffer, or in the replayed bytes.
+    start: usize,
+    /// Its bytes the buffer held before it was refilled.
+    spilled: Vec<u8>,
+}
+
+impl<'a> Stream<'a> {
+    /// The source of the bytes `reader` reads.
+    pub(super) fn new(reader: &'a mut dyn Read) -> Self {
+        Self {
+            reader,
+            buffer: vec![0; BUFFER_SIZE].into_boxed_slice(),
+            start: 0,
+            end: 0,
+            eof: false,
+            replays: Vec::new(),
+            token: None,
+            capture: None,
+        }
+    }
+
+    /// Reads more bytes into the buffer, emptying it first if all of it is read: whether any
+    /// came.
+    fn read_more(&mut self) -> Result<bool, DecodeError> {
+        if self.start == self.end {
+            for mark in [&mut self.token, &mut self.capture].into_iter().flatten() {
+                if mark.depth == 0 {
+                    mark.spilled.extend_from_slice(
+                        self.buffer.get(mark.start..self.end).unwrap_or_default(),
+                    );
+                    mark.start = 0;
+                }
+            }
+            self.start = 0;
+            self.end = 0;
+        }
+        let Some(free) = self
+            .buffer
+            .get_mut(self.end..)
+            .filter(|free| !free.is_empty())
+        else {
+            return Ok(false);
         };
-        Self { text, pos }
-    }
-
-    /// The byte offset of the next byte to read.
-    pub(super) const fn position(&self) -> usize {
-        self.pos
-    }
-
-    /// Goes back (or forward) to `pos`, an offset [`position`](Self::position) gave.
-    pub(super) const fn seek(&mut self, pos: usize) {
-        self.pos = pos;
-    }
-
-    /// The error `reason` at byte offset `at`, with its line and column (both from 1; the column
-    /// counts characters).
-    fn error_at(&self, at: usize, reason: SyntaxError) -> DecodeError {
-        let before = self.text.get(..at).unwrap_or(self.text);
-        let line = before.matches('\n').count() + 1;
-        let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
-        let column = before
-            .get(line_start..)
-            .map_or(0, |rest| rest.chars().count())
-            + 1;
-        DecodeError::Syntax {
-            line,
-            column,
-            reason,
+        loop {
+            match self.reader.read(free) {
+                Ok(0) => {
+                    self.eof = true;
+                    return Ok(false);
+                }
+                Ok(n) => {
+                    // A reader that claims more than it was given is not believed.
+                    self.end += n.min(free.len());
+                    return Ok(true);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(DecodeError::Io(error)),
+            }
         }
     }
 
-    /// The error for the byte at the current position: an unexpected character, or the end.
-    fn unexpected(&self) -> DecodeError {
-        match self
-            .text
-            .get(self.pos..)
-            .and_then(|rest| rest.chars().next())
-        {
-            Some(found) => self.error_at(self.pos, SyntaxError::Unexpected { found }),
-            None => self.error_at(self.pos, SyntaxError::UnexpectedEnd),
+    /// A mark at the current position.
+    fn mark(&self) -> Mark {
+        Mark {
+            depth: self.replays.len(),
+            start: self.replays.last().map_or(self.start, |top| top.pos),
+            spilled: Vec::new(),
         }
     }
 
-    fn byte(&self) -> Option<u8> {
-        self.text.as_bytes().get(self.pos).copied()
+    /// The bytes consumed since `mark`.
+    fn marked(&self, mark: Mark) -> Vec<u8> {
+        let Mark {
+            depth,
+            start,
+            mut spilled,
+        } = mark;
+        if depth != self.replays.len() {
+            // A replay began or ended within the token or capture, which the reader never does.
+            return spilled;
+        }
+        let rest = match self.replays.last() {
+            Some(top) => top.bytes.get(start..top.pos),
+            None => self.buffer.get(start..self.start),
+        };
+        spilled.extend_from_slice(rest.unwrap_or_default());
+        spilled
+    }
+}
+
+impl<'t> Source<'t> for Stream<'_> {
+    type Captured = Replay;
+
+    const VALIDATED: bool = false;
+
+    fn fill(&mut self) -> Result<&[u8], DecodeError> {
+        if self.replays.is_empty() {
+            if self.start == self.end && !self.eof {
+                self.read_more()?;
+            }
+            return Ok(self.buffer.get(self.start..self.end).unwrap_or_default());
+        }
+        Ok(self
+            .replays
+            .last()
+            .and_then(|top| top.bytes.get(top.pos..top.end))
+            .unwrap_or_default())
+    }
+
+    fn consume(&mut self, n: usize) {
+        match self.replays.last_mut() {
+            Some(top) => top.pos = top.pos.saturating_add(n).min(top.end),
+            None => self.start = self.start.saturating_add(n).min(self.end),
+        }
+    }
+
+    fn starts_with(&mut self, prefix: &[u8]) -> Result<bool, DecodeError> {
+        while self.end - self.start < prefix.len() && !self.eof {
+            if !self.read_more()? {
+                break;
+            }
+        }
+        Ok(self
+            .buffer
+            .get(self.start..self.end)
+            .is_some_and(|unread| unread.starts_with(prefix)))
+    }
+
+    fn begin_token(&mut self) {
+        self.token = Some(self.mark());
+    }
+
+    fn end_token(&mut self) -> Option<Cow<'t, str>> {
+        let mark = self.token.take()?;
+        String::from_utf8(self.marked(mark)).ok().map(Cow::Owned)
+    }
+
+    fn begin_capture(&mut self) {
+        self.capture = Some(self.mark());
+    }
+
+    fn end_capture(&mut self) -> Replay {
+        let mark = self.capture.take().unwrap_or_else(|| self.mark());
+        match self.replays.last() {
+            // Within a replay, the capture is a part of its bytes, and shares them.
+            Some(top) if mark.depth == self.replays.len() => Replay {
+                bytes: Rc::clone(&top.bytes),
+                pos: mark.start.min(top.pos),
+                end: top.pos,
+            },
+            _ => {
+                let bytes: Rc<[u8]> = self.marked(mark).into();
+                Replay {
+                    end: bytes.len(),
+                    bytes,
+                    pos: 0,
+                }
+            }
+        }
+    }
+
+    fn replay(&mut self, captured: Replay) {
+        self.replays.push(captured);
+    }
+
+    fn end_replay(&mut self) {
+        self.replays.pop();
+    }
+}
+
+/// A value read on and kept by [`Reader::capture_value`], to [replay](Reader::replay).
+pub(super) struct Captured<C> {
+    at: Position,
+    source: C,
+}
+
+/// The check of UTF-8 (RFC 3629 §4) one byte at a time: the continuation bytes the character
+/// being read still needs, and the range the next one must be in.
+#[derive(Default)]
+struct Utf8 {
+    needed: u8,
+    low: u8,
+    high: u8,
+}
+
+/// What a byte is to [`Utf8`].
+enum Step {
+    /// The last byte of a character.
+    Char,
+    /// A byte of a character that needs more.
+    More,
+    /// Not UTF-8.
+    Invalid,
+}
+
+impl Utf8 {
+    /// Whether a character is begun and not complete.
+    const fn pending(&self) -> bool {
+        self.needed > 0
+    }
+
+    /// Takes the next byte (RFC 3629 §4, the syntax of `UTF8-char`).
+    const fn step(&mut self, byte: u8) -> Step {
+        if self.needed == 0 {
+            let (needed, low, high) = match byte {
+                0x00..=0x7F => return Step::Char,
+                0xC2..=0xDF => (1, 0x80, 0xBF),
+                0xE0 => (2, 0xA0, 0xBF),
+                0xE1..=0xEC | 0xEE..=0xEF => (2, 0x80, 0xBF),
+                0xED => (2, 0x80, 0x9F),
+                0xF0 => (3, 0x90, 0xBF),
+                0xF1..=0xF3 => (3, 0x80, 0xBF),
+                0xF4 => (3, 0x80, 0x8F),
+                _ => return Step::Invalid,
+            };
+            *self = Self { needed, low, high };
+            Step::More
+        } else if self.low <= byte && byte <= self.high {
+            self.needed -= 1;
+            self.low = 0x80;
+            self.high = 0xBF;
+            if self.needed == 0 {
+                Step::Char
+            } else {
+                Step::More
+            }
+        } else {
+            Step::Invalid
+        }
+    }
+}
+
+/// The reading of JSON text from a [`Source`].
+pub(super) struct Reader<S> {
+    source: S,
+    /// The place of the next byte to read.
+    at: Position,
+    /// Where to go back to after each replay, innermost last.
+    resume: Vec<Position>,
+}
+
+impl<'t, S: Source<'t>> Reader<S> {
+    /// A reader at the start of `source`. A leading byte order mark is skipped, which RFC 8259
+    /// §8.1 lets a parser do; it is a character of the first line all the same.
+    pub(super) fn new(mut source: S) -> Result<Self, DecodeError> {
+        let mut at = Position { line: 1, column: 1 };
+        if source.starts_with(BYTE_ORDER_MARK)? {
+            source.consume(BYTE_ORDER_MARK.len());
+            at.column += 1;
+        }
+        Ok(Self {
+            source,
+            at,
+            resume: Vec::new(),
+        })
+    }
+
+    fn byte(&mut self) -> Result<Option<u8>, DecodeError> {
+        Ok(self.source.fill()?.first().copied())
+    }
+
+    /// Consumes the byte [`byte`](Self::byte) returned, an ASCII character other than a line
+    /// feed.
+    fn bump(&mut self) {
+        self.source.consume(1);
+        self.at.column += 1;
+    }
+
+    /// The error for the character at the current position: an unexpected one, the end, or
+    /// bytes that are not UTF-8. It reads the character: nothing is read after an error.
+    fn unexpected(&mut self) -> DecodeError {
+        let at = self.at;
+        match self.next_char() {
+            Ok(Some(found)) => error_at(at, SyntaxError::Unexpected { found }),
+            Ok(None) => error_at(at, SyntaxError::UnexpectedEnd),
+            Err(error) => error,
+        }
+    }
+
+    /// Reads the character at the current position, or `None` at the end.
+    fn next_char(&mut self) -> Result<Option<char>, DecodeError> {
+        let at = self.at;
+        let invalid = || error_at(at, SyntaxError::InvalidUtf8);
+        let mut utf8 = Utf8::default();
+        let mut bytes = [0; 4];
+        for (count, slot) in bytes.iter_mut().enumerate() {
+            let Some(byte) = self.byte()? else {
+                return if count == 0 { Ok(None) } else { Err(invalid()) };
+            };
+            *slot = byte;
+            self.source.consume(1);
+            match utf8.step(byte) {
+                Step::Char => {
+                    return std::str::from_utf8(bytes.get(..=count).unwrap_or_default())
+                        .ok()
+                        .and_then(|text| text.chars().next())
+                        .map(Some)
+                        .ok_or_else(invalid);
+                }
+                Step::More => {}
+                Step::Invalid => return Err(invalid()),
+            }
+        }
+        Err(invalid())
     }
 
     /// Skips the insignificant whitespace of RFC 8259 §2.
-    fn skip_whitespace(&mut self) {
-        while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.byte() {
-            self.pos += 1;
+    fn skip_whitespace(&mut self) -> Result<(), DecodeError> {
+        loop {
+            let chunk = self.source.fill()?;
+            if !matches!(chunk.first(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+                // Most often, as between the tokens of compact JSON.
+                return Ok(());
+            }
+            let length = chunk.len();
+            let mut n = 0;
+            for &byte in chunk {
+                match byte {
+                    b'\n' => {
+                        self.at.line += 1;
+                        self.at.column = 1;
+                    }
+                    b' ' | b'\t' | b'\r' => self.at.column += 1,
+                    _ => break,
+                }
+                n += 1;
+            }
+            self.source.consume(n);
+            if n == 0 || n < length {
+                return Ok(());
+            }
         }
     }
 
     /// Consumes `expected` after whitespace, or fails at what is there instead.
     fn expect(&mut self, expected: u8) -> Result<(), DecodeError> {
-        self.skip_whitespace();
-        if self.byte() == Some(expected) {
-            self.pos += 1;
+        self.skip_whitespace()?;
+        if self.byte()? == Some(expected) {
+            self.bump();
             Ok(())
         } else {
             Err(self.unexpected())
@@ -94,8 +529,8 @@ impl<'t> Reader<'t> {
 
     /// The kind of the next value, without reading it; fails if no value starts there.
     pub(super) fn peek(&mut self) -> Result<JsonKind, DecodeError> {
-        self.skip_whitespace();
-        Ok(match self.byte() {
+        self.skip_whitespace()?;
+        Ok(match self.byte()? {
             Some(b'{') => JsonKind::Object,
             Some(b'[') => JsonKind::Array,
             Some(b'"') => JsonKind::String,
@@ -117,19 +552,19 @@ impl<'t> Reader<'t> {
         &mut self,
         first: &mut bool,
     ) -> Result<Option<Cow<'t, str>>, DecodeError> {
-        self.skip_whitespace();
-        match self.byte() {
+        self.skip_whitespace()?;
+        match self.byte()? {
             Some(b'}') => {
-                self.pos += 1;
+                self.bump();
                 return Ok(None);
             }
-            Some(b',') if !*first => self.pos += 1,
+            Some(b',') if !*first => self.bump(),
             _ if *first => {}
             _ => return Err(self.unexpected()),
         }
         *first = false;
-        self.skip_whitespace();
-        if self.byte() != Some(b'"') {
+        self.skip_whitespace()?;
+        if self.byte()? != Some(b'"') {
             return Err(self.unexpected());
         }
         let key = self.string()?;
@@ -145,13 +580,13 @@ impl<'t> Reader<'t> {
     /// Reads up to the next value of an array and returns `true`, or reads the closing `]` and
     /// returns `false`. `first` is `true` before the first value, and is cleared.
     pub(super) fn next_item(&mut self, first: &mut bool) -> Result<bool, DecodeError> {
-        self.skip_whitespace();
-        match self.byte() {
+        self.skip_whitespace()?;
+        match self.byte()? {
             Some(b']') => {
-                self.pos += 1;
+                self.bump();
                 return Ok(false);
             }
-            Some(b',') if !*first => self.pos += 1,
+            Some(b',') if !*first => self.bump(),
             _ if *first => {}
             _ => return Err(self.unexpected()),
         }
@@ -159,62 +594,121 @@ impl<'t> Reader<'t> {
         Ok(true)
     }
 
-    /// Reads a string (RFC 8259 §7), borrowed from the text unless it has escapes.
+    /// Reads a string (RFC 8259 §7), borrowed from a [`Slice`] unless it has escapes.
     pub(super) fn string(&mut self) -> Result<Cow<'t, str>, DecodeError> {
         self.expect(b'"')?;
-        let start = self.pos;
-        let bytes = self.text.as_bytes();
-        // The plain run up to the closing quote or the first escape.
-        loop {
-            match self.byte() {
-                None => return Err(self.error_at(self.pos, SyntaxError::UnexpectedEnd)),
-                Some(b'"') => {
-                    let text = self.slice(start, self.pos)?;
-                    self.pos += 1;
-                    return Ok(Cow::Borrowed(text));
-                }
-                Some(b'\\') => break,
-                Some(byte) if byte < 0x20 => {
-                    return Err(self.error_at(self.pos, SyntaxError::ControlCharacter));
-                }
-                Some(_) => self.pos += 1,
-            }
+        let start = self.at;
+        let not_utf8 = || error_at(start, SyntaxError::InvalidUtf8);
+        self.source.begin_token();
+        let stop = self.plain(&mut |_| {})?;
+        let run = self.source.end_token().ok_or_else(not_utf8)?;
+        if stop == b'"' {
+            self.bump();
+            return Ok(run);
         }
-        let mut text = String::from(self.slice(start, self.pos)?);
+        let mut text = run.into_owned().into_bytes();
         loop {
-            let run = self.pos;
-            while let Some(&byte) = bytes.get(self.pos) {
-                if byte == b'"' || byte == b'\\' || byte < 0x20 {
-                    break;
-                }
-                self.pos += 1;
-            }
-            text.push_str(self.slice(run, self.pos)?);
-            match self.byte() {
-                None => return Err(self.error_at(self.pos, SyntaxError::UnexpectedEnd)),
-                Some(b'"') => {
-                    self.pos += 1;
-                    return Ok(Cow::Owned(text));
-                }
-                Some(b'\\') => text.push(self.escape()?),
-                Some(_) => return Err(self.error_at(self.pos, SyntaxError::ControlCharacter)),
+            let c = self.escape()?;
+            text.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+            if self.plain(&mut |run| text.extend_from_slice(run))? == b'"' {
+                self.bump();
+                return String::from_utf8(text)
+                    .map(Cow::Owned)
+                    .map_err(|_| not_utf8());
             }
         }
     }
 
-    /// `text[start..end]`; both are on character boundaries, where an ASCII byte is.
-    fn slice(&self, start: usize, end: usize) -> Result<&'t str, DecodeError> {
-        self.text
-            .get(start..end)
-            .ok_or_else(|| self.error_at(start, SyntaxError::InvalidEscape))
+    /// Reads a string (RFC 8259 §7) without holding it: `sink` gets its text, escapes decoded,
+    /// in pieces as they are read, which need not end on a character boundary.
+    pub(super) fn string_with(&mut self, sink: &mut impl FnMut(&[u8])) -> Result<(), DecodeError> {
+        self.expect(b'"')?;
+        while self.plain(sink)? == b'\\' {
+            let c = self.escape()?;
+            sink(c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        self.bump();
+        Ok(())
+    }
+
+    /// Reads the text of a string up to its closing quote or its next escape, which it returns
+    /// and leaves unread, handing the text to `sink` in pieces. It fails at a control character,
+    /// which must be escaped (§7), at bytes that are not UTF-8, and at the end of the text.
+    fn plain(&mut self, sink: &mut impl FnMut(&[u8])) -> Result<u8, DecodeError> {
+        let mut utf8 = Utf8::default();
+        loop {
+            let chunk = self.source.fill()?;
+            if chunk.is_empty() {
+                // The column only moves past a character once it is complete, so `at` is where
+                // an incomplete one starts.
+                let reason = if utf8.pending() {
+                    SyntaxError::InvalidUtf8
+                } else {
+                    SyntaxError::UnexpectedEnd
+                };
+                return Err(error_at(self.at, reason));
+            }
+            if S::VALIDATED {
+                // UTF-8 already: the run ends at the first quote, reverse solidus or control
+                // character, and only its characters are counted.
+                let end = chunk
+                    .iter()
+                    .position(|&byte| matches!(byte, b'"' | b'\\' | 0x00..=0x1F));
+                let run = chunk.get(..end.unwrap_or(chunk.len())).unwrap_or_default();
+                let n = run.len();
+                self.at.column += if run.is_ascii() {
+                    n
+                } else {
+                    run.iter().filter(|&&byte| byte & 0xC0 != 0x80).count()
+                };
+                let stop = end.and_then(|end| chunk.get(end)).copied();
+                sink(run);
+                self.source.consume(n);
+                match stop {
+                    Some(byte @ (b'"' | b'\\')) => return Ok(byte),
+                    Some(_) => return Err(error_at(self.at, SyntaxError::ControlCharacter)),
+                    None => continue,
+                }
+            }
+            let mut n = 0;
+            let mut stop = None;
+            for &byte in chunk {
+                if !utf8.pending() {
+                    if byte == b'"' || byte == b'\\' {
+                        stop = Some(Ok(byte));
+                        break;
+                    }
+                    if byte < 0x20 {
+                        stop = Some(Err(SyntaxError::ControlCharacter));
+                        break;
+                    }
+                }
+                match utf8.step(byte) {
+                    Step::Char => self.at.column += 1,
+                    Step::More => {}
+                    Step::Invalid => {
+                        stop = Some(Err(SyntaxError::InvalidUtf8));
+                        break;
+                    }
+                }
+                n += 1;
+            }
+            sink(chunk.get(..n).unwrap_or_default());
+            self.source.consume(n);
+            match stop {
+                Some(Ok(byte)) => return Ok(byte),
+                Some(Err(reason)) => return Err(error_at(self.at, reason)),
+                None => {}
+            }
+        }
     }
 
     /// Reads one escape sequence, the reverse solidus included, and returns its character; a
     /// UTF-16 surrogate pair is two `\u` escapes (RFC 8259 §7).
     fn escape(&mut self) -> Result<char, DecodeError> {
-        let at = self.pos;
-        self.pos += 1; // the reverse solidus
-        let c = match self.byte() {
+        let at = self.at;
+        self.bump(); // the reverse solidus
+        let c = match self.byte()? {
             Some(b'"') => '"',
             Some(b'\\') => '\\',
             Some(b'/') => '/',
@@ -224,101 +718,117 @@ impl<'t> Reader<'t> {
             Some(b'r') => '\r',
             Some(b't') => '\t',
             Some(b'u') => {
-                self.pos += 1;
+                self.bump();
                 let unit = self.hex4(at)?;
                 return match unit {
                     0xD800..=0xDBFF => {
-                        if self.byte() != Some(b'\\') {
-                            return Err(self.error_at(at, SyntaxError::LoneSurrogate));
+                        if self.byte()? != Some(b'\\') {
+                            return Err(error_at(at, SyntaxError::LoneSurrogate));
                         }
-                        self.pos += 1;
-                        if self.byte() != Some(b'u') {
-                            return Err(self.error_at(at, SyntaxError::LoneSurrogate));
+                        self.bump();
+                        if self.byte()? != Some(b'u') {
+                            return Err(error_at(at, SyntaxError::LoneSurrogate));
                         }
-                        self.pos += 1;
+                        self.bump();
                         let low = self.hex4(at)?;
                         if !(0xDC00..=0xDFFF).contains(&low) {
-                            return Err(self.error_at(at, SyntaxError::LoneSurrogate));
+                            return Err(error_at(at, SyntaxError::LoneSurrogate));
                         }
                         let code = 0x1_0000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
-                        char::from_u32(code)
-                            .ok_or_else(|| self.error_at(at, SyntaxError::LoneSurrogate))
+                        char::from_u32(code).ok_or(error_at(at, SyntaxError::LoneSurrogate))
                     }
-                    0xDC00..=0xDFFF => Err(self.error_at(at, SyntaxError::LoneSurrogate)),
-                    _ => char::from_u32(unit)
-                        .ok_or_else(|| self.error_at(at, SyntaxError::InvalidEscape)),
+                    0xDC00..=0xDFFF => Err(error_at(at, SyntaxError::LoneSurrogate)),
+                    _ => char::from_u32(unit).ok_or(error_at(at, SyntaxError::InvalidEscape)),
                 };
             }
-            _ => return Err(self.error_at(at, SyntaxError::InvalidEscape)),
+            _ => return Err(error_at(at, SyntaxError::InvalidEscape)),
         };
-        self.pos += 1;
+        self.bump();
         Ok(c)
     }
 
     /// Four hexadecimal digits of a `\u` escape that starts at `at`.
-    fn hex4(&mut self, at: usize) -> Result<u32, DecodeError> {
+    fn hex4(&mut self, at: Position) -> Result<u32, DecodeError> {
         let mut unit = 0;
         for _ in 0..4 {
             let digit = self
-                .byte()
+                .byte()?
                 .and_then(|byte| char::from(byte).to_digit(16))
-                .ok_or_else(|| self.error_at(at, SyntaxError::InvalidEscape))?;
+                .ok_or(error_at(at, SyntaxError::InvalidEscape))?;
             unit = unit * 16 + digit;
-            self.pos += 1;
+            self.bump();
         }
         Ok(unit)
     }
 
     /// Reads a number (RFC 8259 §6) and returns its lexeme, unconverted.
-    pub(super) fn number(&mut self) -> Result<&'t str, DecodeError> {
-        self.skip_whitespace();
-        let start = self.pos;
-        let invalid = |reader: &Self| reader.error_at(start, SyntaxError::InvalidNumber);
-        if self.byte() == Some(b'-') {
-            self.pos += 1;
+    pub(super) fn number(&mut self) -> Result<Cow<'t, str>, DecodeError> {
+        self.skip_whitespace()?;
+        let start = self.at;
+        let invalid = || error_at(start, SyntaxError::InvalidNumber);
+        self.source.begin_token();
+        if self.byte()? == Some(b'-') {
+            self.bump();
         }
-        match self.byte() {
-            Some(b'0') => self.pos += 1,
-            Some(b'1'..=b'9') => self.digits(),
-            _ => return Err(invalid(self)),
+        match self.byte()? {
+            Some(b'0') => self.bump(),
+            Some(b'1'..=b'9') => self.digits()?,
+            _ => return Err(invalid()),
         }
-        if self.byte() == Some(b'.') {
-            self.pos += 1;
-            if !matches!(self.byte(), Some(b'0'..=b'9')) {
-                return Err(invalid(self));
+        if self.byte()? == Some(b'.') {
+            self.bump();
+            if !matches!(self.byte()?, Some(b'0'..=b'9')) {
+                return Err(invalid());
             }
-            self.digits();
+            self.digits()?;
         }
-        if let Some(b'e' | b'E') = self.byte() {
-            self.pos += 1;
-            if let Some(b'+' | b'-') = self.byte() {
-                self.pos += 1;
+        if let Some(b'e' | b'E') = self.byte()? {
+            self.bump();
+            if let Some(b'+' | b'-') = self.byte()? {
+                self.bump();
             }
-            if !matches!(self.byte(), Some(b'0'..=b'9')) {
-                return Err(invalid(self));
+            if !matches!(self.byte()?, Some(b'0'..=b'9')) {
+                return Err(invalid());
             }
-            self.digits();
+            self.digits()?;
         }
-        self.slice(start, self.pos)
+        self.source.end_token().ok_or_else(invalid)
     }
 
-    fn digits(&mut self) {
-        while let Some(b'0'..=b'9') = self.byte() {
-            self.pos += 1;
+    fn digits(&mut self) -> Result<(), DecodeError> {
+        loop {
+            let chunk = self.source.fill()?;
+            let length = chunk.len();
+            let n = chunk
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            self.source.consume(n);
+            self.at.column += n;
+            if n == 0 || n < length {
+                return Ok(());
+            }
         }
     }
 
     /// Reads `true`, `false` or `null`: `Some` of the boolean, or `None` for `null`.
     pub(super) fn literal(&mut self) -> Result<Option<bool>, DecodeError> {
-        self.skip_whitespace();
-        let rest = self.text.get(self.pos..).unwrap_or_default();
-        for (word, value) in [("true", Some(true)), ("false", Some(false)), ("null", None)] {
-            if rest.starts_with(word) {
-                self.pos += word.len();
-                return Ok(value);
+        self.skip_whitespace()?;
+        let start = self.at;
+        let (found, word, value) = match self.byte()? {
+            Some(b't') => ('t', "true", Some(true)),
+            Some(b'f') => ('f', "false", Some(false)),
+            Some(b'n') => ('n', "null", None),
+            _ => return Err(self.unexpected()),
+        };
+        for &expected in word.as_bytes() {
+            if self.byte()? != Some(expected) {
+                // The word is not there: its first character is unexpected.
+                return Err(error_at(start, SyntaxError::Unexpected { found }));
             }
+            self.bump();
         }
-        Err(self.unexpected())
+        Ok(value)
     }
 
     /// Reads the next value, whatever it is, checking only that it is JSON. Nested containers
@@ -338,7 +848,7 @@ impl<'t> Reader<'t> {
                     open.push((false, true));
                 }
                 JsonKind::String => {
-                    self.string()?;
+                    self.string_with(&mut |_| {})?;
                 }
                 JsonKind::Number => {
                     self.number()?;
@@ -365,10 +875,38 @@ impl<'t> Reader<'t> {
         }
     }
 
+    /// Reads the next value, as [`skip_value`](Self::skip_value) does, and keeps it to
+    /// [`replay`](Self::replay).
+    pub(super) fn capture_value(&mut self) -> Result<Captured<S::Captured>, DecodeError> {
+        let at = self.at;
+        self.source.begin_capture();
+        self.skip_value()?;
+        Ok(Captured {
+            at,
+            source: self.source.end_capture(),
+        })
+    }
+
+    /// Reads `captured` again, from its start, until [`end_replay`](Self::end_replay); errors in
+    /// it are at its place in the text.
+    pub(super) fn replay(&mut self, captured: Captured<S::Captured>) {
+        self.resume.push(self.at);
+        self.at = captured.at;
+        self.source.replay(captured.source);
+    }
+
+    /// Goes back to where the reading was when [`replay`](Self::replay) was called.
+    pub(super) fn end_replay(&mut self) {
+        if let Some(at) = self.resume.pop() {
+            self.at = at;
+        }
+        self.source.end_replay();
+    }
+
     /// Checks that nothing but whitespace follows the top-level value (RFC 8259 §2).
     pub(super) fn finish(&mut self) -> Result<(), DecodeError> {
-        self.skip_whitespace();
-        if self.pos < self.text.len() {
+        self.skip_whitespace()?;
+        if self.byte()?.is_some() {
             Err(self.unexpected())
         } else {
             Ok(())
