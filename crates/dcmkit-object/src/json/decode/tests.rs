@@ -1976,6 +1976,7 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
                 _ => None,
             };
             let value = text.as_deref().unwrap_or(value);
+            let name: Vec<u8>;
             let value = match vr {
                 Vr::Ae | Vr::Cs => {
                     let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
@@ -1994,16 +1995,23 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
                 // §6.2): `A==` is `A`, and `=` the empty value, which the model cannot tell
                 // apart, so a field of such values only is one without values (PS3.18 §F.2.5).
                 // Only the two delimiters of the three groups go: beyond them, `=` is text the
-                // `Phonetic` group carries (`===` is `{"Phonetic":"="}`).
+                // `Phonetic` group carries (`===` is `{"Phonetic":"="}`). The trailing spaces of
+                // each group are insignificant (PS3.5 Table 6.2-1, PN): `A =B` is `A=B`, and
+                // ` =` the empty value.
                 Vr::Pn => {
-                    let groups: Vec<&[u8]> = value.splitn(3, |&b| b == b'=').collect();
+                    let groups: Vec<&[u8]> = value
+                        .splitn(3, |&b| b == b'=')
+                        .map(|group| {
+                            let end = group.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
+                            &group[..end]
+                        })
+                        .collect();
                     let kept = groups
                         .iter()
                         .rposition(|g| !g.is_empty())
                         .map_or(0, |i| i + 1);
-                    let end = groups[..kept].iter().map(|g| g.len()).sum::<usize>()
-                        + kept.saturating_sub(1);
-                    &value[..end]
+                    name = groups[..kept].join(&b'=');
+                    &name
                 }
                 _ => value,
             };
@@ -2294,8 +2302,9 @@ fn build(
                     Vr::Is => INTEGERS[(pick + index + value.len()) % INTEGERS.len()]
                         .as_bytes()
                         .to_vec(),
-                    // Up to five groups: more than the model's three too.
-                    Vr::Pn => encode_lossy(&value.replace(' ', "="), charset, vr),
+                    // Up to five groups: more than the model's three too. The spaces stay, so
+                    // that groups with spaces before a `=` come up.
+                    Vr::Pn => encode_lossy(&value.replace(['/', '_', '-'], "="), charset, vr),
                     _ if vr.repertoire() != CharacterRepertoire::NotApplicable => {
                         encode_lossy(value, charset, vr)
                     }
@@ -2361,7 +2370,16 @@ fn round_trip(set: &Dataset<'_>) -> Result<(), TestCaseError> {
     let again = Json::dataset(&decoded)
         .to_json()
         .expect("lenient never fails");
-    prop_assert_eq!(again, text);
+    prop_assert_eq!(&again, &text);
+    // Strict mode, where it does not fail, writes the same, and so is a fixpoint too.
+    if let Ok(strict) = Json::dataset(set).strict().to_json() {
+        prop_assert_eq!(&strict, &text);
+        let again = Json::dataset(&decoded)
+            .strict()
+            .to_json()
+            .map_err(|e| TestCaseError::fail(format!("{e}: {text}")))?;
+        prop_assert_eq!(again, strict);
+    }
     Ok(())
 }
 
@@ -2391,6 +2409,39 @@ proptest! {
                 fragments,
             )));
         }
+        round_trip(&set)?;
+    }
+
+    #[test]
+    fn person_names_with_spaces_around_their_delimiters_are_a_fixpoint(
+        charset in 0..CHARSETS.len(),
+        values in proptest::collection::vec(
+            proptest::collection::vec(
+                proptest::sample::select(&["A", "z", "é", "山", " ", " ", "^", "=", "="][..]),
+                0..10,
+            ),
+            1..4,
+        ),
+    ) {
+        // Covers: REQ-OBJ-0013, REQ-OBJ-0015
+        // Component groups with leading, inner and trailing spaces, groups of spaces only, and
+        // more than three groups: the trailing spaces of a group are insignificant (PS3.5
+        // Table 6.2-1, PN), so a name decodes to the same name, and encodes the same again, by
+        // default and strictly.
+        let mut set = Dataset::new();
+        if let Some(term) = CHARSETS[charset] {
+            set.insert(DataElement::bytes(
+                tags::SPECIFIC_CHARACTER_SET,
+                Vr::Cs,
+                pad(Vr::Cs, term.as_bytes().to_vec()),
+            ));
+        }
+        let field = values
+            .iter()
+            .map(|pieces| encode_lossy(&pieces.concat(), CHARSETS[charset], Vr::Pn))
+            .collect::<Vec<_>>()
+            .join(&b'\\');
+        set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, pad(Vr::Pn, field)));
         round_trip(&set)?;
     }
 
@@ -2488,8 +2539,7 @@ proptest! {
         // under their VR or as UN with their value field.
         //
         // Not every field of decodable text is a fixpoint of the `Value` form, which this does
-        // not check: a PN group ending with spaces before `=`, which lossless writes as
-        // InlineBinary. A value of escape sequences alone is an empty value, in either mode.
+        // not check. A value of escape sequences alone is an empty value, in either mode.
         let entries = valued_entries();
         let mut set = Dataset::new();
         if let Some(term) = CHARSETS[charset] {

@@ -287,6 +287,36 @@ fn person_names_are_objects_of_their_non_empty_component_groups() {
         ]})
     );
 
+    // Without the trailing spaces of each group, insignificant in a component (PS3.5
+    // Table 6.2-1, PN) as at the end of the value; leading and inner spaces as written.
+    for (field, expected) in [
+        ("A =", json!([{"Alphabetic": "A"}])),
+        ("A= =", json!([{"Alphabetic": "A"}])),
+        ("A =B ", json!([{"Alphabetic": "A", "Ideographic": "B"}])),
+        (
+            "A ^B =C",
+            json!([{"Alphabetic": "A ^B", "Ideographic": "C"}]),
+        ),
+        (" A = B", json!([{"Alphabetic": " A", "Ideographic": " B"}])),
+        ("  =  =C", json!([{"Phonetic": "C"}])),
+        (" = \\DOE", json!([null, {"Alphabetic": "DOE"}])),
+        ("DOE\\ =", json!([{"Alphabetic": "DOE"}, null])),
+    ] {
+        let pn = element(tags::PATIENT_NAME, Vr::Pn, field);
+        assert_eq!(
+            attribute(pn.clone()),
+            json!({"vr": "PN", "Value": expected}),
+            "{field:?}"
+        );
+        // Strictly the same: the spaces are conformant.
+        let strict = Json::dataset(&dataset([pn.clone()])).strict().to_json();
+        assert_eq!(
+            strict.ok(),
+            Json::dataset(&dataset([pn])).to_json().ok(),
+            "{field:?}"
+        );
+    }
+
     // More than three groups: the third carries the rest; strictly, an error.
     let four = element(tags::PATIENT_NAME, Vr::Pn, *b"A=B=C=D");
     assert_eq!(
@@ -309,7 +339,11 @@ fn a_person_name_field_of_only_empty_names_has_no_value() {
     // All groups empty is the empty name: trailing null component groups and their delimiters
     // may be omitted (PS3.5 §6.2). A field of only such names holds no value, so it has no
     // "Value" (§F.2.5), as the empty field has; `[null]` would say one empty value.
-    for field in ["=", "= ", "==", "=\\=", "==\\= ", "\\=", "=\\"] {
+    // Groups of spaces only are empty too: trailing spaces in a component are insignificant
+    // (PS3.5 Table 6.2-1, PN).
+    for field in [
+        "=", "= ", "==", "=\\=", "==\\= ", "\\=", "=\\", " = ", " =\\= ", "  ==  ",
+    ] {
         assert_eq!(
             attribute(element(tags::PATIENT_NAME, Vr::Pn, field)),
             json!({"vr": "PN"}),
