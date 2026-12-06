@@ -184,6 +184,14 @@ insertion goes where its tag sorts. The empty path is the top-level data set, an
 to its first defect and copied from there. What cannot be edited so is refused as a whole with an
 `EditError` naming the edit, and nothing is written.
 
+A damaged File Meta Information is edited too, as far as its end can be found (PS3.10 §7.1): where
+its Group Length (0002,0000) is wrong or missing, or the group is in Implicit VR, it ends at the
+first element of another group. Its defects stay: a wrong Group Length is adjusted by the change in
+size and stays as wrong, a missing one is not created, and an element inserted into an Implicit VR
+group is encoded in Implicit VR. The data set of a file whose File Meta Information names no
+transfer syntax is edited in the one `EditOptions::with_transfer_syntax` gives, and refused
+without it.
+
 With `ReadOptions::allow_raw`, a bare data set without the Part-10 header is edited the same way,
 its transfer syntax inferred from its first elements as `read_file_with` infers it, or given by
 `EditOptions::with_transfer_syntax`, which then applies wherever no leading Transfer Syntax UID

@@ -7,6 +7,8 @@
 //! edited spans replaced and the length fields enclosing them adjusted by the change in size.
 //! A bare data set ([`ReadOptions::allow_raw`]) is recognized as the reader recognizes it, its
 //! transfer syntax inferred from its first elements or given by [`EditOptions::transfer_syntax`].
+//! A Part-10 file whose File Meta Information is damaged — its Group Length wrong or missing, the
+//! group in Implicit VR — is edited as far as the end of the group can be found (REQ-DEID-0005).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -15,8 +17,8 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
     ByteOrder, DecodeError, DeflateLevel, EncodeError, EncodeOptions, Length, RawElement,
-    ReadLengths, SequenceLength, TransferSyntax, encode_element, inflate, swap_value_bytes,
-    swap_word_size, uses_long_length_form,
+    ReadLengths, SequenceLength, TransferSyntax, decode_element_header, encode_element, inflate,
+    swap_value_bytes, swap_word_size, uses_long_length_form,
 };
 use dcmkit_object::{DataElement, Dataset, FileMeta, Value};
 
@@ -292,10 +294,13 @@ pub enum EditError {
         path: TagPath,
     },
 
-    /// The input is not a Part-10 file whose File Meta Information reads, nor, with
+    /// The input is not a Part-10 file whose File Meta Information reads to its end, as
+    /// [`edit_file`] finds it, and whose transfer syntax is named or given, nor, with
     /// [`ReadOptions::allow_raw`], a bare data set whose transfer syntax is inferred or given and
     /// whose leading group-0002 elements, if any, read; or its deflated data set does not inflate
-    /// within [`Limits::max_inflated_len`](crate::Limits::max_inflated_len). Without `allow_raw`,
+    /// within [`Limits::max_inflated_len`](crate::Limits::max_inflated_len). A Part-10 file whose
+    /// File Meta Information names a transfer syntax the library does not support, or names none
+    /// and is given none, is [`ParseError::UnsupportedTransferSyntax`]. Without `allow_raw`,
     /// input lacking the File Preamble and `DICM` magic is [`ParseError::MissingMagic`] or
     /// [`ParseError::Truncated`]; with it, a bare data set whose encoding does not infer, and is not
     /// given, is [`ParseError::UnrecognizedEncoding`], as [`read_file_with`](crate::read_file_with)
@@ -341,6 +346,26 @@ pub enum EditError {
 /// The File Preamble, and any part of the File Meta Information not edited, are copied as they
 /// are.
 ///
+/// The File Meta Information is group 0002 in Explicit VR Little Endian, its Group Length
+/// (0002,0000) first, counting the bytes of the group after its own value (PS3.10 §7.1,
+/// Table 7.1-1); the data set starts where that says the group ends. A File Meta Information
+/// that departs from this is edited all the same, as far as its end can be found, so that a
+/// damaged file can be de-identified rather than repaired (REQ-DEID-0005): where its Group Length
+/// is missing or not the first element, or the elements after it do not read in Explicit VR Little
+/// Endian exactly up to where it says the group ends (a wrong value; a group in Implicit VR), the
+/// group ends at the first element of another group — read from its start in Explicit VR Little
+/// Endian, or in Implicit VR Little Endian if the first element does not read as Explicit VR.
+/// Its defects are kept: a wrong Group Length is adjusted by the change in size like any other,
+/// and stays exactly as wrong; a missing one is not created; an element inserted into one in
+/// Implicit VR is encoded in Implicit VR. A group-0002 element that does not read in the encoding
+/// found, or runs past the end of the input, is refused with [`EditError::Read`], as is a File
+/// Meta Information that names a transfer syntax the library does not support. One that names
+/// none, or names it with an empty value, is refused with
+/// [`ParseError::UnsupportedTransferSyntax`] unless [`edit_file_with`] gives it
+/// ([`EditOptions::transfer_syntax`]). The end of a damaged File Meta Information before a
+/// deflated data set is where its group-0002 elements stop, which the compressed bytes can mislead
+/// where they happen to begin as a group-0002 tag would.
+///
 /// With [`ReadOptions::allow_raw`], input without the File Preamble and `DICM` magic is edited as
 /// a bare data set (PS3.5 §7; PS3.10 §7.1), with the same guarantees, recognized as
 /// [`read_file_with`](crate::read_file_with) recognizes it: its encoding is inferred from its
@@ -360,8 +385,8 @@ pub enum EditError {
 ///
 /// # Errors
 /// An [`EditError`] naming the first edit that cannot be applied as asked, or
-/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set, nor with
-/// [`ReadOptions::allow_raw`] a bare data set whose encoding is recognized.
+/// [`EditError::Read`] if the input is not a Part-10 file readable up to its data set, as above,
+/// nor with [`ReadOptions::allow_raw`] a bare data set whose encoding is recognized.
 ///
 /// # Examples
 /// ```
@@ -428,14 +453,20 @@ pub struct EditOptions {
     /// well in another encoding, or in none. Default: `None`, the encoding is inferred from the
     /// first elements as [`read_file_with`](crate::read_file_with) infers it.
     ///
+    /// Of a Part-10 file, with or without `allow_raw`, it is the transfer syntax of the data set
+    /// where the File Meta Information names none: it has no Transfer Syntax UID (0002,0010),
+    /// which it must have (PS3.10 §7.1, Table 7.1-1), or one with an empty value. Without it such
+    /// a file is refused with [`ParseError::UnsupportedTransferSyntax`]. It is ignored for a
+    /// Part-10 file whose File Meta Information names a transfer syntax, supported or not.
+    ///
     /// Leading group-0002 elements are still read in the encoding inferred for them, if one is,
     /// and the data set after them is in the transfer syntax their Transfer Syntax UID
     /// (0002,0010) names, if it names one: this one is used where it names none, and where the
     /// first elements infer no encoding, for them too. A deflated one (PS3.5 Annex A.5) has the
     /// whole data set after any such elements inflated, as far as
     /// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) allows, edited, and deflated
-    /// again at [`deflate_level`](Self::deflate_level). Ignored for a Part-10 file, whose File
-    /// Meta Information names its transfer syntax (PS3.10 §7.1), and without `allow_raw`.
+    /// again at [`deflate_level`](Self::deflate_level), a bare one or the data set of a Part-10
+    /// file alike.
     pub transfer_syntax: Option<TransferSyntax>,
 }
 
@@ -458,8 +489,9 @@ impl EditOptions {
         self
     }
 
-    /// These options taking a bare data set whose transfer syntax nothing names to be in
-    /// `transfer_syntax` (see [`transfer_syntax`](Self::transfer_syntax)).
+    /// These options taking a data set whose transfer syntax nothing names to be in
+    /// `transfer_syntax`: a bare one, or that of a Part-10 file whose File Meta Information names
+    /// none (see [`transfer_syntax`](Self::transfer_syntax)).
     #[must_use]
     pub const fn with_transfer_syntax(mut self, transfer_syntax: TransferSyntax) -> Self {
         self.transfer_syntax = Some(transfer_syntax);
@@ -483,12 +515,14 @@ impl Default for EditOptions {
 /// [`EditOptions::deflate_level`], with a NULL byte after a stream of odd length; with no edit of
 /// the data set its compressed bytes are copied as they are, whatever the level. A bare data set
 /// whose transfer syntax nothing in it names is taken to be in [`EditOptions::transfer_syntax`]
-/// if that is given, instead of the one inferred. With [`EditOptions::new`] the output is
+/// if that is given, instead of the one inferred; so is the data set of a Part-10 file whose File
+/// Meta Information names none, instead of being refused. With [`EditOptions::new`] the output is
 /// [`edit_file`]'s, byte for byte.
 ///
 /// # Errors
 /// As [`edit_file`]: an [`EditError`] naming the first edit that cannot be applied as asked, or
-/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set, nor with
+/// [`EditError::Read`] if the input is not a Part-10 file readable up to its data set, as
+/// [`edit_file`] reads it, its transfer syntax named or given, nor with
 /// [`ReadOptions::allow_raw`] a bare data set whose encoding is given or recognized.
 ///
 /// # Examples
@@ -544,12 +578,14 @@ pub fn edit_file_with(
     read: &ReadOptions,
     options: &EditOptions,
 ) -> Result<Vec<u8>, EditError> {
-    let layout = Layout::read(bytes, read, options)?;
+    let mut layout = Layout::read(bytes, read, options)?;
     let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
         edits.iter().partition(|edit| edit.is_meta());
 
-    let meta = match layout.meta {
-        Some((start, transfer_syntax)) => {
+    let meta = match (layout.meta_tree.take(), layout.meta) {
+        // Parsed whole while laid out.
+        (Some(meta), _) => Some(meta),
+        (None, Some((start, transfer_syntax))) => {
             let meta_bytes = slice(bytes, start, layout.meta_end)?;
             let meta = Tree::parse(meta_bytes, start, transfer_syntax);
             if let Some((_, error)) = meta.defect {
@@ -557,7 +593,7 @@ pub fn edit_file_with(
             }
             Some(meta)
         }
-        None => None,
+        (None, None) => None,
     };
     let transfer_syntax = layout.transfer_syntax(bytes, meta.as_ref())?;
     for edit in &meta_edits {
@@ -631,6 +667,9 @@ struct Layout {
     meta: Option<(u64, TransferSyntax)>,
     /// The offset of the first byte after the File Meta Information: where the data set starts.
     meta_end: u64,
+    /// The File Meta Information, if laying it out parsed it already, as it does for an intact
+    /// one: it then reads to its end.
+    meta_tree: Option<Tree>,
     /// What the input is.
     kind: Kind,
 }
@@ -639,7 +678,11 @@ struct Layout {
 #[derive(Clone, Copy)]
 enum Kind {
     /// A Part-10 file.
-    Part10,
+    Part10 {
+        /// The caller's transfer syntax ([`EditOptions::transfer_syntax`]), for a File Meta
+        /// Information that names none.
+        given: Option<TransferSyntax>,
+    },
     /// A bare data set (REQ-PARSE-0007).
     Bare {
         /// The encoding inferred from its first elements, if one is.
@@ -655,12 +698,12 @@ impl Layout {
     /// [`read_file_with`](crate::read_file_with) does on input that is neither. A transfer syntax
     /// given by `options` stands in for one that does not infer.
     fn read(bytes: &[u8], read: &ReadOptions, options: &EditOptions) -> Result<Self, ParseError> {
-        if !read.allow_raw {
-            return Self::part10(bytes);
-        }
         let given = options.transfer_syntax;
+        if !read.allow_raw {
+            return Self::part10(bytes, given);
+        }
         let inferred = match recognize(&mut SliceSource::new(bytes), true) {
-            Ok(Format::Part10(_)) => return Self::part10(bytes),
+            Ok(Format::Part10(_)) => return Self::part10(bytes, given),
             Ok(Format::Raw(inferred)) => Some(inferred),
             Err(ParseError::UnrecognizedEncoding { .. }) if given.is_some() => None,
             Err(error) => return Err(error),
@@ -675,13 +718,25 @@ impl Layout {
         Ok(Self {
             meta: first.filter(|_| meta_end > 0).map(|first| (0, first)),
             meta_end,
+            meta_tree: None,
             kind: Kind::Bare { inferred, given },
         })
     }
 
-    /// Finds the File Meta Information of `bytes`, failing as [`read_file`](crate::read_file)
-    /// does on input that is no Part-10 file (PS3.10 §7.1).
-    fn part10(bytes: &[u8]) -> Result<Self, ParseError> {
+    /// Finds the File Meta Information of the Part-10 file `bytes` (PS3.10 §7.1), failing as
+    /// [`read_file`](crate::read_file) does on input without the File Preamble and `DICM` prefix.
+    ///
+    /// The File Meta Information is group 0002 in Explicit VR Little Endian, led by its Group
+    /// Length (0002,0000), which counts the bytes after its own value up to the end of the group
+    /// (PS3.10 §7.1, Table 7.1-1). Where that holds — the Group Length is the first element, and
+    /// the group reads as Explicit VR Little Endian exactly up to where it says it ends — the
+    /// group ends there, whatever it holds. Where it does not, the File Meta Information is
+    /// damaged, and ends where group 0002 does: at the first element of another group, read from
+    /// the start in Explicit VR Little Endian, or in Implicit VR Little Endian if the first element
+    /// does not read as Explicit VR (its VR is no VR). A Group Length that is there but wrong is
+    /// kept, as is the encoding found. A group-0002 element that does not read in that encoding,
+    /// or runs past the end of the input, is refused with the error where reading stopped.
+    fn part10(bytes: &[u8], given: Option<TransferSyntax>) -> Result<Self, ParseError> {
         let Some(head) = bytes.get(..MAGIC_END) else {
             return Err(ParseError::Truncated {
                 offset: stream_offset(bytes.len()),
@@ -692,49 +747,48 @@ impl Layout {
                 offset: stream_offset(PREAMBLE_LEN),
             });
         }
-        let mut source = SliceSource::new(bytes);
-        let (tag, group_length) =
-            read_group_length(&mut source).map_err(|error| error.at(META_START))?;
-        let missing = ParseError::MissingGroupLength { offset: META_START };
-        if tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
-            return Err(missing);
-        }
-        let group_length = group_length.ok_or(missing)?;
-        let meta_offset = source.position();
-        let meta_end = meta_offset + u64::from(group_length);
-        if meta_end > stream_offset(bytes.len()) {
-            return Err(ParseError::Decode {
-                offset: meta_offset,
-                source: DecodeError::UnexpectedEof,
-            });
-        }
+        let (meta_end, encoding, meta_tree) =
+            if let Some((meta_end, tree)) = declared_meta_end(bytes) {
+                (meta_end, META_TRANSFER_SYNTAX, Some(tree))
+            } else {
+                let (meta_end, encoding) = scanned_meta_end(bytes)?;
+                (meta_end, encoding, None)
+            };
         Ok(Self {
-            meta: Some((META_START, META_TRANSFER_SYNTAX)),
+            meta: Some((META_START, encoding)),
             meta_end,
-            kind: Kind::Part10,
+            meta_tree,
+            kind: Kind::Part10 { given },
         })
     }
 
     /// The transfer syntax of the data set of `bytes`, whose File Meta Information is `meta`.
     ///
-    /// A Part-10 file's is the one its File Meta Information names. A bare data set's is, as
-    /// [`read_file_with`](crate::read_file_with) reads it, the one its leading group-0002
-    /// elements name; else the one given; else, where there are no such elements or nothing
-    /// after them, the one inferred from the first elements; else the one inferred from the data
-    /// set's own first elements.
+    /// A Part-10 file's is the one its File Meta Information names, else the one given. A bare
+    /// data set's is, as [`read_file_with`](crate::read_file_with) reads it, the one its leading
+    /// group-0002 elements name; else the one given; else, where there are no such elements or
+    /// nothing after them, the one inferred from the first elements; else the one inferred from
+    /// the data set's own first elements.
     fn transfer_syntax(
         &self,
         bytes: &[u8],
         meta: Option<&Tree>,
     ) -> Result<TransferSyntax, ParseError> {
-        let Kind::Bare { inferred, given } = self.kind else {
-            let uid = meta.and_then(|meta| part10_transfer_syntax_uid(bytes, meta));
-            return uid.as_deref().and_then(TransferSyntax::from_uid).ok_or(
-                ParseError::UnsupportedTransferSyntax {
-                    offset: META_START,
-                    uid,
-                },
-            );
+        let (inferred, given) = match self.kind {
+            Kind::Part10 { given } => {
+                let uid = meta.and_then(|meta| part10_transfer_syntax_uid(bytes, meta));
+                // One the File Meta Information does not name, or names as empty, can be given.
+                if let (None | Some(""), Some(given)) = (uid.as_deref(), given) {
+                    return Ok(given);
+                }
+                return uid.as_deref().and_then(TransferSyntax::from_uid).ok_or(
+                    ParseError::UnsupportedTransferSyntax {
+                        offset: META_START,
+                        uid,
+                    },
+                );
+            }
+            Kind::Bare { inferred, given } => (inferred, given),
         };
         if let Some(uid) = meta.and_then(|meta| bare_transfer_syntax_uid(bytes, meta)) {
             // As the reader reports it, at the start of the group (PS3.10 §7.1).
@@ -758,6 +812,49 @@ impl Layout {
             .map_err(|_| unrecognized.clone())?;
         raw::infer(&mut source)?.ok_or(unrecognized)
     }
+}
+
+/// Where the File Meta Information of the Part-10 file `bytes` ends by its Group Length
+/// (0002,0000), if that is its first element, holding four bytes or more, and the group reads as
+/// Explicit VR Little Endian exactly up to there (PS3.10 §7.1, Table 7.1-1): as every File Meta
+/// Information that is not damaged does; and the group, parsed.
+fn declared_meta_end(bytes: &[u8]) -> Option<(u64, Tree)> {
+    let mut source = SliceSource::new(bytes);
+    let (tag, group_length) = read_group_length(&mut source).ok()?;
+    if tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
+        return None;
+    }
+    let meta_end = source.position() + u64::from(group_length?);
+    let meta = slice(bytes, META_START, meta_end).ok()?;
+    let tree = Tree::parse(meta, META_START, META_TRANSFER_SYNTAX);
+    tree.defect.is_none().then_some((meta_end, tree))
+}
+
+/// Where the damaged File Meta Information of the Part-10 file `bytes` ends, and the encoding it
+/// is in: at the first element whose group is not 0002 (PS3.10 §7.1), read from its start in
+/// Explicit VR Little Endian, or in Implicit VR Little Endian if its first element, of group
+/// 0002, does not read as Explicit VR. One that begins with another group is empty, in the
+/// encoding the standard gives it.
+fn scanned_meta_end(bytes: &[u8]) -> Result<(u64, TransferSyntax), ParseError> {
+    let mut source = SliceSource::new(bytes);
+    let at_start = |source: &mut SliceSource<'_>| {
+        source.seek_to(META_START).map_err(|_| ParseError::Decode {
+            offset: META_START,
+            source: DecodeError::UnexpectedEof,
+        })
+    };
+    at_start(&mut source)?;
+    let explicit = bytes.get(MAGIC_END..MAGIC_END + 2) != Some(&META_GROUP.to_le_bytes()[..])
+        || source
+            .read_header(|reader| decode_element_header(reader, META_TRANSFER_SYNTAX))
+            .is_ok();
+    let encoding = if explicit {
+        META_TRANSFER_SYNTAX
+    } else {
+        TransferSyntax::ImplicitVrLittleEndian
+    };
+    at_start(&mut source)?;
+    Ok((raw::meta_group_len(&mut source, encoding)?, encoding))
 }
 
 /// Transfer Syntax UID (0002,0010) in the File Meta Information `meta` of `bytes`, and its value.
