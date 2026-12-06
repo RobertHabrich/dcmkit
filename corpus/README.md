@@ -10,7 +10,7 @@ the harness; the files themselves are never committed.
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
 cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, `dcmkit dump --raw`
-cargo xtask corpus test --parity      # plus `dcmkit dump` parity with DCMTK, text as stored and decoded
+cargo xtask corpus test --parity      # plus parity with DCMTK: `dcmkit dump`, text as stored and decoded, and the DICOM JSON Model
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
@@ -29,7 +29,10 @@ cargo xtask corpus test --report      # print what each file actually did, warni
   Linux build from `esdb/` and `csmapper/` under `/usr/local/share/dcmtk-3.7.0/` unless
   `DCMICONVPATH` names the directory that holds them, its `share/dcmtk-3.7.0` wherever it was
   unpacked. Without them `dcmdump +U8` refuses every file ("Cannot open character encoding").
-  Another version or dictionary may print differently.
+  Another version or dictionary may print differently. `--parity` also runs `dcm2json` of the same
+  DCMTK, which reads the same dictionary and tables: `$DCMTK_DCM2JSON`, else the one beside
+  `$DCMTK_DCMDUMP`, else from the PATH. `cargo xtask check` passes `--parity` only where it
+  finds both, and otherwise names the skipped step and where it looked.
 
 ## The manifest
 
@@ -50,13 +53,14 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.dump` | `"parity"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
 | `expect.roundtrip` | `"exact"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
 | `expect.json` | absent — the DICOM JSON Model trip is exact; `{ lossy = "why" }` — it holds but for values the lenient encoding loses; `{ skip = "why", issue = N }` — decoding fails on such a value; absent for files that do not parse |
+| `expect.dcm2json` | absent — the DICOM JSON Model is at parity with DCMTK's `dcm2json` (checked under `--parity`); `{ skip = "why", issue = N }` — known not to be; absent for files that do not parse |
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
 fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
 has no `roundtrip` expectation, since there is no Part-10 header to reproduce. A raw file must
 also be rejected by strict `read_file`, and, when it parses, read as a bare data set. A skip is checked
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
-with `"parity"` or `"exact"`.
+with `"parity"` or `"exact"`, or, for `dcm2json`, removed.
 
 Error names are the variant path of `dcmkit_parser::ParseError`, down through any error it wraps:
 `MissingMagic`, `UnrecognizedEncoding`, `Token.UnexpectedItem`, `Token.Decode.UnexpectedEof`.
@@ -310,6 +314,77 @@ U+30FB KATAKANA MIDDLE DOT and 0xA1AA to U+2015 HORIZONTAL BAR, where our table,
 Encoding Standard's index, has U+00B7 MIDDLE DOT and U+2014 EM DASH. No corpus file holds GB 2312
 text; one that does will report them. JIS X 0208 0x2140 is U+FF3C FULLWIDTH REVERSE SOLIDUS in
 both.
+
+## DICOM JSON Model: parity with `dcm2json`
+
+`--parity` also compares the DICOM JSON Model of every file that parses (REQ-OBJ-0013), as
+`dcmkit dump --format json` writes it (`Json::dataset`, the default encoding), with DCMTK's
+`dcm2json -ll error -fc`: compact, binary values as `InlineBinary`, IS and DS as numbers where
+they are valid (its defaults), the File Meta Information left out on both sides (#124). Both
+are parsed and compared as JSON values, attribute by attribute and item by item; the first
+difference is reported with its path (each enclosing sequence's tag and item index) and both
+attributes. Rules in `harness/src/json_parity.rs`.
+
+- **Encapsulated Pixel Data:** `dcm2json` has no inline form for it ("JSON InlineBinary encoding
+  not supported for compressed pixel data"), and its bulk-data mode (`+b`) does not finish on
+  every corpus file. A file whose top-level Pixel Data (7FE0,0010) is encapsulated is therefore
+  given to it as a temporary copy cut at the offset where that element starts, as the token
+  reader finds it in the data set (from its start in a bare data set read raw), and our JSON is
+  compared without Pixel Data and every top-level element after it, which the cut removes
+  (Data Set Trailing Padding (FFFC,FFFC), a private group). Pixel Data itself is not compared.
+  A file with encapsulated Pixel Data inside a sequence item cannot be cut so, and is skipped.
+
+What is not compared, because the tools write the same fact differently:
+
+- The value of Specific Character Set (0008,0005), at every level: `dcm2json` converts the
+  text to UTF-8 and rewrites it as `ISO_IR 192`. Its presence is compared.
+- How a number is written: numbers are compared by value, `10.00` as `10`; FL by its 32-bit
+  value, as `dcm2json` writes nine significant digits and we the fewest that give it back.
+- Trailing NULs of a text value, on both sides, as in the dump comparison; a DS or IS we write
+  as a string only because of them is compared, without them, with the number `dcm2json`
+  writes; a value left empty is empty (`null`).
+- An element without a value in `dcm2json`'s JSON, in whichever form: `"Value":[null]` (all
+  values `null`), `"Value":[]`, `""`, a PN object without groups, `"InlineBinary":""`, a
+  sequence's `"Value":[]`. REQ-OBJ-0013 writes no `Value` then (PS3.18 §F.2.5), and these are
+  equivalences for `dcm2json`'s side only: on ours, such a form is a difference, as is an
+  empty PN component group, and only a value or group the rules here empty (trailing NULs, LO
+  and SH leading spaces, PN trailing `^`) counts as empty; a `null` beside such a value (as
+  for `\0\`) is empty too.
+- Trailing component delimiters `^` of each PN component group, trimmed on both sides:
+  `dcm2json` drops them, we keep them (#163, #182). A group left empty is no group.
+- Leading spaces of an LO or SH value, which `dcm2json` drops and we keep (PS3.5 Table 6.2-1
+  allows them as padding).
+- The VR of an element the dictionary gives several ("US or SS", "US or OW", "OB or OW"), which
+  each tool resolves otherwise under Implicit VR: in a data set read in Implicit VR (its
+  transfer syntax, or the one inferred for a bare data set), and in the items of a UN of
+  undefined length, which are Implicit VR in any transfer syntax (PS3.5 §6.2.2), such an element is compared by the
+  bytes of its value field, our numbers encoded little endian against its `InlineBinary`
+  (PS3.18 §F.2.7), or both encoded where both are numbers. In Explicit VR, or for a VR the
+  dictionary does not list for the element, a different VR is a difference.
+
+Differences between the editions of the two data dictionaries are not normalized: an element
+one of them lacks, or gives another VR, shows as a difference. None showed up.
+
+**Only for `bad` files**, as in the dump comparison: spaces DCMTK removed from inside a UID, and
+an odd-length binary value DCMTK padded by one zero byte.
+
+A file `dcm2json` refuses is a difference, unless the refusal is one of two exemptions, matched
+on DCMTK's reason, never on a file, and only where a condition of the file holds. Each run lists
+the files each exemption excused, and a run over the whole corpus fails on an exemption that
+excused none.
+
+- *Unsupported character set* (`Cannot select source character set`): as for `dcmdump +U8`
+  above, DCMTK 3.7.0 does not convert from the file's Specific Character Set. Only where every
+  value of a text VR is ASCII, at every depth.
+- *Text beyond the default repertoire* (`SpecificCharacterSet (0008,0005) element absent`):
+  a value holds bytes beyond ISO-IR 6 in a data set without Specific Character Set (PS3.5
+  §6.1.2.2). Only where our JSON writes at least one value of a text VR as `UN` with its bytes
+  as `InlineBinary` (PS3.18 §F.2.2), which is how REQ-OBJ-0013 writes text it does not decode.
+
+Any other refusal, and any difference these rules do not cover, is a skip in the manifest
+(`expect.dcm2json`), with the reason: a file DCMTK cannot read, a value `dcm2json` cannot
+write, encapsulated Pixel Data in a sequence item, and one file whose PN components have
+leading spaces, which `dcm2json` drops and we keep.
 
 ## `dcmkit dump --raw`
 

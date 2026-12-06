@@ -8,7 +8,9 @@
 //! - the conformance corpus needs its cache (`cargo xtask corpus fetch`), and its comparison with
 //!   DCMTK, text as stored and decoded (`dcmdump +U8`), needs `DCMTK_DCMDUMP` set to the
 //!   `dcmdump` of DCMTK 3.7.0, the build CI pins, and for its Linux build `DCMDICTPATH` and
-//!   `DCMICONVPATH`, where its dictionary and character set tables are (`corpus/README.md`);
+//!   `DCMICONVPATH`, where its dictionary and character set tables are (`corpus/README.md`); the
+//!   same run compares the DICOM JSON Model with that DCMTK's `dcm2json`, from `DCMTK_DCM2JSON`,
+//!   else beside `DCMTK_DCMDUMP`, else the PATH, and is skipped where none is found;
 //! - having DCMTK and pydicom read the files the corpus run writes (`--interop`) needs, besides
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
@@ -160,9 +162,10 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
         gate.step(machine, "conformance corpus", Task::Corpus(args))?;
         if !parity {
             gate.skip(
-                "the corpus's dcmdump parity with DCMTK, text as stored and decoded (+U8): \
-                 needs DCMTK_DCMDUMP, the dcmdump of DCMTK 3.7.0 (its Linux build also \
-                 DCMDICTPATH and DCMICONVPATH: see corpus/README.md)",
+                "the corpus's parity with DCMTK, dcmdump text as stored and decoded (+U8) and \
+                 dcm2json: needs DCMTK_DCMDUMP, the dcmdump of DCMTK 3.7.0, and its dcm2json \
+                 (DCMTK_DCM2JSON, else beside DCMTK_DCMDUMP, else on the PATH; its Linux build \
+                 also DCMDICTPATH and DCMICONVPATH: see corpus/README.md)",
             );
         }
         if !interop {
@@ -209,7 +212,8 @@ enum Need {
     Mdbook,
     LlvmCov,
     CorpusCache,
-    /// DCMTK's `dcmdump`, named in `DCMTK_DCMDUMP`.
+    /// DCMTK's `dcmdump`, named in `DCMTK_DCMDUMP`, and its `dcm2json`: named in
+    /// `DCMTK_DCM2JSON`, beside `dcmdump`, or on the PATH.
     Dcmtk,
     /// DCMTK's `dcmftest`, named in `DCMTK_DCMFTEST` or beside `dcmdump`, and a Python that
     /// imports pydicom.
@@ -252,7 +256,7 @@ impl Machine for Local<'_> {
             Need::Mdbook => runs("mdbook", &["--version"]),
             Need::LlvmCov => runs(&cargo_program(), &["llvm-cov", "--version"]),
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
-            Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some(),
+            Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some() && has_dcm2json(),
             Need::Interop => has_dcmftest() && has_pydicom(),
         }
     }
@@ -265,13 +269,29 @@ fn has_dcmftest() -> bool {
         // Without files it fails, but it starts.
         return Command::new(dcmftest).output().is_ok();
     }
-    std::env::var_os("DCMTK_DCMDUMP").is_some_and(|dcmdump| {
+    beside_dcmdump("dcmftest").is_some_and(|dcmftest| dcmftest.is_file())
+}
+
+/// Whether DCMTK's `dcm2json` is there, where the corpus harness looks for it: `DCMTK_DCM2JSON`,
+/// else beside `DCMTK_DCMDUMP`, else on the PATH.
+fn has_dcm2json() -> bool {
+    if let Some(dcm2json) = std::env::var_os("DCMTK_DCM2JSON") {
+        // Without files it fails, but it starts.
+        return Command::new(dcm2json).output().is_ok();
+    }
+    beside_dcmdump("dcm2json").is_some_and(|dcm2json| dcm2json.is_file())
+        || Command::new("dcm2json").output().is_ok()
+}
+
+/// The DCMTK `tool` in the directory of `DCMTK_DCMDUMP`, with its extension, if that is set.
+fn beside_dcmdump(tool: &str) -> Option<PathBuf> {
+    std::env::var_os("DCMTK_DCMDUMP").map(|dcmdump| {
         let dcmdump = Path::new(&dcmdump);
-        let mut dcmftest = dcmdump.with_file_name("dcmftest");
+        let mut beside = dcmdump.with_file_name(tool);
         if let Some(extension) = dcmdump.extension() {
-            dcmftest.set_extension(extension);
+            beside.set_extension(extension);
         }
-        dcmftest.is_file()
+        beside
     })
 }
 

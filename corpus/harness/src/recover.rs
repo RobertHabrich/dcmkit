@@ -15,10 +15,10 @@ const MAGIC_END: usize = 132;
 
 /// A top-level element of the data set, and the bytes it spans in the file.
 #[derive(Debug, Clone, Copy)]
-struct Extent {
-    tag: Tag,
-    start: u64,
-    end: u64,
+pub(crate) struct Extent {
+    pub(crate) tag: Tag,
+    pub(crate) start: u64,
+    pub(crate) end: u64,
 }
 
 /// Cuts and damages `bytes`, which read as `file`, and checks each copy. Returns the problems.
@@ -174,14 +174,14 @@ fn containing(extents: &[Extent], position: u64) -> Extent {
 }
 
 /// Where the data set starts: after (0002,0000), the first element, and the group it counts.
-fn dataset_start(bytes: &[u8]) -> Option<usize> {
+pub(crate) fn dataset_start(bytes: &[u8]) -> Option<usize> {
     let length = bytes.get(MAGIC_END + 8..MAGIC_END + 12)?;
     let length = u32::from_le_bytes(length.try_into().ok()?);
     (MAGIC_END + 12).checked_add(usize::try_from(length).ok()?)
 }
 
 /// The top-level elements of the data set at `start`, as the token reader finds them.
-fn extents(
+pub(crate) fn extents(
     bytes: &[u8],
     start: usize,
     transfer_syntax: dcmkit_encoding::TransferSyntax,

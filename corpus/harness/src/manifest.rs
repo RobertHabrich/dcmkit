@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 4;
+pub const SCHEMA: u32 = 5;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -101,6 +101,8 @@ pub struct Expect {
     pub roundtrip: Option<RoundTripExpect>,
     /// Absent: the DICOM JSON Model trip is exact.
     pub json: Option<JsonExpect>,
+    /// Absent: our DICOM JSON is at parity with DCMTK's `dcm2json`, checked under `--parity`.
+    pub dcm2json: Option<Dcm2jsonExpect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -157,6 +159,16 @@ pub enum JsonExpect {
     /// `json = { skip = "why", issue = N }`: decoding fails on such an element; without them the
     /// trip holds. Checked anyway, like a dump skip.
     Skip { skip: String, issue: Option<u32> },
+}
+
+/// `dcm2json = { skip = "why", issue = N }`: our DICOM JSON is known not to be at parity with
+/// `dcm2json`'s. Checked anyway, like a dump skip.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dcm2jsonExpect {
+    pub skip: String,
+    #[allow(dead_code)]
+    pub issue: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -249,10 +261,11 @@ impl Manifest {
                     if entry.expect.dump.is_some()
                         || entry.expect.roundtrip.is_some()
                         || entry.expect.json.is_some()
+                        || entry.expect.dcm2json.is_some()
                     {
                         problems.push(format!(
-                            "{id}: no dump, roundtrip or json expectation for a file that fails \
-                             to parse"
+                            "{id}: no dump, roundtrip, json or dcm2json expectation for a file \
+                             that fails to parse"
                         ));
                     }
                 }
@@ -277,10 +290,12 @@ impl Manifest {
                 }
                 None => None,
             };
+            let dcm2json_skip = entry.expect.dcm2json.as_ref().map(|e| &e.skip);
             if dump_skip
                 .into_iter()
                 .chain(roundtrip_skip)
                 .chain(json_reason)
+                .chain(dcm2json_skip)
                 .any(|s| s.trim().is_empty())
             {
                 problems.push(format!("{id}: a skip must say why"));
@@ -296,7 +311,9 @@ pub fn is_sha256(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DumpExpect, JsonExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect};
+    use super::{
+        Dcm2jsonExpect, DumpExpect, JsonExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect,
+    };
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -313,7 +330,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 4
+            r#"schema = 5
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -425,6 +442,41 @@ expect = {{ {expect} }}
     }
 
     #[test]
+    fn dcm2json_exceptions_are_skips_that_say_why() {
+        let file = |expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/a.dcm"
+source = "s"
+path = "a.dcm"
+sha256 = "{HASH_A}"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = {{ {expect} }}
+"#
+            ))
+        };
+        let manifest = parse(&file(r#"parse = "ok""#)).expect("valid");
+        assert_eq!(manifest.files[0].expect.dcm2json, None, "parity");
+        let manifest = parse(&file(
+            r#"parse = "ok", dcm2json = { skip = "x", issue = 7 }"#,
+        ))
+        .expect("valid");
+        assert_eq!(
+            manifest.files[0].expect.dcm2json,
+            Some(Dcm2jsonExpect {
+                skip: "x".into(),
+                issue: Some(7)
+            })
+        );
+        let err = parse(&file(r#"parse = "ok", dcm2json = { skip = " " }"#)).unwrap_err();
+        assert!(err.contains("a skip must say why"), "{err}");
+        assert!(parse(&file(r#"parse = "ok", dcm2json = "parity""#)).is_err());
+        assert!(parse(&file(r#"parse = "ok", dcm2json = { skip = "x", why = 1 }"#)).is_err());
+    }
+
+    #[test]
     fn unknown_keys_are_rejected() {
         let text = with_files(&format!(
             r#"
@@ -488,7 +540,7 @@ expect = {{ parse = {{ error = "X" }}, roundtrip = {{ skip = " " }} }}
             "duplicate id",
             "unknown source nope",
             "same content as",
-            "no dump, roundtrip or json expectation",
+            "no dump, roundtrip, json or dcm2json expectation",
             "a skip must say why",
         ] {
             assert!(err.contains(expected), "missing {expected:?} in:\n{err}");

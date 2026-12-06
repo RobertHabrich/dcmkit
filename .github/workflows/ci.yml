@@ -17,8 +17,9 @@
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
 #     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
 #     coverage grows. One job, not a test job and a coverage job running the same tests (#109).
-#   - `corpus` reads the conformance corpus and compares our `dcmkit dump` with DCMTK's dcmdump.
-#     It also has DCMTK and pydicom read every file the corpus run writes (`--interop`, #43).
+#   - `corpus` reads the conformance corpus and compares our `dcmkit dump` with DCMTK's dcmdump,
+#     and our DICOM JSON with its dcm2json (#124). It also has DCMTK and pydicom read every file
+#     the corpus run writes (`--interop`, #43).
 #   - Windows, macOS and ARM64 Linux run the tests in cross.yml, on the same triggers.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 #   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
@@ -92,10 +93,10 @@ jobs:
 
   # Conformance corpus (docs/decisions/0001-conformance-corpus.md, corpus/README.md): every file
   # of corpus/manifest.toml reads as listed, our `dcmkit dump` listing matches DCMTK's dcmdump,
-  # and the `dcmkit` binary's `dump --raw` prints that listing, text as stored (#195). The
-  # files are fetched from their pinned sources and cached by manifest hash; DCMTK is the official
-  # OFFIS build the parity expectations were calibrated against, pinned by SHA-256 and cached by
-  # it.
+  # our DICOM JSON matches its dcm2json (#124), and the `dcmkit` binary's `dump --raw` prints
+  # that listing, text as stored (#195). The files are fetched from their pinned sources and
+  # cached by manifest hash; DCMTK is the official OFFIS build the parity expectations were
+  # calibrated against, pinned by SHA-256 and cached by it.
   # DCMTK and pydicom also read every file the run writes (`--interop`, corpus/README.md).
   corpus:
     name: corpus
@@ -140,6 +141,7 @@ jobs:
           home="$RUNNER_TEMP/dcmtk-$DCMTK_VERSION-linux-x86_64"
           echo "DCMTK_DCMDUMP=$home/bin/dcmdump" >> "$GITHUB_ENV"
           echo "DCMTK_DCMFTEST=$home/bin/dcmftest" >> "$GITHUB_ENV"
+          echo "DCMTK_DCM2JSON=$home/bin/dcm2json" >> "$GITHUB_ENV"
           # The Linux build reads its dictionary from a file. The public one only, as built into
           # the Windows build and as we read: a private dictionary makes DCMTK parse some private
           # elements as sequences that we, without one, keep as UN.
@@ -163,7 +165,7 @@ jobs:
           echo "PYTHON=$RUNNER_TEMP/interop-venv/bin/python" >> "$GITHUB_ENV"
       - run: cargo xtask corpus fetch
       # --parity compares `dcmkit dump`'s listing with dcmdump's, text as stored, and decoded
-      # with `dcmdump +U8` (corpus/README.md).
+      # with `dcmdump +U8`, and its DICOM JSON with dcm2json's (corpus/README.md).
       - run: cargo xtask corpus test --parity --interop
 
   test:
