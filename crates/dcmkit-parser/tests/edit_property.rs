@@ -14,6 +14,12 @@
 //! draws seeded by each file's hash. Each file may be taken with non-conformant encodings injected
 //! first: an unexpected VR, an odd value length.
 //!
+//! Each file is edited as a bare data set too (REQ-PARSE-0007), as `ReadOptions::allow_raw` has
+//! the editor take one: without its File Preamble and `DICM` prefix, and without its File Meta
+//! Information or led by it, its transfer syntax inferred by the editor or given to it. A bare
+//! data set whose encoding the reader does not infer is not edited with it inferred: the editor
+//! must refuse it as the reader does. Given, it is edited all the same.
+//!
 //! The check is `dcmkit-edit-oracle`'s, which does not trust the editor: it walks input and output
 //! with the token reader itself, works out which length fields enclose the edit, and compares the
 //! bytes.
@@ -21,7 +27,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use dcmkit_edit_oracle::{Draw, is_part10, no_edit, run, run_many};
+use dcmkit_edit_oracle::{Draw, Form, is_part10, no_edit, run, run_many};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -105,9 +111,17 @@ fn draw() -> impl Strategy<Value = Draw> {
         })
 }
 
-/// Draws file `file` of the pool and an edit, runs it, and checks the result.
+/// A bare form of a file: without File Meta Information or led by it, its transfer syntax
+/// inferred or given.
+fn bare() -> impl Strategy<Value = Form> {
+    (any::<bool>(), any::<bool>()).prop_map(|(keep_meta, given)| Form::Bare { keep_meta, given })
+}
+
+/// Draws file `file` of the pool and an edit, runs it on the file in `form`, and checks the
+/// result.
 fn run_one(
     file: Index,
+    form: Form,
     injected: Option<u64>,
     meta: bool,
     draw: &Draw,
@@ -115,7 +129,7 @@ fn run_one(
     let Some(bytes) = self::file(file.index(pool_len())) else {
         return Ok(());
     };
-    run(&bytes, injected, meta, draw).map_err(TestCaseError::fail)?;
+    run(&bytes, form, injected, meta, draw).map_err(TestCaseError::fail)?;
     Ok(())
 }
 
@@ -139,7 +153,7 @@ proptest! {
         draw in draw(),
     ) {
         // Covers: REQ-PARSE-0014
-        run_one(file, None, false, &draw)?;
+        run_one(file, Form::Part10, None, false, &draw)?;
     }
 
     #[test]
@@ -149,7 +163,7 @@ proptest! {
         draw in draw(),
     ) {
         // Covers: REQ-PARSE-0014
-        run_one(file, Some(seed), false, &draw)?;
+        run_one(file, Form::Part10, Some(seed), false, &draw)?;
     }
 
     #[test]
@@ -158,7 +172,7 @@ proptest! {
         draw in draw(),
     ) {
         // Covers: REQ-PARSE-0014
-        run_one(file, None, true, &draw)?;
+        run_one(file, Form::Part10, None, true, &draw)?;
     }
 
     #[test]
@@ -172,19 +186,57 @@ proptest! {
         let Some(bytes) = self::file(file.index(pool_len())) else {
             return Ok(());
         };
-        run_many(&bytes, injected, meta, &draws).map_err(TestCaseError::fail)?;
+        run_many(&bytes, Form::Part10, injected, meta, &draws).map_err(TestCaseError::fail)?;
+    }
+
+    #[test]
+    fn so_it_does_in_a_bare_data_set(
+        file in any::<Index>(),
+        form in bare(),
+        injected in any::<Option<u64>>(),
+        draw in draw(),
+    ) {
+        // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+        run_one(file, form, injected, false, &draw)?;
+    }
+
+    #[test]
+    fn so_does_an_edit_of_the_group_0002_a_bare_data_set_begins_with_or_finds_nothing(
+        file in any::<Index>(),
+        form in bare(),
+        draw in draw(),
+    ) {
+        // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+        run_one(file, form, None, true, &draw)?;
+    }
+
+    #[test]
+    fn several_edits_of_a_bare_data_set_add_up_in_the_lengths_they_share(
+        file in any::<Index>(),
+        form in bare(),
+        injected in any::<Option<u64>>(),
+        meta in prop::bool::weighted(0.2),
+        draws in prop::collection::vec(draw(), 2..=4),
+    ) {
+        // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+        let Some(bytes) = self::file(file.index(pool_len())) else {
+            return Ok(());
+        };
+        run_many(&bytes, form, injected, meta, &draws).map_err(TestCaseError::fail)?;
     }
 }
 
 #[test]
 fn every_file_comes_back_byte_for_byte_without_edits() {
-    // Covers: REQ-PARSE-0014
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
     for index in 0..pool_len() {
         let Some(bytes) = file(index) else {
             continue;
         };
-        if let Err(problem) = no_edit(&bytes) {
-            panic!("file {index}: {problem}");
+        for form in Form::ALL {
+            if let Err(problem) = no_edit(&bytes, form) {
+                panic!("file {index}, {form:?}: {problem}");
+            }
         }
     }
 }
