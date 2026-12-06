@@ -9,6 +9,11 @@
 //! for the reason it must give; a file the oracle does not take (not a Part-10 file it can lay out,
 //! or whose File Meta Information the editor refuses whatever the edit, as it must) is counted, not
 //! failed. So no manifest field: every file must pass.
+//!
+//! The last trials edit each file as a bare data set (REQ-PARSE-0007): without its File Preamble
+//! and `DICM` prefix, and without its File Meta Information or led by it, its transfer syntax
+//! inferred by the editor or given to it, as drawn. A bare form whose encoding the reader does not
+//! infer must be refused as the reader refuses it, and is counted so.
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -16,13 +21,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use dcmkit_edit_oracle::{Draw, Form, Outcome, Random, no_edit, run, run_many};
 
 /// The trials each file gets, in order.
-pub const TRIALS: [Trial; 6] = [
+pub const TRIALS: [Trial; 8] = [
     Trial::NoEdit,
     Trial::Itself,
     Trial::Dataset,
     Trial::Injected,
     Trial::Meta,
     Trial::Several,
+    Trial::Bare,
+    Trial::BareMeta,
 ];
 
 /// How many edits [`Trial::Several`] draws.
@@ -52,6 +59,12 @@ pub enum Trial {
     /// the edits go together (one encloses or equals another, or one is refused alone), each is
     /// checked alone, and the file counted apart.
     Several,
+    /// A random edit of the data set of the file's bare form: without File Meta Information or
+    /// led by it, its transfer syntax inferred or given, as drawn.
+    Bare,
+    /// A random edit of the File Meta Information of the file's bare form led by it, its
+    /// transfer syntax inferred or given, as drawn.
+    BareMeta,
 }
 
 impl Trial {
@@ -60,7 +73,12 @@ impl Trial {
     fn edits(self) -> bool {
         matches!(
             self,
-            Self::Dataset | Self::Injected | Self::Meta | Self::Several
+            Self::Dataset
+                | Self::Injected
+                | Self::Meta
+                | Self::Several
+                | Self::Bare
+                | Self::BareMeta
         )
     }
 
@@ -72,6 +90,8 @@ impl Trial {
             Self::Injected => "injected",
             Self::Meta => "File Meta Information",
             Self::Several => "several at once",
+            Self::Bare => "bare data set",
+            Self::BareMeta => "bare, File Meta",
         }
     }
 
@@ -102,6 +122,20 @@ impl Trial {
                 let injected = (random.below(2) == 1).then(|| random.next_u64());
                 let draws: Vec<Draw> = (0..SEVERAL).map(|_| Draw::random(random)).collect();
                 run_many(bytes, Form::Part10, injected, false, &draws)
+            }
+            Self::Bare => {
+                let form = Form::Bare {
+                    keep_meta: random.below(2) == 1,
+                    given: random.below(2) == 1,
+                };
+                run(bytes, form, None, false, &Draw::random(random))
+            }
+            Self::BareMeta => {
+                let form = Form::Bare {
+                    keep_meta: true,
+                    given: random.below(2) == 1,
+                };
+                run(bytes, form, None, true, &Draw::random(random))
             }
         }
     }
@@ -278,7 +312,7 @@ mod tests {
     #[test]
     fn a_trial_that_edits_nothing_is_vacuous() {
         let problems = Tally::default().vacuous();
-        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert_eq!(problems.len(), 6, "{problems:?}");
         assert!(problems[0].contains("data set"), "{problems:?}");
     }
 }
