@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits
+cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, `dcmkit dump --raw`
 cargo xtask corpus test --parity      # plus `dcmkit dump` parity with DCMTK, text as stored and decoded
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
@@ -310,3 +310,20 @@ U+30FB KATAKANA MIDDLE DOT and 0xA1AA to U+2015 HORIZONTAL BAR, where our table,
 Encoding Standard's index, has U+00B7 MIDDLE DOT and U+2014 EM DASH. No corpus file holds GB 2312
 text; one that does will report them. JIS X 0208 0x2140 is U+FF3C FULLWIDTH REVERSE SOLIDUS in
 both.
+
+## `dcmkit dump --raw`
+
+The comparisons with DCMTK check the library's listing; `dcmkit dump`, the command, is checked
+too (#195). Every file that parses is listed by the `dcmkit` binary with `dump --raw`, which
+must print `Listing::undecoded()` byte for byte: text as stored, its bytes read as UTF-8, U+FFFD
+for what is not. It needs no DCMTK, and runs with or without `--parity`. Where the undecoded
+listing is at parity with `dcmdump`, `--raw` therefore agrees with DCMTK as far as that
+comparison goes — ASCII, ISO 2022 and UTF-8 text alike — but for bytes that are no UTF-8, which
+`dcmdump` writes unchanged. `cargo xtask corpus test` builds the binary first, in the harness's
+profile, beside the harness's executable, where the harness looks for it; `$DCMKIT` names
+another.
+
+A run over the whole corpus fails unless the command ran on a file in `ISO_IR 100` with text
+beyond ASCII (U+FFFD in its listing) and on one in ISO 2022 code extensions with an escape
+sequence in its text (PS3.5 §6.1.2.5), so that the check cannot pass on ASCII alone. Each run
+lists the files of both kinds it covered. No manifest field: every file that parses must pass.

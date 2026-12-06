@@ -91,7 +91,8 @@ jobs:
         run: mdbook build docs/book
 
   # Conformance corpus (docs/decisions/0001-conformance-corpus.md, corpus/README.md): every file
-  # of corpus/manifest.toml reads as listed, and our `dcmkit dump` matches DCMTK's dcmdump. The
+  # of corpus/manifest.toml reads as listed, our `dcmkit dump` listing matches DCMTK's dcmdump,
+  # and the `dcmkit` binary's `dump --raw` prints that listing, text as stored (#195). The
   # files are fetched from their pinned sources and cached by manifest hash; DCMTK is the official
   # OFFIS build the parity expectations were calibrated against, pinned by SHA-256 and cached by
   # it.

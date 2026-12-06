@@ -19,6 +19,8 @@
 //!   decoded back to the same elements, encoding to the same text again (REQ-OBJ-0015); see
 //!   `json_trip` for what is exempt. Every Part-10 file is also edited, without edits and with
 //!   edits drawn from its hash, and must change only where edited (REQ-PARSE-0014; see `edit`).
+//!   Every file that parses is also listed by the `dcmkit` binary with `dump --raw`, which must
+//!   print its undecoded listing byte for byte (see `raw_dump`, which says where the binary is).
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
 //!   written as `dcmkit conv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK
 //!   (`dcmftest`, `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of
@@ -42,6 +44,7 @@ mod interop;
 mod json_trip;
 mod manifest;
 mod parity;
+mod raw_dump;
 mod recover;
 mod roundtrip;
 mod transcode;
@@ -96,6 +99,7 @@ fn main() -> ExitCode {
                 parity: args.iter().any(|a| a == "--parity"),
                 report: args.iter().any(|a| a == "--report"),
                 dcmdump: std::env::var("DCMTK_DCMDUMP").unwrap_or_else(|_| "dcmdump".into()),
+                dcmkit: raw_dump::program(),
                 interop,
             };
             test(&manifest, &dir, wanted, &options)
@@ -123,6 +127,8 @@ struct TestOptions {
     parity: bool,
     report: bool,
     dcmdump: String,
+    /// The `dcmkit` binary, for `dump --raw`.
+    dcmkit: PathBuf,
     /// Where to keep the files written, and what reads them, under `--interop`.
     interop: Option<Interop>,
 }
@@ -146,6 +152,7 @@ fn test(
     let mut json = JsonTally::default();
     let mut edits = edit::Tally::default();
     let mut decoded = DecodedTally::default();
+    let mut raw = raw_dump::Tally::default();
     let mut outputs = match &options.interop {
         Some(interop) => match interop::Outputs::new(&interop.dir) {
             Ok(outputs) => Some(outputs),
@@ -215,6 +222,15 @@ fn test(
         }
         if let Outcome::Parsed(file) = &outcome {
             problems.extend(interop::dcmkit_conv(entry, file, &mut sink));
+            if !options.report {
+                let finding = raw_dump::check(&options.dcmkit, &path, file);
+                raw.count(&entry.id, &finding);
+                problems.extend(
+                    finding
+                        .problem
+                        .map(|problem| format!("dcmkit dump --raw: {problem}")),
+                );
+            }
         }
         let dump = if options.parity {
             dump_parity(entry, &outcome, &path, options, &mut problems)
@@ -244,6 +260,7 @@ fn test(
     if !options.report {
         json.print();
         edits.print();
+        raw.print();
     }
     if options.parity {
         decoded.print();
@@ -253,6 +270,10 @@ fn test(
         let vacuous = edits.vacuous();
         if !vacuous.is_empty() {
             failures.push(("edit check".into(), vacuous));
+        }
+        let vacuous = raw.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("dcmkit dump --raw".into(), vacuous));
         }
         let stale = decoded.stale();
         if options.parity && !stale.is_empty() {
