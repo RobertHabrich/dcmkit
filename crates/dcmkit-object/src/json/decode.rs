@@ -402,7 +402,8 @@ pub enum DecodeError {
 ///   translation, no padding added. §F.2.2 allows `InlineBinary` only for the binary VRs; this
 ///   departs from it to be the inverse of [`Json::lossless`](super::Json::lossless), which
 ///   writes text that does not decode, binary values of partial length, and PN values ending
-///   with an empty component group so, under their own VR. Under SQ it is
+///   with an empty component group or with a group ending with spaces before a `=` so, under
+///   their own VR. Under SQ it is
 ///   [`Malformed::NotAllowed`].
 /// - **`BulkDataURI`**: the bytes the [resolver](Self::bulk_data) returns, taken like
 ///   `InlineBinary` for the binary VRs (UN too: its source bytes are kept, §F.2.2 Note); for LT,

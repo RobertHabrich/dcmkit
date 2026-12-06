@@ -923,10 +923,11 @@ fn undecodable_text_is_inline_binary_or_strictly_an_error() {
 }
 
 #[test]
-fn lossless_keeps_person_names_that_end_with_an_empty_group() {
+fn lossless_keeps_person_names_the_value_form_loses_bytes_of() {
     // Covers: REQ-OBJ-0013
-    // The `Value` form drops trailing empty component groups (PS3.5 §6.2): lossless writes such
-    // a field as InlineBinary under PN; by default it keeps the `Value` form (or none at all).
+    // The `Value` form drops trailing empty component groups (PS3.5 §6.2) and the trailing
+    // spaces of a group (PS3.5 Table 6.2-1): lossless writes such a field as InlineBinary under
+    // PN; by default it keeps the `Value` form (or none at all).
     let tag = tags::PATIENT_NAME;
     for (field, default) in [
         (&b"="[..], json!({"vr": "PN"})),
@@ -945,6 +946,21 @@ fn lossless_keeps_person_names_that_end_with_an_empty_group() {
             b"DOE\\A=B=",
             json!({"vr": "PN", "Value": [{"Alphabetic": "DOE"}, {"Alphabetic": "A", "Ideographic": "B"}]}),
         ),
+        // The trailing spaces of a group before a `=`, insignificant (PS3.5 Table 6.2-1, PN),
+        // which the `Value` form drops too.
+        (
+            b"A =B",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Ideographic": "B"}]}),
+        ),
+        (
+            b"A= =C",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Phonetic": "C"}]}),
+        ),
+        (b" =B", json!({"vr": "PN", "Value": [{"Ideographic": "B"}]})),
+        (
+            b"DOE\\A^B =C=D ",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "DOE"}, {"Alphabetic": "A^B", "Ideographic": "C", "Phonetic": "D"}]}),
+        ),
     ] {
         assert_eq!(attribute(element(tag, Vr::Pn, field)), default, "{field:?}");
         assert_eq!(
@@ -952,28 +968,19 @@ fn lossless_keeps_person_names_that_end_with_an_empty_group() {
             json!({"vr": "PN", "InlineBinary": base64(field)}),
             "{field:?}"
         );
-        // Strictly too: a trailing empty group is conformant.
+        // Strictly too: a trailing empty group, or spaces, are conformant.
         let text = Json::dataset(&dataset([element(tag, Vr::Pn, field)]))
             .strict()
             .lossless()
             .to_json()
             .expect("conformant");
         assert!(text.contains("\"InlineBinary\""), "{text}");
-    }
-    // Names without a trailing empty group keep the `Value` form, lossless too.
-    for (field, expected) in [
-        (&b"DOE^JOHN"[..], json!([{"Alphabetic": "DOE^JOHN"}])),
-        (b"DOE\\", json!([{"Alphabetic": "DOE"}, null])),
-        (b"=X", json!([{"Ideographic": "X"}])),
-        (
-            b"A=B=C",
-            json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C"}]),
-        ),
-    ] {
+        // And back byte for byte.
+        let back = JsonDecoder::new().dataset(&text).expect("decodes");
         assert_eq!(
-            lossless_attribute(element(tag, Vr::Pn, field)),
-            json!({"vr": "PN", "Value": expected}),
-            "{field:?}"
+            back.get(tag).and_then(DataElement::value_bytes),
+            Some(field),
+            "{text}"
         );
     }
     // Inside a sequence item.
@@ -1003,6 +1010,55 @@ fn lossless_keeps_person_names_that_end_with_an_empty_group() {
             (tag, Vr::Pn, reason),
             "{field:?}"
         );
+    }
+}
+
+#[test]
+fn lossless_keeps_the_value_form_of_names_it_gives_back() {
+    // Covers: REQ-OBJ-0013
+    // Names without a trailing empty group or spaces before a group delimiter keep the `Value`
+    // form, lossless too: leading and inner spaces are written as they are, and beyond the second
+    // delimiter `=` is text of the phonetic group.
+    let tag = tags::PATIENT_NAME;
+    for (field, expected) in [
+        (&b"DOE^JOHN"[..], json!([{"Alphabetic": "DOE^JOHN"}])),
+        (
+            b"A ^B= C",
+            json!([{"Alphabetic": "A ^B", "Ideographic": " C"}]),
+        ),
+        (
+            b"A=B=C =D",
+            json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C =D"}]),
+        ),
+        (b"DOE\\", json!([{"Alphabetic": "DOE"}, null])),
+        (b"=X", json!([{"Ideographic": "X"}])),
+        (
+            b"A=B=C",
+            json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C"}]),
+        ),
+        (b"===", json!([{"Phonetic": "="}])),
+        (
+            b"A=B==",
+            json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "="}]),
+        ),
+        (
+            b"A=B=C=",
+            json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C="}]),
+        ),
+    ] {
+        assert_eq!(
+            lossless_attribute(element(tag, Vr::Pn, field)),
+            json!({"vr": "PN", "Value": expected}),
+            "{field:?}"
+        );
+        // The `Value` form gives these back byte for byte as well.
+        let text = Json::dataset(&dataset([element(tag, Vr::Pn, field)]))
+            .lossless()
+            .to_json()
+            .expect("lenient");
+        let back = JsonDecoder::new().dataset(&text).expect("decodes");
+        let back = back.get(tag).and_then(DataElement::value_bytes);
+        assert_eq!(back.map(<[u8]>::trim_ascii_end), Some(field), "{text}");
     }
 }
 
