@@ -2,6 +2,8 @@
 standard/**/*.xml linguist-vendored
 standard/**/*.TXT linguist-vendored
 standard/**/*.txt linguist-vendored
+# ... and checked byte for byte against their SHA256SUMS (CI runs `sha256sum -c`): never converted.
+standard/*/** -text
 crates/dcmkit-dictionary/src/generated/*.rs linguist-generated
 crates/dcmkit-object/src/generated/*.rs linguist-generated
 # Golden listings and JSON are compared byte for byte: LF on every platform.
