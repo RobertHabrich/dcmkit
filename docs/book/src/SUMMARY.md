@@ -5,4 +5,5 @@
 - [Typed values](typed-values.md)
 - [Writing and transcoding](writing.md)
 - [The DICOM JSON Model](json.md)
+- [Validation](validation.md)
 - [Error handling](errors.md)
