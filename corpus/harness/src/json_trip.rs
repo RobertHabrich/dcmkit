@@ -20,9 +20,14 @@
 //!
 //! Elements are the same when their tags and VRs are (a UN read as a sequence comes back as SQ)
 //! and their values are as the model carries them: string values split, without padding, AE and
-//! CS without leading spaces, DS and IS numbers by their digits, PN with its groups of
-//! component delimiters `^` alone empty (PS3.5 §7.4.1) and without empty component groups at
-//! the end; FL and FD bit for bit but for which NaN; everything else byte for byte.
+//! CS without leading spaces, DS and IS numbers by their digits; FL and FD bit for bit but for
+//! which NaN; everything else byte for byte. PN depends on the trip. The lossless one promises
+//! PN byte for byte, so its values are compared so, their padding aside. By default, the `Value`
+//! form (PS3.18 §F.2.2) carries the non-empty component groups of a value, so each group is
+//! compared without its trailing spaces, which PS3.5 Table 6.2-1 (PN) considers insignificant
+//! (`A =B` is `A=B`, `A ^B` keeps its space), a group of component delimiters `^` alone is
+//! empty (PS3.5 §7.4.1), the empty groups at the end go with their delimiters (PS3.5 §6.2), and
+//! a value of empty groups alone is an empty value.
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
@@ -121,7 +126,7 @@ pub fn run(set: &Dataset<'_>) -> Findings {
         Ok(decoded) => {
             findings
                 .problems
-                .extend(compare(set, &decoded, &exempt, &mut Vec::new()).err());
+                .extend(compare(Mode::Lossless, set, &decoded, &exempt, &mut Vec::new()).err());
             findings
                 .problems
                 .extend(fixpoint(&decoded, &text, Mode::Lossless));
@@ -150,9 +155,9 @@ pub fn run(set: &Dataset<'_>) -> Findings {
             };
             match JsonDecoder::new().dataset(&text) {
                 Ok(decoded) => {
-                    findings
-                        .problems
-                        .extend(compare(&clean, &decoded, &[], &mut Vec::new()).err());
+                    findings.problems.extend(
+                        compare(Mode::Lossless, &clean, &decoded, &[], &mut Vec::new()).err(),
+                    );
                     findings
                         .problems
                         .extend(fixpoint(&decoded, &text, Mode::Lossless));
@@ -182,7 +187,7 @@ fn default_mode(set: &Dataset<'_>, inline: &[At], exempt: &[At]) -> Vec<String> 
     let mut problems = Vec::new();
     let both: Vec<At> = inline.iter().chain(exempt).cloned().collect();
     problems.extend(
-        compare(set, &decoded, &both, &mut Vec::new())
+        compare(Mode::Default, set, &decoded, &both, &mut Vec::new())
             .err()
             .map(|problem| problem.replacen("DICOM JSON:", "DICOM JSON (default):", 1)),
     );
@@ -341,9 +346,10 @@ fn lossy(element: &DataElement<'_>, charset: Option<&DataElement<'_>>) -> Option
     }
 }
 
-/// Checks that `decoded` holds the elements of `original` (at `path`) as the model carries them,
-/// the values of the `exempt` ones aside.
+/// Checks that `decoded` holds the elements of `original` (at `path`) as the model carries them
+/// in `mode`, the values of the `exempt` ones aside.
 fn compare(
+    mode: Mode,
     original: &Dataset<'_>,
     decoded: &Dataset<'_>,
     exempt: &[At],
@@ -379,14 +385,14 @@ fn compare(
                 } else {
                     for (index, (x, y)) in x.iter().zip(y).enumerate() {
                         path.push((a.tag, index));
-                        compare(x, y, exempt, path)?;
+                        compare(mode, x, y, exempt, path)?;
                         path.pop();
                     }
                     true
                 }
             }
             (Value::Encapsulated(x), Value::Encapsulated(y)) => a.vr == b.vr && x == y,
-            (Value::Bytes(x), Value::Bytes(y)) => a.vr == b.vr && same_field(a.vr, x, y),
+            (Value::Bytes(x), Value::Bytes(y)) => a.vr == b.vr && same_field(mode, a.vr, x, y),
             // `InlineBinary` is the value field either way: a defined-length Pixel Data that
             // holds an item stream (not conformant, PS3.5 §A.4) comes back encapsulated.
             (Value::Bytes(x), Value::Encapsulated(y)) => a.vr == b.vr && **x == item_stream(y),
@@ -411,10 +417,10 @@ fn compare(
     Ok(())
 }
 
-/// Whether two value fields of `vr` hold the same values as the model carries them.
-fn same_field(vr: Vr, original: &[u8], decoded: &[u8]) -> bool {
+/// Whether two value fields of `vr` hold the same values as the model carries them in `mode`.
+fn same_field(mode: Mode, vr: Vr, original: &[u8], decoded: &[u8]) -> bool {
     if vr.repertoire() != CharacterRepertoire::NotApplicable {
-        return text_values(vr, original) == text_values(vr, decoded);
+        return text_values(mode, vr, original) == text_values(mode, vr, decoded);
     }
     let size = match vr {
         Vr::Fl => 4,
@@ -432,8 +438,8 @@ fn same_field(vr: Vr, original: &[u8], decoded: &[u8]) -> bool {
             .all(|(a, b)| a == b || (is_nan(a) && is_nan(b)))
 }
 
-/// The values of a string VR's field as the model carries them; none if all are empty.
-fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
+/// The values of a string VR's field as the model carries them in `mode`; none if all are empty.
+fn text_values(mode: Mode, vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
     let values: Vec<Vec<u8>> = split_values(vr, bytes)
         .unwrap_or_default()
         .into_iter()
@@ -445,23 +451,14 @@ fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
                     &value[start..]
                 }
                 Vr::Ds | Vr::Is => trim_spaces(value),
-                // A component group of component delimiters `^` (and spaces) alone is empty
-                // (PS3.5 §7.4.1), and the empty groups at the end go with their delimiters.
-                Vr::Pn => {
-                    name = value
-                        .splitn(3, |&b| b == b'=')
-                        .map(|group| {
-                            if group.iter().all(|&b| b == b'^' || b == b' ') {
-                                &group[..0]
-                            } else {
-                                group
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(&b'=');
-                    let end = name.iter().rposition(|&b| b != b'=').map_or(0, |i| i + 1);
-                    &name[..end]
-                }
+                // Lossless, PN comes back byte for byte, its padding aside.
+                Vr::Pn => match mode {
+                    Mode::Lossless => value,
+                    Mode::Default => {
+                        name = name_groups(value);
+                        name.as_slice()
+                    }
+                },
                 _ => value,
             };
             let text = std::str::from_utf8(value).ok();
@@ -482,6 +479,32 @@ fn text_values(vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
     } else {
         values
     }
+}
+
+/// The PN value `value` as the `Value` form carries it (PS3.18 §F.2.2): its non-empty component
+/// groups, split at the first two delimiters `=` (beyond them `=` is text of the phonetic
+/// group), joined by `=` up to the last non-empty one. Each group goes without its trailing
+/// spaces, which PS3.5 Table 6.2-1 (PN) considers insignificant; its leading spaces and those
+/// inside it stay (`A ^B`). A group of component delimiters `^` (and spaces) alone is empty
+/// (PS3.5 §7.4.1), and the empty groups at the end go with their delimiters (PS3.5 §6.2), so a
+/// value of empty groups alone is empty.
+fn name_groups(value: &[u8]) -> Vec<u8> {
+    let mut groups: Vec<&[u8]> = value
+        .splitn(3, |&b| b == b'=')
+        .map(|group| {
+            let end = group.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
+            let group = group.get(..end).unwrap_or_default();
+            if group.iter().all(|&b| b == b'^' || b == b' ') {
+                &[][..]
+            } else {
+                group
+            }
+        })
+        .collect();
+    while groups.last().is_some_and(|group| group.is_empty()) {
+        groups.pop();
+    }
+    groups.join(&b'=')
 }
 
 /// `value` without leading and trailing spaces (not the other whitespace).
@@ -538,27 +561,92 @@ fn item_stream(data: &dcmkit_object::EncapsulatedPixelData<'_>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::same_field;
+    use super::{Mode, same_field};
     use dcmkit_core::Vr;
 
     #[test]
-    fn person_names_are_the_same_as_the_model_carries_them() {
-        // Groups of component delimiters alone are empty (PS3.5 §7.4.1), and the empty groups
-        // at the end go with their delimiters (PS3.5 §6.2).
+    fn person_names_are_the_same_as_the_value_form_carries_them_by_default() {
+        // Groups of component delimiters alone are empty (PS3.5 §7.4.1), the empty groups at
+        // the end go with their delimiters (PS3.5 §6.2), and a group's trailing spaces are
+        // insignificant (PS3.5 Table 6.2-1, PN).
         for (original, decoded) in [
             (&b"^^^^"[..], &b""[..]),
+            (b"^^", b""),
+            (b"=", b""),
+            (b" = ", b""),
             (b"^=^", b""),
             (b"^\\DOE", b"\\DOE"),
             (b"^=B", b"=B"),
             (b"A=^ ", b"A"),
+            (b" ^ ^=B", b"=B"),
+            (b"A^^", b"A^^"),
+            (b"A^^=", b"A^^"),
             (b"DOE^J==", b"DOE^J"),
             (b"A=B=^=", b"A=B=^="),
+            (b"A =B", b"A=B"),
+            (b"A ^B =C ", b"A ^B=C"),
+            (b"A  =  B", b"A=  B"),
+            (b"A =^ =C", b"A==C"),
+            (b"A=B=C=", b"A=B=C="),
+            (b"DOE^J \\ =B", b"DOE^J\\=B"),
         ] {
-            assert!(same_field(Vr::Pn, original, decoded), "{original:?}");
+            assert!(
+                same_field(Mode::Default, Vr::Pn, original, decoded),
+                "{original:?}"
+            );
         }
-        // A group with text keeps its delimiters.
-        for (original, decoded) in [(&b"A^"[..], &b"A"[..]), (b"^A", b"A"), (b"^", b"A")] {
-            assert!(!same_field(Vr::Pn, original, decoded), "{original:?}");
+        // A group with text keeps its delimiters, and its leading and inner spaces; beyond the
+        // second delimiter, `=` is text of the phonetic group.
+        for (original, decoded) in [
+            (&b"A^"[..], &b"A"[..]),
+            (b"^A", b"A"),
+            (b"^", b"A"),
+            (b"A^^", b"A"),
+            (b"A ^B", b"A^B"),
+            (b" A=B", b"A=B"),
+            (b"A= B", b"A=B"),
+            (b"A=B=C=", b"A=B=C"),
+        ] {
+            assert!(
+                !same_field(Mode::Default, Vr::Pn, original, decoded),
+                "{original:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn person_names_are_the_same_byte_for_byte_lossless() {
+        // Only the padding at the end of a value goes (PS3.5 §6.2), and a field without values
+        // has none.
+        for (original, decoded) in [
+            (&b"A=B "[..], &b"A=B"[..]),
+            (b"A^^ ", b"A^^"),
+            (b"", b""),
+            (b"\\", b""),
+            (b"A =B\\^ ", b"A =B\\^"),
+        ] {
+            assert!(
+                same_field(Mode::Lossless, Vr::Pn, original, decoded),
+                "{original:?}"
+            );
+        }
+        // What the default trip may lose, the lossless one must keep.
+        for (original, decoded) in [
+            (&b"A =B"[..], &b"A=B"[..]),
+            (b"A^^", b"A"),
+            (b"A^^=", b"A^^"),
+            (b"^^", b""),
+            (b"^", b""),
+            (b"=", b""),
+            (b"^=B", b"=B"),
+            (b"A=^", b"A"),
+            (b"DOE^J==", b"DOE^J"),
+            (b"^\\DOE", b"\\DOE"),
+        ] {
+            assert!(
+                !same_field(Mode::Lossless, Vr::Pn, original, decoded),
+                "{original:?}"
+            );
         }
     }
 }
