@@ -689,8 +689,19 @@ fn aim_insert<'t>(draw: &Draw, place: Place<'t>, meta: bool) -> Aimed<'t> {
     }
 }
 
+/// Whether `node` is the first element of `set` with its tag: the one a path names.
+fn first_with_tag(set: &Set, node: &Node) -> bool {
+    set.get(node.tag).map(|first| first.start) == Some(node.start)
+}
+
 /// Aims `draw` at `set`, read from `stream` (the File Meta Information if `meta`): `None` if
 /// there is nothing to aim it at.
+///
+/// A replacement or removal draws uniformly among the elements read whole, of every data set at
+/// every depth. In the data set, a draw of an element a path does not name (one after the first
+/// with its tag) aims at nothing. In the File Meta Information, the draw is among the elements an
+/// edit of it may name only — the first with its tag, neither of the two that describe the
+/// encoding — so it aims at nothing only where there are none.
 fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed<'t>> {
     let mut all = places(set);
     if draw.kind == 2 {
@@ -698,13 +709,17 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
         let place = all.swap_remove(index(draw.target, all.len()));
         return Some(aim_insert(draw, place, meta));
     }
-    // Replace or remove an element read whole.
+    // Replace or remove an element read whole; in the File Meta Information, an editable one.
     let elements: Vec<(usize, usize)> = all
         .iter()
         .enumerate()
         .flat_map(|(p, place)| {
             (0..place.set.elements.len())
-                .filter(move |&e| place.set.elements[e].end.is_some())
+                .filter(move |&e| {
+                    let node = &place.set.elements[e];
+                    node.end.is_some()
+                        && (!meta || (first_with_tag(place.set, node) && !protected(node.tag)))
+                })
                 .map(move |e| (p, e))
         })
         .collect();
@@ -714,11 +729,7 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
     let (p, e) = elements[index(draw.target, elements.len())];
     let mut place = all.swap_remove(p);
     let node = &place.set.elements[e];
-    // The first element with a tag is the one a path names.
-    if place.set.get(node.tag).map(|first| first.start) != Some(node.start) {
-        return None;
-    }
-    if meta && protected(node.tag) {
+    if !first_with_tag(place.set, node) {
         return None;
     }
     place.path.push(PathStep::Tag(node.tag));
@@ -1259,7 +1270,10 @@ fn find<'t>(set: &'t Set, steps: &[PathStep]) -> Option<&'t Node> {
 mod tests {
     use std::path::Path;
 
-    use super::{Draw, Subject, aim, check};
+    use dcmkit_core::Tag;
+    use dcmkit_dictionary::{tags, uids};
+
+    use super::{Draw, Outcome, Subject, aim, check, run};
 
     fn seed(name: &str) -> Vec<u8> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1296,5 +1310,87 @@ mod tests {
 
         // The input back, as if the edit had not been made.
         assert!(check(&subject.stream, &aimed, Ok(subject.stream.clone())).is_err());
+    }
+
+    /// An explicit-VR little-endian element of `tag`, VR UI, holding `uid` padded to even length
+    /// (PS3.5 §7.1.2, §6.2).
+    fn ui(tag: Tag, uid: &str) -> Vec<u8> {
+        let mut value = uid.as_bytes().to_vec();
+        if value.len() % 2 == 1 {
+            value.push(0);
+        }
+        let length = u16::try_from(value.len()).expect("short");
+        [
+            &tag.group.to_le_bytes()[..],
+            &tag.element.to_le_bytes(),
+            b"UI",
+            &length.to_le_bytes(),
+            &value,
+        ]
+        .concat()
+    }
+
+    /// A Part-10 file whose File Meta Information holds one element an edit of it may name,
+    /// besides the Group Length, a second element with the same tag, and the Transfer Syntax UID
+    /// (PS3.10 §7.1).
+    fn one_editable_meta_element() -> Vec<u8> {
+        let elements = [
+            ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3"),
+            ui(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.4"),
+            ui(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+        ]
+        .concat();
+        let group_length = u32::try_from(elements.len()).expect("short");
+        let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+        [
+            &[0; 128][..],
+            b"DICM",
+            &tag.group.to_le_bytes(),
+            &tag.element.to_le_bytes(),
+            b"UL",
+            &4u16.to_le_bytes(),
+            &group_length.to_le_bytes(),
+            &elements,
+            &ui(tags::SOP_INSTANCE_UID, "1.2.3"),
+        ]
+        .concat()
+    }
+
+    /// A replacement or removal of the File Meta Information draws among the elements an edit of
+    /// it may name only: wherever the draw falls, it aims at the one there is, never at the Group
+    /// Length, the Transfer Syntax UID, or the second element with a tag.
+    #[test]
+    fn a_meta_draw_aims_only_at_an_editable_element() {
+        let subject = Subject::new(&one_editable_meta_element(), None, true).expect("editable");
+        let set = subject.walk();
+        let first = set
+            .get(tags::MEDIA_STORAGE_SOP_INSTANCE_UID)
+            .expect("read")
+            .start;
+        for kind in [0, 1, 3] {
+            for target in [
+                0,
+                usize::MAX / 4,
+                usize::MAX / 2,
+                usize::MAX / 4 * 3,
+                usize::MAX,
+            ] {
+                let draw = Draw {
+                    kind,
+                    target,
+                    value: b"1.2.5".to_vec(),
+                    tag: 0,
+                };
+                let aimed = aim(&draw, &subject.stream, &set, true)
+                    .unwrap_or_else(|| panic!("kind {kind}, target {target}: nothing to aim at"));
+                assert_eq!(aimed.tag, tags::MEDIA_STORAGE_SOP_INSTANCE_UID);
+                assert_eq!(aimed.node.map(|node| node.start), Some(first));
+                let outcome = run(&one_editable_meta_element(), None, true, &draw);
+                assert!(
+                    matches!(outcome, Ok(Outcome::Edited | Outcome::Unchanged)),
+                    "kind {kind}, target {target}: {outcome:?}"
+                );
+            }
+        }
     }
 }

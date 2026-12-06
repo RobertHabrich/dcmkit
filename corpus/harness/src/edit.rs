@@ -42,7 +42,10 @@ pub enum Trial {
     /// The same, with non-conformant encodings injected first: an unexpected VR, an odd value
     /// length.
     Injected,
-    /// A random edit of the File Meta Information.
+    /// A random edit of the File Meta Information: an insertion, or a replacement or removal
+    /// drawn among the elements an edit of it may name only (not the Group Length, not the
+    /// Transfer Syntax UID, not an element after the first with its tag), so that it finds
+    /// nothing to aim at only where there are none.
     Meta,
     /// Several random edits of the data set at once, injected or not as drawn.
     Several,
