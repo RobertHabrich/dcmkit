@@ -4,15 +4,15 @@ The validator is a consumer of tables generated from the vendored PS3.3 and PS3.
 the same way the dictionary is generated from PS3.6.
 
 ## REQ-VAL-0001 — IOD, module, and attribute tables
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.3 Annex A (composite IOD module tables), Annex C (module attribute tables)
 - statement: The library shall provide, generated from the pinned PS3.3 source, every composite IOD's module list with usage (M, C, U) and each module's attribute list with tag, type (1, 1C, 2, 2C, 3), and nesting for sequence items.
 
 ## REQ-VAL-0002 — SOP Class to IOD mapping
-- status: draft
+- status: implemented
 - milestone: 0.3
-- reference: PS3.4 Annex B (Table B.5-1); PS3.6 Annex A
+- reference: PS3.4 Annex B (Table B.5-1), Annex GG (Table GG.3-1), Annex I (Table I.4-1); PS3.6 Annex A
 - statement: The library shall map a SOP Class UID to the IOD it stores, for every standard storage SOP Class of the pinned edition, so that a data set can be validated against the IOD implied by its (0008,0016) SOP Class UID.
 
 ## REQ-VAL-0003 — Attribute presence by type
