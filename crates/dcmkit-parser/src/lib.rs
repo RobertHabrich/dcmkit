@@ -27,7 +27,8 @@
 //! set in exactly one encoding is rejected, never guessed at.
 //!
 //! Reading is lenient about departures from the encoding rules that it can work around, such as
-//! odd value lengths (PS3.5 §7.1.1): each is recorded as a
+//! odd value lengths (PS3.5 §7.1.1) or a deflated data set whose stream of odd length lacks its
+//! trailing NULL byte (PS3.5 Annex A.5): each is recorded as a
 //! [`dcmkit_encoding::ConformanceWarning`] in
 //! [`DicomFile::warnings`](dcmkit_object::DicomFile::warnings), with its byte offset and tag, and
 //! reading goes on. [`ReadOptions::strict`] makes it [`ParseError::NonConformant`] instead.
@@ -94,7 +95,8 @@ use std::io::{self, Read, Seek};
 
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
-    ConformanceWarning, DecodeError, Length, TransferSyntax, decode_element_header, inflate,
+    ConformanceWarning, DecodeError, Length, TransferSyntax, WarningKind, decode_element_header,
+    inflate_measured,
 };
 use dcmkit_object::{Dataset, DicomFile, FileMeta};
 
@@ -598,7 +600,9 @@ impl Decoder {
     /// Decodes the main data set, found at the position of `source`, in `transfer_syntax`. A
     /// deflated data set is inflated first; byte offsets in its errors and warnings then refer
     /// to positions within the inflated stream rather than the file, and since no value then has
-    /// an offset in the source, every value is read.
+    /// an offset in the source, every value is read. What follows the deflated stream is checked
+    /// against PS3.5 Annex A.5 ([`deflate_trailer`]) once the data set has been read to its end,
+    /// and a departure there is located in the file, where the stream ends.
     fn main_dataset<'a, S: Source<'a>>(
         &mut self,
         source: &mut S,
@@ -610,41 +614,70 @@ impl Decoder {
             return self.walk(source.cursor(), transfer_syntax, 0, stream, unread);
         }
         let base_offset = source.position();
-        let stream = Stream::input(source.end());
+        let input = Stream::input(source.end());
         let stop = |error: ParseError| {
             let at = error.offset();
             Stopped::new(
                 Dataset::new(),
-                Stop::new(error, TagPath::default(), at, stream),
+                Stop::new(error, TagPath::default(), at, input),
             )
         };
         let bytes = source
             .read_range(base_offset, source.remaining())
             .map_err(|error| stop(io_error(base_offset, &error)))?;
-        let inflated = inflate(&bytes, self.limits.max_inflated_len).map_err(|source| {
-            stop(ParseError::Decode {
-                offset: base_offset,
-                source,
-            })
-        })?;
+        let inflated =
+            inflate_measured(&bytes, self.limits.max_inflated_len).map_err(|source| {
+                stop(ParseError::Decode {
+                    offset: base_offset,
+                    source,
+                })
+            })?;
         // The inflated buffer lives only here, so its data set is detached into owned values.
         let stream = Stream {
             kind: StreamKind::Inflated,
-            end: token::stream_offset(inflated.len()),
+            end: token::stream_offset(inflated.bytes.len()),
         };
         let unread = Unread {
             defer_above: None,
             stop_before: self.unread.stop_before,
         };
-        self.walk(
-            SliceSource::new(&inflated),
-            transfer_syntax,
-            0,
-            stream,
-            unread,
-        )
-        .map(Dataset::into_owned)
-        .map_err(|stopped| stopped.map(Dataset::into_owned))
+        let dataset = self
+            .walk(
+                SliceSource::new(&inflated.bytes),
+                transfer_syntax,
+                0,
+                stream,
+                unread,
+            )
+            .map(Dataset::into_owned)
+            .map_err(|stopped| stopped.map(Dataset::into_owned))?;
+        // A read that stops before an element looks at nothing after it (ReadOptions::stop_before),
+        // and the trailing bytes come after every element.
+        if unread.stop_before.is_some() {
+            return Ok(dataset);
+        }
+        let Some(warning) = deflate_trailer(&bytes, inflated.stream_len, base_offset) else {
+            return Ok(dataset);
+        };
+        // As a departure in the data set is taken (`materialize::Walk::take_warnings`): a strict
+        // read fails at it, a strict recovering read records it as a defect read past, and a
+        // lenient read of either kind as a warning. It comes after the data set's own.
+        let error = ParseError::NonConformant(warning);
+        match (self.strict, self.recovering) {
+            (true, false) => {
+                let stop = Stop::new(error, TagPath::default(), warning.offset, input);
+                Err(Stopped::new(dataset, stop))
+            }
+            (true, true) => {
+                let diagnostic = Diagnostic::of(&error, TagPath::default(), input);
+                self.diagnostics.push(diagnostic);
+                Ok(dataset)
+            }
+            (false, _) => {
+                self.warnings.push(warning);
+                Ok(dataset)
+            }
+        }
     }
 
     /// Decodes all of `source` from its position, in `transfer_syntax`, reading every value.
@@ -719,6 +752,35 @@ impl Decoder {
         self.warnings.append(&mut tokens.take_warnings());
         set
     }
+}
+
+/// The departure from PS3.5 Annex A.5, if any, in what follows the `deflate` stream that takes
+/// the first `stream_len` bytes of `deflated`, the data set of a file at `base_offset` in the
+/// input: "If the Deflate algorithm produces an odd number of bytes then a single trailing NULL
+/// byte shall be added after the last byte of the deflated bit stream." The data set is the rest
+/// of the input, so a stream of odd length must be followed by exactly one NULL byte, and one of
+/// even length by nothing. The warning is located where the stream ends in the input, and tagged
+/// with the element that declares the deflated encoding, Transfer Syntax UID (0002,0010).
+fn deflate_trailer(
+    deflated: &[u8],
+    stream_len: usize,
+    base_offset: u64,
+) -> Option<ConformanceWarning> {
+    let trailer = deflated.get(stream_len..).unwrap_or_default();
+    let kind = match (trailer, stream_len % 2 == 1) {
+        // Conformant: an even stream alone, an odd one and its pad.
+        ([], false) | ([0], true) => return None,
+        ([], true) => WarningKind::MissingDeflatePad,
+        _ => WarningKind::DataAfterDeflateStream {
+            length: token::stream_offset(trailer.len()),
+        },
+    };
+    let offset = base_offset.saturating_add(token::stream_offset(stream_len));
+    Some(ConformanceWarning::new(
+        offset,
+        tags::TRANSFER_SYNTAX_UID,
+        kind,
+    ))
 }
 
 /// The parse error of a failure of the source, met at `offset`.
@@ -1034,15 +1096,32 @@ mod tests {
     #[test]
     fn deflated_file_with_empty_dataset_reads_as_empty() {
         // Covers: REQ-ENC-0010
-        let bytes = deflated_file(&[]);
-        let file = read_file(&bytes).expect("reads");
-        assert!(file.dataset.is_empty());
+        let empty_stream = deflated_file(&[]);
+        assert_eq!(
+            deflate(&[]).len() % 2,
+            0,
+            "an even stream: conformant unpadded"
+        );
         // No stream at all after the File Meta Information is read the same way.
-        let bytes = build_file(
+        let no_stream = build_file(
             &meta_with_transfer_syntax(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
             &[],
         );
-        assert!(read_file(&bytes).expect("reads").dataset.is_empty());
+        let strict = ReadOptions::new().with_strict(true);
+        for bytes in [empty_stream, no_stream] {
+            let file = read_file(&bytes).expect("reads");
+            assert!(file.dataset.is_empty());
+            assert!(file.warnings.is_empty(), "{:?}", file.warnings);
+            let strictly = read_file_with(&bytes, strict).expect("reads strictly");
+            assert!(strictly.dataset.is_empty());
+            let recovered = super::read_file_recovering(&bytes, strict).expect("reads");
+            assert!(
+                recovered.diagnostics.is_empty(),
+                "{:?}",
+                recovered.diagnostics
+            );
+            assert!(recovered.file.dataset.is_empty());
+        }
     }
 
     #[test]

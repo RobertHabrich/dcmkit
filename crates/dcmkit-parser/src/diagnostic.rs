@@ -108,6 +108,12 @@ pub enum ErrorCode {
 
     /// A value of odd length ([`WarningKind::OddLength`]), read strictly.
     OddLength = 301,
+    /// A deflated data set whose stream has odd length and ends the input without its trailing
+    /// NULL byte ([`WarningKind::MissingDeflatePad`]), read strictly.
+    MissingDeflatePad = 302,
+    /// Bytes after the end of a deflated data set's stream other than the NULL byte that pads one
+    /// of odd length ([`WarningKind::DataAfterDeflateStream`]), read strictly.
+    DataAfterDeflateStream = 303,
     /// A departure from the encoding rules without a code of its own: [`WarningKind`] may gain
     /// variants, and each reads as this until it is given one.
     NonConformant = 399,
@@ -144,6 +150,8 @@ impl ErrorCode {
         Self::NestingTooDeep,
         Self::UnexpectedToken,
         Self::OddLength,
+        Self::MissingDeflatePad,
+        Self::DataAfterDeflateStream,
         Self::NonConformant,
     ];
 
@@ -198,6 +206,8 @@ impl ErrorCode {
     fn of_warning(kind: WarningKind) -> Self {
         match kind {
             WarningKind::OddLength { .. } => Self::OddLength,
+            WarningKind::MissingDeflatePad => Self::MissingDeflatePad,
+            WarningKind::DataAfterDeflateStream { .. } => Self::DataAfterDeflateStream,
             _ => Self::NonConformant,
         }
     }
@@ -355,7 +365,9 @@ pub struct Diagnostic {
     /// Where: the byte offset of the element, item or delimiter at fault — or, when the input
     /// ends too soon ([`ErrorCode::is_end_of_input`]), the offset where it ends, so a truncated
     /// file's diagnostic is located where it was cut. Within a deflated data set, a position in
-    /// the inflated stream (PS3.5 Annex A.5), as for [`ParseError::offset`].
+    /// the inflated stream (PS3.5 Annex A.5), as for [`ParseError::offset`] — except for what
+    /// follows the deflated stream ([`ErrorCode::MissingDeflatePad`],
+    /// [`ErrorCode::DataAfterDeflateStream`]), located where the stream ends in the input.
     pub offset: u64,
     /// What was being decoded.
     pub path: TagPath,
@@ -534,6 +546,8 @@ mod tests {
             (ErrorCode::NestingTooDeep, 212),
             (ErrorCode::UnexpectedToken, 213),
             (ErrorCode::OddLength, 301),
+            (ErrorCode::MissingDeflatePad, 302),
+            (ErrorCode::DataAfterDeflateStream, 303),
             (ErrorCode::NonConformant, 399),
         ];
         assert_eq!(fixed.len(), ErrorCode::ALL.len(), "every code is pinned");
@@ -549,6 +563,10 @@ mod tests {
         let token = |error| ParseError::Token(error);
         let warning =
             ConformanceWarning::new(0, tags::PATIENT_NAME, WarningKind::OddLength { length: 3 });
+        let ts = tags::TRANSFER_SYNTAX_UID;
+        let missing_pad = ConformanceWarning::new(0, ts, WarningKind::MissingDeflatePad);
+        let after_stream =
+            ConformanceWarning::new(0, ts, WarningKind::DataAfterDeflateStream { length: 2 });
         let errors = [
             ParseError::Truncated { offset: 0 },
             ParseError::MissingMagic { offset: 0 },
@@ -596,6 +614,8 @@ mod tests {
             token(TokenError::NestingTooDeep { offset: 0 }),
             ParseError::UnexpectedToken { offset: 0 },
             ParseError::NonConformant(warning),
+            ParseError::NonConformant(missing_pad),
+            ParseError::NonConformant(after_stream),
         ];
         let codes: Vec<ErrorCode> = errors.iter().map(ParseError::code).collect();
         // All but the two fallbacks, each once.

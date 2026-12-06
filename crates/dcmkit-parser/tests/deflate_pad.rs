@@ -1,18 +1,24 @@
 //! The trailing NULL byte after a deflated data set of odd length (PS3.5 Annex A.5): "If the
 //! Deflate algorithm produces an odd number of bytes then a single trailing NULL byte shall be
 //! added after the last byte of the deflated bit stream." Both writers — [`write_file`] and a
-//! data-set edit of [`edit_file`], at any [`DeflateLevel`] — add it; every reader takes a
-//! deflated data set with it, and one without it as older writers left it, without a diagnostic.
+//! data-set edit of [`edit_file`], at any [`DeflateLevel`] — add it, and every reader takes a
+//! deflated data set with it without a warning. One without it, as older writers left it, or with
+//! other bytes after the stream, reads with a conformance warning located where the stream ends in
+//! the file: a strict read fails at it, a strict recovering read reports it and reads on.
 
 use std::io::Cursor;
 
 use dcmkit_core::Vr;
 use dcmkit_dictionary::tags;
-use dcmkit_encoding::{DeflateLevel, EncodeOptions, TransferSyntax, deflate, deflate_with};
+use dcmkit_encoding::{
+    ConformanceWarning, DeflateLevel, EncodeOptions, TransferSyntax, WarningKind, deflate,
+    deflate_with,
+};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit_parser::{
-    Edit, EditOptions, PathStep, ReadOptions, TagPath, WriteOptions, edit_file, edit_file_with,
-    encode_dataset, read_file, read_file_from, read_file_recovering, write_file,
+    Edit, EditOptions, ErrorCode, ParseError, PathStep, ReadOptions, TagPath, WriteOptions,
+    edit_file, edit_file_with, encode_dataset, read_file, read_file_from, read_file_recovering,
+    read_file_recovering_from, read_file_with, write_file,
 };
 use proptest::prelude::*;
 
@@ -83,29 +89,133 @@ fn write(set: &Dataset<'static>) -> Vec<u8> {
 /// `written` with its deflated data set replaced by the raw stream of `set`, unpadded: a file as
 /// a writer that left out the pad wrote it.
 fn unpadded(written: &[u8], set: &Dataset<'_>) -> Vec<u8> {
+    with_trailer(written, &explicit(set), &[])
+}
+
+/// `written` with its deflated data set replaced by the raw stream of the encoded data set
+/// `encoded` and then `trailer`, whatever it is.
+fn with_trailer(written: &[u8], encoded: &[u8], trailer: &[u8]) -> Vec<u8> {
     let mut file = written[..meta_end(written)].to_vec();
-    file.extend_from_slice(&deflate(&explicit(set)));
+    file.extend_from_slice(&deflate(encoded));
+    file.extend_from_slice(trailer);
     file
 }
 
-/// Asserts that `file` reads back to `set` with no warning or diagnostic, through each reader.
+/// The warning about what follows the raw stream of `encoded` in a file whose data set starts at
+/// `data_start`, if `trailer` follows it: PS3.5 Annex A.5 allows nothing after a stream of even
+/// length and a single NULL byte after one of odd length.
+fn expected_warning(
+    encoded: &[u8],
+    data_start: usize,
+    trailer: &[u8],
+) -> Option<ConformanceWarning> {
+    let stream_len = deflate(encoded).len();
+    let kind = match (trailer, stream_len % 2 == 1) {
+        ([], false) | ([0], true) => return None,
+        ([], true) => WarningKind::MissingDeflatePad,
+        _ => WarningKind::DataAfterDeflateStream {
+            length: u64::try_from(trailer.len()).expect("fits"),
+        },
+    };
+    let stream_end = u64::try_from(data_start + stream_len).expect("fits");
+    Some(ConformanceWarning::new(
+        stream_end,
+        tags::TRANSFER_SYNTAX_UID,
+        kind,
+    ))
+}
+
+/// The code a strict read gives `kind`.
+fn code_of(kind: WarningKind) -> ErrorCode {
+    match kind {
+        WarningKind::OddLength { .. } => ErrorCode::OddLength,
+        WarningKind::MissingDeflatePad => ErrorCode::MissingDeflatePad,
+        WarningKind::DataAfterDeflateStream { .. } => ErrorCode::DataAfterDeflateStream,
+        _ => ErrorCode::NonConformant,
+    }
+}
+
+/// Asserts that `file` reads back to `set` with no warning or diagnostic, through each reader,
+/// leniently and strictly.
 fn reads_cleanly(file: &[u8], set: &Dataset<'_>) {
+    reads_with_warnings(file, set, &[], &[]);
+}
+
+/// Asserts that `file` reads back to `set` through each reader with `warnings`, each of them at
+/// the path of the same index in `paths` in a strict recovering read: as warnings when lenient,
+/// its first as the error of a strict read, and as diagnostics read past by a strict recovering
+/// one.
+fn reads_with_warnings(
+    file: &[u8],
+    set: &Dataset<'_>,
+    warnings: &[ConformanceWarning],
+    paths: &[TagPath],
+) {
+    let lenient = ReadOptions::new();
+    let strict = ReadOptions::new().with_strict(true);
+
     let read = read_file(file).expect("reads");
     assert_eq!(&read.dataset, set);
-    assert!(read.warnings.is_empty(), "{:?}", read.warnings);
-
-    let recovered = read_file_recovering(file, ReadOptions::new()).expect("reads");
-    assert!(
-        recovered.diagnostics.is_empty(),
-        "{:?}",
-        recovered.diagnostics
-    );
-    assert_eq!(recovered.stopped_at, None);
-    assert_eq!(&recovered.file.dataset, set);
-
-    let from = read_file_from(&mut Cursor::new(file), ReadOptions::new()).expect("reads");
+    assert_eq!(read.warnings, warnings);
+    let from = read_file_from(&mut Cursor::new(file), lenient).expect("reads");
     assert_eq!(&from.dataset, set);
-    assert!(from.warnings.is_empty(), "{:?}", from.warnings);
+    assert_eq!(from.warnings, warnings);
+
+    let strictly = read_file_with(file, strict);
+    let strictly_from = read_file_from(&mut Cursor::new(file), strict);
+    match warnings.first() {
+        None => {
+            assert_eq!(&strictly.expect("reads strictly").dataset, set);
+            assert_eq!(&strictly_from.expect("reads strictly").dataset, set);
+        }
+        Some(&first) => {
+            let error = strictly.expect_err("a strict read fails");
+            assert_eq!(error, ParseError::NonConformant(first));
+            assert_eq!(error.code(), code_of(first.kind));
+            assert_eq!(error.offset(), first.offset);
+            assert_eq!(strictly_from.expect_err("a strict read fails"), error);
+        }
+    }
+
+    for recovered in [
+        read_file_recovering(file, lenient).expect("reads"),
+        read_file_recovering_from(&mut Cursor::new(file), lenient).expect("reads"),
+    ] {
+        assert!(
+            recovered.diagnostics.is_empty(),
+            "{:?}",
+            recovered.diagnostics
+        );
+        assert_eq!(recovered.stopped_at, None);
+        assert_eq!(&recovered.file.dataset, set);
+        assert_eq!(recovered.file.warnings, warnings);
+    }
+
+    for recovered in [
+        read_file_recovering(file, strict).expect("reads"),
+        read_file_recovering_from(&mut Cursor::new(file), strict).expect("reads"),
+    ] {
+        assert_eq!(recovered.stopped_at, None, "read past");
+        assert_eq!(&recovered.file.dataset, set, "the data set complete");
+        assert!(recovered.file.warnings.is_empty(), "defects instead");
+        let found: Vec<_> = recovered
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.offset, d.path.clone()))
+            .collect();
+        let expected: Vec<_> = warnings
+            .iter()
+            .zip(paths)
+            .map(|(warning, path)| (code_of(warning.kind), warning.offset, path.clone()))
+            .collect();
+        assert_eq!(found, expected);
+    }
+}
+
+/// Asserts that `file` reads back to `set` through each reader with the one `warning` about the
+/// deflated stream, of the data set as a whole.
+fn reads_with_stream_warning(file: &[u8], set: &Dataset<'_>, warning: ConformanceWarning) {
+    reads_with_warnings(file, set, &[warning], &[TagPath::default()]);
 }
 
 fn patient_name_path() -> TagPath {
@@ -223,13 +333,135 @@ fn an_edit_at_another_deflate_level_pads_an_odd_stream() {
 }
 
 #[test]
-fn an_odd_deflated_stream_without_its_pad_reads_without_a_diagnostic() {
+fn an_odd_deflated_stream_without_its_pad_reads_with_a_warning() {
     // Covers: REQ-ENC-0010
     // As writers before the pad left it: the stream ends the file.
     let set = dataset_with_stream(true);
     let file = unpadded(&write(&set), &set);
     assert_eq!(file.len() % 2, 1, "the stream is unpadded");
-    reads_cleanly(&file, &set);
+    let warning = ConformanceWarning::new(
+        u64::try_from(file.len()).expect("fits"),
+        tags::TRANSFER_SYNTAX_UID,
+        WarningKind::MissingDeflatePad,
+    );
+    assert_eq!(
+        expected_warning(&explicit(&set), meta_end(&file), &[]),
+        Some(warning),
+        "where the pad is missing: at the end of the file"
+    );
+    reads_with_stream_warning(&file, &set, warning);
+}
+
+#[test]
+fn what_follows_the_deflated_stream_is_checked_against_annex_a5() {
+    // Covers: REQ-ENC-0010
+    // A gzip trailer, CRC-32 and ISIZE, as some producers leave after the stream.
+    let gzip_trailer: &[u8] = &[0x9E, 0x3C, 0x5A, 0x01, 0x1A, 0x02, 0x04, 0x00];
+    let after = |length| Some(WarningKind::DataAfterDeflateStream { length });
+    // (odd stream, trailer, warning kind if any)
+    let cases: [(bool, &[u8], Option<WarningKind>); 9] = [
+        (false, &[], None),
+        (true, &[0], None),
+        (true, &[], Some(WarningKind::MissingDeflatePad)),
+        (true, &[0, 0], after(2)),
+        (true, &[0xFF], after(1)),
+        (true, &[0, 0x47, 0x41, 0x52], after(4)),
+        (true, gzip_trailer, after(8)),
+        (false, &[0], after(1)),
+        (false, &[0xFF], after(1)),
+    ];
+    for (odd, trailer, kind) in cases {
+        let set = dataset_with_stream(odd);
+        let encoded = explicit(&set);
+        let file = with_trailer(&write(&set), &encoded, trailer);
+        let stream_end = meta_end(&file) + deflate(&encoded).len();
+        let expected = kind.map(|kind| {
+            let offset = u64::try_from(stream_end).expect("fits");
+            ConformanceWarning::new(offset, tags::TRANSFER_SYNTAX_UID, kind)
+        });
+        assert_eq!(
+            expected_warning(&encoded, meta_end(&file), trailer),
+            expected,
+            "odd {odd}, {trailer:02X?}"
+        );
+        match expected {
+            None => reads_cleanly(&file, &set),
+            Some(warning) => reads_with_stream_warning(&file, &set, warning),
+        }
+    }
+}
+
+#[test]
+fn the_codes_of_the_deflated_stream_warnings_are_p0302_and_p0303() {
+    // Covers: REQ-ENC-0010, REQ-PARSE-0012
+    assert_eq!(ErrorCode::MissingDeflatePad.to_string(), "P0302");
+    assert_eq!(ErrorCode::DataAfterDeflateStream.to_string(), "P0303");
+    let set = dataset_with_stream(true);
+    let file = unpadded(&write(&set), &set);
+    let strict = ReadOptions::new().with_strict(true);
+    let recovered = read_file_recovering(&file, strict).expect("reads");
+    let [diagnostic] = &recovered.diagnostics[..] else {
+        panic!("one defect: {:?}", recovered.diagnostics)
+    };
+    assert!(diagnostic.path.is_empty(), "the data set as a whole");
+    assert!(
+        diagnostic.to_string().starts_with("P0302: "),
+        "{diagnostic}"
+    );
+    assert!(
+        diagnostic.message.contains("PS3.5 Annex A.5"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
+fn the_stream_warning_follows_the_data_set_warnings() {
+    // Covers: REQ-ENC-0010, REQ-ENC-0009
+    // The data set's own departure — an odd-length Patient ID, appended after Patient's Name —
+    // is in the inflated stream and comes first; the bytes after the stream come at the end.
+    let mut set = dataset(4);
+    let mut encoded = explicit(&set);
+    let id_at = u64::try_from(encoded.len()).expect("fits");
+    let id = tags::PATIENT_ID;
+    for half in [id.group, id.element] {
+        encoded.extend_from_slice(&half.to_le_bytes());
+    }
+    encoded.extend_from_slice(b"LO");
+    encoded.extend_from_slice(&3_u16.to_le_bytes());
+    encoded.extend_from_slice(b"ABC");
+    set.insert(DataElement::bytes(id, Vr::Lo, b"ABC".to_vec()));
+
+    let trailer = [0xFF];
+    let file = with_trailer(&write(&dataset(4)), &encoded, &trailer);
+    let stream_warning =
+        expected_warning(&encoded, meta_end(&file), &trailer).expect("a byte after the stream");
+    let odd_length = ConformanceWarning::new(id_at, id, WarningKind::OddLength { length: 3 });
+    reads_with_warnings(
+        &file,
+        &set,
+        &[odd_length, stream_warning],
+        &[TagPath::new(vec![PathStep::Tag(id)]), TagPath::default()],
+    );
+}
+
+#[test]
+fn a_read_stopped_before_an_element_does_not_look_past_the_stream() {
+    // Covers: REQ-PARSE-0013
+    // Nothing after the element stopped before is looked at, and the bytes after the stream
+    // come after every element.
+    let set = dataset_with_stream(true);
+    let file = unpadded(&write(&set), &set);
+    let options = ReadOptions::new()
+        .with_strict(true)
+        .with_stop_before(tags::PATIENT_NAME);
+    let read = read_file_with(&file, options).expect("reads");
+    assert!(read.warnings.is_empty());
+    assert!(
+        read.dataset.get(tags::PATIENT_NAME).is_none(),
+        "stopped before"
+    );
+    let recovered = read_file_recovering(&file, options).expect("reads");
+    assert!(recovered.diagnostics.is_empty());
 }
 
 #[test]
@@ -245,7 +477,7 @@ fn an_edit_without_data_set_edits_keeps_the_deflated_bytes_as_they_are() {
     );
     // Into the top level of the File Meta Information: the empty path.
     let insert_title = Edit::insert_meta(TagPath::default(), title);
-    for input in [padded, legacy] {
+    for (input, is_padded) in [(padded, true), (legacy, false)] {
         // No edits at all: the input, byte for byte, pad or no pad.
         assert_eq!(
             edit_file(&input, &[], &ReadOptions::new()).expect("edits"),
@@ -263,7 +495,14 @@ fn an_edit_without_data_set_edits_keeps_the_deflated_bytes_as_they_are() {
             input[meta_end(&input)..],
             "the deflated data set as it was"
         );
-        reads_cleanly(&edited, &set);
+        if is_padded {
+            reads_cleanly(&edited, &set);
+        } else {
+            let warning =
+                expected_warning(&explicit(&set), meta_end(&edited), &[]).expect("unpadded");
+            assert_eq!(warning.kind, WarningKind::MissingDeflatePad);
+            reads_with_stream_warning(&edited, &set, warning);
+        }
     }
 }
 
@@ -287,5 +526,34 @@ proptest! {
         let read = read_file(&file).expect("reads");
         prop_assert_eq!(&read.dataset, &set);
         prop_assert!(read.warnings.is_empty());
+        let strictly = read_file_with(&file, ReadOptions::new().with_strict(true)).expect("reads");
+        prop_assert_eq!(&strictly.dataset, &set);
+    }
+
+    #[test]
+    fn whatever_follows_the_stream_warns_unless_it_is_the_pad(
+        // Covers: REQ-ENC-0010
+        name_len in 0_usize..256,
+        trailer in prop_oneof![
+            Just(Vec::new()),
+            Just(vec![0]),
+            proptest::collection::vec(any::<u8>(), 1..12),
+        ],
+    ) {
+        let set = dataset(name_len);
+        let encoded = explicit(&set);
+        let file = with_trailer(&write(&set), &encoded, &trailer);
+        let expected = expected_warning(&encoded, meta_end(&file), &trailer);
+        let read = read_file(&file).expect("reads");
+        prop_assert_eq!(&read.dataset, &set);
+        prop_assert_eq!(read.warnings, Vec::from_iter(expected));
+        let strictly = read_file_with(&file, ReadOptions::new().with_strict(true));
+        match expected {
+            None => prop_assert_eq!(&strictly.expect("reads").dataset, &set),
+            Some(warning) => prop_assert_eq!(
+                strictly.expect_err("fails"),
+                ParseError::NonConformant(warning)
+            ),
+        }
     }
 }

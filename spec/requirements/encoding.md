@@ -58,7 +58,7 @@
 - status: implemented
 - milestone: 0.1
 - reference: PS3.5 Annex A.5
-- statement: The decoder shall inflate a data set encoded with the Deflated Explicit VR Little Endian transfer syntax (UID 1.2.840.10008.1.2.1.99) using the RFC 1951 deflate algorithm and decode the result as Explicit VR Little Endian; the File Meta Information remains uncompressed. The trailing NULL byte that pads a deflated stream of odd length shall be ignored, and a stream of odd length without that pad shall be accepted.
+- statement: The decoder shall inflate a data set encoded with the Deflated Explicit VR Little Endian transfer syntax (UID 1.2.840.10008.1.2.1.99) using the RFC 1951 deflate algorithm and decode the result as Explicit VR Little Endian; the File Meta Information remains uncompressed. The trailing NULL byte that pads a deflated stream of odd length shall be ignored. The end of the stream shall be found from the stream itself, and two departures from Annex A.5 after it shall be accepted with a conformance warning located where the stream ends in the file: a stream of odd length without that pad, and bytes after the stream other than that single pad.
 
 ## REQ-ENC-0011 — UN with undefined length is an implicit VR sequence
 - status: implemented

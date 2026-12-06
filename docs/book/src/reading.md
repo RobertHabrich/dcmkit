@@ -48,9 +48,11 @@ encodings.
 ## Lenient and strict
 
 Reading is lenient about departures from the encoding rules that it can work around, such as a
-value of odd length (PS3.5 §7.1.1): each becomes a `ConformanceWarning` in `file.warnings`, with
-its byte offset and tag, and reading goes on. `ReadOptions::with_strict(true)` makes each one an
-error instead:
+value of odd length (PS3.5 §7.1.1), or a deflated data set whose stream is not followed by
+exactly what PS3.5 Annex A.5 asks for — a single NULL byte after a stream of odd length, nothing
+after one of even length — located where the stream ends in the file: each becomes a
+`ConformanceWarning` in `file.warnings`, with its byte offset and tag, and reading goes on.
+`ReadOptions::with_strict(true)` makes each one an error instead:
 
 ```rust
 # use dcmkit::dictionary::uids;

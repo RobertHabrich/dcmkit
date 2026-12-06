@@ -237,8 +237,13 @@ pub enum ParseError {
 
 impl ParseError {
     /// The byte offset in the input where the error was detected. Within a deflated data set,
-    /// structural errors give positions within the inflated stream (PS3.5 Annex A.5), and an
-    /// error inflating it the position of the deflated stream.
+    /// structural errors give positions within the inflated stream (PS3.5 Annex A.5), an error
+    /// inflating it the position of the deflated stream, and a departure in what follows the
+    /// stream ([`WarningKind::MissingDeflatePad`], [`WarningKind::DataAfterDeflateStream`]) the
+    /// position in the input where the stream ends.
+    ///
+    /// [`WarningKind::MissingDeflatePad`]: dcmkit_encoding::WarningKind::MissingDeflatePad
+    /// [`WarningKind::DataAfterDeflateStream`]: dcmkit_encoding::WarningKind::DataAfterDeflateStream
     #[must_use]
     pub fn offset(&self) -> u64 {
         match self {
