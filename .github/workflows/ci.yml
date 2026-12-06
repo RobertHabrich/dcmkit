@@ -84,7 +84,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: >-
-          cargo doc --no-deps
+          cargo doc --no-deps --all-features
           -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
           -p dcmkit-parser
       - name: User guide builds
@@ -188,9 +188,10 @@ jobs:
         with:
           tool: cargo-llvm-cov,cargo-nextest
       # nextest's default targets are those of `--all-targets` here: the workspace has no
-      # benchmarks, and its example no tests.
-      - run: cargo llvm-cov --no-report nextest
-      - run: cargo test --doc
+      # benchmarks, and its example no tests. `--all-features` tests the optional features too
+      # (dcmkit-object's `jiff`), as clippy checks them.
+      - run: cargo llvm-cov --no-report nextest --all-features
+      - run: cargo test --doc --all-features
       - run: cargo llvm-cov report --lcov --output-path lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

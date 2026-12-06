@@ -11,7 +11,8 @@
 #     together so that the links between them resolve. Not the CLI, xtask, the corpus harness,
 #     the guide's doc-test crate or the edit oracle: none is a library to use. `--no-deps` leaves
 #     out the third-party crates, whose docs are on docs.rs. Warnings fail the build, a broken
-#     intra-doc link among them.
+#     intra-doc link among them. `--all-features` documents what the optional features add
+#     (dcmkit-object's `jiff`).
 #   - Two jobs, each with only the permissions it needs: `build` reads the repository (and the
 #     Pages settings, which `configure-pages` checks) and uploads the site as an artifact;
 #     `deploy` publishes that artifact with GitHub's Pages actions, which need `pages: write` and
@@ -64,7 +65,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: >-
-          cargo doc --no-deps
+          cargo doc --no-deps --all-features
           -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
           -p dcmkit-parser
       - name: Assemble the site
