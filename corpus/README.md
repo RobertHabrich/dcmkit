@@ -348,17 +348,21 @@ What is not compared, because the tools write the same fact differently:
   sequence's `"Value":[]`. REQ-OBJ-0013 writes no `Value` then (PS3.18 §F.2.5), and these are
   equivalences for `dcm2json`'s side only: on ours, such a form is a difference, as is an
   empty PN component group, and only a value or group the rules here empty (trailing NULs, LO
-  and SH leading spaces, PN trailing `^`) counts as empty; a `null` beside such a value (as
-  for `\0\`) is empty too.
+  and SH leading spaces, PN component leading spaces and trailing `^`) counts as empty; a
+  `null` beside such a value (as for `\0\`) is empty too.
 - Trailing component delimiters `^` of each PN component group, trimmed on both sides:
   `dcm2json` drops them, we keep them (#163, #182). A group left empty is no group.
+- Leading spaces of each PN component (`DOE^ JOHN` as `DOE^JOHN`), stripped on both sides before
+  the trailing `^` are trimmed: `dcm2json` drops them, we keep them. PS3.5 Table 6.2-1 calls
+  leading and trailing spaces of a component insignificant; whether our encoding should drop
+  them is #239.
 - Leading spaces of an LO or SH value, which `dcm2json` drops and we keep (PS3.5 Table 6.2-1
   allows them as padding).
 - The VR of an element the dictionary gives several ("US or SS", "US or OW", "OB or OW"), which
   each tool resolves otherwise under Implicit VR: in a data set read in Implicit VR (its
   transfer syntax, or the one inferred for a bare data set), and in the items of a UN of
-  undefined length, which are Implicit VR in any transfer syntax (PS3.5 §6.2.2), such an element is compared by the
-  bytes of its value field, our numbers encoded little endian against its `InlineBinary`
+  undefined length, which are Implicit VR in any transfer syntax (PS3.5 §6.2.2), such an
+  element is compared by the bytes of its value field, our numbers encoded little endian against its `InlineBinary`
   (PS3.18 §F.2.7), or both encoded where both are numbers. In Explicit VR, or for a VR the
   dictionary does not list for the element, a different VR is a difference.
 
@@ -383,8 +387,7 @@ excused none.
 
 Any other refusal, and any difference these rules do not cover, is a skip in the manifest
 (`expect.dcm2json`), with the reason: a file DCMTK cannot read, a value `dcm2json` cannot
-write, encapsulated Pixel Data in a sequence item, and one file whose PN components have
-leading spaces, which `dcm2json` drops and we keep.
+write, encapsulated Pixel Data in a sequence item.
 
 ## `dcmkit dump --raw`
 
