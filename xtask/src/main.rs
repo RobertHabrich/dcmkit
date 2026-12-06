@@ -13,7 +13,8 @@
 //!   `dcmkit_dictionary::uids` constant.
 //! - `corpus <fetch | test …>` — the conformance corpus harness (`corpus/README.md`). It lives in
 //!   its own crate, `corpus-harness`, because it links the library crates, which `codegen`
-//!   must be able to regenerate even when they do not compile; this only runs it.
+//!   must be able to regenerate even when they do not compile; this only runs it, and for
+//!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`).
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs in `fuzz/seeds/` (`fuzz/README.md`), with
 //!   the `fuzz_seeds` example of `dcmkit-parser`, which links the library for the same reason.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
@@ -53,8 +54,26 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs the corpus harness with `args`, passing its exit status through.
+/// Runs the corpus harness with `args`, passing its exit status through. For `test`, builds the
+/// `dcmkit` binary first, in the harness's profile, so that it is beside the harness's
+/// executable, where the harness runs it (`dcmkit dump --raw`, corpus/README.md).
 fn run_corpus(args: &[String]) -> ExitCode {
+    if args.first().is_some_and(|command| command == "test") {
+        let built = run_cargo(
+            &[
+                "build",
+                "--quiet",
+                "--package",
+                "dcmkit-cli",
+                "--bin",
+                "dcmkit",
+            ],
+            "the dcmkit build",
+        );
+        if built != ExitCode::SUCCESS {
+            return built;
+        }
+    }
     let mut command = vec!["run", "--quiet", "--package", "corpus-harness", "--"];
     command.extend(args.iter().map(String::as_str));
     run_cargo(&command, "the corpus harness")
