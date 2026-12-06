@@ -554,8 +554,9 @@ id = "pydicom/image_dfl.dcm"
 source = "pydicom"
 path = "image_dfl.dcm"
 sha256 = "0029ebbba17e7c6f081408d433cd28b5d1cfee0eeb4cff509b4d972ffa9daf27"
-class = "good"
+class = "bad"
 transfer_syntax = "DeflatedExplicitVRLittleEndian"
+note = "The deflate stream of its data set has odd length (4295 bytes) and is followed by 8 bytes that are a gzip trailer (CRC-32, and ISIZE 262682, the inflated length), not the single NULL pad of PS3.5 Annex A.5: a read warns P0303 (DataAfterDeflateStream)."
 expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
