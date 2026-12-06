@@ -44,8 +44,8 @@ repository: other agents may share the scratchpad at the same time.
      MIT/Apache/BSD/ISC/Zlib.
 5. **The rules:**
    - tags and UIDs from `dcmkit_dictionary`, never literals for registered ones;
-   - the crate layering (core → dictionary → encoding → object → parser → net → services, with
-     the `dcmkit` facade on top, re-exports only);
+   - the crate layering (core → dictionary → encoding → object → parser → net → services, and
+     core → dictionary → iod beside them, with the `dcmkit` facade on top, re-exports only);
    - typed errors (`thiserror`), no `unwrap`/`panic` on parser input;
    - every public item documented, examples that compile;
    - `Dataset` as one word; PS3.x cited in code and specs;
