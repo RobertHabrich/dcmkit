@@ -51,8 +51,8 @@ handles the PR. You never talk to the owner directly.
 - No `unsafe` and no new dependency unless the issue says so; report the need under *Questions*.
 - Standard tags and UIDs come from `dcmkit_dictionary::tags` / `::uids`, never literals
   (`cargo xtask lint-tags`, `lint-uids`). Respect the crate layering: core → dictionary →
-  encoding → object → parser → net → services, with the `dcmkit` facade on top (re-exports
-  only).
+  encoding → object → parser → net → services, and core → dictionary → iod beside them, with the
+  `dcmkit` facade on top (re-exports only).
 - Every public item is documented; prefer zero-copy where it does not hurt clarity; `Dataset` is
   one word in code.
 - Tests that cover a requirement carry `// Covers: REQ-…` in test code (only the ids listed right
