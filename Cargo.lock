@@ -116,6 +116,7 @@ dependencies = [
  "dcmkit-iod",
  "dcmkit-object",
  "dcmkit-parser",
+ "dcmkit-validate",
 ]
 
 [[package]]

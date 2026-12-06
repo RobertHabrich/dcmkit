@@ -17,6 +17,7 @@
 //! | [`object`] | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
 //! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
 //! | [`iod`] | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
+//! | [`validate`] | `dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (`validate`), with findings by rule, severity and tag path, as JSON too |
 //!
 //! Each crate depends only on those above it in the table.
 //!
@@ -64,3 +65,5 @@ pub use dcmkit_iod as iod;
 pub use dcmkit_object as object;
 #[doc(inline)]
 pub use dcmkit_parser as parser;
+#[doc(inline)]
+pub use dcmkit_validate as validate;

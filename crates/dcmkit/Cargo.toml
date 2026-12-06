@@ -18,6 +18,7 @@ dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
 dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+dcmkit-validate = { path = "../dcmkit-validate", version = "0.0.0" }
 
 [features]
 # Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
