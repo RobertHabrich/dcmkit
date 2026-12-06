@@ -25,5 +25,8 @@ pub mod writing {}
 #[doc = include_str!("src/json.md")]
 pub mod json {}
 
+#[doc = include_str!("src/validation.md")]
+pub mod validation {}
+
 #[doc = include_str!("src/errors.md")]
 pub mod errors {}
