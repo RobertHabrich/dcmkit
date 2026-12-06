@@ -273,10 +273,14 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   trailing spaces, which PS3.5 Table 6.2-1 (PN, §6.2) considers insignificant, as at the end
 ///   of the value: `A =B` is `{"Alphabetic":"A","Ideographic":"B"}`, and `A ^B` keeps its space.
 ///   Those spaces are lost, `A =B` decodes as `A=B`, except in [`lossless`](Self::lossless)
-///   mode, which writes such a field whole. A value whose groups are all empty (`=`, `==`, or
-///   spaces around `=`) is an empty value, since trailing null component groups and their
-///   delimiters may be omitted (PS3.5 §6.2), as is one of escape sequences alone (see
-///   [empty values](#values)).
+///   mode, which writes such a field whole. A group of component delimiters alone (`^`, `^^`,
+///   with spaces or not) is empty too, since "the presence of component ("^") or component
+///   group ("=") delimiters alone is not sufficient to satisfy non-empty requirements"
+///   (PS3.5 §7.4.1) and §F.2.2 encodes "the non-empty name components": `^=B` is
+///   `{"Ideographic":"B"}`, while a group with text keeps its delimiters as written (`A^`,
+///   `^A`). A value whose groups are all empty (`=`, `==`, `^`, `^=^`, or spaces around `=`)
+///   is an empty value, since trailing null component groups and their delimiters may be
+///   omitted (PS3.5 §6.2), as is one of escape sequences alone (see [empty values](#values)).
 /// - **Numbers**: DS and IS as JSON numbers (Table F.2.3-1), written from their text so that no
 ///   digit is lost — `+1.50E+02` as `1.50E+02`, `.5` as `0.5`; US, SS, UL, SL, FL and FD as
 ///   JSON numbers, a float in the shortest form that reads back as the same value. SV and UV
@@ -299,11 +303,12 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   (§6.1.2.5.3), so no character set is used. The spaces before trailing escape sequences
 ///   are padding, as at the end of any value. A string field of padding and backslashes only holds no
 ///   value (PS3.5 §6.4), nor does any field whose every value is empty as above — PN values
-///   included: `=`, `=\=` and `ESC - A\ESC - A` have no `Value`, as an empty field has, and
-///   `=\DOE` is `[null,{"Alphabetic":"DOE"}]`. The model carries values, not bytes, so this
-///   loses the bytes, in [`lossless`](Self::lossless) mode too for escape sequences: such a
-///   field decodes as an empty one, an escape-only value as an empty value, and an empty PN
-///   value written `=` or `==` as an empty value (`\DOE`), unless the encoding is lossless.
+///   included: `=`, `^`, `=\=` and `ESC - A\ESC - A` have no `Value`, as an empty field has,
+///   and `=\DOE` and `^\DOE` are `[null,{"Alphabetic":"DOE"}]`. The model carries values, not
+///   bytes, so this loses the bytes, in [`lossless`](Self::lossless) mode too for escape
+///   sequences: such a field decodes as an empty one, an escape-only value as an empty value,
+///   and an empty PN value written `=`, `==` or `^` as an empty value (`\DOE`), unless the
+///   encoding is lossless.
 ///
 /// # Non-conformant values
 /// By default, the encoding never fails on a value: one that does not conform to its VR is
@@ -334,8 +339,8 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///
 /// With [`lossless`](Self::lossless), the same elements keep their own VR,
 /// `{"vr":"LO","InlineBinary":"…"}`, and so does a PN field with a value that ends with an empty
-/// component group or has a group that ends with spaces before a `=`; [`JsonDecoder`] reads
-/// them back byte for byte. That departs from §F.2.2,
+/// component group, has a group that ends with spaces before a `=`, or has a group of
+/// component delimiters `^` only; [`JsonDecoder`] reads them back byte for byte. That departs from §F.2.2,
 /// which allows `InlineBinary` only for OB, OD, OF, OL, OV, OW and UN. Strict mode, which takes
 /// precedence, fails on the reasons above with or without it, and on every escape sequence of
 /// a set (0008,0005) does not declare.
@@ -435,8 +440,11 @@ impl<'a> Json<'a> {
     /// `Value` form leaves out, `=`, `==` and `=\=` included, which by default have no `Value`
     /// at all. So is one with a group that ends with spaces before one of those delimiters
     /// (`A =B`): the `Value` form leaves out the trailing spaces of a group, which PS3.5
-    /// Table 6.2-1 (PN) considers insignificant. Beyond the second delimiter, `=` is text of
-    /// the phonetic group, which the `Value` form keeps (`A=B=C=`).
+    /// Table 6.2-1 (PN) considers insignificant. So is one with a group of component
+    /// delimiters `^` (and spaces) only (`^`, `^=B`, `A=^`): the `Value` form leaves such a
+    /// group out as empty (PS3.5 §7.4.1), and by default a value of such groups only is an
+    /// empty value. Beyond the second delimiter, `=` is text of the phonetic group, which the
+    /// `Value` form keeps (`A=B=C=`).
     ///
     /// Padding is not kept: the trailing spaces at the end of each value, and the leading
     /// spaces AE and CS drop, are gone as by default. Lossless keeps every value's characters,
@@ -818,7 +826,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     /// `InlineBinary`: under `UN`, which §F.2.2 allows it for, or in lossless mode under its own
     /// VR. Strictly, those fail where the values are written, as before. In lossless mode, a PN
     /// field the `Value` form loses bytes of — a value that ends with an empty component group,
-    /// or with a group that ends with spaces before a `=` — goes under PN too.
+    /// that has a group that ends with spaces before a `=`, or a group of `^` only — goes under
+    /// PN too.
     fn raw_form(
         &self,
         element: &DataElement<'_>,
@@ -837,8 +846,10 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
 
     /// Whether the `Value` form loses bytes of one of the values of the PN field `bytes`: one
     /// that, its padding trimmed, ends with an empty component group after a delimiter `=`
-    /// (PS3.5 §6.2.1), which it drops, or that has a group ending with spaces before a
-    /// delimiter, whose trailing spaces it drops ([`name_groups`]). Only the first two `=` are
+    /// (PS3.5 §6.2.1), which it drops, that has a group ending with spaces before a
+    /// delimiter, whose trailing spaces it drops, or that has a group of component delimiters
+    /// `^` (and spaces) only, which it drops as an empty group (PS3.5 §7.4.1; `^`, `^=B`,
+    /// `A=^`) ([`name_groups`]). Only the first two `=` are
     /// delimiters: beyond them `=` is text of the phonetic group, which it keeps (`===`,
     /// `A=B=C=`). Every value is decoded, and in
     /// strict mode checked as [`person_name`](Self::person_name) checks it, so that strict mode
@@ -861,14 +872,17 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
                 self.nonconformant(element, Reason::TooManyGroups { index })?;
             }
             // Split as `name_groups` splits it: a group a delimiter follows loses its trailing
-            // spaces, and an empty last group (after one of the first two delimiters) is left
-            // out with its delimiter. A `=` beyond those is text of the phonetic group, written
-            // as it is.
+            // spaces, an empty last group (after one of the first two delimiters) is left out
+            // with its delimiter, and a group of `^` (and spaces) only is left out with its
+            // delimiters. A `=` beyond those is text of the phonetic group, written as it is.
             let mut groups = text.splitn(3, '=').peekable();
             let mut first = true;
             while let Some(group) = groups.next() {
                 let last = groups.peek().is_none();
-                if (!last && group.ends_with(' ')) || (last && !first && group.is_empty()) {
+                if (!last && group.ends_with(' '))
+                    || (last && !first && group.is_empty())
+                    || (group.contains('^') && delimiters_only(group))
+                {
                     found = true;
                 }
                 first = false;
@@ -1057,9 +1071,10 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
 
     /// Whether every one of the `values` of `vr` (as split) is empty as
     /// [`text_values`](Self::text_values) writes it: no characters, or for PN only empty
-    /// component groups, decoded under `charset`. A PN value whose component groups are all
-    /// empty is an empty value, since trailing null groups and their delimiters may be omitted
-    /// (PS3.5 §6.2): `=` is the same name as the zero-length one.
+    /// component groups ([`name_groups`]), decoded under `charset`. A PN value whose component
+    /// groups are all empty is an empty value, since trailing null groups and their delimiters
+    /// may be omitted (PS3.5 §6.2): `=` is the same name as the zero-length one, and so are
+    /// `^` and `^=^`, delimiters alone (PS3.5 §7.4.1).
     ///
     /// Stops at the first value that has a character; a value that cannot be decoded fails here
     /// in strict mode as it would when written, every value before it being empty.
@@ -1159,7 +1174,7 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     }
 
     /// A PN value: an object of its non-empty component groups (§F.2.2), or `null` if all are
-    /// empty.
+    /// empty; a group of component delimiters `^` only is empty ([`name_groups`]).
     fn person_name(
         &mut self,
         element: &DataElement<'_>,
@@ -1420,9 +1435,26 @@ fn characters(vr: Vr, text: &str) -> &str {
 /// `=` are no different from the padding at the end of the value, which the `Value` form
 /// drops. A group of spaces only is then empty. Leading spaces, and spaces inside a group
 /// (`A ^B`), are kept as written.
+///
+/// A group of component delimiters `^` (and spaces) only is empty as well ([`delimiters_only`]):
+/// its components are all null, and "the presence of component ("^") or component group ("=")
+/// delimiters alone is not sufficient to satisfy non-empty requirements" (PS3.5 §7.4.1), so
+/// it has none of the "non-empty name components" the model encodes (PS3.18 §F.2.2). A group
+/// with text keeps its delimiters as written (`A^`, `^A`).
 fn name_groups(text: &str) -> [&str; 3] {
     let mut groups = text.splitn(3, '=');
-    [(); 3].map(|()| groups.next().unwrap_or_default().trim_end_matches(' '))
+    [(); 3].map(|()| {
+        let group = groups.next().unwrap_or_default().trim_end_matches(' ');
+        if delimiters_only(group) { "" } else { group }
+    })
+}
+
+/// Whether the PN component group `group` holds component delimiters `^` and spaces only, so
+/// no name component (PS3.5 §6.2, §7.4.1); true of the empty group too. A group holding a
+/// further group delimiter `=` (the phonetic group of a value of more than three groups) has
+/// text, the `=`.
+fn delimiters_only(group: &str) -> bool {
+    group.bytes().all(|byte| byte == b'^' || byte == b' ')
 }
 
 /// A float value for writing, at its own precision.

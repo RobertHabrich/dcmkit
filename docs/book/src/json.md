@@ -62,8 +62,10 @@ decodes only through an ISO 2022 escape sequence of a set Specific Character Set
 not declare and that the declared sets cannot encode back (PS3.5 §6.1.2.4), and a binary value
 whose length is not a whole number of values. By default these are written as VR
 `UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2), which loses their VR. `lossless()` keeps
-it: they are written as `InlineBinary` under their own VR, and so is a person name with empty
-trailing component groups, which the `Value` form drops. This departs from §F.2.2, which allows
+it: they are written as `InlineBinary` under their own VR, and so is a person name the `Value`
+form drops bytes of, one with an empty trailing component group, a group ending in spaces before
+a `=` (insignificant, PS3.5 Table 6.2-1), or a group of `^` delimiters alone (empty, PS3.5
+§7.4.1). This departs from §F.2.2, which allows
 `InlineBinary` only for the binary VRs and UN, so a consumer that follows it to the letter
 rejects such attributes; `JsonDecoder` accepts them and gives back the value field byte for
 byte:

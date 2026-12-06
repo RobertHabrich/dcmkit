@@ -383,7 +383,9 @@ pub enum DecodeError {
 ///   value, which may hold a backslash; in the others a value holding a character encoded as the
 ///   delimiter 05/12 is [`Malformed::Backslash`] (§F.2.4).
 /// - **Person names** (PN): the component groups joined with `=`, the empty ones at the end left
-///   out; `null` or `{}` is an empty value.
+///   out; `null` or `{}` is an empty value. A group is taken as written: `{"Alphabetic":"^"}`,
+///   which the encoder does not write (a group of component delimiters alone is empty to it,
+///   PS3.5 §7.4.1), decodes as `^`.
 /// - **Numbers**: DS and IS as the number's text as written (no digit is lost to a conversion),
 ///   or as the string. US, SS, UL and SL must be integers in their range; SV and UV integers,
 ///   as JSON numbers or strings, in the full 64-bit range. FL and FD are the nearest value of the
@@ -401,9 +403,9 @@ pub enum DecodeError {
 /// - **`InlineBinary` under any other VR but SQ**: the value field, as is — no character set
 ///   translation, no padding added. §F.2.2 allows `InlineBinary` only for the binary VRs; this
 ///   departs from it to be the inverse of [`Json::lossless`](super::Json::lossless), which
-///   writes text that does not decode, binary values of partial length, and PN values ending
-///   with an empty component group or with a group ending with spaces before a `=` so, under
-///   their own VR. Under SQ it is
+///   writes text that does not decode, binary values of partial length, and PN values with an
+///   empty last component group, a group ending with spaces before a `=`, or a group of
+///   component delimiters `^` only so, under their own VR. Under SQ it is
 ///   [`Malformed::NotAllowed`].
 /// - **`BulkDataURI`**: the bytes the [resolver](Self::bulk_data) returns, taken like
 ///   `InlineBinary` for the binary VRs (UN too: its source bytes are kept, §F.2.2 Note); for LT,
