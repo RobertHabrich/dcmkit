@@ -19,6 +19,10 @@
 //! The API docs of the library crates are built with rustdoc's warnings denied, as `pages.yml`
 //! builds them for the site, so that a broken intra-doc link fails before it merges.
 //!
+//! Clippy, the tests, the doc tests and the API docs run with `--all-features`, and cargo-deny
+//! checks the dependencies of every feature (`deny.toml`): the optional features of the crates
+//! (dcmkit-object's `jiff`) are checked as their default code is.
+//!
 //! The Windows, macOS and ARM64 Linux test legs (`.github/workflows/cross.yml`), Miri and fuzzing
 //! (`hardening.yml`) are not part of this gate: it runs the tests on this machine only.
 //!
@@ -117,12 +121,12 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
 
     if machine.has(Need::LlvmCov) {
         let floor = coverage_floor(root)?;
-        let instrumented = cargo(&["llvm-cov", "--no-report", "--workspace"]);
+        let instrumented = cargo(&["llvm-cov", "--no-report", "--workspace", "--all-features"]);
         gate.step(machine, "tests, instrumented", instrumented)?;
         gate.step(
             machine,
             "doc tests",
-            cargo(&["test", "--workspace", "--doc"]),
+            cargo(&["test", "--workspace", "--all-features", "--doc"]),
         )?;
         let report = cargo(&[
             "llvm-cov",
@@ -133,12 +137,12 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
         ]);
         gate.step(machine, &format!("line coverage at least {floor}%"), report)?;
     } else {
-        let tests = cargo(&["test", "--workspace", "--all-targets"]);
+        let tests = cargo(&["test", "--workspace", "--all-targets", "--all-features"]);
         gate.step(machine, "tests", tests)?;
         gate.step(
             machine,
             "doc tests",
-            cargo(&["test", "--workspace", "--doc"]),
+            cargo(&["test", "--workspace", "--all-features", "--doc"]),
         )?;
         gate.skip("the coverage floor: needs cargo-llvm-cov (`cargo install cargo-llvm-cov`)");
     }
@@ -370,7 +374,7 @@ fn build_book(root: &Path) -> ExitCode {
 /// intra-doc link, say), as ci.yml and pages.yml build them.
 fn api_docs(root: &Path) -> ExitCode {
     let mut command = Command::new(cargo_program());
-    command.args(["doc", "--no-deps"]);
+    command.args(["doc", "--no-deps", "--all-features"]);
     for name in API_CRATES {
         command.args(["-p", name]);
     }
@@ -512,8 +516,8 @@ mod tests {
         let floor = coverage_floor(&root).expect("a floor in ci.yml");
         let mut expected = static_steps(true, true);
         expected.extend([
-            cargo(&["llvm-cov", "--no-report", "--workspace"]),
-            cargo(&["test", "--workspace", "--doc"]),
+            cargo(&["llvm-cov", "--no-report", "--workspace", "--all-features"]),
+            cargo(&["test", "--workspace", "--all-features", "--doc"]),
             cargo(&[
                 "llvm-cov",
                 "report",
@@ -538,8 +542,8 @@ mod tests {
 
         let mut expected = static_steps(false, false);
         expected.extend([
-            cargo(&["test", "--workspace", "--all-targets"]),
-            cargo(&["test", "--workspace", "--doc"]),
+            cargo(&["test", "--workspace", "--all-targets", "--all-features"]),
+            cargo(&["test", "--workspace", "--all-features", "--doc"]),
         ]);
         assert_eq!(machine.ran, expected);
         assert_eq!(gate.skipped.len(), 4, "{:?}", gate.skipped);

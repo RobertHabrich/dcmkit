@@ -2,6 +2,11 @@
 # Run: `cargo deny check`.
 # NOTE: schema targets cargo-deny v0.16+; adjust keys if a different version is installed.
 
+[graph]
+# Check the dependencies of every optional feature (e.g. dcmkit-object's `jiff`), not only the
+# default ones: a user who turns a feature on gets them too.
+all-features = true
+
 [licenses]
 # Permissive licenses only. No GPL/AGPL/LGPL/MPL copyleft.
 allow = [

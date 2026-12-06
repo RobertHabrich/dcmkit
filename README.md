@@ -47,7 +47,7 @@ No other system dependencies are required.
 cargo build --workspace
 
 # Run all tests (unit, integration, and doctests).
-cargo test --workspace
+cargo test --workspace --all-features
 ```
 
 ## Checks (what CI enforces)
