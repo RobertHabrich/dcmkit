@@ -7,11 +7,14 @@ change (replace the files, update `SHA256SUMS`, run `cargo xtask codegen`, revie
 
 | Edition | File | Source |
 |---------|------|--------|
+| 2026c | `part03.xml` (PS3.3 Information Object Definitions) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part03/part03.xml` (fetched 2026-12-06) |
+| 2026c | `part04.xml` (PS3.4 Service Class Specifications) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part04/part04.xml` (fetched 2026-12-06) |
 | 2026c | `part05.xml` (PS3.5 Data Structures and Encoding) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part05/part05.xml` (fetched 2026-11-11) |
 | 2026c | `part06.xml` (PS3.6 Data Dictionary) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part06/part06.xml` (fetched 2026-09-15 from `/current/`) |
 | 2026c | `part18.xml` (PS3.18 Web Services; Annex F, the DICOM JSON Model) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part18/part18.xml` (fetched 2026-11-04) |
 
-Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI).
+Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI). `.gitattributes` marks the
+vendored files `-text`, so that git never converts their line endings.
 
 ## Unicode mapping files (`standard/unicode-mappings/`)
 Not the DICOM standard, but the same idea: the Unicode Consortium's byte-to-code-point mapping
