@@ -1,9 +1,12 @@
-//! Minimal-change editing of a Part-10 file: replacing, removing and inserting data elements
-//! without re-encoding anything else (REQ-PARSE-0014; PS3.5 §7.1, §7.2, §7.5).
+//! Minimal-change editing of a Part-10 file, or of a bare data set without the Part-10 header:
+//! replacing, removing and inserting data elements without re-encoding anything else
+//! (REQ-PARSE-0014; PS3.5 §7.1, §7.2, §7.5; PS3.10 §7.1).
 //!
 //! [`edit_file`] works on the bytes, not on the object model: a lenient pass of the token reader
 //! finds where each element, item and length field is, and the output is the input with the
 //! edited spans replaced and the length fields enclosing them adjusted by the change in size.
+//! A bare data set ([`ReadOptions::allow_raw`]) is recognized as the reader recognizes it, its
+//! transfer syntax inferred from its first elements or given by [`EditOptions::transfer_syntax`].
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -15,15 +18,15 @@ use dcmkit_encoding::{
     ReadLengths, SequenceLength, TransferSyntax, encode_element, inflate, swap_value_bytes,
     swap_word_size, uses_long_length_form,
 };
-use dcmkit_object::{DataElement, Dataset, Value};
+use dcmkit_object::{DataElement, Dataset, FileMeta, Value};
 
 use crate::error::{ParseError, TokenError};
 use crate::source::{SliceSource, Source};
 use crate::token::{self, Token, Tokens};
 use crate::writer::append_deflated;
 use crate::{
-    MAGIC_END, META_START, META_TRANSFER_SYNTAX, PREAMBLE_LEN, PathStep, ReadOptions, TagPath,
-    encode_dataset, read_group_length,
+    Format, MAGIC_END, META_START, META_TRANSFER_SYNTAX, PREAMBLE_LEN, PathStep, ReadOptions,
+    TagPath, encode_dataset, raw, read_group_length, recognize,
 };
 
 /// The bytes of a length field enclosing a change: of a sequence, an item, or a Group Length's
@@ -170,7 +173,8 @@ impl<'a> Edit<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum EditError {
-    /// The path names no element, item, or data set the file has.
+    /// The path names no element, item, or data set the file has; for an edit of the File Meta
+    /// Information of a bare data set, also that it begins with no group-0002 elements to edit.
     #[error("no element at {path}")]
     NotFound {
         /// The edit's path.
@@ -288,8 +292,14 @@ pub enum EditError {
         path: TagPath,
     },
 
-    /// The input is not a Part-10 file whose File Meta Information reads, or its deflated data
-    /// set does not inflate within [`Limits::max_inflated_len`](crate::Limits::max_inflated_len).
+    /// The input is not a Part-10 file whose File Meta Information reads, nor, with
+    /// [`ReadOptions::allow_raw`], a bare data set whose transfer syntax is inferred or given and
+    /// whose leading group-0002 elements, if any, read; or its deflated data set does not inflate
+    /// within [`Limits::max_inflated_len`](crate::Limits::max_inflated_len). Without `allow_raw`,
+    /// input lacking the File Preamble and `DICM` magic is [`ParseError::MissingMagic`] or
+    /// [`ParseError::Truncated`]; with it, a bare data set whose encoding does not infer, and is not
+    /// given, is [`ParseError::UnrecognizedEncoding`], as [`read_file_with`](crate::read_file_with)
+    /// fails on it.
     #[error(transparent)]
     Read(#[from] ParseError),
 }
@@ -329,14 +339,29 @@ pub enum EditError {
 /// kept.
 ///
 /// The File Preamble, and any part of the File Meta Information not edited, are copied as they
-/// are. Only Part-10 input is edited: [`ReadOptions::allow_raw`] does not apply.
+/// are.
+///
+/// With [`ReadOptions::allow_raw`], input without the File Preamble and `DICM` magic is edited as
+/// a bare data set (PS3.5 §7; PS3.10 §7.1), with the same guarantees, recognized as
+/// [`read_file_with`](crate::read_file_with) recognizes it: its encoding is inferred from its
+/// first elements, and must be Implicit VR Little Endian, Explicit VR Little Endian or Explicit VR
+/// Big Endian, exactly one of them, or the input is refused with
+/// [`ParseError::UnrecognizedEncoding`]. Leading group-0002 elements, as some such files have, are
+/// its File Meta Information, which the `*_meta` edits edit, in the encoding inferred for them;
+/// without them those edits are refused with [`EditError::NotFound`]. The data set after them is
+/// in the transfer syntax their Transfer Syntax UID (0002,0010) names, else in the one inferred
+/// from its own first elements, as the reader reads it. [`edit_file_with`] can give the transfer
+/// syntax where nothing names it ([`EditOptions::transfer_syntax`]). The output is not checked
+/// to infer as the input did: an edit of the first elements can change what the reader infers
+/// from them. Input with the `DICM` magic is a Part-10 file either way, and edited as one.
 ///
 /// An edited deflated data set is compressed at [`DeflateLevel::DEFAULT`];
 /// [`edit_file_with`] takes the level.
 ///
 /// # Errors
 /// An [`EditError`] naming the first edit that cannot be applied as asked, or
-/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set.
+/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set, nor with
+/// [`ReadOptions::allow_raw`] a bare data set whose encoding is recognized.
 ///
 /// # Examples
 /// ```
@@ -374,16 +399,21 @@ pub fn edit_file(
     edit_file_with(bytes, edits, options, &EditOptions::new())
 }
 
-/// How [`edit_file_with`] writes what it changes.
+/// How [`edit_file_with`] reads a bare data set and writes what it changes.
 ///
 /// # Examples
 /// ```
-/// use dcmkit_encoding::DeflateLevel;
+/// use dcmkit_encoding::{DeflateLevel, TransferSyntax};
 /// use dcmkit_parser::EditOptions;
 ///
 /// let options = EditOptions::new().with_deflate_level(DeflateLevel::BEST);
 /// assert_eq!(options.deflate_level, DeflateLevel::BEST);
 /// assert_eq!(EditOptions::default().deflate_level, DeflateLevel::DEFAULT);
+///
+/// let implicit = TransferSyntax::ImplicitVrLittleEndian;
+/// let options = EditOptions::new().with_transfer_syntax(implicit);
+/// assert_eq!(options.transfer_syntax, Some(implicit));
+/// assert_eq!(EditOptions::default().transfer_syntax, None, "inferred");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -393,15 +423,31 @@ pub struct EditOptions {
     /// are then copied as they are. Any level reads back to the same data set. Default:
     /// [`DeflateLevel::DEFAULT`], 6.
     pub deflate_level: DeflateLevel,
+    /// The transfer syntax of a bare data set ([`ReadOptions::allow_raw`]) where nothing in the
+    /// input names one: the data set is taken to be in it, even where its first elements read as
+    /// well in another encoding, or in none. Default: `None`, the encoding is inferred from the
+    /// first elements as [`read_file_with`](crate::read_file_with) infers it.
+    ///
+    /// Leading group-0002 elements are still read in the encoding inferred for them, if one is,
+    /// and the data set after them is in the transfer syntax their Transfer Syntax UID
+    /// (0002,0010) names, if it names one: this one is used where it names none, and where the
+    /// first elements infer no encoding, for them too. A deflated one (PS3.5 Annex A.5) has the
+    /// whole data set after any such elements inflated, as far as
+    /// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) allows, edited, and deflated
+    /// again at [`deflate_level`](Self::deflate_level). Ignored for a Part-10 file, whose File
+    /// Meta Information names its transfer syntax (PS3.10 §7.1), and without `allow_raw`.
+    pub transfer_syntax: Option<TransferSyntax>,
 }
 
 impl EditOptions {
     /// The defaults, usable in a `const` context: an edited deflated data set is compressed at
-    /// [`DeflateLevel::DEFAULT`], as [`edit_file`] compresses it.
+    /// [`DeflateLevel::DEFAULT`], as [`edit_file`] compresses it, and the transfer syntax of a
+    /// bare data set is inferred.
     #[must_use]
     pub const fn new() -> Self {
         Self {
             deflate_level: DeflateLevel::DEFAULT,
+            transfer_syntax: None,
         }
     }
 
@@ -409,6 +455,14 @@ impl EditOptions {
     #[must_use]
     pub const fn with_deflate_level(mut self, deflate_level: DeflateLevel) -> Self {
         self.deflate_level = deflate_level;
+        self
+    }
+
+    /// These options taking a bare data set whose transfer syntax nothing names to be in
+    /// `transfer_syntax` (see [`transfer_syntax`](Self::transfer_syntax)).
+    #[must_use]
+    pub const fn with_transfer_syntax(mut self, transfer_syntax: TransferSyntax) -> Self {
+        self.transfer_syntax = Some(transfer_syntax);
         self
     }
 }
@@ -419,29 +473,33 @@ impl Default for EditOptions {
     }
 }
 
-/// Applies `edits` to the Part-10 file `bytes` as [`edit_file`] does, writing what it changes as
-/// `options` says (REQ-PARSE-0014).
+/// Applies `edits` to the Part-10 file or bare data set `bytes` as [`edit_file`] does, reading a
+/// bare data set and writing what it changes as `options` says (REQ-PARSE-0014).
 ///
 /// `read` is to reading what `options` of [`edit_file`] is: its
-/// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) bounds the inflated data set.
+/// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) bounds the inflated data set,
+/// and its [`allow_raw`](ReadOptions::allow_raw) has a bare data set edited.
 /// An edited deflated data set (PS3.5 Annex A.5) is compressed again at
 /// [`EditOptions::deflate_level`], with a NULL byte after a stream of odd length; with no edit of
-/// the data set its compressed bytes are copied as they are, whatever the level. With
-/// [`EditOptions::new`] the output is [`edit_file`]'s, byte for byte.
+/// the data set its compressed bytes are copied as they are, whatever the level. A bare data set
+/// whose transfer syntax nothing in it names is taken to be in [`EditOptions::transfer_syntax`]
+/// if that is given, instead of the one inferred. With [`EditOptions::new`] the output is
+/// [`edit_file`]'s, byte for byte.
 ///
 /// # Errors
 /// As [`edit_file`]: an [`EditError`] naming the first edit that cannot be applied as asked, or
-/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set.
+/// [`EditError::Read`] if the input is not a readable Part-10 file up to its data set, nor with
+/// [`ReadOptions::allow_raw`] a bare data set whose encoding is given or recognized.
 ///
 /// # Examples
 /// ```
 /// use dcmkit_core::Vr;
 /// use dcmkit_dictionary::tags;
-/// use dcmkit_encoding::{DeflateLevel, TransferSyntax};
+/// use dcmkit_encoding::{DeflateLevel, EncodeOptions, TransferSyntax};
 /// use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 /// use dcmkit_parser::{
-///     Edit, EditOptions, PathStep, ReadOptions, TagPath, WriteOptions, edit_file_with,
-///     read_file, write_file,
+///     Edit, EditError, EditOptions, ParseError, PathStep, ReadOptions, TagPath, WriteOptions,
+///     edit_file_with, encode_dataset, read_file, write_file,
 /// };
 ///
 /// let mut dataset = Dataset::new();
@@ -460,6 +518,24 @@ impl Default for EditOptions {
 /// let read = read_file(&edited)?;
 /// let value = read.dataset.get(tags::PATIENT_NAME).and_then(DataElement::value_bytes);
 /// assert_eq!(value, Some(&b"ANON"[..]));
+///
+/// // A bare data set of two empty values, which read as well byte-swapped: its encoding does
+/// // not infer, and is given.
+/// let mut bare = Dataset::new();
+/// bare.insert(DataElement::bytes(tags::STUDY_DATE, Vr::Da, &b""[..]));
+/// bare.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b""[..]));
+/// let explicit = TransferSyntax::ExplicitVrLittleEndian;
+/// let mut bytes = Vec::new();
+/// encode_dataset(&bare, explicit, EncodeOptions::new(), &mut bytes)?;
+/// let raw = ReadOptions::new().with_allow_raw(true);
+/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
+/// let refused = edit_file_with(&bytes, &[edit.clone()], &raw, &EditOptions::new());
+/// assert!(matches!(refused, Err(EditError::Read(ParseError::UnrecognizedEncoding { .. }))));
+///
+/// let given = EditOptions::new().with_transfer_syntax(explicit);
+/// let edited = edit_file_with(&bytes, &[edit], &raw, &given)?;
+/// assert_eq!(edited.len(), bytes.len() + 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn edit_file_with(
@@ -468,16 +544,22 @@ pub fn edit_file_with(
     read: &ReadOptions,
     options: &EditOptions,
 ) -> Result<Vec<u8>, EditError> {
-    let layout = Layout::read(bytes)?;
+    let layout = Layout::read(bytes, read, options)?;
     let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
         edits.iter().partition(|edit| edit.is_meta());
 
-    let meta_bytes = slice(bytes, META_START, layout.meta_end)?;
-    let meta = Tree::parse(meta_bytes, META_START, META_TRANSFER_SYNTAX);
-    if let Some((_, error)) = meta.defect {
-        return Err(EditError::Read(error.into()));
-    }
-    let transfer_syntax = Layout::transfer_syntax(bytes, &meta)?;
+    let meta = match layout.meta {
+        Some((start, transfer_syntax)) => {
+            let meta_bytes = slice(bytes, start, layout.meta_end)?;
+            let meta = Tree::parse(meta_bytes, start, transfer_syntax);
+            if let Some((_, error)) = meta.defect {
+                return Err(EditError::Read(error.into()));
+            }
+            Some(meta)
+        }
+        None => None,
+    };
+    let transfer_syntax = layout.transfer_syntax(bytes, meta.as_ref())?;
     for edit in &meta_edits {
         if let Some(PathStep::Tag(tag)) = edit.path.steps().first()
             && (*tag == tags::FILE_META_INFORMATION_GROUP_LENGTH
@@ -506,7 +588,16 @@ pub fn edit_file_with(
             });
         }
     }
-    let mut patches = plan(bytes, &meta, &meta_edits)?;
+    let mut patches = match (&meta, meta_edits.first()) {
+        (Some(meta), _) => plan(bytes, meta, &meta_edits)?,
+        (None, None) => Vec::new(),
+        // A bare data set that begins with no group-0002 elements has no File Meta Information.
+        (None, Some(edit)) => {
+            return Err(EditError::NotFound {
+                path: edit.path.clone(),
+            });
+        }
+    };
 
     if dataset_edits.is_empty() {
         return apply(bytes, patches);
@@ -532,16 +623,65 @@ pub fn edit_file_with(
     apply(bytes, patches)
 }
 
-/// Where the parts of a Part-10 file are.
+/// Where the parts of a Part-10 file, or of a bare data set, are.
 struct Layout {
+    /// Where the File Meta Information starts, and the encoding it is in: of a Part-10 file
+    /// (PS3.10 §7.1), or the leading group-0002 elements of a bare data set. `None` for a bare
+    /// data set without them.
+    meta: Option<(u64, TransferSyntax)>,
     /// The offset of the first byte after the File Meta Information: where the data set starts.
     meta_end: u64,
+    /// What the input is.
+    kind: Kind,
+}
+
+/// What [`Layout`] found the input to be.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// A Part-10 file.
+    Part10,
+    /// A bare data set (REQ-PARSE-0007).
+    Bare {
+        /// The encoding inferred from its first elements, if one is.
+        inferred: Option<TransferSyntax>,
+        /// The caller's transfer syntax ([`EditOptions::transfer_syntax`]).
+        given: Option<TransferSyntax>,
+    },
 }
 
 impl Layout {
+    /// Lays out `bytes`: as a Part-10 file, and with [`ReadOptions::allow_raw`] of `read` input
+    /// without the `DICM` magic as a bare data set, failing as
+    /// [`read_file_with`](crate::read_file_with) does on input that is neither. A transfer syntax
+    /// given by `options` stands in for one that does not infer.
+    fn read(bytes: &[u8], read: &ReadOptions, options: &EditOptions) -> Result<Self, ParseError> {
+        if !read.allow_raw {
+            return Self::part10(bytes);
+        }
+        let given = options.transfer_syntax;
+        let inferred = match recognize(&mut SliceSource::new(bytes), true) {
+            Ok(Format::Part10(_)) => return Self::part10(bytes),
+            Ok(Format::Raw(inferred)) => Some(inferred),
+            Err(ParseError::UnrecognizedEncoding { .. }) if given.is_some() => None,
+            Err(error) => return Err(error),
+        };
+        // The first elements are in the encoding inferred, else in the one given; of a deflated
+        // one, nothing before the data set is readable (PS3.5 Annex A.5).
+        let first = inferred.or_else(|| given.filter(|ts| !ts.is_deflated()));
+        let meta_end = match first {
+            Some(first) => raw::meta_group_len(&mut SliceSource::new(bytes), first)?,
+            None => 0,
+        };
+        Ok(Self {
+            meta: first.filter(|_| meta_end > 0).map(|first| (0, first)),
+            meta_end,
+            kind: Kind::Bare { inferred, given },
+        })
+    }
+
     /// Finds the File Meta Information of `bytes`, failing as [`read_file`](crate::read_file)
     /// does on input that is no Part-10 file (PS3.10 §7.1).
-    fn read(bytes: &[u8]) -> Result<Self, ParseError> {
+    fn part10(bytes: &[u8]) -> Result<Self, ParseError> {
         let Some(head) = bytes.get(..MAGIC_END) else {
             return Err(ParseError::Truncated {
                 offset: stream_offset(bytes.len()),
@@ -568,31 +708,93 @@ impl Layout {
                 source: DecodeError::UnexpectedEof,
             });
         }
-        Ok(Self { meta_end })
+        Ok(Self {
+            meta: Some((META_START, META_TRANSFER_SYNTAX)),
+            meta_end,
+            kind: Kind::Part10,
+        })
     }
 
-    /// The transfer syntax the File Meta Information `meta` names for the data set.
-    fn transfer_syntax(bytes: &[u8], meta: &Tree) -> Result<TransferSyntax, ParseError> {
-        let uid = meta
-            .top
-            .elements
-            .iter()
-            .find(|node| node.tag == tags::TRANSFER_SYNTAX_UID)
-            .and_then(|node| slice(bytes, node.value_start, node.end?).ok())
-            .map(|value| {
-                let end = value
-                    .iter()
-                    .rposition(|&b| b != 0 && b != b' ')
-                    .map_or(0, |last| last + 1);
-                String::from_utf8_lossy(value.get(..end).unwrap_or_default()).into_owned()
+    /// The transfer syntax of the data set of `bytes`, whose File Meta Information is `meta`.
+    ///
+    /// A Part-10 file's is the one its File Meta Information names. A bare data set's is, as
+    /// [`read_file_with`](crate::read_file_with) reads it, the one its leading group-0002
+    /// elements name; else the one given; else, where there are no such elements or nothing
+    /// after them, the one inferred from the first elements; else the one inferred from the data
+    /// set's own first elements.
+    fn transfer_syntax(
+        &self,
+        bytes: &[u8],
+        meta: Option<&Tree>,
+    ) -> Result<TransferSyntax, ParseError> {
+        let Kind::Bare { inferred, given } = self.kind else {
+            let uid = meta.and_then(|meta| part10_transfer_syntax_uid(bytes, meta));
+            return uid.as_deref().and_then(TransferSyntax::from_uid).ok_or(
+                ParseError::UnsupportedTransferSyntax {
+                    offset: META_START,
+                    uid,
+                },
+            );
+        };
+        if let Some(uid) = meta.and_then(|meta| bare_transfer_syntax_uid(bytes, meta)) {
+            // As the reader reports it, at the start of the group (PS3.10 §7.1).
+            return TransferSyntax::from_uid(&uid).ok_or(ParseError::UnsupportedTransferSyntax {
+                offset: 0,
+                uid: Some(uid),
             });
-        uid.as_deref().and_then(TransferSyntax::from_uid).ok_or(
-            ParseError::UnsupportedTransferSyntax {
-                offset: META_START,
-                uid,
-            },
-        )
+        }
+        if let Some(given) = given {
+            return Ok(given);
+        }
+        let unrecognized = ParseError::UnrecognizedEncoding {
+            offset: self.meta_end,
+        };
+        if self.meta_end == 0 || self.meta_end == stream_offset(bytes.len()) {
+            return inferred.ok_or(unrecognized);
+        }
+        let mut source = SliceSource::new(bytes);
+        source
+            .seek_to(self.meta_end)
+            .map_err(|_| unrecognized.clone())?;
+        raw::infer(&mut source)?.ok_or(unrecognized)
     }
+}
+
+/// Transfer Syntax UID (0002,0010) in the File Meta Information `meta` of `bytes`, and its value.
+fn transfer_syntax_uid_element<'b, 't>(
+    bytes: &'b [u8],
+    meta: &'t Tree,
+) -> Option<(&'t Node, &'b [u8])> {
+    let node = meta.top.get(tags::TRANSFER_SYNTAX_UID)?;
+    Some((node, slice(bytes, node.value_start, node.end?).ok()?))
+}
+
+/// The Transfer Syntax UID (0002,0010) a Part-10 file's File Meta Information `meta` of `bytes`
+/// holds, its trailing NUL and space padding removed.
+fn part10_transfer_syntax_uid(bytes: &[u8], meta: &Tree) -> Option<String> {
+    let (_, value) = transfer_syntax_uid_element(bytes, meta)?;
+    let end = value
+        .iter()
+        .rposition(|&b| b != 0 && b != b' ')
+        .map_or(0, |last| last + 1);
+    Some(String::from_utf8_lossy(value.get(..end).unwrap_or_default()).into_owned())
+}
+
+/// The Transfer Syntax UID (0002,0010) the leading group-0002 elements `meta` of the bare data set
+/// `bytes` hold, if any: read as the reader reads it into [`FileMeta::transfer_syntax_uid`], so
+/// that a value that is no UID text names none, as it does for
+/// [`read_file_with`](crate::read_file_with).
+fn bare_transfer_syntax_uid(bytes: &[u8], meta: &Tree) -> Option<String> {
+    let (node, value) = transfer_syntax_uid_element(bytes, meta)?;
+    // A sequence or fragments hold no value the reader takes for text.
+    if !matches!(node.content, Content::Value) {
+        return None;
+    }
+    let mut elements = Dataset::new();
+    elements.insert(DataElement::bytes(tags::TRANSFER_SYNTAX_UID, Vr::Ui, value));
+    FileMeta::new(elements)
+        .transfer_syntax_uid()
+        .map(str::to_owned)
 }
 
 /// An element stream as far as it reads: its data sets, elements and items, with where each one

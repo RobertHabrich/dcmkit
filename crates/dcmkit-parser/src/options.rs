@@ -30,7 +30,8 @@ pub struct ReadOptions {
     /// [`Origin::Raw`](dcmkit_object::Origin::Raw)). Off by default: such input is then
     /// [`ParseError::MissingMagic`](crate::ParseError::MissingMagic) (or
     /// [`ParseError::Truncated`](crate::ParseError::Truncated), if shorter than the preamble and
-    /// magic).
+    /// magic). [`edit_file`](crate::edit_file) recognizes its input so too, and edits such a
+    /// bare data set (see [`EditOptions::transfer_syntax`](crate::EditOptions::transfer_syntax)).
     pub allow_raw: bool,
     /// Whether a departure from the encoding rules that reading can work around, such as an odd
     /// value length, fails the read with

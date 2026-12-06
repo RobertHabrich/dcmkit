@@ -184,6 +184,12 @@ insertion goes where its tag sorts. The empty path is the top-level data set, an
 to its first defect and copied from there. What cannot be edited so is refused as a whole with an
 `EditError` naming the edit, and nothing is written.
 
+With `ReadOptions::allow_raw`, a bare data set without the Part-10 header is edited the same way,
+its transfer syntax inferred from its first elements as `read_file_with` infers it, or given by
+`EditOptions::with_transfer_syntax`, which then applies wherever no leading Transfer Syntax UID
+names one (needed where the data set reads more than one way, or is deflated). Leading group-0002
+elements, as some such files have, are what `Edit::replace_meta` and its siblings edit.
+
 A deflated data set is edited inflated and compressed again; `edit_file_with` takes
 `EditOptions` with the `DeflateLevel` for that, where `edit_file` uses the default:
 

@@ -240,7 +240,7 @@ fn plausible_next(previous: Option<Tag>, header: &ElementHeader) -> bool {
 /// The byte length of the group-0002 elements `source` begins with, read in `transfer_syntax`:
 /// up to the first top-level element of another group, whose header is left undecoded since it
 /// may be in another encoding. Zero when it begins with another group. Their values are skipped.
-fn meta_group_len<'a, S: Source<'a>>(
+pub(crate) fn meta_group_len<'a, S: Source<'a>>(
     source: &mut S,
     transfer_syntax: TransferSyntax,
 ) -> Result<u64, ParseError> {
