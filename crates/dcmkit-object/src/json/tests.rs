@@ -379,6 +379,105 @@ fn a_person_name_field_of_only_empty_names_has_no_value() {
 }
 
 #[test]
+fn a_person_name_group_of_component_delimiters_only_is_empty() {
+    // Covers: REQ-OBJ-0013
+    // "The presence of component ("^") or component group ("=") delimiters alone is not
+    // sufficient to satisfy non-empty requirements" (PS3.5 §7.4.1): such a group has no name
+    // component, and the model encodes "the non-empty name components" (§F.2.2). It is left
+    // out like an empty group, by default and strictly.
+    let tag = tags::PATIENT_NAME;
+    let cases = [
+        ("^=B", json!({"vr": "PN", "Value": [{"Ideographic": "B"}]})),
+        ("^^=B", json!({"vr": "PN", "Value": [{"Ideographic": "B"}]})),
+        ("A=^", json!({"vr": "PN", "Value": [{"Alphabetic": "A"}]})),
+        (
+            "A=^ ^=C",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Phonetic": "C"}]}),
+        ),
+        (
+            "A=B=^",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Ideographic": "B"}]}),
+        ),
+        // A value of such groups only is the empty value (PS3.5 §6.2), so a field of those only
+        // has no `Value` (§F.2.5), and beside a name it is `null`.
+        ("^", json!({"vr": "PN"})),
+        ("^^^^", json!({"vr": "PN"})),
+        ("^=", json!({"vr": "PN"})),
+        ("=^", json!({"vr": "PN"})),
+        ("^=^", json!({"vr": "PN"})),
+        ("^=^=^", json!({"vr": "PN"})),
+        ("^ ", json!({"vr": "PN"})),
+        (" ^ ^", json!({"vr": "PN"})),
+        ("^\\^", json!({"vr": "PN"})),
+        ("^\\=", json!({"vr": "PN"})),
+        (
+            "^\\DOE",
+            json!({"vr": "PN", "Value": [null, {"Alphabetic": "DOE"}]}),
+        ),
+        (
+            "DOE\\^=^",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "DOE"}, null]}),
+        ),
+        // A group with text keeps its delimiters as written: no trailing component is dropped.
+        ("A^", json!({"vr": "PN", "Value": [{"Alphabetic": "A^"}]})),
+        ("^A", json!({"vr": "PN", "Value": [{"Alphabetic": "^A"}]})),
+        (
+            "DOE^JOHN^^^",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "DOE^JOHN^^^"}]}),
+        ),
+        (
+            "^=^B",
+            json!({"vr": "PN", "Value": [{"Ideographic": "^B"}]}),
+        ),
+    ];
+    for (field, expected) in cases {
+        let pn = element(tag, Vr::Pn, field);
+        assert_eq!(attribute(pn.clone()), expected, "{field:?}");
+        // Strictly the same: delimiters alone are conformant.
+        let strict = Json::dataset(&dataset([pn.clone()])).strict().to_json();
+        assert_eq!(
+            strict.ok(),
+            Json::dataset(&dataset([pn])).to_json().ok(),
+            "{field:?}"
+        );
+    }
+    // Beyond the second `=`, `=` is text of the phonetic group, so not delimiters alone; and
+    // strictly, more than three groups still fail, whatever the others hold.
+    for (field, phonetic) in [
+        (
+            "A=B=^=",
+            json!({"Alphabetic": "A", "Ideographic": "B", "Phonetic": "^="}),
+        ),
+        ("^=^=^=", json!({"Phonetic": "^="})),
+    ] {
+        assert_eq!(
+            attribute(element(tag, Vr::Pn, field)),
+            json!({"vr": "PN", "Value": [phonetic]}),
+            "{field:?}"
+        );
+        assert_eq!(
+            strict_error(element(tag, Vr::Pn, field)),
+            (tag, Vr::Pn, Reason::TooManyGroups { index: 0 }),
+            "{field:?}"
+        );
+    }
+    // The decoder takes a group as written: what another encoder writes for `^` comes back as
+    // `^`, and encodes as the empty value.
+    let back = JsonDecoder::new()
+        .dataset(r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"^"}]}}"#)
+        .expect("decodes");
+    let name = back.get(tag).expect("the name");
+    assert_eq!(
+        name.value_bytes().map(<[u8]>::trim_ascii_end),
+        Some(&b"^"[..])
+    );
+    assert_eq!(
+        Json::dataset(&back).to_json().expect("lenient"),
+        r#"{"00100010":{"vr":"PN"}}"#
+    );
+}
+
+#[test]
 fn a_string_field_without_values_has_no_value_in_every_string_vr() {
     // Covers: REQ-OBJ-0013
     // Padding and backslashes alone are an empty value (PS3.5 §6.4): no "Value" (§F.2.5).
@@ -961,6 +1060,30 @@ fn lossless_keeps_person_names_the_value_form_loses_bytes_of() {
             b"DOE\\A^B =C=D ",
             json!({"vr": "PN", "Value": [{"Alphabetic": "DOE"}, {"Alphabetic": "A^B", "Ideographic": "C", "Phonetic": "D"}]}),
         ),
+        // A group of component delimiters `^` only, which the `Value` form leaves out as
+        // empty (PS3.5 §7.4.1): not written as the empty value in lossless mode.
+        (b"^", json!({"vr": "PN"})),
+        (b"^^^^", json!({"vr": "PN"})),
+        (b"^=", json!({"vr": "PN"})),
+        (b"=^", json!({"vr": "PN"})),
+        (b"^=^", json!({"vr": "PN"})),
+        (b"^ ", json!({"vr": "PN"})),
+        (b" ^ ^", json!({"vr": "PN"})),
+        (b"^\\^", json!({"vr": "PN"})),
+        (
+            b"^\\DOE",
+            json!({"vr": "PN", "Value": [null, {"Alphabetic": "DOE"}]}),
+        ),
+        (b"^=B", json!({"vr": "PN", "Value": [{"Ideographic": "B"}]})),
+        (
+            b"^^=B",
+            json!({"vr": "PN", "Value": [{"Ideographic": "B"}]}),
+        ),
+        (b"A=^", json!({"vr": "PN", "Value": [{"Alphabetic": "A"}]})),
+        (
+            b"A=B=^ ^",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Ideographic": "B"}]}),
+        ),
     ] {
         assert_eq!(attribute(element(tag, Vr::Pn, field)), default, "{field:?}");
         assert_eq!(
@@ -1016,9 +1139,9 @@ fn lossless_keeps_person_names_the_value_form_loses_bytes_of() {
 #[test]
 fn lossless_keeps_the_value_form_of_names_it_gives_back() {
     // Covers: REQ-OBJ-0013
-    // Names without a trailing empty group or spaces before a group delimiter keep the `Value`
-    // form, lossless too: leading and inner spaces are written as they are, and beyond the second
-    // delimiter `=` is text of the phonetic group.
+    // Names without a trailing empty group, spaces before a group delimiter, or a group of
+    // component delimiters only keep the `Value` form, lossless too: leading and inner spaces
+    // are written as they are, and beyond the second delimiter `=` is text of the phonetic group.
     let tag = tags::PATIENT_NAME;
     for (field, expected) in [
         (&b"DOE^JOHN"[..], json!([{"Alphabetic": "DOE^JOHN"}])),
@@ -1044,6 +1167,15 @@ fn lossless_keeps_the_value_form_of_names_it_gives_back() {
         (
             b"A=B=C=",
             json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C="}]),
+        ),
+        // Groups with text keep their component delimiters `^`, a group of `^` only being
+        // the one the `Value` form leaves out; `^=` beyond the second `=` is phonetic text.
+        (b"A^", json!([{"Alphabetic": "A^"}])),
+        (b"^A", json!([{"Alphabetic": "^A"}])),
+        (b"DOE^JOHN^^^", json!([{"Alphabetic": "DOE^JOHN^^^"}])),
+        (
+            b"A=B=^=",
+            json!([{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "^="}]),
         ),
     ] {
         assert_eq!(

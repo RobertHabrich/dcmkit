@@ -1997,13 +1997,19 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
                 // Only the two delimiters of the three groups go: beyond them, `=` is text the
                 // `Phonetic` group carries (`===` is `{"Phonetic":"="}`). The trailing spaces of
                 // each group are insignificant (PS3.5 Table 6.2-1, PN): `A =B` is `A=B`, and
-                // ` =` the empty value.
+                // ` =` the empty value. A group of component delimiters `^` (and spaces) only
+                // is empty (PS3.5 §7.4.1): `^=B` is `=B`, and `^` the empty value.
                 Vr::Pn => {
                     let groups: Vec<&[u8]> = value
                         .splitn(3, |&b| b == b'=')
                         .map(|group| {
                             let end = group.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
-                            &group[..end]
+                            let group = &group[..end];
+                            if group.iter().all(|&b| b == b'^' || b == b' ') {
+                                &group[..0]
+                            } else {
+                                group
+                            }
                         })
                         .collect();
                     let kept = groups
@@ -2039,9 +2045,10 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
 
 /// Whether the `Value` form loses bytes of a value of the PN field `bytes` in a data set of
 /// `charset`, decoded and its padding trimmed: a component group that ends with a space before
-/// one of the first two `=` (PS3.5 Table 6.2-1, PN), or an empty last group after one of them
-/// (PS3.5 §6.2), which lossless keeps; beyond them `=` is phonetic text. `None` if a value does
-/// not decode under `charset`. Written apart from the encoder's check, to test it.
+/// one of the first two `=` (PS3.5 Table 6.2-1, PN), an empty last group after one of them
+/// (PS3.5 §6.2), or a group of component delimiters `^` (and spaces) only (PS3.5 §7.4.1), which
+/// lossless keeps; beyond them `=` is phonetic text. `None` if a value does not decode under
+/// `charset`. Written apart from the encoder's check, to test it.
 fn name_loses_bytes(bytes: &[u8], charset: SpecificCharacterSet) -> Option<bool> {
     let mut loses = false;
     for value in charset.split_values(Vr::Pn, bytes).unwrap_or_default() {
@@ -2049,7 +2056,10 @@ fn name_loses_bytes(bytes: &[u8], charset: SpecificCharacterSet) -> Option<bool>
         let groups: Vec<&str> = text.trim_end_matches(' ').splitn(3, '=').collect();
         if let [before @ .., last] = &groups[..] {
             loses |= before.iter().any(|group| group.ends_with(' '))
-                || (!before.is_empty() && last.is_empty());
+                || (!before.is_empty() && last.is_empty())
+                || groups.iter().any(|group| {
+                    group.contains('^') && group.chars().all(|c| c == '^' || c == ' ')
+                });
         }
     }
     Some(loses)
@@ -2435,17 +2445,18 @@ proptest! {
         charset in 0..CHARSETS.len(),
         values in proptest::collection::vec(
             proptest::collection::vec(
-                proptest::sample::select(&["A", "z", "é", "山", " ", " ", "^", "=", "="][..]),
+                proptest::sample::select(&["A", "z", "é", "山", " ", " ", "^", "^", "=", "="][..]),
                 0..10,
             ),
             1..4,
         ),
     ) {
         // Covers: REQ-OBJ-0013, REQ-OBJ-0015
-        // Component groups with leading, inner and trailing spaces, groups of spaces only, and
-        // more than three groups: the trailing spaces of a group are insignificant (PS3.5
-        // Table 6.2-1, PN), so a name decodes to the same name, and encodes the same again, by
-        // default and strictly; lossless keeps them, writing such a name whole.
+        // Component groups with leading, inner and trailing spaces, groups of spaces only or of
+        // component delimiters `^` only, and more than three groups: the trailing spaces of a
+        // group are insignificant (PS3.5 Table 6.2-1, PN), and a group of delimiters alone is
+        // empty (PS3.5 §7.4.1), so a name decodes to the same name, and encodes the same again,
+        // by default and strictly; lossless keeps them, writing such a name whole.
         let mut set = Dataset::new();
         if let Some(term) = CHARSETS[charset] {
             set.insert(DataElement::bytes(
@@ -2847,6 +2858,13 @@ fn fields_without_values_and_empty_names_are_a_fixpoint() {
         ("=\\=", Some("")),
         ("=\\DOE ", Some("\\DOE")),
         ("DOE\\==", Some("DOE\\")),
+        // Component delimiters alone are the empty name too (PS3.5 §7.4.1).
+        ("^", Some("")),
+        ("^^^^", Some("")),
+        ("^=^", Some("")),
+        ("^\\^", Some("")),
+        ("^\\DOE ", Some("\\DOE")),
+        ("^=B ", Some("=B")),
     ] {
         fields.push((Vr::Pn, field.to_owned(), decoded));
     }
