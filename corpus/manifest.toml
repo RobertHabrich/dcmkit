@@ -2598,7 +2598,7 @@ path = "3E768EB7.dcm"
 sha256 = "8da60eac742c8bf6699ba6084a57e22b904d72a5d6c214b5ee9d4649324f02ef"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "dcm2json drops the leading spaces of PN components (0008,0090) and (0032,1032) ('BBBBBBBBB^ SSSSSSSS'), which PS3.5 Table 6.2-1 calls insignificant and our encoding keeps: a difference the comparison does not normalize." } }
 
 [[file]]
 id = "gdcm/ACUSON-24-YBR_FULL-RLE-b.dcm"
@@ -3085,7 +3085,7 @@ sha256 = "ece20c1461547f502bab7f2cd5bb6fd754cc372dcdac691ae3f15abb372eb1aa"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "Encapsulated Pixel Data with a defined length, which PS3.5 Annex A.4 does not allow; read as one opaque value."
-expect = { parse = "ok", dump = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length." }, roundtrip = "exact" }
+expect = { parse = "ok", dump = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length." }, roundtrip = "exact", dcm2json = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length ('Only undefined length permitted')." } }
 
 [[file]]
 id = "gdcm/JPEGInvalidSecondFrag.dcm"
@@ -3191,7 +3191,7 @@ path = "KODAK_CompressedIcon.dcm"
 sha256 = "940a41e5da892458fe9887f21eee8d8f409e226128bb537feaa1ed990a7126e8"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item (the icon), which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-JpegLossless.dcm"
@@ -3647,7 +3647,7 @@ path = "PET-GE-dicomwrite-PixelDataSQUNv3.dcm"
 sha256 = "0426ef218a9e7bbd47c7e7a352e321b5ed04208ade94415b88fba5a34bbe772b"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item, which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." } }
 
 [[file]]
 id = "gdcm/PET-cardio-Multiframe-Papyrus.dcm"
@@ -3836,7 +3836,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity" }
+expect = { parse = "ok", dump = "parity", dcm2json = { skip = "dcm2json fails ('Illegal parameter') on the UL value of 2 bytes." } }
 
 [[file]]
 id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
