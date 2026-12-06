@@ -422,6 +422,108 @@ impl DateTime {
             fraction: self.fraction,
         })
     }
+
+    /// The value with `offset` as its offset from UTC if it has none; a value that has one is
+    /// returned unchanged.
+    ///
+    /// A DT value without an offset is in the local time zone of the application that created
+    /// it, unless Timezone Offset From UTC (0008,0201) specifies it (PS3.5 Table 6.2-1, DT).
+    /// That attribute's value parses as a [`UtcOffset`]; passing
+    /// it here makes the value an absolute point in time. Nothing falls back to the time zone of
+    /// the system this runs on: a value with neither keeps no offset.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_object::{DateTime, UtcOffset};
+    ///
+    /// // Timezone Offset From UTC (0008,0201) of the data set, e.g. "-0500".
+    /// let zone: UtcOffset = "-0500".parse()?;
+    ///
+    /// let local: DateTime = "20240315093000".parse()?;
+    /// assert_eq!(local.with_default_offset(zone).to_string(), "20240315093000-0500");
+    ///
+    /// let explicit: DateTime = "20240315093000+0100".parse()?;
+    /// assert_eq!(explicit.with_default_offset(zone), explicit, "its own offset wins");
+    /// # Ok::<(), dcmkit_object::TextError>(())
+    /// ```
+    #[must_use]
+    pub const fn with_default_offset(mut self, offset: UtcOffset) -> DateTime {
+        if self.offset.is_none() {
+            self.offset = Some(offset);
+        }
+        self
+    }
+}
+
+/// Why a [`Date`], [`Time`] or [`DateTime`] does not convert to or from another crate's
+/// date-time type (with the `jiff` feature, the `jiff` crate's types).
+///
+/// Shared by the conversions of every supported crate, so it exists whichever features are on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+#[non_exhaustive]
+pub enum DateTimeConversionError {
+    /// The target needs a calendar date, and the DT value stops before the day (e.g. `195308`).
+    #[error("the date time is not precise to the day")]
+    NotPreciseToDay,
+
+    /// The target is an absolute point in time, and the DT value has no offset from UTC; see
+    /// [`DateTime::with_default_offset`].
+    #[error("the date time has no offset from UTC")]
+    NoOffset,
+
+    /// The value has second `60`, a leap second, which the target cannot represent.
+    #[error("second 60 (a leap second) cannot be represented")]
+    LeapSecond,
+
+    /// A component outside the range of the target type, or of ours when converting back: a
+    /// negative year, an offset from UTC with seconds or outside `-12:00..=+14:00`, a date time
+    /// whose instant the target cannot hold, or a [`TimePrecision::Fraction`] /
+    /// [`DateTimePrecision::Fraction`] digit count outside `1..=6`.
+    #[error("{component} is out of range for the conversion")]
+    OutOfRange {
+        /// Which component, e.g. `"year"`.
+        component: &'static str,
+    },
+}
+
+/// How much of a time of day a conversion into [`Time`] keeps.
+///
+/// The parts below the precision are dropped, truncated and never rounded: `23:59:59.9999999`
+/// at [`Second`](TimePrecision::Second) is `235959`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimePrecision {
+    /// `HH`.
+    Hour,
+    /// `HHMM`.
+    Minute,
+    /// `HHMMSS`.
+    Second,
+    /// `HHMMSS.F` to `HHMMSS.FFFFFF`: the number of fractional digits, `1..=6`. Any other count
+    /// is refused with [`DateTimeConversionError::OutOfRange`].
+    Fraction(u8),
+}
+
+/// How much of a date time a conversion into [`DateTime`] keeps.
+///
+/// The parts below the precision are dropped, truncated and never rounded: `2024-12-31
+/// 23:59:59.9999999` at [`Day`](DateTimePrecision::Day) is `20241231`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DateTimePrecision {
+    /// `YYYY`.
+    Year,
+    /// `YYYYMM`.
+    Month,
+    /// `YYYYMMDD`.
+    Day,
+    /// `YYYYMMDDHH`.
+    Hour,
+    /// `YYYYMMDDHHMM`.
+    Minute,
+    /// `YYYYMMDDHHMMSS`.
+    Second,
+    /// `YYYYMMDDHHMMSS.F` to `YYYYMMDDHHMMSS.FFFFFF`: the number of fractional digits, `1..=6`.
+    /// Any other count is refused with [`DateTimeConversionError::OutOfRange`].
+    Fraction(u8),
 }
 
 impl FromStr for DateTime {
@@ -857,6 +959,21 @@ mod tests {
             Err(TextError::InvalidFormat),
             "day without month"
         );
+    }
+
+    #[test]
+    fn with_default_offset_fills_only_a_missing_offset() {
+        let dt = |text: &str| text.parse::<DateTime>().unwrap();
+        let zone = UtcOffset::from_minutes(-300).unwrap();
+        assert_eq!(
+            dt("20240315093000").with_default_offset(zone),
+            dt("20240315093000-0500")
+        );
+        assert_eq!(dt("2024").with_default_offset(zone), dt("2024-0500"));
+        let explicit = dt("20240315093000+0100");
+        assert_eq!(explicit.with_default_offset(zone), explicit, "kept");
+        let utc = dt("2024+0000");
+        assert_eq!(utc.with_default_offset(zone), utc, "+0000 is an offset too");
     }
 
     fn fraction() -> impl Strategy<Value = Fraction> {
