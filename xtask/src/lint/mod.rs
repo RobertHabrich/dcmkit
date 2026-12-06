@@ -63,11 +63,13 @@ struct Scan {
 ///
 /// `table` is the generated file (relative to `root`) the constants are read from; `parse`
 /// turns its text into the lookup the lint needs; `check` returns the messages for one source
-/// line. `what` names the lint's subject in the summary lines.
+/// line. `what` names the lint's subject in the summary lines. `exempt_files` are files (relative
+/// to `root`, with their reason) this lint does not apply to; each must exist.
 fn run_lint<T>(
     root: &Path,
     what: &str,
     table: &str,
+    exempt_files: &[(&str, &str)],
     parse: impl FnOnce(&str) -> T,
     count: impl Fn(&T) -> usize,
     check: impl Fn(&T, &str) -> Vec<String>,
@@ -78,14 +80,24 @@ fn run_lint<T>(
         return ExitCode::FAILURE;
     };
     let constants = parse(&text);
+    for (file, _) in exempt_files {
+        if !root.join(file).is_file() {
+            eprintln!("exempt file {file} does not exist; update the lint's exempt files");
+            return ExitCode::FAILURE;
+        }
+    }
 
-    let scan = match scan(root, |line| check(&constants, line)) {
+    let mut scan = match scan(root, |line| check(&constants, line)) {
         Ok(scan) => scan,
         Err(err) => {
             eprintln!("{err}");
             return ExitCode::FAILURE;
         }
     };
+    scan.offenders.retain(|o| {
+        let file = relative(root, &o.file);
+        !exempt_files.iter().any(|(exempt, _)| *exempt == file)
+    });
 
     if scan.offenders.is_empty() {
         println!(
@@ -246,7 +258,9 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use super::{CRATE_DIRS, EXEMPT_CRATES, is_exempt, linted_crates, relative, scan};
+    use std::process::ExitCode;
+
+    use super::{CRATE_DIRS, EXEMPT_CRATES, is_exempt, linted_crates, relative, run_lint, scan};
 
     /// A scratch repository: `files` written under a fresh directory named after `name`.
     fn scratch_repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -335,6 +349,41 @@ mod tests {
         assert_eq!(scan.crates, 5);
         assert_eq!(scan.rust_files, 5);
         assert_eq!(scan.markdown_files, 2);
+    }
+
+    /// A file exempt from a lint is not flagged, and an exemption of a file that does not exist
+    /// is an error.
+    #[test]
+    fn exempt_files_are_skipped_and_must_exist() {
+        let mut files = LAYOUT.to_vec();
+        files.push(("table.txt", ""));
+        let root = scratch_repo("exempt", &files);
+        let run = |exempt: &[(&str, &str)]| {
+            run_lint(
+                &root,
+                "flag",
+                "table.txt",
+                exempt,
+                |_| (),
+                |()| 0,
+                |(), line| flag(line),
+            )
+        };
+        let offenders: Vec<&str> = LAYOUT
+            .iter()
+            .map(|(path, _)| *path)
+            .filter(|path| path.ends_with(".rs") || path.ends_with(".md"))
+            .collect();
+        let all: Vec<(&str, &str)> = offenders.iter().map(|path| (*path, "test")).collect();
+        let results = (
+            run(&[]),
+            run(&all),
+            run(&[("crates/a/src/missing.rs", "gone")]),
+        );
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(results.0, ExitCode::FAILURE, "FLAG lines are flagged");
+        assert_eq!(results.1, ExitCode::SUCCESS, "every flagged file exempt");
+        assert_eq!(results.2, ExitCode::FAILURE, "a stale exemption");
     }
 
     #[test]

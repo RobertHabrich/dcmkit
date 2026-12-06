@@ -15,6 +15,7 @@ pub fn run(root: &Path) -> ExitCode {
         root,
         "tag",
         TAGS_TABLE,
+        &[],
         parse_constants,
         BTreeMap::len,
         |constants, line| {

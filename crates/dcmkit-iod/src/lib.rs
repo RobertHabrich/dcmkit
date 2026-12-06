@@ -1,0 +1,386 @@
+//! The Information Object Definitions of DICOM: every composite IOD's modules with their usage
+//! (PS3.3 Annex A), each module's and macro's attributes with their type and nesting (PS3.3
+//! Annex C, Section 10, Annex F), and the IOD each storage SOP Class stores (PS3.4 Table B.5-1,
+//! with Tables GG.3-1 and I.4-1).
+//!
+//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
+//! `dcmkit::iod`. These are the tables a validator checks a data set against; checking is not
+//! done here.
+//!
+//! The tables are **generated** from the vendored `DocBook` XML of the pinned edition of the
+//! standard ([`dcmkit_dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
+//! hand-maintained. The standard's tables are irregular: the rows and tables the generator could
+//! not read cleanly are listed, with the reason, in `src/generated/UNPARSED.md` of this crate,
+//! never silently dropped.
+//!
+//! The model follows the standard's:
+//! - an [`Iod`] is a list of [`ModuleUse`]s: the Information Entity, the [`Module`], and its
+//!   [`Usage`] — Mandatory, Conditional (with the condition, as the standard words it) or User
+//!   Option (PS3.3 §A.1.3);
+//! - a [`Module`] and a [`Macro`] are lists of [`Entry`]s: an [`Attribute`] with its tag, its
+//!   [`AttributeType`] (PS3.5 §7.4) and, for type 1C and 2C, its condition; or the inclusion of a
+//!   macro, which stays a reference to the shared [`Macro`] ("Include Table 10-18 …", PS3.3
+//!   §5.4), not copied in;
+//! - the attributes of a sequence's items nest in [`Attribute::items`] (the `>` of the
+//!   standard's tables, PS3.3 §5.2);
+//! - [`Module::flatten`] (and [`Macro::flatten`], [`flatten`]) walks the attributes with the
+//!   inclusions expanded, each with its nesting depth.
+//!
+//! Conditions are the standard's text; evaluating them is not part of this crate.
+//!
+//! # Examples
+//! ```
+//! use dcmkit_dictionary::{tags, uids};
+//! use dcmkit_iod::{AttributeType, Usage, iod_for_sop_class};
+//!
+//! let ct = iod_for_sop_class(uids::CT_IMAGE_STORAGE).expect("a storage SOP Class");
+//! assert_eq!((ct.name, ct.section), ("CT Image IOD", "A.3"));
+//!
+//! let patient = ct
+//!     .modules
+//!     .iter()
+//!     .find(|m| m.module.section == "C.7.1.1")
+//!     .expect("the Patient Module");
+//! assert_eq!(patient.ie, "Patient");
+//! assert_eq!(patient.usage, Usage::Mandatory);
+//!
+//! let name = patient
+//!     .module
+//!     .flatten()
+//!     .find(|a| a.attribute.tag == tags::PATIENT_NAME)
+//!     .expect("Patient's Name");
+//! assert_eq!(name.attribute.kind, AttributeType::Two);
+//! assert_eq!(name.depth, 0);
+//! ```
+
+mod generated;
+
+use std::fmt;
+
+use dcmkit_core::Tag;
+
+/// A composite Information Object Definition: one table of PS3.3 Annex A (or Annex F, the Basic
+/// Directory IOD), e.g. "CT Image IOD", §A.3, Table A.3-1.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Iod {
+    /// The title of the IOD's section, e.g. `"CT Image IOD"`.
+    pub name: &'static str,
+    /// The IOD's section of PS3.3, e.g. `"A.3"`.
+    pub section: &'static str,
+    /// The rows of the IOD's module table, in the standard's order.
+    pub modules: &'static [ModuleUse],
+}
+
+/// One row of an IOD's module table: a module, the Information Entity it belongs to, and its
+/// usage in the IOD (PS3.3 §A.1.3).
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ModuleUse {
+    /// The Information Entity, e.g. `"Patient"`, `"Series"`, `"Image"`.
+    pub ie: &'static str,
+    /// The module.
+    pub module: &'static Module,
+    /// Whether the module is mandatory, conditional, or a user option in this IOD.
+    pub usage: Usage,
+}
+
+/// The usage of a module in an IOD (PS3.3 §A.1.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Usage {
+    /// `M`: the module shall be supported.
+    Mandatory,
+    /// `C`: the module shall be supported under the condition, which is the standard's text after
+    /// the `C`, e.g. `"Required if contrast media was used in this image."`.
+    Conditional(&'static str),
+    /// `U`: the module may be supported.
+    UserOption,
+}
+
+/// A module: one section of PS3.3 Annex C (or Annex F) with its attribute table, e.g. "Patient
+/// Module", §C.7.1.1, Table C.7-1.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Module {
+    /// The title of the module's section, e.g. `"Patient Module"`.
+    pub name: &'static str,
+    /// The module's section of PS3.3, e.g. `"C.7.1.1"`.
+    pub section: &'static str,
+    /// The rows of the module's attribute table, in the standard's order. Empty for the few
+    /// modules whose section has no attribute table the generator could read (listed in
+    /// `UNPARSED.md`).
+    pub entries: &'static [Entry],
+}
+
+impl Module {
+    /// The attributes of the module with every macro inclusion expanded, depth first, in the
+    /// standard's order (see [`flatten`]).
+    #[must_use]
+    pub fn flatten(&'static self) -> Flatten {
+        flatten(self.entries)
+    }
+}
+
+/// A macro: an attribute table that modules and other macros include, e.g. "Issuer of Patient
+/// ID Macro", Table 10-18 (PS3.3 §5.4). Inclusions refer to the one shared definition.
+#[non_exhaustive]
+pub struct Macro {
+    /// The table's caption without its trailing "Attributes", e.g. `"Issuer of Patient ID
+    /// Macro"`.
+    pub name: &'static str,
+    /// The PS3.3 section the table is in, e.g. `"10.17"`.
+    pub section: &'static str,
+    /// The table's label, e.g. `"10-18"`.
+    pub table: &'static str,
+    /// The rows of the table, in the standard's order.
+    pub entries: &'static [Entry],
+}
+
+impl Macro {
+    /// The attributes of the macro with every inclusion expanded (see [`flatten`]).
+    #[must_use]
+    pub fn flatten(&'static self) -> Flatten {
+        flatten(self.entries)
+    }
+}
+
+/// Macros include each other recursively (the content tree of a Structured Report), so the
+/// `Debug` form names a macro instead of printing its entries.
+impl fmt::Debug for Macro {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Macro")
+            .field("name", &self.name)
+            .field("section", &self.section)
+            .field("table", &self.table)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Each macro is generated once: two macros are equal when they are the same table.
+impl PartialEq for Macro {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl Eq for Macro {}
+
+/// One row of a module's or macro's attribute table.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// An attribute.
+    Attribute(Attribute),
+    /// "Include Table …": the attributes of a macro, at this row's nesting level.
+    Include(&'static Macro),
+}
+
+/// An attribute of a module or macro (PS3.3 Annex C).
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Attribute {
+    /// The attribute's tag. A repeating-group attribute such as Overlay Data `(60xx,3000)` has
+    /// the group's lowest tag, as the dictionary's constant for it does (PS3.5 §7.6).
+    pub tag: Tag,
+    /// The attribute's type: whether it is required, and whether it may be empty.
+    pub kind: AttributeType,
+    /// For type 1C and 2C, the condition under which the attribute is required, as the standard
+    /// words it in the attribute's description, e.g. `"Required if … is present."`. `None` for
+    /// the other types, and for the few conditional attributes whose condition the generator
+    /// could not find (listed in `UNPARSED.md`).
+    pub condition: Option<&'static str>,
+    /// For a sequence, the rows that describe its items (the rows of the table with one more `>`
+    /// than this one); empty otherwise.
+    pub items: &'static [Entry],
+}
+
+/// The type of an attribute (PS3.5 §7.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttributeType {
+    /// Type 1: required, with a value (PS3.5 §7.4.1).
+    One,
+    /// Type 1C: required with a value under a condition (PS3.5 §7.4.2).
+    OneC,
+    /// Type 2: required, possibly empty (PS3.5 §7.4.3).
+    Two,
+    /// Type 2C: required, possibly empty, under a condition (PS3.5 §7.4.4).
+    TwoC,
+    /// Type 3: optional (PS3.5 §7.4.5).
+    Three,
+}
+
+impl AttributeType {
+    /// The type as the standard writes it: `"1"`, `"1C"`, `"2"`, `"2C"`, `"3"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::One => "1",
+            Self::OneC => "1C",
+            Self::Two => "2",
+            Self::TwoC => "2C",
+            Self::Three => "3",
+        }
+    }
+
+    /// Whether the type is conditional: 1C or 2C.
+    #[must_use]
+    pub const fn is_conditional(self) -> bool {
+        matches!(self, Self::OneC | Self::TwoC)
+    }
+}
+
+impl fmt::Display for AttributeType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// An attribute met by [`flatten`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FlatAttribute {
+    /// The attribute.
+    pub attribute: &'static Attribute,
+    /// How many sequences it is nested in: 0 at the top level, 1 in the items of a top-level
+    /// sequence, and so on.
+    pub depth: usize,
+    /// The macro whose table the attribute is in, `None` when it is in the table that was
+    /// flattened.
+    pub from: Option<&'static Macro>,
+}
+
+/// Walks `entries` depth first, in the standard's order: each attribute, then the attributes
+/// of its items, with each macro inclusion replaced by the macro's attributes.
+///
+/// A macro that includes itself, directly or through others (the content tree of a Structured
+/// Report, PS3.3 §C.17.3), is expanded once on each path: the inclusion inside its own
+/// expansion is skipped, so the walk ends.
+#[must_use]
+pub fn flatten(entries: &'static [Entry]) -> Flatten {
+    Flatten {
+        stack: vec![Frame {
+            entries,
+            next: 0,
+            depth: 0,
+            from: None,
+            included: false,
+        }],
+    }
+}
+
+/// The iterator of [`flatten`].
+#[derive(Debug, Clone)]
+pub struct Flatten {
+    stack: Vec<Frame>,
+}
+
+#[derive(Debug, Clone)]
+struct Frame {
+    entries: &'static [Entry],
+    next: usize,
+    depth: usize,
+    /// The macro the entries are in, if any.
+    from: Option<&'static Macro>,
+    /// Whether the frame is the expansion of an inclusion of `from` (rather than the items of a
+    /// sequence in it).
+    included: bool,
+}
+
+impl Iterator for Flatten {
+    type Item = FlatAttribute;
+
+    fn next(&mut self) -> Option<FlatAttribute> {
+        loop {
+            let frame = self.stack.last_mut()?;
+            let Some(entry) = frame.entries.get(frame.next) else {
+                self.stack.pop();
+                continue;
+            };
+            frame.next += 1;
+            let (depth, from) = (frame.depth, frame.from);
+            match entry {
+                Entry::Attribute(attribute) => {
+                    if !attribute.items.is_empty() {
+                        self.stack.push(Frame {
+                            entries: attribute.items,
+                            next: 0,
+                            depth: depth + 1,
+                            from,
+                            included: false,
+                        });
+                    }
+                    return Some(FlatAttribute {
+                        attribute,
+                        depth,
+                        from,
+                    });
+                }
+                Entry::Include(included) => {
+                    let recursive = self
+                        .stack
+                        .iter()
+                        .any(|f| f.included && f.from.is_some_and(|m| m == *included));
+                    if !recursive {
+                        self.stack.push(Frame {
+                            entries: included.entries,
+                            next: 0,
+                            depth,
+                            from: Some(included),
+                            included: true,
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every IOD of the tables, in the order of PS3.3.
+#[must_use]
+pub fn iods() -> &'static [Iod] {
+    &generated::IODS
+}
+
+/// The IOD that instances of the storage SOP Class `uid` conform to, per PS3.4 Table B.5-1
+/// (Storage), Table GG.3-1 (Non-Patient Object Storage) and Table I.4-1 (Media Storage Directory
+/// Storage). `None` for any other UID, retired SOP Classes included: the pinned edition no longer
+/// defines their IODs.
+///
+/// `uid` is compared exactly: strip the padding of a stored value first.
+#[must_use]
+pub fn iod_for_sop_class(uid: &str) -> Option<&'static Iod> {
+    let sop_classes = &generated::SOP_CLASSES;
+    let index = sop_classes
+        .binary_search_by(|(value, _)| (*value).cmp(uid))
+        .ok()?;
+    let (_, iod) = sop_classes.get(index)?;
+    generated::IODS.get(usize::from(*iod))
+}
+
+/// The module whose PS3.3 section is `section`, e.g. `"C.7.1.1"` for the Patient Module, if an
+/// IOD uses it.
+#[must_use]
+pub fn module_by_section(section: &str) -> Option<&'static Module> {
+    let modules = &generated::MODULES;
+    let index = modules
+        .binary_search_by(|module| module.section.cmp(section))
+        .ok()?;
+    modules.get(index).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::generated::{IODS, MODULES, SOP_CLASSES};
+
+    /// The lookups search the generated indexes by bisection: they must be sorted, without
+    /// duplicates, and point at existing IODs.
+    #[test]
+    fn the_generated_indexes_are_sorted_and_in_range() {
+        assert!(SOP_CLASSES.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(
+            SOP_CLASSES
+                .iter()
+                .all(|(_, iod)| usize::from(*iod) < IODS.len())
+        );
+        assert!(MODULES.windows(2).all(|w| w[0].section < w[1].section));
+    }
+}

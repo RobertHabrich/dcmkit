@@ -13,6 +13,9 @@
 //! those and the WHATWG index under `standard/whatwg-encoding/` (see [`crate::multibyte`]), and
 //! `gb18030_tables.rs` from the WHATWG indexes (see [`crate::gb18030`]).
 //!
+//! And `crates/dcmkit-iod/src/generated/iod_tables.rs`, with `UNPARSED.md` beside it, from PS3.3
+//! and PS3.4 (`part03.xml`, `part04.xml`; see [`crate::iod`]).
+//!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
 
@@ -102,6 +105,16 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
     let charset_tables = crate::charsets::render(&root.join("standard").join("unicode-mappings"))?;
     let multibyte_tables = crate::multibyte::render(&root.join("standard"))?;
     let gb18030_tables = crate::gb18030::render(&root.join("standard"))?;
+    let iod = crate::iod::render(
+        &edition_dir,
+        &edition,
+        &iod_dictionary(&literal, &repeating, &uids),
+    )?;
+    let iod_dir = root
+        .join("crates")
+        .join("dcmkit-iod")
+        .join("src")
+        .join("generated");
     let outputs = [
         (
             generated_dir.join("data_elements.rs"),
@@ -143,6 +156,8 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
                 .join("gb18030_tables.rs"),
             gb18030_tables,
         ),
+        (iod_dir.join("iod_tables.rs"), iod.tables),
+        (iod_dir.join("UNPARSED.md"), iod.report),
     ];
 
     for (target, output) in &outputs {
@@ -150,15 +165,42 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
     }
     println!(
         "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} single-byte and {} \
-         multi-byte character-set tables, and GB18030's",
+         multi-byte character-set tables, and GB18030's; {}",
         if check { "OK" } else { "done" },
         literal.len(),
         repeating.len(),
         uids.len(),
         crate::charsets::TABLE_COUNT,
         crate::multibyte::TABLE_COUNT,
+        iod.summary,
     );
     Ok(())
+}
+
+/// The dictionary's constant names, for the IOD tables to name tags and UIDs by them.
+fn iod_dictionary(
+    literal: &[Element],
+    repeating: &[Element],
+    uids: &[Uid],
+) -> crate::iod::Dictionary {
+    let named = |e: &&Element| !e.keyword.is_empty();
+    crate::iod::Dictionary {
+        tags: literal
+            .iter()
+            .filter(named)
+            .map(|e| (e.tag, constant_name(&e.keyword)))
+            .collect(),
+        repeating: repeating
+            .iter()
+            .filter(named)
+            .map(|e| ((e.tag, e.mask), constant_name(&e.keyword)))
+            .collect(),
+        uids: uids
+            .iter()
+            .filter(|u| !u.keyword.is_empty())
+            .map(|u| (u.value.clone(), constant_name(&u.keyword)))
+            .collect(),
+    }
 }
 
 /// Writes `output` to `target`, or with `check` compares it to what is there.
@@ -287,7 +329,7 @@ fn parse_element_row(cells: &[String], table_id: &str) -> Result<Element, String
 }
 
 /// Parses `(gggg,eeee)`; `x`/`X` digits are placeholders and clear their nibble in the mask.
-fn parse_tag(text: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_tag(text: &str) -> Option<(u32, u32)> {
     let inner = text.strip_prefix('(')?.strip_suffix(')')?;
     let (group, element) = inner.split_once(',')?;
     if group.len() != 4 || element.len() != 4 {
@@ -730,7 +772,7 @@ fn render_uid_constants(edition: &str, uids: &[Uid]) -> Result<String, String> {
 }
 
 /// `(gggg,eeee)` with `x` for the placeholder digits of `mask`.
-fn fmt_pattern(tag: u32, mask: u32) -> String {
+pub(crate) fn fmt_pattern(tag: u32, mask: u32) -> String {
     let digits: String = (0..8)
         .rev()
         .map(|i| {
