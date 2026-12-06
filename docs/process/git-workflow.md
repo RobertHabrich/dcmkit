@@ -44,15 +44,22 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   review, test notes), and you get the same summary in chat.
 - Claude switches on the desktop app's **Auto-fix** for every PR it opens: the app wakes Claude
   on CI failures, merge conflicts, and review comments. Claude does not poll CI.
-- Claude **merges on green** with `gh pr merge <n> --rebase --delete-branch`, **no further
-  approval needed**: at the start of your next message Claude checks the open PR and merges it if
-  all checks passed, unless that message objects or asks for changes. GitHub's own auto-merge is
-  not armed, so that your next message can still object.
-  - Checks still pending: Claude says so, and merges at your following message.
-  - Checks red: Claude fixes them first.
-  - No new task starts while a task's PR is open.
+- Claude **merges on green** through GitHub's **auto-merge**, **no further approval needed**: it
+  arms it with `gh pr merge <n> --rebase --auto` when it opens the PR, and GitHub merges the PR
+  (rebase-and-merge, the branch deleted) the moment every required check passes. Claude does not
+  wait or poll for that.
+  - **Not armed** while the summary leaves an important decision open for you, nor for a PR that
+    waits for a Miri run (below), which is not a required check: Claude arms it once you answered,
+    or once Miri passed.
+  - **Your objection** stops it: a message that objects or asks for changes makes Claude disarm
+    it first (`gh pr merge <n> --disable-auto`), and arm it again once the change is pushed and
+    you agree.
+  - Checks red: auto-merge waits, and Claude fixes them first (Auto-fix wakes it).
+  - No new task starts while a task's PR is open; at the start of your next message Claude checks
+    whether it merged and finishes the after-merge steps below.
   - **Dependabot's PRs** (action pins) merge by the same rule, after a review of the bump: each
-    SHA resolves to its tag, and the release notes of a major bump are read.
+    SHA resolves to its tag, and the release notes of a major bump are read; then Claude arms
+    auto-merge on them.
 - **Commits after the push** (failing checks, also when Auto-fix woke Claude, and changes you
   request) are new commits. Each round is reviewed by the reviewer agent and passes the gate before
   it is pushed, as one push, and is posted as a PR comment. Then the PR merges on green.
@@ -61,6 +68,8 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   rebase-and-merge replays the commits onto `main` itself. Only a **merge conflict** stops this:
   then Claude rebases the branch on `main` (`--force-with-lease`), after bringing the conflict to
   you; the resolution is reviewed, re-gated, and merges once CI is green.
+  - Auto-merge does the same: the branch protection does not require a branch to be up to date
+    with `main`, so GitHub merges it as it is, and stops only on a conflict.
   - The accepted trade-off: `main` can hold, for the length of a CI run, a combination of two PRs
     that no PR's run tested as a whole. Each PR's CI already tests it merged with the `main` of its
     push (`pull_request` runs on the merge ref), and CI runs again on every push to `main`, which
@@ -97,7 +106,7 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
 - Created initialized with a README so `main` has a base; our work lands as PRs on top. No DCO /
   sign-off.
 - **Merge style:** **rebase-only** (squash and merge-commit disabled) with
-  **delete-branch-on-merge**. Auto-merge is allowed, but not armed (section 2).
+  **delete-branch-on-merge**. Auto-merge is allowed, and Claude arms it on its PRs (section 2).
 - **Branch protection on `main`:** changes land through a PR; the checks of
   `.github/workflows/ci.yml` and `cross.yml` are required; linear history, no force pushes or
   deletions, administrators included.
