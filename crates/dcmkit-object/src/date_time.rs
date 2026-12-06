@@ -8,12 +8,19 @@
 //! Dates are interpreted in the proleptic Gregorian calendar, as the standard specifies for
 //! dates before 1582 too.
 //!
+//! With the `jiff` feature, the types convert to and from the `jiff` crate's civil and zoned
+//! types; [`DateTimeConversionError`], [`TimePrecision`] and [`DateTimePrecision`] are what those
+//! conversions report and take, and are there without the feature too.
+//!
 //! [`Display`]: core::fmt::Display
 
 use core::fmt;
 use core::str::FromStr;
 
 use crate::text::TextError;
+
+#[cfg(feature = "jiff")]
+mod jiff_conv;
 
 /// A Date (DA) value: `YYYYMMDD` (PS3.5 Table 6.2-1).
 ///

@@ -46,6 +46,19 @@
 //! and its siblings do the same for a VR of the caller's choosing. [`DatasetBuilder`] sets the
 //! common header in one chain. [`Dataset::insert`] with [`DataElement::bytes`] stays the raw path,
 //! which validates nothing, for data that is meant not to conform.
+//!
+//! # Features
+//!
+//! All off by default; without them the crate has no date-time dependency.
+//!
+//! - `jiff`: conversions between [`Date`], [`Time`], [`DateTime`] and the
+//!   [`jiff`](https://docs.rs/jiff/1) crate's `civil::Date`, `civil::Time`, `civil::DateTime` and
+//!   `ZonedDateTime`, for calendar arithmetic and time-zone work. Into jiff through `From` /
+//!   `TryFrom`, back through `TryFrom<jiff::civil::Date>`, `Time::from_jiff`,
+//!   `DateTime::from_jiff` and `DateTime::from_jiff_zoned` at an explicit [`TimePrecision`] or
+//!   [`DateTimePrecision`]. A conversion that cannot keep the value fails with a
+//!   [`DateTimeConversionError`]; the lossy ones (missing parts zero-filled, lower parts
+//!   truncated) say so where they are documented.
 
 mod builder;
 mod charset;
