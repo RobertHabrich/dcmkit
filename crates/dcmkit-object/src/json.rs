@@ -268,10 +268,14 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   decode, or does not encode back in the declared character sets, is not written as text:
 ///   see [below](#values-the-model-cannot-carry).
 /// - **Person names** (PN): one object per value with the non-empty component groups as the
-///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written. A value
-///   whose groups are all empty (`=`, `==`) is an empty value, since trailing null component
-///   groups and their delimiters may be omitted (PS3.5 §6.2), as is one of escape sequences
-///   alone (see [empty values](#values)).
+///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written but for its
+///   trailing spaces, which PS3.5 Table 6.2-1 (PN, §6.2) considers insignificant, as at the end
+///   of the value: `A =B` is `{"Alphabetic":"A","Ideographic":"B"}`, and `A ^B` keeps its space.
+///   Those spaces are lost, `A =B` decodes as `A=B`, in [`lossless`](Self::lossless) mode too
+///   but for a value that ends with an empty group (`A =`), which it writes whole. A value
+///   whose groups are all empty (`=`, `==`, or spaces around `=`) is an empty value, since
+///   trailing null component groups and their delimiters may be omitted (PS3.5 §6.2), as is one
+///   of escape sequences alone (see [empty values](#values)).
 /// - **Numbers**: DS and IS as JSON numbers (Table F.2.3-1), written from their text so that no
 ///   digit is lost — `+1.50E+02` as `1.50E+02`, `.5` as `0.5`; US, SS, UL, SL, FL and FD as
 ///   JSON numbers, a float in the shortest form that reads back as the same value. SV and UV
@@ -1383,9 +1387,15 @@ fn characters(vr: Vr, text: &str) -> &str {
 
 /// A PN value's alphabetic, ideographic and phonetic component groups (PS3.5 §6.2.1), each
 /// empty if absent; the phonetic one keeps any further `=` delimiters.
+///
+/// Each group comes without its trailing spaces: PS3.5 Table 6.2-1 (PN) allows leading and
+/// trailing spaces in a component and "considers them insignificant", and the spaces before a
+/// `=` are no different from the padding at the end of the value, which the `Value` form
+/// drops. A group of spaces only is then empty. Leading spaces, and spaces inside a group
+/// (`A ^B`), are kept as written.
 fn name_groups(text: &str) -> [&str; 3] {
     let mut groups = text.splitn(3, '=');
-    [(); 3].map(|()| groups.next().unwrap_or_default())
+    [(); 3].map(|()| groups.next().unwrap_or_default().trim_end_matches(' '))
 }
 
 /// A float value for writing, at its own precision.
