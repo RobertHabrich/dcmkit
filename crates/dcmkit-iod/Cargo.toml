@@ -1,0 +1,22 @@
+[package]
+name = "dcmkit-iod"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "DICOM IOD, module and macro tables (PS3.3) and SOP Class to IOD mapping (PS3.4), generated from the standard's DocBook sources."
+
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+
+[dev-dependencies]
+# The corpus test reads (0008,0016) of every file of the conformance corpus cache. Only the tests
+# depend on the reader: the tables themselves sit beside dcmkit-encoding, on the dictionary.
+dcmkit-object = { path = "../dcmkit-object" }
+dcmkit-parser = { path = "../dcmkit-parser" }
+
+[lints]
+workspace = true

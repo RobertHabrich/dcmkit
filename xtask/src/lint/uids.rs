@@ -3,13 +3,20 @@
 //! Fails on a `"…"` or `b"…"` literal containing a UID under the DICOM root (`1.2.840.10008.`)
 //! that has a constant in `crates/dcmkit-dictionary/src/generated/uids.rs`, naming the constant
 //! to use instead. Unregistered values (made-up UIDs, prefixes) and mentions in comments are
-//! fine.
+//! fine, and so are the standard's own words, quoted in a generated table ([`EXEMPT_FILES`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
 const UIDS_TABLE: &str = "crates/dcmkit-dictionary/src/generated/uids.rs";
+
+/// Files the lint does not apply to, each with its reason.
+const EXEMPT_FILES: &[(&str, &str)] = &[(
+    "crates/dcmkit-iod/src/generated/iod_tables.rs",
+    "quotes the conditions of PS3.3 as the standard words them, and some name SOP Classes by \
+     UID; the generator names every UID of its code by the dictionary's constant",
+)];
 
 /// The root of every UID the standard registers (PS3.5 §9.1, PS3.6 Annex A).
 const DICOM_ROOT: &str = "1.2.840.10008.";
@@ -19,6 +26,7 @@ pub fn run(root: &Path) -> ExitCode {
         root,
         "UID",
         UIDS_TABLE,
+        EXEMPT_FILES,
         parse_constants,
         BTreeMap::len,
         |constants, line| {

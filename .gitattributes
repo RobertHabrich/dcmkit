@@ -6,5 +6,6 @@ standard/**/*.txt linguist-vendored
 standard/*/** -text
 crates/dcmkit-dictionary/src/generated/*.rs linguist-generated
 crates/dcmkit-object/src/generated/*.rs linguist-generated
+crates/dcmkit-iod/src/generated/* linguist-generated
 # Golden listings and JSON are compared byte for byte: LF on every platform.
 crates/dcmkit-parser/tests/golden/* text eol=lf

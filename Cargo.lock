@@ -175,6 +175,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-iod"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-object",
+ "dcmkit-parser",
+]
+
+[[package]]
 name = "dcmkit-object"
 version = "0.0.0"
 dependencies = [

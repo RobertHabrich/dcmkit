@@ -92,6 +92,16 @@ the DICOM XML is (owner decision on #41, 2026-11-12).
 - `crates/dcmkit-object/src/generated/gb18030_tables.rs` — the two-byte codes of GB18030 and GBK
   (`[u16; 23940]`), and the runs of GB18030's four-byte codes in the BMP with the 19 pointers
   outside them, from `standard/whatwg-encoding/`.
+- `crates/dcmkit-iod/src/generated/iod_tables.rs` — from PS3.3: the module table of every IOD of
+  Annex A and of the Basic Directory IOD (§F.3), with each module's Information Entity and usage
+  (M, C with its condition, U); the attribute table of each module those tables reference (Annex
+  C, Annex F) and of each macro an attribute table includes (Section 10, Annex C, …), with each
+  attribute's tag, type (1, 1C, 2, 2C, 3), the condition of a 1C/2C attribute, and the nesting of
+  sequence items. From PS3.4: Table B.5-1 (Storage), Table GG.3-1 (Non-Patient Object Storage) and
+  Table I.4-1 (Media Storage Directory Storage), SOP Class UID → IOD.
+- `crates/dcmkit-iod/src/generated/UNPARSED.md` — every IOD table, module, row and SOP Class of
+  those that the generator could not read cleanly, with what it did instead: generated beside the
+  tables, so that nothing is dropped silently.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.
@@ -100,5 +110,6 @@ checked-in output is current.
 The DICOM Standard is copyright NEMA (National Electrical Manufacturers Association) and is
 published free of charge at <https://www.dicomstandard.org/>. The XML is vendored unmodified for
 reproducible builds; the generated Rust tables contain the standard's factual registry data (tags,
-keywords, VRs, VMs, UIDs). This directory is not a Cargo dependency and is not subject to
+keywords, VRs, VMs, UIDs) and the structure of its IOD, module and macro tables, with their
+conditions quoted. This directory is not a Cargo dependency and is not subject to
 `cargo deny`.
