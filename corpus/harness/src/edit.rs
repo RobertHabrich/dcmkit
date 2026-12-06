@@ -7,8 +7,11 @@
 //! Each Part-10 file gets the trials of [`TRIALS`], their edits drawn from its SHA-256, so the same
 //! on every run. A refusal passes only where the oracle works out that the editor must refuse, and
 //! for the reason it must give; a file the oracle does not take (not a Part-10 file it can lay out,
-//! or whose File Meta Information the editor refuses whatever the edit, as it must) is counted, not
-//! failed. So no manifest field: every file must pass.
+//! or one whose transfer syntax the editor does not support) is counted, not failed. A file whose
+//! File Meta Information is damaged — its Group Length wrong or missing, the group in Implicit VR —
+//! is laid out by the oracle itself, where the group ends, and edited like any other
+//! (REQ-DEID-0005); one that names no transfer syntax is given the one the reader infers for its
+//! data set. So no manifest field: every file must pass.
 //!
 //! The last trials edit each file as a bare data set (REQ-PARSE-0007): without its File Preamble
 //! and `DICM` prefix, and without its File Meta Information or led by it, its transfer syntax

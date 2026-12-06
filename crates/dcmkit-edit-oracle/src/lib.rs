@@ -5,7 +5,10 @@
 //! edit, or an edit that changes nothing, the file must come back byte for byte. Each file may be
 //! taken with non-conformant encodings injected first: an unexpected VR, an odd value length.
 //! And each may be edited as a bare data set derived from it ([`Form::Bare`], REQ-PARSE-0007), as
-//! the editor takes one with `ReadOptions::allow_raw`: the same must hold of it.
+//! the editor takes one with `ReadOptions::allow_raw`: the same must hold of it. A file whose File
+//! Meta Information is damaged — its Group Length wrong or missing, the group in Implicit VR, no
+//! Transfer Syntax UID — is edited too, as far as the oracle finds the end of the group itself;
+//! [`damage`] makes such files of intact ones (REQ-DEID-0005).
 //!
 //! The check does not trust the editor: it walks input and output with the token reader itself,
 //! works out which length fields enclose the edit, and compares the bytes.
@@ -36,6 +39,8 @@ use dcmkit_parser::{
 /// Where the File Meta Information starts, and where its Group Length's value is.
 const META_START: usize = 132;
 const META_GROUP_LENGTH_VALUE: usize = 140;
+/// The encoding of the File Meta Information (PS3.10 §7.1).
+const META_TS: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 
 /// `Err` with the message formatted from the rest unless `cond` holds.
 macro_rules! ensure {
@@ -249,21 +254,143 @@ fn read_items(
     }
 }
 
-/// The File Meta Information's end and the transfer syntax it names, if supported.
-fn layout(bytes: &[u8]) -> Option<(usize, TransferSyntax)> {
-    let group_length: [u8; 4] = bytes.get(META_GROUP_LENGTH_VALUE..144)?.try_into().ok()?;
-    let meta_end = 144 + usize::try_from(u32::from_le_bytes(group_length)).ok()?;
-    let meta = walk(
-        bytes.get(META_START..meta_end)?,
-        META_START,
-        TransferSyntax::ExplicitVrLittleEndian,
-    );
-    let node = meta.get(tags::TRANSFER_SYNTAX_UID)?;
-    let value = bytes.get(node.value_start..node.end?)?;
-    let uid = std::str::from_utf8(value)
+/// Where the parts of a Part-10 file are, as the oracle finds them (PS3.10 §7.1).
+#[derive(Debug, Clone, Copy)]
+struct Layout {
+    /// The first byte after the File Meta Information: where the data set starts.
+    meta_end: usize,
+    /// The encoding of the File Meta Information: Explicit VR Little Endian, or Implicit VR
+    /// Little Endian where it is damaged so.
+    meta_ts: TransferSyntax,
+    /// The transfer syntax of the data set.
+    ts: Named,
+}
+
+/// The transfer syntax a File Meta Information names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Named {
+    /// One the editor supports.
+    Supported(TransferSyntax),
+    /// A UID the editor knows no transfer syntax of.
+    Unsupported,
+    /// None: no Transfer Syntax UID (0002,0010), or an empty one.
+    Missing,
+}
+
+/// Lays out the Part-10 file `bytes`: where its File Meta Information ends, in which encoding,
+/// and the transfer syntax it names; `None` if its end is not found, or a Transfer Syntax UID it
+/// has is not text.
+///
+/// The group ends where its Group Length (0002,0000), the first element, says, if its elements
+/// read in Explicit VR Little Endian exactly up to there, as they do in an intact file (PS3.10
+/// §7.1, Table 7.1-1). Else it is damaged, and ends at its first element of another group, read
+/// in Explicit VR Little Endian, or in Implicit VR Little Endian if the first element's VR is no
+/// VR; it is not laid out if a group-0002 element is cut short or does not read.
+fn layout(bytes: &[u8]) -> Option<Layout> {
+    let (meta_end, meta_ts) = declared_meta_end(bytes)
+        .map(|end| (end, META_TS))
+        .or_else(|| scanned_meta_end(bytes))?;
+    let meta = walk(bytes.get(META_START..meta_end)?, META_START, meta_ts);
+    let ts = match meta.get(tags::TRANSFER_SYNTAX_UID) {
+        None => Named::Missing,
+        Some(node) => {
+            let value = bytes.get(node.value_start..node.end?)?;
+            let uid = std::str::from_utf8(value)
+                .ok()?
+                .trim_end_matches(['\0', ' ']);
+            match TransferSyntax::from_uid(uid) {
+                _ if uid.is_empty() => Named::Missing,
+                Some(ts) => Named::Supported(ts),
+                None => Named::Unsupported,
+            }
+        }
+    };
+    Some(Layout {
+        meta_end,
+        meta_ts,
+        ts,
+    })
+}
+
+/// Where the Group Length (0002,0000) of `bytes`, if it is the first element of the File Meta
+/// Information and holds four bytes or more, says the group ends, if its elements read in Explicit
+/// VR Little Endian exactly up to there.
+fn declared_meta_end(bytes: &[u8]) -> Option<usize> {
+    let base = u64::try_from(META_START).ok()?;
+    let mut reader = TokenReader::with_base_offset(bytes.get(META_START..)?, META_TS, base);
+    let Ok(Some(Token::Element { header, .. })) = reader.next_token() else {
+        return None;
+    };
+    let value_start = offset(reader.position());
+    if header.tag != tags::FILE_META_INFORMATION_GROUP_LENGTH
+        || !matches!(header.length, Length::Defined(n) if n >= 4)
+    {
+        return None;
+    }
+    let length: [u8; 4] = bytes.get(value_start..value_start + 4)?.try_into().ok()?;
+    // It counts the bytes after its own value (PS3.10 Table 7.1-1).
+    let meta_end = usize::try_from(u32::from_le_bytes(length))
         .ok()?
-        .trim_end_matches(['\0', ' ']);
-    Some((meta_end, TransferSyntax::from_uid(uid)?))
+        .checked_add(value_start + 4)?;
+    let meta = walk(bytes.get(META_START..meta_end)?, META_START, META_TS);
+    let whole = meta.elements.iter().all(|node| node.end.is_some());
+    (whole && meta.end == Some(meta_end)).then_some(meta_end)
+}
+
+/// Where the damaged File Meta Information of `bytes` ends, and its encoding: at its first
+/// element of another group than 0002, read in Explicit VR Little Endian, or in Implicit VR Little
+/// Endian if its first element, of group 0002, has no VR where Explicit VR has one.
+fn scanned_meta_end(bytes: &[u8]) -> Option<(usize, TransferSyntax)> {
+    let group_at = |at: usize| {
+        let pair: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+        Some(u16::from_le_bytes(pair))
+    };
+    let vr = bytes.get(META_START + 4..META_START + 6);
+    let explicit = group_at(META_START) != Some(0x0002)
+        || vr.is_some_and(|code| Vr::from_code([code[0], code[1]]).is_some());
+    let meta_ts = if explicit {
+        META_TS
+    } else {
+        TransferSyntax::ImplicitVrLittleEndian
+    };
+    let set = walk(bytes.get(META_START..)?, META_START, meta_ts);
+    let mut at = META_START;
+    for node in &set.elements {
+        if node.tag.group != 0x0002 {
+            return Some((node.start, meta_ts));
+        }
+        // A group-0002 element cut short: no end to find.
+        at = node.end?;
+    }
+    // The walk stopped, or the input ended, right after the last group-0002 element.
+    match group_at(at) {
+        _ if at == bytes.len() => Some((at, meta_ts)),
+        Some(group) if group != 0x0002 => Some((at, meta_ts)),
+        _ => None,
+    }
+}
+
+/// The transfer syntax of the data set of `bytes`, laid out as `layout`: the one its File Meta
+/// Information names, else, where it names none, the one the reader infers for the data set
+/// alone, which the editor is then given; and whether it is given. `None` if it names one the
+/// editor does not support, or none and none is inferred.
+fn file_ts(bytes: &[u8], layout: &Layout) -> Option<(TransferSyntax, bool)> {
+    match layout.ts {
+        Named::Supported(ts) => Some((ts, false)),
+        Named::Unsupported => None,
+        Named::Missing => {
+            let read = ReadOptions::new().with_allow_raw(true);
+            let file = read_file_recovering(bytes.get(layout.meta_end..)?, read).ok()?;
+            match file.file.origin {
+                Origin::Raw {
+                    inferred,
+                    meta_group: false,
+                    ..
+                } => Some((inferred, true)),
+                _ => None,
+            }
+        }
+    }
 }
 
 /// The data set stream of a file: its bytes, and the offset of its first byte in the
@@ -277,6 +404,97 @@ fn dataset_stream(bytes: &[u8], meta_end: usize, ts: TransferSyntax) -> Option<(
     }
 }
 
+// ---- Damaged File Meta Information ------------------------------------------------------------
+
+/// A defect [`damage`] gives the File Meta Information of an intact file, as real files have them
+/// (PS3.10 §7.1, Table 7.1-1, departed from).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Damage {
+    /// Its Group Length (0002,0000) wrong by this many bytes, too small or too large.
+    GroupLengthOff(i8),
+    /// No Group Length (0002,0000) at all.
+    NoGroupLength,
+    /// The group in Implicit VR Little Endian, its Group Length counting it so.
+    Implicit,
+    /// No Transfer Syntax UID (0002,0010), its Group Length counting the group without it.
+    NoTransferSyntax,
+}
+
+impl Damage {
+    /// Every kind of damage, a Group Length off by `off` bytes for the first.
+    #[must_use]
+    pub const fn all(off: i8) -> [Self; 4] {
+        [
+            Self::GroupLengthOff(off),
+            Self::NoGroupLength,
+            Self::Implicit,
+            Self::NoTransferSyntax,
+        ]
+    }
+}
+
+/// The Part-10 file `bytes`, intact, with its File Meta Information damaged as `damage` says;
+/// `None` if it is not intact — its Group Length first, its elements reading in Explicit VR Little
+/// Endian exactly up to where that says the group ends, none of them a sequence — or the damage
+/// cannot be given: a Group Length made negative, a Transfer Syntax UID there is not to remove.
+#[must_use]
+pub fn damage(bytes: &[u8], damage: Damage) -> Option<Vec<u8>> {
+    let meta_end = declared_meta_end(bytes)?;
+    let meta = walk(&bytes[META_START..meta_end], META_START, META_TS);
+    if meta
+        .elements
+        .iter()
+        .any(|node| node.items.is_some() || node.fragments)
+    {
+        return None;
+    }
+    let group_length = META_GROUP_LENGTH_VALUE - META_START;
+    let elements: Vec<&Node> = meta.elements.iter().skip(1).collect();
+    let span = |node: &Node| Some(&bytes[node.start..node.end?]);
+    let rest = match damage {
+        Damage::GroupLengthOff(off) => {
+            let length = get(bytes, META_GROUP_LENGTH_VALUE, ByteOrder::LittleEndian);
+            let wrong = u32::try_from(i64::from(length) + i64::from(off)).ok()?;
+            let mut meta = bytes[META_START..meta_end].to_vec();
+            meta[group_length..group_length + 4].copy_from_slice(&wrong.to_le_bytes());
+            meta
+        }
+        Damage::NoGroupLength => bytes[META_GROUP_LENGTH_VALUE + 4..meta_end].to_vec(),
+        Damage::Implicit => {
+            let mut group = Vec::new();
+            for node in &elements {
+                let value = &bytes[node.value_start..node.end?];
+                group.extend_from_slice(&bytes[node.start..node.start + 4]);
+                group.extend_from_slice(&u32::try_from(value.len()).ok()?.to_le_bytes());
+                group.extend_from_slice(value);
+            }
+            let length = u32::try_from(group.len()).ok()?;
+            let mut meta = bytes[META_START..META_START + 4].to_vec();
+            meta.extend_from_slice(&4u32.to_le_bytes());
+            meta.extend_from_slice(&length.to_le_bytes());
+            meta.extend_from_slice(&group);
+            meta
+        }
+        Damage::NoTransferSyntax => {
+            let at = elements
+                .iter()
+                .position(|node| node.tag == tags::TRANSFER_SYNTAX_UID)?;
+            let mut group = Vec::new();
+            for (index, node) in elements.iter().enumerate() {
+                if index != at {
+                    group.extend_from_slice(span(node)?);
+                }
+            }
+            let length = u32::try_from(group.len()).ok()?;
+            let mut meta = bytes[META_START..META_GROUP_LENGTH_VALUE].to_vec();
+            meta.extend_from_slice(&length.to_le_bytes());
+            meta.extend_from_slice(&group);
+            meta
+        }
+    };
+    Some([&bytes[..META_START], &rest, &bytes[meta_end..]].concat())
+}
+
 // ---- Injected non-conformance ------------------------------------------------------------------
 
 /// `bytes` with non-conformant encodings injected at its top level, chosen by `seed`: some
@@ -284,7 +502,9 @@ fn dataset_stream(bytes: &[u8], meta_end: usize, ts: TransferSyntax) -> Option<(
 /// odd length, its length field and its group's Group Length made to agree.
 #[must_use]
 pub fn inject(bytes: &[u8], seed: u64) -> Option<Vec<u8>> {
-    let (meta_end, ts) = layout(bytes)?;
+    let layout = layout(bytes)?;
+    let (ts, _) = file_ts(bytes, &layout)?;
+    let meta_end = layout.meta_end;
     let (mut stream, base) = dataset_stream(bytes, meta_end, ts)?;
     let set = walk(&stream[base..], base, ts);
     let plain: Vec<&Node> = set
@@ -999,8 +1219,8 @@ fn check_element(region: &[u8], stream: &[u8], aimed: &Aimed<'_>) -> Result<(), 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Outcome {
     /// The file was not taken, for the reason given: not a Part-10 file the oracle can lay out,
-    /// one whose File Meta Information the editor refuses whatever the edit (as it must), one
-    /// with nothing to inject non-conformance into, or a data set that does not inflate.
+    /// one whose transfer syntax the editor does not support or nothing names or infers, one with
+    /// nothing to inject non-conformance into, or a data set that does not inflate.
     NotTaken(&'static str),
     /// The file holds nothing the drawn edit can be aimed at: no element an edit may name, for a
     /// replacement or removal. Of several edits, one or more found nothing so, and fewer than two
@@ -1096,6 +1316,8 @@ struct Subject {
     options: EditOptions,
     /// Where the File Meta Information starts in `bytes`, and where it ends, if it is there.
     meta_span: Option<(usize, usize)>,
+    /// The encoding of the File Meta Information.
+    meta_ts: TransferSyntax,
     /// Where the data set starts in `bytes`.
     dataset_start: usize,
     /// The data set's transfer syntax.
@@ -1113,20 +1335,37 @@ impl Subject {
     /// `original`, injected with `seed` if given, in `form`, if it is an editable Part-10 file
     /// whose `form` the oracle can lay out; else why not.
     fn new(original: &[u8], form: Form, injected: Option<u64>, meta: bool) -> Result<Self, Skip> {
-        layout(original).ok_or("no File Meta Information laid out")?;
+        let laid = layout(original).ok_or("no File Meta Information laid out")?;
+        file_ts(original, &laid).ok_or("no supported transfer syntax named or inferred")?;
         let bytes = match injected {
             Some(seed) => inject(original, seed).ok_or("nothing to inject")?,
             None => original.to_vec(),
         };
-        let (meta_end, ts) = layout(&bytes).ok_or("no File Meta Information laid out")?;
-        // A file whose File Meta Information does not read is refused whatever the edit.
-        edit_file(&bytes, &[], &ReadOptions::new()).map_err(|_| "refused unedited")?;
+        let laid = layout(&bytes).ok_or("no File Meta Information laid out")?;
+        let (ts, given) =
+            file_ts(&bytes, &laid).ok_or("no supported transfer syntax named or inferred")?;
+        let meta_end = laid.meta_end;
+        let options = if given {
+            EditOptions::new().with_transfer_syntax(ts)
+        } else {
+            EditOptions::new()
+        };
+        // What the oracle lays out, damaged or not, the editor must take: without edits, it comes
+        // back as it was.
+        let unedited = edit_file_with(&bytes, &[], &ReadOptions::new(), &options);
+        if unedited.as_ref() != Ok(&bytes) {
+            return Err(Skip::Problem(format!(
+                "laid out, yet not taken without edits: {:?}",
+                unedited.err()
+            )));
+        }
         let mut subject = match form {
             Form::Part10 => Self {
                 bytes,
                 read: ReadOptions::new(),
-                options: EditOptions::new(),
+                options,
                 meta_span: Some((META_START, meta_end)),
+                meta_ts: laid.meta_ts,
                 dataset_start: meta_end,
                 ts,
                 stream: Vec::new(),
@@ -1267,6 +1506,8 @@ impl Subject {
             read,
             options,
             meta_span: keep_meta.then_some((0, dataset_start)),
+            // Taken only as written, in Explicit VR Little Endian.
+            meta_ts: META_TS,
             dataset_start,
             ts: data_ts,
             stream: Vec::new(),
@@ -1278,11 +1519,7 @@ impl Subject {
 
     /// What the token reader finds in the part edited.
     fn walk(&self) -> Set {
-        let ts = if self.meta {
-            TransferSyntax::ExplicitVrLittleEndian
-        } else {
-            self.ts
-        };
+        let ts = if self.meta { self.meta_ts } else { self.ts };
         walk(&self.stream[self.base..self.end], self.base, ts)
     }
 
@@ -1502,16 +1739,13 @@ fn check_paths(
     edits: &[(&Aimed<'_>, i64)],
 ) -> Result<(), String> {
     let set = if subject.meta {
-        // Its end is where its Group Length, kept as the first element, says (PS3.10 §7.1).
+        // An edit of the File Meta Information changes nothing after it: its end moves by the
+        // change in size. (Its Group Length, if any, may be wrong, as it was.)
         let start = subject.base;
-        let value = start + META_GROUP_LENGTH_VALUE - META_START;
-        let length: [u8; 4] = edited[value..value + 4].try_into().expect("four bytes");
-        let meta_end = value + 4 + usize::try_from(u32::from_le_bytes(length)).expect("fits");
-        walk(
-            &edited[start..meta_end],
-            start,
-            TransferSyntax::ExplicitVrLittleEndian,
-        )
+        let grown =
+            i64::try_from(subject.end).expect("fits") + size_change(&subject.stream, edited);
+        let meta_end = usize::try_from(grown).expect("not negative");
+        walk(&edited[start..meta_end], start, subject.meta_ts)
     } else {
         walk(&edited[subject.base..], subject.base, subject.ts)
     };
@@ -1557,7 +1791,12 @@ mod tests {
     use dcmkit_core::Tag;
     use dcmkit_dictionary::{tags, uids};
 
-    use super::{Draw, Form, Outcome, Subject, aim, check, run, run_many};
+    use dcmkit_encoding::TransferSyntax;
+
+    use super::{
+        Damage, Draw, Form, Outcome, Subject, aim, check, damage, declared_meta_end, layout,
+        no_edit, run, run_many,
+    };
 
     fn seed(name: &str) -> Vec<u8> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1996,5 +2235,85 @@ mod tests {
             let outcome = run(&file, form, None, false, &draw(1, 0));
             assert_eq!(outcome, Ok(expected), "{form:?}");
         }
+    }
+
+    /// Each damage of the File Meta Information of each seed takes the group out of the reach of
+    /// its Group Length, and the file is edited all the same, in its data set and in the group
+    /// itself, where the oracle finds the group to end: but for a deflated data set with no
+    /// Transfer Syntax UID to name it, which infers no encoding and so is not taken.
+    #[test]
+    fn a_file_whose_file_meta_information_is_damaged_is_edited() {
+        for name in [
+            "explicit-le.dcm",
+            "implicit-le.dcm",
+            "explicit-be.dcm",
+            "deflated.dcm",
+        ] {
+            let file = seed(name);
+            let intact = layout(&file).expect("laid out");
+            for damaged_as in [Damage::GroupLengthOff(2)]
+                .into_iter()
+                .chain(Damage::all(-4))
+            {
+                let damaged = damage(&file, damaged_as).expect("damaged");
+                let laid = layout(&damaged).expect("laid out");
+                let shift = damaged.len().cast_signed() - file.len().cast_signed();
+                assert_eq!(
+                    laid.meta_end.cast_signed(),
+                    intact.meta_end.cast_signed() + shift,
+                    "{name}, {damaged_as:?}"
+                );
+                let implicit = damaged_as == Damage::Implicit;
+                assert_eq!(
+                    laid.meta_ts == TransferSyntax::ImplicitVrLittleEndian,
+                    implicit,
+                    "{name}, {damaged_as:?}"
+                );
+                if !implicit && damaged_as != Damage::NoTransferSyntax {
+                    assert_eq!(declared_meta_end(&damaged), None, "{name}, {damaged_as:?}");
+                }
+                let not_taken = name == "deflated.dcm" && damaged_as == Damage::NoTransferSyntax;
+                let expected = if not_taken {
+                    Outcome::NotTaken("no supported transfer syntax named or inferred")
+                } else {
+                    Outcome::Edited
+                };
+                for meta in [false, true] {
+                    let outcome = run(&damaged, Form::Part10, None, meta, &draw(1, 0));
+                    assert_eq!(outcome, Ok(expected), "{name}, {damaged_as:?}, meta {meta}");
+                }
+                let together = run_many(
+                    &damaged,
+                    Form::Part10,
+                    None,
+                    false,
+                    &[draw(2, 0), draw(1, usize::MAX)],
+                );
+                assert_eq!(together, Ok(expected), "{name}, {damaged_as:?}");
+                let unedited = no_edit(&damaged, Form::Part10);
+                let expected = if damaged_as == Damage::NoTransferSyntax {
+                    Outcome::Refused("Read")
+                } else {
+                    Outcome::Unchanged
+                };
+                assert_eq!(unedited, Ok(expected), "{name}, {damaged_as:?}");
+            }
+        }
+    }
+
+    /// A damaged File Meta Information whose last element is cut short by the end of the input
+    /// has no end to find: the oracle does not lay it out, and the editor must refuse it.
+    #[test]
+    fn a_damaged_file_meta_information_cut_short_is_not_taken() {
+        let file = seed("explicit-le.dcm");
+        let damaged = damage(&file, Damage::NoGroupLength).expect("damaged");
+        let laid = layout(&damaged).expect("laid out");
+        let cut = &damaged[..laid.meta_end - 1];
+        assert!(layout(cut).is_none(), "the oracle does not lay it out");
+        assert_eq!(
+            run(cut, Form::Part10, None, false, &draw(1, 0)),
+            Ok(Outcome::NotTaken("no File Meta Information laid out"))
+        );
+        assert_eq!(no_edit(cut, Form::Part10), Ok(Outcome::Refused("Read")));
     }
 }
