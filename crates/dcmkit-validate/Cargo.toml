@@ -1,0 +1,25 @@
+[package]
+name = "dcmkit-validate"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Validation of DICOM data sets against the IOD of their SOP Class (PS3.3, PS3.5 §7.4), reported as structured findings."
+
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
+dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
+
+[dev-dependencies]
+proptest = "1"
+# Tests parse the JSON form of a report; the library writes JSON itself.
+serde_json = "1"
+# The corpus test validates every file of the conformance corpus cache, which it reads first.
+dcmkit-parser = { path = "../dcmkit-parser" }
+
+[lints]
+workspace = true

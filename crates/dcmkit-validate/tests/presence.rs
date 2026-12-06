@@ -1,0 +1,497 @@
+//! Attribute presence by type (REQ-VAL-0003, PS3.5 §7.4) on data sets built in memory, checked
+//! against the CT Image IOD (PS3.3 §A.3) and others of the tables.
+
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_iod::iod_for_sop_class;
+use dcmkit_object::{DataElement, Dataset};
+use dcmkit_validate::{Finding, Report, Rule, Severity, validate, validate_against};
+use proptest::prelude::*;
+
+/// A CT image data set with its SOP Class and Instance UIDs, and nothing else.
+fn ct() -> Dataset<'static> {
+    let mut dataset = Dataset::new();
+    dataset
+        .set_str(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)
+        .expect("a UID");
+    dataset
+        .set_str(tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.9.9999.1")
+        .expect("a UID");
+    dataset
+}
+
+/// Sets `tag` to the string `value`.
+fn set(dataset: &mut Dataset<'static>, tag: Tag, value: &str) {
+    dataset.set_str(tag, value).expect("a valid value");
+}
+
+/// The findings whose path reads `path`.
+fn at<'r>(report: &'r Report, path: &str) -> Vec<&'r Finding> {
+    report
+        .findings
+        .iter()
+        .filter(|finding| finding.path.to_string() == path)
+        .collect()
+}
+
+/// The one finding at `path`.
+fn one_at<'r>(report: &'r Report, path: &str) -> &'r Finding {
+    let found = at(report, path);
+    assert_eq!(found.len(), 1, "{path}: {found:#?}");
+    found[0]
+}
+
+/// The section of the module of `finding`.
+fn section(finding: &Finding) -> Option<&'static str> {
+    finding.module.map(|module| module.section)
+}
+
+#[test]
+fn a_type_1_attribute_that_is_absent_is_an_error() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    let report = validate(&ct());
+    let study_uid = one_at(&report, "(0020,000D)");
+    assert_eq!(study_uid.rule, Rule::TypeOneAbsent);
+    assert_eq!(study_uid.severity, Severity::Error);
+    assert_eq!(study_uid.clause, "PS3.5 §7.4.1");
+    assert_eq!(section(study_uid), Some("C.7.2.1"), "General Study Module");
+    assert!(
+        study_uid.message.contains("Study Instance UID (0020,000D)"),
+        "{}",
+        study_uid.message
+    );
+    assert!(
+        at(&report, "(0008,0018)").is_empty(),
+        "SOP Instance UID is there"
+    );
+}
+
+#[test]
+fn a_type_1_attribute_with_zero_length_is_an_error() {
+    // Covers: REQ-VAL-0003
+    let mut dataset = ct();
+    set(&mut dataset, tags::SOP_INSTANCE_UID, "");
+    let report = validate(&dataset);
+    let finding = one_at(&report, "(0008,0018)");
+    assert_eq!(finding.rule, Rule::TypeOneEmpty);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.clause, "PS3.5 §7.4.1");
+    assert_eq!(section(finding), Some("C.12.1"), "SOP Common Module");
+    assert!(
+        finding.message.contains("zero length"),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
+fn a_type_1_sequence_without_items_is_an_error() {
+    // Covers: REQ-VAL-0003
+    // Person Identification Code Sequence is Type 1 in the items of Physician(s) of Record
+    // Identification Sequence (General Study Module, Person Identification Macro).
+    let mut item = Dataset::new();
+    item.insert(DataElement::sequence(
+        tags::PERSON_IDENTIFICATION_CODE_SEQUENCE,
+        vec![],
+    ));
+    let mut dataset = ct();
+    dataset.insert(DataElement::sequence(
+        tags::PHYSICIANS_OF_RECORD_IDENTIFICATION_SEQUENCE,
+        vec![item],
+    ));
+    let report = validate(&dataset);
+    let finding = one_at(&report, "(0008,1049)[0]/(0040,1101)");
+    assert_eq!(finding.rule, Rule::TypeOneEmpty);
+    assert!(
+        finding.message.contains("sequence without items"),
+        "{}",
+        finding.message
+    );
+    assert_eq!(section(finding), Some("C.7.2.1"), "the top-level module");
+}
+
+#[test]
+fn a_type_2_attribute_that_is_absent_is_an_error_and_empty_is_fine() {
+    // Covers: REQ-VAL-0003
+    let report = validate(&ct());
+    let name = one_at(&report, "(0010,0010)");
+    assert_eq!(name.rule, Rule::TypeTwoAbsent);
+    assert_eq!(name.severity, Severity::Error);
+    assert_eq!(name.clause, "PS3.5 §7.4.3");
+    assert_eq!(section(name), Some("C.7.1.1"), "Patient Module");
+
+    let mut dataset = ct();
+    set(&mut dataset, tags::PATIENT_NAME, "");
+    assert!(at(&validate(&dataset), "(0010,0010)").is_empty());
+}
+
+#[test]
+fn a_type_3_attribute_is_never_reported() {
+    // Covers: REQ-VAL-0003
+    // Study Description (0008,1030) is Type 3 in the General Study Module.
+    assert!(at(&validate(&ct()), "(0008,1030)").is_empty());
+    let mut dataset = ct();
+    set(&mut dataset, tags::STUDY_DESCRIPTION, "");
+    assert!(at(&validate(&dataset), "(0008,1030)").is_empty());
+}
+
+#[test]
+fn an_absent_conditional_attribute_is_an_unverified_condition() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    // Planar Configuration (0028,0006) is Type 1C in the Image Pixel Module.
+    let report = validate(&ct());
+    let finding = one_at(&report, "(0028,0006)");
+    assert_eq!(finding.rule, Rule::UnverifiedCondition);
+    assert_eq!(finding.severity, Severity::Info);
+    assert_eq!(finding.clause, "PS3.5 §7.4.2, §7.4.4");
+    assert_eq!(section(finding), Some("C.7.6.3"), "Image Pixel Module");
+    assert!(
+        finding
+            .message
+            .contains("Required if Samples per Pixel (0028,0002)"),
+        "the condition: {}",
+        finding.message
+    );
+}
+
+#[test]
+fn a_present_conditional_attribute_is_checked_for_a_value_only() {
+    // Covers: REQ-VAL-0003
+    let mut dataset = ct();
+    dataset
+        .set_u16s(tags::PLANAR_CONFIGURATION, &[0])
+        .expect("US");
+    assert!(at(&validate(&dataset), "(0028,0006)").is_empty());
+
+    // Present but empty: wrong whether the condition holds or not (PS3.5 §7.4.2).
+    dataset.insert(DataElement::bytes(
+        tags::PLANAR_CONFIGURATION,
+        Vr::Us,
+        Vec::new(),
+    ));
+    let report = validate(&dataset);
+    let finding = one_at(&report, "(0028,0006)");
+    assert_eq!(finding.rule, Rule::TypeOneEmpty);
+    assert_eq!(finding.severity, Severity::Error);
+    assert!(
+        finding.message.contains("Type 1C")
+            && finding.message.contains("when present, needs a value"),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
+fn an_absent_conditional_module_is_an_unverified_condition() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    let report = validate(&ct());
+    let contrast: Vec<&Finding> = report
+        .findings
+        .iter()
+        .filter(|finding| section(finding) == Some("C.7.6.4"))
+        .collect();
+    assert_eq!(contrast.len(), 1, "{contrast:#?}");
+    let finding = contrast[0];
+    assert_eq!(finding.rule, Rule::UnverifiedModuleCondition);
+    assert_eq!(finding.severity, Severity::Info);
+    assert_eq!(finding.clause, "PS3.3 §A.1.3.2");
+    assert!(finding.path.is_empty(), "the data set as a whole");
+    assert!(
+        finding.message.contains("contrast media was used"),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
+fn a_present_conditional_module_is_checked() {
+    // Covers: REQ-VAL-0003
+    // Contrast/Bolus Route (0018,1040), Type 3, makes the Contrast/Bolus Module present; its
+    // Contrast/Bolus Agent (0018,0010) is Type 2.
+    let mut dataset = ct();
+    set(&mut dataset, tags::CONTRAST_BOLUS_ROUTE, "IV");
+    let report = validate(&dataset);
+    let agent = one_at(&report, "(0018,0010)");
+    assert_eq!(agent.rule, Rule::TypeTwoAbsent);
+    assert_eq!(section(agent), Some("C.7.6.4"));
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|f| f.rule == Rule::UnverifiedModuleCondition && section(f) == Some("C.7.6.4"))
+    );
+}
+
+#[test]
+fn an_attribute_a_mandatory_module_shares_does_not_make_a_module_present() {
+    // Covers: REQ-VAL-0003
+    // Modality (0008,0060) is in the General Series Module (M) and the Single-Frame CT Series
+    // Module (C) of the CT Image IOD: present, it says nothing about the latter.
+    let mut dataset = ct();
+    set(&mut dataset, tags::MODALITY, "CT");
+    let report = validate(&dataset);
+    let single_frame: Vec<Rule> = report
+        .findings
+        .iter()
+        .filter(|finding| section(finding) == Some("C.8.2.3"))
+        .map(|finding| finding.rule)
+        .collect();
+    assert_eq!(single_frame, [Rule::UnverifiedModuleCondition]);
+}
+
+#[test]
+fn a_user_option_module_is_checked_when_present_only() {
+    // Covers: REQ-VAL-0003
+    let in_clinical_trial_subject = |report: &Report| -> Vec<String> {
+        report
+            .findings
+            .iter()
+            .filter(|finding| section(finding) == Some("C.7.1.3"))
+            .map(|finding| format!("{} {}", finding.rule, finding.path))
+            .collect()
+    };
+    assert_eq!(
+        in_clinical_trial_subject(&validate(&ct())),
+        Vec::<String>::new()
+    );
+
+    let mut dataset = ct();
+    set(&mut dataset, tags::CLINICAL_TRIAL_SPONSOR_NAME, "Sponsor");
+    let found = in_clinical_trial_subject(&validate(&dataset));
+    for expected in [
+        "V0101 (0012,0020)",
+        "V0103 (0012,0021)",
+        "V0103 (0012,0030)",
+        "V0103 (0012,0031)",
+    ] {
+        assert!(
+            found.iter().any(|f| f == expected),
+            "{expected}: {found:#?}"
+        );
+    }
+    assert!(!found.iter().any(|f| f.ends_with("(0012,0010)")), "present");
+}
+
+#[test]
+fn the_items_of_a_present_sequence_are_checked_with_their_path() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    // Referenced Study Sequence (0008,1110), Type 3 in the General Study Module: its items have
+    // Referenced SOP Class UID and Referenced SOP Instance UID as Type 1.
+    let mut complete = Dataset::new();
+    set(
+        &mut complete,
+        tags::REFERENCED_SOP_CLASS_UID,
+        "1.2.826.0.1.3680043.9.9999.2",
+    );
+    set(&mut complete, tags::REFERENCED_SOP_INSTANCE_UID, "1.2.3");
+    let mut incomplete = Dataset::new();
+    set(&mut incomplete, tags::REFERENCED_SOP_INSTANCE_UID, "1.2.4");
+    let mut dataset = ct();
+    dataset.insert(DataElement::sequence(
+        tags::REFERENCED_STUDY_SEQUENCE,
+        vec![complete, incomplete],
+    ));
+    let report = validate(&dataset);
+    let in_items: Vec<String> = report
+        .findings
+        .iter()
+        .filter(|finding| {
+            finding
+                .path
+                .steps()
+                .first()
+                .is_some_and(|step| step.tag == tags::REFERENCED_STUDY_SEQUENCE)
+        })
+        .map(|finding| format!("{} {}", finding.rule, finding.path))
+        .collect();
+    assert_eq!(in_items, ["V0101 (0008,1110)[1]/(0008,1150)"]);
+
+    let finding = one_at(&report, "(0008,1110)[1]/(0008,1150)");
+    let (items, tag) = finding.path.element_path().expect("an element");
+    assert_eq!(items, [(tags::REFERENCED_STUDY_SEQUENCE, 1)]);
+    assert_eq!(tag, tags::REFERENCED_SOP_CLASS_UID);
+    assert!(dataset.item(tags::REFERENCED_STUDY_SEQUENCE, 1).is_some());
+    assert!(finding.path.get(&dataset).is_none(), "absent");
+}
+
+#[test]
+fn an_attribute_of_several_modules_is_reported_once() {
+    // Covers: REQ-VAL-0003
+    // Samples per Pixel (0028,0002) is Type 1 in both the Image Pixel and the CT Image Module;
+    // Instance Number (0020,0013) Type 2 in the General Image Module and Type 3 in SOP Common.
+    let report = validate(&ct());
+    let samples = one_at(&report, "(0028,0002)");
+    assert_eq!(samples.rule, Rule::TypeOneAbsent);
+    assert_eq!(
+        section(samples),
+        Some("C.7.6.3"),
+        "the first module of the IOD"
+    );
+    assert_eq!(one_at(&report, "(0020,0013)").rule, Rule::TypeTwoAbsent);
+
+    // Image Type (0008,0008) is Type 3 in the General Image Module, Type 1 in the CT Image Module:
+    // the stricter requirement is reported.
+    let image_type = one_at(&report, "(0008,0008)");
+    assert_eq!(image_type.rule, Rule::TypeOneAbsent);
+    assert_eq!(section(image_type), Some("C.8.2.1"));
+}
+
+#[test]
+fn repeating_groups_are_checked_in_each_group_present() {
+    // Covers: REQ-VAL-0003
+    // An overlay in group 6002 makes the Overlay Plane Module present, checked in that group.
+    let mut dataset = ct();
+    dataset
+        .set_u16s(Tag::new(0x6002, 0x0010), &[512])
+        .expect("Overlay Rows");
+    let report = validate(&dataset);
+    let overlay: Vec<String> = report
+        .findings
+        .iter()
+        .filter(|finding| section(finding) == Some("C.9.2"))
+        .map(|finding| format!("{} {}", finding.rule, finding.path))
+        .collect();
+    assert!(
+        overlay.contains(&"V0101 (6002,0011)".to_owned()),
+        "{overlay:#?}"
+    );
+    assert!(
+        overlay.contains(&"V0101 (6002,3000)".to_owned()),
+        "{overlay:#?}"
+    );
+    assert!(
+        !overlay.iter().any(|f| f.contains("(6002,0010)")),
+        "present"
+    );
+    assert!(
+        !overlay.iter().any(|f| f.contains("(6000,")),
+        "no overlay there"
+    );
+    let rows = report
+        .findings
+        .iter()
+        .find(|f| f.path.to_string() == "(6002,0011)");
+    assert!(
+        rows.is_some_and(|f| f.message.starts_with("Overlay Columns (6002,0011)")),
+        "{rows:#?}"
+    );
+
+    // Without an overlay the User Option module is absent.
+    assert!(
+        !validate(&ct())
+            .findings
+            .iter()
+            .any(|finding| section(finding) == Some("C.9.2"))
+    );
+}
+
+#[test]
+fn a_recursive_content_tree_is_walked_by_its_items() {
+    // Covers: REQ-VAL-0003
+    // The content tree of an SR document nests the Document Content Macro in itself (PS3.3
+    // §C.17.3): Value Type (0040,A040) is Type 1 at every level.
+    //
+    // Only Value Type is checked: the tables have lost the conditions of the macros the
+    // Document Content Macro includes per value type ("Include … if and only if Value Type
+    // (0040,A040) is CODE"), so every item also gets findings for the attributes of the value
+    // types it is not, such as Concept Code Sequence (0040,A168). Those are a known limitation,
+    // to go with #248, not what this test is about.
+    let mut leaf = Dataset::new();
+    set(&mut leaf, tags::RELATIONSHIP_TYPE, "CONTAINS");
+    let mut child = Dataset::new();
+    set(&mut child, tags::RELATIONSHIP_TYPE, "CONTAINS");
+    set(&mut child, tags::VALUE_TYPE, "CONTAINER");
+    child.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, vec![leaf]));
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::BASIC_TEXT_SR_STORAGE,
+    );
+    set(&mut dataset, tags::VALUE_TYPE, "CONTAINER");
+    dataset.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, vec![child]));
+
+    let report = validate(&dataset);
+    assert_eq!(report.iod.map(|iod| iod.section), Some("A.35.1"));
+    let value_types: Vec<String> = report
+        .findings
+        .iter()
+        .filter(|f| {
+            f.path
+                .steps()
+                .last()
+                .is_some_and(|s| s.tag == tags::VALUE_TYPE)
+        })
+        .map(|f| format!("{} {}", f.rule, f.path))
+        .collect();
+    assert_eq!(
+        value_types,
+        ["V0101 (0040,A730)[0]/(0040,A730)[0]/(0040,A040)"]
+    );
+}
+
+#[test]
+fn validate_against_takes_the_iod_given() {
+    // Covers: REQ-VAL-0003
+    let ct_iod = iod_for_sop_class(uids::CT_IMAGE_STORAGE).expect("an IOD");
+    let report = validate_against(&Dataset::new(), ct_iod);
+    assert_eq!(report.iod, Some(ct_iod));
+    assert_eq!(one_at(&report, "(0008,0016)").rule, Rule::TypeOneAbsent);
+    assert!(report.has_errors());
+    assert_eq!(report.max_severity(), Some(Severity::Error));
+}
+
+/// Tags of the dictionary's literal entries (`dcmkit_dictionary::entries`): the repeating-group
+/// entries, such as `(60xx,0010)`, are `repeating_entries` and not sampled.
+fn dictionary_tag() -> impl Strategy<Value = Tag> {
+    let entries = dcmkit_dictionary::entries();
+    (0..entries.len()).prop_map(move |index| entries[index].tag)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 2 } else { 64 }))]
+
+    /// Whatever attributes a CT data set holds, empty or not, a finding agrees with what is
+    /// there, each attribute path is reported once, and the report writes valid JSON.
+    #[test]
+    fn findings_agree_with_the_data_set(
+        elements in proptest::collection::vec((dictionary_tag(), any::<bool>()), 0..40)
+    ) {
+        // Covers: REQ-VAL-0003, REQ-VAL-0007
+        let mut dataset = ct();
+        for (tag, empty) in elements {
+            if tag == tags::SOP_CLASS_UID {
+                continue;
+            }
+            let value = if empty { Vec::new() } else { b"1 ".to_vec() };
+            dataset.insert(DataElement::bytes(tag, Vr::Un, value));
+        }
+        let report = validate(&dataset);
+        prop_assert!(report.iod.is_some());
+        let mut paths = std::collections::HashSet::new();
+        for finding in &report.findings {
+            prop_assert_eq!(finding.severity, finding.rule.severity());
+            prop_assert_eq!(finding.clause, finding.rule.clause());
+            prop_assert!(finding.module.is_some());
+            let element = finding.path.get(&dataset);
+            match finding.rule {
+                Rule::TypeOneAbsent | Rule::TypeTwoAbsent | Rule::UnverifiedCondition => {
+                    prop_assert!(element.is_none(), "{}", finding);
+                }
+                Rule::TypeOneEmpty => {
+                    prop_assert!(element.is_some_and(|e| e.value_len() == 0), "{}", finding);
+                }
+                Rule::UnverifiedModuleCondition => prop_assert!(finding.path.is_empty()),
+                _ => prop_assert!(false, "unexpected {}", finding),
+            }
+            if !finding.path.is_empty() {
+                prop_assert!(paths.insert(finding.path.clone()), "twice: {}", finding);
+            }
+        }
+        let json: serde_json::Value = serde_json::from_str(&report.to_json()).expect("JSON");
+        prop_assert_eq!(
+            json["findings"].as_array().map(Vec::len),
+            Some(report.findings.len())
+        );
+    }
+}

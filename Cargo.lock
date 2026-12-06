@@ -214,6 +214,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-validate"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-iod",
+ "dcmkit-object",
+ "dcmkit-parser",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

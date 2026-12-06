@@ -1,0 +1,171 @@
+//! Validation of a DICOM data set against the Information Object Definition of its SOP Class
+//! (PS3.3 Annex A), reported as structured findings (REQ-VAL-0007).
+//!
+//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
+//! `dcmkit::validate`. The IOD, module and attribute tables it checks against are those of
+//! [`dcmkit_iod`].
+//!
+//! [`validate`] finds the IOD from the data set's SOP Class UID (0008,0016)
+//! ([`dcmkit_iod::iod_for_sop_class`]); [`validate_against`] takes the IOD. [`validate_with`] and
+//! [`validate_against_with`] do the same with [`ValidateOptions`], which bound the number of
+//! findings (10 000 by default). Each gives a [`Report`]: the IOD, and a list of [`Finding`]s,
+//! each with
+//! - a stable [`Rule`] identifier, `V` and four digits such as `V0101`;
+//! - a [`Severity`]: error, warning, or info;
+//! - the [`TagPath`] of the attribute concerned, into nested sequence items;
+//! - a message for people;
+//! - the clause of the standard the rule enforces, such as `PS3.5 §7.4.1`;
+//! - the module of the IOD the requirement comes from.
+//!
+//! [`Report::to_json`] writes the report as JSON.
+//!
+//! # What is checked
+//! The presence of attributes by their type (PS3.5 §7.4), in the IOD's Mandatory modules and in
+//! the Conditional and User Option modules the data set holds, nested sequence items included:
+//! a Type 1 attribute absent or empty, a Type 2 attribute absent. The conditions of Type 1C and
+//! 2C attributes and of Conditional modules are the standard's text, not evaluated: an absent
+//! conditional attribute or module is reported as an unverified condition, of severity info. The
+//! rules and their numbers are listed at [`Rule`]; the details of the presence checks are those
+//! of the rules' documentation.
+//!
+//! An attribute that several modules of the IOD list is reported once, with the strictest
+//! finding: a policy of this validator, not a rule of the standard.
+//!
+//! **Known limitation:** the tables have lost the condition of a macro inclusion whose condition
+//! is in its own row, such as "Include Table C.18.2-1 … if and only if Value Type (0040,A040) is
+//! CODE" (PS3.3 Table C.17-5): the attributes of such a macro are checked as if the inclusion
+//! held. Each content item of a Structured Report so gets false findings for the attributes of
+//! the value types it is not, such as Concept Code Sequence (0040,A168) as Type 1. Modelling
+//! those conditions is #248.
+//!
+//! Not checked yet: an attribute of a module the IOD does not include, Value Representations and
+//! multiplicities, value formats, and enumerated values.
+//!
+//! The values are not read, only their lengths: a value left unread by the parser (deferred)
+//! counts as present with its length. A data set that holds its SOP Class UID unread cannot be
+//! matched to an IOD by [`validate`].
+//!
+//! # Examples
+//! ```
+//! use dcmkit_dictionary::{tags, uids};
+//! use dcmkit_object::DatasetBuilder;
+//! use dcmkit_validate::{Rule, Severity, validate};
+//!
+//! let dataset = DatasetBuilder::new()
+//!     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+//!     .sop_instance_uid("1.2.826.0.1.3680043.9.9999.1")
+//!     .patient_id("12345")
+//!     .build()?;
+//! let report = validate(&dataset);
+//! assert_eq!(report.iod.map(|iod| iod.name), Some("CT Image IOD"));
+//!
+//! // Patient's Name is Type 2 in the Patient Module, which the CT Image IOD requires.
+//! let name = report
+//!     .findings
+//!     .iter()
+//!     .find(|f| f.path.to_string() == "(0010,0010)")
+//!     .expect("reported");
+//! assert_eq!(name.rule, Rule::TypeTwoAbsent);
+//! assert_eq!(name.severity, Severity::Error);
+//! assert_eq!(name.clause, "PS3.5 §7.4.3");
+//! assert_eq!(name.module.map(|m| m.section), Some("C.7.1.1"));
+//! assert!(report.to_json().contains(r#""rule":"V0103""#));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod collect;
+mod finding;
+mod json;
+mod options;
+mod presence;
+mod report;
+
+use dcmkit_core::Vr;
+use dcmkit_dictionary::{UidType, tags};
+use dcmkit_iod::{Iod, iod_for_sop_class};
+use dcmkit_object::{Dataset, trim_padding};
+
+pub use finding::{Finding, PathStep, Rule, Severity, TagPath};
+pub use options::ValidateOptions;
+pub use report::Report;
+
+use crate::collect::Collector;
+
+/// Validates `dataset` against the IOD its SOP Class UID (0008,0016) names
+/// ([`dcmkit_iod::iod_for_sop_class`]), with the default [`ValidateOptions`].
+///
+/// When the data set has no readable SOP Class UID the report has one [`Rule::NoSopClass`]
+/// finding, an error; when the UID names no IOD of the tables (a retired, private or non-storage
+/// SOP Class), one [`Rule::UnknownSopClass`] finding, a warning. Either way the report's `iod` is
+/// `None` and nothing else is checked.
+#[must_use]
+pub fn validate(dataset: &Dataset<'_>) -> Report {
+    validate_with(dataset, &ValidateOptions::default())
+}
+
+/// [`validate`], with `options`.
+#[must_use]
+pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions) -> Report {
+    let path = TagPath::element(tags::SOP_CLASS_UID);
+    let mut found = Collector::new(*options);
+    let uid = match sop_class(dataset) {
+        Ok(uid) => uid,
+        Err(problem) => {
+            let message =
+                format!("SOP Class UID (0008,0016) {problem}: no IOD to validate against");
+            found.push(Finding::new(Rule::NoSopClass, path, message));
+            return Report::new(None, found.into_findings());
+        }
+    };
+    if let Some(iod) = iod_for_sop_class(uid) {
+        return validate_against_with(dataset, iod, options);
+    }
+    let known = dcmkit_dictionary::uid(uid).filter(|entry| entry.kind == UidType::SopClass);
+    let what = match known {
+        Some(entry) if entry.retired => format!("the retired SOP Class {}", entry.name),
+        Some(entry) => format!(
+            "the SOP Class {}, which stores no composite IOD",
+            entry.name
+        ),
+        None => "no SOP Class of the standard".to_owned(),
+    };
+    let message = format!(
+        "SOP Class UID (0008,0016) {uid} is {what}: no IOD of PS3.3 {} to validate against",
+        dcmkit_dictionary::EDITION
+    );
+    found.push(Finding::new(Rule::UnknownSopClass, path, message));
+    Report::new(None, found.into_findings())
+}
+
+/// Validates `dataset` against `iod`, whatever its SOP Class UID says, with the default
+/// [`ValidateOptions`].
+#[must_use]
+pub fn validate_against(dataset: &Dataset<'_>, iod: &'static Iod) -> Report {
+    validate_against_with(dataset, iod, &ValidateOptions::default())
+}
+
+/// [`validate_against`], with `options`.
+#[must_use]
+pub fn validate_against_with(
+    dataset: &Dataset<'_>,
+    iod: &'static Iod,
+    options: &ValidateOptions,
+) -> Report {
+    let mut found = Collector::new(*options);
+    presence::check(dataset, iod, &mut found);
+    Report::new(Some(iod), found.into_findings())
+}
+
+/// The SOP Class UID of `dataset`, its padding removed, or what is wrong with it.
+fn sop_class<'d>(dataset: &'d Dataset<'_>) -> Result<&'d str, &'static str> {
+    let element = dataset.get(tags::SOP_CLASS_UID).ok_or("is absent")?;
+    let bytes = element
+        .value_bytes()
+        .ok_or("holds no value that can be read: a sequence, or a value not read yet")?;
+    let bytes = trim_padding(Vr::Ui, bytes).unwrap_or(bytes);
+    let uid = std::str::from_utf8(bytes).map_err(|_| "is not text")?;
+    if uid.is_empty() {
+        return Err("is empty");
+    }
+    Ok(uid)
+}
