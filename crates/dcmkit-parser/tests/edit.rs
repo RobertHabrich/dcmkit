@@ -8,8 +8,8 @@ use dcmkit_encoding::{
 };
 use dcmkit_object::{ByteRange, DataElement, Dataset, DeferredValue, EncapsulatedPixelData, Value};
 use dcmkit_parser::{
-    Edit, EditError, EditOptions, Limits, ParseError, PathStep, ReadOptions, TagPath, edit_file,
-    edit_file_with, read_file,
+    Edit, EditError, EditOptions, Limits, ParseError, PathStep, ReadOptions, TagPath, TokenError,
+    edit_file, edit_file_with, read_file,
 };
 
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -1839,5 +1839,404 @@ fn a_part10_file_is_edited_as_before_whatever_allow_raw_and_the_transfer_syntax_
                 }
             }
         }
+    }
+}
+
+// ---- Damaged File Meta Information (REQ-DEID-0005) ----------------------------------------------
+
+/// Media Storage SOP Class UID (0002,0002) holding `uid`, in `enc`.
+fn class_element(enc: Enc, uid: &[u8]) -> Vec<u8> {
+    enc.element(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, uid)
+}
+
+/// Transfer Syntax UID (0002,0010) naming `uid`, in `enc`, NUL-padded to even length.
+fn ts_element(enc: Enc, uid: &str) -> Vec<u8> {
+    let mut value = uid.as_bytes().to_vec();
+    if value.len() % 2 == 1 {
+        value.push(0);
+    }
+    enc.element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, &value)
+}
+
+/// Implementation Version Name (0002,0013) as [`version`] inserts it, in `enc`.
+fn version_element(enc: Enc) -> Vec<u8> {
+    enc.element(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"EDITED")
+}
+
+/// A Part-10 file of the File Preamble, `DICM`, then `meta` and `dataset` exactly as given.
+fn with_meta(meta: &[u8], dataset: &[u8]) -> Vec<u8> {
+    [&[0; 128][..], b"DICM", meta, dataset].concat()
+}
+
+/// The data set of the damaged files: Patient's Name, in `enc`.
+fn doe(enc: Enc) -> Vec<u8> {
+    enc.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN")
+}
+
+/// An edit of the data set that shrinks it by four bytes.
+fn anon() -> Edit<'static> {
+    Edit::replace(
+        at(tags::PATIENT_NAME),
+        bytes(tags::PATIENT_NAME, Vr::Pn, b"ANON"),
+    )
+}
+
+/// Two edits of the File Meta Information that grow it by sixteen bytes: Media Storage SOP Class
+/// UID replaced by a longer one, and Implementation Version Name inserted after the Transfer
+/// Syntax UID.
+fn meta_edits() -> [Edit<'static>; 2] {
+    [
+        Edit::replace_meta(
+            at(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+            bytes(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4\0"),
+        ),
+        Edit::insert_meta(
+            TagPath::default(),
+            bytes(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"EDITED"),
+        ),
+    ]
+}
+
+/// The group-0002 elements of the damaged files after the Group Length, in `enc`, as read, and as
+/// [`meta_edits`] leave them.
+fn meta_before_and_after(enc: Enc) -> (Vec<u8>, Vec<u8>) {
+    let ts = ts_element(enc, uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    let before = [class_element(enc, b"1.2.3\0"), ts.clone()].concat();
+    let after = [class_element(enc, b"1.2.3.4\0"), ts, version_element(enc)].concat();
+    (before, after)
+}
+
+#[test]
+fn a_wrong_meta_group_length_is_adjusted_by_the_change_and_stays_as_wrong() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    let (elements, edited_elements) = meta_before_and_after(LE);
+    let dataset = doe(LE);
+    // Too small, so that the Transfer Syntax UID straddles the end it gives, as some files have
+    // it; too large, so that the end falls inside the data set's first element.
+    for off in [-4, 2] {
+        let wrong = len(&elements).checked_add_signed(off).expect("fits");
+        let file = with_meta(
+            &[LE.group_length(0x0002, wrong), elements.clone()].concat(),
+            &dataset,
+        );
+        let start = file.len() - dataset.len();
+        assert_eq!(edit(&file, &[]), Ok(file.clone()), "off by {off}");
+        assert_eq!(
+            edit(&file, &[anon()]),
+            Ok([
+                &file[..start],
+                &LE.element(tags::PATIENT_NAME, Vr::Pn, b"ANON")
+            ]
+            .concat()),
+            "off by {off}"
+        );
+        let expected = [
+            &file[..140],
+            &(wrong + 16).to_le_bytes()[..],
+            &edited_elements,
+            &dataset,
+        ]
+        .concat();
+        assert_eq!(edit(&file, &meta_edits()), Ok(expected), "off by {off}");
+    }
+
+    // Too large by exactly the data set's first element, the group reads up to where the Group
+    // Length says: the File Meta Information ends there, as in every file not damaged, and the
+    // element is in it.
+    let study_date = LE.element(tags::STUDY_DATE, Vr::Da, b"20260101");
+    let swallowing = len(&elements) + len(&dataset);
+    let file = with_meta(
+        &[LE.group_length(0x0002, swallowing), elements].concat(),
+        &[dataset, study_date].concat(),
+    );
+    assert_eq!(
+        edit(&file, &[anon()]),
+        Err(EditError::NotFound {
+            path: at(tags::PATIENT_NAME)
+        })
+    );
+    let in_meta = Edit::replace_meta(at(tags::PATIENT_NAME), pn(b"ANON"));
+    assert!(edit(&file, &[in_meta]).is_ok());
+}
+
+#[test]
+fn a_meta_group_length_ending_between_elements_or_at_the_end_is_laid_out_as_before() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    let (elements, _) = meta_before_and_after(LE);
+    let version = version_element(LE);
+    let dataset = doe(LE);
+
+    // Too small by exactly the last group-0002 element: the group reads up to where the Group
+    // Length says, so the File Meta Information ends there, as it always has, and the element
+    // left over is the data set's first.
+    let file = with_meta(
+        &[LE.group_length(0x0002, len(&elements)), elements.clone()].concat(),
+        &[version.clone(), dataset.clone()].concat(),
+    );
+    let start = 144 + elements.len();
+    assert_eq!(edit(&file, &[]), Ok(file.clone()));
+    let anonymous = LE.element(tags::PATIENT_NAME, Vr::Pn, b"ANON");
+    assert_eq!(
+        edit(&file, &[anon()]),
+        Ok([&file[..start], &version, &anonymous].concat())
+    );
+    let renamed = Edit::replace(
+        at(tags::IMPLEMENTATION_VERSION_NAME),
+        bytes(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"OTHER "),
+    );
+    let other = LE.element(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"OTHER ");
+    assert_eq!(
+        edit(&file, &[renamed]),
+        Ok([&file[..start], &other, &dataset].concat())
+    );
+    let into_dataset = Edit::insert(
+        TagPath::default(),
+        bytes(tags::PRIVATE_INFORMATION_CREATOR_UID, Vr::Ui, b"1.2.3\0"),
+    );
+    assert_eq!(
+        edit(&file, &[into_dataset]),
+        Err(EditError::InvalidPath {
+            path: TagPath::default()
+        })
+    );
+
+    // Ending exactly at the end of the input: an empty data set.
+    let file = with_meta(
+        &[LE.group_length(0x0002, len(&elements)), elements.clone()].concat(),
+        &[],
+    );
+    assert_eq!(edit(&file, &[]), Ok(file.clone()));
+    let [_, insert_version] = meta_edits();
+    assert_eq!(
+        edit(&file, &[insert_version]),
+        Ok([
+            &file[..140],
+            &(len(&elements) + len(&version)).to_le_bytes()[..],
+            &elements,
+            &version,
+        ]
+        .concat())
+    );
+    let appended = Edit::insert(TagPath::default(), pn(b"ANON"));
+    assert_eq!(
+        edit(&file, &[appended]),
+        Ok([&file[..], &anonymous].concat())
+    );
+}
+
+#[test]
+fn a_missing_meta_group_length_is_not_created() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    let (elements, edited_elements) = meta_before_and_after(LE);
+    let dataset = doe(LE);
+    let file = with_meta(&elements, &dataset);
+    let start = file.len() - dataset.len();
+    assert_eq!(edit(&file, &[]), Ok(file.clone()));
+    assert_eq!(
+        edit(&file, &[anon()]),
+        Ok([
+            &file[..start],
+            &LE.element(tags::PATIENT_NAME, Vr::Pn, b"ANON")
+        ]
+        .concat())
+    );
+    assert_eq!(
+        edit(&file, &meta_edits()),
+        Ok([&file[..132], &edited_elements, &dataset].concat())
+    );
+}
+
+#[test]
+fn a_meta_in_implicit_vr_is_edited_in_implicit_vr() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    let (elements, edited_elements) = meta_before_and_after(IM);
+    let group_length = len(&elements);
+    // A data set in the transfer syntax the group names, Explicit VR Little Endian.
+    let dataset = doe(LE);
+    let file = with_meta(
+        &[IM.group_length(0x0002, group_length), elements].concat(),
+        &dataset,
+    );
+    let start = file.len() - dataset.len();
+    assert_eq!(edit(&file, &[]), Ok(file.clone()));
+    assert_eq!(
+        edit(&file, &[anon()]),
+        Ok([
+            &file[..start],
+            &LE.element(tags::PATIENT_NAME, Vr::Pn, b"ANON")
+        ]
+        .concat())
+    );
+    let expected = [
+        &file[..140],
+        &(group_length + 16).to_le_bytes()[..],
+        &edited_elements,
+        &dataset,
+    ]
+    .concat();
+    assert_eq!(edit(&file, &meta_edits()), Ok(expected));
+}
+
+#[test]
+fn a_damaged_meta_keeps_its_protections() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    let (explicit, _) = meta_before_and_after(LE);
+    let (implicit, _) = meta_before_and_after(IM);
+    let files = [
+        with_meta(
+            &[
+                LE.group_length(0x0002, len(&explicit) - 4),
+                explicit.clone(),
+            ]
+            .concat(),
+            &doe(LE),
+        ),
+        with_meta(&explicit, &doe(LE)),
+        with_meta(
+            &[IM.group_length(0x0002, len(&implicit)), implicit].concat(),
+            &doe(LE),
+        ),
+    ];
+    for file in &files {
+        for protected in [
+            tags::TRANSFER_SYNTAX_UID,
+            tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        ] {
+            assert_eq!(
+                edit(file, &[Edit::remove_meta(at(protected))]),
+                Err(EditError::ProtectedElement {
+                    path: at(protected)
+                })
+            );
+        }
+        let into_meta = Edit::insert_meta(TagPath::default(), pn(b"ANON"));
+        assert_eq!(
+            edit(file, &[into_meta]),
+            Err(EditError::InvalidPath {
+                path: TagPath::default()
+            })
+        );
+        let into_dataset = Edit::insert(
+            TagPath::default(),
+            bytes(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"EDITED"),
+        );
+        assert_eq!(
+            edit(file, &[into_dataset]),
+            Err(EditError::InvalidPath {
+                path: TagPath::default()
+            })
+        );
+    }
+}
+
+#[test]
+fn a_meta_naming_no_transfer_syntax_is_edited_only_given_one() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    let class = class_element(LE, b"1.2.3\0");
+    let empty_ts = LE.element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, b"");
+    for (ts, enc) in [(IMPLICIT, IM), (EXPLICIT, LE)] {
+        let dataset = doe(enc);
+        let anonymous = enc.element(tags::PATIENT_NAME, Vr::Pn, b"ANON");
+        // No Transfer Syntax UID, an empty one, and no File Meta Information at all.
+        for (meta, uid) in [
+            (
+                [LE.group_length(0x0002, len(&class)), class.clone()].concat(),
+                None,
+            ),
+            (
+                [
+                    LE.group_length(0x0002, len(&class) + len(&empty_ts)),
+                    class.clone(),
+                    empty_ts.clone(),
+                ]
+                .concat(),
+                Some(String::new()),
+            ),
+            (Vec::new(), None),
+        ] {
+            let file = with_meta(&meta, &dataset);
+            let start = file.len() - dataset.len();
+            let refused = Err(EditError::Read(ParseError::UnsupportedTransferSyntax {
+                offset: 132,
+                uid: uid.clone(),
+            }));
+            assert_eq!(edit(&file, &[]), refused, "{ts:?}, {uid:?}");
+            assert_eq!(edit(&file, &[anon()]), refused, "{ts:?}, {uid:?}");
+            for read in [options(), raw()] {
+                let given = edit_file_with(&file, &[anon()], &read, &edit_options(Some(ts)));
+                assert_eq!(
+                    given,
+                    Ok([&file[..start], &anonymous].concat()),
+                    "{ts:?}, {uid:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_meta_naming_an_unsupported_transfer_syntax_is_refused_whatever_is_given() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    // A private transfer syntax, Implicit VR Big Endian, in a group in Implicit VR, as some old
+    // files have it.
+    let private = "1.2.840.113619.5.2";
+    let elements = [class_element(IM, b"1.2.3\0"), ts_element(IM, private)].concat();
+    let file = with_meta(
+        &[IM.group_length(0x0002, len(&elements)), elements].concat(),
+        &doe(IM),
+    );
+    let refused = Err(EditError::Read(ParseError::UnsupportedTransferSyntax {
+        offset: 132,
+        uid: Some(private.into()),
+    }));
+    for given in [None, Some(IMPLICIT)] {
+        let edited = edit_file_with(&file, &[anon()], &options(), &edit_options(given));
+        assert_eq!(edited, refused, "{given:?}");
+    }
+}
+
+#[test]
+fn a_damaged_meta_whose_end_is_not_found_is_refused() {
+    // Covers: REQ-PARSE-0014, REQ-DEID-0005
+    let class = class_element(LE, b"1.2.3\0");
+    let uid = ts_element(LE, uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    // No Group Length, and the Transfer Syntax UID cut short by the end of the input.
+    let cut = with_meta(
+        &[class.clone(), uid[..uid.len() - 2].to_vec()].concat(),
+        &[],
+    );
+    // A Group Length too small, and an element straddling its end whose VR is no VR.
+    let mut unreadable = uid.clone();
+    unreadable[4..6].copy_from_slice(b"\0\0");
+    let unreadable = with_meta(
+        &[
+            LE.group_length(0x0002, len(&class) + 2),
+            class.clone(),
+            unreadable,
+        ]
+        .concat(),
+        &doe(LE),
+    );
+    // In Implicit VR, an element whose length runs past the end of the input.
+    let mut implicit = [
+        class_element(IM, b"1.2.3\0"),
+        ts_element(IM, uids::IMPLICIT_VR_LITTLE_ENDIAN),
+    ]
+    .concat();
+    let long = len(&implicit) + 100;
+    implicit.splice(4..8, long.to_le_bytes());
+    let past_end = with_meta(&implicit, &doe(IM));
+    // Each refused where reading stopped: at the element that does not read.
+    for (file, offset, source) in [
+        (cut, 146, DecodeError::UnexpectedEof),
+        (unreadable, 158, DecodeError::UnknownVr([0, 0])),
+        (past_end, 132, DecodeError::UnexpectedEof),
+    ] {
+        let refused = Err(EditError::Read(ParseError::Token(TokenError::Decode {
+            offset,
+            source,
+        })));
+        assert_eq!(edit(&file, &[anon()]), refused);
+        assert_eq!(edit(&file, &meta_edits()), refused);
     }
 }
