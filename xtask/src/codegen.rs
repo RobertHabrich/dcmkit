@@ -828,6 +828,17 @@ mod tests {
         Vm, constant_name, fmt_pattern, is_valid_uid, parse_tag, parse_uid_row, parse_vm, parse_vrs,
     };
 
+    /// The whole generator, run over the vendored standard in memory, reproduces the checked-in
+    /// tables: what `cargo xtask codegen --check` proves in CI, here also under the coverage run,
+    /// which otherwise sees the table readers only through their unit tests.
+    #[test]
+    fn regenerating_reproduces_the_checked_in_tables() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("xtask lives in the workspace root");
+        assert_eq!(super::generate(root, true), Ok(()));
+    }
+
     #[test]
     fn parses_literal_and_placeholder_tags() {
         assert_eq!(parse_tag("(0010,0010)"), Some((0x0010_0010, 0xFFFF_FFFF)));
