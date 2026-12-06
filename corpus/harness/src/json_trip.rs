@@ -1,6 +1,7 @@
 //! The DICOM JSON Model both ways (REQ-OBJ-0013, REQ-OBJ-0015): a file's data set is encoded
 //! leniently and [lossless](Json::lossless), decoded back, and compared element by element, and
-//! the decoded data set must encode to the same text again.
+//! the decoded data set must encode to the same text again. Each text is decoded from the text
+//! and read from an `io::Read`, which must come to the same.
 //!
 //! The lossless trip is the one `expect.json` states. Lossless, text that does not decode in its
 //! character set (`InvalidText`, `UnsupportedCharacterSet`) and a binary value of partial length
@@ -122,7 +123,7 @@ pub fn run(set: &Dataset<'_>) -> Findings {
             return findings;
         }
     };
-    match JsonDecoder::new().dataset(&text) {
+    match decode(&text, &mut findings.problems) {
         Ok(decoded) => {
             findings
                 .problems
@@ -153,7 +154,7 @@ pub fn run(set: &Dataset<'_>) -> Findings {
                     return findings;
                 }
             };
-            match JsonDecoder::new().dataset(&text) {
+            match decode(&text, &mut findings.problems) {
                 Ok(decoded) => {
                     findings.problems.extend(
                         compare(Mode::Lossless, &clean, &decoded, &[], &mut Vec::new()).err(),
@@ -178,13 +179,16 @@ fn default_mode(set: &Dataset<'_>, inline: &[At], exempt: &[At]) -> Vec<String> 
         Ok(text) => text,
         Err(problem) => return vec![problem],
     };
-    let decoded = match JsonDecoder::new().dataset(&text) {
+    let mut problems = Vec::new();
+    let decoded = match decode(&text, &mut problems) {
         Ok(decoded) => decoded,
         // The lossless trip fails on it too, and reports it.
-        Err(error) if on_exempt(&error, exempt) => return Vec::new(),
-        Err(error) => return vec![format!("DICOM JSON (default) decoding: {error}")],
+        Err(error) if on_exempt(&error, exempt) => return problems,
+        Err(error) => {
+            problems.push(format!("DICOM JSON (default) decoding: {error}"));
+            return problems;
+        }
     };
-    let mut problems = Vec::new();
     let both: Vec<At> = inline.iter().chain(exempt).cloned().collect();
     problems.extend(
         compare(Mode::Default, set, &decoded, &both, &mut Vec::new())
@@ -215,6 +219,30 @@ fn default_mode(set: &Dataset<'_>, inline: &[At], exempt: &[At]) -> Vec<String> 
             .map(|problem| problem.replacen("DICOM JSON:", "DICOM JSON (default):", 1)),
     );
     problems
+}
+
+/// Decodes `text`, and checks that [reading](JsonDecoder::read_dataset) it from an `io::Read`
+/// decodes it the same, or fails the same, adding a problem to `problems` if not.
+fn decode(text: &str, problems: &mut Vec<String>) -> Result<Dataset<'static>, DecodeError> {
+    let decoded = JsonDecoder::new().dataset(text);
+    let read = JsonDecoder::new().read_dataset(text.as_bytes());
+    let same = match (&decoded, &read) {
+        (Ok(decoded), Ok(read)) => decoded == read,
+        (Err(decoded), Err(read)) => format!("{decoded:?}") == format!("{read:?}"),
+        _ => false,
+    };
+    if !same {
+        let describe = |result: &Result<Dataset<'static>, DecodeError>| match result {
+            Ok(_) => "a data set".to_owned(),
+            Err(error) => error.to_string(),
+        };
+        problems.push(format!(
+            "DICOM JSON: read from an io::Read, the text decodes to {} instead of {}",
+            describe(&read),
+            describe(&decoded)
+        ));
+    }
+    decoded
 }
 
 /// Which encoding a trip takes.
