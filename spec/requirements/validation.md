@@ -40,7 +40,7 @@ the same way the dictionary is generated from PS3.6.
 - statement: The validator shall report a value outside the enumerated values specified for an attribute in PS3.3 as an error, and a value outside the defined terms as a warning, for every attribute whose enumerated values are machine-extractable from the pinned source.
 
 ## REQ-VAL-0007 — Structured findings
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.3, PS3.5 (as cited by each rule)
 - statement: Each validation finding shall carry a stable rule identifier, a severity (error, warning, info), the tag path of the offending element, a message, and the PS3.x clause the rule enforces, and shall be serializable to JSON.
