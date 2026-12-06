@@ -2037,6 +2037,24 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
     }
 }
 
+/// Whether the `Value` form loses bytes of a value of the PN field `bytes` in a data set of
+/// `charset`, decoded and its padding trimmed: a component group that ends with a space before
+/// one of the first two `=` (PS3.5 Table 6.2-1, PN), or an empty last group after one of them
+/// (PS3.5 §6.2), which lossless keeps; beyond them `=` is phonetic text. `None` if a value does
+/// not decode under `charset`. Written apart from the encoder's check, to test it.
+fn name_loses_bytes(bytes: &[u8], charset: SpecificCharacterSet) -> Option<bool> {
+    let mut loses = false;
+    for value in charset.split_values(Vr::Pn, bytes).unwrap_or_default() {
+        let text = charset.decode(value).ok()?;
+        let groups: Vec<&str> = text.trim_end_matches(' ').splitn(3, '=').collect();
+        if let [before @ .., last] = &groups[..] {
+            loses |= before.iter().any(|group| group.ends_with(' '))
+                || (!before.is_empty() && last.is_empty());
+        }
+    }
+    Some(loses)
+}
+
 /// Whether two value fields of `vr` in a data set of `charset` hold the same values as the model
 /// carries them.
 fn same_field(vr: Vr, original: &[u8], decoded: &[u8], charset: SpecificCharacterSet) -> bool {
@@ -2427,7 +2445,7 @@ proptest! {
         // Component groups with leading, inner and trailing spaces, groups of spaces only, and
         // more than three groups: the trailing spaces of a group are insignificant (PS3.5
         // Table 6.2-1, PN), so a name decodes to the same name, and encodes the same again, by
-        // default and strictly.
+        // default and strictly; lossless keeps them, writing such a name whole.
         let mut set = Dataset::new();
         if let Some(term) = CHARSETS[charset] {
             set.insert(DataElement::bytes(
@@ -2441,8 +2459,23 @@ proptest! {
             .map(|pieces| encode_lossy(&pieces.concat(), CHARSETS[charset], Vr::Pn))
             .collect::<Vec<_>>()
             .join(&b'\\');
-        set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, pad(Vr::Pn, field)));
+        let field = pad(Vr::Pn, field);
+        set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, field.clone()));
         round_trip(&set)?;
+
+        // Lossless keeps those spaces and empty trailing groups: such a name, and only such a
+        // name, is written whole and comes back byte for byte; the decoded data set encodes to
+        // the same text (`trip`). (Under a character set that does not decode here, only the
+        // first.)
+        let (text, decoded) = trip(&set, true);
+        let back = decoded.get(tags::PATIENT_NAME).and_then(DataElement::value_bytes);
+        let whole = text.contains("InlineBinary");
+        if whole {
+            prop_assert_eq!(back, Some(&field[..]), "{}", text);
+        }
+        if let Some(loses) = name_loses_bytes(&field, set.character_set()) {
+            prop_assert_eq!(whole, loses, "{:?}: {}", field, text);
+        }
     }
 
     #[test]
@@ -2576,6 +2609,12 @@ proptest! {
                     prop_assert!(
                         same_field(element.vr, x, y, original.character_set()),
                         "{} {:?} {:?}: {}", element.tag, x, y, text
+                    );
+                    // Lossless writes whole a name the `Value` form loses bytes of.
+                    prop_assert!(
+                        element.vr != Vr::Pn
+                            || name_loses_bytes(x, original.character_set()) != Some(true),
+                        "{} {:?}: {}", element.tag, x, text
                     );
                 }
             }

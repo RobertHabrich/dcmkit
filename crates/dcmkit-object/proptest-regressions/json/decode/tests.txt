@@ -11,3 +11,5 @@ cc 2b226e30b548e0b7ace7dc90fb7d67789125c3d39c0962224c310f50653c9dc6 # shrinks to
 cc a57b2ce7585f8ad41a2ee01663b0f94025891c7143ab663946c7faa0ae6d2f96 # shrinks to charset = 6, fields = [], nested = [(3098614403556133109, [27, 36, 66, 92, 92])]
 cc 3bc8b0e2c591e3e59482bbc73e13ee18021978547dc1e8b34c0a8ebd5d76c769 # shrinks to charset = 6, fields = [(16240637234798570488, [27, 36, 66])], nested = []
 cc aef39b4a5b1820b51959575471255bc3244acfdf55e986e17ed6793dbf0f91f0 # shrinks to charset = 0, values = [[" ", "="]]
+cc 933c35d3441ab561c42e9d4df4a3523987a4b47818ff39ac8a586f66bc25b8ec # shrinks to charset = 0, values = [[" ", "=", "A"]]
+cc 50e014ed71fa9f36ea8172fcb25deaa33f9eb1df4691726c8838c2d9f5f207d8 # shrinks to charset = 0, values = [["=", "=", "="]]

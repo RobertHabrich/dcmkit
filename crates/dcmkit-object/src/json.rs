@@ -35,7 +35,8 @@
 //! `Value` can carry, are written as `UN` with their value field as
 //! `InlineBinary` (PS3.18 §F.2.2, §F.2.7) and come back as such, their bytes kept but not their
 //! VR; [`Json::lossless`] keeps the VR as well, departing from §F.2.2, and empty trailing PN
-//! component groups too (see [Values the model cannot carry](Json#values-the-model-cannot-carry)).
+//! component groups and the spaces before a group delimiter too (see
+//! [Values the model cannot carry](Json#values-the-model-cannot-carry)).
 //! The exception is a sequence item encoded on its own: the Specific Character Set it inherited
 //! from its enclosing data set is not part of the JSON, so its text is encoded in the default
 //! repertoire when decoded, and text beyond it fails with [`Malformed::Unencodable`].
@@ -271,11 +272,11 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written but for its
 ///   trailing spaces, which PS3.5 Table 6.2-1 (PN, §6.2) considers insignificant, as at the end
 ///   of the value: `A =B` is `{"Alphabetic":"A","Ideographic":"B"}`, and `A ^B` keeps its space.
-///   Those spaces are lost, `A =B` decodes as `A=B`, in [`lossless`](Self::lossless) mode too
-///   but for a value that ends with an empty group (`A =`), which it writes whole. A value
-///   whose groups are all empty (`=`, `==`, or spaces around `=`) is an empty value, since
-///   trailing null component groups and their delimiters may be omitted (PS3.5 §6.2), as is one
-///   of escape sequences alone (see [empty values](#values)).
+///   Those spaces are lost, `A =B` decodes as `A=B`, except in [`lossless`](Self::lossless)
+///   mode, which writes such a field whole. A value whose groups are all empty (`=`, `==`, or
+///   spaces around `=`) is an empty value, since trailing null component groups and their
+///   delimiters may be omitted (PS3.5 §6.2), as is one of escape sequences alone (see
+///   [empty values](#values)).
 /// - **Numbers**: DS and IS as JSON numbers (Table F.2.3-1), written from their text so that no
 ///   digit is lost — `+1.50E+02` as `1.50E+02`, `.5` as `0.5`; US, SS, UL, SL, FL and FD as
 ///   JSON numbers, a float in the shortest form that reads back as the same value. SV and UV
@@ -333,7 +334,8 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///
 /// With [`lossless`](Self::lossless), the same elements keep their own VR,
 /// `{"vr":"LO","InlineBinary":"…"}`, and so does a PN field with a value that ends with an empty
-/// component group; [`JsonDecoder`] reads them back byte for byte. That departs from §F.2.2,
+/// component group or has a group that ends with spaces before a `=`; [`JsonDecoder`] reads
+/// them back byte for byte. That departs from §F.2.2,
 /// which allows `InlineBinary` only for OB, OD, OF, OL, OV, OW and UN. Strict mode, which takes
 /// precedence, fails on the reasons above with or without it, and on every escape sequence of
 /// a set (0008,0005) does not declare.
@@ -428,9 +430,17 @@ impl<'a> Json<'a> {
     /// ([`Reason::UndeclaredCharacterSet`]), or whose binary value field is not a whole number of
     /// values ([`Reason::LengthNotMultiple`]) is written as `InlineBinary` (§F.2.7) of its value
     /// field as stored, under its own VR instead of the `UN` of the default. So is a PN field
-    /// one of whose values, its padding trimmed, ends with a component group delimiter `=`
-    /// (PS3.5 §6.2.1): the trailing empty groups that the `Value` form leaves out, `=`, `==` and
-    /// `=\=` included, which by default have no `Value` at all.
+    /// one of whose values, its padding trimmed, ends with an empty component group after one
+    /// of its first two delimiters `=` (PS3.5 §6.2.1): the trailing empty groups that the
+    /// `Value` form leaves out, `=`, `==` and `=\=` included, which by default have no `Value`
+    /// at all. So is one with a group that ends with spaces before one of those delimiters
+    /// (`A =B`): the `Value` form leaves out the trailing spaces of a group, which PS3.5
+    /// Table 6.2-1 (PN) considers insignificant. Beyond the second delimiter, `=` is text of
+    /// the phonetic group, which the `Value` form keeps (`A=B=C=`).
+    ///
+    /// Padding is not kept: the trailing spaces at the end of each value, and the leading
+    /// spaces AE and CS drop, are gone as by default. Lossless keeps every value's characters,
+    /// not its padding.
     ///
     /// **This departs from PS3.18 §F.2.2**, which allows `InlineBinary` for OB, OD, OF, OL, OV,
     /// OW and UN only: a consumer that follows it to the letter rejects these attributes.
@@ -807,7 +817,8 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     /// number of values — goes as
     /// `InlineBinary`: under `UN`, which §F.2.2 allows it for, or in lossless mode under its own
     /// VR. Strictly, those fail where the values are written, as before. In lossless mode, a PN
-    /// field with a value that ends with an empty component group goes under PN too.
+    /// field the `Value` form loses bytes of — a value that ends with an empty component group,
+    /// or with a group that ends with spaces before a `=` — goes under PN too.
     fn raw_form(
         &self,
         element: &DataElement<'_>,
@@ -818,17 +829,21 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         if !self.strict && !carries(vr, bytes, charset) {
             return Ok(Some(if self.lossless { vr } else { Vr::Un }));
         }
-        if self.lossless && vr == Vr::Pn && self.empty_last_group(element, bytes, charset)? {
+        if self.lossless && vr == Vr::Pn && self.groups_lose_bytes(element, bytes, charset)? {
             return Ok(Some(Vr::Pn));
         }
         Ok(None)
     }
 
-    /// Whether one of the values of the PN field `bytes`, its padding trimmed, ends with the
-    /// component group delimiter `=` (PS3.5 §6.2.1), which the `Value` form drops. Every value is
-    /// decoded, and in strict mode checked as [`person_name`](Self::person_name) checks it, so
-    /// that strict mode fails here as it would when writing the values.
-    fn empty_last_group(
+    /// Whether the `Value` form loses bytes of one of the values of the PN field `bytes`: one
+    /// that, its padding trimmed, ends with an empty component group after a delimiter `=`
+    /// (PS3.5 §6.2.1), which it drops, or that has a group ending with spaces before a
+    /// delimiter, whose trailing spaces it drops ([`name_groups`]). Only the first two `=` are
+    /// delimiters: beyond them `=` is text of the phonetic group, which it keeps (`===`,
+    /// `A=B=C=`). Every value is decoded, and in
+    /// strict mode checked as [`person_name`](Self::person_name) checks it, so that strict mode
+    /// fails here as it would when writing the values.
+    fn groups_lose_bytes(
         &self,
         element: &DataElement<'_>,
         bytes: &[u8],
@@ -845,7 +860,19 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             if name_groups(text)[2].contains('=') {
                 self.nonconformant(element, Reason::TooManyGroups { index })?;
             }
-            found |= text.ends_with('=');
+            // Split as `name_groups` splits it: a group a delimiter follows loses its trailing
+            // spaces, and an empty last group (after one of the first two delimiters) is left
+            // out with its delimiter. A `=` beyond those is text of the phonetic group, written
+            // as it is.
+            let mut groups = text.splitn(3, '=').peekable();
+            let mut first = true;
+            while let Some(group) = groups.next() {
+                let last = groups.peek().is_none();
+                if (!last && group.ends_with(' ')) || (last && !first && group.is_empty()) {
+                    found = true;
+                }
+                first = false;
+            }
         }
         Ok(found)
     }
