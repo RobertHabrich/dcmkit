@@ -267,17 +267,36 @@ impl CodeExtensions {
     }
 
     /// The byte offset of the ESC of the first escape sequence in `bytes` that designates a set
-    /// (0008,0005) does not declare, if any: one [`decode`](Self::decode) accepts all the same.
+    /// (0008,0005) does not declare, if any: decoding
+    /// ([`SpecificCharacterSet::decode`](super::SpecificCharacterSet::decode)) accepts one all
+    /// the same, since it says unambiguously what follows, but the data set's character repertoire
+    /// is the sets (0008,0005) declares (PS3.5 §6.1.2.4, §6.1.2.5.4).
     ///
     /// Declared are the sets value 1 designates and, unless value 1 is the only value, those of
     /// values 2 to n (PS3.5 §6.1.2.4: "the related Specific Character Set or Sets shall be
     /// specified by Value 2 to Value n"); under a single value, where "Code Extension shall not
     /// be used" (PS3.5 §6.1.2.5.4), only what value 1 puts in G0 and G1 at the start, so that an
     /// escape sequence designating either is the only kind that is declared. These are the sets
-    /// [`encode`](Self::encode) writes in. An escape sequence this type does not know is not
-    /// looked at here: decoding fails on it. An ESC is never a byte of a two-byte character,
-    /// whose bytes are 0x21–0x7E or 0xA1–0xFE, so each one starts an escape sequence.
-    pub(crate) fn undeclared_escape(self, bytes: &[u8]) -> Option<usize> {
+    /// encoding writes in. An escape sequence this type does not know is not looked at here:
+    /// decoding fails on it. An ESC is never a byte of a two-byte character, whose bytes are
+    /// 0x21–0x7E or 0xA1–0xFE, so each one starts an escape sequence, and `bytes` may be a whole
+    /// value field as well as one value.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_object::SpecificCharacterSet;
+    ///
+    /// let SpecificCharacterSet::CodeExtensions(japanese) =
+    ///     SpecificCharacterSet::from_value(b"\\ISO 2022 IR 87")
+    /// else {
+    ///     panic!("ISO 2022 terms");
+    /// };
+    /// // JIS X 0208 is declared; KS X 1001 (ESC $ ) C), Korean, is not.
+    /// assert_eq!(japanese.undeclared_escape(b"\x1B$B;3ED\x1B(B"), None);
+    /// assert_eq!(japanese.undeclared_escape(b"Yamada=\x1B$)C\xB1\xE8"), Some(7));
+    /// ```
+    #[must_use]
+    pub fn undeclared_escape(self, bytes: &[u8]) -> Option<usize> {
         bytes
             .iter()
             .enumerate()
