@@ -1,7 +1,7 @@
 # De-identification requirements
 
 ## REQ-DEID-0001 — Confidentiality profile tables
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.15 Annex E (Table E.1-1)
 - statement: The attribute actions of the Basic Application Level Confidentiality Profile and of each of its options shall be generated from the vendored, edition-pinned PS3.15 DocBook XML, in the same way as the data dictionary.
