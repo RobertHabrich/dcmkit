@@ -156,7 +156,58 @@ A Type 1 attribute whose value is padding alone, value delimiters (`\`) alone, o
 component and component group delimiters (`^`, `=`) alone has no value, as the notes of PS3.5
 §7.4.1 say: it is a `V0102`, as an empty one is.
 
-Enumerated values are not checked yet.
+The value of each attribute of the IOD's modules against the Enumerated Values and Defined Terms
+its module or macro gives it in PS3.3 (PS3.5 §6.3), along the modules the presence checks walk,
+nested sequence items included; without an IOD there is nothing to check them against:
+
+| Rule | Severity | What |
+|------|----------|------|
+| `V0401` | `Error` | a value is none of the Enumerated Values for its position, "the only Values allowed" |
+| `V0402` | `Warning` | a value is none of the Defined Terms for its position; implementers may add to those, so another value is not invalid, but worth knowing about |
+
+The lists are generated from PS3.3 with the IOD tables (`dcmkit::iod`, `Attribute::values`): those
+in an attribute's description and those in the section it refers to, such as the Defined Terms
+of Modality (0008,0060) in §C.7.3.1.1.1, each for every value or for one ("Enumerated Values for
+Value 1" of Image Type). Lists that apply under a condition ("Enumerated Values if Segmentation
+Type (0062,0001) is BINARY") are not in the tables, nor checked; `UNPARSED.md` of the `dcmkit-iod`
+crate lists them. Each value of a multi-valued element is compared with the lists for its
+position: a character string exactly, case included, without its padding (for an AE, CS, LO or
+SH its leading spaces too, PS3.5 Table 6.2-1); a number by its value, so that a DS `1.0` is the Enumerated Value
+`1` and a US `0` the Enumerated Value `0000H`. An empty value is not checked. An attribute that
+several modules of the IOD list is checked against the lists of each, and the message names the
+module or macro whose list a value breaks; an element gets one finding per rule, about the first
+value that breaches it.
+
+```rust
+use dcmkit::core::Vr;
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::iod::iod_for_sop_class;
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::validate::{Rule, Severity, validate_against};
+
+let ct = iod_for_sop_class(uids::CT_IMAGE_STORAGE).expect("an IOD");
+let mut dataset = Dataset::new();
+dataset.insert(DataElement::bytes(tags::IMAGE_TYPE, Vr::Cs, &b"ORIGINAL\\PRIMARY\\SPIRAL"[..]));
+let report = validate_against(&dataset, ct);
+let finding = report.findings.iter().find(|f| f.rule == Rule::NotDefinedTerm).expect("found");
+assert_eq!(finding.severity, Severity::Warning);
+assert_eq!(
+    finding.message,
+    "Image Type (0008,0008): value 3 \"SPIRAL\" is none of the Defined Terms for Value 3 of the \
+     CT Image Module (PS3.3 §C.8.2.1): AXIAL, LOCALIZER"
+);
+```
+
+Two policies of the validator, not rules of the standard, keep false findings out. A conditional
+or user option module whose presence rests only on attributes other modules of the IOD list too
+has its lists left unchecked: the Floating Point and the Double Floating Point Image Pixel Modules
+share Bits Allocated (0028,0100), and only the one whose pixel data is there applies. It leaves a few lists of modules that are
+present unchecked too, such as Filter Type (0018,1160) of the X-Ray Filtration Module in the DX,
+MG and IO IODs, which other modules of those IODs list as well. And an
+attribute two rows of one module describe in the same data set or item, as the 2D and the 3D
+Spatial Coordinates Macros of an SR content item both describe Graphic Type (0070,0023), is
+reported only if its value breaches the lists of each: the tables have lost which of the two the
+content item's Value Type selects (see the known limitation below).
 
 By the presence checks, an attribute that several modules of the IOD list is reported once, with
 the strictest finding (the most serious; of equal severities, Type 1 before Type 2). That is a
