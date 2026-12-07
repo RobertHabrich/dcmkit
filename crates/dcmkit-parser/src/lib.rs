@@ -62,7 +62,8 @@
 //! enclose an edit by its change in size (PS3.5 §7.1, §7.2, §7.5), so that a non-conformant file
 //! keeps its every departure from the rules outside the edit. With [`ReadOptions::allow_raw`] it
 //! edits a bare data set so too, in the transfer syntax inferred as the reader infers it or given
-//! by [`EditOptions::transfer_syntax`].
+//! by [`EditOptions::transfer_syntax`]. [`read_for_edit`] reads a file as the edit reads it, so
+//! that the edits turning it into another data set can be worked out from the two.
 //!
 //! [`transcode`] converts a file among the uncompressed transfer syntaxes (Implicit and Explicit
 //! VR Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) without touching
@@ -82,7 +83,7 @@ mod transcode;
 mod writer;
 
 pub use diagnostic::{Diagnostic, ErrorCode, PathStep, RecoveredFile, TagPath};
-pub use edit::{Edit, EditError, EditOptions, edit_file, edit_file_with};
+pub use edit::{Edit, EditError, EditOptions, EditView, edit_file, edit_file_with, read_for_edit};
 pub use error::{ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
