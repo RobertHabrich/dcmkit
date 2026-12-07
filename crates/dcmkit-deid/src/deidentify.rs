@@ -1,0 +1,1070 @@
+//! Applying a [`Profile`] to a data set (REQ-DEID-0002 … REQ-DEID-0004).
+
+use std::collections::HashSet;
+
+use dcmkit_core::{CharacterRepertoire, Tag, Vr};
+use dcmkit_dictionary::cid::{Code, DEIDENTIFICATION_METHOD};
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_iod::iod_for_sop_class;
+use dcmkit_object::{
+    DataElement, Dataset, DicomFile, FileMeta, SetError, SpecificCharacterSet, Value, split_values,
+    trim_padding,
+};
+
+use crate::dates::{shift_date, shift_date_time};
+use crate::iod_types::{Requirement, Scope};
+use crate::{
+    Action, Mapping, MappingError, MemoryMapping, Options, Profile, ProfileOption, Rule, rule_for,
+    safe_private_tag,
+};
+
+/// Why a data set could not be de-identified. The data set may then be partly de-identified:
+/// discard it.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum DeidError {
+    /// The [`Mapping`] failed to give the replacement for an element.
+    #[error("the mapping failed to replace {tag}: {source}")]
+    Mapping {
+        /// The element whose replacement was asked for.
+        tag: Tag,
+        /// What the mapping failed with.
+        #[source]
+        source: MappingError,
+    },
+    /// The value of the element was left unread ([`Value::Deferred`]), and its action reads it:
+    /// a UID to replace (`U`), an identifier to map to a dummy (`D`, Patient ID), a date to
+    /// shift or a value to clean (`C`), a De-identification Method to append to. Load the data set
+    /// first ([`Dataset::load_deferred`]). Removing, emptying and keeping read no value. An earlier
+    /// De-identification Method (0012,0063) or Code Sequence (0012,0064) left unread fails before
+    /// anything is changed.
+    #[error("the value of {tag} was left unread, and de-identifying it reads it; load it first")]
+    Deferred {
+        /// The element.
+        tag: Tag,
+    },
+    /// The element should hold a sequence an action adds to, and holds bytes instead, such as a
+    /// De-identification Method Code Sequence (0012,0064) encoded as UN and not read as items.
+    /// Nothing has been changed.
+    #[error("{tag} is not read as a sequence, and de-identifying adds an item to it")]
+    NotASequence {
+        /// The element.
+        tag: Tag,
+    },
+    /// The input is a DICOMDIR: a file of Media Storage Directory Storage, or a data set holding
+    /// a Directory Record Sequence (0004,1220). Its directory records repeat the identifying
+    /// attributes of the files it indexes, and de-identifying them one by one would not keep them
+    /// in step with those files: rebuild the DICOMDIR from the de-identified files instead.
+    /// Nothing has been changed.
+    #[error("a DICOMDIR is not de-identified; rebuild it from the de-identified files")]
+    Directory,
+    /// The replacement could not be stored as a value of the element's VR, such as a dummy from
+    /// a [`Mapping`] longer than the VR allows.
+    #[error("cannot set {tag}: {source}")]
+    Set {
+        /// The element.
+        tag: Tag,
+        /// Why the value was refused.
+        #[source]
+        source: SetError,
+    },
+}
+
+/// De-identifies data sets by a [`Profile`], drawing replacements from one [`Mapping`] across
+/// every data set it is given, so that instances de-identified by one `Deidentifier` stay related
+/// (REQ-DEID-0002, REQ-DEID-0003, REQ-DEID-0004; PS3.15 Annex E).
+///
+/// A DICOMDIR is refused ([`DeidError::Directory`]): it is to be rebuilt from the de-identified
+/// files. Every element of group 0004, which belongs in a DICOMDIR only, is removed, at the top
+/// level and in every item (PS3.15 §E.1.1: "All Data Elements with a Group Number of 0004").
+/// Each other attribute, at the top level and in every item of every sequence, gets the action
+/// of its row of PS3.15 Table E.1-1 for the profile's options ([`rule_for`], [`Rule::action`]):
+/// - `X` removes it; `Z` empties it; `K` keeps it, and a kept sequence has its items
+///   de-identified (Table E.1-1a); an attribute the table does not list is kept likewise, except
+///   inside a sequence that is `D` (below).
+/// - `D` replaces it with a dummy: from [`Mapping::dummy`] for the VRs AE, CS, LO, LT, PN, SH, ST,
+///   UC, UR and UT; `19000101` for DA, `000000` for TM, `19000101000000` for DT, `000D` for AS,
+///   `0` for DS and IS; a zero value for the binary VRs (one number, or a word of the VR's size,
+///   AT `(0000,0000)`); a new UID from [`Mapping::uid`] for UI. A sequence gets one empty item if
+///   it has none; otherwise its items are de-identified, and inside them, and inside every
+///   sequence nested in them, an attribute the table does not list gets a dummy too, except for
+///   the coded and numeric VRs CS, UI, AT, IS, DS, US, SS, UL, SL, UV, SV, FL and FD, which are
+///   kept: the free text of a Content Sequence (0040,A730) and the codes of a Person
+///   Identification Code Sequence (0040,1101) do not survive, their Value Types and class UIDs
+///   do. An attribute the table lists keeps its own row there.
+/// - `U` replaces each UID with [`Mapping::uid`]'s.
+/// - `C` on a date (DA, DT) that the Retain Longitudinal Temporal Information With Modified
+///   Dates Option gave it moves it by [`Mapping::date_shift`] of the patient; a time (TM) that
+///   option gave it stays, since the shift is whole days; a DT without a day, or a value that is
+///   no date, gets the Basic Profile's action instead. On any other value `C` asks
+///   [`Mapping::clean`], and without a cleaned value applies the Basic Profile's action. A
+///   sequence cannot be cleaned: it gets the Basic Profile's action, such as `X` or `Z` for an
+///   Acquisition Context Sequence (0040,0555) with the Clean Structured Content Option.
+/// - The combined codes choose by the attribute's type in the IOD of the data set's SOP Class
+///   UID (0008,0016) ([`iod_for_sop_class`]), at its level of nesting, the strictest type where
+///   the IOD defines the attribute more than once, a 1C as a 1 and a 2C as a 2: `Z/D` is `D` for
+///   Type 1, else `Z`; `X/Z` is `Z` for Type 2, else `X`; `X/D` is `D` for Type 1 and Type 2,
+///   else `X` (PS3.15 Table E.1-1a: "X unless D is required to maintain IOD conformance", and a
+///   few IODs make such an attribute Type 2, where removing it would break conformance);
+///   `X/Z/D` is `D`, `Z` or `X` for Type 1, 2 or 3; `X/Z/U*` keeps a Type 1 sequence with its
+///   items de-identified, where the contained instance UIDs, such as Referenced SOP Instance UID
+///   (0008,1155), are `U`, and is `Z` for Type 2 and `X` for Type 3. Where the type is unknown
+///   (no IOD for the SOP Class, or an attribute the IOD does not define there), the first
+///   alternative: `X`, or `Z` for `Z/D`.
+///
+/// A sequence whose items were not read as such, encoded as UN (PS3.5 §6.2.2) with its value
+/// kept as bytes or left unread, cannot be de-identified item by item: wherever its action would
+/// keep it or go into its items (`K`, `C`, `U`, `D`, `X/Z/U*` on Type 1, or no row at all), it is
+/// removed, without its value being read. A sequence encoded as UN under a tag the dictionary
+/// does not know, such as one a later edition of the standard added, cannot be told from any
+/// other UN value (PS3.5 §6.2.2), and is judged by its VR UN, as Table E.1-1a has an attribute of
+/// a later edition judged by what this one knows of it: at the top level or in a kept sequence
+/// it stays as bytes; inside a sequence that is `D` it gets a dummy (zeros).
+///
+/// Patient ID (0010,0020) has `Z`, which would make the patients of a run one: it gets
+/// [`Mapping::dummy`]'s value instead (Table E.1-1a allows a dummy for `Z`), so that instances of
+/// one patient stay together. Other `Z` attributes are emptied.
+///
+/// Where options disagree, Retain Longitudinal Temporal Information With Modified Dates wins over
+/// Retain Device Identity on the device dates and times both name, such as Date of Last
+/// Calibration (0018,1200): device dates kept as they are would give the shift away. ([`Profile`]
+/// refuses With Full Dates together with With Modified Dates.)
+///
+/// Private attributes are removed, unless the profile has the Retain Safe Private Option
+/// (PS3.15 §E.3.10): then an element that Table E.3.10-1 lists for its Private Creator
+/// ([`safe_private_tag`], with the creator's padding removed) is kept, a listed sequence with
+/// its items de-identified, each element on its own merits. A Private Creator element stays as
+/// long as an element of its block does.
+///
+/// At the end, the data set records what was done (PS3.15 §E.1.1, PS3.3 §C.7.1.1): Patient
+/// Identity Removed (0012,0062) `YES`; a value of De-identification Method (0012,0063) and an
+/// item of De-identification Method Code Sequence (0012,0064) for the Basic Profile and for each
+/// option, from CID 7050 ([`DEIDENTIFICATION_METHOD`]), after those an earlier de-identification
+/// left; and Longitudinal Temporal Information Modified (0028,0303) (PS3.15 §E.3.6):
+/// `UNMODIFIED` with the Retain Longitudinal Temporal Information With Full Dates Option,
+/// `MODIFIED` with the With Modified Dates Option, else `REMOVED`.
+///
+/// Each element added or replaced drops the Group Length (gggg,0000) of its group, which no
+/// longer holds, as removing one does.
+///
+/// Values left unread are read by no action that does not need them (`X`, `Z`, `K`, a fixed
+/// dummy); one that an action needs is a [`DeidError::Deferred`].
+///
+/// # Examples
+/// ```
+/// use dcmkit_deid::{Deidentifier, Profile};
+/// use dcmkit_dictionary::{tags, uids};
+/// use dcmkit_object::Dataset;
+///
+/// let mut first = Dataset::new();
+/// first.set_uid(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)?;
+/// first.set_uid(tags::STUDY_INSTANCE_UID, "1.2.3.4")?;
+/// first.set_str(tags::PATIENT_NAME, "Doe^John")?;
+/// first.set_str(tags::PATIENT_ID, "PAT-0001")?;
+/// let mut second = first.clone();
+///
+/// let mut deidentifier = Deidentifier::new(Profile::BASIC);
+/// deidentifier.deidentify(&mut first)?;
+/// deidentifier.deidentify(&mut second)?;
+///
+/// let name = first.get(tags::PATIENT_NAME).unwrap();
+/// assert_eq!(name.value_len(), 0, "Z: emptied");
+/// let study = first.get(tags::STUDY_INSTANCE_UID).unwrap().strings()?;
+/// assert_ne!(study, ["1.2.3.4"], "U: replaced");
+/// assert_eq!(second.get(tags::STUDY_INSTANCE_UID).unwrap().strings()?, study, "consistently");
+/// assert_eq!(first.get(tags::PATIENT_ID).unwrap().strings()?, ["DEID1"]);
+/// assert_eq!(first.get(tags::PATIENT_IDENTITY_REMOVED).unwrap().strings()?, ["YES"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug)]
+pub struct Deidentifier<M: Mapping = MemoryMapping> {
+    profile: Profile,
+    mapping: M,
+}
+
+impl Deidentifier {
+    /// A de-identifier by `profile`, with a [`MemoryMapping`] for the run.
+    #[must_use]
+    pub fn new(profile: Profile) -> Deidentifier {
+        Deidentifier::with_mapping(profile, MemoryMapping::new())
+    }
+}
+
+impl<M: Mapping> Deidentifier<M> {
+    /// A de-identifier by `profile`, drawing replacements from `mapping`.
+    #[must_use]
+    pub fn with_mapping(profile: Profile, mapping: M) -> Deidentifier<M> {
+        Deidentifier { profile, mapping }
+    }
+
+    /// The profile applied.
+    #[must_use]
+    pub fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
+    /// The mapping, with every replacement made so far.
+    #[must_use]
+    pub fn mapping(&self) -> &M {
+        &self.mapping
+    }
+
+    /// The mapping, with every replacement made so far, ending the run.
+    #[must_use]
+    pub fn into_mapping(self) -> M {
+        self.mapping
+    }
+
+    /// De-identifies `dataset` in place, as the [type](Deidentifier) describes.
+    ///
+    /// A data set that holds a Directory Record Sequence (0004,1220) is a DICOMDIR's, and is
+    /// refused unchanged ([`DeidError::Directory`]): rebuild the DICOMDIR from the de-identified
+    /// files.
+    ///
+    /// # Errors
+    /// A [`DeidError`]; the data set may then be partly de-identified, except where the error
+    /// says nothing was changed.
+    pub fn deidentify(&mut self, dataset: &mut Dataset<'_>) -> Result<(), DeidError> {
+        if dataset.get(tags::DIRECTORY_RECORD_SEQUENCE).is_some() {
+            return Err(DeidError::Directory);
+        }
+        check_history(dataset)?;
+        let options = self.profile.options();
+        let iod = dataset
+            .get(tags::SOP_CLASS_UID)
+            .and_then(DataElement::value_bytes)
+            .and_then(|bytes| trim_padding(Vr::Ui, bytes))
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(iod_for_sop_class);
+        let patient = match dataset.get(tags::PATIENT_ID) {
+            None => Some(Vec::new()),
+            Some(element) if element.is_deferred() => None,
+            Some(element) => Some(
+                original(element)
+                    .map(trim_leading_spaces)
+                    .unwrap_or_default()
+                    .to_vec(),
+            ),
+        };
+        let mut run = Run {
+            options,
+            mapping: &mut self.mapping,
+            patient,
+            shift: None,
+        };
+        run.level(dataset, &Scope::top(iod), false)?;
+        record(dataset, options)
+    }
+
+    /// De-identifies the data set of `file` ([`deidentify`](Self::deidentify)), and replaces
+    /// its File Meta Information and preamble with a description of this library as the
+    /// de-identifying application (PS3.15 §E.1.1, which names the Application Entity Titles,
+    /// Presentation Addresses, implementation information and private information it may hold):
+    /// - the 128-byte preamble is zeroed;
+    /// - of the File Meta Information only File Meta Information Version (0002,0001), Media
+    ///   Storage SOP Class UID (0002,0002), Media Storage SOP Instance UID (0002,0003) and
+    ///   Transfer Syntax UID (0002,0010) are kept; every other element is removed, such as the
+    ///   Application Entity Titles (0002,0016) to (0002,0018), the Presentation Addresses
+    ///   (0002,0026) to (0002,0028), the RTV elements (0002,0031) to (0002,0038), the private
+    ///   information (0002,0100) and (0002,0102), and elements this edition does not know;
+    /// - Implementation Class UID (0002,0012) and Implementation Version Name (0002,0013) are
+    ///   this library's ([`dcmkit_parser::IMPLEMENTATION_CLASS_UID`],
+    ///   [`dcmkit_parser::IMPLEMENTATION_VERSION_NAME`]);
+    /// - Media Storage SOP Instance UID is replaced through the same mapping, so that it stays the
+    ///   data set's SOP Instance UID (unless the profile retains UIDs, PS3.15 Table E.1-1).
+    ///
+    /// A DICOMDIR, a file whose Media Storage SOP Class UID is Media Storage Directory Storage,
+    /// is refused unchanged ([`DeidError::Directory`]): rebuild it from the de-identified files.
+    ///
+    /// # Errors
+    /// As [`deidentify`](Self::deidentify); the file is changed only once its data set is
+    /// de-identified.
+    pub fn deidentify_file(&mut self, file: &mut DicomFile<'_>) -> Result<(), DeidError> {
+        let directory = file
+            .meta
+            .elements()
+            .get(tags::MEDIA_STORAGE_SOP_CLASS_UID)
+            .and_then(DataElement::value_bytes)
+            .map(trim_ui)
+            .is_some_and(|uid| uid == uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes());
+        if directory {
+            return Err(DeidError::Directory);
+        }
+        self.deidentify(&mut file.dataset)?;
+        file.preamble = [0; DicomFile::PREAMBLE_LEN];
+        let mut elements = Dataset::new();
+        for tag in [
+            tags::FILE_META_INFORMATION_VERSION,
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+            tags::TRANSFER_SYNTAX_UID,
+        ] {
+            if let Some(element) = file.meta.elements().get(tag) {
+                elements.insert(element.clone());
+            }
+        }
+        let tag = tags::IMPLEMENTATION_CLASS_UID;
+        elements
+            .set_uid(tag, dcmkit_parser::IMPLEMENTATION_CLASS_UID)
+            .map_err(|source| DeidError::Set { tag, source })?;
+        let tag = tags::IMPLEMENTATION_VERSION_NAME;
+        elements
+            .set_str(tag, dcmkit_parser::IMPLEMENTATION_VERSION_NAME)
+            .map_err(|source| DeidError::Set { tag, source })?;
+        let tag = tags::MEDIA_STORAGE_SOP_INSTANCE_UID;
+        let replace = rule_for(tag)
+            .is_some_and(|rule| option_action(rule, self.profile.options()) == Action::Uid);
+        if replace && elements.get(tag).is_some() {
+            let mut run = Run {
+                options: self.profile.options(),
+                mapping: &mut self.mapping,
+                patient: Some(Vec::new()),
+                shift: None,
+            };
+            run.uid(&mut elements, tag)?;
+        }
+        file.meta = FileMeta::new(elements);
+        Ok(())
+    }
+}
+
+/// The action of `rule` for `options`, with Modified Dates winning where it has one: over Retain
+/// Device Identity on the device dates (the other option it disagrees with, With Full Dates, a
+/// [`Profile`] refuses).
+fn option_action(rule: &Rule, options: Options) -> Action {
+    let modified = ProfileOption::RetainLongitudinalModifiedDates;
+    if options.contains(modified)
+        && let Some(&(_, action)) = rule.options.iter().find(|(o, _)| *o == modified)
+    {
+        return action;
+    }
+    rule.action(options)
+}
+
+/// What is done to one attribute, a combined code resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Remove,
+    Zero,
+    Dummy,
+    Keep,
+    Clean,
+    Uid,
+}
+
+/// Resolves the combined codes of `action` by the attribute's `requirement` (PS3.15 Table
+/// E.1-1a): the alternative the type needs, or the first where the type is unknown. `X/Z/U*` on
+/// a Type 1 sequence keeps it, its contained instance UIDs replaced as their own rows say.
+///
+/// `X/D` is "X unless D is required to maintain IOD conformance (Type 3 versus Type 1)", but
+/// some IODs make such an attribute Type 2 (RT Plan Date (300A,0006) in the RT General Plan
+/// Module): removing it would break conformance, so it gets `D` as a Type 1 does.
+fn resolve(action: Action, requirement: Option<Requirement>) -> Step {
+    use Requirement::{Present, Value};
+    match (action, requirement) {
+        (Action::Dummy, _)
+        | (Action::RemoveOrDummy, Some(Value | Present))
+        | (Action::ZeroOrDummy | Action::RemoveOrZeroOrDummy, Some(Value)) => Step::Dummy,
+        (Action::Zero | Action::ZeroOrDummy, _)
+        | (
+            Action::RemoveOrZero | Action::RemoveOrZeroOrDummy | Action::RemoveOrZeroOrUid,
+            Some(Present),
+        ) => Step::Zero,
+        (Action::Keep, _) | (Action::RemoveOrZeroOrUid, Some(Value)) => Step::Keep,
+        (Action::Clean, _) => Step::Clean,
+        (Action::Uid, _) => Step::Uid,
+        (
+            Action::Remove
+            | Action::RemoveOrZero
+            | Action::RemoveOrDummy
+            | Action::RemoveOrZeroOrDummy
+            | Action::RemoveOrZeroOrUid,
+            _,
+        ) => Step::Remove,
+    }
+}
+
+/// One `deidentify` call.
+struct Run<'m, M> {
+    options: Options,
+    mapping: &'m mut M,
+    /// The original Patient ID of the top-level data set, padding removed; `None` if it was
+    /// left unread.
+    patient: Option<Vec<u8>>,
+    /// The patient's date shift, once asked for.
+    shift: Option<i32>,
+}
+
+impl<M: Mapping> Run<'_, M> {
+    /// De-identifies the attributes of one data set or item, `scope` the IOD's attributes there;
+    /// `dummied` if it is inside a sequence that is `D`.
+    fn level(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        scope: &Scope,
+        dummied: bool,
+    ) -> Result<(), DeidError> {
+        let all: Vec<Tag> = dataset.iter().map(|element| element.tag).collect();
+        let mut creators = Vec::new();
+        let mut kept_blocks = HashSet::new();
+        for tag in all {
+            if tag.is_private_creator() {
+                creators.push(tag);
+            } else if tag.is_private() {
+                if self.private(dataset, tag, dummied)?
+                    && let Some(creator) = tag.private_creator()
+                {
+                    kept_blocks.insert(creator);
+                }
+            } else if tag.group == DIRECTORY_GROUP {
+                // A DICOMDIR's alone, at any depth (PS3.15 §E.1.1).
+                dataset.remove(tag);
+            } else {
+                self.public(dataset, tag, scope, dummied)?;
+            }
+        }
+        for creator in creators {
+            if !kept_blocks.contains(&creator) {
+                dataset.remove(creator);
+            }
+        }
+        Ok(())
+    }
+
+    /// A private element: removed, or with the Retain Safe Private Option kept if Table E.3.10-1
+    /// lists it for its creator (PS3.15 §E.3.10). Whether it was kept.
+    fn private(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        tag: Tag,
+        dummied: bool,
+    ) -> Result<bool, DeidError> {
+        let clean = rule_for(tag).is_some_and(|rule| rule.action(self.options) == Action::Clean);
+        let safe = clean
+            && tag
+                .private_creator()
+                .and_then(|creator| dataset.get(creator))
+                .and_then(DataElement::value_bytes)
+                .and_then(creator_name)
+                .and_then(|creator| safe_private_tag(creator, tag))
+                .is_some();
+        if safe {
+            self.items(dataset, tag, &Scope::default(), dummied)?;
+        } else {
+            dataset.remove(tag);
+        }
+        Ok(safe)
+    }
+
+    /// A standard element: its row's action; without a row, kept, or inside a sequence that is
+    /// `D` ([`dummied`](Self::level)) a dummy unless of a coded or numeric VR ([`KEPT_IN_DUMMY`]).
+    fn public(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        tag: Tag,
+        scope: &Scope,
+        dummied: bool,
+    ) -> Result<(), DeidError> {
+        let Some(rule) = rule_for(tag) else {
+            let Some(element) = dataset.get(tag) else {
+                return Ok(());
+            };
+            let vr = element.vr;
+            return if is_undecoded_sequence(element) {
+                dataset.remove(tag);
+                Ok(())
+            } else if matches!(element.value, Value::Sequence(_)) {
+                self.items(dataset, tag, &scope.items(tag), dummied)
+            } else if dummied && !KEPT_IN_DUMMY.contains(&vr) {
+                self.dummy(dataset, tag, vr)
+            } else {
+                Ok(())
+            };
+        };
+        let step = resolve(option_action(rule, self.options), scope.requirement(tag));
+        self.apply(dataset, tag, step, rule, scope, dummied)
+    }
+
+    fn apply(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        tag: Tag,
+        step: Step,
+        rule: &Rule,
+        scope: &Scope,
+        dummied: bool,
+    ) -> Result<(), DeidError> {
+        let Some(element) = dataset.get(tag) else {
+            return Ok(());
+        };
+        let vr = element.vr;
+        if is_undecoded_sequence(element) && step != Step::Zero {
+            // Its items cannot be gone through, nor its value kept or replaced as a whole.
+            dataset.remove(tag);
+            return Ok(());
+        }
+        if matches!(element.value, Value::Sequence(_)) {
+            return match step {
+                Step::Remove => {
+                    dataset.remove(tag);
+                    Ok(())
+                }
+                Step::Zero => {
+                    replace(
+                        dataset,
+                        DataElement::new(tag, vr, Value::Sequence(Vec::new())),
+                    );
+                    Ok(())
+                }
+                Step::Dummy if is_empty_sequence(dataset, tag) => {
+                    let item = vec![Dataset::new()];
+                    replace(dataset, DataElement::new(tag, vr, Value::Sequence(item)));
+                    Ok(())
+                }
+                Step::Dummy => self.items(dataset, tag, &scope.items(tag), true),
+                // A mapping cleans values, not items: the Basic Profile's action instead.
+                Step::Clean => {
+                    let basic = basic_step(rule, scope, tag);
+                    self.apply(dataset, tag, basic, rule, scope, dummied)
+                }
+                Step::Keep | Step::Uid => self.items(dataset, tag, &scope.items(tag), dummied),
+            };
+        }
+        match step {
+            Step::Remove => {
+                dataset.remove(tag);
+                Ok(())
+            }
+            Step::Zero if tag == tags::PATIENT_ID => self.patient_id(dataset, tag, vr),
+            Step::Zero => {
+                replace(dataset, DataElement::bytes(tag, vr, Vec::new()));
+                Ok(())
+            }
+            Step::Keep => Ok(()),
+            Step::Dummy => self.dummy(dataset, tag, vr),
+            Step::Uid => self.uid(dataset, tag),
+            Step::Clean => self.clean(dataset, tag, vr, rule, scope, dummied),
+        }
+    }
+
+    /// The items of the sequence `tag`, if it is one, each de-identified in `scope`, `dummied`
+    /// as [`level`](Self::level) has it.
+    fn items(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        tag: Tag,
+        scope: &Scope,
+        dummied: bool,
+    ) -> Result<(), DeidError> {
+        let count = match dataset.get(tag).map(|element| &element.value) {
+            Some(Value::Sequence(items)) => items.len(),
+            _ => return Ok(()),
+        };
+        for index in 0..count {
+            if let Some(item) = dataset.item_mut(tag, index) {
+                self.level(item, scope, dummied)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Patient ID with `Z`: a dummy from the mapping for a value, so that one patient stays one.
+    /// The value is the mapping's key without its padding, its leading spaces removed too (an LO's,
+    /// PS3.5 Table 6.2-1).
+    fn patient_id(&mut self, dataset: &mut Dataset<'_>, tag: Tag, vr: Vr) -> Result<(), DeidError> {
+        let value = trim_leading_spaces(&read(dataset, tag)?).to_vec();
+        if value.is_empty() {
+            replace(dataset, DataElement::bytes(tag, vr, Vec::new()));
+            return Ok(());
+        }
+        let dummy = self
+            .mapping
+            .dummy(vr, &value)
+            .map_err(|source| DeidError::Mapping { tag, source })?;
+        set_text(dataset, tag, vr, &[dummy])
+    }
+
+    /// `D`: a dummy of the VR.
+    fn dummy(&mut self, dataset: &mut Dataset<'_>, tag: Tag, vr: Vr) -> Result<(), DeidError> {
+        let fixed: &[u8] = match vr {
+            Vr::Ae
+            | Vr::Cs
+            | Vr::Lo
+            | Vr::Lt
+            | Vr::Pn
+            | Vr::Sh
+            | Vr::St
+            | Vr::Uc
+            | Vr::Ur
+            | Vr::Ut => {
+                let value = read(dataset, tag)?;
+                let dummy = self
+                    .mapping
+                    .dummy(vr, &value)
+                    .map_err(|source| DeidError::Mapping { tag, source })?;
+                return set_text(dataset, tag, vr, &[dummy]);
+            }
+            Vr::Ui => return self.uid(dataset, tag),
+            Vr::Da => b"19000101",
+            Vr::Tm => b"000000",
+            Vr::Dt => b"19000101000000",
+            Vr::As => b"000D",
+            Vr::Ds | Vr::Is => b"0 ",
+            Vr::Us | Vr::Ss | Vr::Ow | Vr::Ob | Vr::Un => &[0; 2],
+            Vr::Ul | Vr::Sl | Vr::Fl | Vr::At | Vr::Of | Vr::Ol => &[0; 4],
+            Vr::Uv | Vr::Sv | Vr::Fd | Vr::Od | Vr::Ov => &[0; 8],
+            // A sequence is handled before: an SQ element holding bytes, or a VR this match does
+            // not know, is emptied, which discloses nothing.
+            _ => &[],
+        };
+        replace(dataset, DataElement::bytes(tag, vr, fixed.to_vec()));
+        Ok(())
+    }
+
+    /// `U`: every UID of the value replaced by the mapping's.
+    fn uid(&mut self, dataset: &mut Dataset<'_>, tag: Tag) -> Result<(), DeidError> {
+        let Some(element) = dataset.get(tag) else {
+            return Ok(());
+        };
+        let vr = element.vr;
+        let bytes = element
+            .value_bytes()
+            .ok_or(DeidError::Deferred { tag })?
+            .to_vec();
+        let originals: Vec<&[u8]> = if vr == Vr::Ui {
+            split_values(vr, &bytes).unwrap_or_default()
+        } else {
+            vec![trim_ui(&bytes)]
+        };
+        let mut uids = Vec::with_capacity(originals.len());
+        for original in originals {
+            if original.is_empty() {
+                uids.push(String::new());
+                continue;
+            }
+            let uid = self
+                .mapping
+                .uid(&String::from_utf8_lossy(original))
+                .map_err(|source| DeidError::Mapping { tag, source })?;
+            uids.push(uid.as_str().to_owned());
+        }
+        set_text(dataset, tag, vr, &uids)
+    }
+
+    /// `C`: where With Modified Dates gave it, a date shifted and a time kept; anything else
+    /// cleaned by the mapping; the Basic Profile's action where neither gives a value.
+    fn clean(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        tag: Tag,
+        vr: Vr,
+        rule: &Rule,
+        scope: &Scope,
+        dummied: bool,
+    ) -> Result<(), DeidError> {
+        let modified = ProfileOption::RetainLongitudinalModifiedDates;
+        // `option_action` lets With Modified Dates win wherever it has an action.
+        let by_dates = self.options.contains(modified)
+            && rule
+                .options
+                .iter()
+                .any(|&(option, action)| option == modified && action == Action::Clean);
+        if by_dates && vr == Vr::Tm {
+            return Ok(());
+        }
+        let value = read(dataset, tag)?;
+        let cleaned = match vr {
+            Vr::Da | Vr::Dt if by_dates => {
+                let shift = self.shift(tag)?;
+                let shift_one = if vr == Vr::Da {
+                    shift_date
+                } else {
+                    shift_date_time
+                };
+                split_values(vr, &value).and_then(|values| {
+                    values
+                        .iter()
+                        .map(|v| {
+                            std::str::from_utf8(v)
+                                .ok()
+                                .and_then(|v| shift_one(v, shift))
+                        })
+                        .collect::<Option<Vec<String>>>()
+                })
+            }
+            _ => self
+                .mapping
+                .clean(tag, vr, &value)
+                .map_err(|source| DeidError::Mapping { tag, source })?
+                .map(|value| vec![value]),
+        };
+        if let Some(values) = cleaned {
+            return set_text(dataset, tag, vr, &values);
+        }
+        let basic = basic_step(rule, scope, tag);
+        self.apply(dataset, tag, basic, rule, scope, dummied)
+    }
+
+    /// The patient's date shift, asked of the mapping once per data set.
+    fn shift(&mut self, tag: Tag) -> Result<i32, DeidError> {
+        if let Some(shift) = self.shift {
+            return Ok(shift);
+        }
+        let patient = self.patient.as_deref().ok_or(DeidError::Deferred {
+            tag: tags::PATIENT_ID,
+        })?;
+        let shift = self
+            .mapping
+            .date_shift(patient)
+            .map_err(|source| DeidError::Mapping { tag, source })?;
+        self.shift = Some(shift);
+        Ok(shift)
+    }
+}
+
+/// The group of the Directory Information a DICOMDIR alone holds (PS3.15 §E.1.1).
+const DIRECTORY_GROUP: u16 = 0x0004;
+
+/// The VRs an attribute without a row of Table E.1-1 keeps inside a sequence that is `D`: coded
+/// and numeric values, which carry the structure of the content rather than the patient's.
+const KEPT_IN_DUMMY: [Vr; 13] = [
+    Vr::Cs,
+    Vr::Ui,
+    Vr::At,
+    Vr::Is,
+    Vr::Ds,
+    Vr::Us,
+    Vr::Ss,
+    Vr::Ul,
+    Vr::Sl,
+    Vr::Uv,
+    Vr::Sv,
+    Vr::Fl,
+    Vr::Fd,
+];
+
+/// The Basic Profile's action of `rule` for the attribute `tag` of `scope`, for where an option's
+/// `C` gives no value. No row cleans in the Basic Profile; should one, removing is safe.
+fn basic_step(rule: &Rule, scope: &Scope, tag: Tag) -> Step {
+    match resolve(rule.basic, scope.requirement(tag)) {
+        Step::Clean => Step::Remove,
+        step => step,
+    }
+}
+
+/// Whether `element` is a sequence whose items were not read: VR SQ, or UN where the dictionary
+/// has SQ (PS3.5 §6.2.2), with bytes or a value left unread.
+fn is_undecoded_sequence(element: &DataElement<'_>) -> bool {
+    !matches!(element.value, Value::Sequence(_))
+        && (element.vr == Vr::Sq
+            || (element.vr == Vr::Un
+                && dcmkit_dictionary::get(element.tag)
+                    .is_some_and(|entry| entry.vrs.contains(&Vr::Sq))))
+}
+
+/// Fails, before anything is changed, if the earlier de-identification `record` adds to cannot be
+/// read: a De-identification Method left unread, or a Code Sequence not read as items.
+fn check_history(dataset: &Dataset<'_>) -> Result<(), DeidError> {
+    let tag = tags::DEIDENTIFICATION_METHOD;
+    if dataset.get(tag).is_some_and(DataElement::is_deferred) {
+        return Err(DeidError::Deferred { tag });
+    }
+    let tag = tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE;
+    match dataset.get(tag) {
+        None => Ok(()),
+        Some(element) if matches!(element.value, Value::Sequence(_)) => Ok(()),
+        Some(element) if element.is_deferred() => Err(DeidError::Deferred { tag }),
+        Some(_) => Err(DeidError::NotASequence { tag }),
+    }
+}
+
+/// Whether the sequence `tag` has no items.
+fn is_empty_sequence(dataset: &Dataset<'_>, tag: Tag) -> bool {
+    matches!(
+        dataset.get(tag).map(|element| &element.value),
+        Some(Value::Sequence(items)) if items.is_empty()
+    )
+}
+
+/// The value field of `element` without its trailing padding; `None` if it was left unread or
+/// is no byte value.
+fn original<'e>(element: &'e DataElement<'_>) -> Option<&'e [u8]> {
+    let bytes = element.value_bytes()?;
+    Some(trim_padding(element.vr, bytes).unwrap_or(bytes))
+}
+
+/// [`original`] of the element `tag`, owned: empty if absent, [`DeidError::Deferred`] if left
+/// unread.
+fn read(dataset: &Dataset<'_>, tag: Tag) -> Result<Vec<u8>, DeidError> {
+    match dataset.get(tag) {
+        None => Ok(Vec::new()),
+        Some(element) => original(element)
+            .map(<[u8]>::to_vec)
+            .ok_or(DeidError::Deferred { tag }),
+    }
+}
+
+/// `bytes` without their leading spaces: an LO's padding (PS3.5 Table 6.2-1), such as Patient
+/// ID's, which a key must not tell apart.
+fn trim_leading_spaces(bytes: &[u8]) -> &[u8] {
+    let start = bytes.iter().position(|&b| b != b' ').unwrap_or(bytes.len());
+    bytes.get(start..).unwrap_or_default()
+}
+
+/// A UID's bytes without the padding (NULL, and leniently spaces), whatever the element's VR.
+fn trim_ui(bytes: &[u8]) -> &[u8] {
+    trim_padding(Vr::Ui, bytes).unwrap_or(bytes)
+}
+
+/// The value of a Private Creator element as `safe_private_tag` compares it: its leading and
+/// trailing spaces (an LO's padding, PS3.5 Table 6.2-1) and trailing NULLs removed.
+fn creator_name(bytes: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    Some(text.trim_end_matches(['\0', ' ']).trim_start_matches(' '))
+}
+
+/// Replaces or adds the element `element.tag`, dropping the Group Length (gggg,0000) of its
+/// group, which no longer holds.
+fn replace(dataset: &mut Dataset<'_>, element: DataElement<'static>) {
+    let tag = element.tag;
+    dataset.remove(tag);
+    if !tag.is_group_length() {
+        dataset.remove(Tag::new(tag.group, 0x0000));
+    }
+    dataset.insert(element);
+}
+
+/// Sets the element `tag` of VR `vr` to the text `values`: encoded in the data set's character
+/// set (ASCII the same in each), validated as values of the VR; for a VR without a repertoire
+/// (such as UN), the ASCII bytes as they are, padded with NULL.
+fn set_text(
+    dataset: &mut Dataset<'_>,
+    tag: Tag,
+    vr: Vr,
+    values: &[String],
+) -> Result<(), DeidError> {
+    let element = if vr.repertoire() == CharacterRepertoire::NotApplicable {
+        let mut bytes = values.join("\\").into_bytes();
+        if bytes.len() % 2 == 1 {
+            bytes.push(0);
+        }
+        DataElement::bytes(tag, vr, bytes)
+    } else {
+        let charset = if values.iter().all(|value| value.is_ascii()) {
+            SpecificCharacterSet::Default
+        } else {
+            dataset.character_set()
+        };
+        DataElement::from_strs(tag, vr, charset, values)
+            .map_err(|source| DeidError::Set { tag, source })?
+            .into_owned()
+    };
+    replace(dataset, element);
+    Ok(())
+}
+
+/// The code of CID 7050 for the Basic Profile (`None`) or an option (PS3.16 CID 7050).
+fn method_code(option: Option<ProfileOption>) -> Option<&'static Code> {
+    let value = match option {
+        None => "113100",
+        Some(ProfileOption::CleanGraphics) => "113103",
+        Some(ProfileOption::CleanStructuredContent) => "113104",
+        Some(ProfileOption::CleanDescriptors) => "113105",
+        Some(ProfileOption::RetainLongitudinalFullDates) => "113106",
+        Some(ProfileOption::RetainLongitudinalModifiedDates) => "113107",
+        Some(ProfileOption::RetainPatientCharacteristics) => "113108",
+        Some(ProfileOption::RetainDeviceIdentity) => "113109",
+        Some(ProfileOption::RetainUids) => "113110",
+        Some(ProfileOption::RetainSafePrivate) => "113111",
+        Some(ProfileOption::RetainInstitutionIdentity) => "113112",
+    };
+    DEIDENTIFICATION_METHOD.code("DCM", value)
+}
+
+/// Records the de-identification in the top-level data set (PS3.15 §E.1.1, §E.3.6).
+fn record(dataset: &mut Dataset<'_>, options: Options) -> Result<(), DeidError> {
+    set_text(
+        dataset,
+        tags::PATIENT_IDENTITY_REMOVED,
+        Vr::Cs,
+        &["YES".to_owned()],
+    )?;
+    let codes: Vec<&'static Code> = std::iter::once(None)
+        .chain(options.iter().map(Some))
+        .filter_map(method_code)
+        .collect();
+
+    let tag = tags::DEIDENTIFICATION_METHOD;
+    let (vr, mut bytes) = match dataset.get(tag) {
+        None => (Vr::Lo, Vec::new()),
+        Some(element) => (
+            element.vr,
+            original(element)
+                .ok_or(DeidError::Deferred { tag })?
+                .to_vec(),
+        ),
+    };
+    for code in &codes {
+        if !bytes.is_empty() {
+            bytes.push(b'\\');
+        }
+        bytes.extend_from_slice(code.meaning.as_bytes());
+    }
+    if bytes.len() % 2 == 1 {
+        bytes.push(vr.padding().unwrap_or(b' '));
+    }
+    replace(dataset, DataElement::bytes(tag, vr, bytes));
+
+    let tag = tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE;
+    let mut items = match dataset.get(tag).map(|element| &element.value) {
+        None => Vec::new(),
+        Some(Value::Sequence(items)) => items.clone(),
+        // `check_history` refused these before anything was changed.
+        Some(_) => return Err(DeidError::NotASequence { tag }),
+    };
+    for code in codes {
+        let mut item = Dataset::new();
+        for (tag, value) in [
+            (tags::CODE_VALUE, code.value),
+            (tags::CODING_SCHEME_DESIGNATOR, code.scheme),
+            (tags::CODE_MEANING, code.meaning),
+        ] {
+            item.set_str(tag, value)
+                .map_err(|source| DeidError::Set { tag, source })?;
+        }
+        items.push(item);
+    }
+    replace(dataset, DataElement::sequence(tag, items).into_owned());
+
+    let longitudinal = if options.contains(ProfileOption::RetainLongitudinalFullDates) {
+        "UNMODIFIED"
+    } else if options.contains(ProfileOption::RetainLongitudinalModifiedDates) {
+        "MODIFIED"
+    } else {
+        "REMOVED"
+    };
+    let tag = tags::LONGITUDINAL_TEMPORAL_INFORMATION_MODIFIED;
+    set_text(dataset, tag, Vr::Cs, &[longitudinal.to_owned()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Step, method_code, resolve};
+    use crate::Action;
+    use crate::iod_types::Requirement;
+
+    // Covers: REQ-DEID-0002
+    #[test]
+    fn combined_codes_resolve_by_type() {
+        use Requirement::{Optional, Present, Value};
+        let cases = [
+            (
+                Action::ZeroOrDummy,
+                [Step::Dummy, Step::Zero, Step::Zero, Step::Zero],
+            ),
+            (
+                Action::RemoveOrZero,
+                [Step::Remove, Step::Zero, Step::Remove, Step::Remove],
+            ),
+            (
+                Action::RemoveOrDummy,
+                [Step::Dummy, Step::Dummy, Step::Remove, Step::Remove],
+            ),
+            (
+                Action::RemoveOrZeroOrDummy,
+                [Step::Dummy, Step::Zero, Step::Remove, Step::Remove],
+            ),
+            (
+                Action::RemoveOrZeroOrUid,
+                [Step::Keep, Step::Zero, Step::Remove, Step::Remove],
+            ),
+        ];
+        for (action, steps) in cases {
+            let got =
+                [Some(Value), Some(Present), Some(Optional), None].map(|r| resolve(action, r));
+            assert_eq!(got, steps, "{action}");
+        }
+        for (action, step) in [
+            (Action::Dummy, Step::Dummy),
+            (Action::Zero, Step::Zero),
+            (Action::Remove, Step::Remove),
+            (Action::Keep, Step::Keep),
+            (Action::Clean, Step::Clean),
+            (Action::Uid, Step::Uid),
+        ] {
+            for requirement in [Some(Value), Some(Present), Some(Optional), None] {
+                assert_eq!(resolve(action, requirement), step, "{action}");
+            }
+        }
+    }
+
+    // Covers: REQ-DEID-0002
+    #[test]
+    fn a_time_stays_only_where_modified_dates_gave_the_c() {
+        use dcmkit_dictionary::tags;
+        use dcmkit_object::Dataset;
+
+        use super::{Run, Scope};
+        use crate::{MemoryMapping, ProfileOption, Rule, Target};
+
+        // No row of the pinned edition cleans a time by another option where Modified Dates has
+        // none: a made-up one, as a later edition could add.
+        let tag = tags::STUDY_TIME;
+        let by_descriptors = Rule {
+            name: "Study Time",
+            target: Target::Tag(tag),
+            retired: false,
+            in_standard_composite_iod: true,
+            basic: Action::Remove,
+            options: &[(ProfileOption::CleanDescriptors, Action::Clean)],
+        };
+        let by_dates = Rule {
+            options: &[(
+                ProfileOption::RetainLongitudinalModifiedDates,
+                Action::Clean,
+            )],
+            ..by_descriptors
+        };
+        let options = crate::Options::NONE
+            .with(ProfileOption::CleanDescriptors)
+            .with(ProfileOption::RetainLongitudinalModifiedDates);
+        for (rule, kept) in [(by_descriptors, false), (by_dates, true)] {
+            let mut mapping = MemoryMapping::new();
+            let mut run = Run {
+                options,
+                mapping: &mut mapping,
+                patient: Some(Vec::new()),
+                shift: None,
+            };
+            let mut dataset = Dataset::new();
+            dataset.set_str(tag, "101010").unwrap();
+            run.apply(
+                &mut dataset,
+                tag,
+                Step::Clean,
+                &rule,
+                &Scope::default(),
+                false,
+            )
+            .unwrap();
+            assert_eq!(dataset.get(tag).is_some(), kept, "{:?}", rule.options);
+        }
+    }
+
+    // Covers: REQ-DEID-0004
+    #[test]
+    fn every_option_has_its_code_of_cid_7050() {
+        let basic = method_code(None).expect("113100");
+        assert_eq!(basic.meaning, "Basic Application Confidentiality Profile");
+        for option in crate::Options::ALL.iter() {
+            let code = method_code(Some(option)).expect("in CID 7050");
+            assert_eq!(code.scheme, "DCM");
+            // CID 7050 leaves out the "With" of the two longitudinal options' names.
+            assert_eq!(
+                code.meaning,
+                option.name().replace("With ", ""),
+                "{option:?}"
+            );
+        }
+    }
+}

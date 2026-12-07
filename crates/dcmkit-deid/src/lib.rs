@@ -1,16 +1,50 @@
-//! De-identification of DICOM data sets: the actions of the Basic Application Level
-//! Confidentiality Profile and of its options, PS3.15 Annex E.
+//! De-identification of DICOM data sets by the Basic Application Level Confidentiality Profile
+//! and its options, PS3.15 Annex E.
 //!
 //! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::deid`. For now the crate holds the profile's tables; applying them to a data set is
-//! yet to come.
+//! `dcmkit::deid`.
 //!
-//! The tables are **generated** from the vendored `DocBook` XML of the pinned edition of the
-//! standard ([`dcmkit_dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
+//! A [`Deidentifier`] applies a [`Profile`] (the Basic Profile with a set of the options of §E.3
+//! that act on attributes) to data sets, nested sequence items and private elements included,
+//! and records what it did (PS3.15 §E.1.1, CID 7050). Inside a sequence that is `D`, such as
+//! Content Sequence, the attributes the table does not list get dummies too, unless coded or
+//! numeric; a sequence that was not read as items is removed rather than kept unseen. A file
+//! also gets its preamble zeroed and its File Meta Information reduced to what describes the
+//! file and names this library as the de-identifying application
+//! ([`Deidentifier::deidentify_file`]). A DICOMDIR is refused, to be rebuilt from the
+//! de-identified files. It draws replacement UIDs,
+//! dummies and date shifts from a [`Mapping`] ([`MemoryMapping`] by default), the same original
+//! giving the same replacement in every data set of a run, so that instances stay related
+//! (PS3.15 §E.1.1).
+//! The options that alter pixel data (Clean Pixel Data, Clean Recognizable Visual Features) are
+//! not supported.
+//!
+//! ```
+//! use dcmkit_deid::{Deidentifier, Options, Profile, ProfileOption};
+//! use dcmkit_dictionary::{tags, uids};
+//! use dcmkit_object::Dataset;
+//!
+//! let mut set = Dataset::new();
+//! set.set_uid(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)?;
+//! set.set_str(tags::PATIENT_NAME, "Doe^John")?;
+//! set.set_str(tags::PATIENT_AGE, "042Y")?;
+//! set.set_str(tags::STUDY_DATE, "20240301")?;
+//!
+//! let options = Options::NONE.with(ProfileOption::RetainPatientCharacteristics);
+//! let mut deidentifier = Deidentifier::new(Profile::new(options)?);
+//! deidentifier.deidentify(&mut set)?;
+//! assert_eq!(set.get(tags::PATIENT_NAME).unwrap().value_len(), 0);
+//! assert_eq!(set.get(tags::PATIENT_AGE).unwrap().strings()?, ["042Y"], "retained");
+//! assert_eq!(set.get(tags::PATIENT_IDENTITY_REMOVED).unwrap().strings()?, ["YES"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The profile's tables are **generated** from the vendored `DocBook` XML of the pinned edition
+//! of the standard ([`dcmkit_dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
 //! hand-maintained. The rows the generator could not read cleanly, and those that differ from
 //! the dictionary, are listed with the reason in `src/generated/UNPARSED.md` of this crate.
 //!
-//! The model follows PS3.15 §E.1.1:
+//! The model of the tables follows PS3.15 §E.1.1:
 //! - every row of Table E.1-1 is a [`Rule`]: the attributes it applies to (a [`Target`]: one
 //!   tag, a repeating group such as `(60xx,3000)`, or the private attributes), whether they are
 //!   retired or in a standard composite IOD, the [`Action`] of the Basic Profile, and the action
@@ -65,13 +99,21 @@
 //! ```
 
 mod action;
+mod dates;
+mod deidentify;
 mod generated;
+mod iod_types;
+mod mapping;
 mod options;
+mod profile;
 mod rule;
 mod safe_private;
 
 pub use action::Action;
+pub use deidentify::{DeidError, Deidentifier};
+pub use mapping::{Mapping, MappingError, MemoryMapping};
 pub use options::{Options, ProfileOption};
+pub use profile::{Profile, ProfileError};
 pub use rule::{Rule, Target};
 pub use safe_private::{SafePrivate, safe_private, safe_private_attributes, safe_private_tag};
 

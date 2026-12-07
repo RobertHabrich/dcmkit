@@ -6,14 +6,21 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM de-identification: the actions of the Basic Application Level Confidentiality Profile and its options, and the safe private attributes (PS3.15 Annex E), generated from the standard's DocBook sources."
+description = "DICOM de-identification by the Basic Application Level Confidentiality Profile and its options (PS3.15 Annex E), with consistent replacement across a run; the profile's actions and the safe private attributes, generated from the standard's DocBook sources."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
 dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
+dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
+# The implementation identity a de-identified file declares (PS3.15 §E.1.1).
+dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+thiserror = "2"
 
 [dev-dependencies]
 proptest = "1"
+# Tests build values left unread, which carry their byte order.
+dcmkit-encoding = { path = "../dcmkit-encoding" }
 
 [lints]
 workspace = true
