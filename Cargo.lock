@@ -111,6 +111,7 @@ name = "dcmkit"
 version = "0.0.0"
 dependencies = [
  "dcmkit-core",
+ "dcmkit-deid",
  "dcmkit-dictionary",
  "dcmkit-encoding",
  "dcmkit-iod",

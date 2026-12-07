@@ -19,6 +19,7 @@ crate re-exports each of them as a module, so one dependency gives all of them:
 | `dcmkit::parser` | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
 | `dcmkit::iod` | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
 | `dcmkit::validate` | `dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (`validate`), with findings by rule, severity and tag path, as JSON too |
+| `dcmkit::deid` | `dcmkit-deid` | The actions of PS3.15's Basic Application Level Confidentiality Profile and its options, per attribute (`action_for`) |
 
 The crates are not published on crates.io yet; depend on `dcmkit` from the repository:
 
