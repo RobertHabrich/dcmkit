@@ -22,7 +22,7 @@ the same way the dictionary is generated from PS3.6.
 - statement: The validator shall report a Type 1 attribute that is absent or has zero length, a Type 2 attribute that is absent, and a Type 1 or 2 attribute present in a module that is not part of the IOD as an error; Type 1C and 2C attributes shall be checked when their condition is machine-evaluable and otherwise reported as unverified conditions.
 
 ## REQ-VAL-0004 — VR and VM conformance
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.5 §6.2, §6.4; PS3.6 §6
 - statement: The validator shall report an element whose encoded VR differs from the dictionary VR (allowing the alternatives of multi-VR entries) and an element whose value multiplicity is outside the dictionary VM range.
