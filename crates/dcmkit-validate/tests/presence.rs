@@ -452,7 +452,8 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 2 } else { 64 }))]
 
     /// Whatever attributes a CT data set holds, empty or not, a finding agrees with what is
-    /// there, each attribute path is reported once, and the report writes valid JSON.
+    /// there, each attribute path is reported once by the presence checks, and the report writes
+    /// valid JSON. The attributes are encoded as UN, which the VR checks note of each.
     #[test]
     fn findings_agree_with_the_data_set(
         elements in proptest::collection::vec((dictionary_tag(), any::<bool>()), 0..40)
@@ -472,8 +473,14 @@ proptest! {
         for finding in &report.findings {
             prop_assert_eq!(finding.severity, finding.rule.severity());
             prop_assert_eq!(finding.clause, finding.rule.clause());
-            prop_assert!(finding.module.is_some());
             let element = finding.path.get(&dataset);
+            // UN is a VR finding of its own (V0204), or, in group 0002, a mismatch (V0201).
+            if matches!(finding.rule, Rule::KnownTagAsUn | Rule::VrMismatch) {
+                prop_assert!(element.is_some_and(|e| e.vr == Vr::Un), "{}", finding);
+                prop_assert!(finding.module.is_none());
+                continue;
+            }
+            prop_assert!(finding.module.is_some());
             match finding.rule {
                 Rule::TypeOneAbsent | Rule::TypeTwoAbsent | Rule::UnverifiedCondition => {
                     prop_assert!(element.is_none(), "{}", finding);

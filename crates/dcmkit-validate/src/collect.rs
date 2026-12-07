@@ -70,7 +70,9 @@ impl Collector {
         false
     }
 
-    /// Adds a finding that is not about one attribute.
+    /// Adds a finding outside the per-attribute de-duplication of
+    /// [`attribute`](Self::attribute): a finding about the SOP Class, or about the VR or VM of
+    /// an element, which the walk visits once.
     pub(crate) fn push(&mut self, finding: Finding) {
         if self.admit() {
             self.list.push(finding);

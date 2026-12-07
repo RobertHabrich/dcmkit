@@ -1,0 +1,322 @@
+//! Value Representation and Value Multiplicity against the data dictionary (REQ-VAL-0004;
+//! PS3.5 §6.2, §6.4; PS3.6 §6).
+//!
+//! Every data element of the data set is checked, nested sequence items included, whatever the
+//! IOD lists, against what the dictionary gives for its tag:
+//! - a standard data element, retired and repeating-group ones included, against its entry of
+//!   PS3.6 Table 6-1, 7-1 or 8-1;
+//! - a Group Length `(gggg,0000)` as UL, VM 1 (PS3.5 §7.2), in any group;
+//! - a Private Creator `(gggg,0010-00FF)`, odd `gggg`, as LO, VM 1 (PS3.5 §7.8.1).
+//!
+//! Any other private data element, and a standard tag the dictionary does not know, is not
+//! checked: there is nothing to check it against. A dictionary entry without a VR (or without a
+//! VM) has that half skipped.
+//!
+//! The rules:
+//! - [`Rule::VrMismatch`]: the encoded VR is none of the entry's VRs; any of "US or SS", "OB or
+//!   OW" and the like is accepted. Implicit VR has no encoded VR: the parser gives such an
+//!   element its dictionary VR, which never breaches this;
+//! - [`Rule::KnownTagAsUn`]: a known tag encoded as UN, which PS3.5 §6.2.2 allows; its value is
+//!   not checked further. Not for a Private Creator or an element of group 0002, which §6.2.2
+//!   forbids UN: those are [`Rule::VrMismatch`];
+//! - [`Rule::LengthNotMultiple`]: the value of a binary VR of fixed-size values is not a whole
+//!   number of them; its VM is not checked then;
+//! - [`Rule::VmMismatch`]: the number of values is outside the entry's VM; not checked for an
+//!   element that breaches [`Rule::VrMismatch`], whose values are counted by a VR the VM is not
+//!   for;
+//! - [`Rule::RetiredMismatch`], a warning, in the place of [`Rule::VrMismatch`] and
+//!   [`Rule::VmMismatch`] for an entry PS3.6 marks retired. PS3.6 §6 gives the VR and VM of the
+//!   retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that
+//!   to every retired entry is a policy of this validator, not the standard's. The other rules
+//!   apply to retired entries as to the others.
+//!
+//! Counting values (PS3.5 §6.4):
+//! - the character-string VRs other than LT, ST, UR and UT: the values between backslashes,
+//!   padding stripped, split under the Specific Character Set in effect for the data set or item
+//!   (inherited into items, PS3.3 §C.12.1.1.2), so that a 05/12 inside a two-byte character of an
+//!   ISO 2022 code extension or GB18030 is no delimiter. When the value cannot be decoded under
+//!   it (an unsupported character set, a byte it does not define), every 05/12 counts;
+//! - LT, ST, UR, UT: one value;
+//! - AT, FD, FL, SL, SS, SV, UL, US, UV: the length over the size of one value;
+//! - OB, OD, OF, OL, OV, OW, SQ, UN, and encapsulated Pixel Data: one value.
+//!
+//! A value of zero length, or of delimiters alone, has no values and is not checked: whether it
+//! may be empty is the business of the presence checks (PS3.5 §7.4). A value left unread
+//! (deferred) is counted from its length if its VR is binary, and not counted if it is text.
+
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::{Entry, Vm};
+use dcmkit_object::{
+    DataElement, Dataset, SpecificCharacterSet, Value, split_values, trim_padding,
+};
+
+use crate::collect::Collector;
+use crate::finding::{Finding, PathStep, Rule, TagPath};
+
+/// How deep in sequence items the walk goes; as the presence checks do
+/// ([`presence`](crate::presence)): items nested deeper are not checked.
+const MAX_DEPTH: usize = 256;
+
+/// What the dictionary or the standard says of a tag, for these checks.
+struct Expected {
+    /// The name to describe the element by, empty for none.
+    name: &'static str,
+    /// The VRs allowed, empty for no check.
+    vrs: &'static [Vr],
+    /// The VM, `None` for no check.
+    vm: Option<Vm>,
+    /// Who gives `vrs` and `vm`, for the messages: `"the dictionary"`, or a clause.
+    source: &'static str,
+    /// Whether UN may stand for the VR (PS3.5 §6.2.2): not for a Private Creator, nor for an
+    /// element of the File Meta Information, group 0002.
+    un_allowed: bool,
+    /// Whether PS3.6 marks the entry retired: a mismatch is then [`Rule::RetiredMismatch`]. PS3.6
+    /// §6 makes VR and VM a recommendation only for the retired elements of ACR-NEMA 1.0 and 2.0;
+    /// applying that to every retired entry is this validator's policy.
+    retired: bool,
+}
+
+/// The Group Length VR, as a slice.
+const UL: &[Vr] = &[Vr::Ul];
+/// The Private Creator VR, as a slice.
+const LO: &[Vr] = &[Vr::Lo];
+
+/// What `tag` is checked against, or `None` for a tag that is not checked.
+fn expected(tag: Tag) -> Option<Expected> {
+    let un_allowed = tag.group != 0x0002;
+    if tag.is_group_length() {
+        // PS3.5 §7.2: UL, VM 1, in standard and private groups alike. Checked before the
+        // dictionary, whose repeating-group entries such as (1000,xxx0) would match otherwise.
+        let name = dcmkit_dictionary::get(tag)
+            .filter(|entry| !entry.is_repeating())
+            .map_or("Group Length", |entry| entry.name);
+        return Some(Expected {
+            name,
+            vrs: UL,
+            vm: Some(Vm::fixed(1)),
+            source: "PS3.5 §7.2",
+            un_allowed,
+            retired: false,
+        });
+    }
+    if tag.is_private() {
+        // PS3.5 §7.8.1: LO, VM 1, and never UN (§6.2.2). Other private data elements are their
+        // creator's business.
+        return tag.is_private_creator().then_some(Expected {
+            name: "Private Creator",
+            vrs: LO,
+            vm: Some(Vm::fixed(1)),
+            source: "PS3.5 §7.8.1",
+            un_allowed: false,
+            retired: false,
+        });
+    }
+    dcmkit_dictionary::get(tag).map(|entry: &'static Entry| Expected {
+        name: entry.name,
+        vrs: entry.vrs,
+        vm: entry.vm,
+        source: "the dictionary",
+        un_allowed,
+        retired: entry.retired,
+    })
+}
+
+/// Collects the findings about VRs and VMs in `dataset`, nested items included, until `found`
+/// is full.
+pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector) {
+    let mut walk = Walk {
+        found,
+        path: Vec::new(),
+    };
+    walk.dataset(dataset);
+}
+
+/// The walk over a data set's tree of items.
+struct Walk<'f> {
+    found: &'f mut Collector,
+    /// The items the walk is in, outermost first.
+    path: Vec<PathStep>,
+}
+
+impl Walk<'_> {
+    /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
+    fn dataset(&mut self, dataset: &Dataset<'_>) {
+        let charset = dataset.character_set();
+        for element in dataset {
+            if self.found.is_truncated() {
+                return;
+            }
+            self.element(element, charset);
+            let Some(items) = element.items() else {
+                continue;
+            };
+            if self.path.len() >= MAX_DEPTH {
+                continue;
+            }
+            for (index, item) in items.iter().enumerate() {
+                if self.found.is_truncated() {
+                    return;
+                }
+                self.path.push(PathStep::item(element.tag, index));
+                self.dataset(item);
+                self.path.pop();
+            }
+        }
+    }
+
+    /// Checks one element, in a data set or item whose character set is `charset`.
+    fn element(&mut self, element: &DataElement<'_>, charset: SpecificCharacterSet) {
+        let Some(expected) = expected(element.tag) else {
+            return;
+        };
+        let vr = element.vr;
+        // The element's name and tag, built only for a finding.
+        let what = || {
+            let what = describe(expected.name, element.tag);
+            if expected.retired {
+                format!("{what}, retired,")
+            } else {
+                what
+            }
+        };
+        let source = expected.source;
+        let vr_mismatch = !expected.vrs.is_empty() && !expected.vrs.contains(&vr);
+        if vr_mismatch && vr == Vr::Un && expected.un_allowed {
+            // Information only; the value of an unknown VR is not counted (PS3.5 §6.2.2).
+            let message = format!(
+                "{} is encoded with VR UN; {source} gives {}: its value is not checked",
+                what(),
+                vrs(expected.vrs)
+            );
+            self.report(Rule::KnownTagAsUn, element.tag, message);
+            return;
+        }
+        if vr_mismatch {
+            let mismatch = if expected.retired {
+                Rule::RetiredMismatch
+            } else {
+                Rule::VrMismatch
+            };
+            let message = format!(
+                "{} is encoded with VR {vr}; {source} gives {}",
+                what(),
+                vrs(expected.vrs)
+            );
+            self.report(mismatch, element.tag, message);
+        }
+        if let Some(size) = unit(vr)
+            && !matches!(
+                element.value,
+                Value::Encapsulated(_) | Value::DeferredEncapsulated(_)
+            )
+        {
+            let length = element.value_len();
+            if !length.is_multiple_of(size) {
+                let message = format!(
+                    "{} has a value length of {length}, not a multiple of {size}, the size of \
+                     one {vr} value",
+                    what()
+                );
+                self.report(Rule::LengthNotMultiple, element.tag, message);
+                return;
+            }
+        }
+        // The VM of an element whose VR is not the dictionary's is not checked: its values would
+        // be counted by a VR the VM is not for.
+        // Deferred (#279): VM under a mismatched text VR.
+        if vr_mismatch {
+            return;
+        }
+        let Some(vm) = expected.vm else {
+            return;
+        };
+        let Some(count) = count(element, charset) else {
+            return;
+        };
+        if count > 0 && !vm.contains(count) {
+            let values = if count == 1 { "value" } else { "values" };
+            let message = format!("{} has {count} {values}; {source} gives VM {vm}", what());
+            let rule = if expected.retired {
+                Rule::RetiredMismatch
+            } else {
+                Rule::VmMismatch
+            };
+            self.report(rule, element.tag, message);
+        }
+    }
+
+    /// Adds a finding of `rule` about the element `tag` of the item the walk is in.
+    fn report(&mut self, rule: Rule, tag: Tag, message: String) {
+        let path: TagPath = self
+            .path
+            .iter()
+            .copied()
+            .chain(std::iter::once(PathStep::element(tag)))
+            .collect();
+        self.found.push(Finding::new(rule, path, message));
+    }
+}
+
+/// `name` and `tag`, e.g. `"Rows (0028,0010)"`, or the tag alone.
+fn describe(name: &str, tag: Tag) -> String {
+    if name.is_empty() {
+        tag.to_string()
+    } else {
+        format!("{name} {tag}")
+    }
+}
+
+/// The VRs as the standard writes them: `"US"`, `"US or SS"`, `"US or SS or OW"`.
+fn vrs(vrs: &[Vr]) -> String {
+    vrs.iter()
+        .map(|vr| vr.code())
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+/// The size in bytes of one value of a binary VR of fixed-size values (PS3.5 Table 6.2-1), or
+/// of the unit the value of an OD, OF, OL, OV or OW is a stream of; `None` for any other VR.
+const fn unit(vr: Vr) -> Option<u64> {
+    match vr {
+        Vr::Ss | Vr::Us | Vr::Ow => Some(2),
+        Vr::At | Vr::Fl | Vr::Sl | Vr::Ul | Vr::Of | Vr::Ol => Some(4),
+        Vr::Fd | Vr::Sv | Vr::Uv | Vr::Od | Vr::Ov => Some(8),
+        _ => None,
+    }
+}
+
+/// The number of values of `element` (PS3.5 §6.4), whose value is a whole number of them if its
+/// VR is binary, in a data set or item whose character set is `charset`; `None` for a text value
+/// left unread.
+fn count(element: &DataElement<'_>, charset: SpecificCharacterSet) -> Option<usize> {
+    let vr = element.vr;
+    if element.value_len() == 0 {
+        return Some(0);
+    }
+    if matches!(
+        vr,
+        Vr::At | Vr::Fd | Vr::Fl | Vr::Sl | Vr::Ss | Vr::Sv | Vr::Ul | Vr::Us | Vr::Uv
+    ) {
+        let size = unit(vr)?;
+        return usize::try_from(element.value_len() / size).ok();
+    }
+    if !vr.is_backslash_delimited() {
+        // LT, ST, UR, UT, and the VRs of no character repertoire: one value, which is not empty
+        // since the length is not zero; for a text VR, unless it is padding alone.
+        return match element
+            .value_bytes()
+            .and_then(|bytes| trim_padding(vr, bytes))
+        {
+            Some([]) => Some(0),
+            _ => Some(1),
+        };
+    }
+    let bytes = element.value_bytes()?;
+    // Bytes that are ASCII without an ESC can hold no multi-byte character in any character
+    // set: every 05/12 there is a delimiter.
+    let plain = bytes.iter().all(|&byte| byte < 0x80 && byte != 0x1B);
+    if !plain && let Ok(values) = element.strings_in(charset) {
+        return Some(values.len());
+    }
+    split_values(vr, bytes).map(|values| values.len())
+}

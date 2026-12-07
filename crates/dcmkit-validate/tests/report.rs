@@ -44,7 +44,14 @@ fn a_data_set_without_a_readable_sop_class_has_no_iod() {
             "holds no value",
         ),
     ] {
-        let report = validate(&with_sop_class(element));
+        let sequence = element.as_ref().is_some_and(|e| e.vr == Vr::Sq);
+        let mut report = validate(&with_sop_class(element));
+        if sequence {
+            // A UI encoded as SQ is a VR mismatch too, which the checks without an IOD find.
+            let mismatch = report.findings.pop().expect("two findings");
+            assert_eq!(mismatch.rule, Rule::VrMismatch);
+            assert_eq!(mismatch.path, TagPath::element(tags::SOP_CLASS_UID));
+        }
         let finding = only_finding(&report);
         assert_eq!(finding.rule, Rule::NoSopClass);
         assert_eq!(finding.severity, Severity::Error);

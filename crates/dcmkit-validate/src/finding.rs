@@ -80,8 +80,10 @@ impl fmt::Display for Severity {
 /// - `V00xx`: finding the IOD to validate against (PS3.4 Annex B), and the report as a whole;
 /// - `V01xx`: the presence of attributes and modules by their type and usage (PS3.5 §7.4,
 ///   PS3.3 §A.1.3);
-/// - `V02xx`, `V03xx` and `V04xx` are reserved for the VR/VM, value-format and enumerated-value
-///   checks (#265, #266, #267).
+/// - `V02xx`: the Value Representation and Value Multiplicity of each data element against the
+///   data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6);
+/// - `V03xx` and `V04xx` are reserved for the value-format and enumerated-value checks (#266,
+///   #267).
 ///
 /// Each rule has the [clause](Self::clause) of the standard it enforces and the
 /// [severity](Self::severity) of its findings.
@@ -126,6 +128,35 @@ pub enum Rule {
     /// A Conditional module is absent and its condition was not evaluated, so whether it is
     /// required is not known (PS3.3 §A.1.3.2).
     UnverifiedModuleCondition = 105,
+
+    /// A data element is encoded with a VR that is none of those the data dictionary gives its
+    /// tag (PS3.5 §6.2; PS3.6 §6): of an entry with several, such as "US or SS", any one is
+    /// accepted. A Group Length is UL (PS3.5 §7.2), a Private Creator LO (PS3.5 §7.8.1). UN
+    /// counts as a mismatch only where §6.2.2 forbids it, for a Private Creator or an element of
+    /// the File Meta Information (group 0002); elsewhere it is [`Rule::KnownTagAsUn`]. Of a
+    /// retired element, [`Rule::RetiredMismatch`].
+    VrMismatch = 201,
+    /// A data element has a number of values outside the Value Multiplicity the data dictionary
+    /// gives its tag (PS3.5 §6.4; PS3.6 §6). An empty value is not checked: whether it may be
+    /// empty is the business of the presence rules. Of a retired element,
+    /// [`Rule::RetiredMismatch`].
+    VmMismatch = 202,
+    /// The value of a binary VR of fixed-size values (AT, FD, FL, SL, SS, SV, UL, US, UV) is not
+    /// a whole number of them, or that of an OD, OF, OL, OV or OW not a whole number of the
+    /// 8-, 4- or 2-byte units it is a stream of (PS3.5 §6.2, Table 6.2-1).
+    LengthNotMultiple = 203,
+    /// A data element whose tag the data dictionary knows is encoded with VR UN, which PS3.5
+    /// §6.2.2 allows for a VR that was unknown where the element was last encoded in Implicit
+    /// VR, or for a value too long for its VR's 16-bit length field. Not a violation: its value
+    /// is not checked.
+    KnownTagAsUn = 204,
+    /// A retired data element is encoded with a VR, or has a number of values, other than the
+    /// data dictionary gives: [`Rule::VrMismatch`] and [`Rule::VmMismatch`] for an entry PS3.6
+    /// marks retired. A warning: PS3.6 §6 gives the VR and VM of the retired data elements that
+    /// were in ACR-NEMA 1.0 and 2.0 as a recommendation only, for reading objects of earlier
+    /// editions, which may not follow them. That this validator extends the leniency to every
+    /// retired entry is its policy, not the standard's.
+    RetiredMismatch = 205,
 }
 
 impl Rule {
@@ -139,6 +170,11 @@ impl Rule {
         Self::TypeTwoAbsent,
         Self::UnverifiedCondition,
         Self::UnverifiedModuleCondition,
+        Self::VrMismatch,
+        Self::VmMismatch,
+        Self::LengthNotMultiple,
+        Self::KnownTagAsUn,
+        Self::RetiredMismatch,
     ];
 
     /// The rule's number, which never changes.
@@ -168,18 +204,32 @@ impl Rule {
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
             Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4",
             Self::UnverifiedModuleCondition => "PS3.3 §A.1.3.2",
+            Self::VrMismatch | Self::LengthNotMultiple => "PS3.5 §6.2",
+            Self::VmMismatch => "PS3.5 §6.4",
+            Self::KnownTagAsUn => "PS3.5 §6.2.2",
+            Self::RetiredMismatch => "PS3.6 §6",
         }
     }
 
     /// The severity of the rule's findings.
     #[must_use]
+    #[allow(
+        clippy::match_same_arms,
+        reason = "the rules of the V02xx group each on their own line"
+    )]
     pub const fn severity(self) -> Severity {
+        // One arm per rule, so that a rule's severity is a change of its own line.
         match self {
             Self::NoSopClass | Self::TypeOneAbsent | Self::TypeOneEmpty | Self::TypeTwoAbsent => {
                 Severity::Error
             }
             Self::UnknownSopClass | Self::Truncated => Severity::Warning,
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
+            Self::VrMismatch => Severity::Error,
+            Self::VmMismatch => Severity::Error,
+            Self::LengthNotMultiple => Severity::Error,
+            Self::KnownTagAsUn => Severity::Info,
+            Self::RetiredMismatch => Severity::Warning,
         }
     }
 }
@@ -436,6 +486,11 @@ mod tests {
             (Rule::TypeTwoAbsent, 103),
             (Rule::UnverifiedCondition, 104),
             (Rule::UnverifiedModuleCondition, 105),
+            (Rule::VrMismatch, 201),
+            (Rule::VmMismatch, 202),
+            (Rule::LengthNotMultiple, 203),
+            (Rule::KnownTagAsUn, 204),
+            (Rule::RetiredMismatch, 205),
         ];
         assert_eq!(fixed.len(), Rule::ALL.len());
         for (rule, number) in fixed {
