@@ -13,6 +13,7 @@ documentation = "https://roberthabrich.github.io/dcmkit/api/dcmkit/"
 # `dcmkit` and on a `dcmkit-*` crate directly gives the same types.
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-deid = { path = "../dcmkit-deid", version = "0.0.0" }
 dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
 dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }

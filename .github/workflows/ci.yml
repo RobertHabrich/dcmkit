@@ -87,7 +87,7 @@ jobs:
         run: >-
           cargo doc --no-deps --all-features
           -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
-          -p dcmkit-parser -p dcmkit-iod -p dcmkit-validate
+          -p dcmkit-parser -p dcmkit-iod -p dcmkit-validate -p dcmkit-deid
       - name: User guide builds
         run: mdbook build docs/book
 
