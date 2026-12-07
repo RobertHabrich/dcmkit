@@ -1,14 +1,49 @@
 //! Every file of the conformance corpus cache, `$CORPUS_DIR` or else `target/corpus` of this
 //! checkout, that reads as DICOM validates without a panic, and its report writes valid JSON
-//! whose findings agree with the report's. Without a cache the test says so on stderr and passes.
+//! whose findings agree with the report's; each VR or VM finding names an element the data set
+//! holds. The VR and VM findings of severity error or warning are those `corpus-vr-vm.tsv`
+//! lists, file by file. Without a cache the test says so on stderr and passes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::validate;
+use dcmkit_validate::{Severity, validate};
+
+/// A VR or VM finding as `corpus-vr-vm.tsv` lists it: the file's name, the rule, the path.
+type Expected = (String, String, String);
+
+/// The findings `corpus-vr-vm.tsv` lists.
+fn expected_vr_vm() -> BTreeSet<Expected> {
+    let list = include_str!("corpus-vr-vm.tsv");
+    let mut expected = BTreeSet::new();
+    for (number, line) in list.lines().enumerate() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [file, rule, path, reason] = fields[..] else {
+            panic!(
+                "corpus-vr-vm.tsv:{}: not four TAB-separated fields",
+                number + 1
+            );
+        };
+        assert!(
+            !reason.trim().is_empty(),
+            "corpus-vr-vm.tsv:{}: no reason",
+            number + 1
+        );
+        let entry = (file.to_owned(), rule.to_owned(), path.to_owned());
+        assert!(
+            expected.insert(entry),
+            "corpus-vr-vm.tsv:{}: listed twice",
+            number + 1
+        );
+    }
+    expected
+}
 
 /// The corpus cache, if there is one.
 fn corpus_dir() -> Option<PathBuf> {
@@ -21,7 +56,7 @@ fn corpus_dir() -> Option<PathBuf> {
 
 #[test]
 fn every_corpus_file_validates() {
-    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0007
     if cfg!(miri) {
         return;
     }
@@ -38,12 +73,21 @@ fn every_corpus_file_validates() {
 
     let (mut with_iod, mut without_iod, mut not_dicom) = (0, 0, 0);
     let mut by_rule: BTreeMap<String, usize> = BTreeMap::new();
+    let expected = expected_vr_vm();
+    let mut found_vr_vm: BTreeSet<Expected> = BTreeSet::new();
+    let mut names: BTreeSet<String> = BTreeSet::new();
     for path in &paths {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        names.insert(name.clone());
         let file = File::open(path).expect("readable");
-        // Values the checks do not read are left unread: presence needs their lengths only.
+        // Long values are left unread: presence needs their lengths only, and so does the VM of
+        // a binary value. The VM of text is counted from its values, which are rarely longer.
         let options = ReadOptions::new()
             .with_allow_raw(true)
-            .with_defer_values_above(256);
+            .with_defer_values_above(64 * 1024);
         let Ok(read) = read_file_recovering_from(&mut BufReader::new(file), options) else {
             not_dicom += 1;
             continue;
@@ -56,6 +100,21 @@ fn every_corpus_file_validates() {
         }
         for finding in &report.findings {
             *by_rule.entry(finding.rule.to_string()).or_default() += 1;
+            if (200..300).contains(&finding.rule.number()) {
+                // A VR or VM finding is about an element that is there.
+                assert!(
+                    finding.path.get(&read.file.dataset).is_some(),
+                    "{}: {finding}",
+                    path.display()
+                );
+                if finding.severity >= Severity::Warning {
+                    found_vr_vm.insert((
+                        name.clone(),
+                        finding.rule.to_string(),
+                        finding.path.to_string(),
+                    ));
+                }
+            }
         }
         let json: serde_json::Value = serde_json::from_str(&report.to_json())
             .unwrap_or_else(|e| panic!("{}: invalid JSON: {e}", path.display()));
@@ -74,5 +133,45 @@ fn every_corpus_file_validates() {
     assert!(
         with_iod > 0 || paths.is_empty(),
         "no corpus file has an IOD"
+    );
+    assert_as_listed(&expected, &found_vr_vm, &names);
+}
+
+/// Asserts that `found`, the VR and VM findings of the corpus files `names`, are those of
+/// `expected` for these files: a partial cache is checked for the files it holds.
+fn assert_as_listed(
+    expected: &BTreeSet<Expected>,
+    found_vr_vm: &BTreeSet<Expected>,
+    names: &BTreeSet<String>,
+) {
+    let listed: BTreeSet<&Expected> = expected
+        .iter()
+        .filter(|(file, _, _)| names.contains(file))
+        .collect();
+    let line = |(file, rule, path): &Expected| format!("  {file}\t{rule}\t{path}");
+    let unexpected: Vec<String> = found_vr_vm
+        .iter()
+        .filter(|entry| !listed.contains(entry))
+        .map(line)
+        .collect();
+    let missing: Vec<String> = listed
+        .iter()
+        .filter(|entry| !found_vr_vm.contains(**entry))
+        .map(|entry| line(entry))
+        .collect();
+    assert!(
+        unexpected.is_empty() && missing.is_empty(),
+        "the VR and VM findings differ from tests/corpus-vr-vm.tsv\n\
+         found, not listed ({}):\n{}\nlisted, not found ({}):\n{}",
+        unexpected.len(),
+        unexpected.join("\n"),
+        missing.len(),
+        missing.join("\n")
+    );
+    eprintln!(
+        "{} VR and VM finding(s), as tests/corpus-vr-vm.tsv lists; {} listed for files not in \
+         the cache",
+        listed.len(),
+        expected.len() - listed.len()
     );
 }
