@@ -15,10 +15,10 @@
 //! | [`dictionary`] | `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`); the context groups of PS3.16 the library uses (`cid::DEIDENTIFICATION_METHOD`) |
 //! | [`encoding`] | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
 //! | [`object`] | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
-//! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
+//! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file`, `read_for_edit` |
 //! | [`iod`] | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
 //! | [`validate`] | `dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (`validate`), with findings by rule, severity and tag path, as JSON too |
-//! | [`deid`] | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`), and the safe private attributes (`safe_private_tag`) |
+//! | [`deid`] | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`), and the safe private attributes (`safe_private_tag`) |
 //!
 //! Each crate depends only on those above it in the table.
 //!
