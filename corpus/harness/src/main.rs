@@ -22,6 +22,9 @@
 //!   decoded back to the same elements, encoding to the same text again (REQ-OBJ-0015); see
 //!   `json_trip` for what is exempt. Every Part-10 file is also edited, without edits and with
 //!   edits drawn from its hash, and must change only where edited (REQ-PARSE-0014; see `edit`).
+//!   Every file is also de-identified through the edit by one run of the Basic Profile, changing
+//!   only the attributes it changes, leaving no original value, keeping UIDs related
+//!   (REQ-DEID-0005; see `deid`).
 //!   Every file that parses is also listed by the `dcmkit` binary with `dump --raw`, which must
 //!   print its undecoded listing byte for byte (see `raw_dump`, which says where the binary is).
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
@@ -41,6 +44,7 @@ use std::process::ExitCode;
 use dcmkit_object::listing::Listing;
 
 mod check;
+mod deid;
 mod edit;
 mod fetch;
 mod interop;
@@ -158,6 +162,7 @@ fn test(
     let mut transcoded = TranscodeTally::default();
     let mut json = JsonTally::default();
     let mut edits = edit::Tally::default();
+    let mut deidentified = deid::Run::default();
     let mut decoded = DecodedTally::default();
     let mut dcm2json = Dcm2jsonTally::default();
     let mut raw = raw_dump::Tally::default();
@@ -200,6 +205,8 @@ fn test(
             let findings = edit::check(&bytes, &entry.sha256);
             edits.count(&findings);
             problems.extend(findings.problems);
+            let raw = entry.read == ReadMode::Raw;
+            problems.extend(deidentified.check(&entry.id, &bytes, raw));
         }
         let json_findings = match &outcome {
             Outcome::Parsed(file) => Some(json_trip::run(&file.dataset)),
@@ -277,6 +284,7 @@ fn test(
     if !options.report {
         json.print();
         edits.print();
+        deidentified.print();
         raw.print();
     }
     if options.parity {
@@ -288,6 +296,10 @@ fn test(
         let vacuous = edits.vacuous();
         if !vacuous.is_empty() {
             failures.push(("edit check".into(), vacuous));
+        }
+        let vacuous = deidentified.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("de-identification".into(), vacuous));
         }
         let vacuous = raw.vacuous();
         if !vacuous.is_empty() {
