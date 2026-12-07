@@ -19,7 +19,7 @@ the same way the dictionary is generated from PS3.6.
 - status: draft
 - milestone: 0.3
 - reference: PS3.5 §7.4 (7.4.1–7.4.5)
-- statement: The validator shall report a Type 1 attribute that is absent or has zero length, a Type 2 attribute that is absent, and a Type 1 or 2 attribute present in a module that is not part of the IOD as an error; Type 1C and 2C attributes shall be checked when their condition is machine-evaluable and otherwise reported as unverified conditions.
+- statement: The validator shall report a Type 1 attribute that is absent or has no value (zero length, a sequence without items, or a character string of padding alone, of value delimiters alone, or for PN of component and component group delimiters alone), a Type 2 attribute that is absent, and a Type 1 or 2 attribute present in a module that is not part of the IOD as an error; Type 1C and 2C attributes shall be checked when their condition is machine-evaluable and otherwise reported as unverified conditions.
 
 ## REQ-VAL-0004 — VR and VM conformance
 - status: implemented
