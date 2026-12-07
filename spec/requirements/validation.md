@@ -36,7 +36,7 @@ the same way the dictionary is generated from PS3.6.
 ## REQ-VAL-0006 — Enumerated values and defined terms
 - status: implemented
 - milestone: 0.3
-- reference: PS3.3 §5.2 (Enumerated Values and Defined Terms), Annex C
+- reference: PS3.5 §6.3 (Enumerated Values and Defined Terms); PS3.3 Annex C
 - statement: The validator shall report a value outside the enumerated values specified for an attribute in PS3.3 as an error, and a value outside the defined terms as a warning, for every attribute whose enumerated values are machine-extractable from the pinned source.
 
 ## REQ-VAL-0007 — Structured findings
