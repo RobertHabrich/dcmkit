@@ -117,9 +117,11 @@ pub enum Rule {
 
     /// A Type 1 attribute is absent (PS3.5 §7.4.1).
     TypeOneAbsent = 101,
-    /// A Type 1 attribute is present with zero length, or, for a sequence, without an item
-    /// (PS3.5 §7.4.1). A Type 1C attribute counts too: when present, it needs a value
-    /// (PS3.5 §7.4.2).
+    /// A Type 1 attribute is present without a value (PS3.5 §7.4.1): with zero length; for a
+    /// sequence, without an item; for a character string, with padding alone, with value
+    /// delimiters (`\`) alone, or for a PN with component and component group delimiters (`^`,
+    /// `=`) and spaces alone, which the notes of §7.4.1 count as no value. A Type 1C attribute
+    /// counts too: when present, it needs a value (PS3.5 §7.4.2).
     TypeOneEmpty = 102,
     /// A Type 2 attribute is absent (PS3.5 §7.4.3).
     TypeTwoAbsent = 103,

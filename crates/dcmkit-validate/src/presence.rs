@@ -14,11 +14,13 @@
 //! about the optional module.
 //!
 //! In a checked module, by type (PS3.5 §7.4):
-//! - Type 1 absent: [`Rule::TypeOneAbsent`]; present with zero length, or a sequence without an
-//!   item: [`Rule::TypeOneEmpty`];
+//! - Type 1 absent: [`Rule::TypeOneAbsent`]; present without a value: [`Rule::TypeOneEmpty`].
+//!   Without a value is zero length, a sequence without an item, and, as the notes of §7.4.1
+//!   have it, a character string of padding alone, of value delimiters (`\`) alone, or a PN of
+//!   component and component group delimiters (`^`, `=`) and spaces alone;
 //! - Type 2 absent: [`Rule::TypeTwoAbsent`];
 //! - Type 1C and 2C absent: [`Rule::UnverifiedCondition`], the condition not being evaluated; a
-//!   Type 1C present with zero length: [`Rule::TypeOneEmpty`], since a Type 1C attribute, when
+//!   Type 1C present without a value: [`Rule::TypeOneEmpty`], since a Type 1C attribute, when
 //!   present, needs a value (§7.4.2); present otherwise, nothing;
 //! - Type 3: nothing.
 //!
@@ -37,9 +39,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use dcmkit_core::Tag;
+use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_iod::{Attribute, AttributeType, Entry, Iod, Macro, Module, Usage};
-use dcmkit_object::{DataElement, Dataset};
+use dcmkit_object::{DataElement, Dataset, split_values};
 
 use crate::collect::Collector;
 use crate::finding::{Finding, PathStep, Rule, TagPath};
@@ -218,11 +220,9 @@ fn message(
     );
     match rule {
         Rule::TypeOneEmpty => {
-            let empty = if element.and_then(DataElement::items).is_some() {
-                "is a sequence without items"
-            } else {
-                "is present with zero length"
-            };
+            let empty = element
+                .and_then(emptiness)
+                .unwrap_or("is present without a value");
             if attribute.kind == AttributeType::OneC {
                 format!("{what} {empty}: a Type 1C attribute, when present, needs a value")
             } else {
@@ -250,13 +250,51 @@ fn describe(tag: Tag) -> String {
     }
 }
 
-/// Whether a present element has no value: zero length, or a sequence without items
-/// (PS3.5 §7.4.1). The length of a value left unread counts as well.
+/// Whether a present element has no value ([`emptiness`]).
 fn is_empty(element: &DataElement<'_>) -> bool {
-    match element.items() {
-        Some(items) => items.is_empty(),
-        None => element.value_len() == 0,
+    emptiness(element).is_some()
+}
+
+/// How a present element has no value, for a message, or `None` if it has one (PS3.5 §7.4.1
+/// and its notes): zero length; a sequence without items; or a character string of padding
+/// alone, of value delimiters (`\`) alone, or, for a PN, of component and component group
+/// delimiters (`^`, `=`) and spaces alone. The length of a value left unread counts, its bytes
+/// not being known.
+///
+/// Padding is what [`split_values`] strips: trailing SPACEs, and for UI NULL. NULL at the end of
+/// a value field of another VR counts as padding too: an ACR-NEMA form the value checks report
+/// as [`Rule::LegacyForm`] and otherwise treat as the standard's.
+fn emptiness(element: &DataElement<'_>) -> Option<&'static str> {
+    if let Some(items) = element.items() {
+        return items.is_empty().then_some("is a sequence without items");
     }
+    if element.value_len() == 0 {
+        return Some("is present with zero length");
+    }
+    let vr = element.vr;
+    let bytes = element.value_bytes()?;
+    if vr.repertoire() == CharacterRepertoire::NotApplicable {
+        return None;
+    }
+    let end = bytes
+        .iter()
+        .rposition(|&byte| byte != 0 && byte != b' ')
+        .map_or(0, |at| at + 1);
+    let field = bytes.get(..end).unwrap_or(bytes);
+    let values = split_values(vr, field)?;
+    if values.is_empty() {
+        return Some(if field.contains(&b'\\') {
+            "has value delimiters (\\) alone, which is no value (PS3.5 §6.4)"
+        } else {
+            "has padding alone, which is no value"
+        });
+    }
+    // Delimiters and spaces are ASCII, which is the same in every character set: a value of
+    // them alone has no byte of a multi-byte character.
+    let delimiters_alone =
+        |value: &[u8]| value.iter().all(|&byte| matches!(byte, b'^' | b'=' | b' '));
+    (vr == Vr::Pn && values.iter().all(|value| delimiters_alone(value)))
+        .then_some("has PN component and component group delimiters (^, =) alone, which is no name")
 }
 
 /// The mask of the repeating group `tag` is the lowest tag of, as the tables give such an
