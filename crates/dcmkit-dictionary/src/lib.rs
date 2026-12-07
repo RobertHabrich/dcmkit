@@ -1,6 +1,7 @@
 //! The DICOM data dictionary: the registry of data elements from PS3.6 §6 (Table 6-1), §7
 //! (Table 7-1, File Meta Information) and §8 (Table 8-1, directory structuring elements), and
-//! the registry of UIDs from PS3.6 Annex A (Table A-1).
+//! the registry of UIDs from PS3.6 Annex A (Table A-1); and, in [`cid`], the context groups of
+//! PS3.16 Annex B that the library uses.
 //!
 //! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
 //! `dcmkit::dictionary`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
@@ -41,6 +42,7 @@
 //! assert!(transfer_syntax(uids::CT_IMAGE_STORAGE).is_none(), "a SOP Class, not a transfer syntax");
 //! ```
 
+pub mod cid;
 mod generated;
 mod private;
 mod uid;

@@ -111,6 +111,12 @@ the DICOM XML is (owner decision on #41, 2026-11-12).
 - `crates/dcmkit-deid/src/generated/UNPARSED.md` — every row of Table E.1-1 that the generator
   could not read cleanly, or that does not match the dictionary (a tag it does not name, a name
   or retired flag that differs), with what it did instead.
+- `crates/dcmkit-dictionary/src/generated/context_groups.rs` — from PS3.16 Annex B: the context
+  groups the library uses (listed in `xtask/src/cid.rs`; CID 7050, De-identification Method),
+  each with its keyword, name, UID, type, version, and codes (Coding Scheme Designator, Code
+  Value, Code Meaning).
+- `crates/dcmkit-dictionary/src/generated/UNPARSED.md` — every row of those context groups that
+  the generator left out (such as a row that includes another group), with the reason.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.
@@ -121,5 +127,5 @@ published free of charge at <https://www.dicomstandard.org/>. The XML is vendore
 reproducible builds; the generated Rust tables contain the standard's factual registry data (tags,
 keywords, VRs, VMs, UIDs), the structure of its IOD, module and macro tables, with their
 conditions quoted, and the rows of its de-identification tables (PS3.15 Table E.1-1: attribute
-names, tags and action codes). This directory is not a Cargo dependency and is not subject to
-`cargo deny`.
+names, tags and action codes), and the codes of the context groups of PS3.16 the library
+uses. This directory is not a Cargo dependency and is not subject to `cargo deny`.
