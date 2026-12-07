@@ -16,8 +16,9 @@
 //! And `crates/dcmkit-iod/src/generated/iod_tables.rs`, with `UNPARSED.md` beside it, from PS3.3
 //! and PS3.4 (`part03.xml`, `part04.xml`; see [`crate::iod`]).
 //!
-//! And `crates/dcmkit-deid/src/generated/profile_tables.rs`, with `UNPARSED.md` beside it, from
-//! PS3.15 Table E.1-1 (`part15.xml`; see [`crate::deid`]).
+//! And `crates/dcmkit-deid/src/generated/profile_tables.rs` and `safe_private.rs`, with
+//! `UNPARSED.md` beside them, from PS3.15 Tables E.1-1 and E.3.10-1 (`part15.xml`; see
+//! [`crate::deid`]).
 //!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
@@ -172,6 +173,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         (iod_dir.join("iod_tables.rs"), iod.tables),
         (iod_dir.join("UNPARSED.md"), iod.report),
         (deid_dir.join("profile_tables.rs"), deid.tables),
+        (deid_dir.join("safe_private.rs"), deid.safe_private),
         (deid_dir.join("UNPARSED.md"), deid.report),
     ];
 
@@ -336,7 +338,7 @@ struct Element {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Vm {
+pub(crate) enum Vm {
     Fixed(u32),
     Range(u32, u32),
     Unbounded { min: u32, step: u32 },
@@ -399,7 +401,7 @@ fn parse_vrs(text: &str) -> Vec<String> {
 
 /// Parses the VM column: `1`, `1-n`, `1-3`, `2-2n`, … Empty → `None`. The two entries written
 /// `1-n or 1` are read as `1-n` (the alternative is already contained in it).
-fn parse_vm(text: &str) -> Result<Option<Vm>, String> {
+pub(crate) fn parse_vm(text: &str) -> Result<Option<Vm>, String> {
     let text = text.trim_end_matches(" or 1").trim();
     if text.is_empty() {
         return Ok(None);
@@ -506,7 +508,17 @@ fn fmt_tag(tag: u32) -> String {
     format!("({:04X},{:04X})", tag >> 16, tag & 0xFFFF)
 }
 
-fn vr_variant(code: &str) -> String {
+/// The Rust expression of an `Option<dcmkit_dictionary::Vm>`.
+pub(crate) fn vm_expr(vm: Option<Vm>) -> String {
+    match vm {
+        None => "None".to_owned(),
+        Some(Vm::Fixed(n)) => format!("Some(Vm::fixed({n}))"),
+        Some(Vm::Range(a, b)) => format!("Some(Vm::range({a}, {b}))"),
+        Some(Vm::Unbounded { min, step }) => format!("Some(Vm::unbounded({min}, {step}))"),
+    }
+}
+
+pub(crate) fn vr_variant(code: &str) -> String {
     let mut chars = code.chars();
     let first = chars.next().unwrap_or_default();
     format!("Vr::{}{}", first, chars.as_str().to_ascii_lowercase())
@@ -570,12 +582,7 @@ fn render_entries(out: &mut String, entries: &[Element]) {
             .map(|v| vr_variant(v))
             .collect::<Vec<_>>()
             .join(", ");
-        let vm = match e.vm {
-            None => "None".to_owned(),
-            Some(Vm::Fixed(n)) => format!("Some(Vm::fixed({n}))"),
-            Some(Vm::Range(a, b)) => format!("Some(Vm::range({a}, {b}))"),
-            Some(Vm::Unbounded { min, step }) => format!("Some(Vm::unbounded({min}, {step}))"),
-        };
+        let vm = vm_expr(e.vm);
         let _ = writeln!(
             out,
             "    Entry {{ tag: Tag::new(0x{:04X}, 0x{:04X}), tag_mask: 0x{:04X}_{:04X}, keyword: {:?}, name: {:?}, vrs: &[{vrs}], vm: {vm}, retired: {} }},",
