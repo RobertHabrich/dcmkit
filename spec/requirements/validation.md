@@ -28,7 +28,7 @@ the same way the dictionary is generated from PS3.6.
 - statement: The validator shall report an element whose encoded VR differs from the dictionary VR (allowing the alternatives of multi-VR entries) and an element whose value multiplicity is outside the dictionary VM range.
 
 ## REQ-VAL-0005 — Value format rules per VR
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.5 §6.2 Table 6.2-1, §9.1
 - statement: The validator shall check each value against its VR's character repertoire, maximum length, and format (including DA/TM/DT syntax, DS/IS numeric syntax, UID syntax, AE/CS/SH/LO length limits, and PN component structure).
