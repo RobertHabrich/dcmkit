@@ -16,10 +16,10 @@ crate re-exports each of them as a module, so one dependency gives all of them:
 | `dcmkit::dictionary` | `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`); the context groups of PS3.16 the library uses (`cid::DEIDENTIFICATION_METHOD`) |
 | `dcmkit::encoding` | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
 | `dcmkit::object` | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
-| `dcmkit::parser` | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
+| `dcmkit::parser` | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file`, `read_for_edit` |
 | `dcmkit::iod` | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
 | `dcmkit::validate` | `dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (`validate`), with findings by rule, severity and tag path, as JSON too |
-| `dcmkit::deid` | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`), and the safe private attributes (`safe_private_tag`) |
+| `dcmkit::deid` | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`), and the safe private attributes (`safe_private_tag`) |
 
 The crates are not published on crates.io yet; depend on `dcmkit` from the repository:
 
