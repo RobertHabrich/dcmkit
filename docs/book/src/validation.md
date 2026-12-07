@@ -118,7 +118,45 @@ assert_eq!(
 );
 ```
 
-Value formats and enumerated values are not checked yet.
+The value of every data element, nested sequence items included, against the format of the VR
+it is encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD lists:
+
+| Rule | Severity | What |
+|------|----------|------|
+| `V0301` | `Error` | a value is longer than its VR allows: in bytes for AE, AS, CS, DA, DS, DT, IS, TM and UI; in characters for SH, LO, ST, LT and PN (64 per component group, its `=` delimiter included, PS3.5 §6.2.1.2), decoded under the Specific Character Set. Trailing spaces are padding and do not count |
+| `V0302` | `Error` | a character outside the VR's repertoire, such as a lower-case letter in a CS or a space in a UI; for the VRs that use the Specific Character Set, a byte it does not define, an escape sequence to a set (0008,0005) does not declare, or a control character (LT, ST and UT allow TAB, LF, FF and CR) |
+| `V0303` | `Error` | a value not of its VR's grammar: a DA that is no date of the calendar, a TM, DT, DS, IS or AS out of its form or range, a UI component that is empty or has a leading zero (PS3.5 §9.1), a PN of more than three component groups or five components, an AE of spaces alone, a UR with a leading or embedded space |
+| `V0304` | `Warning` | an ACR-NEMA form: a DA written `YYYY.MM.DD`, a TM `HH:MM:SS`, or NULL padding on a VR other than UI. PS3.5 says these are not compliant; a warning is the validator's policy, since they are common in older objects and read unambiguously. The value is otherwise checked as if it were in the standard's form |
+| `V0305` | `Info` | text under a Specific Character Set the library does not decode, whose characters and length are not checked |
+
+Each value of a multi-valued element is checked; an element gets one finding per rule, about the
+first value that breaches it. UN, binary values, sequences, and values the parser left unread
+have no format to check. Spaces before and after a DS or IS are allowed.
+
+```rust
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::validate::{Rule, Severity, validate};
+
+let mut dataset = Dataset::new();
+dataset.insert(DataElement::bytes(tags::STUDY_DATE, Vr::Da, &b"19930230"[..]));
+dataset.insert(DataElement::bytes(tags::STUDY_TIME, Vr::Tm, &b"17:46:41"[..]));
+let report = validate(&dataset);
+let date = report.findings.iter().find(|f| f.rule == Rule::MalformedValue).expect("found");
+assert_eq!(
+    date.message,
+    "Study Date (0008,0020): the DA value \"19930230\" is no valid DA: day is out of range"
+);
+let time = report.findings.iter().find(|f| f.rule == Rule::LegacyForm).expect("found");
+assert_eq!(time.severity, Severity::Warning);
+```
+
+A Type 1 attribute whose value is padding alone, value delimiters (`\`) alone, or for a PN
+component and component group delimiters (`^`, `=`) alone has no value, as the notes of PS3.5
+§7.4.1 say: it is a `V0102`, as an empty one is.
+
+Enumerated values are not checked yet.
 
 By the presence checks, an attribute that several modules of the IOD list is reported once, with
 the strictest finding (the most serious; of equal severities, Type 1 before Type 2). That is a
