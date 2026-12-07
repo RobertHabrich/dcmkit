@@ -34,7 +34,7 @@ the same way the dictionary is generated from PS3.6.
 - statement: The validator shall check each value against its VR's character repertoire, maximum length, and format (including DA/TM/DT syntax, DS/IS numeric syntax, UID syntax, AE/CS/SH/LO length limits, and PN component structure).
 
 ## REQ-VAL-0006 — Enumerated values and defined terms
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.3 §5.2 (Enumerated Values and Defined Terms), Annex C
 - statement: The validator shall report a value outside the enumerated values specified for an attribute in PS3.3 as an error, and a value outside the defined terms as a warning, for every attribute whose enumerated values are machine-extractable from the pinned source.
