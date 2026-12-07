@@ -18,7 +18,7 @@
 //! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file` |
 //! | [`iod`] | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
 //! | [`validate`] | `dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (`validate`), with findings by rule, severity and tag path, as JSON too |
-//! | [`deid`] | `dcmkit-deid` | The actions of PS3.15's Basic Application Level Confidentiality Profile and its options, per attribute (`action_for`) |
+//! | [`deid`] | `dcmkit-deid` | The actions of PS3.15's Basic Application Level Confidentiality Profile and its options, per attribute (`action_for`), and the safe private attributes (`safe_private_tag`) |
 //!
 //! Each crate depends only on those above it in the table.
 //!
