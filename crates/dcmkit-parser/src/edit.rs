@@ -31,6 +31,10 @@ use crate::{
     TagPath, encode_dataset, raw, read_group_length, recognize,
 };
 
+mod view;
+
+pub use view::{EditView, read_for_edit};
+
 /// The bytes of a length field enclosing a change: of a sequence, an item, or a Group Length's
 /// value. Every one is four bytes wide (PS3.5 §7.1.2, §7.5, Table 7.5-3).
 const LENGTH_FIELD: usize = 4;
@@ -582,19 +586,7 @@ pub fn edit_file_with(
     let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
         edits.iter().partition(|edit| edit.is_meta());
 
-    let meta = match (layout.meta_tree.take(), layout.meta) {
-        // Parsed whole while laid out.
-        (Some(meta), _) => Some(meta),
-        (None, Some((start, transfer_syntax))) => {
-            let meta_bytes = slice(bytes, start, layout.meta_end)?;
-            let meta = Tree::parse(meta_bytes, start, transfer_syntax);
-            if let Some((_, error)) = meta.defect {
-                return Err(EditError::Read(error.into()));
-            }
-            Some(meta)
-        }
-        (None, None) => None,
-    };
+    let meta = layout.meta_tree(bytes)?;
     let transfer_syntax = layout.transfer_syntax(bytes, meta.as_ref())?;
     for edit in &meta_edits {
         if let Some(PathStep::Tag(tag)) = edit.path.steps().first()
@@ -759,6 +751,23 @@ impl Layout {
             meta_end,
             meta_tree,
             kind: Kind::Part10 { given },
+        })
+    }
+
+    /// The File Meta Information of `bytes`, parsed, if there is one: it must read to its end.
+    fn meta_tree(&mut self, bytes: &[u8]) -> Result<Option<Tree>, ParseError> {
+        Ok(match (self.meta_tree.take(), self.meta) {
+            // Parsed whole while laid out.
+            (Some(meta), _) => Some(meta),
+            (None, Some((start, transfer_syntax))) => {
+                let meta_bytes = slice(bytes, start, self.meta_end)?;
+                let meta = Tree::parse(meta_bytes, start, transfer_syntax);
+                if let Some((_, error)) = meta.defect {
+                    return Err(error.into());
+                }
+                Some(meta)
+            }
+            (None, None) => None,
         })
     }
 
