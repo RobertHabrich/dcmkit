@@ -7,19 +7,19 @@
 - statement: The attribute actions of the Basic Application Level Confidentiality Profile and of each of its options shall be generated from the vendored, edition-pinned PS3.15 DocBook XML, in the same way as the data dictionary.
 
 ## REQ-DEID-0002 — Attribute-level de-identification
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.15 §E.2, §E.3
 - statement: The library shall de-identify a data set by applying the Basic Profile and a caller-selected set of the options of §E.3 that act on attributes, including attributes nested in sequences and private elements; the options that alter pixel data (Clean Pixel Data, Clean Recognizable Visual Features) are out of scope.
 
 ## REQ-DEID-0003 — Consistent replacement
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.15 §E.1.1, Annex E (action code U)
 - statement: Replacement identifiers and UIDs shall come from a caller-replaceable mapping (a trait with an in-memory default), so that one original value maps to the same replacement across every data set of a de-identification run, and relationships between instances (same patient, study, and series; references between instances) are preserved.
 
 ## REQ-DEID-0004 — Recording de-identification
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.15 §E.1.1; PS3.3 §C.7.1.1; PS3.16 CID 7050
 - statement: A de-identified data set shall have Patient Identity Removed set to YES, and De-identification Method and De-identification Method Code Sequence describing the profile and options applied, using the codes of CID 7050.
