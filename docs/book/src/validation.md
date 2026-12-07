@@ -28,8 +28,8 @@ assert!(report.findings.iter().any(|f| f.rule == Rule::TypeTwoAbsent));
 ```
 
 `validate_against` takes the IOD instead, from `dcmkit::iod`. A SOP Class UID that names no IOD
-of the tables (a retired, private or non-storage SOP Class) gives one warning, `V0002`, and
-nothing else is checked.
+of the tables (a retired, private or non-storage SOP Class) gives one warning, `V0002`; only
+the checks that need no IOD follow, those of the VRs and VMs (below).
 
 A report holds at most 10 000 findings; `validate_with` and `validate_against_with` take
 `ValidateOptions` to set another bound. When there would be more, the report ends with a warning,
@@ -81,12 +81,49 @@ The presence of attributes by type, in the modules the IOD requires (M) and in t
 and user option (U) modules the data set holds: a Type 1 attribute absent or empty, a Type 2
 attribute absent. The conditions of Type 1C and 2C attributes and of conditional modules are the
 standard's prose and are not evaluated yet: an absent conditional attribute or module is reported
-with severity `Info`, as an unverified condition. Value Representations, value formats and
-enumerated values are not checked yet.
+with severity `Info`, as an unverified condition.
 
-An attribute that several modules of the IOD list is reported once, with the strictest finding
-(the most serious; of equal severities, Type 1 before Type 2). That is a policy of the validator,
-not a rule of the standard.
+The Value Representation (VR) and Value Multiplicity (VM) of every data element, nested sequence
+items included, against the data dictionary of PS3.6, whatever the IOD lists:
+
+| Rule | Severity | What |
+|------|----------|------|
+| `V0201` | `Error` | the encoded VR is none the dictionary gives; of "US or SS", "OB or OW" and the like any one is accepted |
+| `V0202` | `Error` | the number of values is outside the dictionary's VM, such as one value of Image Type (0008,0008), VM 2-n |
+| `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US |
+| `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows; its value is not checked further |
+| `V0205` | `Warning` | the VR or the VM of a retired element differs from the dictionary's; it takes the place of `V0201` and `V0202` for them. PS3.6 §6 gives the VR and VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that to every retired element is a policy of the validator, not the standard's |
+
+A Group Length (gggg,0000) is checked as UL and a Private Creator (gggg,0010-00FF) as LO, each
+with one value; UN is a `V0201` for a Private Creator and in the File Meta Information, where
+PS3.5 §6.2.2 forbids it. Other private data elements, and standard tags the dictionary does not
+know, are not checked. The values of text are counted under the Specific Character Set in effect,
+so that a backslash byte inside a two-byte character of ISO 2022 or GB18030 is no delimiter; an
+empty value has no VM to check, that being the business of the presence rules. In a data set read
+in Implicit VR there is no encoded VR to compare: the parser gives each element its dictionary VR.
+
+```rust
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::validate::{Rule, validate};
+
+let mut dataset = Dataset::new();
+dataset.insert(DataElement::bytes(tags::IMAGE_TYPE, Vr::Cs, &b"ORIGINAL"[..]));
+let report = validate(&dataset);
+let finding = report.findings.iter().find(|f| f.rule == Rule::VmMismatch).expect("found");
+assert_eq!(
+    finding.message,
+    "Image Type (0008,0008) has 1 value; the dictionary gives VM 2-n"
+);
+```
+
+Value formats and enumerated values are not checked yet.
+
+By the presence checks, an attribute that several modules of the IOD list is reported once, with
+the strictest finding (the most serious; of equal severities, Type 1 before Type 2). That is a
+policy of the validator, not a rule of the standard. The VR and VM checks report apart from it:
+an element can carry a presence finding and a `V02xx` finding both.
 
 A known limitation: the IOD tables have lost the condition of a macro inclusion whose condition
 is written in its own row, such as "Include Table C.18.2-1 … if and only if Value Type (0040,A040)
