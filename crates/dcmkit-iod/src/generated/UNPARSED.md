@@ -2,11 +2,12 @@
 
 # What the IOD tables leave out or simplify
 
-Every IOD table, module, row and SOP Class of PS3.3 and PS3.4 2026c that the generator of
-`iod_tables.rs` could not read cleanly, with what it did instead. Rows are quoted cell by
-cell (`|` between cells), cross-references spelled out, cut at 140 characters.
+Every IOD table, module, row, value list and SOP Class of PS3.3 and PS3.4 2026c that the
+generator of `iod_tables.rs` could not read cleanly, with what it did instead. Rows are quoted
+cell by cell (`|` between cells), a value list by its attribute and title, cross-references
+spelled out, cut at 140 characters.
 
-## Left out (50)
+## Left out (147)
 
 ### Functional group macro tables of IODs: not generated, the model has no place for them (32)
 
@@ -72,6 +73,128 @@ cell (`|` between cells), cross-references spelled out, cut at 140 characters.
 | Table C.7.6.29-1 | >Include zero or more Functional Group Macros that are shared by all Frames. The selected Functional Group Macros shall not be present in th… |
 | Table C.7.6.29-1 | >Include one or more Functional Group Macros. \| For each IOD that includes this Module, a table is defined in which the permitted Functional… |
 | Table F.3-3 | >Include Record Selection Keys \| A number of DICOM Data Elements that contain specific Keys defined for each type of Directory Record (0004,… |
+
+### Value lists that apply under a condition or to one case only ("Enumerated Values if …", "… when …", "Defined Terms for CT"): left out (44)
+
+| Where | What |
+|---|---|
+| Section C.8.2.1.1.1 | Image Type (0008,0008) \| Defined Terms for Value 4 for Multi-energy CT Images: |
+| Table C.8-15 | Slice Progression Direction (0054,0500) \| Enumerated Values: (after "When View Code Sequence (0054,0220) indicates a short axis view, then t… |
+| Section C.8.5.5.1.3 | Region Flags (0018,6016) \| Enumerated Values for Bit 0 (lsb): |
+| Section C.8.5.5.1.3 | Region Flags (0018,6016) \| Enumerated Values for Bit 1 Scaling Protection: |
+| Section C.8.5.5.1.3 | Region Flags (0018,6016) \| Enumerated Values for Bit 2 Doppler Scale Type: |
+| Section C.8.5.5.1.3 | Region Flags (0018,6016) \| Enumerated Values for Bit 3-4 Scrolling Region: |
+| Section C.8.7.1.1.12 | Frame Dimension Pointer (0028,000A) \| Defined Terms for multi-frame cine from the Section C.7.6.5 (see Section C.7.6.5) are: |
+| Section C.8.7.1.1.12 | Frame Dimension Pointer (0028,000A) \| Defined Terms for rotational acquisition from the Section C.8.7.5 (see Section C.8.7.5) are: |
+| Section C.8.7.1.1.12 | Frame Dimension Pointer (0028,000A) \| Defined Terms for stepped acquisition from the X-Ray Table Module (see Section C.8.7.4) are: |
+| Section C.8.7.1.1.12 | Frame Dimension Pointer (0028,000A) \| Defined Terms for an arbitrary labeled increment: |
+| Section C.8.8.1.1 | Modality (0008,0060) \| Enumerated Values if Section A.17: |
+| Section C.8.8.1.1 | Modality (0008,0060) \| Enumerated Values if Section A.18: |
+| Section C.8.8.1.1 | Modality (0008,0060) \| Enumerated Values if Section A.19: |
+| Section C.8.8.1.1 | Modality (0008,0060) \| Enumerated Values if Section A.20 or Section A.49: |
+| Section C.8.8.1.1 | Modality (0008,0060) \| Enumerated Values if Section A.29, Section A.50, Section A.30, or Section A.31: |
+| Section C.8.8.2.6.4 | Bits Stored (0028,0101) \| Enumerated Values when Bits Allocated (0028,0100) is 8: |
+| Section C.8.8.2.6.4 | Bits Stored (0028,0101) \| Enumerated Values when Bits Allocated (0028,0100) is 16: |
+| Section C.8.8.2.6.6 | Pixel Representation (0028,0103) \| Enumerated Values when Bits Allocated (0028,0100) is 8: |
+| Section C.8.8.3.4.6 | Pixel Representation (0028,0103) \| Enumerated Values when Dose Type (3004,0004) = ERROR: |
+| Section C.8.8.3.4.6 | Pixel Representation (0028,0103) \| Enumerated Values when Dose Type (3004,0004) not ERROR: |
+| Section C.8.12.1.1.4 | Samples per Pixel (0028,0002) \| Enumerated Values when Photometric Interpretation (0028,0004) is MONOCHROME2: |
+| Section C.8.12.1.1.4 | Samples per Pixel (0028,0002) \| Enumerated Values when Photometric Interpretation (0028,0004) is RGB or YBR_FULL_422 or YBR_PARTIAL_420 or Y… |
+| Section C.8.12.4.1.5 | Samples per Pixel (0028,0002) \| Enumerated Values for Samples per Pixel (0028,0002) when Photometric Interpretation (0028,0004) is MONOCHROM… |
+| Section C.8.12.4.1.5 | Samples per Pixel (0028,0002) \| Enumerated Values for Samples per Pixel (0028,0002) when Photometric Interpretation (0028,0004) is not MONOC… |
+| Table C.8.12.4-1 | Number of Frames (0028,0008) \| Enumerated Values if Image Type (0008,0008) Value 3 is THUMBNAIL, LABEL or OVERVIEW: |
+| Table C.8.20-2 | Photometric Interpretation (0028,0004) \| Enumerated Values if Segmentation Type (0062,0001) is BINARY or FRACTIONAL: |
+| Table C.8.20-2 | Photometric Interpretation (0028,0004) \| Enumerated Values if Segmentation Type (0062,0001) is LABELMAP: |
+| Table C.8.20-2 | Bits Allocated (0028,0100) \| Enumerated Values if Segmentation Type (0062,0001) is BINARY: |
+| Table C.8.20-2 | Bits Allocated (0028,0100) \| Enumerated Values if Segmentation Type (0062,0001) is FRACTIONAL: |
+| Table C.8.20-2 | Bits Allocated (0028,0100) \| Enumerated Values if Segmentation Type (0062,0001) is LABELMAP: |
+| Table C.8.20-2 | Bits Stored (0028,0101) \| Enumerated Values if Segmentation Type (0062,0001) is BINARY: |
+| Table C.8.20-2 | Bits Stored (0028,0101) \| Enumerated Values if Segmentation Type (0062,0001) is FRACTIONAL: |
+| Table C.8.20-2 | Bits Stored (0028,0101) \| Enumerated Values if Segmentation Type (0062,0001) is LABELMAP and Bits Allocated (0028,0100) is 8: |
+| Table C.8.20-2 | Bits Stored (0028,0101) \| Enumerated Values if Segmentation Type (0062,0001) is LABELMAP and Bits Allocated (0028,0100) is 16: |
+| Table C.8.20-2 | High Bit (0028,0102) \| Enumerated Values if Segmentation Type (0062,0001) is BINARY: |
+| Table C.8.20-2 | High Bit (0028,0102) \| Enumerated Values if Segmentation Type (0062,0001) is FRACTIONAL: |
+| Table C.8.20-2 | High Bit (0028,0102) \| Enumerated Values if Segmentation Type (0062,0001) is LABELMAP and Bits Allocated (0028,0100) is 8: |
+| Table C.8.20-2 | High Bit (0028,0102) \| Enumerated Values if Segmentation Type (0062,0001) is LABELMAP and Bits Allocated (0028,0100) is 16: |
+| Table C.8.32-2 | Bits Allocated (0028,0100) \| Enumerated Values if Pixel Data (7FE0,0010) or Pixel Data Provider URL (0028,7FE0) is present: |
+| Table C.8.32-2 | Bits Allocated (0028,0100) \| Enumerated Values if Float Pixel Data (7FE0,0008) is present: |
+| Table C.8.32-2 | Bits Allocated (0028,0100) \| Enumerated Values if Double Float Pixel Data (7FE0,0009) is present: |
+| Section 10.20.1.1 | Slice Progression Direction (0054,0500) \| Enumerated Values (after "If View Code Sequence (0054,0220) indicates a short axis view, such as w… |
+| Section 10.20.1.1 | Slice Progression Direction (0054,0500) \| Enumerated Values (after "If View Code Sequence (0054,0220) indicates a vertical long axis view, s… |
+| Section 10.20.1.1 | Slice Progression Direction (0054,0500) \| Enumerated Values (after "If View Code Sequence (0054,0220) indicates a horizontal long axis view,… |
+
+### Value lists that add to a list elsewhere ("… plus the following"): left out (1)
+
+| Where | What |
+|---|---|
+| Section C.8.8.12.1.2 | Patient Position (0018,5100) \| Defined Terms: (after "Defined Terms for Patient Position shall be those specified in Section C.7.3.1.1.2, pl… |
+
+### Value lists of an attribute whose VR has no values to compare (AT, SQ, OB, …, or a tag the dictionary does not know): left out (4)
+
+| Where | What |
+|---|---|
+| Section C.7.2.3.1.2 | Consent for Clinical Trial Use Sequence (0012,0083) \| Defined Terms: |
+| Section C.8.5.6.1.4 | Frame Increment Pointer (0028,0009) \| Defined Terms: |
+| Table C.8-26 | Frame Increment Pointer (0028,0009) \| Enumerated Values: |
+| Section C.23.3.1.1 | Filter Operations Sequence (0072,0400) \| Enumerated Values: |
+
+### Value lists in a section an attribute's description refers to that neither the list's title, its lead paragraph nor the section's title ties to the attribute: left out (1)
+
+| Where | What |
+|---|---|
+| Section C.7.6.10.1.1 | Mask Operation \| Defined Terms: (after "Mask Operation (0028,6101) specifies a type of mask operation to be performed.") |
+
+### Value lists in a section no attribute description of the tables refers to: left out (47)
+
+| Where | What |
+|---|---|
+| Section A.35.1.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.2.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.3.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.4.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.5.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.6.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.7.3.1.3 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.8.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.9.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.10.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.11.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.12.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.13.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.14.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.16.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.17.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.18.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.19.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in the Content Sequence (0040,A730) of the Section C.17.3 is constrained to t… |
+| Section A.35.20.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in the Content Sequence (0040,A730) of the Section C.17.3 is constrained to t… |
+| Section A.35.21.3.1.1 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.22.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in Content Sequence (0040,A730) of the Section C.17.3 is constrained to the f… |
+| Section A.35.23.3.1.2 | Value Type \| Enumerated Values: (after "Value Type (0040,A040) in the Content Sequence (0040,A730) of the Section C.17.3 is constrained to t… |
+| Section A.45.1.4.1 | MIME Type of Encapsulated Document \| Enumerated Values: |
+| Section A.45.2.4 | Encapsulated CDA IOD Content Constraints \| Enumerated Values for MIME Type of Encapsulated Document (0042,0012): (after "Encapsulated Docume… |
+| Section A.80.1.4.4 | Volume Cropping Module \| Enumerated Values: (after "The Values of Volume Cropping Method (0070,1302) shall be selected from the following:") |
+| Section A.85.1.4.2 | MIME Type of Encapsulated Document \| Enumerated Values: |
+| Section A.85.1.4.3 | Modality \| Enumerated Values: |
+| Section A.85.2.4.2 | MIME Type of Encapsulated Document \| Enumerated Values: |
+| Section A.85.2.4.3 | Modality \| Enumerated Values: |
+| Section A.85.3.4.2 | MIME Type of Encapsulated Document \| Enumerated Values: |
+| Section A.85.3.4.3 | Modality \| Enumerated Values: |
+| Section C.4.23.1.1 | Instance Availability \| Enumerated Values: |
+| Section C.7.6.4b.1.1 | Contrast/Bolus Ingredient Opaque for X-Ray Equipment \| Enumerated Values: (after "Contrast/Bolus Ingredient Opaque (0018,9425) specifies the… |
+| Section C.8.20.2.3.2 | FRACTIONAL Segmentation Type \| Enumerated Values of Segmentation Fractional Type (0062,0010): (after "For a Segmentation Type (0062,0001) of… |
+| Section C.14.1.1 | Failure Reason \| Enumerated Values: (after "The following Values and semantics shall be used for Failure Reason (0008,1197):") |
+| Section C.22.1.1 | Barcode Symbology \| Defined Terms: (after "The following Values and semantics may be used for Barcode Symbology (2200,0006):") |
+| Section C.22.1.2 | Execution Status \| Enumerated Values: (after "The following Values and semantics shall be used for Execution Status (2100,0020):") |
+| Section C.22.1.3 | Execution Status Info \| Defined Terms: (after "The following Values and semantics may be used for Execution Status Info (2100,0030):") |
+| Section C.22.1.4 | Failure Reason \| Defined Terms: (after "The following Values and semantics may be used for Failure Reason (0008,1197):") |
+| Section C.24.2.1 | Attribute Requirements for Encapsulated CDA Document \| Enumerated Values for MIME Type of Encapsulated Document (0042,0012): (after "Concept… |
+| Section C.31.3.1 | Range Modulator Type \| Defined Terms: |
+| Section C.32.1.1 | System Status \| Defined Terms for System Status (0028,7006): |
+| Section C.32.1.2 | Measurement Equipment Type \| Enumerated Values for Measurement Equipment Type (0028,7014): |
+| Section C.32.2.1 | Display Function Type \| Enumerated Values for Display Function Type (0028,7019): |
+| Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 3: (after "Values 3 and 4 are required to be present.") |
+| Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 4: |
+| Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 5: |
 
 ## Kept, simplified (49)
 

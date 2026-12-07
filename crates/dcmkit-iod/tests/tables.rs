@@ -1,13 +1,14 @@
 //! The generated IOD, module and macro tables (REQ-VAL-0001) and the SOP Class → IOD mapping
-//! (REQ-VAL-0002): known entries of PS3.3 and PS3.4 2026c, and invariants over every table.
+//! (REQ-VAL-0002), with the Enumerated Values and Defined Terms of the attributes (REQ-VAL-0006):
+//! known entries of PS3.3 and PS3.4 2026c, and invariants over every table.
 
 use std::collections::HashSet;
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{UidType, tags, uid_entries, uids};
 use dcmkit_iod::{
-    Attribute, AttributeType, Entry, Iod, Macro, Module, Usage, flatten, iod_for_sop_class, iods,
-    module_by_section,
+    Attribute, AttributeType, Entry, Iod, Macro, Module, Usage, ValueKind, ValueSet, flatten,
+    iod_for_sop_class, iods, module_by_section,
 };
 
 fn module_use<'a>(iod: &'a Iod, section: &str) -> &'a dcmkit_iod::ModuleUse {
@@ -391,4 +392,66 @@ fn macros_print_by_name_not_by_content() {
     let printed = format!("{content:?}");
     assert!(printed.contains("Macro { name: "), "{printed}");
     assert!(printed.len() < 1_000_000);
+}
+
+/// The value lists of the attribute `tag` at the top level of the module of `section`, as
+/// `(kind, position, terms)`.
+fn lists(section: &str, tag: Tag) -> Vec<(ValueKind, Option<u8>, &'static [&'static str])> {
+    let module = module_by_section(section).expect("a module");
+    top_level(module, tag)
+        .values
+        .iter()
+        .map(|list: &ValueSet| (list.kind, list.position, list.terms))
+        .collect()
+}
+
+#[test]
+fn attributes_have_the_value_lists_of_their_rows() {
+    // Covers: REQ-VAL-0006
+    // Patient's Sex: Enumerated Values M, F, O for every value (PS3.3 Table C.7-1).
+    assert_eq!(
+        lists("C.7.1.1", tags::PATIENT_SEX),
+        [(ValueKind::Enumerated, None, &["M", "F", "O"][..])]
+    );
+    // Image Type in the General Image Module: Value 1 and Value 2, from §C.7.6.1.1.2.
+    assert_eq!(
+        lists("C.7.6.1", tags::IMAGE_TYPE),
+        [
+            (ValueKind::Enumerated, Some(1), &["ORIGINAL", "DERIVED"][..]),
+            (
+                ValueKind::Enumerated,
+                Some(2),
+                &["PRIMARY", "SECONDARY"][..]
+            ),
+        ]
+    );
+    // Modality in the General Series Module: the Defined Terms of §C.7.3.1.1.1, its Retired
+    // Defined Terms among them.
+    let modality = lists("C.7.3.1", tags::MODALITY);
+    let [(ValueKind::Defined, None, terms)] = modality[..] else {
+        panic!("one list of Defined Terms: {modality:?}");
+    };
+    assert!(terms.contains(&"CT") && terms.contains(&"DS"), "{terms:?}");
+    // Pixel Representation in the US Image Module, written in hexadecimal (§C.8.5.6.1.3).
+    assert_eq!(
+        lists("C.8.5.6", tags::PIXEL_REPRESENTATION),
+        [(ValueKind::Enumerated, None, &["0000H"][..])]
+    );
+    // Bits Allocated in the Segmentation Image Module: lists by Segmentation Type only, which
+    // UNPARSED.md lists as conditional.
+    assert_eq!(lists("C.8.20.2", tags::BITS_ALLOCATED), []);
+}
+
+#[test]
+fn every_value_list_has_terms_and_a_position_from_one() {
+    // Covers: REQ-VAL-0006
+    for module in iods().iter().flat_map(|iod| iod.modules).map(|m| m.module) {
+        for flat in module.flatten() {
+            for list in flat.attribute.values {
+                assert!(!list.terms.is_empty(), "{}: {list:?}", module.name);
+                assert!(list.position.is_none_or(|p| p >= 1), "{list:?}");
+                assert!(list.applies_to(list.position.map_or(1, usize::from)));
+            }
+        }
+    }
 }

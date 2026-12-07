@@ -225,6 +225,11 @@ fn iod_dictionary(
             .filter(|u| !u.keyword.is_empty())
             .map(|u| (u.value.clone(), constant_name(&u.keyword)))
             .collect(),
+        vrs: literal
+            .iter()
+            .chain(repeating)
+            .map(|e| ((e.tag, e.mask), e.vrs.clone()))
+            .collect(),
     }
 }
 
