@@ -12,7 +12,12 @@
 //! also gets its preamble zeroed and its File Meta Information reduced to what describes the
 //! file and names this library as the de-identifying application
 //! ([`Deidentifier::deidentify_file`]). A DICOMDIR is refused, to be rebuilt from the
-//! de-identified files. It draws replacement UIDs,
+//! de-identified files. Through the minimal-change edit of `dcmkit-parser`
+//! ([`Deidentifier::deidentify_bytes`]), a file is de-identified in place of being rewritten:
+//! only the attributes the profile changes change, and every departure from the encoding rules
+//! elsewhere is kept byte for byte (of a deflated data set, in the inflated stream: the compressed
+//! bytes are the compressor's), while an input whose rest reading cannot see is refused rather
+//! than de-identified in part. It draws replacement UIDs,
 //! dummies and date shifts from a [`Mapping`] ([`MemoryMapping`] by default), the same original
 //! giving the same replacement in every data set of a run, so that instances stay related
 //! (PS3.15 §E.1.1).
