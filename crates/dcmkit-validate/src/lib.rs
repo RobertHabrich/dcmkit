@@ -38,12 +38,26 @@
 //! the value types it is not, such as Concept Code Sequence (0040,A168) as Type 1. Modelling
 //! those conditions is #248.
 //!
-//! Not checked yet: an attribute of a module the IOD does not include, Value Representations and
-//! multiplicities, value formats, and enumerated values.
+//! The Value Representation and Value Multiplicity of every data element, nested items included,
+//! against the data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6), whatever the IOD lists and whether
+//! an IOD was found or not: an encoded VR that is none of the entry's ("US or SS" accepts
+//! either), a number of values outside the entry's VM, a binary value that is not a whole number
+//! of values, and, for information, a known tag encoded as UN. The VR or VM of a retired element
+//! that differs from the dictionary's is a warning, not an error: PS3.6 §6 gives the VR and VM of
+//! the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only, and this
+//! validator, by its own policy, treats every retired element so. A Group Length is checked as
+//! UL (PS3.5 §7.2) and a Private Creator as LO (PS3.5 §7.8.1), each VM 1; other private data
+//! elements, and standard tags the dictionary does not know, are not checked. Values are counted
+//! under the Specific Character Set in effect, so that a backslash byte inside a multi-byte
+//! character is no delimiter.
 //!
-//! The values are not read, only their lengths: a value left unread by the parser (deferred)
-//! counts as present with its length. A data set that holds its SOP Class UID unread cannot be
-//! matched to an IOD by [`validate`].
+//! Not checked yet: an attribute of a module the IOD does not include, value formats, and
+//! enumerated values.
+//!
+//! The presence checks read no values, only their lengths: a value left unread by the parser
+//! (deferred) counts as present with its length. The VM of an unread binary value is counted
+//! from its length; that of an unread text value is not checked. A data set that holds its SOP
+//! Class UID unread cannot be matched to an IOD by [`validate`].
 //!
 //! # Examples
 //! ```
@@ -79,6 +93,7 @@ mod json;
 mod options;
 mod presence;
 mod report;
+mod vr_vm;
 
 use dcmkit_core::Vr;
 use dcmkit_dictionary::{UidType, tags};
@@ -97,7 +112,8 @@ use crate::collect::Collector;
 /// When the data set has no readable SOP Class UID the report has one [`Rule::NoSopClass`]
 /// finding, an error; when the UID names no IOD of the tables (a retired, private or non-storage
 /// SOP Class), one [`Rule::UnknownSopClass`] finding, a warning. Either way the report's `iod` is
-/// `None` and nothing else is checked.
+/// `None`, and only the checks that need no IOD follow: the VRs and VMs of the data elements
+/// against the data dictionary.
 #[must_use]
 pub fn validate(dataset: &Dataset<'_>) -> Report {
     validate_with(dataset, &ValidateOptions::default())
@@ -114,6 +130,7 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions) -> Report
             let message =
                 format!("SOP Class UID (0008,0016) {problem}: no IOD to validate against");
             found.push(Finding::new(Rule::NoSopClass, path, message));
+            vr_vm::check(dataset, &mut found);
             return Report::new(None, found.into_findings());
         }
     };
@@ -134,6 +151,7 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions) -> Report
         dcmkit_dictionary::EDITION
     );
     found.push(Finding::new(Rule::UnknownSopClass, path, message));
+    vr_vm::check(dataset, &mut found);
     Report::new(None, found.into_findings())
 }
 
@@ -153,6 +171,7 @@ pub fn validate_against_with(
 ) -> Report {
     let mut found = Collector::new(*options);
     presence::check(dataset, iod, &mut found);
+    vr_vm::check(dataset, &mut found);
     Report::new(Some(iod), found.into_findings())
 }
 

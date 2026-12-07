@@ -18,6 +18,8 @@ dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 proptest = "1"
 # Tests parse the JSON form of a report; the library writes JSON itself.
 serde_json = "1"
+# Tests build values left unread, which carry their byte order.
+dcmkit-encoding = { path = "../dcmkit-encoding" }
 # The corpus test validates every file of the conformance corpus cache, which it reads first.
 dcmkit-parser = { path = "../dcmkit-parser" }
 

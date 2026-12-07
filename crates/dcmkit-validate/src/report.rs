@@ -6,11 +6,13 @@ use crate::finding::{Finding, Severity};
 use crate::json;
 
 /// What validating a data set found: the IOD it was validated against, and the findings in the
-/// order they were found, which is that of the IOD's module table and of each module's attribute
-/// table. A finding about an attribute that a stricter one about the same attribute replaced
-/// keeps its place: the stricter finding takes the slot of the first. When the report was cut
-/// short ([`ValidateOptions::max_findings`](crate::ValidateOptions::max_findings)), its last
-/// finding is a [`Rule::Truncated`](crate::Rule::Truncated) one.
+/// order they were found: first those about the SOP Class, then the presence findings in the
+/// order of the IOD's module table and of each module's attribute table, then the VR and VM
+/// findings in the order of the data set, each item where its sequence is. A presence finding
+/// that a stricter one about the same attribute replaced keeps its place: the stricter finding
+/// takes the slot of the first. When the report was cut short
+/// ([`ValidateOptions::max_findings`](crate::ValidateOptions::max_findings)), its last finding is
+/// a [`Rule::Truncated`](crate::Rule::Truncated) one.
 ///
 /// An empty `findings` means the checks made found nothing; it does not certify the data set,
 /// which the checks of later versions may find more in.
