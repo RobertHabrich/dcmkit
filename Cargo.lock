@@ -148,6 +148,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-deid"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "proptest",
+]
+
+[[package]]
 name = "dcmkit-dictionary"
 version = "0.0.0"
 dependencies = [

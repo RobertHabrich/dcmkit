@@ -16,6 +16,9 @@
 //! And `crates/dcmkit-iod/src/generated/iod_tables.rs`, with `UNPARSED.md` beside it, from PS3.3
 //! and PS3.4 (`part03.xml`, `part04.xml`; see [`crate::iod`]).
 //!
+//! And `crates/dcmkit-deid/src/generated/profile_tables.rs`, with `UNPARSED.md` beside it, from
+//! PS3.15 Table E.1-1 (`part15.xml`; see [`crate::deid`]).
+//!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
 
@@ -115,6 +118,16 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         .join("dcmkit-iod")
         .join("src")
         .join("generated");
+    let deid = crate::deid::render(
+        &edition_dir,
+        &edition,
+        &deid_dictionary(&literal, &repeating),
+    )?;
+    let deid_dir = root
+        .join("crates")
+        .join("dcmkit-deid")
+        .join("src")
+        .join("generated");
     let outputs = [
         (
             generated_dir.join("data_elements.rs"),
@@ -158,6 +171,8 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         ),
         (iod_dir.join("iod_tables.rs"), iod.tables),
         (iod_dir.join("UNPARSED.md"), iod.report),
+        (deid_dir.join("profile_tables.rs"), deid.tables),
+        (deid_dir.join("UNPARSED.md"), deid.report),
     ];
 
     for (target, output) in &outputs {
@@ -165,7 +180,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
     }
     println!(
         "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} single-byte and {} \
-         multi-byte character-set tables, and GB18030's; {}",
+         multi-byte character-set tables, and GB18030's; {}; {}",
         if check { "OK" } else { "done" },
         literal.len(),
         repeating.len(),
@@ -173,6 +188,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         crate::charsets::TABLE_COUNT,
         crate::multibyte::TABLE_COUNT,
         iod.summary,
+        deid.summary,
     );
     Ok(())
 }
@@ -199,6 +215,27 @@ fn iod_dictionary(
             .iter()
             .filter(|u| !u.keyword.is_empty())
             .map(|u| (u.value.clone(), constant_name(&u.keyword)))
+            .collect(),
+    }
+}
+
+/// The dictionary's constant names, names and retired flags, for the de-identification tables to
+/// name tags by them and to compare Table E.1-1 with them.
+fn deid_dictionary(literal: &[Element], repeating: &[Element]) -> crate::deid::Dictionary {
+    let entry = |e: &Element| crate::deid::DictEntry {
+        constant: if e.keyword.is_empty() {
+            String::new()
+        } else {
+            constant_name(&e.keyword)
+        },
+        name: e.name.clone(),
+        retired: e.retired,
+    };
+    crate::deid::Dictionary {
+        tags: literal.iter().map(|e| (e.tag, entry(e))).collect(),
+        repeating: repeating
+            .iter()
+            .map(|e| ((e.tag, e.mask), entry(e)))
             .collect(),
     }
 }

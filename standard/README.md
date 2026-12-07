@@ -103,6 +103,13 @@ the DICOM XML is (owner decision on #41, 2026-11-12).
 - `crates/dcmkit-iod/src/generated/UNPARSED.md` — every IOD table, module, row and SOP Class of
   those that the generator could not read cleanly, with what it did instead: generated beside the
   tables, so that nothing is dropped silently.
+- `crates/dcmkit-deid/src/generated/profile_tables.rs` — from PS3.15: Table E.1-1 (Application
+  Level Confidentiality Profile Attributes), each row's attribute name, tag (one tag, a repeating
+  group, or the private attributes), Retd. and In Std. Comp. IOD flags, and the action code
+  (Table E.1-1a) of the Basic Profile and of each option column that has one.
+- `crates/dcmkit-deid/src/generated/UNPARSED.md` — every row of Table E.1-1 that the generator
+  could not read cleanly, or that does not match the dictionary (a tag it does not name, a name
+  or retired flag that differs), with what it did instead.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.
@@ -111,6 +118,7 @@ checked-in output is current.
 The DICOM Standard is copyright NEMA (National Electrical Manufacturers Association) and is
 published free of charge at <https://www.dicomstandard.org/>. The XML is vendored unmodified for
 reproducible builds; the generated Rust tables contain the standard's factual registry data (tags,
-keywords, VRs, VMs, UIDs) and the structure of its IOD, module and macro tables, with their
-conditions quoted. This directory is not a Cargo dependency and is not subject to
+keywords, VRs, VMs, UIDs), the structure of its IOD, module and macro tables, with their
+conditions quoted, and the rows of its de-identification tables (PS3.15 Table E.1-1: attribute
+names, tags and action codes). This directory is not a Cargo dependency and is not subject to
 `cargo deny`.
