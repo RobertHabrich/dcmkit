@@ -14,6 +14,7 @@ description = "Conformance corpus harness: fetch the manifest's files, check par
 
 [dependencies]
 dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
+dcmkit-deid = { path = "../../crates/dcmkit-deid", version = "0.0.0" }
 dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
 dcmkit-edit-oracle = { path = "../../crates/dcmkit-edit-oracle", version = "0.0.0" }
 dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }

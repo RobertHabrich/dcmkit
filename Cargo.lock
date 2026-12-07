@@ -67,6 +67,7 @@ name = "corpus-harness"
 version = "0.0.0"
 dependencies = [
  "dcmkit-core",
+ "dcmkit-deid",
  "dcmkit-dictionary",
  "dcmkit-edit-oracle",
  "dcmkit-encoding",

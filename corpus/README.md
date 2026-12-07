@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, `dcmkit dump --raw`
+cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, `dcmkit dump --raw`
 cargo xtask corpus test --parity      # plus parity with DCMTK: `dcmkit dump`, text as stored and decoded, and the DICOM JSON Model
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
@@ -162,6 +162,35 @@ Length to adjust is not a 4-byte UL), which are checked one by one but not made 
 manifest field: every file must pass. The summary counts each trial's outcomes, and a run over the
 whole corpus in which a trial that draws edits (all but the first two) edits no file fails, naming
 the trial, so that the check cannot pass by checking nothing.
+
+## De-identification
+
+Every file is also de-identified through the minimal-change edit (`Deidentifier::deidentify_bytes`,
+REQ-DEID-0005), by one `Deidentifier` with the Basic Profile across the whole corpus, as one run
+(a file listed `read = "raw"` as a bare data set; one whose File Meta Information names no
+transfer syntax given the one the reader infers, as for the edits). Of each output:
+
+- the edit oracle (`changes`) finds it to be the input with only some elements removed,
+  replaced or inserted and the lengths enclosing them adjusted, every other byte, defects
+  included, as it was; and those elements are exactly the ones the in-memory path
+  (`deidentify_file`, run after the edit with the same mapping, so the same replacements)
+  changes, with the values it gives, File Meta Information included, Group Lengths aside;
+- by PS3.15 Table E.1-1 alone, input and output read anew (`read_file_recovering`): no element
+  whose Basic Profile action is `X` remains at any depth, private elements included, and none
+  whose action replaces or empties it (`U`, `Z`, `D`, `C`, or a combined code) holds its
+  original value;
+- no original value of a removed or replaced attribute — of a character-string VR, UI or UN,
+  4 bytes or more without padding — is a value the edit wrote, nor is left among the other values
+  of the output unless a kept attribute held it too (De-identification Method and its Code
+  Sequence aside, which a de-identification appends to);
+- across the corpus, each UID replaced maps to one replacement and no two to the same, so that
+  relationships between instances survive.
+
+A refusal passes only for a file `REFUSED` in `corpus/harness/src/deid.rs` lists, with the
+`DeidError` variant and the reason: the DICOMDIRs, which are rebuilt from the de-identified files
+rather than de-identified; files that reading stops in at a defect, whose rest the edit would
+copy unseen; and files the edit does not take (a private transfer syntax, a bare data set whose
+encoding does not infer). A listed file that is de-identified fails, so the list stays current.
 
 ## DICOM JSON Model
 
