@@ -2,9 +2,9 @@
 //! checkout, that reads as DICOM validates without a panic, and its report writes valid JSON
 //! whose findings agree with the report's; each VR, VM or value-format finding names an element
 //! the data set holds. The VR and VM findings of severity error or warning are those
-//! `corpus-vr-vm.tsv` lists, file by file, and the value-format findings of severity error or
-//! warning those `corpus-values.tsv` lists. Without a cache the test says so on stderr and
-//! passes.
+//! `corpus-vr-vm.tsv` lists, file by file, the value-format findings of severity error or
+//! warning those `corpus-values.tsv` lists, and the Enumerated Value and Defined Term findings
+//! those `corpus-enums.tsv` lists. Without a cache the test says so on stderr and passes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
 use dcmkit_validate::{Severity, validate};
 
-/// A finding as `corpus-vr-vm.tsv` and `corpus-values.tsv` list it: the file's name, the rule,
-/// the path.
+/// A finding as `corpus-vr-vm.tsv`, `corpus-values.tsv` and `corpus-enums.tsv` list it: the
+/// file's name, the rule, the path.
 type Expected = (String, String, String);
 
 /// The findings the list `name`, whose text is `list`, holds.
@@ -55,7 +55,7 @@ fn corpus_dir() -> Option<PathBuf> {
 
 #[test]
 fn every_corpus_file_validates() {
-    // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0005, REQ-VAL-0007
+    // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0005, REQ-VAL-0006, REQ-VAL-0007
     if cfg!(miri) {
         return;
     }
@@ -74,8 +74,10 @@ fn every_corpus_file_validates() {
     let mut by_rule: BTreeMap<String, usize> = BTreeMap::new();
     let expected_vr_vm = expected("corpus-vr-vm.tsv", include_str!("corpus-vr-vm.tsv"));
     let expected_values = expected("corpus-values.tsv", include_str!("corpus-values.tsv"));
+    let expected_enums = expected("corpus-enums.tsv", include_str!("corpus-enums.tsv"));
     let mut found_vr_vm: BTreeSet<Expected> = BTreeSet::new();
     let mut found_values: BTreeSet<Expected> = BTreeSet::new();
+    let mut found_enums: BTreeSet<Expected> = BTreeSet::new();
     let mut names: BTreeSet<String> = BTreeSet::new();
     for path in &paths {
         let name = path
@@ -105,9 +107,11 @@ fn every_corpus_file_validates() {
             let found = match finding.rule.number() {
                 200..300 => &mut found_vr_vm,
                 300..400 => &mut found_values,
+                400..500 => &mut found_enums,
                 _ => continue,
             };
-            // A VR, VM or value-format finding is about an element that is there.
+            // A VR, VM, value-format or enumerated-value finding is about an element that is
+            // there.
             assert!(
                 finding.path.get(&read.file.dataset).is_some(),
                 "{}: {finding}",
@@ -141,9 +145,10 @@ fn every_corpus_file_validates() {
     );
     let vr_vm = differences("corpus-vr-vm.tsv", &expected_vr_vm, &found_vr_vm, &names);
     let values = differences("corpus-values.tsv", &expected_values, &found_values, &names);
+    let enums = differences("corpus-enums.tsv", &expected_enums, &found_enums, &names);
     assert!(
-        vr_vm.is_empty() && values.is_empty(),
-        "the findings differ from the lists\n{vr_vm}{values}"
+        vr_vm.is_empty() && values.is_empty() && enums.is_empty(),
+        "the findings differ from the lists\n{vr_vm}{values}{enums}"
     );
 }
 

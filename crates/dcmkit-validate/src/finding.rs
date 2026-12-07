@@ -84,7 +84,8 @@ impl fmt::Display for Severity {
 ///   data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6);
 /// - `V03xx`: the value of each data element against the format of its VR: length, character
 ///   repertoire and grammar (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1);
-/// - `V04xx` is reserved for the enumerated-value checks (#267).
+/// - `V04xx`: the value of each attribute of the IOD's modules against the Enumerated Values and
+///   Defined Terms its module or macro gives it (PS3.5 §6.3; PS3.3 Annex C).
 ///
 /// Each rule has the [clause](Self::clause) of the standard it enforces and the
 /// [severity](Self::severity) of its findings.
@@ -197,6 +198,17 @@ pub enum Rule {
     /// character set in effect is one this library does not decode, so its characters and
     /// length are not known (PS3.5 §6.1.2). Information only.
     ValueNotChecked = 305,
+
+    /// A value is none of the Enumerated Values that a module or macro of the IOD gives the
+    /// attribute for its position (PS3.5 §6.3): "the only Values allowed", another is invalid.
+    /// Checked along the IOD's module tables, so only with an IOD; the module or macro is named
+    /// in the message. An attribute several modules list is checked against each one's lists.
+    NotEnumeratedValue = 401,
+    /// A value is none of the Defined Terms that a module or macro of the IOD gives the attribute
+    /// for its position (PS3.5 §6.3). A warning: implementers may extend Defined Terms, and such
+    /// a value "shall not be considered to have an invalid Value"; a value outside the standard's
+    /// is still worth knowing about.
+    NotDefinedTerm = 402,
 }
 
 impl Rule {
@@ -220,6 +232,8 @@ impl Rule {
         Self::MalformedValue,
         Self::LegacyForm,
         Self::ValueNotChecked,
+        Self::NotEnumeratedValue,
+        Self::NotDefinedTerm,
     ];
 
     /// The rule's number, which never changes.
@@ -258,6 +272,7 @@ impl Rule {
             Self::InvalidCharacter => "PS3.5 §6.2, §6.1.2",
             Self::MalformedValue => "PS3.5 §6.2, §9.1",
             Self::ValueNotChecked => "PS3.5 §6.1.2",
+            Self::NotEnumeratedValue | Self::NotDefinedTerm => "PS3.5 §6.3",
         }
     }
 
@@ -265,7 +280,7 @@ impl Rule {
     #[must_use]
     #[allow(
         clippy::match_same_arms,
-        reason = "the rules of the V02xx and V03xx groups each on their own line"
+        reason = "the rules of the V02xx, V03xx and V04xx groups each on their own line"
     )]
     pub const fn severity(self) -> Severity {
         // One arm per rule, so that a rule's severity is a change of its own line.
@@ -285,6 +300,8 @@ impl Rule {
             Self::MalformedValue => Severity::Error,
             Self::LegacyForm => Severity::Warning,
             Self::ValueNotChecked => Severity::Info,
+            Self::NotEnumeratedValue => Severity::Error,
+            Self::NotDefinedTerm => Severity::Warning,
         }
     }
 }
@@ -551,6 +568,8 @@ mod tests {
             (Rule::MalformedValue, 303),
             (Rule::LegacyForm, 304),
             (Rule::ValueNotChecked, 305),
+            (Rule::NotEnumeratedValue, 401),
+            (Rule::NotDefinedTerm, 402),
         ];
         assert_eq!(fixed.len(), Rule::ALL.len());
         for (rule, number) in fixed {
