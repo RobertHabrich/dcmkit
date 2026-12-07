@@ -20,6 +20,9 @@
 //! `UNPARSED.md` beside them, from PS3.15 Tables E.1-1 and E.3.10-1 (`part15.xml`; see
 //! [`crate::deid`]).
 //!
+//! And `crates/dcmkit-dictionary/src/generated/context_groups.rs`, with `UNPARSED.md` beside it,
+//! from the context groups of PS3.16 the library uses (`part16.xml`; see [`crate::cid`]).
+//!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
 
@@ -124,6 +127,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         &edition,
         &deid_dictionary(&literal, &repeating),
     )?;
+    let cid = crate::cid::render(&edition_dir, &edition)?;
     let deid_dir = root
         .join("crates")
         .join("dcmkit-deid")
@@ -172,6 +176,8 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         ),
         (iod_dir.join("iod_tables.rs"), iod.tables),
         (iod_dir.join("UNPARSED.md"), iod.report),
+        (generated_dir.join("context_groups.rs"), cid.tables),
+        (generated_dir.join("UNPARSED.md"), cid.report),
         (deid_dir.join("profile_tables.rs"), deid.tables),
         (deid_dir.join("safe_private.rs"), deid.safe_private),
         (deid_dir.join("UNPARSED.md"), deid.report),
@@ -182,7 +188,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
     }
     println!(
         "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} single-byte and {} \
-         multi-byte character-set tables, and GB18030's; {}; {}",
+         multi-byte character-set tables, and GB18030's; {}; {}; {}",
         if check { "OK" } else { "done" },
         literal.len(),
         repeating.len(),
@@ -191,6 +197,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         crate::multibyte::TABLE_COUNT,
         iod.summary,
         deid.summary,
+        cid.summary,
     );
     Ok(())
 }
@@ -840,7 +847,7 @@ pub(crate) fn fmt_pattern(tag: u32, mask: u32) -> String {
 /// A word boundary is inserted before an uppercase letter that follows a lowercase letter, and
 /// before an uppercase letter that starts a new word: one that follows a digit or an uppercase
 /// run and is itself followed by a lowercase letter.
-fn constant_name(keyword: &str) -> String {
+pub(crate) fn constant_name(keyword: &str) -> String {
     let chars: Vec<char> = keyword.chars().collect();
     let mut out = String::with_capacity(keyword.len() + 8);
     for (i, &c) in chars.iter().enumerate() {

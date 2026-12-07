@@ -170,7 +170,7 @@ fn find_table<'a, 'input>(doc: &'a Document<'input>, id: &str) -> Result<Node<'a
 }
 
 /// The header cells of a table (its first `<thead>` row).
-fn header(table: Node<'_, '_>) -> Vec<String> {
+pub(crate) fn header(table: Node<'_, '_>) -> Vec<String> {
     table
         .descendants()
         .find(|n| n.has_tag_name("thead"))
@@ -186,13 +186,13 @@ fn header(table: Node<'_, '_>) -> Vec<String> {
 
 /// One body row: its cells' texts, and whether a cell spans rows or columns.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Row {
-    cells: Vec<String>,
-    spans: bool,
+pub(crate) struct Row {
+    pub(crate) cells: Vec<String>,
+    pub(crate) spans: bool,
 }
 
 /// The body rows of a table.
-fn rows(table: Node<'_, '_>) -> Vec<Row> {
+pub(crate) fn rows(table: Node<'_, '_>) -> Vec<Row> {
     table
         .children()
         .filter(|n| n.has_tag_name("tbody"))
@@ -214,7 +214,7 @@ fn rows(table: Node<'_, '_>) -> Vec<Row> {
 
 /// All text under `node`, an `olink` read as the document it targets ("PS3.6"), with the
 /// standard's zero-width spaces removed and whitespace collapsed.
-fn cell_text(node: Node<'_, '_>) -> String {
+pub(crate) fn cell_text(node: Node<'_, '_>) -> String {
     let mut raw = String::new();
     for n in node.descendants() {
         if n.is_text() {
@@ -318,14 +318,14 @@ struct Rule {
 
 /// Something the generator could not read cleanly, of a table whose kinds of findings are `K`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Finding<K> {
-    kind: K,
+pub(crate) struct Finding<K> {
+    pub(crate) kind: K,
     /// The row, quoted.
-    what: String,
+    pub(crate) what: String,
 }
 
 /// The kinds of findings of one table, ordered as `UNPARSED.md` lists them.
-trait FindingKind: Copy + Ord {
+pub(crate) trait FindingKind: Copy + Ord {
     /// Whether the row is left out of the tables (rather than kept, perhaps simplified).
     fn dropped(self) -> bool;
     /// The heading of the kind in `UNPARSED.md`, which says what was done.
@@ -643,7 +643,7 @@ fn render_report_head(edition: &str) -> String {
 
 /// Appends a table's findings to `UNPARSED.md`: those left out, then those kept, each grouped by
 /// kind in the kinds' order.
-fn render_findings<K: FindingKind>(out: &mut String, findings: &[Finding<K>]) {
+pub(crate) fn render_findings<K: FindingKind>(out: &mut String, findings: &[Finding<K>]) {
     let mut kinds: Vec<K> = findings.iter().map(|f| f.kind).collect();
     kinds.sort_unstable();
     kinds.dedup();
@@ -712,7 +712,7 @@ fn literal(value: u32) -> String {
     format!("Tag::new({:#06X}, {:#06X})", value >> 16, value & 0xFFFF)
 }
 
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     let mut chars = text.chars();
     let cut: String = chars.by_ref().take(QUOTE_LIMIT).collect();
     if chars.next().is_some() {
