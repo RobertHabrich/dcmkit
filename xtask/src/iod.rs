@@ -14,13 +14,22 @@
 //! - **Attributes** — tag, type 1/1C/2/2C/3 (PS3.5 §7.4), the condition of a 1C/2C attribute
 //!   (from the first sentence of its description that starts "Required", "Shall be present", …),
 //!   and the nesting of a sequence's items from the `>` prefixes (PS3.3 §5.2).
+//! - **Value lists** — the Enumerated Values and Defined Terms of an attribute (PS3.5 §6.3): each
+//!   `variablelist` of its description titled "Enumerated Values", "Defined Terms" or "Retired
+//!   Defined Terms" (any case, with or without the colon, perhaps "for Value N" or "Value N …"),
+//!   and each so titled directly in a section its description refers to that is the attribute's
+//!   (the list's title names it by tag, or the section's title by name, or the paragraph before
+//!   the list by tag). A list's value comes from its title or the paragraph before it ("Value 1
+//!   shall …"). Lists that apply under a condition, add to a list elsewhere, are for another
+//!   attribute, have an entry that is no value, or belong to an attribute of a VR without values
+//!   to compare, are left out; so is every list in a section no description ties to an attribute.
 //! - **SOP Classes** — PS3.4 Table B.5-1 (Storage), Table GG.3-1 (Non-Patient Object Storage),
 //!   Table I.4-1 (Media Storage Directory Storage): each UID with the IOD its row references.
 //!
 //! Nothing the generator cannot read cleanly is dropped silently: each such IOD table, module,
 //! row or SOP Class is a [`Finding`] of `UNPARSED.md`, with what was done instead.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -61,6 +70,8 @@ pub(crate) struct Dictionary {
     pub repeating: HashMap<(u32, u32), String>,
     /// UID value → `uids::` constant name.
     pub uids: HashMap<String, String>,
+    /// Tag and mask (`u32::MAX` for a literal tag) → the VRs of the tag ("US or SS": two).
+    pub vrs: HashMap<(u32, u32), Vec<String>>,
 }
 
 /// The generated files.
@@ -83,15 +94,19 @@ pub(crate) fn render(
     let doc03 = parse(&part03, edition_dir, "part03.xml", edition)?;
     let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
     let mut generator = Generator::new(&doc03);
+    generator.vrs.clone_from(&dict.vrs);
     let sop_rows = generator.read_sop_tables(&doc04)?;
     generator.read_iods(&sop_rows);
     let sop_classes = generator.resolve_sop_classes(&sop_rows, dict);
     generator.read_macros();
     generator.check_module_tables();
+    generator.check_section_lists();
     let tables = generator.render_tables(edition, dict, &sop_classes)?;
     let report = generator.render_report(edition);
+    let (enumerated, defined) = generator.value_list_count();
     let summary = format!(
-        "{} IODs, {} modules, {} macros, {} attributes, {} SOP Classes; {} finding(s) in UNPARSED.md",
+        "{} IODs, {} modules, {} macros, {} attributes ({enumerated} lists of Enumerated Values, \
+         {defined} of Defined Terms), {} SOP Classes; {} finding(s) in UNPARSED.md",
         generator.iods.len(),
         generator.modules.len(),
         generator.included.len(),
@@ -141,9 +156,44 @@ enum Item {
         kind: &'static str,
         condition: Option<String>,
         items: Vec<Item>,
+        values: Vec<ValueList>,
     },
     /// The `xml:id` of the included table.
     Include(String),
+}
+
+/// A list of Enumerated Values or Defined Terms of an attribute (PS3.5 §6.3), as generated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ValueList {
+    /// Defined Terms (Retired Defined Terms among them), rather than Enumerated Values.
+    defined: bool,
+    /// The value, from 1, the list is for; `None` for every value.
+    position: Option<u8>,
+    terms: Vec<String>,
+}
+
+/// What a value list's title says: "Enumerated Values for Value 1:", "Defined Terms:", "Value 2
+/// Enumerated Values:", "Retired Defined Terms:", "Enumerated Values if … is BINARY:".
+#[derive(Debug, PartialEq, Eq)]
+struct ListTitle<'t> {
+    defined: bool,
+    /// From a title that starts "Value N".
+    position: Option<u8>,
+    /// What follows the kind, without the colon: "for Value 1", "if … is BINARY", "".
+    rest: &'t str,
+}
+
+/// How the values of an attribute are compared with the terms of its lists, by its VR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TermForm {
+    /// A CS: the terms are codes of its repertoire.
+    Code,
+    /// Another character string: the terms are the values.
+    Text,
+    /// An integer: US, SS, UL, SL, UV, SV, IS; decimal or `nnnnH`.
+    Integer,
+    /// A real number: DS, FL, FD; decimal or `nnnnH`.
+    Real,
 }
 
 /// An attribute table: a module's or a macro's.
@@ -221,6 +271,13 @@ enum Kind {
     UnderDroppedRow,
     SopUnresolved,
     SopDuplicate,
+    ValuesConditional,
+    ValuesExtend,
+    ValuesOtherAttribute,
+    ValuesNotPlain,
+    ValuesNotComparable,
+    ValuesSectionUntied,
+    ValuesSectionUnreferenced,
     UsageText,
     UsageWithoutCondition,
     ConditionNotFound,
@@ -237,7 +294,7 @@ enum Kind {
 impl Kind {
     /// Whether the item is left out of the tables (rather than kept, simplified).
     fn dropped(self) -> bool {
-        self <= Kind::SopDuplicate
+        self <= Kind::ValuesSectionUnreferenced
     }
 
     fn title(self) -> &'static str {
@@ -267,6 +324,33 @@ impl Kind {
                 "SOP Classes whose IOD reference resolves to no single IOD table: left out"
             }
             Kind::SopDuplicate => "SOP Classes listed twice: the first row is kept",
+            Kind::ValuesConditional => {
+                "Value lists that apply under a condition or to one case only (\"Enumerated Values \
+                 if …\", \"… when …\", \"Defined Terms for CT\"): left out"
+            }
+            Kind::ValuesExtend => {
+                "Value lists that add to a list elsewhere (\"… plus the following\"): left out"
+            }
+            Kind::ValuesOtherAttribute => {
+                "Value lists in an attribute's description titled for another attribute: left out"
+            }
+            Kind::ValuesNotPlain => {
+                "Value lists with an entry that is not a value (a pattern, a range, a \
+                 placeholder; for a numeric VR, not a number): the list is left out"
+            }
+            Kind::ValuesNotComparable => {
+                "Value lists of an attribute whose VR has no values to compare (AT, SQ, OB, …, \
+                 or a tag the dictionary does not know): left out"
+            }
+            Kind::ValuesSectionUntied => {
+                "Value lists in a section an attribute's description refers to that neither the \
+                 list's title, its lead paragraph nor the section's title ties to the attribute: \
+                 left out"
+            }
+            Kind::ValuesSectionUnreferenced => {
+                "Value lists in a section no attribute description of the tables refers to: \
+                 left out"
+            }
             Kind::UsageText => {
                 "Usage M or U with further text: kept as Mandatory or User Option, the text dropped"
             }
@@ -319,6 +403,14 @@ struct Generator<'a, 'input> {
     findings: Vec<Finding>,
     /// The tables being read, to inline only a macro that is not (see [`Generator::inline`]).
     reading: BTreeSet<String>,
+    /// The VRs of the tags, as [`Dictionary::vrs`]; empty where the generator is not given them.
+    vrs: HashMap<(u32, u32), Vec<String>>,
+    /// The value lists in sections that an attribute's description refers to, and whether one
+    /// of those attributes was tied to the list.
+    section_lists: HashMap<NodeId, bool>,
+    /// The value lists in sections that have a finding already: a section is referred to by
+    /// many rows, its list is reported once.
+    reported_lists: HashSet<NodeId>,
 }
 
 impl<'a, 'input> Generator<'a, 'input> {
@@ -336,6 +428,9 @@ impl<'a, 'input> Generator<'a, 'input> {
             included: BTreeSet::new(),
             findings: Vec::new(),
             reading: BTreeSet::new(),
+            vrs: HashMap::new(),
+            section_lists: HashMap::new(),
+            reported_lists: HashSet::new(),
         }
     }
 
@@ -358,6 +453,40 @@ impl<'a, 'input> Generator<'a, 'input> {
                 .sum()
         }
         self.tables.values().map(|t| count(&t.items)).sum()
+    }
+
+    /// The value lists of the tables: of Enumerated Values, of Defined Terms.
+    fn value_list_count(&self) -> (usize, usize) {
+        fn count(items: &[Item], out: &mut (usize, usize)) {
+            for item in items {
+                if let Item::Attribute { items, values, .. } = item {
+                    for list in values {
+                        if list.defined {
+                            out.1 += 1;
+                        } else {
+                            out.0 += 1;
+                        }
+                    }
+                    count(items, out);
+                }
+            }
+        }
+        let mut out = (0, 0);
+        let used = self.used_tables();
+        for (_, table) in self.tables.iter().filter(|(id, _)| used.contains(id)) {
+            count(&table.items, &mut out);
+        }
+        out
+    }
+
+    /// The tables a module has or a table includes; a macro read only to be inlined is not
+    /// otherwise used.
+    fn used_tables(&self) -> BTreeSet<&String> {
+        self.modules
+            .values()
+            .filter_map(|m| m.table.as_ref())
+            .chain(&self.included)
+            .collect()
     }
 
     // ---- Text -----------------------------------------------------------------------------
@@ -894,13 +1023,236 @@ impl<'a, 'input> Generator<'a, 'input> {
         } else {
             None
         };
+        let name = texts[0].trim_start_matches(['>', ' ']);
+        let values = self.value_lists(cells[3], tag, mask, name, place);
         Some(Item::Attribute {
             tag,
             mask,
             kind,
             condition,
             items: Vec::new(),
+            values,
         })
+    }
+
+    // ---- Enumerated Values and Defined Terms (PS3.5 §6.3) ---------------------------------------
+
+    /// The value lists of an attribute, `tag` with `mask`, named `name`, whose description is
+    /// `description`, in the table `place`: each titled list of Enumerated Values or Defined
+    /// Terms in the description, and each in a section the description refers to that is tied
+    /// to the attribute ([`Generator::tied`]). The lists for the same values and of the same kind
+    /// are merged, Retired Defined Terms with the Defined Terms.
+    fn value_lists(
+        &mut self,
+        description: Node<'a, 'input>,
+        tag: u32,
+        mask: u32,
+        name: &str,
+        place: &str,
+    ) -> Vec<ValueList> {
+        let tag_text = crate::codegen::fmt_pattern(tag, mask);
+        let what = format!("{name} {tag_text}");
+        let mut lists = Vec::new();
+        let own: Vec<Node<'a, 'input>> = description
+            .descendants()
+            .filter(|n| n.has_tag_name("variablelist"))
+            .collect();
+        for list in own {
+            if let Some(read) = self.value_list(list, tag, mask, &tag_text, place, &what) {
+                lists.push(read);
+            }
+        }
+        let mut sections: Vec<Node<'a, 'input>> = Vec::new();
+        for xref in description.descendants().filter(|n| n.has_tag_name("xref")) {
+            let target = xref
+                .attribute("linkend")
+                .and_then(|l| self.ids.get(l).copied())
+                .filter(|n| n.has_tag_name("section"));
+            if let Some(section) = target
+                && !sections.contains(&section)
+            {
+                sections.push(section);
+            }
+        }
+        for section in sections {
+            let section_place =
+                format!("Section {}", section.attribute("label").unwrap_or_default());
+            for list in section_lists(section) {
+                if parse_list_title(&self.title(list)).is_none() {
+                    continue;
+                }
+                let tied = self.tied(list, section, &tag_text, name);
+                let entry = self.section_lists.entry(list.id()).or_insert(false);
+                *entry |= tied;
+                if !tied {
+                    continue;
+                }
+                if let Some(read) =
+                    self.value_list(list, tag, mask, &tag_text, &section_place, &what)
+                {
+                    lists.push(read);
+                }
+            }
+        }
+        merge_lists(lists)
+    }
+
+    /// The text of the paragraph right before `list`, in the same block, if there is one.
+    fn lead(&self, list: Node<'_, '_>) -> Option<String> {
+        list.prev_sibling_element()
+            .filter(|n| n.has_tag_name("para"))
+            .map(|n| self.text(n))
+    }
+
+    /// Whether the list `list` in `section`, which an attribute's description refers to, is the
+    /// attribute's (`tag_text` its tag as `(gggg,eeee)`, `name` its name):
+    /// - a list whose title names attributes by tag ("Enumerated Values for Photometric
+    ///   Interpretation (0028,0004):") is theirs alone;
+    /// - otherwise, a list in a section titled with the attribute's name ("Image Type"; "Physical
+    ///   Units X Direction and Physical Units Y Direction") is the attribute's;
+    /// - otherwise, a list whose lead paragraph names the attribute by tag ("The Values of Volume
+    ///   Cropping Method (0070,1302) shall be selected from the following:") is.
+    fn tied(&self, list: Node<'_, '_>, section: Node<'_, '_>, tag_text: &str, name: &str) -> bool {
+        let title = self.title(list);
+        let named = parse_list_title(&title)
+            .map(|t| find_tags(list_target(t.rest)))
+            .unwrap_or_default();
+        if !named.is_empty() {
+            return named.iter().any(|(_, _, tag)| tag == tag_text);
+        }
+        let section_title = self.title(section);
+        if section_names(&section_title)
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(name))
+        {
+            return true;
+        }
+        self.lead(list)
+            .is_some_and(|lead| find_tags(&lead).iter().any(|(_, _, tag)| tag == tag_text))
+    }
+
+    /// Reads one titled value list of the attribute `tag` (`tag_text`), found in `place`; `what`
+    /// names the attribute for the findings. `None` (with a finding, but for a list that is no
+    /// value list) when it is not in the tables.
+    fn value_list(
+        &mut self,
+        list: Node<'a, 'input>,
+        tag: u32,
+        mask: u32,
+        tag_text: &str,
+        place: &str,
+        what: &str,
+    ) -> Option<ValueList> {
+        let title_text = self.title(list);
+        let title = parse_list_title(&title_text)?;
+        let in_section = !list.ancestors().any(|n| n.has_tag_name("td"));
+        let report = |generator: &mut Self, kind: Kind, detail: &str| {
+            if in_section && !generator.reported_lists.insert(list.id()) {
+                return;
+            }
+            let shown = format!("{what} | {title_text} {detail}");
+            generator.find(kind, place, shown.trim_end());
+        };
+        let position = match list_scope(&title, tag_text) {
+            Ok(position) => position,
+            Err(kind) => {
+                report(self, kind, "");
+                return None;
+            }
+        };
+        let lead = self.lead(list).unwrap_or_default();
+        if is_conditional_lead(&lead) {
+            report(
+                self,
+                Kind::ValuesConditional,
+                &format!("(after \"{lead}\")"),
+            );
+            return None;
+        }
+        if lead.contains("plus the following") || lead.contains("in addition to") {
+            report(self, Kind::ValuesExtend, &format!("(after \"{lead}\")"));
+            return None;
+        }
+        let position = position.or_else(|| lead_position(&lead));
+        let Some(form) = self.term_form(tag, mask) else {
+            report(self, Kind::ValuesNotComparable, "");
+            return None;
+        };
+        let terms: Vec<String> = list
+            .children()
+            .filter(|n| n.has_tag_name("varlistentry"))
+            .flat_map(|entry| entry.children().filter(|n| n.has_tag_name("term")))
+            .map(|term| self.text(term))
+            .collect();
+        let odd: Vec<&String> = terms.iter().filter(|t| !is_plain_term(t, form)).collect();
+        if !odd.is_empty() {
+            let odd = odd
+                .iter()
+                .map(|t| format!("\"{t}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            report(self, Kind::ValuesNotPlain, &odd);
+            return None;
+        }
+        if terms.is_empty() {
+            return None;
+        }
+        Some(ValueList {
+            defined: title.defined,
+            position,
+            terms,
+        })
+    }
+
+    /// How the values of `tag` compare with list terms, by its VRs; `None` for a VR without
+    /// values to compare, or a tag the dictionary does not know.
+    fn term_form(&self, tag: u32, mask: u32) -> Option<TermForm> {
+        let vrs = self.vrs.get(&(tag, mask))?;
+        let form = |vr: &str| match vr {
+            "CS" => Some(TermForm::Code),
+            "AE" | "AS" | "DA" | "DT" | "LO" | "LT" | "PN" | "SH" | "ST" | "TM" | "UC" | "UI"
+            | "UR" | "UT" => Some(TermForm::Text),
+            "US" | "SS" | "UL" | "SL" | "UV" | "SV" | "IS" => Some(TermForm::Integer),
+            "DS" | "FL" | "FD" => Some(TermForm::Real),
+            _ => None,
+        };
+        let mut forms = vrs.iter().map(|vr| form(vr));
+        let first = forms.next()??;
+        forms.all(|f| f == Some(first)).then_some(first)
+    }
+
+    /// Every value list in a section that an attribute's description refers to and that no
+    /// such attribute was tied to, and every one in a section none refers to, is a finding.
+    fn check_section_lists(&mut self) {
+        let lists: Vec<Node<'a, 'input>> = self
+            .doc
+            .descendants()
+            .filter(|n| n.has_tag_name("variablelist"))
+            .filter(|n| !n.ancestors().any(|a| a.has_tag_name("td")))
+            .filter(|n| n.ancestors().any(|a| a.has_tag_name("section")))
+            .collect();
+        for list in lists {
+            let title = self.title(list);
+            if parse_list_title(&title).is_none() {
+                continue;
+            }
+            let kind = match self.section_lists.get(&list.id()) {
+                Some(true) => continue,
+                Some(false) => Kind::ValuesSectionUntied,
+                None => Kind::ValuesSectionUnreferenced,
+            };
+            let section = list
+                .ancestors()
+                .find(|n| n.has_tag_name("section"))
+                .unwrap_or(list);
+            let place = format!("Section {}", section.attribute("label").unwrap_or_default());
+            let lead = self
+                .lead(list)
+                .map(|l| format!(" (after \"{l}\")"))
+                .unwrap_or_default();
+            let what = format!("{} | {title}{lead}", self.title(section));
+            self.find(kind, place, what);
+        }
     }
 
     /// The condition in a description cell: from the first sentence of a paragraph that starts
@@ -1061,6 +1413,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                     kind,
                     condition,
                     items,
+                    values,
                 } => Item::Attribute {
                     tag: *tag,
                     mask: *mask,
@@ -1071,6 +1424,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                         .cloned()
                         .chain(children.iter().map(|c| build(arena, *c)))
                         .collect(),
+                    values: values.clone(),
                 },
                 Item::Include(id) => Item::Include(id.clone()),
             }
@@ -1140,12 +1494,7 @@ impl<'a, 'input> Generator<'a, 'input> {
 
         // The entries of every table a module has or a table includes (a macro read only to be
         // inlined is not otherwise used), then the macros.
-        let used: BTreeSet<&String> = self
-            .modules
-            .values()
-            .filter_map(|m| m.table.as_ref())
-            .chain(&self.included)
-            .collect();
+        let used = self.used_tables();
         for (id, table) in self.tables.iter().filter(|(id, _)| used.contains(id)) {
             let _ = writeln!(
                 body,
@@ -1271,7 +1620,8 @@ impl<'a, 'input> Generator<'a, 'input> {
             "{}use dcmkit_dictionary::{{tags, uids}};\n\
              \n\
              use crate::AttributeType::{{One, OneC, Three, Two, TwoC}};\n\
-             use crate::{{Attribute, Entry, Iod, Macro, Module, ModuleUse, Usage}};",
+             use crate::ValueKind::{{Defined, Enumerated}};\n\
+             use crate::{{Attribute, Entry, Iod, Macro, Module, ModuleUse, Usage, ValueSet}};",
             if literal_tags {
                 "use dcmkit_core::Tag;\n"
             } else {
@@ -1292,9 +1642,10 @@ impl<'a, 'input> Generator<'a, 'input> {
             "<!-- @generated by `cargo xtask codegen` from standard/{edition}/part03.xml and part04.xml. \
              Do not edit; regenerate instead. -->\n\n\
              # What the IOD tables leave out or simplify\n\n\
-             Every IOD table, module, row and SOP Class of PS3.3 and PS3.4 {edition} that the generator of\n\
-             `iod_tables.rs` could not read cleanly, with what it did instead. Rows are quoted cell by\n\
-             cell (`|` between cells), cross-references spelled out, cut at {QUOTE_LIMIT} characters."
+             Every IOD table, module, row, value list and SOP Class of PS3.3 and PS3.4 {edition} that the\n\
+             generator of `iod_tables.rs` could not read cleanly, with what it did instead. Rows are quoted\n\
+             cell by cell (`|` between cells), a value list by its attribute and title, cross-references\n\
+             spelled out, cut at {QUOTE_LIMIT} characters."
         );
         let mut kinds: Vec<Kind> = self.findings.iter().map(|f| f.kind).collect();
         kinds.sort_unstable();
@@ -1345,6 +1696,7 @@ fn render_item(
             kind,
             condition,
             items,
+            values,
         } => {
             let constant = if *mask == u32::MAX {
                 dict.tags.get(tag)
@@ -1370,15 +1722,16 @@ fn render_item(
             let condition = condition
                 .as_ref()
                 .map_or_else(|| "None".to_owned(), |c| format!("Some({c:?})"));
+            let values = render_values(values, dict);
             if items.is_empty() {
                 let _ = writeln!(
                     out,
-                    "{pad}Entry::Attribute(Attribute {{ tag: {tag}, kind: {kind}, condition: {condition}, items: &[] }}),"
+                    "{pad}Entry::Attribute(Attribute {{ tag: {tag}, kind: {kind}, condition: {condition}, items: &[], values: {values} }}),"
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "{pad}Entry::Attribute(Attribute {{ tag: {tag}, kind: {kind}, condition: {condition}, items: &["
+                    "{pad}Entry::Attribute(Attribute {{ tag: {tag}, kind: {kind}, condition: {condition}, values: {values}, items: &["
                 );
                 for child in items {
                     render_item(out, child, indent + 1, dict, place, findings, literal_tags);
@@ -1387,6 +1740,41 @@ fn render_item(
             }
         }
     }
+}
+
+/// The value lists of an attribute as a Rust slice: `&[]`, or `&[ValueSet { … }, …]`. A term
+/// that is a UID the registry names is its `uids::` constant.
+fn render_values(values: &[ValueList], dict: &Dictionary) -> String {
+    if values.is_empty() {
+        return "&[]".to_owned();
+    }
+    let lists: Vec<String> = values
+        .iter()
+        .map(|list| {
+            let kind = if list.defined {
+                "Defined"
+            } else {
+                "Enumerated"
+            };
+            let position = list
+                .position
+                .map_or_else(|| "None".to_owned(), |p| format!("Some({p})"));
+            let terms: Vec<String> = list
+                .terms
+                .iter()
+                .map(|t| {
+                    dict.uids
+                        .get(t)
+                        .map_or_else(|| format!("{t:?}"), |c| format!("uids::{c}"))
+                })
+                .collect();
+            format!(
+                "ValueSet {{ kind: {kind}, position: {position}, terms: &[{}] }}",
+                terms.join(", ")
+            )
+        })
+        .collect();
+    format!("&[{}]", lists.join(", "))
 }
 
 /// The rows of `table`'s body as a grid of `width` logical columns: a cell that spans rows or
@@ -1513,6 +1901,267 @@ fn olink_label(doc: &str, ptr: &str) -> String {
     format!("{doc} {target}")
 }
 
+/// The `variablelist`s directly in `section`: not in a subsection, nor in a table's cell.
+fn section_lists<'a, 'input>(section: Node<'a, 'input>) -> Vec<Node<'a, 'input>> {
+    let mut out = Vec::new();
+    let mut stack: Vec<Node<'a, 'input>> = section.children().collect();
+    stack.reverse();
+    while let Some(node) = stack.pop() {
+        if node.has_tag_name("section") || node.has_tag_name("table") {
+            continue;
+        }
+        if node.has_tag_name("variablelist") {
+            out.push(node);
+            continue;
+        }
+        let mut children: Vec<Node<'a, 'input>> = node.children().collect();
+        children.reverse();
+        stack.extend(children);
+    }
+    out
+}
+
+/// Reads a value list's title (PS3.5 §6.3): "Enumerated Values", "Defined Terms", "Retired
+/// Defined Terms", in any case, with or without the colon, perhaps after "Value N" and before
+/// what the list is for. `None` for any other title.
+fn parse_list_title(title: &str) -> Option<ListTitle<'_>> {
+    let title = title.trim().trim_end_matches(':').trim_end();
+    let lower = title.to_ascii_lowercase();
+    let mut at = 0;
+    let mut position = None;
+    if let Some(rest) = lower.strip_prefix("value ") {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let number = rest.get(..digits)?.parse::<u8>().ok()?;
+        if !rest[digits..].starts_with(' ') {
+            return None;
+        }
+        position = Some(number);
+        at = "value ".len() + digits + 1;
+    }
+    if lower[at..].starts_with("retired ") {
+        at += "retired ".len();
+    }
+    let kinds = [
+        ("enumerated values", false),
+        ("enumerated value", false),
+        ("defined terms", true),
+        ("defined term", true),
+    ];
+    let (word, defined) = kinds
+        .iter()
+        .find(|(word, _)| lower[at..].starts_with(word))?;
+    at += word.len();
+    let rest = &title[at..];
+    if !(rest.is_empty() || rest.starts_with(' ')) {
+        return None;
+    }
+    Some(ListTitle {
+        defined: *defined,
+        position,
+        rest: rest.trim(),
+    })
+}
+
+/// The value a list is for, from what its title says after the kind (`title.rest`), for the
+/// attribute whose tag is `tag_text`: `Ok(None)` for every value, `Ok(Some(n))` for Value n; or
+/// why the list is left out: it applies under a condition or to one case only, or it is for
+/// another attribute.
+fn list_scope(title: &ListTitle<'_>, tag_text: &str) -> Result<Option<u8>, Kind> {
+    let rest = title.rest;
+    if rest.is_empty() {
+        return Ok(title.position);
+    }
+    let conditional = ["if ", "when "].iter().any(|w| rest.starts_with(w))
+        || [" if ", " when ", " is ", " = ", " not "]
+            .iter()
+            .any(|w| rest.contains(w));
+    if conditional || title.position.is_some() {
+        return Err(Kind::ValuesConditional);
+    }
+    let Some(target) = rest
+        .strip_prefix("for ")
+        .or_else(|| rest.strip_prefix("of "))
+    else {
+        return Err(Kind::ValuesConditional);
+    };
+    if let Some(n) = value_number(target) {
+        return Ok(Some(n));
+    }
+    let tags = find_tags(target);
+    let Some(&(_, end, _)) = tags.last() else {
+        // "Defined Terms for CT:", "Enumerated Values for Bit 0 (lsb):".
+        return Err(Kind::ValuesConditional);
+    };
+    if !tags.iter().any(|(_, _, tag)| tag == tag_text) {
+        return Err(Kind::ValuesOtherAttribute);
+    }
+    let after = target[end..].trim();
+    if after.is_empty() {
+        return Ok(None);
+    }
+    value_number(after).map(Some).ok_or(Kind::ValuesConditional)
+}
+
+/// The part of what a list's title says after the kind that names what the list is for, without
+/// its condition: "for Samples per Pixel (0028,0002)" of "for Samples per Pixel (0028,0002) when
+/// Photometric Interpretation (0028,0004) is MONOCHROME2"; empty for "when Bits Allocated
+/// (0028,0100) is 8".
+fn list_target(rest: &str) -> &str {
+    if rest.starts_with("if ") || rest.starts_with("when ") {
+        return "";
+    }
+    let end = [" if ", " when "]
+        .iter()
+        .filter_map(|w| rest.find(w))
+        .min()
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// `n` of a text that is "Value n" and nothing else.
+fn value_number(text: &str) -> Option<u8> {
+    let digits = text.strip_prefix("Value ")?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// The tags `(gggg,eeee)` in `text`, a space after the comma allowed, as `(start, end, tag)`
+/// with the tag in upper case without the space, `x` kept for a repeating group.
+fn find_tags(text: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    for (start, _) in text.match_indices('(') {
+        let Some(end) = text[start..].find(')').map(|e| start + e + 1) else {
+            continue;
+        };
+        let inner: String = text[start + 1..end - 1]
+            .chars()
+            .filter(|c| *c != ' ')
+            .collect();
+        let Some((group, element)) = inner.split_once(',') else {
+            continue;
+        };
+        let is_hex = |s: &str| s.len() == 4 && s.chars().all(|c| c.is_ascii_hexdigit() || c == 'x');
+        if is_hex(group) && is_hex(element) {
+            let tag = format!(
+                "({},{})",
+                group.to_ascii_uppercase(),
+                element.to_ascii_uppercase()
+            )
+            .replace('X', "x");
+            out.push((start, end, tag));
+        }
+    }
+    out
+}
+
+/// The attribute names a section's title gives: "Image Type"; "Physical Units X Direction and
+/// Physical Units Y Direction"; "Bits Allocated, Bits Stored, and High Bit".
+fn section_names(title: &str) -> Vec<&str> {
+    title
+        .split(", and ")
+        .flat_map(|part| part.split(", "))
+        .flat_map(|part| part.split(" and "))
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// Whether a list's lead paragraph makes it apply under a condition: "When View Code Sequence
+/// (0054,0220) indicates a short axis view, then the Enumerated Values are:".
+fn is_conditional_lead(lead: &str) -> bool {
+    (lead.starts_with("When ") || lead.starts_with("If ")) && lead.ends_with(':')
+}
+
+/// The value a list is for, from its lead paragraph: "Value 1 shall identify …"; "… uses one of
+/// the following Defined Terms for Value 3:".
+fn lead_position(lead: &str) -> Option<u8> {
+    if let Some(rest) = lead.strip_prefix("Value ") {
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if rest[digits.len()..].starts_with(' ') {
+            return digits.parse().ok();
+        }
+    }
+    let rest = lead.strip_suffix(':')?;
+    let at = rest.rfind("for Value ")?;
+    value_number(&rest[at + "for ".len()..])
+}
+
+/// Whether a list entry is a value of the form `form` rather than a pattern, a range or a
+/// placeholder ("CS000-CS999", "ROW\R1,R2,R3, etc.", "BIN_i").
+fn is_plain_term(term: &str, form: TermForm) -> bool {
+    match form {
+        TermForm::Integer => parse_integer_term(term).is_some(),
+        TermForm::Real => parse_real_term(term).is_some(),
+        TermForm::Code => {
+            !term.is_empty()
+                && !term
+                    .bytes()
+                    .any(|b| b.is_ascii_lowercase() || b == b'\\' || b == b',' || b == b'-')
+        }
+        TermForm::Text => !term.is_empty() && !term.contains('\\') && !term.contains(", etc"),
+    }
+}
+
+/// An integer list entry: decimal with an optional sign, or hexadecimal with a trailing `H`.
+fn parse_integer_term(term: &str) -> Option<i128> {
+    if let Some(hex) = term.strip_suffix('H') {
+        if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        return i128::from_str_radix(hex, 16).ok();
+    }
+    let digits = term.strip_prefix(['+', '-']).unwrap_or(term);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    term.trim_start_matches('+').parse().ok()
+}
+
+/// A real list entry: an integer entry, or a decimal number with a fraction or exponent.
+fn parse_real_term(term: &str) -> Option<f64> {
+    if let Some(integer) = parse_integer_term(term) {
+        return Some(integer as f64);
+    }
+    let valid = term
+        .bytes()
+        .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'));
+    if !valid || !term.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    term.parse().ok().filter(|v: &f64| v.is_finite())
+}
+
+/// Merges the lists of the same kind for the same values, keeping the first's place and each
+/// term once: "Retired Defined Terms" after "Defined Terms" (PS3.3 §C.7.3.1.1.1), a list in the
+/// description and one in the section it refers to.
+fn merge_lists(lists: Vec<ValueList>) -> Vec<ValueList> {
+    let mut out: Vec<ValueList> = Vec::new();
+    for list in lists {
+        if let Some(same) = out
+            .iter_mut()
+            .find(|o| o.defined == list.defined && o.position == list.position)
+        {
+            for term in list.terms {
+                if !same.terms.contains(&term) {
+                    same.terms.push(term);
+                }
+            }
+        } else {
+            let mut list = list;
+            let mut seen = Vec::new();
+            list.terms.retain(|t| {
+                let new = !seen.contains(t);
+                seen.push(t.clone());
+                new
+            });
+            out.push(list);
+        }
+    }
+    out
+}
+
 fn normalize(raw: &str) -> String {
     raw.replace('\u{200B}', "")
         .split_whitespace()
@@ -1585,8 +2234,10 @@ mod tests {
     use roxmltree::{Document, Node};
 
     use super::{
-        Generator, Item, Kind, Table, find_condition_start, grid, ident, is_include, olink_label,
-        quote,
+        Generator, Item, Kind, ListTitle, Table, TermForm, ValueList, find_condition_start,
+        find_tags, grid, ident, is_conditional_lead, is_include, is_plain_term, lead_position,
+        list_scope, merge_lists, olink_label, parse_integer_term, parse_list_title,
+        parse_real_term, quote, section_names,
     };
 
     #[test]
@@ -1642,6 +2293,7 @@ mod tests {
             kind: "One",
             condition: None,
             items,
+            values: Vec::new(),
         }
     }
 
@@ -1810,5 +2462,274 @@ mod tests {
             ]
         );
         assert!(generator.findings.is_empty(), "{:?}", generator.findings);
+    }
+
+    /// The titles of value lists, in their variants (PS3.5 §6.3); other titles are none.
+    #[test]
+    fn reads_the_titles_of_value_lists() {
+        let title = |defined, position, rest| ListTitle {
+            defined,
+            position,
+            rest,
+        };
+        let cases = [
+            ("Enumerated Values:", Some(title(false, None, ""))),
+            ("Enumerated values:", Some(title(false, None, ""))),
+            ("Enumerated Values", Some(title(false, None, ""))),
+            ("Defined Terms:", Some(title(true, None, ""))),
+            ("Retired Defined Terms:", Some(title(true, None, ""))),
+            (
+                "Value 2 Enumerated Values:",
+                Some(title(false, Some(2), "")),
+            ),
+            (
+                "Enumerated Values for Value 1:",
+                Some(title(false, None, "for Value 1")),
+            ),
+            (
+                "Enumerated Values if Bits Stored = 8:",
+                Some(title(false, None, "if Bits Stored = 8")),
+            ),
+            ("Bit Map Values for Value 4:", None),
+            ("Defined Terminology", None),
+            ("When facing the front of the imaging equipment:", None),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(parse_list_title(text), expected, "{text}");
+        }
+    }
+
+    /// What a title says a list is for: every value, Value n, or none of this attribute's
+    /// unconditionally.
+    #[test]
+    fn tells_what_a_list_is_for() {
+        let scope = |text: &str| {
+            let title = parse_list_title(text).expect("a value list");
+            list_scope(&title, "(0008,0008)")
+        };
+        assert_eq!(scope("Defined Terms:"), Ok(None));
+        assert_eq!(scope("Value 1 Enumerated Values:"), Ok(Some(1)));
+        assert_eq!(scope("Enumerated Values for Value 2:"), Ok(Some(2)));
+        assert_eq!(
+            scope("Defined Terms for Image Type (0008,0008) Value 3:"),
+            Ok(Some(3))
+        );
+        assert_eq!(scope("Defined Terms for Image Type (0008,0008):"), Ok(None));
+        for conditional in [
+            "Enumerated Values if Segmentation Type (0062,0001) is BINARY:",
+            "Enumerated Values when Bits Allocated (0028,0100) is 8:",
+            "Enumerated Values when Dose Type (3004,0004) = ERROR:",
+            "Enumerated Values for Samples per Pixel (0028,0002) when Photometric \
+             Interpretation (0028,0004) is MONOCHROME2:",
+            "Defined Terms for CT:",
+            "Defined Terms for Value 4 for Multi-energy CT Images:",
+            "Enumerated Values for Bit 0 (lsb):",
+        ] {
+            assert_eq!(
+                scope(conditional),
+                Err(Kind::ValuesConditional),
+                "{conditional}"
+            );
+        }
+        assert_eq!(
+            scope("Enumerated Values for Temporal Range Type (0040,A130):"),
+            Err(Kind::ValuesOtherAttribute)
+        );
+    }
+
+    #[test]
+    fn finds_tags_and_names_in_titles() {
+        let tags: Vec<String> = find_tags("A (0028,0004) and B (0028, 2000), C (60xx,0040)")
+            .into_iter()
+            .map(|(_, _, tag)| tag)
+            .collect();
+        assert_eq!(tags, ["(0028,0004)", "(0028,2000)", "(60xx,0040)"]);
+        assert!(find_tags("Bit 0 (lsb)").is_empty());
+        assert_eq!(section_names("Image Type"), ["Image Type"]);
+        assert_eq!(
+            section_names("Bits Allocated, Bits Stored, and High Bit"),
+            ["Bits Allocated", "Bits Stored", "High Bit"]
+        );
+        assert_eq!(
+            section_names("Physical Units X Direction and Physical Units Y Direction"),
+            ["Physical Units X Direction", "Physical Units Y Direction"]
+        );
+    }
+
+    /// The paragraph before a list may say which value it is for, or make it conditional.
+    #[test]
+    fn reads_the_lead_paragraphs_of_lists() {
+        assert_eq!(
+            lead_position("Value 1 shall identify the Pixel Data Characteristics"),
+            Some(1)
+        );
+        assert_eq!(
+            lead_position("… is Type 1 and uses one of the following Defined Terms for Value 3:"),
+            Some(3)
+        );
+        assert_eq!(
+            lead_position("Values 3 and 4 are required to be present."),
+            None
+        );
+        assert_eq!(
+            lead_position("Required if Value 3 of Image Type is X."),
+            None
+        );
+        assert!(is_conditional_lead(
+            "When View Code Sequence (0054,0220) indicates a short axis view, then the \
+             Enumerated Values are:"
+        ));
+        assert!(!is_conditional_lead(
+            "When present, the Value shall be one of."
+        ));
+    }
+
+    /// Entries that are patterns or placeholders are not values; for a numeric VR an entry must
+    /// be a number, decimal or `nnnnH`.
+    #[test]
+    fn tells_plain_terms_from_patterns() {
+        for plain in [
+            "ORIGINAL",
+            "FETAL HEART",
+            "MONOCHROME2",
+            "ACTIVE 2D/BMODE IMAGE AREA",
+        ] {
+            assert!(is_plain_term(plain, TermForm::Code), "{plain}");
+        }
+        for pattern in [
+            "CS000-CS999",
+            "ROW\\R1,R2,R3, etc.",
+            "BIN_i",
+            "CUSTOM\\i",
+            "",
+        ] {
+            assert!(!is_plain_term(pattern, TermForm::Code), "{pattern}");
+        }
+        assert!(is_plain_term("application/pdf", TermForm::Text));
+        assert!(is_plain_term("1.2.840.10008.5.1.4.1.1.7.2", TermForm::Text));
+        assert!(!is_plain_term("COL\\C1,C2,C3, etc.", TermForm::Text));
+        assert_eq!(parse_integer_term("+1"), Some(1));
+        assert_eq!(parse_integer_term("-1"), Some(-1));
+        assert_eq!(parse_integer_term("0010H"), Some(16));
+        assert_eq!(parse_integer_term("16"), Some(16));
+        assert_eq!(parse_integer_term("H"), None);
+        assert_eq!(parse_integer_term("1.0"), None);
+        assert_eq!(parse_real_term("1.0"), Some(1.0));
+        assert_eq!(parse_real_term("0001H"), Some(1.0));
+        assert_eq!(parse_real_term("one"), None);
+        assert!(is_plain_term("270", TermForm::Real));
+        assert!(!is_plain_term("MONOCHROME2", TermForm::Integer));
+    }
+
+    /// Lists of one kind for the same values are one list, Retired Defined Terms after the
+    /// Defined Terms.
+    #[test]
+    fn merges_the_lists_of_one_kind_for_the_same_values() {
+        let list = |defined, position, terms: &[&str]| ValueList {
+            defined,
+            position,
+            terms: terms.iter().map(|t| (*t).to_owned()).collect(),
+        };
+        let merged = merge_lists(vec![
+            list(true, None, &["CT", "MR"]),
+            list(false, Some(1), &["ORIGINAL"]),
+            list(true, None, &["DS", "MR"]),
+            list(false, Some(2), &["PRIMARY", "PRIMARY"]),
+        ]);
+        assert_eq!(
+            merged,
+            [
+                list(true, None, &["CT", "MR", "DS"]),
+                list(false, Some(1), &["ORIGINAL"]),
+                list(false, Some(2), &["PRIMARY"]),
+            ]
+        );
+    }
+
+    /// The value lists of a row: those of its description, nested ones included with the value
+    /// their lead paragraph names, and those of the section it refers to that are the
+    /// attribute's; the others are findings.
+    #[test]
+    fn extracts_the_value_lists_of_a_row() {
+        let xml = r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+            <section label="C.1.1" xml:id="sect_C.1.1"><title>Image Type</title>
+                <variablelist><title>Defined Terms for Value 3:</title>
+                    <varlistentry><term>AXIAL</term><listitem><para/></listitem></varlistentry>
+                    <varlistentry><term>LOCALIZER</term><listitem><para/></listitem></varlistentry>
+                </variablelist>
+                <variablelist><title>Enumerated Values for Photometric Interpretation (0028,0004):</title>
+                    <varlistentry><term>RGB</term><listitem><para/></listitem></varlistentry>
+                </variablelist>
+                <variablelist><title>Enumerated Values when Bits Allocated (0028,0100) is 8:</title>
+                    <varlistentry><term>8</term><listitem><para/></listitem></varlistentry>
+                </variablelist>
+                <section label="C.1.1.1" xml:id="sect_C.1.1.1"><title>Sub</title>
+                    <variablelist><title>Enumerated Values:</title>
+                        <varlistentry><term>NOT_THIS</term><listitem><para/></listitem></varlistentry>
+                    </variablelist>
+                </section>
+            </section>
+            <td><para>Image identification. See <xref linkend="sect_C.1.1"/>.</para>
+                <itemizedlist>
+                    <listitem><para>Value 1 shall identify the data.</para>
+                        <variablelist><title>Enumerated Values:</title>
+                            <varlistentry><term>ORIGINAL</term><listitem><para/></listitem></varlistentry>
+                            <varlistentry><term>DERIVED</term><listitem><para/></listitem></varlistentry>
+                        </variablelist>
+                    </listitem>
+                </itemizedlist>
+                <variablelist><title>Enumerated Values if Modality (0008,0060) is CT:</title>
+                    <varlistentry><term>X</term><listitem><para/></listitem></varlistentry>
+                </variablelist>
+            </td>
+        </book>"#;
+        let doc = Document::parse(xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        generator
+            .vrs
+            .insert((0x0008_0008, u32::MAX), vec!["CS".to_owned()]);
+        let cell = doc
+            .descendants()
+            .find(|n| n.has_tag_name("td"))
+            .expect("a cell");
+        let lists = generator.value_lists(cell, 0x0008_0008, u32::MAX, "Image Type", "Table X");
+        let list = |defined, position, terms: &[&str]| ValueList {
+            defined,
+            position,
+            terms: terms.iter().map(|t| (*t).to_owned()).collect(),
+        };
+        assert_eq!(
+            lists,
+            [
+                list(false, Some(1), &["ORIGINAL", "DERIVED"]),
+                list(true, Some(3), &["AXIAL", "LOCALIZER"]),
+            ]
+        );
+        let kinds: Vec<(Kind, &str)> = generator
+            .findings
+            .iter()
+            .map(|f| (f.kind, f.place.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (Kind::ValuesConditional, "Table X"),
+                (Kind::ValuesConditional, "Section C.1.1"),
+            ]
+        );
+
+        // An attribute of a VR without values to compare: its lists are left out.
+        let mut generator = Generator::new(&doc);
+        generator
+            .vrs
+            .insert((0x0008_0008, u32::MAX), vec!["SQ".to_owned()]);
+        let lists = generator.value_lists(cell, 0x0008_0008, u32::MAX, "Image Type", "Table X");
+        assert!(lists.is_empty());
+        assert!(
+            generator
+                .findings
+                .iter()
+                .any(|f| f.kind == Kind::ValuesNotComparable)
+        );
     }
 }

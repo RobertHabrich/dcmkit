@@ -23,6 +23,8 @@
 //!   §5.4), not copied in;
 //! - the attributes of a sequence's items nest in [`Attribute::items`] (the `>` of the
 //!   standard's tables, PS3.3 §5.2);
+//! - the Enumerated Values and Defined Terms a row gives its attribute are
+//!   [`Attribute::values`], each list a [`ValueSet`] (PS3.5 §6.3);
 //! - [`Module::flatten`] (and [`Macro::flatten`], [`flatten`]) walks the attributes with the
 //!   inclusions expanded, each with its nesting depth.
 //!
@@ -191,6 +193,62 @@ pub struct Attribute {
     /// For a sequence, the rows that describe its items (the rows of the table with one more `>`
     /// than this one); empty otherwise.
     pub items: &'static [Entry],
+    /// The Enumerated Values and Defined Terms this module's or macro's row gives the attribute
+    /// (PS3.5 §6.3), in its description or in the section the description refers to; empty
+    /// when it gives none, or none the generator could read (listed in `UNPARSED.md`).
+    pub values: &'static [ValueSet],
+}
+
+/// A list of Enumerated Values or of Defined Terms of an attribute (PS3.5 §6.3), e.g. the
+/// Enumerated Values `M`, `F`, `O` of Patient's Sex (0010,0040) in the Patient Module (PS3.3
+/// Table C.7-1).
+///
+/// A list applies to the values of the attribute that [`position`](Self::position) says. The
+/// terms are as the standard writes them: for an attribute of a numeric VR (US, SS, UL, SL, IS,
+/// DS, …) a number, in decimal or in hexadecimal with a trailing `H` (`0001H`), for the others
+/// the value itself. Retired Defined Terms are among the Defined Terms.
+///
+/// Lists that apply under a condition ("Enumerated Values if Segmentation Type (0062,0001) is
+/// BINARY"), and lists with entries that are no value but a pattern ("CS000-CS999"), are not in
+/// the tables; `UNPARSED.md` lists them.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ValueSet {
+    /// Whether the terms are the only values allowed, or ones implementers may add to.
+    pub kind: ValueKind,
+    /// The value, from 1, of a multi-valued attribute the list is for ("Enumerated Values for
+    /// Value 1"); `None` when it is for every value.
+    pub position: Option<u8>,
+    /// The terms.
+    pub terms: &'static [&'static str],
+}
+
+impl ValueSet {
+    /// Whether the list applies to the value numbered `position`, from 1.
+    #[must_use]
+    pub fn applies_to(&self, position: usize) -> bool {
+        self.position.is_none_or(|p| usize::from(p) == position)
+    }
+}
+
+/// The kind of a [`ValueSet`] (PS3.5 §6.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ValueKind {
+    /// Enumerated Values: the only values allowed; another value is invalid.
+    Enumerated,
+    /// Defined Terms: the standard's values, which implementers may extend; another value is
+    /// not invalid.
+    Defined,
+}
+
+impl fmt::Display for ValueKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Enumerated => "Enumerated Values",
+            Self::Defined => "Defined Terms",
+        })
+    }
 }
 
 /// The type of an attribute (PS3.5 §7.4).
