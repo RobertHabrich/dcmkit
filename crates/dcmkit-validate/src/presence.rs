@@ -33,17 +33,32 @@
 //! and of equal severities the rule with the lowest number, Type 1 before Type 2), in the place
 //! of the first finding about the attribute.
 //!
+//! The walk checks the values of the attributes it meets against their rows' Enumerated Values and
+//! Defined Terms too ([`enumerated`](crate::enumerated), REQ-VAL-0006), once the walk of the module
+//! is done: an attribute two rows of the module describe in the same data set or item is one of
+//! alternatives the tables do not keep the conditions of (#248), whose value need be in the lists
+//! of one row only. A Conditional or User Option module that counts as present only by attributes
+//! other modules of the IOD list too has its values not checked: the Floating Point and the Double
+//! Floating Point Image Pixel Modules (PS3.3 §C.7.6.24, §C.7.6.25) share Bits Allocated, and only
+//! the one whose Pixel Data is there applies. The policy leaves some lists of present modules
+//! unchecked too, where every attribute of the module that has lists is one another module of the
+//! IOD lists as well: Filter Type (0018,1160) of the X-Ray Filtration Module in the DX, MG and
+//! IO IODs; the lists of the RT Beams and RT Ion Beams Modules that their Salvage Record
+//! modules repeat; Mask Selection Mode (0028,9454); and Contrast/Bolus Ingredient Opaque
+//! (0018,9425) in the Legacy Converted Enhanced CT and MR Image IODs.
+//!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
 //! checked once per overlay.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
-use dcmkit_iod::{Attribute, AttributeType, Entry, Iod, Macro, Module, Usage};
+use dcmkit_iod::{Attribute, AttributeType, Entry, Iod, Macro, Module, Usage, ValueSet};
 use dcmkit_object::{DataElement, Dataset, split_values};
 
-use crate::collect::Collector;
+use crate::collect::{AttributeKey, Collector};
+use crate::enumerated::{self, Breach};
 use crate::finding::{Finding, PathStep, Rule, TagPath};
 
 /// How deep in sequence items the walk goes: as deep as the parser reads
@@ -62,6 +77,14 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
         .filter(|flat| flat.depth == 0)
         .map(|flat| flat.attribute.tag)
         .collect();
+    // How many modules of the IOD list each attribute at their top level.
+    let mut listed: HashMap<Tag, usize> = HashMap::new();
+    for row in iod.modules {
+        let tags: HashSet<Tag> = top_level(row.module).collect();
+        for tag in tags {
+            *listed.entry(tag).or_default() += 1;
+        }
+    }
     for row in iod.modules {
         if found.is_truncated() {
             return;
@@ -89,35 +112,61 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                 }
             }
         }
+        // A Conditional or User Option module that holds no attribute of its own may count as
+        // present for attributes it shares with other optional modules alone, such as the
+        // Floating Point and the Double Floating Point Image Pixel Modules: its value lists are
+        // checked only when it holds one (see the module documentation above).
+        let values = row.usage == Usage::Mandatory
+            || top_level(module).any(|tag| listed.get(&tag) == Some(&1) && holds(dataset, tag));
         for delta in group_deltas(module, dataset) {
             let mut walk = Walk {
                 found: &mut *found,
                 module,
                 items: Vec::new(),
+                values,
+                pending: Vec::new(),
             };
-            walk.entries(module.entries, dataset, delta, &mut Vec::new());
+            walk.entries(module.entries, dataset, delta, None, &mut Vec::new());
+            walk.flush_values();
         }
     }
 }
 
-/// The walk of one module's table over a data set.
-struct Walk<'f> {
+/// The walk of one module's table over a data set, whose elements borrow for `'d`.
+struct Walk<'f, 'd, 'a> {
     found: &'f mut Collector,
     module: &'static Module,
     /// The items the walk is in, outermost first: the sequence's tag, the item's index, and the
     /// item's number in the collector once a finding needed it.
     items: Vec<(Tag, usize, Option<u32>)>,
+    /// Whether the values are checked against the module's value lists.
+    values: bool,
+    /// The elements met whose rows have value lists, checked once the walk is done.
+    pending: Vec<Pending<'d, 'a>>,
 }
 
-impl Walk<'_> {
-    /// Checks `dataset`, the item that `self.items` leads to, against `entries`. `delta` is added
-    /// to the group of repeating-group attributes; `included` the macros being expanded at this
-    /// level, whose inclusion inside themselves is skipped.
+/// An element of the data set that a row with value lists describes.
+struct Pending<'d, 'a> {
+    key: AttributeKey,
+    tag: Tag,
+    element: &'d DataElement<'a>,
+    lists: &'static [ValueSet],
+    /// The macro whose row it is, `None` for the module's.
+    from: Option<&'static Macro>,
+    path: Vec<PathStep>,
+}
+
+impl<'d, 'a> Walk<'_, 'd, 'a> {
+    /// Checks `dataset`, the item that `self.items` leads to, against `entries`, the rows of the
+    /// macro `from` (`None`: of the module). `delta` is added to the group of repeating-group
+    /// attributes; `included` the macros being expanded at this level, whose inclusion inside
+    /// themselves is skipped.
     fn entries(
         &mut self,
         entries: &'static [Entry],
-        dataset: &Dataset<'_>,
+        dataset: &'d Dataset<'a>,
         delta: u16,
+        from: Option<&'static Macro>,
         included: &mut Vec<&'static Macro>,
     ) {
         for entry in entries {
@@ -125,7 +174,7 @@ impl Walk<'_> {
                 return;
             }
             match entry {
-                Entry::Attribute(attribute) => self.attribute(attribute, dataset, delta),
+                Entry::Attribute(attribute) => self.attribute(attribute, dataset, delta, from),
                 Entry::Include(table) => {
                     if included.contains(table) {
                         continue;
@@ -135,15 +184,23 @@ impl Walk<'_> {
                     // the tables, so its attributes are checked as if it held: SR content items
                     // get findings for the attributes of value types they are not.
                     included.push(table);
-                    self.entries(table.entries, dataset, delta, included);
+                    self.entries(table.entries, dataset, delta, Some(table), included);
                     included.pop();
                 }
             }
         }
     }
 
-    /// Checks one attribute of `dataset`, and the items of the sequence it is, if it is one.
-    fn attribute(&mut self, attribute: &'static Attribute, dataset: &Dataset<'_>, delta: u16) {
+    /// Checks one attribute of `dataset`, a row of the macro `from` (`None`: of the module): its
+    /// presence, its values against the row's value lists, and the items of the sequence it is,
+    /// if it is one.
+    fn attribute(
+        &mut self,
+        attribute: &'static Attribute,
+        dataset: &'d Dataset<'a>,
+        delta: u16,
+        from: Option<&'static Macro>,
+    ) {
         let tag = in_group(attribute.tag, delta);
         let element = dataset.get(tag);
         let rule = match (attribute.kind, element) {
@@ -174,6 +231,10 @@ impl Walk<'_> {
             );
         }
 
+        if let Some(element) = element {
+            self.values(attribute, tag, element, from);
+        }
+
         let Some(sequence) = element.and_then(DataElement::items) else {
             return;
         };
@@ -187,8 +248,100 @@ impl Walk<'_> {
             self.items.push((tag, index, None));
             // Repeating groups are top-level; macros expanded around the sequence start over in
             // its items, where a recursive macro (the content tree of an SR) goes on.
-            self.entries(attribute.items, item, 0, &mut Vec::new());
+            self.entries(attribute.items, item, 0, from, &mut Vec::new());
             self.items.pop();
+        }
+    }
+
+    /// Keeps `element`, the attribute `attribute` at `tag`, a row of the macro `from` or of the
+    /// module, to check its values against the row's lists once the walk is done
+    /// ([`flush_values`](Self::flush_values)).
+    fn values(
+        &mut self,
+        attribute: &'static Attribute,
+        tag: Tag,
+        element: &'d DataElement<'a>,
+        from: Option<&'static Macro>,
+    ) {
+        if !self.values || attribute.values.is_empty() {
+            return;
+        }
+        let key = (self.item_number(), tag);
+        let path = self
+            .items
+            .iter()
+            .map(|&(sequence, index, _)| PathStep::item(sequence, index))
+            .chain(std::iter::once(PathStep::element(tag)))
+            .collect();
+        self.pending.push(Pending {
+            key,
+            tag,
+            element,
+            lists: attribute.values,
+            from,
+            path,
+        });
+    }
+
+    /// Checks the values of the elements kept by [`values`](Self::values) (REQ-VAL-0006).
+    ///
+    /// An element that several rows of the module's walk describe in the same data set or item
+    /// is one the table lists more than once at one level, which it does only for alternatives
+    /// whose conditions the tables do not keep (the macros of the value types of an SR content
+    /// item, PS3.3 Table C.17-5; #248): a rule is reported only if the values breach it against
+    /// the lists of each such row, about the first.
+    fn flush_values(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        // The rows of each element, grouped in one pass, in the order the elements were met.
+        let mut groups: Vec<(AttributeKey, Vec<&Pending<'_, '_>>)> = Vec::new();
+        let mut by_key: HashMap<AttributeKey, usize> = HashMap::new();
+        for entry in &pending {
+            let index = *by_key.entry(entry.key).or_insert_with(|| {
+                groups.push((entry.key, Vec::new()));
+                groups.len() - 1
+            });
+            if let Some((_, rows)) = groups.get_mut(index) {
+                rows.push(entry);
+            }
+        }
+        let module = self.module;
+        for (key, rows) in groups {
+            let breaches: Vec<Vec<Breach>> = rows
+                .iter()
+                .map(|row| {
+                    let owner = match row.from {
+                        Some(table) => format!("the {} (PS3.3 Table {})", table.name, table.table),
+                        None => format!("the {} (PS3.3 §{})", module.name, module.section),
+                    };
+                    enumerated::breaches(row.tag, row.element, row.lists, &owner)
+                })
+                .collect();
+            let Some((first, others)) = breaches.split_first() else {
+                continue;
+            };
+            let Some(row) = rows.first() else {
+                continue;
+            };
+            for breach in first {
+                if !others
+                    .iter()
+                    .all(|other| other.iter().any(|b| b.rule == breach.rule))
+                {
+                    continue;
+                }
+                let what = describe(row.tag);
+                self.found.value(
+                    key,
+                    breach.rule,
+                    module,
+                    || match breach.count {
+                        0 | 1 => format!("{what}: {}", breach.message),
+                        2 => format!("{what}: {}; and 1 more value", breach.message),
+                        more => format!("{what}: {}; and {} more values", breach.message, more - 1),
+                    },
+                    || row.path.iter().copied().collect(),
+                );
+            }
         }
     }
 
@@ -351,18 +504,29 @@ fn group_deltas(module: &'static Module, dataset: &Dataset<'_>) -> BTreeSet<u16>
     deltas
 }
 
-/// Whether the module counts as present in `dataset` (see the module documentation):
-/// `mandatory` holds the top-level tags of the IOD's Mandatory modules.
-fn is_present(module: &'static Module, mandatory: &HashSet<Tag>, dataset: &Dataset<'_>) -> bool {
+/// The tags of the attributes at the top level of `module`, macro inclusions expanded.
+fn top_level(module: &'static Module) -> impl Iterator<Item = Tag> {
     module
         .flatten()
         .filter(|flat| flat.depth == 0)
         .map(|flat| flat.attribute.tag)
+}
+
+/// Whether `dataset` holds the attribute `tag`: for a repeating-group attribute, in any group of
+/// its range.
+fn holds(dataset: &Dataset<'_>, tag: Tag) -> bool {
+    match repeating_mask(tag) {
+        Some(mask) => dataset
+            .iter()
+            .any(|element| in_repeating_group(element.tag, tag, mask)),
+        None => dataset.get(tag).is_some(),
+    }
+}
+
+/// Whether the module counts as present in `dataset` (see the module documentation):
+/// `mandatory` holds the top-level tags of the IOD's Mandatory modules.
+fn is_present(module: &'static Module, mandatory: &HashSet<Tag>, dataset: &Dataset<'_>) -> bool {
+    top_level(module)
         .filter(|tag| !mandatory.contains(tag))
-        .any(|tag| match repeating_mask(tag) {
-            Some(mask) => dataset
-                .iter()
-                .any(|element| in_repeating_group(element.tag, tag, mask)),
-            None => dataset.get(tag).is_some(),
-        })
+        .any(|tag| holds(dataset, tag))
 }

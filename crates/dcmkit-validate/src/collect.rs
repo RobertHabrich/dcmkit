@@ -2,7 +2,7 @@
 //! attribute.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use dcmkit_core::Tag;
 use dcmkit_iod::Module;
@@ -27,6 +27,8 @@ pub(crate) struct Collector {
     by_attribute: HashMap<AttributeKey, usize>,
     /// The interned items: `(parent item, sequence tag, item index)` to its number.
     items: HashMap<(Option<u32>, Tag, usize), u32>,
+    /// The attributes with a finding of a value rule ([`value`](Self::value)), by rule.
+    by_value: HashSet<(AttributeKey, Rule)>,
     truncated: bool,
 }
 
@@ -38,6 +40,7 @@ impl Collector {
             list: Vec::new(),
             by_attribute: HashMap::new(),
             items: HashMap::new(),
+            by_value: HashSet::new(),
             truncated: false,
         }
     }
@@ -105,6 +108,28 @@ impl Collector {
         }
         if self.admit() {
             self.by_attribute.insert(key, self.list.len());
+            self.list
+                .push(Finding::new(rule, path(), message()).in_module(module));
+        }
+    }
+
+    /// Adds a finding of `rule`, a rule about an attribute's values, about the attribute at
+    /// `key`, in `module`, with the message `message` makes, at the path `path` makes, unless the
+    /// attribute has one of the rule already: an attribute is reported once per rule, the first
+    /// time (a policy of this validator).
+    pub(crate) fn value(
+        &mut self,
+        key: AttributeKey,
+        rule: Rule,
+        module: &'static Module,
+        message: impl FnOnce() -> String,
+        path: impl FnOnce() -> TagPath,
+    ) {
+        if self.by_value.contains(&(key, rule)) {
+            return;
+        }
+        if self.admit() {
+            self.by_value.insert((key, rule));
             self.list
                 .push(Finding::new(rule, path(), message()).in_module(module));
         }

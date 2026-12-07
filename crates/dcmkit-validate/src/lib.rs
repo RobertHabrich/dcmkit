@@ -62,7 +62,22 @@
 //! not decode is reported, for information, as not checked. UN, binary values, sequences and
 //! values left unread have no format to check.
 //!
-//! Not checked yet: an attribute of a module the IOD does not include, and enumerated values.
+//! The value of each attribute of the IOD's modules against the Enumerated Values and Defined
+//! Terms its module or macro gives it in PS3.3 ([`dcmkit_iod::ValueSet`]; PS3.5 §6.3), along the
+//! modules the presence checks walk, nested sequence items included, so only with an IOD: a value
+//! none of the Enumerated Values for its position is an error, one none of the Defined Terms a
+//! warning, implementers being allowed to add to those. Each value of a multi-valued element is
+//! compared with the lists for its position, a character string exactly without its padding (and
+//! for AE, CS, LO and SH its leading spaces), a number by its value, and an empty value not at all; an
+//! attribute that several modules list is checked against the lists of each, and is reported
+//! once per rule. Lists PS3.3 gives under a condition are not in the tables, and are not checked
+//! (see `src/generated/UNPARSED.md` of `dcmkit-iod`). By this validator's policy, a Conditional or
+//! User Option module whose presence rests on attributes other modules of the IOD list too has its
+//! lists left unchecked, and an attribute that two rows of one module describe in the same data
+//! set or item (the macros of the value types of an SR content item, whose conditions the tables
+//! do not keep) is reported only if its value breaches the lists of each.
+//!
+//! Not checked yet: an attribute of a module the IOD does not include.
 //!
 //! The presence checks read no values, only their lengths: a value left unread by the parser
 //! (deferred) counts as present with its length. The VM of an unread binary value is counted
@@ -98,6 +113,7 @@
 //! ```
 
 mod collect;
+mod enumerated;
 mod finding;
 mod json;
 mod options;
