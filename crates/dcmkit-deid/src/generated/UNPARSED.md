@@ -2,15 +2,20 @@
 
 # What the de-identification tables leave out or simplify
 
-Every row of PS3.15 2026c Table E.1-1 that the generator of `profile_tables.rs`
-could not read cleanly, or that does not match the dictionary, with what it did
-instead. Rows are quoted cell by cell (`|` between cells), cut at 140 characters.
+The rows of the PS3.15 2026c tables that the generator could not read cleanly, with
+what it did instead, one section per table and generated file. Rows are quoted cell by
+cell (`|` between cells), cut at 140 characters.
 
-## Left out (0)
+## Table E.1-1, `profile_tables.rs`
 
-## Kept (7)
+Every row of Table E.1-1 "Application Level Confidentiality Profile Attributes" that
+could not be read cleanly, or that does not match the dictionary.
 
-### Rows whose Tag is not one tag: kept as a repeating-group pattern (`xx` in the tag) or as the private attributes (any odd group) (4)
+### Left out (0)
+
+### Kept (7)
+
+#### Rows whose Tag is not one tag: kept as a repeating-group pattern (`xx` in the tag) or as the private attributes (any odd group) (4)
 
 | Row |
 |---|
@@ -19,15 +24,41 @@ instead. Rows are quoted cell by cell (`|` between cells), cut at 140 characters
 | Overlay Data \| (60xx,3000) \| N \| Y \| X \|  \|  \|  \|  \|  \|  \|  \|  \|  \| C |
 | Private Attributes \| (gggg,eeee) where gggg is odd \| N \| N \| X \| C \|  \|  \|  \|  \|  \|  \|  \|  \|  |
 
-### Tags the dictionary has no constant for (such as the command elements of PS3.7, which PS3.6 does not list): kept as a literal tag (2)
+#### Tags the dictionary has no constant for (such as the command elements of PS3.7, which PS3.6 does not list): kept as a literal tag (2)
 
 | Row |
 |---|
 | Affected SOP Instance UID \| (0000,1000) \| N \| N \| X \|  \| K \|  \|  \|  \|  \|  \|  \|  \|  |
 | Requested SOP Instance UID \| (0000,1001) \| N \| N \| U \|  \| K \|  \|  \|  \|  \|  \|  \|  \|  |
 
-### Attribute names that differ from the dictionary's (PS3.6): kept as Table E.1-1 has them (1)
+#### Attribute names that differ from the dictionary's (PS3.6): kept as Table E.1-1 has them (1)
 
 | Row |
 |---|
 | Icon Image Sequence (see Note 11) (0088,0200): PS3.6 has "Icon Image Sequence" |
+
+## Table E.3.10-1, `safe_private.rs`
+
+Every row of Table E.3.10-1 "Safe Private Attributes" that could not be read
+cleanly, or that lacks a cell.
+
+### Left out (0)
+
+### Kept (7)
+
+#### Rows without a VR: kept without a VR (5)
+
+| Row |
+|---|
+| (0119,xx11) \| SIEMENS Ultrasound SC2000 \|  \| 1 \| Stage Timer Time |
+| (0119,xx12) \| SIEMENS Ultrasound SC2000 \|  \| 1 \| Stop Watch Time |
+| (0129,xx03) \| SIEMENS Ultrasound SC2000 \|  \| 1 \| Plane Origin Vector |
+| (0129,xx04) \| SIEMENS Ultrasound SC2000 \|  \| 1 \| Row Vector |
+| (0129,xx05) \| SIEMENS Ultrasound SC2000 \|  \| 1 \| Column Vector |
+
+#### Rows without a Meaning: kept with an empty meaning (2)
+
+| Row |
+|---|
+| (0119,xx21) \| SIEMENS Ultrasound SC2000 \| SH \| 1 \|  |
+| (0129,xx29) \| SIEMENS Ultrasound SC2000 \| OB \| 1 \|  |

@@ -21,6 +21,12 @@
 //! - [`Options`] is the set of options selected besides the Basic Profile; an option's action
 //!   overrides the Basic Profile's ([`Rule::action`], [`action_for`]).
 //!
+//! Beside it, PS3.15 Table E.3.10-1 "Safe Private Attributes", the sample list of private data
+//! elements thought safe that the Retain Safe Private Option (§E.3.10) may retain: every row is
+//! a [`SafePrivate`], found by its private creator, group and offset within the creator's block
+//! ([`safe_private`], [`safe_private_tag`]; PS3.5 §7.8.1), or listed in the standard's order
+//! ([`safe_private_attributes`]).
+//!
 //! # Examples
 //! ```
 //! use dcmkit_core::Tag;
@@ -43,15 +49,31 @@
 //! // Attributes the table does not list, such as Pixel Data, have no action here.
 //! assert_eq!(action_for(tags::PIXEL_DATA, Options::NONE), None);
 //! ```
+//!
+//! The safe private attributes are found whatever block number a data set assigned to their
+//! creator:
+//! ```
+//! use dcmkit_core::Tag;
+//! use dcmkit_deid::safe_private_tag;
+//!
+//! // (7053,xx00) of "Philips PET Private Group" is the SUV Factor, here in block 0x11.
+//! let suv = safe_private_tag("Philips PET Private Group", Tag::new(0x7053, 0x1100))
+//!     .expect("in Table E.3.10-1");
+//! assert!(suv.meaning.starts_with("SUV Factor"));
+//! // Another creator's element at the same tag is not listed.
+//! assert!(safe_private_tag("ACME 1.1", Tag::new(0x7053, 0x1100)).is_none());
+//! ```
 
 mod action;
 mod generated;
 mod options;
 mod rule;
+mod safe_private;
 
 pub use action::Action;
 pub use options::{Options, ProfileOption};
 pub use rule::{Rule, Target};
+pub use safe_private::{SafePrivate, safe_private, safe_private_attributes, safe_private_tag};
 
 use dcmkit_core::Tag;
 

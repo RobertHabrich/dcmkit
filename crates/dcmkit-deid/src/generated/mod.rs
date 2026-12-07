@@ -4,5 +4,8 @@
 
 #[rustfmt::skip]
 mod profile_tables;
+#[rustfmt::skip]
+mod safe_private;
 
 pub(crate) use profile_tables::{BY_TAG, PATTERNS, PRIVATE, RULES};
+pub(crate) use safe_private::{SAFE_PRIVATE, SAFE_PRIVATE_BY_KEY};
