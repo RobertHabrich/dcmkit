@@ -154,6 +154,7 @@ version = "0.0.0"
 dependencies = [
  "dcmkit-core",
  "dcmkit-dictionary",
+ "dcmkit-edit-oracle",
  "dcmkit-encoding",
  "dcmkit-iod",
  "dcmkit-object",

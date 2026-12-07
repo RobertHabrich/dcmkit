@@ -21,6 +21,9 @@ thiserror = "2"
 proptest = "1"
 # Tests build values left unread, which carry their byte order.
 dcmkit-encoding = { path = "../dcmkit-encoding" }
+# The oracle of the minimal-change edit, which checks that de-identifying through it changes
+# nothing but the attributes the profile changes (REQ-DEID-0005).
+dcmkit-edit-oracle = { path = "../dcmkit-edit-oracle" }
 
 [lints]
 workspace = true

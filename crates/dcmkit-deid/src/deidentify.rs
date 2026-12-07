@@ -1,4 +1,5 @@
-//! Applying a [`Profile`] to a data set (REQ-DEID-0002 … REQ-DEID-0004).
+//! Applying a [`Profile`] to a data set (REQ-DEID-0002 … REQ-DEID-0004), in memory or through the
+//! minimal-change edit (REQ-DEID-0005).
 
 use std::collections::HashSet;
 
@@ -10,6 +11,7 @@ use dcmkit_object::{
     DataElement, Dataset, DicomFile, FileMeta, SetError, SpecificCharacterSet, Value, split_values,
     trim_padding,
 };
+use dcmkit_parser::{EditError, TagPath};
 
 use crate::dates::{shift_date, shift_date_time};
 use crate::iod_types::{Requirement, Scope};
@@ -67,6 +69,32 @@ pub enum DeidError {
         /// Why the value was refused.
         #[source]
         source: SetError,
+    },
+    /// The minimal-change edit refused the input or the edits that de-identify it
+    /// ([`Deidentifier::deidentify_bytes`]): an input it does not read up to its data set
+    /// ([`EditError::Read`]), or a replacement its element cannot hold under the header it keeps,
+    /// such as a value too long for a short length field. Nothing is returned.
+    #[error("the edit refused to de-identify the input: {0}")]
+    Edit(#[source] EditError),
+    /// Reading the input stops at a defect, at this byte offset, that leaves the rest unknowable,
+    /// such as a truncation: an offset in the input, except within a deflated data set, where it
+    /// is an offset in the inflated stream; a deflated data set that does not inflate stops
+    /// reading where it starts, at its offset in the input
+    /// ([`Deidentifier::deidentify_bytes`]). The edit would copy the bytes past it unseen, and
+    /// they could hold identifying values: the input is refused rather than half de-identified.
+    /// Nothing is returned.
+    #[error("reading stops at the defect at byte offset {offset}; what follows is not seen")]
+    Unreadable {
+        /// Where reading stops.
+        offset: u64,
+    },
+    /// The input holds an element that a [`Dataset`] cannot hold, so that de-identifying the data
+    /// set would leave it unseen: an element whose tag an earlier one in the same data set or item
+    /// has ([`Deidentifier::deidentify_bytes`]). Nothing is returned.
+    #[error("{path} is in its data set twice, and the second is not seen")]
+    Unrepresented {
+        /// The path of the element, which names the first with its tag.
+        path: TagPath,
     },
 }
 
@@ -280,18 +308,18 @@ impl<M: Mapping> Deidentifier<M> {
     /// As [`deidentify`](Self::deidentify); the file is changed only once its data set is
     /// de-identified.
     pub fn deidentify_file(&mut self, file: &mut DicomFile<'_>) -> Result<(), DeidError> {
-        let directory = file
-            .meta
-            .elements()
-            .get(tags::MEDIA_STORAGE_SOP_CLASS_UID)
-            .and_then(DataElement::value_bytes)
-            .map(trim_ui)
-            .is_some_and(|uid| uid == uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes());
-        if directory {
+        if is_directory(&file.meta) {
             return Err(DeidError::Directory);
         }
         self.deidentify(&mut file.dataset)?;
         file.preamble = [0; DicomFile::PREAMBLE_LEN];
+        file.meta = self.deidentified_meta(&file.meta)?;
+        Ok(())
+    }
+
+    /// The File Meta Information `meta` reduced and completed as
+    /// [`deidentify_file`](Self::deidentify_file) describes.
+    fn deidentified_meta<'a>(&mut self, meta: &FileMeta<'a>) -> Result<FileMeta<'a>, DeidError> {
         let mut elements = Dataset::new();
         for tag in [
             tags::FILE_META_INFORMATION_VERSION,
@@ -299,7 +327,7 @@ impl<M: Mapping> Deidentifier<M> {
             tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
             tags::TRANSFER_SYNTAX_UID,
         ] {
-            if let Some(element) = file.meta.elements().get(tag) {
+            if let Some(element) = meta.elements().get(tag) {
                 elements.insert(element.clone());
             }
         }
@@ -323,10 +351,21 @@ impl<M: Mapping> Deidentifier<M> {
             };
             run.uid(&mut elements, tag)?;
         }
-        file.meta = FileMeta::new(elements);
-        Ok(())
+        Ok(FileMeta::new(elements))
     }
 }
+
+/// Whether `meta` is a DICOMDIR's: its Media Storage SOP Class UID is Media Storage Directory
+/// Storage.
+fn is_directory(meta: &FileMeta<'_>) -> bool {
+    meta.elements()
+        .get(tags::MEDIA_STORAGE_SOP_CLASS_UID)
+        .and_then(DataElement::value_bytes)
+        .map(trim_ui)
+        .is_some_and(|uid| uid == uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes())
+}
+
+mod edit;
 
 /// The action of `rule` for `options`, with Modified Dates winning where it has one: over Retain
 /// Device Identity on the device dates (the other option it disagrees with, With Full Dates, a
