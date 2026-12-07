@@ -130,8 +130,8 @@ impl fmt::Display for ProfileOption {
 /// The set does not keep [`RetainLongitudinalFullDates`](ProfileOption::RetainLongitudinalFullDates)
 /// and [`RetainLongitudinalModifiedDates`](ProfileOption::RetainLongitudinalModifiedDates) from
 /// being selected together, though PS3.15 §E.3.6 makes them mutually exclusive: the tables answer
-/// for any set ([`Rule::action`](crate::Rule::action)), and the API that applies a profile is to
-/// reject that one.
+/// for any set ([`Rule::action`](crate::Rule::action)), and [`Profile::new`](crate::Profile::new),
+/// which a [`Deidentifier`](crate::Deidentifier) applies, rejects that one.
 ///
 /// # Examples
 /// ```

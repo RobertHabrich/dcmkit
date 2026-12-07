@@ -102,8 +102,12 @@ impl Rule {
     ///   Information With Modified Dates cleans them (`C`). Should both be selected, Retain
     ///   Device Identity (the earlier column) wins here: `Keep`.
     ///
-    /// Which of the two actions to use in either case is for the API that applies a profile to
-    /// decide (it is to reject selecting both longitudinal options).
+    /// The API that applies a profile decides otherwise in both: [`Profile::new`] rejects
+    /// selecting both longitudinal options, and a [`Deidentifier`] lets Modified Dates win over
+    /// Retain Device Identity, so that device dates kept as they are cannot give the shift away.
+    ///
+    /// [`Profile::new`]: crate::Profile::new
+    /// [`Deidentifier`]: crate::Deidentifier
     ///
     /// # Examples
     /// ```
