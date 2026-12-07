@@ -85,6 +85,91 @@ fn a_type_1_attribute_with_zero_length_is_an_error() {
 }
 
 #[test]
+fn a_type_1_value_of_padding_or_delimiters_alone_is_empty() {
+    // Covers: REQ-VAL-0003
+    // PS3.5 §7.4.1 and its notes: backslashes alone, or a PN of "^" and "=" alone, are no value.
+    let cases: [(Tag, Vr, &[u8], &str); 5] = [
+        (tags::MODALITY, Vr::Cs, b"  ", "padding alone"),
+        (tags::SOP_INSTANCE_UID, Vr::Ui, b"\0\0", "padding alone"),
+        (tags::MODALITY, Vr::Cs, b"\\ ", "value delimiters"),
+        (tags::SOP_INSTANCE_UID, Vr::Ui, b"\\\\", "value delimiters"),
+        // ACR-NEMA NULL padding counts as padding (and is a V0304 of its own).
+        (tags::MODALITY, Vr::Cs, b"\0\0", "padding alone"),
+    ];
+    for (tag, vr, value, said) in cases {
+        let mut dataset = ct();
+        set(&mut dataset, tags::MODALITY, "CT");
+        dataset.insert(DataElement::bytes(tag, vr, value.to_vec()));
+        let report = validate(&dataset);
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| {
+                finding.path.to_string() == tag.to_string() && finding.rule.number() < 200
+            })
+            .unwrap_or_else(|| panic!("{tag} {value:?}: {:#?}", report.findings));
+        assert_eq!(finding.rule, Rule::TypeOneEmpty, "{value:?}");
+        assert!(finding.message.contains(said), "{}", finding.message);
+    }
+
+    // A value among delimiters is a value.
+    let mut dataset = ct();
+    set(&mut dataset, tags::MODALITY, "CT");
+    dataset.insert(DataElement::bytes(
+        tags::IMAGE_TYPE,
+        Vr::Cs,
+        b"\\SECONDARY".to_vec(),
+    ));
+    assert!(
+        !validate(&dataset)
+            .findings
+            .iter()
+            .any(|finding| finding.rule == Rule::TypeOneEmpty),
+        "Image Type has a value"
+    );
+}
+
+#[test]
+fn a_type_1_person_name_of_delimiters_alone_is_empty() {
+    // Covers: REQ-VAL-0003
+    // Verifying Observer Name is Type 1 in the items of Verifying Observer Sequence (SR Document
+    // General Module).
+    let iod = iod_for_sop_class(uids::BASIC_TEXT_SR_STORAGE).expect("an IOD");
+    for (value, empty) in [
+        (&b"^^"[..], true),
+        (b"==", true),
+        (b"^ = ^", true),
+        (b"Doe^Jane", false),
+        (b"=Yamada", false),
+    ] {
+        let mut item = Dataset::new();
+        item.insert(DataElement::bytes(
+            tags::VERIFYING_OBSERVER_NAME,
+            Vr::Pn,
+            value.to_vec(),
+        ));
+        let mut dataset = Dataset::new();
+        dataset.insert(DataElement::sequence(
+            tags::VERIFYING_OBSERVER_SEQUENCE,
+            vec![item],
+        ));
+        let report = validate_against(&dataset, iod);
+        let found = at(&report, "(0040,A073)[0]/(0040,A075)");
+        if empty {
+            assert_eq!(found.len(), 1, "{value:?}: {found:#?}");
+            assert_eq!(found[0].rule, Rule::TypeOneEmpty);
+            assert!(
+                found[0].message.contains("delimiters (^, =) alone"),
+                "{}",
+                found[0].message
+            );
+        } else {
+            assert!(found.is_empty(), "{value:?}: {found:#?}");
+        }
+    }
+}
+
+#[test]
 fn a_type_1_sequence_without_items_is_an_error() {
     // Covers: REQ-VAL-0003
     // Person Identification Code Sequence is Type 1 in the items of Physician(s) of Record
