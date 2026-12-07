@@ -25,7 +25,7 @@
 - statement: A de-identified data set shall have Patient Identity Removed set to YES, and De-identification Method and De-identification Method Code Sequence describing the profile and options applied, using the codes of CID 7050.
 
 ## REQ-DEID-0005 — Defect-preserving de-identification
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.15 Annex E; PS3.5 §7.1, §7.5
 - statement: De-identification shall be applicable through the minimal-change edit (REQ-PARSE-0014), so that a non-conformant input keeps every defect outside the attributes the profile changes; an input the edit cannot handle shall be reported, not repaired.
