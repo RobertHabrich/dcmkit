@@ -14,13 +14,13 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 |------|----------|
 | `crates/dcmkit` | The library in one dependency: re-exports each crate below as a module (`dcmkit::parser`, `dcmkit::object`, …) |
 | `crates/dcmkit-core` | Primitives: data-element tags, Value Representations and UIDs |
-| `crates/dcmkit-dictionary` | Data dictionary (PS3.6) generated from the vendored standard |
+| `crates/dcmkit-dictionary` | Data dictionary (PS3.6), and the context groups of PS3.16 the library uses (`cid`), generated from the vendored standard |
 | `crates/dcmkit-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dcmkit-object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dcmkit-parser` | Reading Part-10 DICOM files |
 | `crates/dcmkit-iod` | IOD, module and macro tables (PS3.3) and SOP Class → IOD mapping (PS3.4), generated from the vendored standard |
 | `crates/dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (PS3.3, PS3.5 §7.4), with findings by rule, severity and tag path, as JSON too |
-| `crates/dcmkit-deid` | De-identification: the Basic Application Level Confidentiality Profile and its options (PS3.15 Annex E, Table E.1-1), and the safe private attributes (Table E.3.10-1), generated from the vendored standard |
+| `crates/dcmkit-deid` | De-identification of data sets by the Basic Application Level Confidentiality Profile and its attribute-level options (PS3.15 Annex E), with replacements consistent across a run and the method recorded (CID 7050); the profile's actions (Table E.1-1) and the safe private attributes (Table E.3.10-1), generated from the vendored standard |
 | `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes |
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
