@@ -82,8 +82,9 @@ impl fmt::Display for Severity {
 ///   PS3.3 §A.1.3);
 /// - `V02xx`: the Value Representation and Value Multiplicity of each data element against the
 ///   data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6);
-/// - `V03xx` and `V04xx` are reserved for the value-format and enumerated-value checks (#266,
-///   #267).
+/// - `V03xx`: the value of each data element against the format of its VR: length, character
+///   repertoire and grammar (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1);
+/// - `V04xx` is reserved for the enumerated-value checks (#267).
 ///
 /// Each rule has the [clause](Self::clause) of the standard it enforces and the
 /// [severity](Self::severity) of its findings.
@@ -157,6 +158,43 @@ pub enum Rule {
     /// editions, which may not follow them. That this validator extends the leniency to every
     /// retired entry is its policy, not the standard's.
     RetiredMismatch = 205,
+
+    /// A value is longer than its VR allows (PS3.5 §6.2, Table 6.2-1): in bytes, AE 16, AS 4,
+    /// CS 16, DA 8, DS 16, DT 26, IS 12, TM 14, UI 64; in characters, decoded under the
+    /// Specific Character Set in effect, SH 16, LO 64, ST 1024, LT 10240, and PN 64 per
+    /// component group, the `=` that ends it included (PS3.5 §6.2.1.2). A value's trailing
+    /// spaces are padding and do not count; its leading spaces do. UC, UR and UT are bounded by
+    /// their length field alone.
+    ValueTooLong = 301,
+    /// A value has a character outside its VR's repertoire (PS3.5 §6.2, Table 6.2-1): CS
+    /// uppercase letters, digits, SPACE and `_`; AE the Default Character Repertoire without
+    /// `\` and the control characters; AS, DA, DS, DT, IS, TM and UI their digits, letters and
+    /// signs; UR the characters of RFC 3986 §2; SH, LO, PN and UC no control character, LT, ST
+    /// and UT none but TAB, LF, FF and CR. Of the VRs that use the Specific Character Set
+    /// (0008,0005), also a byte the declared character set does not define, and an ISO 2022
+    /// escape sequence to a set (0008,0005) does not declare (PS3.5 §6.1.2.4, §6.1.2.5.4). The
+    /// other VRs are of the Default Character Repertoire: a byte above 7FH or an ESC is outside
+    /// theirs.
+    InvalidCharacter = 302,
+    /// A value is not of its VR's form (PS3.5 §6.2, Table 6.2-1; §9.1): a DA no date of the
+    /// calendar; a TM, DT, DS, IS or AS not of its grammar or out of its ranges; a UI not of
+    /// numeric components without leading zeros; a PN of more than three component groups or
+    /// five components in a group; an AE of spaces alone; a UR with a leading or embedded
+    /// space. Spaces before and after a DS or IS are allowed.
+    MalformedValue = 303,
+    /// A value is in a form of the ACR-NEMA standard that PS3.5 Table 6.2-1 says is not
+    /// compliant, a DA written `YYYY.MM.DD` or a TM `HH:MM[:SS[.F]]`; or a value field of a VR
+    /// other than UI is padded with NULL (00H), where PS3.5 §6.2 pads with SPACE.
+    ///
+    /// A warning: this validator's policy, a departure from PS3.5, under which such a value is
+    /// not conformant. These forms are common in older objects and read unambiguously. The value
+    /// is otherwise checked as if it were in the standard's form, so that a legacy date that is
+    /// no date of the calendar is a [`Rule::MalformedValue`] as well.
+    LegacyForm = 304,
+    /// A value of a VR that uses the Specific Character Set (0008,0005) was not checked: the
+    /// character set in effect is one this library does not decode, so its characters and
+    /// length are not known (PS3.5 §6.1.2). Information only.
+    ValueNotChecked = 305,
 }
 
 impl Rule {
@@ -175,6 +213,11 @@ impl Rule {
         Self::LengthNotMultiple,
         Self::KnownTagAsUn,
         Self::RetiredMismatch,
+        Self::ValueTooLong,
+        Self::InvalidCharacter,
+        Self::MalformedValue,
+        Self::LegacyForm,
+        Self::ValueNotChecked,
     ];
 
     /// The rule's number, which never changes.
@@ -204,10 +247,15 @@ impl Rule {
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
             Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4",
             Self::UnverifiedModuleCondition => "PS3.3 §A.1.3.2",
-            Self::VrMismatch | Self::LengthNotMultiple => "PS3.5 §6.2",
+            Self::VrMismatch | Self::LengthNotMultiple | Self::ValueTooLong | Self::LegacyForm => {
+                "PS3.5 §6.2"
+            }
             Self::VmMismatch => "PS3.5 §6.4",
             Self::KnownTagAsUn => "PS3.5 §6.2.2",
             Self::RetiredMismatch => "PS3.6 §6",
+            Self::InvalidCharacter => "PS3.5 §6.2, §6.1.2",
+            Self::MalformedValue => "PS3.5 §6.2, §9.1",
+            Self::ValueNotChecked => "PS3.5 §6.1.2",
         }
     }
 
@@ -215,7 +263,7 @@ impl Rule {
     #[must_use]
     #[allow(
         clippy::match_same_arms,
-        reason = "the rules of the V02xx group each on their own line"
+        reason = "the rules of the V02xx and V03xx groups each on their own line"
     )]
     pub const fn severity(self) -> Severity {
         // One arm per rule, so that a rule's severity is a change of its own line.
@@ -230,6 +278,11 @@ impl Rule {
             Self::LengthNotMultiple => Severity::Error,
             Self::KnownTagAsUn => Severity::Info,
             Self::RetiredMismatch => Severity::Warning,
+            Self::ValueTooLong => Severity::Error,
+            Self::InvalidCharacter => Severity::Error,
+            Self::MalformedValue => Severity::Error,
+            Self::LegacyForm => Severity::Warning,
+            Self::ValueNotChecked => Severity::Info,
         }
     }
 }
@@ -491,6 +544,11 @@ mod tests {
             (Rule::LengthNotMultiple, 203),
             (Rule::KnownTagAsUn, 204),
             (Rule::RetiredMismatch, 205),
+            (Rule::ValueTooLong, 301),
+            (Rule::InvalidCharacter, 302),
+            (Rule::MalformedValue, 303),
+            (Rule::LegacyForm, 304),
+            (Rule::ValueNotChecked, 305),
         ];
         assert_eq!(fixed.len(), Rule::ALL.len());
         for (rule, number) in fixed {

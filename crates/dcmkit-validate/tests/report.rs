@@ -17,11 +17,17 @@ fn with_sop_class(sop_class: Option<DataElement<'static>>) -> Dataset<'static> {
     dataset
 }
 
-/// The one finding of `report`, which has no IOD.
+/// The one finding of `report`, which has no IOD, but for those about value formats (V03xx),
+/// which an unreadable SOP Class UID may have too.
 fn only_finding(report: &Report) -> &Finding {
     assert_eq!(report.iod, None);
-    assert_eq!(report.findings.len(), 1, "{:#?}", report.findings);
-    &report.findings[0]
+    let found: Vec<&Finding> = report
+        .findings
+        .iter()
+        .filter(|finding| !(300..400).contains(&finding.rule.number()))
+        .collect();
+    assert_eq!(found.len(), 1, "{:#?}", report.findings);
+    found[0]
 }
 
 #[test]

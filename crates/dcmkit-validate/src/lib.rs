@@ -51,8 +51,18 @@
 //! under the Specific Character Set in effect, so that a backslash byte inside a multi-byte
 //! character is no delimiter.
 //!
-//! Not checked yet: an attribute of a module the IOD does not include, value formats, and
-//! enumerated values.
+//! The value of every data element, nested items included, against the format of the VR it is
+//! encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD lists and whether an
+//! IOD was found or not: a value longer than its VR allows, a character outside its VR's
+//! repertoire (for the VRs that use the Specific Character Set (0008,0005), decoded under the
+//! one in effect, a byte it does not define and an escape sequence to a set it does not declare
+//! included), and a value not of its VR's grammar, such as a DA that is no date of the calendar
+//! or a UI component with a leading zero. The ACR-NEMA forms of DA and TM and NULL padding are
+//! warnings, by this validator's policy; text under a Specific Character Set the library does
+//! not decode is reported, for information, as not checked. UN, binary values, sequences and
+//! values left unread have no format to check.
+//!
+//! Not checked yet: an attribute of a module the IOD does not include, and enumerated values.
 //!
 //! The presence checks read no values, only their lengths: a value left unread by the parser
 //! (deferred) counts as present with its length. The VM of an unread binary value is counted
@@ -93,6 +103,7 @@ mod json;
 mod options;
 mod presence;
 mod report;
+mod values;
 mod vr_vm;
 
 use dcmkit_core::Vr;
@@ -131,6 +142,7 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions) -> Report
                 format!("SOP Class UID (0008,0016) {problem}: no IOD to validate against");
             found.push(Finding::new(Rule::NoSopClass, path, message));
             vr_vm::check(dataset, &mut found);
+            values::check(dataset, &mut found);
             return Report::new(None, found.into_findings());
         }
     };
@@ -152,6 +164,7 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions) -> Report
     );
     found.push(Finding::new(Rule::UnknownSopClass, path, message));
     vr_vm::check(dataset, &mut found);
+    values::check(dataset, &mut found);
     Report::new(None, found.into_findings())
 }
 
@@ -172,6 +185,7 @@ pub fn validate_against_with(
     let mut found = Collector::new(*options);
     presence::check(dataset, iod, &mut found);
     vr_vm::check(dataset, &mut found);
+    values::check(dataset, &mut found);
     Report::new(Some(iod), found.into_findings())
 }
 
