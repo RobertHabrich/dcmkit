@@ -1,8 +1,8 @@
 //! The de-identification tables of `dcmkit-deid`, from PS3.15 (`cargo xtask codegen`).
 //!
 //! Input: `part15.xml` of the edition directory. Output:
-//! `crates/dcmkit-deid/src/generated/profile_tables.rs` and `safe_private.rs`, and `UNPARSED.md`
-//! beside them, with a section per table.
+//! `crates/dcmkit-deid/src/generated/profile_tables.rs`, `content_rules.rs` and `safe_private.rs`,
+//! and `UNPARSED.md` beside them, with a section per table.
 //!
 //! - **Action codes** — Table E.1-1a. Its codes must be exactly the ones `dcmkit_deid::Action`
 //!   has ([`CODES`]); a new or missing code is an error, since the enum has to change with it.
@@ -11,6 +11,8 @@
 //!   private attributes), Retd., In Std. Comp. IOD, the action of the Basic Profile, and the
 //!   action of each option column that has one. The header must be the expected one
 //!   ([`LEADING_HEADER`], [`OPTION_COLUMNS`]); a different header is an error.
+//! - **Content rules** — Table E.3.4-1 (§E.3.4, the Clean Structured Content Option): the
+//!   concept names of Content Items and their actions; see [`content`].
 //! - **Safe private attributes** — Table E.3.10-1 (§E.3.10, the Retain Safe Private Option); see
 //!   [`safe_private`].
 //!
@@ -18,6 +20,7 @@
 //! [`Finding`] of `UNPARSED.md`, with what was done instead, and so is every row that is kept but
 //! does not match the dictionary (a tag it does not name, a name or retired flag that differs).
 
+mod content;
 mod safe_private;
 
 use std::collections::{BTreeMap, HashMap};
@@ -98,6 +101,8 @@ pub(crate) struct DictEntry {
 pub(crate) struct Output {
     /// `profile_tables.rs`.
     pub tables: String,
+    /// `content_rules.rs`.
+    pub content_rules: String,
     /// `safe_private.rs`.
     pub safe_private: String,
     /// `UNPARSED.md`.
@@ -135,6 +140,15 @@ pub(crate) fn render(
     generator.check_unique();
     let tables = generator.render_tables(edition, dict)?;
 
+    let content_table = find_table(&doc, content::TABLE)?;
+    let columns = content::check_header(&header(content_table))?;
+    let mut content = content::Generator::default();
+    for row in rows(content_table) {
+        content.read_row(&row, &columns);
+    }
+    content.check_unique();
+    let content_rules = content.render(edition);
+
     let safe_table = find_table(&doc, safe_private::TABLE)?;
     safe_private::check_header(&header(safe_table))?;
     let mut safe = safe_private::Generator::default();
@@ -146,15 +160,19 @@ pub(crate) fn render(
 
     let mut report = render_report_head(edition);
     generator.render_report(&mut report);
+    content.render_report(&mut report);
     safe.render_report(&mut report);
     let summary = format!(
-        "{} de-identification rules and {} safe private attributes; {} finding(s) in UNPARSED.md",
+        "{} de-identification rules, {} content rules and {} safe private attributes; {} \
+         finding(s) in UNPARSED.md",
         generator.rules.len(),
+        content.rules.len(),
         safe.rows.len(),
-        generator.findings.len() + safe.findings.len()
+        generator.findings.len() + content.findings.len() + safe.findings.len()
     );
     Ok(Output {
         tables,
+        content_rules,
         safe_private,
         report,
         summary,

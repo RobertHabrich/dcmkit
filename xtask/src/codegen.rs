@@ -16,9 +16,9 @@
 //! And `crates/dcmkit-iod/src/generated/iod_tables.rs`, with `UNPARSED.md` beside it, from PS3.3
 //! and PS3.4 (`part03.xml`, `part04.xml`; see [`crate::iod`]).
 //!
-//! And `crates/dcmkit-deid/src/generated/profile_tables.rs` and `safe_private.rs`, with
-//! `UNPARSED.md` beside them, from PS3.15 Tables E.1-1 and E.3.10-1 (`part15.xml`; see
-//! [`crate::deid`]).
+//! And `crates/dcmkit-deid/src/generated/profile_tables.rs`, `content_rules.rs` and
+//! `safe_private.rs`, with `UNPARSED.md` beside them, from PS3.15 Tables E.1-1, E.3.4-1 and
+//! E.3.10-1 (`part15.xml`; see [`crate::deid`]).
 //!
 //! And `crates/dcmkit-dictionary/src/generated/value_types.rs`, the Value Types of SR Content
 //! Items, from PS3.3 Table C.17.3-7 (`part03.xml`; see [`crate::value_type`]).
@@ -183,6 +183,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         (generated_dir.join("context_groups.rs"), cid.tables),
         (generated_dir.join("UNPARSED.md"), cid.report),
         (deid_dir.join("profile_tables.rs"), deid.tables),
+        (deid_dir.join("content_rules.rs"), deid.content_rules),
         (deid_dir.join("safe_private.rs"), deid.safe_private),
         (deid_dir.join("UNPARSED.md"), deid.report),
     ];
