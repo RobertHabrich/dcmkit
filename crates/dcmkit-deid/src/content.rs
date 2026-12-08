@@ -14,6 +14,11 @@ use crate::{Action, Options, ProfileOption, generated};
 /// an Acquisition Context Sequence or a Specimen Preparation Sequence. A concept name may have
 /// a row for each of several Value Types, with actions of their own ([`content_rules_for`]).
 ///
+/// A [`Deidentifier`](crate::Deidentifier) applies the rows to the Content Items of those
+/// sequences when the profile has the option, as its documentation describes: the row of an
+/// item's concept name and Value Type decides the item's value, in place of the row of Table
+/// E.1-1 of the value's attribute.
+///
 /// # Examples
 /// ```
 /// use dcmkit_deid::{Action, Options, ProfileOption, content_rules_for};
