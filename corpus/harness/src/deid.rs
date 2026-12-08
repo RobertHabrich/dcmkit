@@ -887,9 +887,13 @@ fn item_key<'s>(item: &'s Dataset<'_>) -> [Option<&'s [u8]>; 4] {
 /// of `after` if they have the same [`item_key`], else taken as removed; `None` if some item of
 /// `after` is left unpaired.
 ///
-/// Items are removed from a sequence only as Content Items, by the action of Table E.3.4-1 of
+/// Items are removed from a sequence mostly as Content Items, by the action of Table E.3.4-1 of
 /// their concept name and Value Type, which are in the key: items with the same key go or stay
-/// together, so pairing the first is pairing the right one. (Under the Clean Descriptors or
+/// together, so pairing the first is pairing the right one. The repair of by-reference
+/// relationships removes items one by one too: a by-reference Content Item, or a cell of a
+/// TABLE, whose target is gone, while a sibling of the same key (no concept name, the same
+/// Relationship Type) may stay; there a removed item could be paired with its kept sibling as
+/// below. (Under the Clean Descriptors or
 /// Modified Dates options, a `C` that finds nothing to clean can remove one item and keep another
 /// of the same concept: there a removed item could be paired with its kept sibling, and the
 /// checks compare the sibling with the removed item's values, not its own.)

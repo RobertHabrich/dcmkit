@@ -37,9 +37,12 @@ pub enum DeidError {
     /// The value of the element was left unread ([`Value::Deferred`]), and its action reads it:
     /// a UID to replace (`U`), an identifier to map to a dummy (`D`, Patient ID), a date to
     /// shift or a value to clean (`C`), a De-identification Method to append to. Load the data set
-    /// first ([`Dataset::load_deferred`]). Removing, emptying and keeping read no value. An earlier
-    /// De-identification Method (0012,0063) or Code Sequence (0012,0064) left unread fails before
-    /// anything is changed.
+    /// first ([`Dataset::load_deferred`]). Under the Clean Structured Content Option, a
+    /// Referenced Content Item Identifier (0040,DB73) in a content tree that lost Content Items
+    /// is read too, to renumber it; one left unread fails before any identifier of the tree is
+    /// changed. Removing, emptying and keeping read no value. An earlier De-identification
+    /// Method (0012,0063) or Code Sequence (0012,0064) left unread fails before anything is
+    /// changed.
     #[error("the value of {tag} was left unread, and de-identifying it reads it; load it first")]
     Deferred {
         /// The element.
@@ -119,7 +122,9 @@ pub enum DeidError {
 ///   the coded and numeric VRs CS, UI, AT, IS, DS, US, SS, UL, SL, UV, SV, FL and FD, which are
 ///   kept: the free text of a Content Sequence (0040,A730) and the codes of a Person
 ///   Identification Code Sequence (0040,1101) do not survive, their Value Types and class UIDs
-///   do. An attribute the table lists keeps its own row there.
+///   do. A Referenced Content Item Identifier (0040,DB73) is kept too, whatever its VR (such as
+///   UN): it is a position in a content tree, not the patient's, and the Clean Structured Content
+///   Option repairs it (below). An attribute the table lists keeps its own row there.
 /// - `U` replaces each UID with [`Mapping::uid`]'s.
 /// - `C` on a date (DA, DT) that the Retain Longitudinal Temporal Information With Modified
 ///   Dates Option gave it moves it by [`Mapping::date_shift`] of the patient; a time (TM) that
@@ -183,9 +188,8 @@ pub enum DeidError {
 ///   of a COMPOSITE, IMAGE or WAVEFORM, the Measured Value Sequence (0040,A300) or Numeric Value
 ///   (0040,A30A) of a NUM, the Concept Code Sequence (0040,A168) of a CODE, and the children of
 ///   a CONTAINER (PS3.3 §C.18, §10.2):
-///   - `X` removes the Content Item from its sequence, with its children. A by-reference
-///     relationship to it, a Referenced Content Item Identifier (0040,DB73) elsewhere in the
-///     tree, may then point nowhere (PS3.3 §C.17.3.2.5): it is left as it is.
+///   - `X` removes the Content Item from its sequence, with its children; a by-reference
+///     relationship to it is repaired (below).
 ///   - `D` gives the value a dummy: [`Mapping::dummy`] of VR UT for a TEXT and of VR PN for a
 ///     PNAME, `19000101`, `000000` and `19000101000000` for a DATE, TIME and DATETIME,
 ///     [`Mapping::uid`] for a UIDREF; a COMPOSITE, IMAGE or WAVEFORM keeps its reference with
@@ -203,6 +207,31 @@ pub enum DeidError {
 ///     on a TEXT, another option's `C` (Clean Descriptors) asks [`Mapping::clean`] for Text
 ///     Value (0040,A160) as VR UT. Without a value so cleaned, the row's Basic Profile action
 ///     applies, `X/D` as `D`.
+///
+/// A Content Item removed moves those after it, since a Content Item is identified by its
+/// position: the item numbers, from 1, of the Content Sequence (0040,A730) items on the path from
+/// the root, the root itself being `1` (PS3.3 §C.17.3.2.5). A content tree is the outermost
+/// Content Sequence cleaned, its root the data set or item that holds it (for an SR, the
+/// top-level data set); the items of the other sequences of Content Items (Acquisition Context,
+/// Specimen Preparation Step Content Item, Content Item Modifier) hold no position. Once a tree is
+/// cleaned, if it lost a Content Item (a Content Sequence of it not read as items, removed as
+/// below, counts as one), each Referenced Content Item Identifier (0040,DB73) in it, of a
+/// by-reference Content Item or of a cell of a TABLE (PS3.3 §C.18.10), is resolved against the
+/// tree as it was:
+/// - One that points at a Content Item still there is renumbered to its position now.
+/// - One that points at a Content Item removed, or inside one, is removed with the item that
+///   holds it: the by-reference Content Item, or the item of Cell Values Sequence (0040,A808).
+///   A by-reference Content Item so removed moves those after it, and may leave other references
+///   pointing at nothing: those go too, until none does.
+/// - One that does not resolve against the tree as it was (not read as UL values, a first value
+///   other than 1, a 0, a position beyond the tree or inside a Content Sequence not read as items)
+///   is removed with its item likewise: renumbering it would be a guess.
+///
+/// A tree that lost no Content Item keeps its identifiers as they are, resolvable or not. Where
+/// it lost one, an identifier left unread is a [`DeidError::Deferred`], before any is changed.
+/// Removing an item for its reference can break a requirement of its template or IOD, such as
+/// the SELECTED FROM a SCOORD needs, or leave a CONTAINER with an empty Content Sequence or a
+/// TABLE with an empty Cell Values Sequence: that is not repaired.
 ///
 /// The other sequences that are `C` with the option, such as Waveform Annotation Sequence,
 /// keep the Basic Profile's action (above). The option is recorded as any other (below).
@@ -347,6 +376,7 @@ impl<M: Mapping> Deidentifier<M> {
             patient,
             shift: None,
             content_depth: 0,
+            tree: None,
         };
         run.level(dataset, &Scope::top(iod), false)?;
         record(dataset, options)
@@ -417,6 +447,7 @@ impl<M: Mapping> Deidentifier<M> {
                 patient: Some(Vec::new()),
                 shift: None,
                 content_depth: 0,
+                tree: None,
             };
             run.uid(&mut elements, tag)?;
         }
@@ -436,6 +467,7 @@ fn is_directory(meta: &FileMeta<'_>) -> bool {
 
 mod content;
 mod edit;
+mod references;
 
 use content::CONTENT_ITEM_SEQUENCES;
 
@@ -507,6 +539,9 @@ struct Run<'m, M> {
     /// How many content trees cleaned by Table E.3.4-1 the attribute at hand is inside
     /// ([`content_items`](Self::content_items)).
     content_depth: u32,
+    /// The content tree being cleaned, whose by-reference relationships are repaired once it is
+    /// ([`content_items`](Self::content_items)).
+    tree: Option<references::Tree>,
 }
 
 impl<M: Mapping> Run<'_, M> {
@@ -587,7 +622,8 @@ impl<M: Mapping> Run<'_, M> {
     }
 
     /// A standard element: its row's action; without a row, kept, or inside a sequence that is
-    /// `D` ([`dummied`](Self::level)) a dummy unless of a coded or numeric VR ([`KEPT_IN_DUMMY`]).
+    /// `D` ([`dummied`](Self::level)) a dummy unless of a coded or numeric VR ([`KEPT_IN_DUMMY`])
+    /// or a Referenced Content Item Identifier (0040,DB73).
     /// A sequence without a row whose items are Content Items ([`CONTENT_ITEM_SEQUENCES`]) is
     /// gone through as content inside a content tree being cleaned.
     fn public(
@@ -611,7 +647,11 @@ impl<M: Mapping> Run<'_, M> {
                 } else {
                     self.items(dataset, tag, &scope.items(tag), dummied)
                 }
-            } else if dummied && !KEPT_IN_DUMMY.contains(&vr) {
+            } else if dummied
+                && !KEPT_IN_DUMMY.contains(&vr)
+                // A position in a content tree, whatever its VR (PS3.3 §C.17.3.2.5).
+                && tag != tags::REFERENCED_CONTENT_ITEM_IDENTIFIER
+            {
                 self.dummy(dataset, tag, vr)
             } else {
                 Ok(())
@@ -630,6 +670,7 @@ impl<M: Mapping> Run<'_, M> {
         scope: &Scope,
         dummied: bool,
     ) -> Result<(), DeidError> {
+        self.note_unread_content(dataset, tag);
         let Some(element) = dataset.get(tag) else {
             return Ok(());
         };
@@ -1185,6 +1226,7 @@ mod tests {
                 patient: Some(Vec::new()),
                 shift: None,
                 content_depth: 0,
+                tree: None,
             };
             let mut dataset = Dataset::new();
             dataset.set_str(tag, "101010").unwrap();
