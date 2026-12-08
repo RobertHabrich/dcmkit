@@ -3046,7 +3046,7 @@ sha256 = "7641f6153fa232379fe1255840cba5607da1a51e21eb9df43123aa9434db1805"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "Invalid multi-frame Secondary Capture written by ITK/GDCM 1.2.4 (per file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "gdcm/IllegalGroup2ImplicitTS.dcm"
@@ -4050,7 +4050,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0302", "V0303"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0103", "V0302", "V0303"] }
 
 [[file]]
 id = "gdcm/TheralysGDCM120Bug.dcm"
