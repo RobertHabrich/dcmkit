@@ -2177,9 +2177,9 @@ fn a_meta_naming_no_transfer_syntax_is_edited_only_given_one() {
 #[test]
 fn a_meta_naming_an_unsupported_transfer_syntax_is_refused_whatever_is_given() {
     // Covers: REQ-PARSE-0014, REQ-DEID-0005
-    // A private transfer syntax, Implicit VR Big Endian, in a group in Implicit VR, as some old
+    // A private transfer syntax the library does not know, in a group in Implicit VR, as some old
     // files have it.
-    let private = "1.2.840.113619.5.2";
+    let private = "1.2.3.4.5.6.7.8";
     let elements = [class_element(IM, b"1.2.3\0"), ts_element(IM, private)].concat();
     let file = with_meta(
         &[IM.group_length(0x0002, len(&elements)), elements].concat(),

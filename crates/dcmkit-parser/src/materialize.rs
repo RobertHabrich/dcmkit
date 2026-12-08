@@ -337,7 +337,12 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                             offset: tokens.position(),
                             length,
                         };
-                        let byte_order = tokens.current_transfer_syntax().byte_order();
+                        // Loading swaps by the element's VR. That agrees with the 16-bit words
+                        // of GE's private syntax's Pixel Data, as an Implicit VR read holds it
+                        // as OW, the dictionary's VR.
+                        let byte_order = tokens
+                            .current_transfer_syntax()
+                            .value_byte_order(header.tag);
                         tokens
                             .skip_value()
                             .map(|()| Value::Deferred(DeferredValue { range, byte_order }))

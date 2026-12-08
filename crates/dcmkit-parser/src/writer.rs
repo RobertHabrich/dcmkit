@@ -353,8 +353,10 @@ pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]
 /// Sequences are descended into recursively and their items written in either length form,
 /// as `options` says; encapsulated Pixel Data is written back as its offset table and fragments
 /// (PS3.5 Annex A.4). A data set holds its values little endian; they are written so, except that
-/// Explicit VR Big Endian has the values of binary VRs swapped (PS3.5 §7.3, Annex A.3). An
-/// odd-length value is padded per its VR (PS3.5 §6.2).
+/// Explicit VR Big Endian has the values of binary VRs swapped (PS3.5 §7.3, Annex A.3), and GE's
+/// private transfer syntax the values of Pixel Data
+/// ([`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`]). An odd-length value
+/// is padded per its VR (PS3.5 §6.2).
 ///
 /// A UN element holding items stays Implicit VR Little Endian from its first item through its
 /// Sequence Delimitation Item, whatever the transfer syntax: only its own header is in the outer

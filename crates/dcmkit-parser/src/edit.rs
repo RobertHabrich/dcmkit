@@ -17,8 +17,8 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
     ByteOrder, DecodeError, DeflateLevel, EncodeError, EncodeOptions, Length, RawElement,
-    ReadLengths, SequenceLength, TransferSyntax, encode_element, inflate, swap_value_bytes,
-    swap_word_size, uses_long_length_form,
+    ReadLengths, SequenceLength, TransferSyntax, encode_element, inflate, swap_words,
+    uses_long_length_form,
 };
 use dcmkit_object::{DataElement, Dataset, FileMeta, Value};
 
@@ -1452,9 +1452,10 @@ fn replacement(
     let encoded = match (&node.content, &element.value) {
         (Content::Value, Value::Bytes(value)) => {
             let mut read = slice(bytes, node.value_start, end)?.to_vec();
-            if transfer_syntax.byte_order() == ByteOrder::BigEndian && swap_word_size(node.vr) > 1 {
-                swap_value_bytes(node.vr, &mut read);
-            }
+            swap_words(
+                transfer_syntax.value_swap_size(node.tag, node.vr),
+                &mut read,
+            );
             if read == value.as_ref() {
                 return Ok(None);
             }
