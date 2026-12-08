@@ -18,8 +18,11 @@ Each file is read as `dcmkit dump` reads it: a Part-10 file in any supported tra
 a bare data set without the Part-10 header, whose encoding is inferred. Reading is lenient:
 departures from the encoding rules that reading accepts, such as an odd value length, are printed
 on stderr as warnings, each after the file's path, and the data set is validated still. Its SOP
-Class UID (0008,0016) names the IOD (PS3.3 Annex A); a file whose SOP Class names none gets the
-checks that need no IOD, those of the VRs, VMs and value formats.
+Class UID (0008,0016) names the IOD (PS3.3 Annex A); when the data set has none, as a DICOMDIR
+has none, the Media Storage SOP Class UID (0002,0002) of the File Meta Information names it
+(PS3.10 §7.1), and when both are there and differ, the error `V0004` says so and (0008,0016)
+names the IOD. A file whose SOP Class names none gets the checks that need no IOD, those of the
+VRs, VMs and value formats.
 
 ## Text
 
