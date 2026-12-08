@@ -14,7 +14,8 @@
 //!
 //! Nothing the generator cannot read cleanly is dropped silently: a row it leaves out (an
 //! `Include CID …` row, whose codes are another group's and are not expanded; a row of another
-//! shape; a code an earlier row has) is a finding of `UNPARSED.md`.
+//! shape; a row whose designator carries a version, `CSD [CSV]` (PS3.16 §6.1), which is not
+//! split, as no generated group has one; a code an earlier row has) is a finding of `UNPARSED.md`.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -110,6 +111,7 @@ enum Kind {
     Include,
     RowShape,
     EmptyCell,
+    Versioned,
     Duplicate,
 }
 
@@ -130,6 +132,10 @@ impl FindingKind for Kind {
             }
             Kind::EmptyCell => {
                 "Rows whose Coding Scheme Designator, Code Value or Code Meaning is empty: left out"
+            }
+            Kind::Versioned => {
+                "Rows whose Coding Scheme Designator carries a Coding Scheme Version, as `NCDR \
+                 [2.0b]` (PS3.16 §6.1), which this generator does not split: left out"
             }
             Kind::Duplicate => {
                 "Rows whose Coding Scheme Designator and Code Value an earlier row already has: \
@@ -269,6 +275,10 @@ impl Group {
         if code.scheme.is_empty() || code.value.is_empty() || code.meaning.is_empty() {
             return self.finding(Kind::EmptyCell, quoted);
         }
+        // No generated group has a versioned designator: one is reported rather than kept whole.
+        if code.scheme.contains(['[', ']']) {
+            return self.finding(Kind::Versioned, quoted);
+        }
         if self
             .codes
             .iter()
@@ -314,7 +324,7 @@ fn render_tables(edition: &str, groups: &[Group]) -> Result<String, String> {
         for code in &group.codes {
             let _ = writeln!(
                 out,
-                "        Code {{ scheme: {:?}, value: {:?}, meaning: {:?} }},",
+                "        Code {{ scheme: {:?}, scheme_version: None, value: {:?}, meaning: {:?} }},",
                 code.scheme, code.value, code.meaning
             );
         }
@@ -401,6 +411,7 @@ mod tests {
                 .to_owned(),
             tr(&["DCM", "113101"]),
             tr(&["DCM", "", "No value"]),
+            tr(&["NCDR [2.0b]", "15", "Admission DateTime"]),
             tr(&["DCM", "113100", "Again"]),
             tr(&["DCM", "113101", "Clean Pixel Data Option"]),
         ]
@@ -422,6 +433,7 @@ mod tests {
                 Kind::Include,
                 Kind::RowShape,
                 Kind::EmptyCell,
+                Kind::Versioned,
                 Kind::Duplicate
             ]
         );
@@ -430,7 +442,7 @@ mod tests {
         assert!(out.starts_with("// @generated"), "{out}");
         assert!(out.contains("pub static DEIDENTIFICATION_METHOD: ContextGroup = ContextGroup {"));
         assert!(out.contains(
-            "        Code { scheme: \"DCM\", value: \"113100\", meaning: \"Basic Application \
+            "        Code { scheme: \"DCM\", scheme_version: None, value: \"113100\", meaning: \"Basic Application \
              Confidentiality Profile\" },\n"
         ));
         assert!(out.contains("group_type: ContextGroupType::Extensible,"));
@@ -442,7 +454,7 @@ mod tests {
             report.contains("## CID 7050 \"De-identification Method\""),
             "{report}"
         );
-        assert!(report.contains("### Left out (4)"), "{report}");
+        assert!(report.contains("### Left out (5)"), "{report}");
     }
 
     #[test]
