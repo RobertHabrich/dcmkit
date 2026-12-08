@@ -29,17 +29,20 @@ pub fn run(root: &Path) -> ExitCode {
         EXEMPT_FILES,
         parse_constants,
         BTreeMap::len,
-        |constants, line| {
-            uid_literals(line)
-                .into_iter()
-                .filter_map(|uid| {
-                    constants
-                        .get(uid)
-                        .map(|name| format!("{uid:?} — use dcmkit_dictionary::uids::{name}"))
-                })
-                .collect()
-        },
+        check,
     )
+}
+
+/// The messages for one source line: one per UID literal that has a constant in `constants`.
+fn check(constants: &BTreeMap<String, String>, line: &str) -> Vec<String> {
+    uid_literals(line)
+        .into_iter()
+        .filter_map(|uid| {
+            constants
+                .get(uid)
+                .map(|name| format!("{uid:?} — use dcmkit_dictionary::uids::{name}"))
+        })
+        .collect()
 }
 
 /// Maps UID value to constant name for every `pub const NAME: &str = "…";` line of the generated
@@ -130,7 +133,8 @@ fn inside_string(prefix: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_constants, uid_literals};
+    use super::super::markdown::rust_lines;
+    use super::{check, parse_constants, uid_literals};
 
     #[test]
     fn finds_uids_inside_string_literals() {
@@ -225,6 +229,30 @@ mod tests {
         assert!(
             !constants.contains_key("1.2.840.10008.1"),
             "a prefix is not registered"
+        );
+    }
+
+    #[test]
+    fn flags_a_uid_literal_in_a_guide_chapter_rust_block() {
+        // A chapter of the user guide: the literal in its prose and in its `toml` and `text`
+        // blocks is documentation; in its `rust` block, a shown or a hidden line, it is code,
+        // unless a comment holds it.
+        let chapter = include_str!("testdata/chapter.md");
+        let constants =
+            parse_constants("pub const IMPLICIT_VR_LITTLE_ENDIAN: &str = \"1.2.840.10008.1.2\";\n");
+        let flagged: Vec<(usize, Vec<String>)> = rust_lines(chapter)
+            .into_iter()
+            .map(|(number, line)| (number, check(&constants, line)))
+            .filter(|(_, messages)| !messages.is_empty())
+            .collect();
+        let message =
+            "\"1.2.840.10008.1.2\" — use dcmkit_dictionary::uids::IMPLICIT_VR_LITTLE_ENDIAN"
+                .to_string();
+        assert_eq!(
+            flagged,
+            [(22, vec![message.clone()]), (23, vec![message])],
+            "the hidden line 22 and the shown line 23; not the unregistered UID on line 24 or \
+             the comment on line 25"
         );
     }
 }
