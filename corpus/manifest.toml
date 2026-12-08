@@ -347,7 +347,7 @@ path = "SC_rgb_jpeg.dcm"
 sha256 = "868ec7a87827844f66be5fd25c01dc76d3a87dd72b69e06c4651c28aac9ade5f"
 class = "bad"
 note = "Data set written in Implicit VR under an explicit-VR transfer syntax."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0001"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "pydicom/SC_rgb_jpeg_dcmd.dcm"
@@ -482,7 +482,7 @@ path = "UN_sequence.dcm"
 sha256 = "09f033e0d40a18c4ade0b08b8d318ab6deb684a84f503d4ec4f00908883dd431"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0001"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "pydicom/badVR.dcm"
@@ -622,7 +622,7 @@ path = "priv_SQ.dcm"
 sha256 = "025ea791cd965b7977a3f1394d64bd3617e73dbc796627c989bdcbb0641270a2"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0001"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "pydicom/reportsi.dcm"
@@ -2769,7 +2769,7 @@ path = "DICOMDIR"
 sha256 = "08f60807b01268bf96ee6fc5ab37854df5ce5c6d2c003ab51b523ce2a1dcefbe"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/DICOMDIR-Philips-EasyVision-4200-Entries"
@@ -2778,7 +2778,7 @@ path = "DICOMDIR-Philips-EasyVision-4200-Entries"
 sha256 = "a55ac49ef4b4548562119d246953916f590f615c43ad4ce0b6c29042431267c4"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/DICOMDIR_MR_B_VA12A"
@@ -2787,7 +2787,7 @@ path = "DICOMDIR_MR_B_VA12A"
 sha256 = "a4e58f1ba12aaa1b744d04960b45d52b24c8bad27c8ae305902ef4c6366d5a81"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/DMCPACS_ExplicitImplicit_BogusIOP.dcm"
@@ -3065,7 +3065,7 @@ path = "JDDICOM_Sample2-dcmdjpeg.dcm"
 sha256 = "6d4d0075e123f2575fce97171bb883c5615bcaf3482df16a653d23fa907ff3fc"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0001"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0102", "V0103", "V0401"] }
 
 [[file]]
 id = "gdcm/JDDICOM_Sample2.dcm"
@@ -3075,7 +3075,7 @@ sha256 = "f8e2d45fa1a85d812b62ea026b404520b3f18b1d98c24f15129eb9591e21c066"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "The reserved bytes after the VR of (0002,0001) are not 0000H (PS3.5 §7.1.2); the data set has no SOP Class or SOP Instance UID."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0103", "V0304", "V0401"] }
 
 [[file]]
 id = "gdcm/JPEGDefinedLengthSequenceOfFragments.dcm"
@@ -3094,7 +3094,7 @@ path = "JPEGInvalidSecondFrag.dcm"
 sha256 = "f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0"
 class = "bad"
 note = "Invalid second fragment (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0001"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "gdcm/JPEGLS_CharLS_10742.dcm"
@@ -3657,7 +3657,7 @@ sha256 = "ded61f92cc464e7f9e40632b71766c2b03b4b64d67711dc5381a648b04a709b6"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Spaces inside the Implementation Class UID (PS3.5 §9.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0001", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002", "V0303"] }
 
 [[file]]
 id = "gdcm/PHILIPS_Brilliance_ExtraBytesInOverlay.dcm"
@@ -3713,7 +3713,7 @@ path = "PHILIPS_Gyroscan-8-MONO2-Odd_Sequence.dcm"
 sha256 = "8434469ae34d609d8f8093645ef6a51b416275f4349e0c690059a47507977cb9"
 class = "bad"
 note = "Malformed sequence (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0001"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "gdcm/PHILIPS_Intera-16-MONO2-Uncompress.dcm"
@@ -3816,7 +3816,7 @@ path = "SIEMENS-MR-RGB-16Bits.dcm"
 sha256 = "69ffe0c629a5632534c70b7f6e8cf896e5998b80e38290499d82b5b73dbffca9"
 class = "bad"
 note = "Item Delimitation Item with length FFFFFFFFH instead of 0 (PS3.5 §7.5.2)."
-expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0101", "V0103", "V0304"] }
+expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0004", "V0101", "V0103", "V0304"] }
 
 [[file]]
 id = "gdcm/SIEMENS_CSA2.dcm"
@@ -3916,7 +3916,7 @@ path = "SIEMENS_MAGNETOM-12-MONO2-GDCM12-VRUN.dcm"
 sha256 = "66bb320bcbba058aad9002ea515ac4dcf2c575e9741613ef72cdfd13bc9e5aba"
 class = "bad"
 note = "Values rewritten as UN with wrong lengths by GDCM 1.2 (per file name)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103", "V0303"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0004", "V0101", "V0103", "V0303"] }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
@@ -4059,7 +4059,7 @@ path = "TheralysGDCM120Bug.dcm"
 sha256 = "a2ee66402d19c38b21524f67adda1c7e5c31e91d2625f076f206ce8286d0e2f5"
 class = "bad"
 note = "Written by a buggy GDCM 1.2.0 (per file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0304"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0004", "V0101", "V0103", "V0304"] }
 
 [[file]]
 id = "gdcm/US-GE-4AICL142.dcm"
@@ -4162,7 +4162,7 @@ path = "dicomdir_Acusson_WithPrivate_WithSR"
 sha256 = "64d14590e54a97ad7c86a82f4ee56222a3f8db0352196502150bdff837d17d58"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0401"] }
 
 [[file]]
 id = "gdcm/dicomdir_Pms_WithVisit_WithPrivate_WithStudyComponents"
@@ -4172,7 +4172,7 @@ sha256 = "766278d24269bf602cd79af8ea8bd5a630a45ed38a2c3e737826bb25ca1c78eb"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The private element (00A9,0020) is stored before (0010,0030): elements are not in ascending tag order (PS3.5 §7.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0401"] }
 
 [[file]]
 id = "gdcm/dicomdir_Pms_With_heavy_embedded_sequence"
@@ -4181,7 +4181,7 @@ path = "dicomdir_Pms_With_heavy_embedded_sequence"
 sha256 = "f3561b3fb72d6dafe96e05d8d597349a43eb9626f05f36aace101c624dd086e9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "gdcm/dicomdir_With_embedded_icons"
@@ -4190,7 +4190,7 @@ path = "dicomdir_With_embedded_icons"
 sha256 = "d702473c33b64ae4d0a3794f28f1fc92ed10d6c5a7c0de3b0470350d2d5d6ae3"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"], validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"] }
 
 [[file]]
 id = "gdcm/fffc0000UN.dcm"
@@ -4219,7 +4219,7 @@ path = "gdcm-CR-DCMTK-16-NonSamplePerPix.dcm"
 sha256 = "cbc2da70fd364c77d891c5c0fd36b1710cee21883129af1a55318da81debf6a1"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0001"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002"] }
 
 [[file]]
 id = "gdcm/gdcm-JPEG-Extended.dcm"
@@ -4238,7 +4238,7 @@ path = "gdcm-JPEG-LossLess3a.dcm"
 sha256 = "356d7d692f62eb159245d30be7cd480579a29a84769dce6d99e64026bde3aa9d"
 class = "bad"
 note = "(0002,0000) too small: (0002,0016) runs past the File Meta group it declares."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0001"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "gdcm/gdcm-JPEG-LossLessThoravision.dcm"
@@ -4345,7 +4345,7 @@ sha256 = "6a29028f8b6833e04b28211c9f22360b34f533131c66017b27392a2d71b3d37f"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0001"], issue = 274, why = "a DICOMDIR's data set has no SOP Class UID: the Basic Directory IOD has no SOP Common Module (PS3.3 Annex F)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSARAB"
