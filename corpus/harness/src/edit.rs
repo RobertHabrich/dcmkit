@@ -16,7 +16,13 @@
 //! The last trials edit each file as a bare data set (REQ-PARSE-0007): without its File Preamble
 //! and `DICM` prefix, and without its File Meta Information or led by it, its transfer syntax
 //! inferred by the editor or given to it, as drawn. A bare form whose encoding the reader does not
-//! infer must be refused as the reader refuses it, and is counted so.
+//! infer must be refused as the reader refuses it, and is counted so. Led by its File Meta
+//! Information, damaged or not, a bare form must read as the oracle lays the file out, since the
+//! reader finds the end of a bare one as it does a Part-10 file's (REQ-PARSE-0017): in Implicit VR,
+//! without a Group Length, without a Transfer Syntax UID, or followed by a data set that itself
+//! begins with group-0002 elements, as gdcm/IllegalGroup2ImplicitTS.dcm is, which its Group Length
+//! tells apart. Only a bare form without File Meta Information whose data set begins with group
+//! 0002 is not taken: the reader takes those elements for File Meta Information.
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};

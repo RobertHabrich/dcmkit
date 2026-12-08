@@ -2,6 +2,7 @@
 //! listed under, and — under an encapsulated transfer syntax — yields its Pixel Data as fragments.
 
 use dcmkit_dictionary::tags;
+use dcmkit_encoding::TransferSyntax;
 use dcmkit_object::{DicomFile, Origin, Value};
 use dcmkit_parser::{ParseError, ReadOptions};
 
@@ -101,10 +102,17 @@ pub fn check(entry: &Entry, bytes: &[u8], outcome: &Outcome<'_>) -> Vec<String> 
     problems
 }
 
-/// The keyword of the transfer syntax the file declares, if the registry knows it.
+/// The keyword of the transfer syntax the file declares, if the registry knows it; for a private
+/// one the library supports, which the registry does not list (PS3.5 §10), its UID.
 pub fn transfer_syntax_keyword(file: &DicomFile<'_>) -> Option<&'static str> {
     let uid = file.meta.transfer_syntax_uid()?;
-    dcmkit_dictionary::uid(uid).map(|entry| entry.keyword)
+    dcmkit_dictionary::uid(uid)
+        .map(|entry| entry.keyword)
+        .or_else(|| {
+            TransferSyntax::from_uid(uid)
+                .filter(|syntax| syntax.is_private())
+                .map(TransferSyntax::uid)
+        })
 }
 
 fn check_transfer_syntax(entry: &Entry, file: &DicomFile<'_>) -> Option<String> {

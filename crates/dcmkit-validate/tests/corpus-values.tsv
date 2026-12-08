@@ -120,6 +120,13 @@
 3af4f9b443ae038f172d752fb7e5fde1ec0357729ab6e9d2aeb2a615cd019510	V0304	(0040,1001)	Requested Procedure ID (0040,1001): the value field is padded with NULL (00H), as ACR-NEMA did; PS3.5 §6.2 pads SH with SPACE
 42eb61ea5650f1064e52d48019cd87b118e52cf4dfbc8fa57427ed2ed4c036ea	V0304	(0008,0020)	Study Date (0008,0020): the DA value "1997.04.24" is in the ACR-NEMA form YYYY.MM.DD, which PS3.5 Table 6.2-1 says is not compliant; checked as "19970424"
 42eb61ea5650f1064e52d48019cd87b118e52cf4dfbc8fa57427ed2ed4c036ea	V0304	(0008,0030)	Study Time (0008,0030): the TM value "14:04:38" is in the ACR-NEMA form HH:MM:SS.F, which PS3.5 Table 6.2-1 says is not compliant; checked as "140438"
+46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03	V0302	(0008,0020)	Study Date (0008,0020): the DA value "???" has '?' (3FH) at offset 0, outside the DA repertoire: '0'-'9'
+46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03	V0302	(0008,0022)	Acquisition Date (0008,0022): the DA value "???" has '?' (3FH) at offset 0, outside the DA repertoire: '0'-'9'
+46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03	V0302	(0008,0023)	Content Date (0008,0023): the DA value "???" has '?' (3FH) at offset 0, outside the DA repertoire: '0'-'9'
+46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03	V0302	(0008,0030)	Study Time (0008,0030): the TM value "???" has '?' (3FH) at offset 0, outside the TM repertoire: '0'-'9', '.', SPACE
+46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03	V0302	(0008,0032)	Acquisition Time (0008,0032): the TM value "???" has '?' (3FH) at offset 0, outside the TM repertoire: '0'-'9', '.', SPACE
+46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03	V0302	(0008,0033)	Content Time (0008,0033): the TM value "???" has '?' (3FH) at offset 0, outside the TM repertoire: '0'-'9', '.', SPACE
+46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03	V0302	(0010,0030)	Patient's Birth Date (0010,0030): the DA value "???" has '?' (3FH) at offset 0, outside the DA repertoire: '0'-'9'
 4a1623b3a82a1ae4f5a78eaf20198bde56ebde07a5c7d94e0748d38ed50be44c	V0304	(0008,0020)	Study Date (0008,0020): the DA value "1994.01.30" is in the ACR-NEMA form YYYY.MM.DD, which PS3.5 Table 6.2-1 says is not compliant; checked as "19940130"
 4a1623b3a82a1ae4f5a78eaf20198bde56ebde07a5c7d94e0748d38ed50be44c	V0304	(0008,0030)	Study Time (0008,0030): the TM value "11:25:01" is in the ACR-NEMA form HH:MM:SS.F, which PS3.5 Table 6.2-1 says is not compliant; checked as "112501"
 512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec	V0304	(0018,1200)	Date of Last Calibration (0018,1200): the value field is padded with NULL (00H), as ACR-NEMA did; PS3.5 §6.2 pads DA with SPACE

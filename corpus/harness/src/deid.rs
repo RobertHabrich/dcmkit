@@ -212,16 +212,6 @@ pub const REFUSED: &[(&str, &str, &str)] = &[
     ),
     // The edit does not take the input: nor does the reader.
     (
-        "gdcm/GE_DLX-8-MONO2-PrivateSyntax.dcm",
-        "Edit(Read)",
-        "a private transfer syntax (1.2.840.113619.5.2)",
-    ),
-    (
-        "gdcm/PrivateGEImplicitVRBigEndianTransferSyntax16Bits.dcm",
-        "Edit(Read)",
-        "a private transfer syntax (1.2.840.113619.5.2)",
-    ),
-    (
         "pydicom/no_meta.dcm",
         "Edit(Read)",
         "a bare data set whose encoding does not infer: a stray byte first",
