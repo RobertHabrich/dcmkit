@@ -90,9 +90,23 @@
 //! (PS3.3 Tables A.29.3-1, A.50-1), are checked when their condition holds.
 //!
 //! A condition, of an attribute, an inclusion or a module, is evaluated on the data set or item
-//! it is in only when the attribute it tests is one of that level's: a row of the item's table,
-//! macros expanded, or at the top level of a module of the IOD. Otherwise it is not known: an
-//! attribute of another level is not in the data set or item, and its absence there says nothing.
+//! it is in for an attribute it tests that is one of that level's: a row of the item's table,
+//! macros expanded, or at the top level of a module of the IOD. An attribute at the top level of
+//! a module of the IOD that a condition in an item tests, and is not one of the item's, is read
+//! at the top level of the data set. Otherwise it is not known: an attribute of another level is
+//! not in the data set or item, and its absence there says nothing. A condition about a module
+//! of the IOD ("Required if Section C.10.5 is present") is about its presence: a Mandatory module
+//! is present; a Conditional or User Option one is when it counts as present (above), is absent
+//! when it does not but one of its top-level attributes is its own alone, and is not known
+//! otherwise ([`condition`] has the forms read and the levels).
+//!
+//! When the Palette Color Lookup Table Module (PS3.3 §C.7.9) is present in the data set (as a
+//! module condition reads its presence, above), its conditions for Red, Green and Blue Palette
+//! Color Lookup Table Data (0028,1201-1203) take precedence over the Image Pixel Module's
+//! (§C.7.9, first paragraph; §C.7.6.3). A policy of this validator then counts those three as
+//! not required by the Image Pixel Module, no finding, rather than as not known, which would
+//! report them twice; the Palette Color Lookup Table Module's own rows are checked as any other.
+//! An image with segmented palettes (0028,1221-1223) alone is so not short of them.
 //!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
@@ -103,11 +117,13 @@ use std::sync::OnceLock;
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
-use dcmkit_iod::{Attribute, AttributeType, Entry, Inclusion, Iod, Macro, Module, Usage, ValueSet};
+use dcmkit_iod::{
+    Attribute, AttributeType, Entry, Inclusion, Iod, Macro, Module, ModuleUse, Usage, ValueSet,
+};
 use dcmkit_object::{DataElement, Dataset, split_values};
 
 use crate::collect::{AttributeKey, Collector};
-use crate::condition::{self, Truth};
+use crate::condition::{self, Context, ModuleRef, Modules, Truth};
 use crate::enumerated::{self, Breach};
 use crate::finding::{Finding, PathStep, Rule, TagPath};
 
@@ -115,6 +131,20 @@ use crate::finding::{Finding, PathStep, Rule, TagPath};
 /// (`dcmkit_parser::TokenReader::MAX_DEPTH`). Items nested deeper, which only a data set built in
 /// memory can have, are not checked, so that the walk's recursion stays bounded.
 const MAX_DEPTH: usize = 256;
+
+/// The section of the Image Pixel Module (PS3.3 §C.7.6.3).
+const IMAGE_PIXEL_MODULE: &str = "C.7.6.3";
+
+/// The section of the Palette Color Lookup Table Module (PS3.3 §C.7.9), whose conditions for
+/// [`PALETTE_DATA`] take precedence over the Image Pixel Module's when it is present.
+const PALETTE_MODULE: &str = "C.7.9";
+
+/// Red, Green and Blue Palette Color Lookup Table Data (PS3.3 §C.7.9).
+const PALETTE_DATA: [Tag; 3] = [
+    tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+    tags::GREEN_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+    tags::BLUE_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+];
 
 /// Collects the findings about attribute and module presence in `dataset` against `iod`, until
 /// `found` is full.
@@ -127,6 +157,12 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             *listed.entry(tag).or_default() += 1;
         }
     }
+    let modules = IodModules {
+        iod,
+        listed: &listed,
+        root: dataset,
+    };
+    let is_top_level = |tag| listed.contains_key(&tag);
     let mut levels = HashMap::new();
     let mut empty = EmptySequences::default();
     for row in iod.modules {
@@ -139,7 +175,14 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             Usage::Mandatory => {}
             Usage::Conditional(condition) => {
                 if !is_present(module, &listed, dataset) {
-                    match truth(condition, dataset, |tag| listed.contains_key(&tag)) {
+                    let context = Context {
+                        here: dataset,
+                        is_of_level: &is_top_level,
+                        root: dataset,
+                        is_top_level: &is_top_level,
+                        modules: &modules,
+                    };
+                    match truth(condition, &context) {
                         (Truth::True, _) => required_by = Some(condition),
                         (Truth::False, _) => continue,
                         (Truth::Unknown, _) => {
@@ -173,6 +216,8 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                 module,
                 required_by,
                 listed: &listed,
+                root: dataset,
+                modules: &modules,
                 levels: &mut levels,
                 empty: &mut empty,
                 items: Vec::new(),
@@ -365,6 +410,10 @@ struct Walk<'f, 'd, 'a> {
     required_by: Option<&'static str>,
     /// How many modules of the IOD list each attribute at their top level.
     listed: &'f HashMap<Tag, usize>,
+    /// The top level of the data set.
+    root: &'d Dataset<'a>,
+    /// The IOD's modules in the data set.
+    modules: &'f IodModules<'f, 'd, 'a>,
     /// The attributes of the levels of sequence items met, by the address and length of the
     /// rows of the level ([`level_tags`]).
     levels: &'f mut HashMap<(usize, usize), HashSet<Tag>>,
@@ -442,8 +491,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
 
     /// What `condition` gives on `dataset`, the data set or item of the level `level` (`None`:
     /// the top level), and whether it says that what it is about may be present otherwise
-    /// ([`truth`]). The attribute it tests must be one of the level's: of the item's rows, or
-    /// at the top level of a module of the IOD.
+    /// ([`truth`]). An attribute it tests is read on `dataset` when it is one of the level's: of
+    /// the item's rows, or at the top level of a module of the IOD; otherwise at the top level of
+    /// the data set when it is at the top level of a module of the IOD.
     fn truth(
         &mut self,
         condition: &str,
@@ -451,16 +501,32 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         level: Option<&'static [Entry]>,
     ) -> (Truth, bool) {
         let listed = self.listed;
-        match level {
-            None => truth(condition, dataset, |tag| listed.contains_key(&tag)),
-            Some(rows) => {
-                let tags = self
-                    .levels
-                    .entry((rows.as_ptr().addr(), rows.len()))
-                    .or_insert_with(|| level_tags(rows));
-                truth(condition, dataset, |tag| tags.contains(&tag))
-            }
-        }
+        let is_top_level = |tag| listed.contains_key(&tag);
+        let tags = level.map(|rows| {
+            &*self
+                .levels
+                .entry((rows.as_ptr().addr(), rows.len()))
+                .or_insert_with(|| level_tags(rows))
+        });
+        let is_of_level = |tag| tags.map_or_else(|| is_top_level(tag), |tags| tags.contains(&tag));
+        let context = Context {
+            here: dataset,
+            is_of_level: &is_of_level,
+            root: self.root,
+            is_top_level: &is_top_level,
+            modules: self.modules,
+        };
+        truth(condition, &context)
+    }
+
+    /// Whether `tag`, a row of the Image Pixel Module at the top level, is one of the Palette
+    /// Color Lookup Table Data whose conditions the Palette Color Lookup Table Module's take
+    /// precedence over, that module being present (PS3.3 §C.7.9; see the module documentation).
+    fn yields_to_palette_module(&self, tag: Tag) -> bool {
+        self.module.section == IMAGE_PIXEL_MODULE
+            && self.items.is_empty()
+            && PALETTE_DATA.contains(&tag)
+            && self.modules.present(ModuleRef::Section(PALETTE_MODULE)) == Truth::True
     }
 
     /// Checks one attribute of `dataset`, a row of `scope`: its presence, its values against
@@ -481,6 +547,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             attribute.kind.is_conditional(),
             attribute.condition,
         ) {
+            (None, true, _) if self.yields_to_palette_module(tag) => Truth::False,
             (None, true, Some(condition)) => self.truth(condition, dataset, scope.level).0,
             _ => Truth::Unknown,
         };
@@ -740,20 +807,57 @@ struct Why {
     required_by: Option<&'static str>,
 }
 
-/// What `condition` gives on `dataset`, and whether it says that what it is about may be
+/// What `condition` gives in `context`, and whether it says that what it is about may be
 /// present otherwise ([`condition::read`]): unknown when it is of no form the evaluator reads,
-/// or the attribute it tests is not one of the level's (`is_of_level`), so that an attribute
-/// of another level, which the data set or item does not hold, is not taken for absent.
-fn truth(
-    condition: &str,
-    dataset: &Dataset<'_>,
-    is_of_level: impl Fn(Tag) -> bool,
-) -> (Truth, bool) {
+/// or an attribute it tests is of no level the context knows, so that an attribute of another
+/// level, which the data set or item does not hold, is not taken for absent.
+fn truth(condition: &str, context: &Context<'_, '_>) -> (Truth, bool) {
     match condition::read(condition) {
-        Some(read) if read.tag().is_none_or(is_of_level) => {
-            (read.evaluate(dataset), read.may_be_present_otherwise)
+        Some(read) => (read.evaluate(context), read.may_be_present_otherwise),
+        None => (Truth::Unknown, false),
+    }
+}
+
+/// The modules of an IOD in a data set, as conditions name them ([`Modules`]).
+struct IodModules<'x, 'd, 'a> {
+    iod: &'static Iod,
+    /// How many modules of the IOD list each attribute at their top level.
+    listed: &'x HashMap<Tag, usize>,
+    /// The top level of the data set.
+    root: &'d Dataset<'a>,
+}
+
+impl IodModules<'_, '_, '_> {
+    /// The IOD's row of `module`: by section, or by name, whatever the case of its letters.
+    fn find(&self, module: ModuleRef<'_>) -> Option<&'static ModuleUse> {
+        self.iod.modules.iter().find(|row| match module {
+            ModuleRef::Section(section) => row.module.section == section,
+            ModuleRef::Name(name) => row.module.name.eq_ignore_ascii_case(name),
+        })
+    }
+}
+
+impl Modules for IodModules<'_, '_, '_> {
+    /// A Mandatory module is present; a Conditional or User Option one is when it counts as
+    /// present ([`is_present`]), and is absent when one of its top-level attributes is its own
+    /// alone; otherwise, and for a module the IOD does not have, it is not known.
+    fn present(&self, module: ModuleRef<'_>) -> Truth {
+        let Some(row) = self.find(module) else {
+            return Truth::Unknown;
+        };
+        if row.usage == Usage::Mandatory || is_present(row.module, self.listed, self.root) {
+            return Truth::True;
         }
-        _ => (Truth::Unknown, false),
+        if top_level(row.module).any(|tag| self.listed.get(&tag) == Some(&1)) {
+            Truth::False
+        } else {
+            Truth::Unknown
+        }
+    }
+
+    fn lists(&self, module: ModuleRef<'_>, tag: Tag) -> bool {
+        self.find(module)
+            .is_some_and(|row| top_level(row.module).any(|listed| listed == tag))
     }
 }
 
@@ -988,18 +1092,89 @@ mod tests {
 
     use super::*;
 
+    /// What `condition` gives on `dataset`, at the top level of the CT Image IOD, which lists
+    /// Modality (0008,0060) there, if `known`; or else on a level that lists no attribute, in an
+    /// IOD that lists none at its top level.
+    fn on_ct(condition: &str, dataset: &Dataset<'_>, known: bool) -> (Truth, bool) {
+        let iod = dcmkit_iod::iod_for_sop_class(dcmkit_dictionary::uids::CT_IMAGE_STORAGE)
+            .expect("the CT Image IOD");
+        let mut listed: HashMap<Tag, usize> = HashMap::new();
+        for row in iod.modules {
+            let tags: HashSet<Tag> = top_level(row.module).collect();
+            for tag in tags {
+                *listed.entry(tag).or_default() += 1;
+            }
+        }
+        let modules = IodModules {
+            iod,
+            listed: &listed,
+            root: dataset,
+        };
+        let is_top_level = |tag| known && listed.contains_key(&tag);
+        let context = Context {
+            here: dataset,
+            is_of_level: &is_top_level,
+            root: dataset,
+            is_top_level: &is_top_level,
+            modules: &modules,
+        };
+        truth(condition, &context)
+    }
+
     #[test]
     fn a_condition_on_an_attribute_of_another_level_is_unknown() {
-        // An attribute the level does not list may be in a data set or item the condition is
-        // not evaluated on: its absence here says nothing.
+        // An attribute the level does not list, nor the IOD at its top level, may be in a data
+        // set or item the condition is not evaluated on: its absence here says nothing.
         let condition =
             "Required if Modality (0008,0060) is not present. May be present otherwise.";
         let empty = Dataset::new();
-        assert_eq!(truth(condition, &empty, |_| true), (Truth::True, true));
-        assert_eq!(truth(condition, &empty, |_| false), (Truth::Unknown, false));
+        assert_eq!(on_ct(condition, &empty, true), (Truth::True, true));
+        assert_eq!(on_ct(condition, &empty, false), (Truth::Unknown, true));
         assert_eq!(
-            truth("Required if a Modality LUT is applied.", &empty, |_| true),
+            on_ct("Required if a Modality LUT is applied.", &empty, true),
             (Truth::Unknown, false)
+        );
+    }
+
+    #[test]
+    fn a_module_condition_reads_the_presence_of_the_module() {
+        // Covers: REQ-VAL-0003
+        // The CT Image IOD (PS3.3 Table A.3-1): the General Image Module is Mandatory, the
+        // Contrast/Bolus Module (C.7.6.4) Conditional, with attributes of its own alone.
+        let empty = Dataset::new();
+        let present = |condition: &str, dataset: &Dataset<'_>| on_ct(condition, dataset, true).0;
+        assert_eq!(
+            present("Required if the General Image Module is present.", &empty),
+            Truth::True
+        );
+        assert_eq!(
+            present("Required if Section C.7.6.4 is present.", &empty),
+            Truth::False
+        );
+        let mut bolus = Dataset::new();
+        bolus.insert(DataElement::bytes(
+            tags::CONTRAST_BOLUS_AGENT,
+            Vr::Lo,
+            b"IODINE".to_vec(),
+        ));
+        assert_eq!(
+            present("Required if Section C.7.6.4 is present.", &bolus),
+            Truth::True
+        );
+        assert_eq!(
+            present(
+                "Required if the Contrast/Bolus Module is not present.",
+                &bolus
+            ),
+            Truth::False
+        );
+        // A module the IOD does not have: not known.
+        assert_eq!(
+            present(
+                "Required if the Graphic Annotation Module is present.",
+                &empty
+            ),
+            Truth::Unknown
         );
     }
 

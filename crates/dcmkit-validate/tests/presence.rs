@@ -390,17 +390,76 @@ fn attributes_optional_modules_share_do_not_make_one_present() {
         in_section(&report, "C.7.6.25"),
         [Rule::UnverifiedModuleCondition]
     );
-    // Bits Stored is Type 1C in the Parametric Map Image Module, Mandatory: its condition is
-    // reported, for information, and nothing more.
-    let bits_stored = one_at(&report, "(0028,0101)");
-    assert_eq!(bits_stored.rule, Rule::UnverifiedCondition);
-    assert_eq!(bits_stored.severity, Severity::Info);
+    // Bits Stored is Type 1C in the Parametric Map Image Module, Mandatory, "Required if Pixel
+    // Data (7FE0,0010) or Pixel Data Provider URL (0028,7FE0) is present." (PS3.3 Table
+    // C.8.32-2): neither is, so it is not required.
+    assert!(
+        at(&report, "(0028,0101)").is_empty(),
+        "{:#?}",
+        report.findings
+    );
     // The Floating Point Image Pixel Module, which Float Pixel Data makes present, is checked.
     assert!(
         !in_section(&report, "C.7.6.24").contains(&Rule::UnverifiedModuleCondition),
         "{:#?}",
         report.findings
     );
+}
+
+#[test]
+fn palette_data_yield_to_the_palette_color_lookup_table_module_when_it_is_present() {
+    // Covers: REQ-VAL-0003
+    // A palette color US image (PS3.3 Table A.6-1): the Image Pixel Module requires Red, Green
+    // and Blue Palette Color Lookup Table Data (0028,1201-1203) of PALETTE COLOR (Table C.7-11c);
+    // but with the Palette Color Lookup Table Module present, its conditions take precedence
+    // (§C.7.9), and segmented palettes (0028,1221-1223) stand in for them.
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::ULTRASOUND_IMAGE_STORAGE,
+    );
+    set(
+        &mut dataset,
+        tags::SOP_INSTANCE_UID,
+        "1.2.826.0.1.3680043.9.9999.2",
+    );
+    set(
+        &mut dataset,
+        tags::PHOTOMETRIC_INTERPRETATION,
+        "PALETTE COLOR",
+    );
+    let palette_data = [
+        tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+        tags::GREEN_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+        tags::BLUE_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+    ];
+    let without = validate(&dataset);
+    assert_eq!(
+        without.iod.map(|iod| iod.name),
+        Some("Ultrasound Image IOD")
+    );
+    for tag in palette_data {
+        let finding = one_at(&without, &tag.to_string());
+        assert_eq!(finding.rule, Rule::TypeOneAbsent, "{finding:#?}");
+    }
+    for tag in [
+        tags::SEGMENTED_RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+        tags::SEGMENTED_GREEN_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+        tags::SEGMENTED_BLUE_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+    ] {
+        dataset.insert(DataElement::bytes(tag, Vr::Ow, vec![0, 0, 1, 0, 0, 0]));
+    }
+    let segmented = validate(&dataset);
+    for tag in palette_data {
+        assert!(
+            !at(&segmented, &tag.to_string())
+                .iter()
+                .any(|finding| finding.rule == Rule::TypeOneAbsent),
+            "{:#?}",
+            segmented.findings
+        );
+    }
 }
 
 #[test]

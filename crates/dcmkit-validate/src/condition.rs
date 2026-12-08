@@ -1,61 +1,140 @@
-//! The evaluation of conditions on the data set or sequence item they are in: of Type 1C and 2C
-//! attributes ([`dcmkit_iod::Attribute::condition`], PS3.5 §7.4.2, §7.4.4), of macro inclusions
-//! ([`dcmkit_iod::Inclusion::condition`], PS3.3 §5.4) and of Conditional modules
-//! ([`dcmkit_iod::Usage::Conditional`], PS3.3 §A.1.3.2).
+//! The evaluation of conditions: of Type 1C and 2C attributes ([`dcmkit_iod::Attribute::condition`],
+//! PS3.5 §7.4.2, §7.4.4), of macro inclusions ([`dcmkit_iod::Inclusion::condition`], PS3.3 §5.4)
+//! and of Conditional modules ([`dcmkit_iod::Usage::Conditional`], PS3.3 §A.1.3.2).
 //!
 //! A condition is the standard's text. This evaluator [reads](read) a few forms of it, and gives
-//! [`Truth::Unknown`] for every other text, a longer clause of a known form included.
+//! [`Truth::Unknown`] for every other text: a text is read whole or not at all.
 //!
-//! # The single-clause forms
-//! `"<lead> <subject> <test>."`, one clause about one attribute:
-//! - `<lead>` is "if and only if", "Required if", "Required only if", "Include if" or "if";
-//! - `<subject>` is `<Name> (gggg,eeee)`, where `<Name>` must be the data dictionary's name of
-//!   the tag, optionally followed by `Value <n>` or preceded by `Value <n> of`, `the Value of` or
-//!   `Value of`: "Image Type (0008,0008) Value 1", "Value 3 of Image Type (0008,0008)". With
-//!   `Value <n>`, the test is of the attribute's n-th value; without, of its one value;
+//! # The forms read
+//! `"<lead> <clauses>."`:
+//! - `<lead>` is "if and only if", "Required if", "Required only if", "Required when",
+//!   "Required, if", "Shall be present if", "Include if" or "if";
+//! - `<clauses>` is one clause, or clauses joined by "and", "or", ", and", ", or", "and if",
+//!   "or if", ", and if" or ", or if" (see [Clauses](#clauses));
+//! - a clause is `<subject> <test>`, a subject being an attribute, a module or a section:
+//!   - `[the] <Name> (gggg,eeee)`, where `<Name>` must be the data dictionary's name of the
+//!     tag, optionally followed by `Value <n>` or `, Value <n>`, or preceded by `Value <n> of`,
+//!     `the Value of`, `Value of`, `any Value of` or `a Value of`: "Image Type (0008,0008) Value
+//!     1", "Value 3 of Image Type (0008,0008)". With `Value <n>`, the test is of the attribute's
+//!     n-th value; with `any Value of` or `a Value of`, of any of its values (but not with a
+//!     test of none of the values, `is not <values>`, which may mean one value or every value:
+//!     unknown); otherwise, of its one value;
+//!   - after an attribute's name, where it is ([Levels](#levels)): `within [the] <Name>
+//!     (gggg,eeee)`, a sequence; `in the <Name> Module` or `in the Section <section>`; `at the
+//!     image level` or `of the SOP Instance including this Module`, the top level;
+//!   - `[the] <Name> Module` or `[the] Section <section>`, a module of the IOD;
+//!   - `the Value` or `Value <n>` after a clause, the attribute of that clause: "Selector
+//!     Attribute VR (0072,0050) is present and the Value is AE";
 //! - `<test>` is one of
-//!   - `is present`; `is not present` or `is absent`;
-//!   - `is <values>`, `equals <values>`, `has a Value of <values>`, `has the Value <values>`,
-//!     `has Value <values>`, `Value is <values>`: the value is one of `<values>`;
-//!   - `is not <values>`, `Value is not <values>`, `does not equal <values>`: the value is none
-//!     of them;
-//!   - `is present and has [the] Value <values>`, `is present and has a Value of <values>`,
-//!     `is present with [a] Value [of] <values>`, `is present and equals <values>`: as `is`, but
-//!     an absent attribute makes the condition false;
+//!   - `is present`, `are present`, `exists`, `is included`; `is not present`, `are not present`,
+//!     `is absent`, `are absent`;
+//!   - `is <values>`, `equals <values>`, `is equal to <values>`, `= <values>`, `is set to
+//!     <values>`, `has a Value of <values>`, `has the Value <values>`, `has Value <values>`,
+//!     `Value is <values>`: the value is one of `<values>`;
+//!   - `is not <values>`, `Value is not <values>`, `does not equal <values>`, `does not have a
+//!     Value of <values>`, `is not equal to <values>`, `is other than <values>`, `equals other
+//!     than <values>`, `is not any of <values>`: the value is none of them; `is absent or not
+//!     <values>`: the same, but an absent attribute makes the clause true;
+//!   - `is present and has [the] Value <values>`, `is present and has a Value of <values>`, `is
+//!     present with [a] Value [of] <values>`, `is present and equals <values>`: as `is`, but an
+//!     absent attribute makes the clause false;
 //!   - `is absent, or is present and has [the] Value <values>`, `is absent or has [the] Value
-//!     <values>`: as `is`, but an absent attribute makes the condition true;
+//!     <values>`: as `is`, but an absent attribute makes the clause true;
+//!   - `includes [the] Value <values>`, `contains the Value <values>`, `has Values of <values>`;
+//!     for an attribute of VR AT, `points to <tags>`, `contains the Tag for <tags>`, `includes
+//!     the Tag for <tags>`: any of the values is one of `<values>`;
 //!   - `contains an Item of Coded Entry Value <codes>`, `contains an Item with the Coded Entry
-//!     Value <codes>`, `contains an Item with the value <codes>` (PS3.3 Table C.8.28.2-1): an
-//!     item of the code sequence has the Code Value (0008,0100) and Coding Scheme Designator
-//!     (0008,0102) of one of `<codes>`;
-//! - `<values>` is a list of codes, `A`, `A or B`, `A, B or C`, `A, B, or C`, each code of
-//!   capital letters, digits, `_` and single spaces, optionally in quotes (`"01"`);
+//!     Value <codes>`, `contains an Item with the value [of] <codes>` (PS3.3 Table C.8.28.2-1),
+//!     `contains Coded Entry Value <codes>`, `contains a value of <codes>`, `contains <codes>`,
+//!     and the tests of one of `<values>` above with `<codes>`, as `is <codes>`: an item of the
+//!     code sequence has the Code Value (0008,0100) and Coding Scheme Designator (0008,0102) of
+//!     one of `<codes>`;
+//!   - `is non-zero`, `is not zero`, `has a non-zero value`, `is zero`, `is greater than <n>`,
+//!     `is less than <n>`, `has a Value greater than <n>`, `has a Value of more than <n>`, and
+//!     `is present and has a non-zero value`, `is present and has a Value greater than <n>`,
+//!     false when the attribute is absent: the number compared with `<n>`, digits, "zero" or
+//!     "one";
+//!   - `has a Value`, `is present and has a Value`, `is present with a Value`, `is non-zero
+//!     length`, `is not zero length`, `is non-null`: the attribute is present with a value,
+//!     false when it is absent; `is empty`: present without a value, unknown when it is absent;
+//! - `<values>` is a list, `A`, `A or B`, `A, B or C`, `A, B, or C`, optionally after "either",
+//!   of values, each a code of capital letters, digits, `_` and single spaces, optionally in
+//!   quotes (`"01"`) and followed by its meaning in parentheses (`DF (Digitized Film)`), or a UID
+//!   in quotes, optionally followed by its name in parentheses (`"1.2.840.10008.5.1.4.1.1.4.4"
+//!   (Legacy Converted MR Image Storage)`), or, for VR AT, an attribute `<Name> (gggg,eeee)`;
 //! - `<codes>` is a list of coded entries in the same way, each `PS3.16 DCM_<code>`, a code of
 //!   the DICOM Controlled Terminology (Coding Scheme Designator `DCM`, PS3.16 Annex D), as the
 //!   tables render a link to it, or `(<code>, <scheme>, "<meaning>")`.
 //!
-//! The clause may be followed by a sentence that leaves it what it is: "May be present
-//! otherwise.", "Shall not be present otherwise." or "It shall not be present otherwise.", or
-//! by ", may be present otherwise" or "; may be present otherwise"; and the final period may be
-//! missing, as in the module conditions of the IOD tables. Anything else, such as a second clause
-//! ("and …"), another sentence, a number to compare, a name that is not the tag's, or a value
-//! that is no code, gives unknown.
+//! The clauses may be followed by a sentence that leaves them what they are: "May be present
+//! otherwise.", "May also be present otherwise.", "Shall not be present otherwise." or "It shall
+//! not be present otherwise.", or by ", may be present otherwise" or "; may be present
+//! otherwise"; and by sentences that refer elsewhere, each starting "See " ("See Section
+//! C.8.8.25.8."), which are informative. The final period may be missing, as in the module
+//! conditions of the IOD tables. Anything else, such as another sentence, a name that is not the
+//! tag's, or a value that is no code, makes the text unknown.
 //!
-//! What the value tests give, on the attribute of the data set or item the condition is on:
-//! - absent: unknown, but for the forms above that say otherwise. An attribute required under
+//! # Clauses
+//! A joint between clauses is where one of the words that join them is followed by a subject,
+//! so that "is MANUAL or PDR" stays one list of values. Clauses whose subjects share one test are
+//! distributed: "X and Y are not present" is "X is not present and Y is not present", "X or Y is
+//! present" is "X is present or Y is present"; the joints between the subjects of such a list
+//! must all be "and" or all be "or". A list of values of VR AT ends where its tags do: "Frame
+//! Increment Pointer (0028,0009) is Frame Time (0018,1063) or Frame Time Vector (0018,1065)".
+//!
+//! The clauses are joined all by "and" or all by "or"; or, where both join them, those with a
+//! comma all one way and those without all the other way, the comma joining loosest: "A is
+//! present, or if B is present and C is not present" is "A, or (B and C)". Other mixes are
+//! unknown. The truth of the whole is Kleene's three-valued one: "and" is false when a clause is
+//! false, whatever the others; "or" is true when a clause is true.
+//!
+//! # Truth of a clause
+//! What the value tests give, on the attribute where the clause is ([Levels](#levels)):
+//! - absent: unknown, but for the tests above that say otherwise. An attribute required under
 //!   the condition of one that is absent may be required regardless, the absent one being
 //!   wrongly so, and its own type is checked apart;
-//! - present without a value (zero length, padding alone): no value, so none of the codes;
+//! - present without a value (zero length, padding alone): no value, so none of the values, and
+//!   no number: `is not <values>` holds, and a comparison does not. So `is not 0`, a test of
+//!   values, is true of it, and `is not zero`, `is non-zero` and `is zero`, which compare a
+//!   number, are false;
 //! - with `Value <n>`, a value `n` the attribute does not have: as no value; without, more than
 //!   one value: unknown;
-//! - a value that is a code (padding and, as it is a code, leading spaces aside, PS3.5 §6.2):
-//!   compared with the codes;
-//! - otherwise unknown: a sequence, a VR without text values, a number (IS, DS), a value left
-//!   unread, a value that is no code (NUL padding, small letters, an escape).
+//! - a value of a character string VR: a code (padding and, as it is a code, leading spaces
+//!   aside, PS3.5 §6.2) compared with the codes; any other value (NUL padding, small letters, an
+//!   escape) is unknown;
+//! - a value of UI, its padding aside: compared with the UIDs;
+//! - a number, of IS and DS (as PS3.5 Table 6.2-1 writes them) or of US, SS, UL, SL, UV, SV, FL
+//!   and FD (as `dcmkit_object` reads them, in the byte order of the data set): compared as a
+//!   number with the numbers of the clause and with the values that are digits; one that does
+//!   not read as its VR's is unknown;
+//! - a value of AT: compared with the tags;
+//! - otherwise unknown: a sequence, another VR, a value left unread, a value compared with a
+//!   value of another kind (a code with a UID, a number with a code that is no number).
 //!
 //! The code test is unknown when the sequence is absent, is no sequence, or has an item without
 //! a single Code Value (0008,0100) and Coding Scheme Designator (0008,0102) and no item of the
 //! codes.
+//!
+//! # Levels
+//! A clause about an attribute is evaluated on (see [`Context`]):
+//! - the data set or item the condition is in, when the attribute is one of that level's;
+//! - otherwise the top level of the data set, when the attribute is at the top level of a module
+//!   of the IOD: a condition in a sequence item about SOP Class UID (0008,0016), say;
+//! - otherwise nothing: unknown. An attribute of another level is not in the data set or item,
+//!   and its absence there says nothing.
+//!
+//! `within the <Name> (gggg,eeee)` names a sequence, found as above, whose items the clause is
+//! evaluated on: true if it holds on an item; false if it holds on none and is known on each;
+//! unknown when it holds on none but is unknown on some, or when the sequence is not known. Only
+//! a test that holds when it holds on one item is read there: presence, a value, `is <values>`
+//! and its kin, codes, a comparison; `is not present`, `is empty`, `is not <values>` and
+//! `is absent or …`, which may mean every item, make the text unknown. `in the <Name> Module` or `in the Section <section>` names a module of
+//! the IOD: the clause is evaluated on the top level when the module lists the attribute there.
+//! "at the image level" and "of the SOP Instance including this Module" name the top level.
+//!
+//! A clause about a module or section is about the IOD's module of that name or section, by what
+//! [`Modules`] knows of it: [`presence`](crate::presence) has a Mandatory module present, and a
+//! Conditional or User Option one present or absent by whether it counts as present.
 //!
 //! # The conditions read by their text
 //! - The by-value condition of the Document Relationship Macro (PS3.3 Table C.17-6), "if the
@@ -68,13 +147,12 @@
 //!   encoded as metadata and compressed bulk pixel data. May be present otherwise.", holds by
 //!   **policy of this validator**: a data set validated here is a whole one, never the metadata
 //!   of a STOW-RS Request whose compressed bulk pixel data is apart (PS3.18 §10.5).
-//!
-//! Which data set or item a condition is evaluated on, and whether the attribute it names is
-//! one of that level's, is the caller's business ([`presence`](crate::presence)).
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
-use dcmkit_object::{DataElement, Dataset, split_values};
+use dcmkit_object::{
+    DataElement, Dataset, parse_decimal_string, parse_integer_string, split_values,
+};
 
 /// The by-value condition of PS3.3 Table C.17-6, as the tables have it.
 const BY_VALUE: &str = "if the Target Content Item is included by-value in the Source Content \
@@ -86,20 +164,24 @@ const NOT_STOW_RS_METADATA: &str = "Required if the IOD is not being transferred
                                     Request and is not encoded as metadata and compressed bulk \
                                     pixel data. May be present otherwise.";
 
-/// How a single-clause condition may start.
+/// How a condition may start.
 const LEADS: &[&str] = &[
     "if and only if ",
     "Required only if ",
     "Required if ",
+    "Required when ",
+    "Required, if ",
+    "Shall be present if ",
     "Include if ",
     "if ",
 ];
 
-/// The words after a clause that leave it what it is, and whether they say that what the
+/// The words after the clauses that leave them what they are, and whether they say that what the
 /// condition is about may be present when it does not hold.
 const OTHERWISE: &[(&str, bool)] = &[
     (" May be present otherwise.", true),
     (" May be present otherwise", true),
+    (" May also be present otherwise.", true),
     (", may be present otherwise.", true),
     (", may be present otherwise", true),
     ("; may be present otherwise.", true),
@@ -108,9 +190,96 @@ const OTHERWISE: &[(&str, bool)] = &[
     (" It shall not be present otherwise.", false),
 ];
 
-/// The tests of the single-clause form after the subject, longest first where one starts
-/// another.
+/// The words that join clauses, longest first where one starts another: the kind of joint, and
+/// whether it has a comma.
+const JOINTS: &[(&str, Kind, bool)] = &[
+    (", and if ", Kind::And, true),
+    (", or if ", Kind::Or, true),
+    (", and ", Kind::And, true),
+    (", or ", Kind::Or, true),
+    (", ", Kind::List, true),
+    (" and if ", Kind::And, false),
+    (" or if ", Kind::Or, false),
+    (" and ", Kind::And, false),
+    (" or ", Kind::Or, false),
+];
+
+/// The tests that are the whole rest of a clause after its subject.
+const WHOLE_TESTS: &[(&str, Test<'static>)] = &[
+    (" is present", Test::Present),
+    (" are present", Test::Present),
+    (" exists", Test::Present),
+    (" is included", Test::Present),
+    (" is not present", Test::Absent),
+    (" are not present", Test::Absent),
+    (" is absent", Test::Absent),
+    (" are absent", Test::Absent),
+    (" has a Value", Test::HasValue),
+    (" is present and has a Value", Test::HasValue),
+    (" is present with a Value", Test::HasValue),
+    (" is non-zero length", Test::HasValue),
+    (" is not zero length", Test::HasValue),
+    (" is non-null", Test::HasValue),
+    (" is empty", Test::NoValue),
+    (
+        " is non-zero",
+        Test::Compare {
+            op: Op::Ne,
+            number: 0,
+            absent: Truth::Unknown,
+        },
+    ),
+    (
+        " is not zero",
+        Test::Compare {
+            op: Op::Ne,
+            number: 0,
+            absent: Truth::Unknown,
+        },
+    ),
+    (
+        " has a non-zero value",
+        Test::Compare {
+            op: Op::Ne,
+            number: 0,
+            absent: Truth::Unknown,
+        },
+    ),
+    (
+        " is present and has a non-zero value",
+        Test::Compare {
+            op: Op::Ne,
+            number: 0,
+            absent: Truth::False,
+        },
+    ),
+    (
+        " is zero",
+        Test::Compare {
+            op: Op::Eq,
+            number: 0,
+            absent: Truth::Unknown,
+        },
+    ),
+];
+
+/// The tests of a clause after its subject that end in a list or a number, longest first where
+/// one starts another.
 const TESTS: &[(&str, Form)] = &[
+    (
+        " is present and has a Value greater than ",
+        Form::Compare(Op::Gt, Truth::False),
+    ),
+    (
+        " has a Value greater than ",
+        Form::Compare(Op::Gt, Truth::Unknown),
+    ),
+    (
+        " has a Value of more than ",
+        Form::Compare(Op::Gt, Truth::Unknown),
+    ),
+    (" is greater than ", Form::Compare(Op::Gt, Truth::Unknown)),
+    (" is less than ", Form::Compare(Op::Lt, Truth::Unknown)),
     (
         " is absent, or is present and has the Value ",
         Form::Values(Truth::True),
@@ -130,29 +299,57 @@ const TESTS: &[(&str, Form)] = &[
     (" is present with a Value of ", Form::Values(Truth::False)),
     (" is present with Value ", Form::Values(Truth::False)),
     (" is present and equals ", Form::Values(Truth::False)),
-    (" Value is not ", Form::NotValues),
-    (" does not equal ", Form::NotValues),
-    (" is not ", Form::NotValues),
+    (" is absent or not ", Form::NotValues(Truth::True)),
+    (" Value is not ", Form::NotValues(Truth::Unknown)),
+    (" does not equal ", Form::NotValues(Truth::Unknown)),
+    (
+        " does not have a Value of ",
+        Form::NotValues(Truth::Unknown),
+    ),
+    (" is not equal to ", Form::NotValues(Truth::Unknown)),
+    (" is not any of ", Form::NotValues(Truth::Unknown)),
+    (" is not ", Form::NotValues(Truth::Unknown)),
+    (" is other than ", Form::NotValues(Truth::Unknown)),
+    (" equals other than ", Form::NotValues(Truth::Unknown)),
     (" has a Value of ", Form::Values(Truth::Unknown)),
     (" has the Value ", Form::Values(Truth::Unknown)),
     (" has Value ", Form::Values(Truth::Unknown)),
     (" Value is ", Form::Values(Truth::Unknown)),
+    (" is equal to ", Form::Values(Truth::Unknown)),
+    (" is set to ", Form::Values(Truth::Unknown)),
     (" equals ", Form::Values(Truth::Unknown)),
+    (" = ", Form::Values(Truth::Unknown)),
     (" is ", Form::Values(Truth::Unknown)),
+    (" includes the Value ", Form::AnyValue),
+    (" includes Value ", Form::AnyValue),
+    (" contains the Value ", Form::AnyValue),
+    (" has Values of ", Form::AnyValue),
+    (" points to ", Form::AnyValue),
+    (" contains the Tag for ", Form::AnyValue),
+    (" includes the Tag for ", Form::AnyValue),
     (" contains an Item of Coded Entry Value ", Form::Codes),
     (" contains an Item with the Coded Entry Value ", Form::Codes),
+    (" contains an Item with the value of ", Form::Codes),
     (" contains an Item with the value ", Form::Codes),
+    (" contains Coded Entry Value ", Form::Codes),
+    (" contains a value of ", Form::Codes),
+    (" contains ", Form::Codes),
 ];
 
 /// What a test of [`TESTS`] compares.
 #[derive(Debug, Clone, Copy)]
 enum Form {
-    /// The value is one of a list; the truth is the condition's when the attribute is absent.
+    /// The value is one of a list; the truth is the clause's when the attribute is absent.
     Values(Truth),
-    /// The value is none of a list.
-    NotValues,
+    /// The value is none of a list; the truth is the clause's when the attribute is absent.
+    NotValues(Truth),
+    /// Any of the values is one of a list.
+    AnyValue,
     /// An item of the code sequence is one of a list of coded entries.
     Codes,
+    /// The number compared with one by the operator; the truth is the clause's when the
+    /// attribute is absent.
+    Compare(Op, Truth),
 }
 
 /// What evaluating a condition gave.
@@ -172,10 +369,89 @@ impl From<bool> for Truth {
     }
 }
 
+impl Truth {
+    /// Kleene's conjunction: false if either is false, true if both are true.
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::False, _) | (_, Self::False) => Self::False,
+            (Self::True, Self::True) => Self::True,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// Kleene's disjunction: true if either is true, false if both are false.
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::True, _) | (_, Self::True) => Self::True,
+            (Self::False, Self::False) => Self::False,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+impl std::ops::Not for Truth {
+    type Output = Self;
+
+    /// The negation, unknown staying unknown.
+    fn not(self) -> Self {
+        match self {
+            Self::True => Self::False,
+            Self::False => Self::True,
+            Self::Unknown => Self::Unknown,
+        }
+    }
+}
+
+/// A module of the IOD as a condition names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModuleRef<'c> {
+    /// By its section of PS3.3, e.g. `"C.10.5"`.
+    Section(&'c str),
+    /// By its name, e.g. `"Graphic Annotation Module"`.
+    Name(&'c str),
+}
+
+/// What the evaluator knows of the IOD's modules in the data set ([`Context`]).
+pub(crate) trait Modules {
+    /// Whether the IOD's module `module` is present: unknown for one the IOD does not have, or
+    /// whose presence is not known.
+    fn present(&self, module: ModuleRef<'_>) -> Truth;
+
+    /// Whether the IOD's module `module` lists `tag` at its top level.
+    fn lists(&self, module: ModuleRef<'_>, tag: Tag) -> bool;
+}
+
+/// Where a condition is evaluated: the data set or item it is in, the top level of the data set,
+/// and the IOD's modules (see [Levels](self#levels)).
+pub(crate) struct Context<'x, 'a> {
+    /// The data set or item the condition is in.
+    pub(crate) here: &'x Dataset<'a>,
+    /// Whether an attribute is one of the level of `here`.
+    pub(crate) is_of_level: &'x dyn Fn(Tag) -> bool,
+    /// The top level of the data set.
+    pub(crate) root: &'x Dataset<'a>,
+    /// Whether an attribute is at the top level of a module of the IOD.
+    pub(crate) is_top_level: &'x dyn Fn(Tag) -> bool,
+    /// The IOD's modules.
+    pub(crate) modules: &'x dyn Modules,
+}
+
+impl<'x, 'a> Context<'x, 'a> {
+    /// The data set or item where the attribute `tag` is, by `at`, if known.
+    fn level(&self, tag: Tag, at: At<'_>) -> Option<&'x Dataset<'a>> {
+        match at {
+            At::Level if (self.is_of_level)(tag) => Some(self.here),
+            At::Level | At::Root if (self.is_top_level)(tag) => Some(self.root),
+            At::Module(module) if self.modules.lists(module, tag) => Some(self.root),
+            _ => None,
+        }
+    }
+}
+
 /// A condition of a form the evaluator reads ([`read`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Condition<'c> {
-    test: Test<'c>,
+    expression: Expression<'c>,
     /// Whether the text says that what the condition is about may be present when it does not
     /// hold ("May be present otherwise."): a conditional attribute or macro that is there is then
     /// no breach, whatever the condition gives.
@@ -183,74 +459,205 @@ pub(crate) struct Condition<'c> {
 }
 
 /// What a [`Condition`] tests.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Test<'c> {
+#[derive(Debug, Clone, PartialEq)]
+enum Expression<'c> {
     /// Holds by policy (the STOW-RS condition).
     Always,
-    /// The attribute is present.
-    Present(Tag),
-    /// The attribute is absent.
-    Absent(Tag),
-    /// The attribute's value, or its value `index` (from 0), is one of `values` (`negated`:
-    /// none of them); `absent` is the truth when the attribute is absent.
+    /// One clause.
+    Clause(Subject<'c>, Test<'c>),
+    /// Every one holds.
+    All(Vec<Expression<'c>>),
+    /// One holds.
+    Any(Vec<Expression<'c>>),
+}
+
+/// What a clause is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subject<'c> {
+    /// An attribute: its tag, which of its values, and where it is.
+    Attribute { tag: Tag, index: Index, at: At<'c> },
+    /// A module of the IOD.
+    Module(ModuleRef<'c>),
+}
+
+/// Which values of an attribute a clause tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Index {
+    /// Its one value.
+    One,
+    /// Its value `n` (from 0).
+    Nth(usize),
+    /// Any of its values.
+    Any,
+}
+
+/// Where the attribute of a clause is (see [Levels](self#levels)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum At<'c> {
+    /// On the level of the condition, or the top level.
+    Level,
+    /// At the top level.
+    Root,
+    /// In the items of the sequence, found as [`At::Level`].
+    Within(Tag),
+    /// At the top level of the module.
+    Module(ModuleRef<'c>),
+}
+
+/// What a clause tests of its subject.
+#[derive(Debug, Clone, PartialEq)]
+enum Test<'c> {
+    /// It is present.
+    Present,
+    /// It is absent.
+    Absent,
+    /// It is present with a value.
+    HasValue,
+    /// It is present without a value.
+    NoValue,
+    /// Its value is one of `values` (`negated`: none of them); `absent` is the truth when the
+    /// attribute is absent.
     Values {
-        tag: Tag,
-        index: Option<usize>,
-        values: Vec<&'c str>,
+        values: Vec<Literal<'c>>,
         negated: bool,
         absent: Truth,
     },
     /// An item of the code sequence has one of `codes`, each a Code Value and a Coding Scheme
     /// Designator.
-    Codes {
-        tag: Tag,
-        codes: Vec<(&'c str, &'c str)>,
-    },
+    Codes(Vec<(&'c str, &'c str)>),
+    /// Its number compared with `number` by `op`; `absent` is the truth when the attribute is
+    /// absent.
+    Compare { op: Op, number: i128, absent: Truth },
+}
+
+/// A comparison of numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    /// Equal.
+    Eq,
+    /// Not equal.
+    Ne,
+    /// Greater than.
+    Gt,
+    /// Less than.
+    Lt,
+}
+
+/// A value a clause compares with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Literal<'c> {
+    /// A code, which may be a number.
+    Code(&'c str),
+    /// A UID.
+    Uid(&'c str),
+    /// A tag.
+    Tag(Tag),
 }
 
 impl Condition<'_> {
-    /// The attribute the condition is about, `None` for one that holds by policy.
-    pub(crate) fn tag(&self) -> Option<Tag> {
-        match &self.test {
-            Test::Always => None,
-            Test::Present(tag)
-            | Test::Absent(tag)
-            | Test::Values { tag, .. }
-            | Test::Codes { tag, .. } => Some(*tag),
-        }
+    /// Evaluates the condition in `context`.
+    pub(crate) fn evaluate(&self, context: &Context<'_, '_>) -> Truth {
+        self.expression.evaluate(context)
     }
+}
 
-    /// Evaluates the condition on `dataset`, the data set or sequence item it is in.
-    pub(crate) fn evaluate(&self, dataset: &Dataset<'_>) -> Truth {
-        match &self.test {
-            Test::Always => Truth::True,
-            Test::Present(tag) => dataset.get(*tag).is_some().into(),
-            Test::Absent(tag) => dataset.get(*tag).is_none().into(),
-            Test::Values {
-                tag,
-                index,
-                values,
-                negated,
-                absent,
-            } => match dataset.get(*tag) {
-                None => *absent,
-                Some(element) => match (code(element, *index), negated) {
-                    (Value::Code(code), false) => values.contains(&code).into(),
-                    (Value::Code(code), true) => (!values.contains(&code)).into(),
-                    (Value::None, negated) => (*negated).into(),
-                    (Value::Unknown, _) => Truth::Unknown,
-                },
+impl Expression<'_> {
+    /// Evaluates the expression in `context`.
+    fn evaluate(&self, context: &Context<'_, '_>) -> Truth {
+        match self {
+            Self::Always => Truth::True,
+            Self::All(all) => all
+                .iter()
+                .fold(Truth::True, |truth, one| truth.and(one.evaluate(context))),
+            Self::Any(any) => any
+                .iter()
+                .fold(Truth::False, |truth, one| truth.or(one.evaluate(context))),
+            Self::Clause(Subject::Module(module), test) => match test {
+                Test::Present => context.modules.present(*module),
+                Test::Absent => !context.modules.present(*module),
+                _ => Truth::Unknown,
             },
-            Test::Codes { tag, codes } => contains(dataset, *tag, codes),
+            Self::Clause(Subject::Attribute { tag, index, at }, test) => match at {
+                At::Within(sequence) => {
+                    let Some(items) = context
+                        .level(*sequence, At::Level)
+                        .and_then(|level| level.get(*sequence))
+                        .and_then(DataElement::items)
+                    else {
+                        return Truth::Unknown;
+                    };
+                    items.iter().fold(Truth::False, |truth, item| {
+                        truth.or(test.evaluate(item, *tag, *index))
+                    })
+                }
+                _ => context
+                    .level(*tag, *at)
+                    .map_or(Truth::Unknown, |level| test.evaluate(level, *tag, *index)),
+            },
         }
     }
 }
 
-/// Evaluates `condition` on `dataset`, the data set or sequence item it is in: unknown when the
-/// condition is of no form the evaluator reads ([`read`]).
+impl Test<'_> {
+    /// Evaluates the test of the attribute `tag` of `dataset`, its values `index`.
+    fn evaluate(&self, dataset: &Dataset<'_>, tag: Tag, index: Index) -> Truth {
+        let element = dataset.get(tag);
+        match self {
+            Self::Present => element.is_some().into(),
+            Self::Absent => element.is_none().into(),
+            Self::HasValue => element.map_or(Truth::False, has_value),
+            Self::NoValue => element.map_or(Truth::Unknown, |element| !has_value(element)),
+            Self::Values {
+                values,
+                negated,
+                absent,
+            } => element.map_or(*absent, |element| {
+                let any = match chosen(element, index) {
+                    Chosen::Values(chosen) => chosen.iter().fold(Truth::False, |truth, value| {
+                        truth.or(value.is_one_of(values))
+                    }),
+                    Chosen::None => Truth::False,
+                    Chosen::Unknown => Truth::Unknown,
+                };
+                if *negated { !any } else { any }
+            }),
+            Self::Codes(codes) => contains(dataset, tag, codes),
+            Self::Compare { op, number, absent } => {
+                element.map_or(*absent, |element| match chosen(element, index) {
+                    Chosen::Values(chosen) => chosen.iter().fold(Truth::False, |truth, value| {
+                        truth.or(value.compare(*op, *number))
+                    }),
+                    Chosen::None => Truth::False,
+                    Chosen::Unknown => Truth::Unknown,
+                })
+            }
+        }
+    }
+}
+
+/// Evaluates `condition` on `dataset`, a data set whose every attribute counts as one of its
+/// level, without modules: unknown when the condition is of no form the evaluator reads
+/// ([`read`]).
 #[cfg(test)]
 pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
-    read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(dataset))
+    /// No module known.
+    struct NoModules;
+    impl Modules for NoModules {
+        fn present(&self, _: ModuleRef<'_>) -> Truth {
+            Truth::Unknown
+        }
+        fn lists(&self, _: ModuleRef<'_>, _: Tag) -> bool {
+            false
+        }
+    }
+    let context = Context {
+        here: dataset,
+        is_of_level: &|_| true,
+        root: dataset,
+        is_top_level: &|_| true,
+        modules: &NoModules,
+    };
+    read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
 }
 
 /// Reads `condition`, if it is of a form the evaluator reads (see the module documentation).
@@ -258,106 +665,519 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
     match condition {
         BY_VALUE => {
             return Some(Condition {
-                test: Test::Absent(tags::REFERENCED_CONTENT_ITEM_IDENTIFIER),
+                expression: Expression::Clause(
+                    Subject::Attribute {
+                        tag: tags::REFERENCED_CONTENT_ITEM_IDENTIFIER,
+                        index: Index::One,
+                        at: At::Level,
+                    },
+                    Test::Absent,
+                ),
                 may_be_present_otherwise: false,
             });
         }
         NOT_STOW_RS_METADATA => {
             return Some(Condition {
-                test: Test::Always,
+                expression: Expression::Always,
                 may_be_present_otherwise: true,
             });
         }
         _ => {}
     }
+    let text = without_references(condition);
     let (sentence, may_be_present_otherwise) = OTHERWISE
         .iter()
-        .find_map(|&(tail, may)| condition.strip_suffix(tail).map(|rest| (rest, may)))
-        .unwrap_or((condition, false));
+        .find_map(|&(tail, may)| text.strip_suffix(tail).map(|rest| (rest, may)))
+        .unwrap_or((text, false));
     let sentence = sentence.strip_suffix('.').unwrap_or(sentence).trim_end();
     if sentence.contains(". ") || sentence.ends_with('.') {
         return None;
     }
-    let clause = LEADS.iter().find_map(|lead| sentence.strip_prefix(lead))?;
-    let (tag, index, rest) = subject(clause)?;
-    let test = match rest {
-        " is present" => Test::Present(tag),
-        " is not present" | " is absent" => Test::Absent(tag),
-        _ => {
-            let (form, list) = TESTS
-                .iter()
-                .find_map(|&(test, form)| rest.strip_prefix(test).map(|list| (form, list)))?;
-            match form {
-                Form::Values(absent) => Test::Values {
-                    tag,
-                    index,
-                    values: values(list)?,
-                    negated: false,
-                    absent,
-                },
-                Form::NotValues => Test::Values {
-                    tag,
-                    index,
-                    values: values(list)?,
-                    negated: true,
-                    absent: Truth::Unknown,
-                },
-                Form::Codes if index.is_none() => Test::Codes {
-                    tag,
-                    codes: codes(list)?,
-                },
-                Form::Codes => return None,
-            }
-        }
-    };
+    let clauses = LEADS.iter().find_map(|lead| sentence.strip_prefix(lead))?;
     Some(Condition {
-        test,
+        expression: expression(clauses)?,
         may_be_present_otherwise,
     })
 }
 
-/// The tag, the value index (from 0) if any, and what follows of the subject `<Name>
-/// (gggg,eeee)` that starts `clause`, with its `Value <n>` (see the module documentation).
-fn subject(clause: &str) -> Option<(Tag, Option<usize>, &str)> {
-    let (index, clause) = if let Some(rest) = clause
-        .strip_prefix("the Value of ")
-        .or_else(|| clause.strip_prefix("Value of "))
+/// `text` without the sentences at its end that refer elsewhere, each starting "See ", its last
+/// sentence's period kept.
+fn without_references(text: &str) -> &str {
+    for (at, _) in text.match_indices(". See ") {
+        let tail = text.get(at + 2..).unwrap_or_default();
+        if tail
+            .split(". ")
+            .all(|sentence| sentence.starts_with("See "))
+        {
+            return text.get(..=at).unwrap_or(text);
+        }
+    }
+    text
+}
+
+/// How clauses are joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// "and".
+    And,
+    /// "or".
+    Or,
+    /// A comma alone, in a list of subjects.
+    List,
+}
+
+/// A joint between two clauses or subjects.
+#[derive(Debug, Clone, Copy)]
+struct Joint {
+    kind: Kind,
+    comma: bool,
+}
+
+/// A part of the text between joints.
+enum Part<'c> {
+    /// A subject that shares the test of the next part.
+    Subject(Subject<'c>),
+    /// A clause.
+    Clause(Subject<'c>, Test<'c>),
+}
+
+/// The expression of `text`, clauses and joints (see [Clauses](self#clauses)).
+fn expression(text: &str) -> Option<Expression<'_>> {
+    let (segments, joints) = split(text);
+    // The parts, with the joint before each but the first.
+    let mut parts: Vec<(Option<Joint>, Part<'_>)> = Vec::new();
+    let mut previous: Option<Subject<'_>> = None;
+    for (number, segment) in segments.into_iter().enumerate() {
+        let joint = number
+            .checked_sub(1)
+            .and_then(|before| joints.get(before).copied());
+        let segment = segment.strip_prefix("either ").unwrap_or(segment);
+        let part = part(segment, previous)?;
+        previous = Some(match &part {
+            Part::Subject(subject) | Part::Clause(subject, _) => *subject,
+        });
+        parts.push((joint, part));
+    }
+
+    // Distributes the test of a clause over the subjects before it, into groups.
+    let mut groups: Vec<(Option<Joint>, Expression<'_>)> = Vec::new();
+    let mut pending: Vec<Subject<'_>> = Vec::new();
+    let mut pending_joint: Option<Joint> = None;
+    let mut kind: Option<Kind> = None;
+    for (joint, part) in parts {
+        if pending.is_empty() {
+            pending_joint = joint;
+        } else {
+            match (joint.map(|joint| joint.kind), kind) {
+                (Some(Kind::List), _) => {}
+                (Some(joint), None) => kind = Some(joint),
+                (Some(joint), Some(kind)) if joint == kind => {}
+                _ => return None,
+            }
+        }
+        match part {
+            Part::Subject(subject) => {
+                // A tag that ends a list of values of VR AT.
+                if pending.is_empty()
+                    && let Some((_, Expression::Clause(_, Test::Values { values, .. }))) =
+                        groups.last_mut()
+                    && let Subject::Attribute {
+                        tag,
+                        index: Index::One,
+                        at: At::Level,
+                    } = subject
+                    && values.iter().all(|value| matches!(value, Literal::Tag(_)))
+                    && joint.is_some_and(|joint| joint.kind != Kind::And)
+                {
+                    values.push(Literal::Tag(tag));
+                    continue;
+                }
+                pending.push(subject);
+            }
+            Part::Clause(subject, shared) => {
+                if pending.is_empty() {
+                    groups.push((pending_joint, Expression::Clause(subject, shared)));
+                } else {
+                    pending.push(subject);
+                    let clauses = pending
+                        .drain(..)
+                        .map(|subject| Expression::Clause(subject, shared.clone()))
+                        .collect();
+                    let group = match kind.take()? {
+                        Kind::And => Expression::All(clauses),
+                        Kind::Or => Expression::Any(clauses),
+                        Kind::List => return None,
+                    };
+                    groups.push((pending_joint, group));
+                }
+            }
+        }
+    }
+    if !pending.is_empty() {
+        return None;
+    }
+    join(groups)
+}
+
+/// `expressions` joined by `kind`.
+fn combine(kind: Kind, mut expressions: Vec<Expression<'_>>) -> Option<Expression<'_>> {
+    if expressions.len() == 1 {
+        expressions.pop()
+    } else if kind == Kind::And {
+        Some(Expression::All(expressions))
+    } else {
+        Some(Expression::Any(expressions))
+    }
+}
+
+/// The groups of clauses, each with the joint before it but the first, joined (see
+/// [Clauses](self#clauses)).
+fn join(groups: Vec<(Option<Joint>, Expression<'_>)>) -> Option<Expression<'_>> {
+    let joints: Vec<Joint> = groups.iter().filter_map(|(joint, _)| *joint).collect();
+    if joints.iter().any(|joint| joint.kind == Kind::List) {
+        return None;
+    }
+    let Some(first) = joints.first() else {
+        return groups.into_iter().next().map(|(_, expression)| expression);
+    };
+    if joints.iter().all(|joint| joint.kind == first.kind) {
+        return combine(
+            first.kind,
+            groups
+                .into_iter()
+                .map(|(_, expression)| expression)
+                .collect(),
+        );
+    }
+    // Both kinds: those with a comma all of one, joining loosest, those without of the other.
+    let loose = joints.iter().find(|joint| joint.comma)?.kind;
+    if !joints
+        .iter()
+        .all(|joint| (joint.kind == loose) == joint.comma)
     {
-        (None, rest)
-    } else if let Some((index, rest)) = clause
+        return None;
+    }
+    let tight = if loose == Kind::And {
+        Kind::Or
+    } else {
+        Kind::And
+    };
+    let mut chunks: Vec<Vec<Expression<'_>>> = Vec::new();
+    for (joint, expression) in groups {
+        match chunks.last_mut() {
+            Some(chunk) if joint.is_some_and(|joint| !joint.comma) => chunk.push(expression),
+            _ => chunks.push(vec![expression]),
+        }
+    }
+    let chunks = chunks
+        .into_iter()
+        .map(|chunk| combine(tight, chunk))
+        .collect::<Option<Vec<_>>>()?;
+    combine(loose, chunks)
+}
+
+/// Splits `text` at its joints: where a word that joins clauses is followed by a subject.
+fn split(text: &str) -> (Vec<&str>, Vec<Joint>) {
+    let mut segments = Vec::new();
+    let mut joints = Vec::new();
+    let (mut start, mut at) = (0, 0);
+    while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
+        let found = JOINTS.iter().find_map(|&(words, kind, comma)| {
+            let after = rest.strip_prefix(words)?;
+            starts_subject(after, kind != Kind::List)
+                .then_some((words.len(), Joint { kind, comma }))
+        });
+        match found {
+            Some((len, joint)) if at > start => {
+                segments.push(text.get(start..at).unwrap_or_default());
+                joints.push(joint);
+                at += len;
+                start = at;
+            }
+            _ => at += rest.chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    segments.push(text.get(start..).unwrap_or_default());
+    (segments, joints)
+}
+
+/// Whether `text` starts with a subject, or, if `continues`, a subject's value after a clause
+/// about it.
+fn starts_subject(text: &str, continues: bool) -> bool {
+    let text = text.strip_prefix("either ").unwrap_or(text);
+    subject(text).is_some() || (continues && continuation(text).is_some())
+}
+
+/// The value of the subject before, `the Value` or `Value <n>` (from 1), at the start of `text`,
+/// followed by a test: its index and the rest.
+fn continuation(text: &str) -> Option<(Index, &str)> {
+    let (index, rest) = if let Some(rest) = text
+        .strip_prefix("the Value")
+        .or_else(|| text.strip_prefix("the value"))
+    {
+        (Index::One, rest)
+    } else {
+        let rest = text.strip_prefix("Value ")?;
+        let end = rest.find(' ')?;
+        (Index::Nth(value_index(rest.get(..end)?)?), rest.get(end..)?)
+    };
+    [" is ", " equals ", " has "]
+        .iter()
+        .any(|test| rest.starts_with(test))
+        .then_some((index, rest))
+}
+
+/// The part that `segment` is, the subject of the part before being `previous`.
+fn part<'c>(segment: &'c str, previous: Option<Subject<'c>>) -> Option<Part<'c>> {
+    let (subject, rest) = match (subject(segment), previous) {
+        (Some(found), _) => found,
+        (
+            None,
+            Some(Subject::Attribute {
+                tag,
+                index: Index::One | Index::Nth(_),
+                at,
+            }),
+        ) => {
+            let (index, rest) = continuation(segment)?;
+            (Subject::Attribute { tag, index, at }, rest)
+        }
+        (None, _) => return None,
+    };
+    if rest.is_empty() {
+        return Some(Part::Subject(subject));
+    }
+    let (test, any) = test(rest)?;
+    let subject = match (subject, any) {
+        (_, false) => subject,
+        (
+            Subject::Attribute {
+                tag,
+                index: Index::One,
+                at,
+            },
+            true,
+        ) => Subject::Attribute {
+            tag,
+            index: Index::Any,
+            at,
+        },
+        _ => return None,
+    };
+    match (&subject, &test) {
+        (Subject::Module(_), Test::Present | Test::Absent)
+        | (
+            Subject::Attribute {
+                index: Index::One, ..
+            },
+            Test::Codes(_),
+        ) => {}
+        (Subject::Module(_), _) | (Subject::Attribute { .. }, Test::Codes(_)) => return None,
+        _ if ambiguous(&subject, &test) => return None,
+        _ => {}
+    }
+    Some(Part::Clause(subject, test))
+}
+
+/// Whether `test` of `subject` may mean more than one thing, so that it is not read: "any value
+/// is not A", which may mean that one value is not A or that none is; and, within a sequence,
+/// whose test holds when it holds on an item, a test that is negative or about absence, which
+/// may mean that it holds on every item instead.
+fn ambiguous(subject: &Subject<'_>, test: &Test<'_>) -> bool {
+    let Subject::Attribute { index, at, .. } = subject else {
+        return false;
+    };
+    let negative = matches!(test, Test::Values { negated: true, .. });
+    let about_absence = matches!(
+        test,
+        Test::Absent
+            | Test::NoValue
+            | Test::Values {
+                absent: Truth::True,
+                ..
+            }
+    );
+    (matches!(index, Index::Any) && negative)
+        || (matches!(at, At::Within(_)) && (negative || about_absence))
+}
+
+/// The test that `rest`, what follows a subject, is, and whether it is of any of the values.
+fn test(rest: &str) -> Option<(Test<'_>, bool)> {
+    if let Some((_, test)) = WHOLE_TESTS.iter().find(|(words, _)| *words == rest) {
+        return Some((test.clone(), false));
+    }
+    let (form, list) = TESTS
+        .iter()
+        .find_map(|&(words, form)| rest.strip_prefix(words).map(|list| (form, list)))?;
+    let list = list.strip_prefix("either ").unwrap_or(list);
+    Some(match form {
+        // A code sequence that "is" a coded entry: an item of it is.
+        Form::Values(Truth::Unknown) if literals(list).is_none() => {
+            (Test::Codes(codes(list)?), false)
+        }
+        Form::Values(absent) => (
+            Test::Values {
+                values: literals(list)?,
+                negated: false,
+                absent,
+            },
+            false,
+        ),
+        Form::NotValues(absent) => (
+            Test::Values {
+                values: literals(list)?,
+                negated: true,
+                absent,
+            },
+            false,
+        ),
+        Form::AnyValue => (
+            Test::Values {
+                values: literals(list)?,
+                negated: false,
+                absent: Truth::Unknown,
+            },
+            true,
+        ),
+        Form::Codes => (Test::Codes(codes(list)?), false),
+        Form::Compare(op, absent) => (
+            Test::Compare {
+                op,
+                number: number(list)?,
+                absent,
+            },
+            false,
+        ),
+    })
+}
+
+/// A number written as digits, "zero" or "one".
+fn number(text: &str) -> Option<i128> {
+    match text {
+        "zero" => Some(0),
+        "one" => Some(1),
+        _ if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) => text.parse().ok(),
+        _ => None,
+    }
+}
+
+/// The subject that starts `text`, and what follows it (see the module documentation).
+fn subject(text: &str) -> Option<(Subject<'_>, &str)> {
+    if let Some(found) = attribute(text) {
+        return Some(found);
+    }
+    let (module, rest) = module(text.strip_prefix("the ").unwrap_or(text))?;
+    Some((Subject::Module(module), rest))
+}
+
+/// The module `[the] <Name> Module` or section `Section <section>` that starts `text`, and what
+/// follows it.
+fn module(text: &str) -> Option<(ModuleRef<'_>, &str)> {
+    if let Some(rest) = text.strip_prefix("Section ") {
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.'))
+            .unwrap_or(rest.len());
+        let section = rest.get(..end)?;
+        let starts = section
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_uppercase());
+        if !starts || section.ends_with('.') || !section.contains('.') {
+            return None;
+        }
+        return Some((ModuleRef::Section(section), rest.get(end..)?));
+    }
+    let end = text
+        .match_indices(" Module")
+        .map(|(at, words)| at + words.len())
+        .find(|&end| {
+            text.get(end..)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        })?;
+    let name = text.get(..end)?;
+    let capitalized = name.bytes().next().is_some_and(|b| b.is_ascii_uppercase());
+    (capitalized && name.contains(' ') && !name.contains('(') && !name.contains(','))
+        .then(|| (ModuleRef::Name(name), text.get(end..).unwrap_or_default()))
+}
+
+/// The attribute subject that starts `text`, its values and where it is, and what follows it.
+fn attribute(text: &str) -> Option<(Subject<'_>, &str)> {
+    let (index, text) = if let Some(rest) = text
+        .strip_prefix("the Value of ")
+        .or_else(|| text.strip_prefix("Value of "))
+    {
+        (Index::One, rest)
+    } else if let Some(rest) = text
+        .strip_prefix("any Value of ")
+        .or_else(|| text.strip_prefix("a Value of "))
+    {
+        (Index::Any, rest)
+    } else if let Some((index, rest)) = text
         .strip_prefix("Value ")
         .and_then(|rest| rest.split_once(" of "))
         .and_then(|(number, rest)| Some((value_index(number)?, rest)))
     {
-        (Some(index), rest)
+        (Index::Nth(index), rest)
     } else {
-        (None, clause)
+        (Index::One, text)
     };
+    let (tag, mut after) = named_tag(text).or_else(|| named_tag(text.strip_prefix("the ")?))?;
+    let mut index = index;
+    // "<Name> (gggg,eeee) Value <n> …", "<Name> (gggg,eeee), Value <n> …"
+    if index == Index::One
+        && let Some(rest) = after
+            .strip_prefix(" Value ")
+            .or_else(|| after.strip_prefix(", Value "))
+    {
+        let end = rest.find(' ').unwrap_or(rest.len());
+        if let Some(n) = rest.get(..end).and_then(value_index) {
+            index = Index::Nth(n);
+            after = rest.get(end..)?;
+        }
+    }
+    let (at, after) = place(after)?;
+    Some((Subject::Attribute { tag, index, at }, after))
+}
+
+/// Where the attribute is, by the words that start `text`, what follows its name, and the rest.
+fn place(text: &str) -> Option<(At<'_>, &str)> {
+    for root in [
+        " at the image level",
+        " of the SOP Instance including this Module",
+    ] {
+        if let Some(rest) = text.strip_prefix(root) {
+            return Some((At::Root, rest));
+        }
+    }
+    if let Some(rest) = text
+        .strip_prefix(" within the ")
+        .or_else(|| text.strip_prefix(" within "))
+    {
+        let (sequence, rest) = named_tag(rest)?;
+        return Some((At::Within(sequence), rest));
+    }
+    if let Some(rest) = text.strip_prefix(" in the ") {
+        let (module, rest) = module(rest)?;
+        return Some((At::Module(module), rest));
+    }
+    Some((At::Level, text))
+}
+
+/// The tag of the attribute `<Name> (gggg,eeee)` that starts `text`, and what follows it.
+fn named_tag(text: &str) -> Option<(Tag, &str)> {
     // The first " (gggg,eeee)" ends the name, which may hold parentheses of its own ("Image
     // Position (Patient) (0020,0032)").
-    let (open, tag) = clause.match_indices(" (").find_map(|(open, _)| {
-        let tag = parse_tag(clause.get(open + 2..open + 11)?)?;
-        clause
-            .get(open + 11..)?
+    let (open, tag) = text.match_indices(" (").find_map(|(open, _)| {
+        let tag = parse_tag(text.get(open + 2..open + 11)?)?;
+        text.get(open + 11..)?
             .starts_with(')')
             .then_some((open, tag))
     })?;
-    let name = clause.get(..open)?;
-    let after = clause.get(open + 12..)?;
+    let name = text.get(..open)?;
     if dcmkit_dictionary::get(tag).is_none_or(|entry| entry.name != name) {
         return None;
     }
-    if index.is_some() {
-        return Some((tag, index, after));
-    }
-    // "<Name> (gggg,eeee) Value <n> …"
-    if let Some(rest) = after.strip_prefix(" Value ") {
-        let end = rest.find(' ').unwrap_or(rest.len());
-        if let Some(index) = rest.get(..end).and_then(value_index) {
-            return Some((tag, Some(index), rest.get(end..)?));
-        }
-    }
-    Some((tag, None, after))
+    Some((tag, text.get(open + 12..)?))
 }
 
 /// The index from 0 of value `number`, a number from 1 without a sign or leading zero.
@@ -397,19 +1217,32 @@ fn items(list: &str) -> Vec<&str> {
     }
 }
 
-/// The codes of `list`, `A`, `A or B`, `A, B or C`, `A, B, or C`, each optionally in quotes, if
-/// each item reads as a code.
-fn values(list: &str) -> Option<Vec<&str>> {
-    items(list)
-        .into_iter()
-        .map(|item| {
-            let item = item
-                .strip_prefix('"')
-                .and_then(|quoted| quoted.strip_suffix('"'))
-                .unwrap_or(item);
-            is_code(item).then_some(item)
-        })
-        .collect()
+/// The values of `list` (see the module documentation), if each item reads as one.
+fn literals(list: &str) -> Option<Vec<Literal<'_>>> {
+    items(list).into_iter().map(literal).collect()
+}
+
+/// The value `item` is: a code or a UID, optionally in quotes, followed by its meaning in
+/// parentheses, or an attribute.
+fn literal(item: &str) -> Option<Literal<'_>> {
+    if let Some((tag, "")) = named_tag(item) {
+        return Some(Literal::Tag(tag));
+    }
+    let (value, meaning) = match item.split_once(" (") {
+        Some((value, meaning)) => (value, Some(meaning)),
+        None => (item, None),
+    };
+    if meaning.is_some_and(|meaning| !meaning.ends_with(')') || meaning.contains('(')) {
+        return None;
+    }
+    match value
+        .strip_prefix('"')
+        .and_then(|quoted| quoted.strip_suffix('"'))
+    {
+        Some(quoted) if is_uid(quoted) => Some(Literal::Uid(quoted)),
+        Some(quoted) => is_code(quoted).then_some(Literal::Code(quoted)),
+        None => is_code(value).then_some(Literal::Code(value)),
+    }
 }
 
 /// The coded entries of `list`, each `PS3.16 DCM_<code>` or `(<code>, <scheme>, "<meaning>")`,
@@ -461,50 +1294,205 @@ fn is_code(value: &str) -> bool {
         })
 }
 
+/// Whether `value` reads as a UID: components of digits, at least two, a dot apart (PS3.5 §9.1).
+fn is_uid(value: &str) -> bool {
+    value.contains('.')
+        && value
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// A value of an attribute, as the value tests see it.
+#[derive(Debug, Clone, Copy)]
 enum Value<'v> {
     /// A code.
     Code(&'v str),
-    /// No value.
-    None,
-    /// A value that is not known to be a code, or none.
+    /// A UID.
+    Uid(&'v str),
+    /// A number.
+    Number(Number),
+    /// A tag.
+    Tag(Tag),
+    /// A value that is not known to be any of those.
     Unknown,
 }
 
-/// The value of `element`, or its value `index`, as the value tests see it (see the module
-/// documentation).
-fn code<'v>(element: &'v DataElement<'_>, index: Option<usize>) -> Value<'v> {
-    // A number is no code: "1", " 1" and "1.0" are one value of a DS (PS3.5 Table 6.2-1), which
-    // a comparison of the characters would tell apart.
-    if element.vr.repertoire() == CharacterRepertoire::NotApplicable
-        || matches!(element.vr, Vr::Is | Vr::Ds)
-    {
-        return Value::Unknown;
+/// A number of an attribute.
+#[derive(Debug, Clone, Copy)]
+enum Number {
+    /// An integer.
+    Integer(i128),
+    /// A floating-point number.
+    Float(f64),
+}
+
+/// The values of an attribute that a test is of.
+enum Chosen<'v> {
+    /// These, at least one.
+    Values(Vec<Value<'v>>),
+    /// No value.
+    None,
+    /// Not known.
+    Unknown,
+}
+
+/// The values `index` of `element` (see the module documentation).
+fn chosen<'v>(element: &'v DataElement<'_>, index: Index) -> Chosen<'v> {
+    let Some(values) = values(element) else {
+        return Chosen::Unknown;
+    };
+    let one = |value: Option<Option<Value<'v>>>| match value {
+        Some(Some(value)) => Chosen::Values(vec![value]),
+        Some(None) | None => Chosen::None,
+    };
+    match index {
+        Index::One => match values.as_slice() {
+            [] => Chosen::None,
+            [value] => one(Some(*value)),
+            _ => Chosen::Unknown,
+        },
+        Index::Nth(n) => one(values.get(n).copied()),
+        Index::Any => {
+            let values: Vec<Value<'v>> = values.into_iter().flatten().collect();
+            if values.is_empty() {
+                Chosen::None
+            } else {
+                Chosen::Values(values)
+            }
+        }
     }
-    let Some(values) = element
+}
+
+/// The values of `element`, each `None` when empty, or `None` when they are not known.
+fn values<'v>(element: &'v DataElement<'_>) -> Option<Vec<Option<Value<'v>>>> {
+    /// Each of `numbers` as an integer.
+    fn integers<T: Copy + Into<i128>>(numbers: &[T]) -> Vec<Option<Value<'static>>> {
+        numbers
+            .iter()
+            .map(|&n| Some(Value::Number(Number::Integer(n.into()))))
+            .collect()
+    }
+    /// Each of `numbers` as a floating-point number.
+    fn floats<T: Copy + Into<f64>>(numbers: &[T]) -> Vec<Option<Value<'static>>> {
+        numbers
+            .iter()
+            .map(|&n| Some(Value::Number(Number::Float(n.into()))))
+            .collect()
+    }
+    if element.items().is_some() {
+        return None;
+    }
+    let vr = element.vr;
+    match vr {
+        Vr::Us => element.as_u16s().ok().map(|n| integers(&n)),
+        Vr::Ss => element.as_i16s().ok().map(|n| integers(&n)),
+        Vr::Ul => element.as_u32s().ok().map(|n| integers(&n)),
+        Vr::Sl => element.as_i32s().ok().map(|n| integers(&n)),
+        Vr::Uv => element.as_u64s().ok().map(|n| integers(&n)),
+        Vr::Sv => element.as_i64s().ok().map(|n| integers(&n)),
+        Vr::Fl => element.as_f32s().ok().map(|n| floats(&n)),
+        Vr::Fd => element.as_f64s().ok().map(|n| floats(&n)),
+        Vr::At => element
+            .as_tags()
+            .ok()
+            .map(|tags| tags.into_iter().map(|tag| Some(Value::Tag(tag))).collect()),
+        _ if vr.repertoire() == CharacterRepertoire::NotApplicable => None,
+        _ => {
+            let values = split_values(vr, element.value_bytes()?)?;
+            Some(
+                values
+                    .into_iter()
+                    .map(|value| text_value(vr, value))
+                    .collect(),
+            )
+        }
+    }
+}
+
+/// One value of a character string VR `vr`, `None` when empty.
+fn text_value(vr: Vr, value: &[u8]) -> Option<Value<'_>> {
+    let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
+    let text = value
+        .get(start..)
+        .and_then(|text| std::str::from_utf8(text).ok());
+    match (vr, text) {
+        (_, Some("")) => None,
+        (Vr::Is, Some(text)) => Some(
+            parse_integer_string(text)
+                .map_or(Value::Unknown, |n| Value::Number(Number::Integer(n.into()))),
+        ),
+        (Vr::Ds, Some(text)) => Some(
+            parse_decimal_string(text).map_or(Value::Unknown, |n| Value::Number(Number::Float(n))),
+        ),
+        (Vr::Ui, Some(uid)) => Some(Value::Uid(uid)),
+        (_, Some(code)) if is_code(code) => Some(Value::Code(code)),
+        // Not a code (NUL padding, small letters, an escape): what it means is not known.
+        _ => Some(Value::Unknown),
+    }
+}
+
+impl Value<'_> {
+    /// Whether the value is one of `literals`.
+    fn is_one_of(self, literals: &[Literal<'_>]) -> Truth {
+        literals
+            .iter()
+            .fold(Truth::False, |truth, literal| truth.or(self.is(*literal)))
+    }
+
+    /// Whether the value is `literal`: unknown for values of different kinds.
+    fn is(self, literal: Literal<'_>) -> Truth {
+        match (self, literal) {
+            (Self::Code(code), Literal::Code(other)) => (code == other).into(),
+            (Self::Uid(uid), Literal::Uid(other)) => (uid == other).into(),
+            (Self::Tag(tag), Literal::Tag(other)) => (tag == other).into(),
+            (Self::Number(_), Literal::Code(code)) => {
+                number(code).map_or(Truth::Unknown, |n| self.compare(Op::Eq, n))
+            }
+            _ => Truth::Unknown,
+        }
+    }
+
+    /// Whether the value is a number that compares with `number` by `op`.
+    fn compare(self, op: Op, number: i128) -> Truth {
+        use std::cmp::Ordering;
+        // The numbers of the conditions are small: exact as floating-point numbers.
+        #[allow(clippy::cast_precision_loss)]
+        let float = number as f64;
+        let ordering = match self {
+            Self::Number(Number::Integer(n)) => Some(n.cmp(&number)),
+            Self::Number(Number::Float(n)) => n.partial_cmp(&float),
+            _ => None,
+        };
+        ordering.map_or(Truth::Unknown, |ordering| {
+            match op {
+                Op::Eq => ordering == Ordering::Equal,
+                Op::Ne => ordering != Ordering::Equal,
+                Op::Gt => ordering == Ordering::Greater,
+                Op::Lt => ordering == Ordering::Less,
+            }
+            .into()
+        })
+    }
+}
+
+/// Whether the present `element` has a value: a sequence with an item, a character string of
+/// more than padding, any other value of non-zero length (unread or not).
+fn has_value(element: &DataElement<'_>) -> Truth {
+    if let Some(items) = element.items() {
+        return (!items.is_empty()).into();
+    }
+    if element.value_len() == 0 {
+        return Truth::False;
+    }
+    if element.vr.repertoire() == CharacterRepertoire::NotApplicable {
+        return Truth::True;
+    }
+    match element
         .value_bytes()
         .and_then(|bytes| split_values(element.vr, bytes))
-    else {
-        return Value::Unknown;
-    };
-    let one = match (index, values.as_slice()) {
-        (_, []) => return Value::None,
-        (None, [one]) => *one,
-        (None, _) => return Value::Unknown,
-        (Some(index), values) => match values.get(index) {
-            Some(one) => *one,
-            None => return Value::None,
-        },
-    };
-    let start = one.iter().position(|&b| b != b' ').unwrap_or(one.len());
-    match one
-        .get(start..)
-        .and_then(|code| std::str::from_utf8(code).ok())
     {
-        Some("") => Value::None,
-        Some(code) if is_code(code) => Value::Code(code),
-        // Not a code (NUL padding, small letters, an escape): what it means is not known.
-        _ => Value::Unknown,
+        Some(values) => (!values.is_empty()).into(),
+        None => Truth::Unknown,
     }
 }
 
@@ -712,6 +1700,8 @@ mod tests {
         for condition in [
             "Required if Image Type (0008,0008) Value 1 is ORIGINAL, DERIVED, or MIXED.",
             "Required if Value 1 of Image Type (0008,0008) is ORIGINAL or MIXED.",
+            "Required if Image Type (0008,0008), Value 1 is ORIGINAL or MIXED.",
+            "Required if the Image Type (0008,0008) Value 1 is ORIGINAL or MIXED.",
         ] {
             assert_eq!(
                 evaluate(condition, &image_type(b"MIXED\\PRIMARY")),
@@ -724,25 +1714,6 @@ mod tests {
                 "{condition}"
             );
         }
-    }
-
-    #[test]
-    fn numbers_are_not_compared_as_codes() {
-        // "1" and "01" are the same IS value: a number is not known to be the code it is
-        // compared with, whether its characters match or not.
-        let condition = "Required if Number of Frames (0028,0008) is 1.";
-        for value in [&b"1"[..], b"01", b"2 "] {
-            let frames = dataset(&[(tags::NUMBER_OF_FRAMES, Vr::Is, value)]);
-            assert_eq!(evaluate(condition, &frames), Truth::Unknown, "{value:?}");
-        }
-        let thickness = dataset(&[(tags::SLICE_THICKNESS, Vr::Ds, b"1.0 ")]);
-        assert_eq!(
-            evaluate(
-                "Required if Slice Thickness (0018,0050) is not 1.",
-                &thickness
-            ),
-            Truth::Unknown
-        );
     }
 
     #[test]
@@ -906,7 +1877,722 @@ mod tests {
     #[test]
     fn the_stow_rs_condition_holds_by_policy() {
         assert_eq!(evaluate(NOT_STOW_RS_METADATA, &Dataset::new()), Truth::True);
-        assert_eq!(read(NOT_STOW_RS_METADATA).and_then(|c| c.tag()), None);
+        assert_eq!(
+            read(NOT_STOW_RS_METADATA).map(|c| c.expression),
+            Some(Expression::Always)
+        );
+    }
+
+    #[test]
+    fn kleene_logic_joins_truths() {
+        use Truth::{False, True, Unknown};
+        for (a, b, and, or) in [
+            (True, True, True, True),
+            (True, False, False, True),
+            (True, Unknown, Unknown, True),
+            (False, False, False, False),
+            (False, Unknown, False, Unknown),
+            (Unknown, Unknown, Unknown, Unknown),
+        ] {
+            assert_eq!(a.and(b), and, "{a:?} and {b:?}");
+            assert_eq!(b.and(a), and, "{b:?} and {a:?}");
+            assert_eq!(a.or(b), or, "{a:?} or {b:?}");
+            assert_eq!(b.or(a), or, "{b:?} or {a:?}");
+        }
+        assert_eq!(!True, False);
+        assert_eq!(!False, True);
+        assert_eq!(!Unknown, Unknown);
+    }
+
+    #[test]
+    fn clauses_joined_by_and_all_hold() {
+        // PS3.3 Table C.8.8.26-1 (an item of Recorded Channel Sequence's module): the value list
+        // has its own "or".
+        let condition = "Required if Recorded Channel Sequence (3008,0130) is present and Brachy \
+                         Treatment Type (300A,0202) is not MANUAL or PDR.";
+        let mut hdr = dataset(&[(tags::BRACHY_TREATMENT_TYPE, Vr::Cs, b"HDR ")]);
+        hdr.insert(DataElement::sequence(
+            tags::RECORDED_CHANNEL_SEQUENCE,
+            Vec::new(),
+        ));
+        assert_eq!(evaluate(condition, &hdr), Truth::True);
+        let mut pdr = hdr.clone();
+        pdr.insert(DataElement::bytes(
+            tags::BRACHY_TREATMENT_TYPE,
+            Vr::Cs,
+            b"PDR ".to_vec(),
+        ));
+        assert_eq!(evaluate(condition, &pdr), Truth::False);
+        let manual = dataset(&[(tags::BRACHY_TREATMENT_TYPE, Vr::Cs, b"MANUAL")]);
+        assert_eq!(evaluate(condition, &manual), Truth::False, "no sequence");
+        // False and unknown is false; true and unknown is unknown.
+        let no_type = dataset(&[]);
+        assert_eq!(evaluate(condition, &no_type), Truth::False);
+        let mut unknown = Dataset::new();
+        unknown.insert(DataElement::sequence(
+            tags::RECORDED_CHANNEL_SEQUENCE,
+            Vec::new(),
+        ));
+        assert_eq!(evaluate(condition, &unknown), Truth::Unknown);
+    }
+
+    #[test]
+    fn clauses_joined_by_or_hold_if_one_does() {
+        let condition = "Required if Photometric Interpretation (0028,0004) is not MONOCHROME2, or \
+                         if Palette Color Lookup Table Sequence (0048,0120) is present.";
+        let photometric =
+            |value: &[u8]| dataset(&[(tags::PHOTOMETRIC_INTERPRETATION, Vr::Cs, value)]);
+        assert_eq!(evaluate(condition, &photometric(b"RGB ")), Truth::True);
+        assert_eq!(
+            evaluate(condition, &photometric(b"MONOCHROME2 ")),
+            Truth::False
+        );
+        // True or unknown is true; false or unknown is unknown.
+        let mut palette = Dataset::new();
+        palette.insert(DataElement::sequence(
+            tags::PALETTE_COLOR_LOOKUP_TABLE_SEQUENCE,
+            Vec::new(),
+        ));
+        assert_eq!(evaluate(condition, &palette), Truth::True);
+        assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+
+        let two = "Required if Sequence Variant (0018,0021) is SK or if Scanning Sequence \
+                   (0018,0020) is not EP. May be present otherwise.";
+        let mr = dataset(&[
+            (tags::SEQUENCE_VARIANT, Vr::Cs, b"NONE"),
+            (tags::SCANNING_SEQUENCE, Vr::Cs, b"EP"),
+        ]);
+        assert_eq!(evaluate(two, &mr), Truth::False);
+        assert!(read(two).is_some_and(|c| c.may_be_present_otherwise));
+    }
+
+    #[test]
+    fn subjects_share_the_test_after_them() {
+        let both = "Required if Bounding Box Top Left Hand Corner (0070,0010) and Bounding Box \
+                    Bottom Right Hand Corner (0070,0011) are not present. May be present \
+                    otherwise.";
+        let either = "Required if Bounding Box Top Left Hand Corner (0070,0010) or Bounding Box \
+                      Bottom Right Hand Corner (0070,0011) is present.";
+        let corner = dataset(&[(tags::BOUNDING_BOX_TOP_LEFT_HAND_CORNER, Vr::Fl, &[0; 8])]);
+        assert_eq!(evaluate(both, &Dataset::new()), Truth::True);
+        assert_eq!(evaluate(both, &corner), Truth::False);
+        assert_eq!(evaluate(either, &Dataset::new()), Truth::False);
+        assert_eq!(evaluate(either, &corner), Truth::True);
+        // A list with commas, and "either".
+        let three = "Required if Referenced Image Sequence (0008,1140), Referenced Stereometric \
+                     Instance Sequence (0008,1134), and Referenced Instance Sequence (0008,114A) \
+                     are not present.";
+        assert_eq!(evaluate(three, &Dataset::new()), Truth::True);
+        let mut one = Dataset::new();
+        one.insert(DataElement::sequence(
+            tags::REFERENCED_INSTANCE_SEQUENCE,
+            Vec::new(),
+        ));
+        assert_eq!(evaluate(three, &one), Truth::False);
+        let either = "Required if either Exposure Time (0018,1150) or X-Ray Tube Current \
+                      (0018,1151) are not present. May be present otherwise.";
+        let exposure = dataset(&[(tags::EXPOSURE_TIME, Vr::Is, b"10")]);
+        assert_eq!(evaluate(either, &exposure), Truth::True);
+        let both = dataset(&[
+            (tags::EXPOSURE_TIME, Vr::Is, b"10"),
+            (tags::X_RAY_TUBE_CURRENT, Vr::Is, b"2 "),
+        ]);
+        assert_eq!(evaluate(either, &both), Truth::False);
+        // Then a clause of its own.
+        let temporal = "Required if Temporal Range Type (0040,A130) is present, and if Referenced \
+                        Sample Positions (0040,A132) and Referenced DateTime (0040,A13A) are not \
+                        present.";
+        let range = dataset(&[(tags::TEMPORAL_RANGE_TYPE, Vr::Cs, b"POINT ")]);
+        assert_eq!(evaluate(temporal, &range), Truth::True);
+        assert_eq!(evaluate(temporal, &Dataset::new()), Truth::False);
+    }
+
+    #[test]
+    fn a_clause_may_test_the_value_of_the_one_before() {
+        let condition = "Required if Selector Attribute VR (0072,0050) is present and the Value \
+                         is AE.";
+        let vr = |value: &[u8]| dataset(&[(tags::SELECTOR_ATTRIBUTE_VR, Vr::Cs, value)]);
+        assert_eq!(evaluate(condition, &vr(b"AE")), Truth::True);
+        assert_eq!(evaluate(condition, &vr(b"CS")), Truth::False);
+        assert_eq!(evaluate(condition, &Dataset::new()), Truth::False);
+        let image_type = "Required if Image Type (0008,0008) Value 4 is TRANSMISSION and Value 3 \
+                          is not any of TOMO, GATED TOMO, RECON TOMO or RECON GATED TOMO.";
+        let image = |value: &[u8]| dataset(&[(tags::IMAGE_TYPE, Vr::Cs, value)]);
+        for (value, truth) in [
+            (&b"ORIGINAL\\PRIMARY\\STATIC\\TRANSMISSION"[..], Truth::True),
+            (b"ORIGINAL\\PRIMARY\\TOMO\\TRANSMISSION", Truth::False),
+            (b"ORIGINAL\\PRIMARY\\STATIC\\EMISSION", Truth::False),
+        ] {
+            assert_eq!(evaluate(image_type, &image(value)), truth, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn and_and_or_mix_only_by_commas() {
+        // ", or" joins loosest: A, or (B and C).
+        let condition = "Required if Filter-by Category (0072,0402) is present, or if Selector \
+                         Attribute (0072,0026) is present and Filter-by Attribute Presence \
+                         (0072,0404) is not present.";
+        let category = dataset(&[(tags::FILTER_BY_CATEGORY, Vr::Cs, b"IMAGE_PLANE ")]);
+        assert_eq!(evaluate(condition, &category), Truth::True);
+        let selector = dataset(&[(tags::SELECTOR_ATTRIBUTE, Vr::At, &[0x08, 0, 0x60, 0])]);
+        assert_eq!(evaluate(condition, &selector), Truth::True);
+        let mut both = selector.clone();
+        both.insert(DataElement::bytes(
+            tags::FILTER_BY_ATTRIBUTE_PRESENCE,
+            Vr::Cs,
+            b"PRESENT ".to_vec(),
+        ));
+        assert_eq!(evaluate(condition, &both), Truth::False);
+        assert_eq!(evaluate(condition, &Dataset::new()), Truth::False);
+        // ", and" joins loosest: (A or B), and C.
+        let loose = "Required if Image Type (0008,0008) Value 1 is ORIGINAL or Frame Type \
+                     (0008,9007) Value 1 is ORIGINAL, and Filter Type (0018,1160) is not NONE.";
+        let original = dataset(&[
+            (tags::IMAGE_TYPE, Vr::Cs, b"ORIGINAL\\PRIMARY"),
+            (tags::FILTER_TYPE, Vr::Sh, b"WEDGE "),
+        ]);
+        assert_eq!(evaluate(loose, &original), Truth::True);
+        // Without commas, a mix is not known.
+        let mixed = "Required if Image Type (0008,0008) Value 1 is ORIGINAL or Frame Type \
+                     (0008,9007) Value 1 is ORIGINAL and Filter Type (0018,1160) is not NONE.";
+        assert_eq!(read(mixed), None);
+    }
+
+    #[test]
+    fn a_clause_not_read_leaves_the_whole_unknown() {
+        // The first clause alone would be false: but the text is read whole or not at all.
+        let condition = "Required if Number of Radiation Generation Modes (300A,0685) is present \
+                         and the conditions in Section C.36.2.2.5.1.1 are satisfied.";
+        assert_eq!(read(condition), None);
+        assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+    }
+
+    #[test]
+    fn numbers_compare_as_numbers() {
+        // Covers: REQ-VAL-0003
+        // IS: "1", " 1", "01" and "+1" are one value (PS3.5 Table 6.2-1).
+        let condition = "Required if Number of Frames (0028,0008) is 1.";
+        let frames = |value: &[u8]| dataset(&[(tags::NUMBER_OF_FRAMES, Vr::Is, value)]);
+        for (value, truth) in [
+            (&b"1"[..], Truth::True),
+            (b"01", Truth::True),
+            (b" +1 ", Truth::True),
+            (b"2 ", Truth::False),
+            (b"1.0", Truth::Unknown),
+            (b"one", Truth::Unknown),
+        ] {
+            assert_eq!(evaluate(condition, &frames(value)), truth, "{value:?}");
+        }
+        // DS: "1.0" is 1.
+        let thickness = |value: &[u8]| dataset(&[(tags::SLICE_THICKNESS, Vr::Ds, value)]);
+        let not_one = "Required if Slice Thickness (0018,0050) is not 1.";
+        assert_eq!(evaluate(not_one, &thickness(b"1.0 ")), Truth::False);
+        assert_eq!(evaluate(not_one, &thickness(b"1e0")), Truth::False);
+        assert_eq!(evaluate(not_one, &thickness(b"2.5 ")), Truth::True);
+        assert_eq!(evaluate(not_one, &thickness(b"1,0 ")), Truth::Unknown);
+
+        // US, in the byte order of the data set: dcmkit_object keeps values little-endian.
+        let samples = |n: u16| dataset(&[(tags::SAMPLES_PER_PIXEL, Vr::Us, &n.to_le_bytes())]);
+        let greater = "Required if Samples per Pixel (0028,0002) has a Value greater than 1. See \
+                       Section C.7.6.3.1.3 for further explanation.";
+        assert_eq!(evaluate(greater, &samples(3)), Truth::True);
+        assert_eq!(evaluate(greater, &samples(1)), Truth::False);
+        assert_eq!(
+            evaluate(greater, &samples(0x0100)),
+            Truth::True,
+            "256, not 1 byte-swapped"
+        );
+        assert_eq!(evaluate(greater, &Dataset::new()), Truth::Unknown);
+        let odd = dataset(&[(tags::SAMPLES_PER_PIXEL, Vr::Us, &[3])]);
+        assert_eq!(evaluate(greater, &odd), Truth::Unknown, "an odd length");
+        let organization = "Required if the Value of Pixel Component Organization (0018,6044) is \
+                            3 (Code Sequence look up).";
+        let pixel =
+            |n: u16| dataset(&[(tags::PIXEL_COMPONENT_ORGANIZATION, Vr::Us, &n.to_le_bytes())]);
+        assert_eq!(evaluate(organization, &pixel(3)), Truth::True);
+        assert_eq!(evaluate(organization, &pixel(2)), Truth::False);
+    }
+
+    proptest::proptest! {
+        /// A number compares as a number whatever its VR and however an IS writes it: with
+        /// leading zeros, a sign, spaces around (PS3.5 Table 6.2-1).
+        #[test]
+        fn a_number_compares_the_same_in_each_vr(
+            n in 0_u16..=9999,
+            limit in 0_u16..=9999,
+            zeros in 0_usize..3,
+            plus in proptest::bool::ANY,
+            spaces in 0_usize..2,
+        ) {
+            let greater = format!(
+                "Required if Samples per Pixel (0028,0002) has a Value greater than {limit}."
+            );
+            let equal = format!("Required if Samples per Pixel (0028,0002) is {limit}.");
+            let expected = (Truth::from(n > limit), Truth::from(n == limit));
+            let us = dataset(&[(tags::SAMPLES_PER_PIXEL, Vr::Us, &n.to_le_bytes())]);
+            let text = format!(
+                "{}{}{}{n}",
+                " ".repeat(spaces),
+                if plus { "+" } else { "" },
+                "0".repeat(zeros)
+            );
+            let mut text = text.into_bytes();
+            if text.len() % 2 == 1 {
+                text.push(b' ');
+            }
+            let is = dataset(&[(tags::SAMPLES_PER_PIXEL, Vr::Is, &text)]);
+            let fd = dataset(&[(tags::SAMPLES_PER_PIXEL, Vr::Fd, &f64::from(n).to_le_bytes())]);
+            for (vr, numbers) in [("US", &us), ("IS", &is), ("FD", &fd)] {
+                proptest::prop_assert_eq!(
+                    (evaluate(&greater, numbers), evaluate(&equal, numbers)),
+                    expected,
+                    "{}", vr
+                );
+            }
+        }
+
+        /// "and" and "or" join the truths of their clauses, whatever each gives.
+        #[test]
+        fn joined_clauses_give_the_joined_truths(
+            a in proptest::option::of(proptest::bool::ANY),
+            b in proptest::option::of(proptest::bool::ANY),
+        ) {
+            // A clause per attribute: true if YES, false if NO, unknown if absent.
+            let mut elements = Vec::new();
+            for (tag, value) in [(tags::GRAPHIC_FILLED, a), (tags::SHADOW_STYLE, b)] {
+                if let Some(value) = value {
+                    elements.push((tag, Vr::Cs, if value { &b"Y "[..] } else { b"N " }));
+                }
+            }
+            let data = dataset(&elements);
+            let truth = |value: Option<bool>| value.map_or(Truth::Unknown, Truth::from);
+            let (a, b) = (truth(a), truth(b));
+            for (joint, expected) in [("and", a.and(b)), ("or", a.or(b))] {
+                let condition = format!(
+                    "Required if Graphic Filled (0070,0024) is Y {joint} Shadow Style (0070,0244) \
+                     is Y."
+                );
+                proptest::prop_assert_eq!(evaluate(&condition, &data), expected, "{}", joint);
+            }
+        }
+    }
+
+    #[test]
+    fn non_zero_reads_each_numeric_vr() {
+        let wedges = "Required if Number of Wedges (300A,00D0) is non-zero.";
+        let present = "Required if Number of Wedges (300A,00D0) is present and has a non-zero \
+                       value.";
+        let number = |vr: Vr, value: &[u8]| dataset(&[(tags::NUMBER_OF_WEDGES, vr, value)]);
+        for (vr, value, truth) in [
+            (Vr::Is, &b"0 "[..], Truth::False),
+            (Vr::Is, b"2 ", Truth::True),
+            (Vr::Us, &[0, 0], Truth::False),
+            (Vr::Ss, &(-1_i16).to_le_bytes(), Truth::True),
+            (Vr::Ul, &1_u32.to_le_bytes(), Truth::True),
+            (Vr::Sl, &0_i32.to_le_bytes(), Truth::False),
+            (Vr::Uv, &u64::MAX.to_le_bytes(), Truth::True),
+            (Vr::Sv, &0_i64.to_le_bytes(), Truth::False),
+            (Vr::Fl, &0.5_f32.to_le_bytes(), Truth::True),
+            (Vr::Fd, &0.0_f64.to_le_bytes(), Truth::False),
+            (Vr::Fd, &f64::NAN.to_le_bytes(), Truth::Unknown),
+            (Vr::Ob, &[1], Truth::Unknown),
+            (Vr::Cs, b"2", Truth::Unknown),
+        ] {
+            assert_eq!(
+                evaluate(wedges, &number(vr, value)),
+                truth,
+                "{vr} {value:?}"
+            );
+        }
+        assert_eq!(
+            evaluate(wedges, &number(Vr::Is, b"")),
+            Truth::False,
+            "empty"
+        );
+        assert_eq!(evaluate(wedges, &Dataset::new()), Truth::Unknown);
+        assert_eq!(evaluate(present, &Dataset::new()), Truth::False);
+        assert_eq!(evaluate(present, &number(Vr::Is, b"1")), Truth::True);
+        // Several values, without an index: not known which.
+        assert_eq!(
+            evaluate(wedges, &number(Vr::Is, b"0\\1")),
+            Truth::Unknown,
+            "two values"
+        );
+    }
+
+    #[test]
+    fn uids_compare_without_padding() {
+        let mr = dcmkit_dictionary::uids::LEGACY_CONVERTED_ENHANCED_MR_IMAGE_STORAGE;
+        let condition = format!(
+            "Required if SOP Class UID (0008,0016) is not \"{mr}\" (Legacy Converted MR Image \
+             Storage). May be present otherwise."
+        );
+        let sop_class = |value: &[u8]| dataset(&[(tags::SOP_CLASS_UID, Vr::Ui, value)]);
+        let mut padded = mr.as_bytes().to_vec();
+        padded.push(0);
+        assert_eq!(evaluate(&condition, &sop_class(&padded)), Truth::False);
+        assert_eq!(
+            evaluate(&condition, &sop_class(mr.as_bytes())),
+            Truth::False
+        );
+        let ct = dcmkit_dictionary::uids::CT_IMAGE_STORAGE;
+        assert_eq!(evaluate(&condition, &sop_class(ct.as_bytes())), Truth::True);
+        assert_eq!(
+            evaluate(&condition, &sop_class(format!("{mr}.1\0").as_bytes())),
+            Truth::True,
+            "a UID that starts with it"
+        );
+        assert!(read(&condition).is_some_and(|c| c.may_be_present_otherwise));
+        // A list of UIDs with their names.
+        let either = format!(
+            "Required if SOP Class UID (0008,0016) equals \"{mr}\" (Legacy Converted MR Image \
+             Storage) or \"{ct}\" (CT Image Storage). May be present otherwise."
+        );
+        assert_eq!(evaluate(&either, &sop_class(ct.as_bytes())), Truth::True);
+        // A UID compared with a code, or a code with a UID: not known.
+        let cs = dataset(&[(tags::SOP_CLASS_UID, Vr::Cs, b"CT")]);
+        assert_eq!(evaluate(&condition, &cs), Truth::Unknown);
+    }
+
+    #[test]
+    fn tags_compare_with_the_values_of_at() {
+        let frame_time = "Required if Frame Increment Pointer (0028,0009) points to Frame Time \
+                          (0018,1063).";
+        let module = "Required if Frame Increment Pointer (0028,0009) is Frame Time (0018,1063) \
+                      or Frame Time Vector (0018,1065)";
+        let pointer = |tags: &[Tag]| {
+            let bytes: Vec<u8> = tags
+                .iter()
+                .flat_map(|tag| [tag.group.to_le_bytes(), tag.element.to_le_bytes()])
+                .flatten()
+                .collect();
+            dataset(&[(tags::FRAME_INCREMENT_POINTER, Vr::At, &bytes)])
+        };
+        let time = pointer(&[tags::FRAME_TIME]);
+        let vector = pointer(&[tags::FRAME_TIME_VECTOR]);
+        let both = pointer(&[tags::SLICE_LOCATION_VECTOR, tags::FRAME_TIME]);
+        assert_eq!(evaluate(frame_time, &time), Truth::True);
+        assert_eq!(evaluate(frame_time, &vector), Truth::False);
+        assert_eq!(
+            evaluate(frame_time, &both),
+            Truth::True,
+            "any of its values"
+        );
+        assert_eq!(evaluate(module, &time), Truth::True);
+        assert_eq!(evaluate(module, &vector), Truth::True);
+        assert_eq!(evaluate(module, &both), Truth::Unknown, "two values");
+        let includes = "Required if the Value of Frame Increment Pointer (0028,0009) includes the \
+                        Tag for Rotation Vector (0054,0050). See Section C.8.4.8.1.5 for \
+                        specialization.";
+        assert_eq!(
+            evaluate(
+                includes,
+                &pointer(&[tags::FRAME_TIME, tags::ROTATION_VECTOR])
+            ),
+            Truth::True
+        );
+    }
+
+    #[test]
+    fn has_a_value_reads_the_value() {
+        let condition = "Required if Delivery Rate (300A,063D) is present and has a Value.";
+        let rate = |value: &[u8]| dataset(&[(tags::DELIVERY_RATE, Vr::Fd, value)]);
+        assert_eq!(
+            evaluate(condition, &rate(&1.0_f64.to_le_bytes())),
+            Truth::True
+        );
+        assert_eq!(evaluate(condition, &rate(b"")), Truth::False);
+        assert_eq!(evaluate(condition, &Dataset::new()), Truth::False);
+        let material = "Required if Material ID (300A,00E1) is non-zero length.";
+        let id = |value: &[u8]| dataset(&[(tags::MATERIAL_ID, Vr::Sh, value)]);
+        assert_eq!(evaluate(material, &id(b"LEAD")), Truth::True);
+        assert_eq!(
+            evaluate(material, &id(b"  ")),
+            Truth::False,
+            "padding alone"
+        );
+    }
+
+    #[test]
+    fn codes_may_carry_their_meaning() {
+        let condition = "Required if Conversion Type (0008,0064) is DF (Digitized Film).";
+        let conversion = |value: &[u8]| dataset(&[(tags::CONVERSION_TYPE, Vr::Cs, value)]);
+        assert_eq!(evaluate(condition, &conversion(b"DF")), Truth::True);
+        assert_eq!(evaluate(condition, &conversion(b"SD")), Truth::False);
+    }
+
+    #[test]
+    fn more_wordings_of_the_value_tests() {
+        let organization =
+            |value: &[u8]| dataset(&[(tags::DIMENSION_ORGANIZATION_TYPE, Vr::Cs, value)]);
+        let absent_or_not = "Required if Dimension Organization Type (0020,9311) is absent or not \
+                             TILED_FULL. May be present otherwise.";
+        assert_eq!(evaluate(absent_or_not, &Dataset::new()), Truth::True);
+        assert_eq!(evaluate(absent_or_not, &organization(b"3D")), Truth::True);
+        assert_eq!(
+            evaluate(absent_or_not, &organization(b"TILED_FULL")),
+            Truth::False
+        );
+        let aperture = "Required if Imaging Aperture Specification Type (3002,0115) does not have \
+                        a Value of OPEN.";
+        let specification =
+            |value: &[u8]| dataset(&[(tags::IMAGING_APERTURE_SPECIFICATION_TYPE, Vr::Cs, value)]);
+        assert_eq!(evaluate(aperture, &specification(b"OPEN")), Truth::False);
+        assert_eq!(evaluate(aperture, &specification(b"BEAM")), Truth::True);
+        // "the <Name>".
+        let mask = "Required if the Mask Operation (0028,6101) is AVG_SUB.";
+        let operation = dataset(&[(tags::MASK_OPERATION, Vr::Cs, b"AVG_SUB ")]);
+        assert_eq!(evaluate(mask, &operation), Truth::True);
+        // "is empty": present without a value; absent, not known.
+        let empty = "Required if Measured Value Sequence (0040,A300) is empty.";
+        let mut none = Dataset::new();
+        none.insert(DataElement::sequence(
+            tags::MEASURED_VALUE_SEQUENCE,
+            Vec::new(),
+        ));
+        assert_eq!(evaluate(empty, &none), Truth::True);
+        let mut one = Dataset::new();
+        one.insert(DataElement::sequence(
+            tags::MEASURED_VALUE_SEQUENCE,
+            vec![Dataset::new()],
+        ));
+        assert_eq!(evaluate(empty, &one), Truth::False);
+        assert_eq!(evaluate(empty, &Dataset::new()), Truth::Unknown);
+    }
+
+    #[test]
+    fn a_code_sequence_that_is_a_coded_entry_has_an_item_of_it() {
+        let assertion = tags::ASSERTION_CODE_SEQUENCE;
+        let condition = "Required if Assertion Code Sequence (0044,0101) is PS3.16 DCM_128604 or \
+                         PS3.16 DCM_128624.";
+        assert_eq!(
+            evaluate(condition, &coded(assertion, &[("128624", "DCM")])),
+            Truth::True
+        );
+        assert_eq!(
+            evaluate(condition, &coded(assertion, &[("128603", "DCM")])),
+            Truth::False
+        );
+        let device = tags::DEVICE_TYPE_CODE_SEQUENCE;
+        for condition in [
+            "Required if Device Type Code Sequence (3010,002E) contains Coded Entry Value PS3.16 \
+             DCM_130333.",
+            "Required if Device Type Code Sequence (3010,002E) contains either PS3.16 DCM_130331 \
+             or PS3.16 DCM_130333.",
+        ] {
+            assert_eq!(
+                evaluate(condition, &coded(device, &[("130333", "DCM")])),
+                Truth::True,
+                "{condition}"
+            );
+        }
+    }
+
+    /// The context of a sequence item, a level that lists `of_level`, in `root`, an IOD whose
+    /// modules list `top_level` at their top level, among them the module `module` with `lists`
+    /// there, present as `present`.
+    struct Item<'x> {
+        of_level: &'x [Tag],
+        top_level: &'x [Tag],
+        module: ModuleRef<'static>,
+        lists: &'x [Tag],
+        present: Truth,
+    }
+
+    impl Modules for Item<'_> {
+        fn present(&self, module: ModuleRef<'_>) -> Truth {
+            if module == self.module {
+                self.present
+            } else {
+                Truth::Unknown
+            }
+        }
+        fn lists(&self, module: ModuleRef<'_>, tag: Tag) -> bool {
+            module == self.module && self.lists.contains(&tag)
+        }
+    }
+
+    impl Item<'_> {
+        fn evaluate(&self, condition: &str, here: &Dataset<'_>, root: &Dataset<'_>) -> Truth {
+            let context = Context {
+                here,
+                is_of_level: &|tag| self.of_level.contains(&tag),
+                root,
+                is_top_level: &|tag| self.top_level.contains(&tag),
+                modules: self,
+            };
+            read(condition).map_or(Truth::Unknown, |c| c.evaluate(&context))
+        }
+    }
+
+    const ITEM: Item<'static> = Item {
+        of_level: &[tags::IMAGE_TYPE, tags::FRAME_TYPE],
+        top_level: &[
+            tags::SOP_CLASS_UID,
+            tags::PIXEL_PRESENTATION,
+            tags::PERFORMED_PROTOCOL_CODE_SEQUENCE,
+        ],
+        module: ModuleRef::Name("Photoacoustic Image Module"),
+        lists: &[tags::PIXEL_PRESENTATION],
+        present: Truth::True,
+    };
+
+    #[test]
+    fn an_attribute_of_another_level_is_read_where_the_text_says() {
+        let mr = dcmkit_dictionary::uids::LEGACY_CONVERTED_ENHANCED_MR_IMAGE_STORAGE;
+        let root = dataset(&[
+            (tags::SOP_CLASS_UID, Vr::Ui, format!("{mr}\0").as_bytes()),
+            (tags::PIXEL_PRESENTATION, Vr::Cs, b"COLOR "),
+        ]);
+        let item = dataset(&[(tags::FRAME_TYPE, Vr::Cs, b"ORIGINAL\\PRIMARY")]);
+        // A top-level attribute of the IOD, named in an item, is read at the top level.
+        let legacy = format!(
+            "Required if Frame Type (0008,9007) Value 1 is ORIGINAL and SOP Class UID (0008,0016) \
+             is not \"{mr}\" (Legacy Converted MR Image Storage), may be present otherwise."
+        );
+        assert_eq!(ITEM.evaluate(&legacy, &item, &root), Truth::False);
+        assert_eq!(
+            ITEM.evaluate(&legacy, &item, &Dataset::new()),
+            Truth::Unknown
+        );
+        // One neither of the level nor at the top level: unknown, though absent here.
+        let other = "Required if Modality (0008,0060) is not present.";
+        assert_eq!(ITEM.evaluate(other, &item, &root), Truth::Unknown);
+        // "in the <Name> Module": at the top level, when the module lists it there.
+        let module = "Required if Pixel Presentation (0008,9205) in the Photoacoustic Image Module \
+                      equals COLOR";
+        assert_eq!(ITEM.evaluate(module, &item, &root), Truth::True);
+        let unlisted = "Required if Pixel Presentation (0008,9205) in the Section C.8.13.1 equals \
+                        COLOR or MIXED.";
+        assert_eq!(ITEM.evaluate(unlisted, &item, &root), Truth::Unknown);
+        // "at the image level": at the top level.
+        let image = "Required if Pixel Presentation (0008,9205) at the image level equals COLOR or \
+                     MIXED.";
+        assert_eq!(ITEM.evaluate(image, &item, &root), Truth::True);
+        // "within <Sequence>": any item of the sequence, found as any attribute.
+        let within = "Required if Content Item Modifier Sequence (0040,0441) within Performed \
+                      Protocol Code Sequence (0040,0260) contains an Item with the value \
+                      (261004008, SCT, \"Diagnostic\") . May be present otherwise.";
+        let mut protocol = Dataset::new();
+        protocol.insert(DataElement::sequence(
+            tags::PERFORMED_PROTOCOL_CODE_SEQUENCE,
+            vec![
+                coded(tags::CONTENT_ITEM_MODIFIER_SEQUENCE, &[("1", "SCT")]),
+                coded(
+                    tags::CONTENT_ITEM_MODIFIER_SEQUENCE,
+                    &[("261004008", "SCT")],
+                ),
+            ],
+        ));
+        assert_eq!(ITEM.evaluate(within, &item, &protocol), Truth::True);
+        let mut screening = Dataset::new();
+        screening.insert(DataElement::sequence(
+            tags::PERFORMED_PROTOCOL_CODE_SEQUENCE,
+            vec![coded(
+                tags::CONTENT_ITEM_MODIFIER_SEQUENCE,
+                &[("360156006", "SCT")],
+            )],
+        ));
+        assert_eq!(ITEM.evaluate(within, &item, &screening), Truth::False);
+        assert_eq!(ITEM.evaluate(within, &item, &root), Truth::Unknown);
+    }
+
+    #[test]
+    fn module_conditions_read_the_modules_of_the_iod() {
+        let present = "Required if the Photoacoustic Image Module is present";
+        let absent = "Required if the Photoacoustic Image Module is not present";
+        let empty = Dataset::new();
+        for (state, truth) in [
+            (Truth::True, Truth::True),
+            (Truth::False, Truth::False),
+            (Truth::Unknown, Truth::Unknown),
+        ] {
+            let item = Item {
+                present: state,
+                ..ITEM
+            };
+            assert_eq!(item.evaluate(present, &empty, &empty), truth);
+            assert_eq!(item.evaluate(absent, &empty, &empty), !truth);
+        }
+        let section = "Required if Section C.10.5 is present.";
+        let item = Item {
+            module: ModuleRef::Section("C.10.5"),
+            ..ITEM
+        };
+        assert_eq!(item.evaluate(section, &empty, &empty), Truth::True);
+        assert_eq!(
+            read("Required if the Section C.7.6.11 or Section C.7.6.15 is present.")
+                .map(|c| c.expression),
+            Some(Expression::Any(vec![
+                Expression::Clause(
+                    Subject::Module(ModuleRef::Section("C.7.6.11")),
+                    Test::Present
+                ),
+                Expression::Clause(
+                    Subject::Module(ModuleRef::Section("C.7.6.15")),
+                    Test::Present
+                ),
+            ]))
+        );
+        // A module has no value.
+        assert_eq!(read("Required if Section C.10.5 is YES."), None);
+    }
+
+    #[test]
+    fn within_a_sequence_only_tests_that_hold_on_an_item_are_read() {
+        // Covers: REQ-VAL-0003
+        let within = |test: &str| {
+            format!(
+                "Required if Code Value (0008,0100) within Performed Protocol Code Sequence \
+                 (0040,0260) {test}."
+            )
+        };
+        for test in [
+            "is present",
+            "has a Value",
+            "is ABC",
+            "is non-zero",
+            "is greater than 1",
+        ] {
+            assert!(read(&within(test)).is_some(), "{test}");
+        }
+        for test in [
+            "is not present",
+            "is absent",
+            "is empty",
+            "is not ABC",
+            "is absent or not ABC",
+            "is absent or has the Value ABC",
+        ] {
+            assert!(read(&within(test)).is_none(), "{test}");
+        }
+        // An item that does not hold and one that is unknown: unknown.
+        let mut protocol = Dataset::new();
+        protocol.insert(DataElement::sequence(
+            tags::PERFORMED_PROTOCOL_CODE_SEQUENCE,
+            vec![
+                dataset(&[(tags::CODE_VALUE, Vr::Sh, b"XYZ")]),
+                Dataset::new(),
+            ],
+        ));
+        assert_eq!(evaluate(&within("is ABC"), &protocol), Truth::Unknown);
+    }
+
+    #[test]
+    fn no_value_is_none_of_the_values_and_no_number() {
+        // Covers: REQ-VAL-0003
+        let empty = dataset(&[(tags::NUMBER_OF_WEDGES, Vr::Is, b"")]);
+        for (test, truth) in [
+            ("is not 0", Truth::True),
+            ("is 0", Truth::False),
+            ("is not zero", Truth::False),
+            ("is non-zero", Truth::False),
+            ("is zero", Truth::False),
+        ] {
+            let condition = format!("Required if Number of Wedges (300A,00D0) {test}.");
+            assert_eq!(evaluate(&condition, &empty), truth, "{test}");
+        }
     }
 
     #[test]
@@ -916,24 +2602,29 @@ mod tests {
             (tags::VALUE_TYPE, Vr::Cs, b"CODE"),
             (tags::GRAPHIC_TYPE, Vr::Cs, b"CIRCLE"),
             (tags::SAMPLES_PER_PIXEL, Vr::Us, &[3, 0]),
+            (tags::IMAGE_TYPE, Vr::Cs, b"ORIGINAL\\PRIMARY"),
         ]);
         for condition in [
-            // More than one clause.
-            "Required if Graphic Filled (0070,0024) equals Y and Value Type (0040,A040) is CODE.",
-            "Required if Graphic Filled (0070,0024) equals Y or Value Type (0040,A040) is CODE.",
-            "Required if Graphic Type (0070,0023) is CIRCLE, and Graphic Filled (0070,0024) is Y.",
-            "Required if Graphic Filled (0070,0024) is present and Value Type (0040,A040) is CODE.",
+            // None of the values of any value: one value, or every value?
+            "Required if any Value of Image Type (0008,0008) is not DERIVED.",
+            "Required if a Value of Image Type (0008,0008) is absent or not DERIVED.",
+            // And and or mixed without commas.
+            "Required if Graphic Filled (0070,0024) equals Y and Value Type (0040,A040) is CODE or \
+             Graphic Type (0070,0023) is CIRCLE.",
+            // A list of subjects without a test, or with a comma alone.
+            "Required if Graphic Filled (0070,0024) and Value Type (0040,A040).",
+            "Required if Graphic Filled (0070,0024), Value Type (0040,A040) are present.",
+            "Required if Graphic Filled (0070,0024) and Value Type (0040,A040) or Graphic Type \
+             (0070,0023) are present.",
             // No test of the forms read.
-            "Required if Graphic Filled (0070,0024) is greater than 1.",
-            "Required if Samples per Pixel (0028,0002) has a Value greater than 1.",
-            "Required if Samples per Pixel (0028,0002) is non-zero.",
             "Required if Graphic Filled (0070,0024) is not present or has the Value Y.",
-            "Required if Graphic Type (0070,0023) is A (Anterior).",
-            "Required if Graphic Type (0070,0023) is \"1.2.3.4\".",
-            "Required if Graphic Type (0070,0023), Value 1 is CIRCLE.",
+            "Required if Graphic Type (0070,0023) is A (Anterior (front)).",
+            "Required if Graphic Type (0070,0023): Value 1 is CIRCLE.",
             "Required if Graphic Type (0070,0023) Value 0 is CIRCLE.",
+            "Required if Samples per Pixel (0028,0002) is greater than many.",
             // A second sentence, or a period at the end of the clause.
-            "Required if Graphic Filled (0070,0024) equals Y. See Section C.10.5.",
+            "Required if Graphic Filled (0070,0024) equals Y. Shall be one.",
+            "Required if Graphic Filled (0070,0024) equals Y. See Section C.10.5. Or not.",
             "Required if Graphic Filled (0070,0024) equals Y..",
             // A name that is not the tag's, or no tag.
             "Required if Graphic Fill (0070,0024) equals Y.",
@@ -941,9 +2632,12 @@ mod tests {
             "Required if Graphic Filled (0070,00G4) equals Y.",
             "Required if Graphic Filled (0070,0024 equals Y.",
             // Another lead, or other text.
-            "Shall be present if Graphic Filled (0070,0024) equals Y.",
+            "Shall not be present if Graphic Filled (0070,0024) equals Y.",
             "if a Modality LUT is to be applied to referenced image(s).",
             "",
+            // A module that is no name.
+            "Required if the lower-case Module is present.",
+            "Required if Section 5 is present.",
             // Coded entries the form does not read: in a nested sequence, or of no code.
             "Required if Concept Name Code Sequence (0040,A043) within Value Type (0040,A040) \
              contains an Item with the value (1, SCT, \"x\").",
@@ -958,13 +2652,11 @@ mod tests {
         }
     }
 
-    /// The forms the evaluator reads, counted over the distinct condition texts of the tables:
-    /// a new edition that rewords a condition changes the counts here rather than going unknown
-    /// silently. Each text read by its own is there word for word.
-    #[test]
-    fn the_conditions_read_are_counted() {
+    /// The distinct condition texts of the tables, by kind: of attributes, inclusions and
+    /// modules.
+    fn table_conditions() -> std::collections::BTreeSet<(&'static str, &'static str)> {
         use dcmkit_iod::{Entry, Usage, iods};
-        use std::collections::{BTreeMap, BTreeSet, HashSet};
+        use std::collections::{BTreeSet, HashSet};
 
         /// The distinct condition texts of attributes and inclusions under `entries`, by kind.
         fn walk(
@@ -991,6 +2683,7 @@ mod tests {
                 }
             }
         }
+
         let mut seen = HashSet::new();
         let mut conditions = BTreeSet::new();
         for iod in iods() {
@@ -1003,52 +2696,118 @@ mod tests {
                 }
             }
         }
+        conditions
+    }
+
+    /// The form of one clause, for the counts.
+    fn clause(subject: &Subject<'_>, test: &Test<'_>) -> &'static str {
+        match (subject, test) {
+            (Subject::Module(_), _) => "module",
+            (
+                Subject::Attribute {
+                    at: At::Within(_) | At::Module(_) | At::Root,
+                    ..
+                },
+                _,
+            ) => "elsewhere",
+            (_, Test::Present) => "present",
+            (_, Test::Absent) => "absent",
+            (_, Test::HasValue | Test::NoValue) => "has a value",
+            (_, Test::Compare { .. }) => "number",
+            (_, Test::Codes(_)) => "contains an item",
+            (_, Test::Values { values, .. })
+                if values.iter().any(|v| matches!(v, Literal::Uid(_))) =>
+            {
+                "uid"
+            }
+            (_, Test::Values { values, .. })
+                if values.iter().any(|v| matches!(v, Literal::Tag(_))) =>
+            {
+                "tag"
+            }
+            (
+                Subject::Attribute {
+                    index: Index::Any, ..
+                },
+                _,
+            ) => "any value is",
+            (_, Test::Values { negated: true, .. }) => "is not",
+            (
+                _,
+                Test::Values {
+                    absent: Truth::False,
+                    ..
+                },
+            ) => "is present and has",
+            (
+                _,
+                Test::Values {
+                    absent: Truth::True,
+                    ..
+                },
+            ) => "is absent or has",
+            (_, Test::Values { values, .. }) if values.len() > 1 => "is one of",
+            (_, Test::Values { .. }) => "is",
+        }
+    }
+
+    /// The forms the evaluator reads, counted over the distinct condition texts of the tables:
+    /// a new edition that rewords a condition changes the counts here rather than going unknown
+    /// silently. Each text read by its own is there word for word.
+    #[test]
+    fn the_conditions_read_are_counted() {
+        use std::collections::BTreeMap;
+
+        let conditions = table_conditions();
         assert!(conditions.contains(&("inclusion", BY_VALUE)));
         assert!(conditions.contains(&("inclusion", NOT_STOW_RS_METADATA)));
 
         let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
         for &(kind, condition) in &conditions {
-            let form = match read(condition).map(|c| c.test) {
+            let form = match read(condition).map(|c| c.expression) {
                 None => "unknown",
-                Some(Test::Always) => "policy",
-                Some(Test::Present(_)) => "present",
-                Some(Test::Absent(_)) => "absent",
-                Some(Test::Values { negated: true, .. }) => "is not",
-                Some(Test::Values {
-                    absent: Truth::False,
-                    ..
-                }) => "is present and has",
-                Some(Test::Values {
-                    absent: Truth::True,
-                    ..
-                }) => "is absent or has",
-                Some(Test::Values { values, .. }) if values.len() > 1 => "is one of",
-                Some(Test::Values { .. }) => "is",
-                Some(Test::Codes { .. }) => "contains an item",
+                Some(Expression::Always) => "policy",
+                Some(Expression::Clause(subject, test)) => clause(&subject, &test),
+                Some(Expression::All(_)) => "and",
+                Some(Expression::Any(_)) => "or",
             };
             *counts.entry((kind, form)).or_default() += 1;
         }
         let expected: BTreeMap<(&str, &str), usize> = [
-            (("attribute", "present"), 59),
-            (("attribute", "absent"), 74),
-            (("attribute", "is"), 179),
-            (("attribute", "is one of"), 37),
-            (("attribute", "is not"), 5),
-            (("attribute", "is present and has"), 12),
+            (("attribute", "present"), 62),
+            (("attribute", "absent"), 79),
+            (("attribute", "has a value"), 12),
+            (("attribute", "is"), 191),
+            (("attribute", "is one of"), 42),
+            (("attribute", "is not"), 13),
+            (("attribute", "is present and has"), 13),
             (("attribute", "is absent or has"), 2),
-            (("attribute", "contains an item"), 10),
-            (("attribute", "unknown"), 810),
+            (("attribute", "any value is"), 4),
+            (("attribute", "number"), 26),
+            (("attribute", "uid"), 13),
+            (("attribute", "tag"), 19),
+            (("attribute", "contains an item"), 20),
+            (("attribute", "elsewhere"), 4),
+            (("attribute", "module"), 1),
+            (("attribute", "and"), 113),
+            (("attribute", "or"), 22),
+            (("attribute", "unknown"), 552),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
             (("inclusion", "policy"), 1),
             (("inclusion", "unknown"), 1),
-            (("module", "is"), 16),
+            (("module", "is"), 18),
             (("module", "is one of"), 4),
             (("module", "is not"), 1),
             (("module", "is present and has"), 4),
             (("module", "is absent or has"), 1),
-            (("module", "unknown"), 109),
+            (("module", "tag"), 1),
+            (("module", "elsewhere"), 5),
+            (("module", "module"), 6),
+            (("module", "and"), 1),
+            (("module", "or"), 2),
+            (("module", "unknown"), 92),
         ]
         .into_iter()
         .collect();
