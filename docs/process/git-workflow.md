@@ -80,7 +80,8 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
 - **Every PR runs all of CI**, in parallel, with nothing behind a label (#214): the static checks,
   the tests with coverage and the conformance corpus with DCMTK parity and interop
   (`.github/workflows/ci.yml`), and the tests on Windows, macOS and ARM64 Linux (`cross.yml`).
-  A PR touching the fuzz targets also gets a short fuzz run (`hardening.yml`).
+  A PR touching the fuzz targets also gets a short fuzz run (`hardening.yml`). A `cross.yml` job
+  that GitHub could not give a runner is re-run automatically (`rerun-unacquired.yml`, #339).
 - **Miri** runs monthly, on demand, and after `Cargo.lock` changes on `main`, never on a PR
   (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
