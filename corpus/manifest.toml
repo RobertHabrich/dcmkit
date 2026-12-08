@@ -2955,8 +2955,9 @@ source = "gdcm"
 path = "GE_DLX-8-MONO2-PrivateSyntax.dcm"
 sha256 = "f0d94c193a26133fa8c0976c1a1503f87145c2ebe54265d3a3285d801e7ac8bd"
 class = "bad"
-note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); its data set in GE's private Implicit VR Big Endian transfer syntax 1.2.840.113619.5.2, which is not supported."
-expect = { parse = { error = "UnsupportedTransferSyntax", issue = 262 }, validate = ["V0101", "V0103"] }
+transfer_syntax = "1.2.840.113619.5.2"
+note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); its data set in GE's private transfer syntax 1.2.840.113619.5.2 (PS3.5 §10), at times called Implicit VR Big Endian, which it is not: Implicit VR Little Endian with its Pixel Data in big-endian 16-bit words, as DCMTK reads it too."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "gdcm/GE_GENESIS-16-MONO2-Uncompressed-UnusualVR.dcm"
@@ -3763,8 +3764,9 @@ source = "gdcm"
 path = "PrivateGEImplicitVRBigEndianTransferSyntax16Bits.dcm"
 sha256 = "46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03"
 class = "bad"
-note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); its data set in GE's private Implicit VR Big Endian transfer syntax 1.2.840.113619.5.2, which is not supported."
-expect = { parse = { error = "UnsupportedTransferSyntax", issue = 262 }, validate = ["V0101", "V0103"] }
+transfer_syntax = "1.2.840.113619.5.2"
+note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); its data set in GE's private transfer syntax 1.2.840.113619.5.2 (PS3.5 §10), at times called Implicit VR Big Endian, which it is not: Implicit VR Little Endian with its Pixel Data in big-endian 16-bit words, as DCMTK reads it too."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0102", "V0302"] }
 
 [[file]]
 id = "gdcm/RLEDebianBug816607Orig.dcm"

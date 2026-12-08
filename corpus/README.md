@@ -46,7 +46,7 @@ an immutable revision and records the publisher's terms. Each file has:
 | `sha256` | of the file as tested, after unpacking; the same content is listed only once |
 | `class` | `good` — conformant, every harness should succeed; `bad` — knowingly non-conformant |
 | `read` | `"part10"` (the default) — strict `read_file`; `"raw"` — no Part-10 header: read with `ReadOptions::allow_raw`, the encoding inferred (REQ-PARSE-0007) |
-| `transfer_syntax` | keyword (PS3.6 Table A-1) the file must declare; required when it parses |
+| `transfer_syntax` | keyword (PS3.6 Table A-1) the file must declare, or the UID of a private one the library supports (PS3.5 §10); required when it parses |
 | `features` | free-form tags for selecting subsets |
 | `note` | why the file is here, or what is wrong with it |
 | `expect.parse` | `"ok"`, or `{ error = "<variant path>", issue = N }` |
@@ -207,8 +207,8 @@ their Relationship Type, Value Type and concept name, which no row of Table E.1-
 A refusal passes only for a file `REFUSED` in `corpus/harness/src/deid.rs` lists, with the
 `DeidError` variant and the reason: the DICOMDIRs, which are rebuilt from the de-identified files
 rather than de-identified; files that reading stops in at a defect, whose rest the edit would
-copy unseen; and files the edit does not take (a private transfer syntax, a bare data set whose
-encoding does not infer). A listed file that is de-identified fails, so the list stays current.
+copy unseen; and files the edit does not take (a bare data set whose encoding does not infer, or
+is no encoding of PS3.5). A listed file that is de-identified fails, so the list stays current.
 
 ## Validation categories
 
