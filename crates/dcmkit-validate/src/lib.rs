@@ -25,6 +25,10 @@
 //! a Type 1 attribute absent or empty, a Type 2 attribute absent. The conditions of Type 1C and
 //! 2C attributes and of Conditional modules are the standard's text, not evaluated: an absent
 //! conditional attribute or module is reported as an unverified condition, of severity info. The
+//! data set holds a Conditional or User Option module, by this validator's policy, when it holds
+//! an attribute of the module that no other module of the IOD lists: Rows (0028,0010), say, which
+//! the Image Pixel and the Floating Point Image Pixel Modules both list, says nothing about which
+//! of them is there (PS3.3 Table A.75-1). The
 //! rules and their numbers are listed at [`Rule`]; the details of the presence checks are those
 //! of the rules' documentation.
 //!
@@ -72,10 +76,10 @@
 //! attribute that several modules list is checked against the lists of each, and is reported
 //! once per rule. Lists PS3.3 gives under a condition are not in the tables, and are not checked
 //! (see `src/generated/UNPARSED.md` of `dcmkit-iod`). By this validator's policy, a Conditional or
-//! User Option module whose presence rests on attributes other modules of the IOD list too has its
-//! lists left unchecked, and an attribute that two rows of one module describe in the same data
-//! set or item (the macros of the value types of an SR content item, whose conditions the tables
-//! do not keep) is reported only if its value breaches the lists of each.
+//! User Option module that holds only attributes other modules of the IOD list too is not held,
+//! so its lists are not checked; and an attribute that two rows of one module describe in the
+//! same data set or item (the macros of the value types of an SR content item, whose conditions
+//! the tables do not keep) is reported only if its value breaches the lists of each.
 //!
 //! Not checked yet: an attribute of a module the IOD does not include.
 //!

@@ -9,9 +9,14 @@
 //!
 //! A Conditional or User Option module **counts as present** when at least one of its top-level
 //! attributes (macro inclusions expanded, outside any sequence item) is in the data set and no
-//! Mandatory module of the same IOD lists that attribute at its top level too. An attribute both
-//! share, such as one of the General Image Module's that a modality module repeats, says nothing
-//! about the optional module.
+//! other module of the same IOD lists that attribute at its top level too. An attribute two
+//! modules share says nothing about which of them is there: one of the General Image Module's
+//! that a modality module repeats, or Rows (0028,0010) and Bits Allocated (0028,0100), which the
+//! Image Pixel, the Floating Point and the Double Floating Point Image Pixel Modules all list,
+//! each Conditional on the kind of pixels in the Parametric Map IOD (PS3.3 Table A.75-1), only
+//! one of them applying. A module all of whose top-level attributes other modules list too thus
+//! never counts as present. This is a policy of this validator, which does not evaluate the
+//! conditions (PS3.3 §A.1.3.2): it keeps a module the data set does not hold from being checked.
 //!
 //! In a checked module, by type (PS3.5 §7.4):
 //! - Type 1 absent: [`Rule::TypeOneAbsent`]; present without a value: [`Rule::TypeOneEmpty`].
@@ -37,15 +42,14 @@
 //! Defined Terms too ([`enumerated`](crate::enumerated), REQ-VAL-0006), once the walk of the module
 //! is done: an attribute two rows of the module describe in the same data set or item is one of
 //! alternatives the tables do not keep the conditions of (#248), whose value need be in the lists
-//! of one row only. A Conditional or User Option module that counts as present only by attributes
-//! other modules of the IOD list too has its values not checked: the Floating Point and the Double
-//! Floating Point Image Pixel Modules (PS3.3 §C.7.6.24, §C.7.6.25) share Bits Allocated, and only
-//! the one whose Pixel Data is there applies. The policy leaves some lists of present modules
-//! unchecked too, where every attribute of the module that has lists is one another module of the
-//! IOD lists as well: Filter Type (0018,1160) of the X-Ray Filtration Module in the DX, MG and
-//! IO IODs; the lists of the RT Beams and RT Ion Beams Modules that their Salvage Record
-//! modules repeat; Mask Selection Mode (0028,9454); and Contrast/Bolus Ingredient Opaque
-//! (0018,9425) in the Legacy Converted Enhanced CT and MR Image IODs.
+//! of one row only. A Conditional or User Option module that holds only attributes other modules
+//! of the IOD list too does not count as present (above), so neither its presence nor its values
+//! are checked. Beyond those that share all with Mandatory modules, seven module uses are so left
+//! unchecked, presence and lists, until conditions are evaluated: the X-Ray Filtration Module (U)
+//! in the DX, MG and IO IODs; the Enhanced Contrast/Bolus Module (U) in the Legacy Converted
+//! Enhanced CT and MR Image IODs; and the RT Beams and RT Ion Beams Salvage Record Modules (C) in
+//! the RT Beams and RT Ion Beams Treatment Record IODs, whose Type 1 attributes, such as Primary
+//! Dosimeter Unit (300A,00B3) and Treatment Session Beam Sequence (3008,0020), go unchecked too.
 //!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
@@ -69,14 +73,6 @@ const MAX_DEPTH: usize = 256;
 /// Collects the findings about attribute and module presence in `dataset` against `iod`, until
 /// `found` is full.
 pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collector) {
-    let mandatory: HashSet<Tag> = iod
-        .modules
-        .iter()
-        .filter(|row| row.usage == Usage::Mandatory)
-        .flat_map(|row| row.module.flatten())
-        .filter(|flat| flat.depth == 0)
-        .map(|flat| flat.attribute.tag)
-        .collect();
     // How many modules of the IOD list each attribute at their top level.
     let mut listed: HashMap<Tag, usize> = HashMap::new();
     for row in iod.modules {
@@ -93,7 +89,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
         match row.usage {
             Usage::Mandatory => {}
             Usage::Conditional(condition) => {
-                if !is_present(module, &mandatory, dataset) {
+                if !is_present(module, &listed, dataset) {
                     let message = format!(
                         "The {} (PS3.3 §{}), Conditional in the {}, is absent; its condition was \
                          not evaluated: {condition}",
@@ -107,23 +103,16 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                 }
             }
             Usage::UserOption => {
-                if !is_present(module, &mandatory, dataset) {
+                if !is_present(module, &listed, dataset) {
                     continue;
                 }
             }
         }
-        // A Conditional or User Option module that holds no attribute of its own may count as
-        // present for attributes it shares with other optional modules alone, such as the
-        // Floating Point and the Double Floating Point Image Pixel Modules: its value lists are
-        // checked only when it holds one (see the module documentation above).
-        let values = row.usage == Usage::Mandatory
-            || top_level(module).any(|tag| listed.get(&tag) == Some(&1) && holds(dataset, tag));
         for delta in group_deltas(module, dataset) {
             let mut walk = Walk {
                 found: &mut *found,
                 module,
                 items: Vec::new(),
-                values,
                 pending: Vec::new(),
             };
             walk.entries(module.entries, dataset, delta, None, &mut Vec::new());
@@ -139,8 +128,6 @@ struct Walk<'f, 'd, 'a> {
     /// The items the walk is in, outermost first: the sequence's tag, the item's index, and the
     /// item's number in the collector once a finding needed it.
     items: Vec<(Tag, usize, Option<u32>)>,
-    /// Whether the values are checked against the module's value lists.
-    values: bool,
     /// The elements met whose rows have value lists, checked once the walk is done.
     pending: Vec<Pending<'d, 'a>>,
 }
@@ -263,7 +250,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         element: &'d DataElement<'a>,
         from: Option<&'static Macro>,
     ) {
-        if !self.values || attribute.values.is_empty() {
+        if attribute.values.is_empty() {
             return;
         }
         let key = (self.item_number(), tag);
@@ -524,9 +511,14 @@ fn holds(dataset: &Dataset<'_>, tag: Tag) -> bool {
 }
 
 /// Whether the module counts as present in `dataset` (see the module documentation):
-/// `mandatory` holds the top-level tags of the IOD's Mandatory modules.
-fn is_present(module: &'static Module, mandatory: &HashSet<Tag>, dataset: &Dataset<'_>) -> bool {
+/// `listed` holds how many modules of the IOD list each attribute at their top level: the module
+/// counts by the attributes it alone lists.
+fn is_present(
+    module: &'static Module,
+    listed: &HashMap<Tag, usize>,
+    dataset: &Dataset<'_>,
+) -> bool {
     top_level(module)
-        .filter(|tag| !mandatory.contains(tag))
+        .filter(|tag| listed.get(tag) == Some(&1))
         .any(|tag| holds(dataset, tag))
 }

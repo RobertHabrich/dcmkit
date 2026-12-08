@@ -324,6 +324,101 @@ fn an_attribute_a_mandatory_module_shares_does_not_make_a_module_present() {
     assert_eq!(single_frame, [Rule::UnverifiedModuleCondition]);
 }
 
+/// A Parametric Map data set (PS3.3 §A.75) with the attributes the Image Pixel, the Floating
+/// Point and the Double Floating Point Image Pixel Modules share, each Conditional on the kind of
+/// pixels (PS3.3 Table A.75-1), and Float Pixel Data, which only the Floating Point one lists.
+fn float_parametric_map() -> Dataset<'static> {
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::PARAMETRIC_MAP_STORAGE,
+    );
+    set(
+        &mut dataset,
+        tags::SOP_INSTANCE_UID,
+        "1.2.826.0.1.3680043.9.9999.2",
+    );
+    for (tag, value) in [
+        (tags::SAMPLES_PER_PIXEL, 1u16),
+        (tags::ROWS, 2),
+        (tags::COLUMNS, 2),
+        (tags::BITS_ALLOCATED, 32),
+    ] {
+        dataset.insert(DataElement::bytes(
+            tag,
+            Vr::Us,
+            value.to_le_bytes().to_vec(),
+        ));
+    }
+    set(
+        &mut dataset,
+        tags::PHOTOMETRIC_INTERPRETATION,
+        "MONOCHROME2",
+    );
+    dataset.insert(DataElement::bytes(
+        tags::FLOAT_PIXEL_DATA,
+        Vr::Of,
+        vec![0; 16],
+    ));
+    dataset
+}
+
+/// The rules of the findings of `report` in the module of `section`.
+fn in_section(report: &Report, section_of: &str) -> Vec<Rule> {
+    report
+        .findings
+        .iter()
+        .filter(|finding| section(finding) == Some(section_of))
+        .map(|finding| finding.rule)
+        .collect()
+}
+
+#[test]
+fn attributes_optional_modules_share_do_not_make_one_present() {
+    // Covers: REQ-VAL-0003
+    let report = validate(&float_parametric_map());
+    assert_eq!(report.iod.map(|iod| iod.name), Some("Parametric Map IOD"));
+    // Neither Bits Stored (0028,0101) of the Image Pixel Module nor Double Float Pixel Data
+    // (7FE0,0009) is required: both modules are reported as unverified conditions only.
+    assert_eq!(
+        in_section(&report, "C.7.6.3"),
+        [Rule::UnverifiedModuleCondition]
+    );
+    assert_eq!(
+        in_section(&report, "C.7.6.25"),
+        [Rule::UnverifiedModuleCondition]
+    );
+    // Bits Stored is Type 1C in the Parametric Map Image Module, Mandatory: its condition is
+    // reported, for information, and nothing more.
+    let bits_stored = one_at(&report, "(0028,0101)");
+    assert_eq!(bits_stored.rule, Rule::UnverifiedCondition);
+    assert_eq!(bits_stored.severity, Severity::Info);
+    // The Floating Point Image Pixel Module, which Float Pixel Data makes present, is checked.
+    assert!(
+        !in_section(&report, "C.7.6.24").contains(&Rule::UnverifiedModuleCondition),
+        "{:#?}",
+        report.findings
+    );
+}
+
+#[test]
+fn an_attribute_only_one_optional_module_lists_makes_it_present() {
+    // Covers: REQ-VAL-0003
+    // Pixel Representation (0028,0103) is the Image Pixel Module's alone: with it, the module is
+    // there, and its Bits Stored (0028,0101), Type 1, is missing.
+    let mut dataset = float_parametric_map();
+    dataset.insert(DataElement::bytes(
+        tags::PIXEL_REPRESENTATION,
+        Vr::Us,
+        vec![0, 0],
+    ));
+    let report = validate(&dataset);
+    let bits_stored = one_at(&report, "(0028,0101)");
+    assert_eq!(bits_stored.rule, Rule::TypeOneAbsent);
+    assert_eq!(section(bits_stored), Some("C.7.6.3"));
+}
+
 #[test]
 fn a_user_option_module_is_checked_when_present_only() {
     // Covers: REQ-VAL-0003
