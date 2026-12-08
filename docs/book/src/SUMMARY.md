@@ -6,4 +6,5 @@
 - [Writing and transcoding](writing.md)
 - [The DICOM JSON Model](json.md)
 - [Validation](validation.md)
+- [Validating from the command line](validate-command.md)
 - [Error handling](errors.md)
