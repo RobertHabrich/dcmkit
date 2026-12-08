@@ -19,7 +19,7 @@
 - statement: The `dcmkit conv` command shall read a Part-10 file (or a raw data set) and write a Part-10 file in a chosen uncompressed transfer syntax, with a valid File Meta Information group.
 
 ## REQ-TOOL-0004 — dcmkit validate reports findings
-- status: draft
+- status: implemented
 - milestone: 0.3
 - reference: PS3.3 Annex A, Annex C; PS3.5 §6.2, §7.4
 - statement: The `dcmkit validate` command shall validate one or more files against their IOD and print findings in a human-readable form or as JSON, exiting non-zero when any finding of severity error is present.
