@@ -1,4 +1,4 @@
-//! The `dcmkit` command itself: its help, and the dispatch to `dump` and `conv`.
+//! The `dcmkit` command itself: its help, and the dispatch to `dump`, `conv` and `validate`.
 
 use std::process::{Command, Output};
 
@@ -25,6 +25,7 @@ fn help_lists_the_commands_on_stdout_and_exits_with_0() {
         assert!(stdout.starts_with(USAGE_LINE), "{args:?}: {stdout}");
         assert!(stdout.contains("\n  dump "), "{stdout}");
         assert!(stdout.contains("\n  conv "), "{stdout}");
+        assert!(stdout.contains("\n  validate "), "{stdout}");
         assert!(output.stderr.is_empty(), "{args:?}");
     }
 }
@@ -34,6 +35,7 @@ fn help_on_a_command_is_its_own_help() {
     for (command, usage) in [
         ("dump", "usage: dcmkit dump [--strict]"),
         ("conv", "usage: dcmkit conv [--raw]"),
+        ("validate", "usage: dcmkit validate [--format text|json]"),
     ] {
         let help = dcmkit(&["help", command]);
         let own = dcmkit(&[command, "--help"]);
@@ -76,7 +78,7 @@ fn unknown_commands_and_options_are_usage_errors() {
 
 #[test]
 fn a_command_gets_the_arguments_after_its_name() {
-    // `dump` and `conv` see only what follows them: their own usage errors, with their own
+    // `dump`, `conv` and `validate` see only what follows them: their own usage errors, with their own
     // exit status.
     let dump = dcmkit(&["dump"]);
     assert_eq!(dump.status.code(), Some(2));
@@ -84,6 +86,9 @@ fn a_command_gets_the_arguments_after_its_name() {
     let conv = dcmkit(&["conv", "only-one.dcm"]);
     assert_eq!(conv.status.code(), Some(2));
     assert!(text(&conv.stderr).starts_with("usage: dcmkit conv "));
+    let validate = dcmkit(&["validate"]);
+    assert_eq!(validate.status.code(), Some(2));
+    assert!(text(&validate.stderr).starts_with("dcmkit validate: no file given\n"));
     // An argument named like a command is a file name to the command.
     let missing = dcmkit(&["dump", "conv"]);
     assert_eq!(missing.status.code(), Some(1));

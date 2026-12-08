@@ -6,10 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The dcmkit command: prints the elements of a DICOM file (dump) and converts one between the uncompressed transfer syntaxes (conv)."
+description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes (conv), and validates files against the IOD of their SOP Class (validate)."
 
 # Argument handling and I/O only: the listing is `dcmkit_object::listing`, the JSON
-# `dcmkit_object::json`, the conversion `dcmkit_parser::transcode`.
+# `dcmkit_object::json`, the conversion `dcmkit_parser::transcode`, the validation
+# `dcmkit_validate`.
 [[bin]]
 name = "dcmkit"
 path = "src/main.rs"
@@ -20,6 +21,7 @@ dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0"
 dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
 dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
+dcmkit-validate = { path = "../../crates/dcmkit-validate", version = "0.0.0" }
 
 [dev-dependencies]
 # The tests spell out their inputs by tag.

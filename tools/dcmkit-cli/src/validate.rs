@@ -1,0 +1,321 @@
+//! `dcmkit validate` — validate DICOM files against the IOD of their SOP Class.
+//!
+//! Usage: `dcmkit validate [--format text|json] [--max-findings N] <file>...`. Each file is read
+//! as `dcmkit dump` reads it: a Part-10 file as such, input without the Part-10 header as a bare
+//! data set whose encoding is inferred, leniently, with the departures from the encoding rules
+//! that reading accepted reported on stderr as warnings, each after the file's path. Its data set
+//! is then validated by `dcmkit_validate::validate_with` against the IOD its SOP Class UID
+//! (0008,0016) names (PS3.3 Annex A): the presence of attributes by type (PS3.5 §7.4), the VR and
+//! VM of each data element (PS3.5 §6.2, §6.4), the format of each value (PS3.5 §6.2), and the
+//! Enumerated Values and Defined Terms of the IOD's modules (PS3.5 §6.3; PS3.3 Annex C).
+//!
+//! `--format text`, the default, prints for each file a line with its path and the IOD, one line
+//! per finding (`Finding`'s `Display`), and a line counting the findings by severity, the files
+//! separated by a blank line. It is for people to read, not a stable format to parse; for that,
+//! `--format json` prints one JSON array (RFC 8259) on one line, an object per file in the order
+//! given: `{"file":…,"report":…}`, the report as `Report::to_json` writes it, or
+//! `{"file":…,"error":…}` for a file that could not be read. A path that is not Unicode is
+//! written with U+FFFD for what is not.
+//!
+//! `--max-findings N`, a positive integer, bounds the findings of each file's report
+//! (`ValidateOptions::with_max_findings`, 10 000 by default); a report cut short ends with a
+//! `V0003` warning.
+//!
+//! A file that cannot be read is reported, on stderr as `<path>: error: <message>` with the text
+//! format and as its `error` entry with JSON, and the remaining files are validated still.
+//!
+//! Exit status: 0 when every file was read and no finding is an error (warnings and info do not
+//! count), 1 when a finding of a file is an error or a file could not be read, 2 for a usage
+//! error.
+
+use std::ffi::OsString;
+use std::fmt::Write as _;
+use std::process::ExitCode;
+
+use dcmkit_parser::ReadOptions;
+use dcmkit_validate::{Report, Severity, ValidateOptions};
+
+const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N] <file>...
+
+Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A) and prints
+what it finds. Files are read as `dcmkit dump` reads them, a bare data set without the Part-10
+header included; departures from the encoding rules that reading accepts are warnings on stderr.
+The text output is for people to read, not a stable format to parse; for that, `--format json`
+prints one JSON array of an object per file.
+
+  --format text      per file, its path and IOD, one line per finding, and the number of
+                     findings by severity (the default)
+  --format json      one JSON array on one line, an object per file in the order given:
+                     {\"file\":…,\"report\":…} or, for a file that could not be read,
+                     {\"file\":…,\"error\":…}
+  --max-findings N   report at most N findings per file, N a positive integer (10000 by
+                     default); a report cut short ends with a V0003 warning
+  -h, --help         print this help
+
+Exit status: 0 when every file was read and no finding is an error, 1 when a finding is an
+error or a file could not be read, 2 for a usage error.";
+
+/// What `dcmkit validate` prints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    /// For people to read.
+    Text,
+    /// One JSON array, an object per file.
+    Json,
+}
+
+/// What the command line asks for.
+struct Args {
+    format: Format,
+    options: ValidateOptions,
+    paths: Vec<OsString>,
+}
+
+/// A usage error: exit status 2 and `message` with the usage after it.
+fn usage_error(message: &str) -> (u8, String) {
+    (2, format!("dcmkit validate: {message}\n{USAGE}"))
+}
+
+/// The value of option `name`, given as the next argument (`--format X`) or after `=` in this
+/// one (`--format=X`); empty when it is missing or not Unicode. `None` when `option` is not
+/// `name`.
+fn option_value(
+    option: &str,
+    name: &str,
+    args: &mut impl Iterator<Item = OsString>,
+) -> Option<String> {
+    if option == name {
+        let value = args.next().and_then(|value| value.into_string().ok());
+        return Some(value.unwrap_or_default());
+    }
+    option
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix('='))
+        .map(str::to_owned)
+}
+
+/// The format named `name`, or the usage error for it.
+fn parse_format(name: &str) -> Result<Format, (u8, String)> {
+    match name {
+        "text" => Ok(Format::Text),
+        "json" => Ok(Format::Json),
+        "" => Err(usage_error("--format needs text or json")),
+        other => Err(usage_error(&format!("unknown format {other}"))),
+    }
+}
+
+/// The bound `value` gives, a positive integer, or the usage error for it.
+fn parse_max_findings(value: &str) -> Result<usize, (u8, String)> {
+    match value.parse::<usize>() {
+        Ok(max) if max > 0 => Ok(max),
+        _ if value.is_empty() => Err(usage_error("--max-findings needs a positive integer")),
+        _ => Err(usage_error(&format!(
+            "--max-findings needs a positive integer, not {value:?}"
+        ))),
+    }
+}
+
+/// Parses the arguments after the command name; `Err` carries the exit status and message.
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
+    let mut format = Format::Text;
+    let mut options = ValidateOptions::new();
+    let mut paths = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let Some(option) = arg
+            .to_str()
+            .filter(|arg| arg.starts_with('-') && arg.len() > 1)
+        else {
+            paths.push(arg);
+            continue;
+        };
+        if matches!(option, "-h" | "--help") {
+            return Err((0, USAGE.to_owned()));
+        } else if let Some(name) = option_value(option, "--format", &mut args) {
+            format = parse_format(&name)?;
+        } else if let Some(value) = option_value(option, "--max-findings", &mut args) {
+            options = options.with_max_findings(parse_max_findings(&value)?);
+        } else {
+            return Err(usage_error(&format!("unknown option {option}")));
+        }
+    }
+    if paths.is_empty() {
+        return Err(usage_error("no file given"));
+    }
+    Ok(Args {
+        format,
+        options,
+        paths,
+    })
+}
+
+/// Reads the file at `path` as `dcmkit dump` does and validates its data set with `options`;
+/// the read warnings go to stderr, after `shown`, the path as printed. `Err` is why the file
+/// could not be read.
+fn validate_file(path: &OsString, shown: &str, options: ValidateOptions) -> Result<Report, String> {
+    let bytes = std::fs::read(path).map_err(|err| format!("cannot read: {err}"))?;
+    let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
+        .map_err(|err| err.to_string())?;
+    for warning in &file.warnings {
+        eprintln!("{shown}: warning: {warning}");
+    }
+    Ok(dcmkit_validate::validate_with(&file.dataset, &options))
+}
+
+/// `count` and `noun`, in the plural unless `count` is 1.
+fn counted(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
+
+/// Appends `report` of the file `shown` for people to read: a line with the path and the IOD,
+/// a line per finding, and the number of findings by severity.
+fn write_text(out: &mut String, shown: &str, report: &Report) {
+    // Writing to a `String` cannot fail.
+    let _ = match report.iod {
+        Some(iod) => writeln!(out, "{shown}: {} (PS3.3 §{})", iod.name, iod.section),
+        None => writeln!(out, "{shown}: no IOD to validate against"),
+    };
+    for finding in &report.findings {
+        let _ = writeln!(out, "  {finding}");
+    }
+    let of = |severity| {
+        report
+            .findings
+            .iter()
+            .filter(|finding| finding.severity == severity)
+            .count()
+    };
+    let _ = writeln!(
+        out,
+        "{}, {}, {} info",
+        counted(of(Severity::Error), "error"),
+        counted(of(Severity::Warning), "warning"),
+        of(Severity::Info)
+    );
+}
+
+/// Appends `value` to `out` as a JSON string (RFC 8259 §7): quoted, with `"`, `\` and the control
+/// characters escaped, everything else as it is, in UTF-8.
+fn json_string(out: &mut String, value: &str) {
+    out.push('"');
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c < '\u{20}' => {
+                // Writing to a `String` cannot fail.
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// Runs the subcommand with the arguments after its name; returns the exit status.
+pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args = match parse_args(args) {
+        Ok(args) => args,
+        Err((0, message)) => {
+            println!("{message}");
+            return ExitCode::SUCCESS;
+        }
+        Err((status, message)) => {
+            eprintln!("{message}");
+            return ExitCode::from(status);
+        }
+    };
+
+    let mut failed = false;
+    // Whether a report was printed as text, which the next one is separated from.
+    let mut printed = false;
+    // The JSON array is written as the files are done, an entry at a time, so that memory holds
+    // one report at most.
+    if args.format == Format::Json {
+        print!("[");
+    }
+    for (index, path) in args.paths.iter().enumerate() {
+        let shown = path.to_string_lossy();
+        let result = validate_file(path, &shown, args.options);
+        failed |= match &result {
+            Ok(report) => report.has_errors(),
+            Err(_) => true,
+        };
+        match args.format {
+            Format::Text => match result {
+                Ok(report) => {
+                    let mut text = String::new();
+                    if printed {
+                        text.push('\n');
+                    }
+                    write_text(&mut text, &shown, &report);
+                    printed = true;
+                    // One write per file, so that stdout gets it whole.
+                    print!("{text}");
+                }
+                Err(message) => eprintln!("{shown}: error: {message}"),
+            },
+            Format::Json => {
+                let mut json = String::new();
+                if index > 0 {
+                    json.push(',');
+                }
+                json.push_str("{\"file\":");
+                json_string(&mut json, &shown);
+                match result {
+                    Ok(report) => {
+                        json.push_str(",\"report\":");
+                        json.push_str(&report.to_json());
+                    }
+                    Err(message) => {
+                        json.push_str(",\"error\":");
+                        json_string(&mut json, &message);
+                    }
+                }
+                json.push('}');
+                // One write per entry, so that stdout gets it whole.
+                print!("{json}");
+            }
+        }
+    }
+    if args.format == Format::Json {
+        println!("]");
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{counted, json_string};
+
+    #[test]
+    fn strings_are_escaped_as_json() {
+        let value = "C:\\a \"b\"\n\r\t\u{1}\u{1f}\u{7f}é\u{fffd}/";
+        let mut out = String::new();
+        json_string(&mut out, value);
+        assert_eq!(
+            out,
+            "\"C:\\\\a \\\"b\\\"\\n\\r\\t\\u0001\\u001f\u{7f}é\u{fffd}/\""
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(parsed.as_str(), Some(value));
+    }
+
+    #[test]
+    fn counts_are_singular_for_one() {
+        assert_eq!(counted(0, "error"), "0 errors");
+        assert_eq!(counted(1, "error"), "1 error");
+        assert_eq!(counted(2, "warning"), "2 warnings");
+    }
+}

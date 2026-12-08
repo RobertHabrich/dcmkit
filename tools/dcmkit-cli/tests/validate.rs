@@ -1,0 +1,444 @@
+//! The `dcmkit validate` command: the text and JSON outputs, the exit status, files that cannot
+//! be read, `--max-findings`, and usage errors.
+//!
+//! The reports themselves are the library's (`dcmkit_validate`, tested there); these tests check
+//! that the command prints them as it promises.
+
+use std::ffi::OsStr;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_encoding::TransferSyntax;
+use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit_parser::{WriteOptions, write_file};
+use serde_json::Value;
+
+/// Runs the built `dcmkit validate` with `args`.
+fn validate(args: &[&OsStr]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+        .arg("validate")
+        .args(args)
+        .output()
+        .expect("runs dcmkit validate")
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Writes `dataset` as a Part-10 file in Explicit VR Little Endian to `name` in the tests'
+/// scratch directory.
+fn part10(name: &str, dataset: Dataset<'static>) -> PathBuf {
+    let file = DicomFile::new(FileMeta::default(), dataset);
+    let bytes = write_file(
+        &file,
+        TransferSyntax::ExplicitVrLittleEndian,
+        WriteOptions::new(),
+    )
+    .expect("writes the fixture");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, bytes).expect("writes the fixture");
+    path
+}
+
+/// Sets `tag` to the string `value`.
+fn set(dataset: &mut Dataset<'static>, tag: Tag, value: &str) {
+    dataset.set_str(tag, value).expect("a valid value");
+}
+
+/// An Encapsulated PDF instance (PS3.3 §A.45.1) with every attribute of Type 1 and 2 of its
+/// mandatory modules that applies: Patient (§C.7.1.1), General Study (§C.7.2.1), Encapsulated
+/// Document Series (§C.24.1), General Equipment (§C.7.5.1), SC Equipment (§C.8.6.1),
+/// Encapsulated Document (§C.24.2) and SOP Common (§C.12.1). Its conditional attributes are
+/// left out, which the validator reports for information only.
+fn valid_pdf() -> Dataset<'static> {
+    let mut dataset = Dataset::new();
+    for (tag, value) in [
+        (tags::SOP_CLASS_UID, uids::ENCAPSULATED_PDF_STORAGE),
+        (tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.9.9999.2.1"),
+        (tags::PATIENT_NAME, "DOE^JANE"),
+        (tags::PATIENT_ID, "ID42"),
+        (tags::PATIENT_BIRTH_DATE, "19700101"),
+        (tags::PATIENT_SEX, "F"),
+        (tags::STUDY_INSTANCE_UID, "1.2.826.0.1.3680043.9.9999.2.2"),
+        (tags::STUDY_DATE, "20261208"),
+        (tags::STUDY_TIME, "120000"),
+        (tags::REFERRING_PHYSICIAN_NAME, ""),
+        (tags::STUDY_ID, "S1"),
+        (tags::ACCESSION_NUMBER, ""),
+        (tags::MODALITY, "DOC"),
+        (tags::SERIES_INSTANCE_UID, "1.2.826.0.1.3680043.9.9999.2.3"),
+        (tags::SERIES_NUMBER, "1"),
+        (tags::MANUFACTURER, ""),
+        (tags::CONVERSION_TYPE, "WSD"),
+        (tags::INSTANCE_NUMBER, "1"),
+        (tags::CONTENT_DATE, "20261208"),
+        (tags::CONTENT_TIME, "120000"),
+        (tags::ACQUISITION_DATE_TIME, ""),
+        (tags::BURNED_IN_ANNOTATION, "NO"),
+        (tags::DOCUMENT_TITLE, "REPORT"),
+        (tags::MIME_TYPE_OF_ENCAPSULATED_DOCUMENT, "application/pdf"),
+    ] {
+        set(&mut dataset, tag, value);
+    }
+    dataset.insert(DataElement::sequence(
+        tags::CONCEPT_NAME_CODE_SEQUENCE,
+        Vec::new(),
+    ));
+    dataset.insert(DataElement::bytes(
+        tags::ENCAPSULATED_DOCUMENT,
+        Vr::Ob,
+        &b"%PDF-1.4\n%%EOF\n"[..],
+    ));
+    dataset
+}
+
+/// A CT image data set with its SOP Class and Instance UIDs and nothing else: a Type 1 Study
+/// Instance UID (0020,000D) absent among its errors.
+fn bare_ct() -> Dataset<'static> {
+    let mut dataset = Dataset::new();
+    set(&mut dataset, tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE);
+    set(
+        &mut dataset,
+        tags::SOP_INSTANCE_UID,
+        "1.2.826.0.1.3680043.9.9999.2.4",
+    );
+    dataset
+}
+
+/// The severities of the findings of a report `report` of the JSON output.
+fn severities(report: &Value) -> Vec<&str> {
+    report["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|finding| finding["severity"].as_str().expect("a severity"))
+        .collect()
+}
+
+#[test]
+fn a_file_without_errors_exits_with_0() {
+    // Covers: REQ-TOOL-0004
+    let path = part10("dcmkit-validate-cli-valid.dcm", valid_pdf());
+    let output = validate(&[path.as_os_str()]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{output:?}");
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines.first().copied(),
+        Some(format!("{}: Encapsulated PDF IOD (PS3.3 §A.45.1)", path.display()).as_str())
+    );
+    assert!(!stdout.contains(" error "), "{stdout}");
+    let summary = lines.last().expect("a summary");
+    assert!(summary.starts_with("0 errors, "), "{summary}");
+}
+
+#[test]
+fn an_error_finding_exits_with_1_and_is_listed() {
+    // Covers: REQ-TOOL-0004
+    let path = part10("dcmkit-validate-cli-ct.dcm", bare_ct());
+    let output = validate(&[path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = text(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!("{}: CT Image IOD (PS3.3 §A.3)", path.display())
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("  V0101 error (0020,000D): ")),
+        "{stdout}"
+    );
+    // The summary counts the findings listed, a line each between header and summary.
+    let summary = lines.last().expect("a summary");
+    let counts: Vec<usize> = summary
+        .split(", ")
+        .map(|part| {
+            part.split(' ')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .expect("a count")
+        })
+        .collect();
+    assert_eq!(counts.len(), 3, "{summary}");
+    assert_eq!(counts.iter().sum::<usize>(), lines.len() - 2, "{stdout}");
+    let errors = lines.iter().filter(|line| line.contains(" error ")).count();
+    assert_eq!(counts[0], errors, "{stdout}");
+    assert!(summary.ends_with(" info"), "{summary}");
+}
+
+#[test]
+fn a_file_without_an_iod_says_so() {
+    // Covers: REQ-TOOL-0004
+    // A SOP Class of no IOD is a warning, V0002, and no error: exit status 0.
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        "1.2.826.0.1.3680043.9.9999.77",
+    );
+    set(
+        &mut dataset,
+        tags::SOP_INSTANCE_UID,
+        "1.2.826.0.1.3680043.9.9999.2.5",
+    );
+    let path = part10("dcmkit-validate-cli-private.dcm", dataset);
+    let output = validate(&[path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = text(&output.stdout);
+    let header = format!("{}: no IOD to validate against", path.display());
+    let finding = format!(
+        "  V0002 warning (0008,0016): SOP Class UID (0008,0016) 1.2.826.0.1.3680043.9.9999.77 \
+         is no SOP Class of the standard: no IOD of PS3.3 {} to validate against",
+        dcmkit_dictionary::EDITION
+    );
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        [
+            header.as_str(),
+            finding.as_str(),
+            "0 errors, 1 warning, 0 info"
+        ]
+    );
+}
+
+#[test]
+fn json_prints_one_array_with_an_entry_per_file() {
+    // Covers: REQ-TOOL-0004
+    let valid = part10("dcmkit-validate-cli-json-valid.dcm", valid_pdf());
+    let ct = part10("dcmkit-validate-cli-json-ct.dcm", bare_ct());
+    let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-none.dcm");
+    let output = validate(&[
+        "--format".as_ref(),
+        "json".as_ref(),
+        valid.as_os_str(),
+        missing.as_os_str(),
+        ct.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    let stdout = text(&output.stdout);
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    let json: Value = serde_json::from_str(&stdout).expect("JSON");
+    let entries = json.as_array().expect("an array");
+    assert_eq!(entries.len(), 3);
+
+    assert_eq!(entries[0]["file"], valid.to_string_lossy().as_ref());
+    let report = &entries[0]["report"];
+    assert_eq!(report["iod"]["name"], "Encapsulated PDF IOD");
+    assert_eq!(report["iod"]["section"], "A.45.1");
+    assert!(!severities(report).contains(&"error"), "{report}");
+    assert_eq!(entries[0].as_object().map(serde_json::Map::len), Some(2));
+
+    assert_eq!(entries[1]["file"], missing.to_string_lossy().as_ref());
+    let error = entries[1]["error"].as_str().expect("an error");
+    assert!(error.starts_with("cannot read: "), "{error}");
+    assert_eq!(entries[1].as_object().map(serde_json::Map::len), Some(2));
+
+    assert_eq!(entries[2]["file"], ct.to_string_lossy().as_ref());
+    let report = &entries[2]["report"];
+    assert_eq!(report["iod"]["name"], "CT Image IOD");
+    assert!(severities(report).contains(&"error"), "{report}");
+    // The report is the library's JSON, as it is.
+    let library = dcmkit_validate::validate(&bare_ct()).to_json();
+    let library: Value = serde_json::from_str(&library).expect("JSON");
+    assert_eq!(report, &library);
+}
+
+#[test]
+fn json_is_an_array_for_one_file_too() {
+    // Covers: REQ-TOOL-0004
+    let path = part10("dcmkit-validate-cli-json-one.dcm", valid_pdf());
+    let output = validate(&["--format=json".as_ref(), path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let json: Value = serde_json::from_str(&text(&output.stdout)).expect("JSON");
+    assert_eq!(json.as_array().map(Vec::len), Some(1), "{json}");
+}
+
+#[test]
+fn json_escapes_the_path() {
+    // Covers: REQ-TOOL-0004
+    // A path with a quote cannot be created on Windows; a backslash is its separator there.
+    let name = if cfg!(windows) {
+        "dcmkit-validate-cli-'odd' name.dcm"
+    } else {
+        "dcmkit-validate-cli-\"odd\"\\name.dcm"
+    };
+    let path = part10(name, valid_pdf());
+    let output = validate(&["--format".as_ref(), "json".as_ref(), path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let json: Value = serde_json::from_str(&text(&output.stdout)).expect("JSON");
+    assert_eq!(json[0]["file"], path.to_string_lossy().as_ref());
+}
+
+#[test]
+fn an_unreadable_file_is_reported_and_the_others_still_validated() {
+    // Covers: REQ-TOOL-0004
+    let valid = part10("dcmkit-validate-cli-text-valid.dcm", valid_pdf());
+    let missing =
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-missing.dcm");
+    let garbage = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-junk.dcm");
+    // A Part-10 header whose File Meta Information is cut short.
+    let mut bytes = vec![0; 128];
+    bytes.extend_from_slice(b"DICM\x02\x00\x00\x00UL\x04\x00");
+    std::fs::write(&garbage, bytes).expect("writes the fixture");
+
+    let output = validate(&[
+        missing.as_os_str(),
+        valid.as_os_str(),
+        garbage.as_os_str(),
+        valid.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = text(&output.stderr);
+    let errors: Vec<&str> = stderr.lines().collect();
+    assert_eq!(errors.len(), 2, "{stderr}");
+    assert!(
+        errors[0].starts_with(&format!("{}: error: cannot read: ", missing.display())),
+        "{stderr}"
+    );
+    assert!(
+        errors[1].starts_with(&format!("{}: error: ", garbage.display())),
+        "{stderr}"
+    );
+
+    // Both readable files reported, separated by one blank line, and no blank line first.
+    let stdout = text(&output.stdout);
+    let header = format!("{}: Encapsulated PDF IOD (PS3.3 §A.45.1)", valid.display());
+    assert!(stdout.starts_with(&header), "{stdout}");
+    let reports: Vec<&str> = stdout.split("\n\n").collect();
+    assert_eq!(reports.len(), 2, "{stdout}");
+    assert_eq!(reports[0].to_owned() + "\n", reports[1], "{stdout}");
+}
+
+#[test]
+fn read_warnings_go_to_stderr_after_the_path() {
+    // Covers: REQ-TOOL-0004
+    // A bare Implicit VR Little Endian data set whose Patient's Name has an odd length, which
+    // PS3.5 §7.1.1 forbids and lenient reading accepts.
+    let mut bytes = vec![0x10, 0x00, 0x10, 0x00, 7, 0, 0, 0];
+    bytes.extend_from_slice(b"DOE^JON");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-odd.dcm");
+    std::fs::write(&path, bytes).expect("writes the fixture");
+    let output = validate(&[path.as_os_str()]);
+    // No SOP Class UID: V0001, an error.
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        text(&output.stderr).trim_end(),
+        format!(
+            "{}: warning: (0010,0010) at byte offset 0: odd value length 7 (PS3.5 §7.1.1)",
+            path.display()
+        )
+    );
+    let stdout = text(&output.stdout);
+    assert!(stdout.contains("  V0001 error (0008,0016): "), "{stdout}");
+}
+
+#[test]
+fn max_findings_cuts_each_report_short() {
+    // Covers: REQ-TOOL-0004
+    let path = part10("dcmkit-validate-cli-max.dcm", bare_ct());
+    let all = validate(&["--format=json".as_ref(), path.as_os_str()]);
+    let all: Value = serde_json::from_str(&text(&all.stdout)).expect("JSON");
+    let all = all[0]["report"]["findings"]
+        .as_array()
+        .expect("findings")
+        .len();
+    assert!(all > 3, "{all}");
+
+    let output = validate(&[
+        "--max-findings".as_ref(),
+        "2".as_ref(),
+        "--format".as_ref(),
+        "json".as_ref(),
+        path.as_os_str(),
+        path.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let json: Value = serde_json::from_str(&text(&output.stdout)).expect("JSON");
+    for entry in json.as_array().expect("an array") {
+        let findings = entry["report"]["findings"].as_array().expect("findings");
+        assert_eq!(findings.len(), 3, "{entry}");
+        assert_eq!(findings[2]["rule"], "V0003");
+        assert_eq!(findings[2]["message"], "report truncated after 2 findings");
+    }
+
+    let output = validate(&["--max-findings=1".as_ref(), path.as_os_str()]);
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains("\n  V0003 warning: report truncated after 1 findings\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn usage_errors_exit_with_status_2() {
+    // Covers: REQ-TOOL-0004
+    let usage = "usage: dcmkit validate [--format text|json] [--max-findings N] <file>...";
+    for (args, message) in [
+        (&[][..], "dcmkit validate: no file given\n"),
+        (&["--format", "json"], "dcmkit validate: no file given\n"),
+        (
+            &["--frobnicate", "x.dcm"],
+            "dcmkit validate: unknown option --frobnicate\n",
+        ),
+        (
+            &["--format"],
+            "dcmkit validate: --format needs text or json\n",
+        ),
+        (
+            &["--format", "xml", "x.dcm"],
+            "dcmkit validate: unknown format xml\n",
+        ),
+        (
+            &["--format=yaml", "x.dcm"],
+            "dcmkit validate: unknown format yaml\n",
+        ),
+        (
+            &["--max-findings", "0", "x.dcm"],
+            "dcmkit validate: --max-findings needs a positive integer, not \"0\"\n",
+        ),
+        (
+            &["--max-findings=-3", "x.dcm"],
+            "dcmkit validate: --max-findings needs a positive integer, not \"-3\"\n",
+        ),
+        (
+            &["--max-findings", "many", "x.dcm"],
+            "dcmkit validate: --max-findings needs a positive integer, not \"many\"\n",
+        ),
+        (
+            &["x.dcm", "--max-findings"],
+            "dcmkit validate: --max-findings needs a positive integer\n",
+        ),
+        // Unknown options are found before any file is read.
+        (
+            &["--iod", "x.dcm"],
+            "dcmkit validate: unknown option --iod\n",
+        ),
+        (
+            &["--strict", "x.dcm"],
+            "dcmkit validate: unknown option --strict\n",
+        ),
+    ] {
+        let args: Vec<&OsStr> = args.iter().map(AsRef::as_ref).collect();
+        let output = validate(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let stderr = text(&output.stderr);
+        assert!(stderr.starts_with(message), "{args:?}: {stderr}");
+        assert!(stderr.contains(usage), "{args:?}: {stderr}");
+    }
+
+    let help = validate(&["--help".as_ref()]);
+    assert_eq!(help.status.code(), Some(0));
+    let stdout = text(&help.stdout);
+    assert!(stdout.starts_with(usage), "{stdout}");
+    assert!(stdout.contains("--format json"), "{stdout}");
+    assert!(stdout.contains("--max-findings N"), "{stdout}");
+    assert!(stdout.contains("Exit status"), "{stdout}");
+}
