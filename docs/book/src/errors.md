@@ -29,7 +29,10 @@ a code stored today, in a database of test files say, means the same to a later 
 text form is `P` and four digits: `P00xx` the file as a whole (PS3.10 §7.1) and the source it
 is read from (`Io`, `P0006`), `P01xx` decoding a header or value (PS3.5 §7.1, Annex A.5),
 `P02xx` the structure of sequences, items and encapsulated Pixel Data (PS3.5 §7.5, Annex A.4),
-and `P03xx` departures from the encoding rules that only strict reading reports.
+and `P03xx` departures from the encoding rules that only strict reading reports. Those of a
+damaged File Meta Information, `P0304`–`P0306`, only a strict recovering read reports, as a
+diagnostic; a strict read that does not recover refuses such a file with the error it meets
+reading the group as long as its Group Length says, a `P00xx` or `P01xx` code.
 
 ```rust
 use dcmkit::parser::{ErrorCode, ParseError, read_file};

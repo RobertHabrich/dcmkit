@@ -88,6 +88,48 @@ data set without the Part-10 header, an ACR-NEMA file for instance: its encoding
 from its first elements and recorded in `file.origin` (`Origin::Raw`), and input that does not
 read as a data set in exactly one encoding is refused, never guessed at.
 
+## A damaged File Meta Information
+
+The File Meta Information is group 0002 in Explicit VR Little Endian, led by its Group Length
+(0002,0000), which says where the group ends (PS3.10 §7.1, Table 7.1-1). Files in the wild break
+this: a Group Length that is wrong or missing, a group written in Implicit VR. Such a file is
+read as far as the end of its group can be found, as `edit_file` finds it: where the Group Length
+does not end the group, the group ends at the first element of another group. A
+`ConformanceWarning` names the defect — `FileMetaGroupLengthMismatch`,
+`MissingFileMetaGroupLength` or `FileMetaNotExplicitVrLittleEndian` — and `file.meta` holds the
+group as read, nothing repaired. A strict read refuses the file with the error the group meets
+when read as long as its Group Length says, `ParseError::MissingGroupLength` without one; a
+strict recovering read reports the defect as a diagnostic (`P0304`–`P0306`) and reads on.
+
+```rust
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
+# let dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+// A Group Length two bytes too small, as some writers leave it.
+let length = u32::from_le_bytes(bytes[140..144].try_into()?);
+bytes[140..144].copy_from_slice(&(length - 2).to_le_bytes());
+
+use dcmkit::encoding::WarningKind;
+use dcmkit::parser::{ReadOptions, read_file, read_file_with};
+
+let file = read_file(&bytes)?;
+assert!(matches!(file.warnings[0].kind, WarningKind::FileMetaGroupLengthMismatch { .. }));
+assert!(read_file_with(&bytes, ReadOptions::new().with_strict(true)).is_err());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A File Meta Information without a Transfer Syntax UID (0002,0010), or with an empty one, leaves
+the encoding of the data set unknown: such a file is refused with
+`ParseError::UnsupportedTransferSyntax`, unless `ReadOptions::with_transfer_syntax` gives the
+transfer syntax to read it in. The File Meta Information stays as read.
+
 ## The recovering read
 
 A malformed file fails `read_file` at its first defect. `read_file_recovering` reads it as far as

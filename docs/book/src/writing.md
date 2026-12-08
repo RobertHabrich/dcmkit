@@ -186,7 +186,8 @@ to its first defect and copied from there. What cannot be edited so is refused a
 
 A damaged File Meta Information is edited too, as far as its end can be found (PS3.10 §7.1): where
 its Group Length (0002,0000) is wrong or missing, or the group is in Implicit VR, it ends at the
-first element of another group. Its defects stay: a wrong Group Length is adjusted by the change in
+first element of another group, where `read_file` finds its end too
+([Reading files](reading.md#a-damaged-file-meta-information)). Its defects stay: a wrong Group Length is adjusted by the change in
 size and stays as wrong, a missing one is not created, and an element inserted into an Implicit VR
 group is encoded in Implicit VR. The data set of a file whose File Meta Information names no
 transfer syntax is edited in the one `EditOptions::with_transfer_syntax` gives, and refused
