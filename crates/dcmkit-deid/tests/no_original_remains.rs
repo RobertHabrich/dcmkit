@@ -1,7 +1,9 @@
 //! A property of de-identification: no original value of an attribute the profile removes or
 //! replaces is left anywhere in the output, nested items and private elements included
 //! (PS3.15 §E.1.1); nor the free text of an attribute the table does not list inside a sequence
-//! that is `D`, or in one the profile cannot go through.
+//! that is `D`, or in one the profile cannot go through. (With the Clean Structured Content
+//! Option, a content tree is cleaned by the concept names of Table E.3.4-1 instead, and the
+//! attributes Table E.1-1 does not list in a Content Item the table does not list stay.)
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_deid::{Action, Deidentifier, Options, Profile, ProfileOption, Target, rules};
@@ -109,19 +111,29 @@ enum Place {
     /// In the item of a safe private sequence, kept with the Retain Safe Private Option.
     Private,
     /// In an item of Content Sequence, `D` (or `C` with the Clean Structured Content Option,
-    /// which falls back to `D`).
+    /// which goes through it as a Content Item by Table E.3.4-1).
     Content,
     /// In an item of the Concept Name Code Sequence of that item, a sequence the table does not
     /// list inside one that is `D`.
     Nested,
     /// In the item of Acquisition Context Sequence, `X/Z` (or `C` with the Clean Structured
-    /// Content Option, which falls back to `X/Z`).
+    /// Content Option, which goes through it as a Content Item by Table E.3.4-1).
     Context,
     /// In the value of a sequence encoded as UN and not read as items.
     Undecoded,
 }
 
-/// The places where an attribute the table does not list is not kept as it is.
+impl Place {
+    /// Whether the place is in a content tree that the Clean Structured Content Option goes
+    /// through by Table E.3.4-1 rather than give its unlisted attributes the Basic Profile's
+    /// action: there, in a Content Item the table does not list, they stay.
+    fn cleaned(self) -> bool {
+        matches!(self, Place::Content | Place::Nested | Place::Context)
+    }
+}
+
+/// The places where an attribute the table does not list is not kept as it is, but for a
+/// content tree the Clean Structured Content Option cleans ([`Place::cleaned`]).
 fn dummied_place() -> impl Strategy<Value = Place> {
     prop_oneof![
         Just(Place::Content),
@@ -185,6 +197,13 @@ proptest! {
         private_values in prop::collection::vec((any::<bool>(), place()), 0..4),
         undecoded in 0..UNDECODED.len(),
     ) {
+        let options: Options = CLEANING
+            .iter()
+            .enumerate()
+            .filter(|(bit, _)| option_bits & (1 << bit) != 0)
+            .map(|(_, option)| *option)
+            .collect();
+        let structured = options.contains(ProfileOption::CleanStructuredContent);
         let rows = text_rows();
         prop_assert!(rows.len() > 300, "{} rows", rows.len());
         let unlisted_rows = unlisted_text();
@@ -213,7 +232,9 @@ proptest! {
         for (index, (pick, place)) in free.iter().enumerate() {
             let (tag, vr) = unlisted_rows[pick.index(unlisted_rows.len())];
             let value = marker(200 + index, vr);
-            markers.push(value.clone());
+            if !(structured && place.cleaned()) {
+                markers.push(value.clone());
+            }
             elements.push((*place, DataElement::bytes(tag, vr, value)));
         }
         // Private elements no table lists, with and without a creator, at any depth.
@@ -252,12 +273,6 @@ proptest! {
         set.insert(DataElement::bytes(Tag::new(0x2001, 0x0010), Vr::Lo, SAFE_CREATOR.to_vec()));
         set.insert(DataElement::new(SAFE_SEQUENCE, Vr::Sq, Value::Sequence(vec![private])));
 
-        let options: Options = CLEANING
-            .iter()
-            .enumerate()
-            .filter(|(bit, _)| option_bits & (1 << bit) != 0)
-            .map(|(_, option)| *option)
-            .collect();
         Deidentifier::new(Profile::new(options).unwrap()).deidentify(&mut set).unwrap();
 
         let mut out = Vec::new();

@@ -1004,41 +1004,47 @@ fn d_on_a_sequence_gives_what_the_table_does_not_list_a_dummy() {
     }
 }
 
+/// A sequence that is `C` and not a content tree of the Clean Structured Content Option
+/// (PS3.15 §E.3.4) gets the Basic Profile's action: Waveform Annotation Sequence (0040,B020),
+/// though `C` under that option, and Admitting Diagnoses Code Sequence (0008,1084) under Clean
+/// Descriptors. The three content trees are cleaned by Table E.3.4-1
+/// (`tests/clean_structured_content.rs`).
 // Covers: REQ-DEID-0002
 #[test]
 fn c_on_a_sequence_gives_the_basic_profiles_action() {
-    let clean = [ProfileOption::CleanStructuredContent];
-    // Acquisition Context Sequence: X/Z, as the Basic Profile.
-    let tag = tags::ACQUISITION_CONTEXT_SEQUENCE;
-    for sop_class in [
-        None,
-        Some(uids::CT_IMAGE_STORAGE),
-        Some(uids::ENHANCED_CT_IMAGE_STORAGE),
+    for (tag, option) in [
+        (
+            tags::WAVEFORM_ANNOTATION_SEQUENCE,
+            ProfileOption::CleanStructuredContent,
+        ),
+        (
+            tags::ADMITTING_DIAGNOSES_CODE_SEQUENCE,
+            ProfileOption::CleanDescriptors,
+        ),
     ] {
-        let mut set = instance(uids::CT_IMAGE_STORAGE);
-        match sop_class {
-            Some(uid) => set.set_uid(tags::SOP_CLASS_UID, uid).unwrap(),
-            None => drop(set.remove(tags::SOP_CLASS_UID)),
-        }
-        set.set_sequence(tag, vec![text_item("John Doe fell", Vec::new())])
-            .unwrap();
-        let mut basic = set.clone();
-        run(&mut set, &clean);
-        run(&mut basic, &[]);
-        assert_eq!(set.get(tag), basic.get(tag), "{sop_class:?}");
-        if let Some(element) = set.get(tag) {
-            assert!(items(&set, element.tag).is_empty(), "Z");
+        for sop_class in [
+            None,
+            Some(uids::CT_IMAGE_STORAGE),
+            Some(uids::GENERAL_ECG_WAVEFORM_STORAGE),
+        ] {
+            let mut set = instance(uids::CT_IMAGE_STORAGE);
+            match sop_class {
+                Some(uid) => set.set_uid(tags::SOP_CLASS_UID, uid).unwrap(),
+                None => drop(set.remove(tags::SOP_CLASS_UID)),
+            }
+            set.set_sequence(tag, vec![text_item("John Doe fell", Vec::new())])
+                .unwrap();
+            let mut basic = set.clone();
+            run(&mut set, &[option]);
+            run(&mut basic, &[]);
+            assert_eq!(set.get(tag), basic.get(tag), "{tag} {sop_class:?}");
+            if let Some(element) = set.get(tag) {
+                for item in items(&set, element.tag) {
+                    assert_dummied(item);
+                }
+            }
         }
     }
-    // Content Sequence: D, its free text dummies.
-    let mut set = instance(uids::CT_IMAGE_STORAGE);
-    set.set_sequence(
-        tags::CONTENT_SEQUENCE,
-        vec![text_item("John Doe fell", Vec::new())],
-    )
-    .unwrap();
-    run(&mut set, &clean);
-    assert_dummied(&items(&set, tags::CONTENT_SEQUENCE)[0]);
 }
 
 // Covers: REQ-DEID-0002

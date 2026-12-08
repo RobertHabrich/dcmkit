@@ -126,8 +126,10 @@ pub enum DeidError {
 ///   option gave it stays, since the shift is whole days; a DT without a day, or a value that is
 ///   no date, gets the Basic Profile's action instead. On any other value `C` asks
 ///   [`Mapping::clean`], and without a cleaned value applies the Basic Profile's action. A
-///   sequence cannot be cleaned: it gets the Basic Profile's action, such as `X` or `Z` for an
-///   Acquisition Context Sequence (0040,0555) with the Clean Structured Content Option.
+///   mapping does not clean a sequence: one gets the Basic Profile's action, such as `X/D` for a
+///   Waveform Annotation Sequence (0040,B020) with the Clean Structured Content Option, or `X`
+///   for an Admitting Diagnoses Code Sequence (0008,1084) with the Clean Descriptors Option;
+///   except for the three content trees of the Clean Structured Content Option (below).
 /// - The combined codes choose by the attribute's type in the IOD of the data set's SOP Class
 ///   UID (0008,0016) ([`iod_for_sop_class`]), at its level of nesting, the strictest type where
 ///   the IOD defines the attribute more than once, a 1C as a 1 and a 2C as a 2: `Z/D` is `D` for
@@ -139,6 +141,71 @@ pub enum DeidError {
 ///   (0008,1155), are `U`, and is `Z` for Type 2 and `X` for Type 3. Where the type is unknown
 ///   (no IOD for the SOP Class, or an attribute the IOD does not define there), the first
 ///   alternative: `X`, or `Z` for `Z/D`.
+///
+/// With the Clean Structured Content Option (PS3.15 §E.3.4), the content trees the option names,
+/// a Content Sequence (0040,A730), an Acquisition Context Sequence (0040,0555) and a Specimen
+/// Preparation Sequence (0040,0610), are cleaned by the concept names of PS3.15 Table E.3.4-1
+/// ([`content_rules_for`](crate::content_rules_for)) rather than given the Basic Profile's
+/// action. The sequence stays, and each item is a Content Item, gone through as the items of a
+/// kept sequence are: each attribute by its own row of Table E.1-1, one the table does not list
+/// kept (or, inside a sequence that is `D`, given a dummy as there). A nested Content Sequence is
+/// cleaned the same way, through its own row; so are, inside a content tree, the items of
+/// Specimen Preparation Step Content Item Sequence (0040,0612) and of Content Item Modifier
+/// Sequence (0040,0441), which are Content Items too (PS3.3 §C.7.6.22, §10.2.1). Then, for each
+/// Content Item:
+/// - Its concept name is the Code Value (0008,0100) and Coding Scheme Designator (0008,0102) of
+///   the first item of its Concept Name Code Sequence (0040,A043), their padding removed, with
+///   its Value Type (0040,A040) (PS3.3 §C.17.3.2.1; `NUMERIC`, the Content Item Macro's term,
+///   PS3.3 Table 10-2, as `NUM`). The Coding Scheme Version (0008,0103) is not compared, on
+///   either side, neither the item's nor the one the table writes in brackets (`NCDR [2.0b]`,
+///   PS3.16 §6.1): the designator identifies the coding scheme as a whole, a version being
+///   needed only to resolve an ambiguity (PS3.3 §8.2), and matching an item of another version
+///   errs toward cleaning it, as §E.3.4 asks also of codes an edition no longer lists. A concept
+///   name that is absent (no Concept Name Code Sequence, one without items, a code in Long Code
+///   Value (0008,0119) or URN Code Value (0008,0120) only) is not listed. One that cannot be read
+///   fails closed: a Value Type, Code Value or Coding Scheme Designator left unread is a
+///   [`DeidError::Deferred`]; a Concept Name Code Sequence not read as items, a code that is not
+///   text, or a concept name the table lists with a Value Type absent, not text or unknown, gives
+///   the item the treatment of an item of a sequence that is `D`, every attribute the table does
+///   not list getting a dummy unless coded or numeric (above), since it could be a listed one.
+/// - A Content Item the table does not list for its Value Type gets nothing more: its value
+///   attributes go by their own rows of Table E.1-1 too, so that a PNAME, DATE, TIME or
+///   DATETIME gets its dummy or its option's action, a UIDREF a new UID, and a TEXT, NUM, CODE,
+///   CONTAINER or reference stays as it is.
+/// - A Content Item the table lists gets the action of its row for the profile's options
+///   ([`ContentRule::action`](crate::ContentRule::action): where two options disagree, column
+///   order decides, so that Equipment Identification (DCM 121122) is kept with Retain Device
+///   Identity and Clean Descriptors both). That action replaces the row of Table E.1-1 of its
+///   value, the more specific rule (a UIDREF kept by Retain UIDs keeps its UID (0040,A124),
+///   whose own row is `U`); its other attributes keep their own rows. Its value is Text Value
+///   (0040,A160), Person Name (0040,A123), Date (0040,A121), Time (0040,A122), `DateTime`
+///   (0040,A120) or UID (0040,A124) by its Value Type, the Referenced SOP Sequence (0008,1199)
+///   of a COMPOSITE, IMAGE or WAVEFORM, the Measured Value Sequence (0040,A300) or Numeric Value
+///   (0040,A30A) of a NUM, the Concept Code Sequence (0040,A168) of a CODE, and the children of
+///   a CONTAINER (PS3.3 §C.18, §10.2):
+///   - `X` removes the Content Item from its sequence, with its children. A by-reference
+///     relationship to it, a Referenced Content Item Identifier (0040,DB73) elsewhere in the
+///     tree, may then point nowhere (PS3.3 §C.17.3.2.5): it is left as it is.
+///   - `D` gives the value a dummy: [`Mapping::dummy`] of VR UT for a TEXT and of VR PN for a
+///     PNAME, `19000101`, `000000` and `19000101000000` for a DATE, TIME and DATETIME,
+///     [`Mapping::uid`] for a UIDREF; a COMPOSITE, IMAGE or WAVEFORM keeps its reference with
+///     each Referenced SOP Instance UID (0008,1155) replaced through [`Mapping::uid`], consistent
+///     with the rest of the run, its class and the rest by their own rows. A NUM, CODE or
+///     CONTAINER has no dummy (the table gives them none): it is removed.
+///   - `X/D` is `D` on a Content Item, whatever its type: a policy for content, departing from
+///     the first alternative taken for an attribute whose type is unknown (above), since a
+///     template of PS3.16 may require the Content Item, and this library has no template's
+///     table to tell.
+///   - `K` keeps the value as it is; a sequence value is kept as `K` keeps a sequence, its items
+///     by their own rows, and a CONTAINER's children are cleaned as any.
+///   - `C` that the Retain Longitudinal Temporal Information With Modified Dates Option gave
+///     moves a DATE or DATETIME by the patient's shift and keeps a TIME, as for an attribute;
+///     on a TEXT, another option's `C` (Clean Descriptors) asks [`Mapping::clean`] for Text
+///     Value (0040,A160) as VR UT. Without a value so cleaned, the row's Basic Profile action
+///     applies, `X/D` as `D`.
+///
+/// The other sequences that are `C` with the option, such as Waveform Annotation Sequence,
+/// keep the Basic Profile's action (above). The option is recorded as any other (below).
 ///
 /// A sequence whose items were not read as such, encoded as UN (PS3.5 §6.2.2) with its value
 /// kept as bytes or left unread, cannot be de-identified item by item: wherever its action would
@@ -279,6 +346,7 @@ impl<M: Mapping> Deidentifier<M> {
             mapping: &mut self.mapping,
             patient,
             shift: None,
+            content_depth: 0,
         };
         run.level(dataset, &Scope::top(iod), false)?;
         record(dataset, options)
@@ -348,6 +416,7 @@ impl<M: Mapping> Deidentifier<M> {
                 mapping: &mut self.mapping,
                 patient: Some(Vec::new()),
                 shift: None,
+                content_depth: 0,
             };
             run.uid(&mut elements, tag)?;
         }
@@ -365,7 +434,10 @@ fn is_directory(meta: &FileMeta<'_>) -> bool {
         .is_some_and(|uid| uid == uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes())
 }
 
+mod content;
 mod edit;
+
+use content::CONTENT_ITEM_SEQUENCES;
 
 /// The action of `rule` for `options`, with Modified Dates winning where it has one: over Retain
 /// Device Identity on the device dates (the other option it disagrees with, With Full Dates, a
@@ -432,6 +504,9 @@ struct Run<'m, M> {
     patient: Option<Vec<u8>>,
     /// The patient's date shift, once asked for.
     shift: Option<i32>,
+    /// How many content trees cleaned by Table E.3.4-1 the attribute at hand is inside
+    /// ([`content_items`](Self::content_items)).
+    content_depth: u32,
 }
 
 impl<M: Mapping> Run<'_, M> {
@@ -443,7 +518,23 @@ impl<M: Mapping> Run<'_, M> {
         scope: &Scope,
         dummied: bool,
     ) -> Result<(), DeidError> {
-        let all: Vec<Tag> = dataset.iter().map(|element| element.tag).collect();
+        self.level_except(dataset, scope, dummied, &[])
+    }
+
+    /// [`level`](Self::level), leaving the standard attributes `skip` as they are, for the
+    /// caller to act on.
+    fn level_except(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        scope: &Scope,
+        dummied: bool,
+        skip: &[Tag],
+    ) -> Result<(), DeidError> {
+        let all: Vec<Tag> = dataset
+            .iter()
+            .map(|element| element.tag)
+            .filter(|tag| !skip.contains(tag))
+            .collect();
         let mut creators = Vec::new();
         let mut kept_blocks = HashSet::new();
         for tag in all {
@@ -497,6 +588,8 @@ impl<M: Mapping> Run<'_, M> {
 
     /// A standard element: its row's action; without a row, kept, or inside a sequence that is
     /// `D` ([`dummied`](Self::level)) a dummy unless of a coded or numeric VR ([`KEPT_IN_DUMMY`]).
+    /// A sequence without a row whose items are Content Items ([`CONTENT_ITEM_SEQUENCES`]) is
+    /// gone through as content inside a content tree being cleaned.
     fn public(
         &mut self,
         dataset: &mut Dataset<'_>,
@@ -513,7 +606,11 @@ impl<M: Mapping> Run<'_, M> {
                 dataset.remove(tag);
                 Ok(())
             } else if matches!(element.value, Value::Sequence(_)) {
-                self.items(dataset, tag, &scope.items(tag), dummied)
+                if self.content_depth > 0 && CONTENT_ITEM_SEQUENCES.contains(&tag) {
+                    self.content_items(dataset, tag, &scope.items(tag), dummied)
+                } else {
+                    self.items(dataset, tag, &scope.items(tag), dummied)
+                }
             } else if dummied && !KEPT_IN_DUMMY.contains(&vr) {
                 self.dummy(dataset, tag, vr)
             } else {
@@ -561,6 +658,10 @@ impl<M: Mapping> Run<'_, M> {
                     Ok(())
                 }
                 Step::Dummy => self.items(dataset, tag, &scope.items(tag), true),
+                // The content trees of the Clean Structured Content Option: by Table E.3.4-1.
+                Step::Clean if self.cleans_content(tag) => {
+                    self.content_items(dataset, tag, &scope.items(tag), dummied)
+                }
                 // A mapping cleans values, not items: the Basic Profile's action instead.
                 Step::Clean => {
                     let basic = basic_step(rule, scope, tag);
@@ -713,24 +814,7 @@ impl<M: Mapping> Run<'_, M> {
         }
         let value = read(dataset, tag)?;
         let cleaned = match vr {
-            Vr::Da | Vr::Dt if by_dates => {
-                let shift = self.shift(tag)?;
-                let shift_one = if vr == Vr::Da {
-                    shift_date
-                } else {
-                    shift_date_time
-                };
-                split_values(vr, &value).and_then(|values| {
-                    values
-                        .iter()
-                        .map(|v| {
-                            std::str::from_utf8(v)
-                                .ok()
-                                .and_then(|v| shift_one(v, shift))
-                        })
-                        .collect::<Option<Vec<String>>>()
-                })
-            }
+            Vr::Da | Vr::Dt if by_dates => self.shifted(tag, vr, &value)?,
             _ => self
                 .mapping
                 .clean(tag, vr, &value)
@@ -742,6 +826,32 @@ impl<M: Mapping> Run<'_, M> {
         }
         let basic = basic_step(rule, scope, tag);
         self.apply(dataset, tag, basic, rule, scope, dummied)
+    }
+
+    /// The DA or DT `value` of the element `tag`, each of its values moved by the patient's
+    /// shift; `None` if one is no date, or a DT without a day.
+    fn shifted(
+        &mut self,
+        tag: Tag,
+        vr: Vr,
+        value: &[u8],
+    ) -> Result<Option<Vec<String>>, DeidError> {
+        let shift = self.shift(tag)?;
+        let shift_one = if vr == Vr::Da {
+            shift_date
+        } else {
+            shift_date_time
+        };
+        Ok(split_values(vr, value).and_then(|values| {
+            values
+                .iter()
+                .map(|v| {
+                    std::str::from_utf8(v)
+                        .ok()
+                        .and_then(|v| shift_one(v, shift))
+                })
+                .collect::<Option<Vec<String>>>()
+        }))
     }
 
     /// The patient's date shift, asked of the mapping once per data set.
@@ -1074,6 +1184,7 @@ mod tests {
                 mapping: &mut mapping,
                 patient: Some(Vec::new()),
                 shift: None,
+                content_depth: 0,
             };
             let mut dataset = Dataset::new();
             dataset.set_str(tag, "101010").unwrap();

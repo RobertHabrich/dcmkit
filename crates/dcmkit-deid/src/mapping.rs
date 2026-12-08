@@ -65,7 +65,9 @@ pub trait Mapping {
     /// instead, as a de-identifier that cannot tell what is safe has to.
     ///
     /// Not asked for a sequence, which gets the Basic Profile's action: a cleaned value replaces
-    /// a value, and items are no value.
+    /// a value, and items are no value. With the Clean Structured Content Option, asked for the
+    /// Text Value (0040,A160), as VR UT, of a TEXT Content Item that PS3.15 Table E.3.4-1 has
+    /// cleaned by another option (Clean Descriptors), whatever VR the element was read with.
     ///
     /// The default returns `None`.
     fn clean(&mut self, tag: Tag, vr: Vr, value: &[u8]) -> Result<Option<String>, MappingError> {
