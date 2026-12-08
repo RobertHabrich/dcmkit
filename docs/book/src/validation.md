@@ -148,8 +148,8 @@ assert_eq!(rule_at("(0028,0014)"), Some((Rule::NotInIod, Severity::Info)));
 ```
 
 The conditions of Type 1C and 2C attributes, of conditional modules, and of macro inclusions
-(PS3.3 §5.4) are the standard's prose. The validator evaluates those of a form it reads, a single
-clause about one attribute of the same data set or sequence item:
+(PS3.3 §5.4) are the standard's prose. The validator evaluates those of a form it reads, clauses
+about attributes or modules, each of the forms:
 
 - is present, is not present: "Required if Concatenation UID (0020,9161) is present.";
 - is, equals, a list of values: "Required if Scan Mode (300A,0308) is MODULATED or
@@ -159,16 +159,46 @@ clause about one attribute of the same data set or sequence item:
 - is present and has Value: "Required if Treatment Record Content Origin (300A,0709) is present
   and has Value USER";
 - contains an Item of Coded Entry Value: "Required if Source of Corneal Size Data Code Sequence
-  (0022,1036) contains an Item of Coded Entry Value (111784, DCM, …)."
+  (0022,1036) contains an Item of Coded Entry Value (111784, DCM, …).";
+- a number, of IS and DS compared as numbers and of the binary VRs (US, SL, FD, …) as read:
+  "Required if Number of Wedges (300A,00D0) is non-zero.", "Required if Samples per Pixel
+  (0028,0002) has a Value greater than 1.";
+- a UID, its padding aside: "Required if SOP Class UID (0008,0016) is not
+  "1.2.840.10008.5.1.4.1.1.4.4" (Legacy Converted MR Image Storage).";
+- a tag, of an AT value: "Required if Frame Increment Pointer (0028,0009) points to Frame Time
+  Vector (0018,1065).";
+- a module or section of the IOD: "Required if Section C.10.5 is present.", "Required if the
+  Palette Color Lookup Table Module is not present".
+
+Clauses joined by "and" and "or" are evaluated each, and joined as three-valued logic has it: a
+false clause makes an "and" false, a true one an "or" true, whatever the others: "Required if
+Recorded Channel Sequence (3008,0130) is present and Brachy Treatment Type (300A,0202) is not
+MANUAL or PDR.", "Required if Referenced Image Sequence (0008,1140), Referenced Stereometric
+Instance Sequence (0008,1134), and Referenced Instance Sequence (0008,114A) are not present.". A
+text is read whole or not at all: one with a clause of another form, as "and the conditions in
+Section C.36.2.2.5.1.1 are satisfied", is not evaluated.
+
+A clause is read on the data set or item the condition is in when the table of that level lists
+the attribute, whether or not the data set or item holds it. A condition in a sequence item
+about an attribute the item's table does not list but the IOD's modules list at their top
+level, as SOP Class UID (0008,0016) or the Primary Anatomic Structure Sequence (0008,2228) of the
+Intra-Oral Image Module (PS3.3 Table C.8-76), reads it at the top level of the data set; about
+any other attribute, it is not known. "within the … Sequence" (true when an item holds it),
+"in the … Module" and "at the image level" name where it is.
+
+When the Palette Color Lookup Table Module (PS3.3 §C.7.9) is present, its conditions for Red,
+Green and Blue Palette Color Lookup Table Data (0028,1201-1203) take precedence over the Image
+Pixel Module's, as §C.7.9 says: an image with segmented palettes (0028,1221-1223) alone is not
+short of them.
 
 A Type 1C or 2C attribute whose condition holds is required as a Type 1 or 2 one (PS3.5 §7.4.2,
 §7.4.4), and a conditional module whose condition holds as a mandatory one (PS3.3 §A.1.3.2): an
 absent one is an error by the types of its attributes. One whose condition does not hold is not
 required. Where the condition is of another form, or depends on what is not known (an absent
 attribute, a value that is no code, an attribute of another level), an absent conditional
-attribute or module is reported with severity `Info`, as an unverified condition. About a third
-of the attribute conditions and a fifth of the module conditions of the tables are of a form the
-validator reads.
+attribute or module is reported with severity `Info`, as an unverified condition. About half of
+the attribute conditions and a third of the module conditions of the tables are of a form the
+validator reads; most others are prose ("Required if contrast media was used in this image.").
 
 Macro inclusions read the same forms: "if and only if Value Type (0040,A040) is CODE." in the
 Document Content Macro of a Structured Report (PS3.3 Table C.17-5), the by-value inclusion of that
