@@ -31,9 +31,30 @@ assert!(report.findings.iter().any(|f| f.rule == Rule::TypeTwoAbsent));
 of the tables (a retired, private or non-storage SOP Class) gives one warning, `V0002`; only
 the checks that need no IOD follow, those of the VRs and VMs (below).
 
-A report holds at most 10 000 findings; `validate_with` and `validate_against_with` take
-`ValidateOptions` to set another bound. When there would be more, the report ends with a warning,
-`V0003`, "report truncated after N findings", and the validation stops there:
+A file read from disk is validated with `validate_file`, which takes the whole `DicomFile`: when
+its data set has no SOP Class UID (0008,0016), as a DICOMDIR has none, the IOD comes from the
+Media Storage SOP Class UID (0002,0002) of the File Meta Information, which identifies the SOP
+Class of the data set (PS3.10 §7.1). When both are there and differ, the report begins with an
+error, `V0004`, about (0002,0002), and the data set is validated as its own (0008,0016) says.
+
+```rust
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::object::{Dataset, DicomFile, FileMeta};
+use dcmkit::validate::{Rule, validate_file};
+
+let mut meta = Dataset::new();
+meta.set_str(tags::MEDIA_STORAGE_SOP_CLASS_UID, uids::MEDIA_STORAGE_DIRECTORY_STORAGE)?;
+let file = DicomFile::new(FileMeta::new(meta), Dataset::new());
+let report = validate_file(&file);
+assert_eq!(report.iod.map(|iod| iod.name), Some("Basic Directory IOD"));
+assert!(!report.findings.iter().any(|f| f.rule == Rule::NoSopClass));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A report holds at most 10 000 findings; `validate_with`, `validate_file_with` and
+`validate_against_with` take `ValidateOptions` to set another bound. When there would be more,
+the report ends with a warning, `V0003`, "report truncated after N findings", and the validation
+stops there:
 
 ```rust
 # use dcmkit::dictionary::{tags, uids};

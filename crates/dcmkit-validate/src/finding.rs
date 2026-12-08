@@ -77,7 +77,8 @@ impl fmt::Display for Severity {
 /// ([`Display`](fmt::Display)) is `V` and the number in four digits, such as `V0101`;
 /// [`Rule::from_number`] maps a number back. The hundreds group the rules:
 ///
-/// - `V00xx`: finding the IOD to validate against (PS3.4 Annex B), and the report as a whole;
+/// - `V00xx`: finding the IOD to validate against (PS3.4 Annex B; PS3.10 §7.1), and the report as
+///   a whole;
 /// - `V01xx`: the presence of attributes and modules by their type and usage (PS3.5 §7.4,
 ///   PS3.3 §A.1.3);
 /// - `V02xx`: the Value Representation and Value Multiplicity of each data element against the
@@ -115,6 +116,12 @@ pub enum Rule {
     /// [`ValidateOptions::max_findings`](crate::ValidateOptions::max_findings) findings, and the
     /// validation stopped at the next one. Not a rule of the standard: its clause is empty.
     Truncated = 3,
+    /// The data set's SOP Class UID (0008,0016) differs from the Media Storage SOP Class UID
+    /// (0002,0002) of its file's File Meta Information, which identifies the SOP Class of the
+    /// data set (PS3.10 §7.1): one of them is wrong. Reported by
+    /// [`validate_file`](crate::validate_file), about (0002,0002); the data set is validated
+    /// against the IOD of its own (0008,0016).
+    SopClassMismatch = 4,
 
     /// A Type 1 attribute is absent (PS3.5 §7.4.1).
     TypeOneAbsent = 101,
@@ -217,6 +224,7 @@ impl Rule {
         Self::NoSopClass,
         Self::UnknownSopClass,
         Self::Truncated,
+        Self::SopClassMismatch,
         Self::TypeOneAbsent,
         Self::TypeOneEmpty,
         Self::TypeTwoAbsent,
@@ -259,6 +267,7 @@ impl Rule {
             Self::NoSopClass => "PS3.3 §C.12.1",
             Self::UnknownSopClass => "PS3.4 §B.5",
             Self::Truncated => "",
+            Self::SopClassMismatch => "PS3.10 §7.1",
             Self::TypeOneAbsent | Self::TypeOneEmpty => "PS3.5 §7.4.1",
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
             Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4",
@@ -288,6 +297,7 @@ impl Rule {
             Self::NoSopClass | Self::TypeOneAbsent | Self::TypeOneEmpty | Self::TypeTwoAbsent => {
                 Severity::Error
             }
+            Self::SopClassMismatch => Severity::Error,
             Self::UnknownSopClass | Self::Truncated => Severity::Warning,
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
             Self::VrMismatch => Severity::Error,
@@ -553,6 +563,7 @@ mod tests {
             (Rule::NoSopClass, 1),
             (Rule::UnknownSopClass, 2),
             (Rule::Truncated, 3),
+            (Rule::SopClassMismatch, 4),
             (Rule::TypeOneAbsent, 101),
             (Rule::TypeOneEmpty, 102),
             (Rule::TypeTwoAbsent, 103),
