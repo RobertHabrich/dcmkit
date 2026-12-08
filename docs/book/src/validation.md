@@ -104,21 +104,49 @@ line](validate-command.md).
 
 The presence of attributes by type, in the modules the IOD requires (M) and in the conditional (C)
 and user option (U) modules the data set holds: a Type 1 attribute absent or empty, a Type 2
-attribute absent. The conditions of Type 1C and 2C attributes and of conditional modules are the
-standard's prose and are not evaluated yet: an absent conditional attribute or module is reported
-with severity `Info`, as an unverified condition.
+attribute absent.
 
-The conditions of macro inclusions (PS3.3 §5.4) are evaluated where the validator reads them:
-"if and only if Value Type (0040,A040) is CODE." in the Document Content Macro of a Structured
-Report (PS3.3 Table C.17-5), the by-value inclusion of that macro in a content item (Table
-C.17-6), and "Required if Graphic Filled (0070,0024) equals Y." (Table C.10-5), say. A macro whose
-condition does not hold is not checked; so a CODE content item is checked against the Code macro,
-and not against the macros of the other value types. A macro whose condition is not known, as of
-a content item without a Value Type, has its absent attributes reported as unverified conditions,
-quoting the condition, and its present ones checked. The Image Pixel Description Macro, with Rows
-(0028,0010) and the like, is required unless the data set is STOW-RS metadata whose compressed
-pixel data is apart (Table C.7-11a): by a policy of the validator, a data set it validates never
-is.
+The conditions of Type 1C and 2C attributes, of conditional modules, and of macro inclusions
+(PS3.3 §5.4) are the standard's prose. The validator evaluates those of a form it reads, a single
+clause about one attribute of the same data set or sequence item:
+
+- is present, is not present: "Required if Concatenation UID (0020,9161) is present.";
+- is, equals, a list of values: "Required if Scan Mode (300A,0308) is MODULATED or
+  MODULATED_SPEC.";
+- a value of several: "Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED.";
+- is not: "Required if Segment Algorithm Type (0062,0008) is not MANUAL.";
+- is present and has Value: "Required if Treatment Record Content Origin (300A,0709) is present
+  and has Value USER";
+- contains an Item of Coded Entry Value: "Required if Source of Corneal Size Data Code Sequence
+  (0022,1036) contains an Item of Coded Entry Value (111784, DCM, …)."
+
+A Type 1C or 2C attribute whose condition holds is required as a Type 1 or 2 one (PS3.5 §7.4.2,
+§7.4.4), and a conditional module whose condition holds as a mandatory one (PS3.3 §A.1.3.2): an
+absent one is an error by the types of its attributes. One whose condition does not hold is not
+required. Where the condition is of another form, or depends on what is not known (an absent
+attribute, a value that is no code, an attribute of another level), an absent conditional
+attribute or module is reported with severity `Info`, as an unverified condition. About a third
+of the attribute conditions and a fifth of the module conditions of the tables are of a form the
+validator reads.
+
+Macro inclusions read the same forms: "if and only if Value Type (0040,A040) is CODE." in the
+Document Content Macro of a Structured Report (PS3.3 Table C.17-5), the by-value inclusion of that
+macro in a content item (Table C.17-6), and "Required if Graphic Filled (0070,0024) equals Y."
+(Table C.10-5), say. A macro whose condition does not hold is not checked, unless the condition
+says it may be present otherwise, when its present attributes are; so a CODE content item is
+checked against the Code macro, and not against the macros of the other value types. A macro
+whose condition is not known, as of a content item without a Value Type, has its absent
+attributes reported as unverified conditions, quoting the condition, and its present ones
+checked. The Image Pixel Description Macro, with Rows (0028,0010) and the like, is required
+unless the data set is STOW-RS metadata whose compressed pixel data is apart (Table C.7-11a): by a
+policy of the validator, a data set it validates never is.
+
+Validation judges the data set as given, not the file it was read from: what the reading left out
+is absent. A data set read up to Pixel Data (7FE0,0010) alone, the header, as
+`ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` reads it, has no Pixel Data, which in an
+image IOD is reported as `V0101`: the Image Pixel Module makes it Type 1C, "Required if Pixel Data
+Provider URL (0028,7FE0) is not present." (PS3.3 Table C.7-11a). So is a data set that the
+recovering read ended before its Pixel Data.
 
 The Value Representation (VR) and Value Multiplicity (VM) of every data element, nested sequence
 items included, against the data dictionary of PS3.6, whatever the IOD lists:
@@ -239,12 +267,11 @@ Two policies of the validator, not rules of the standard, keep false findings ou
 or user option module counts as present only by an attribute no other module of the IOD lists,
 and is otherwise checked neither for its attributes nor for their lists: the Image Pixel, the
 Floating Point and the Double Floating Point Image Pixel Modules share Rows (0028,0010) and Bits
-Allocated (0028,0100), and only the one whose pixel data is there applies. As the conditions of
-modules are not evaluated, that leaves a few modules unchecked, presence and lists, where every
-attribute of theirs is another module's too: the X-Ray Filtration Module in the DX, MG and IO
-IODs, the Enhanced Contrast/Bolus Module in the Legacy Converted Enhanced CT and MR Image IODs,
-and the RT Beams and RT Ion Beams Salvage Record Modules, Type 1 content included, in the two
-Treatment Record IODs. And an attribute that two macros of unknown condition describe in the same
+Allocated (0028,0100), and only the one whose pixel data is there applies. A conditional module
+whose condition holds is checked all the same. That leaves a few user option modules unchecked,
+presence and lists, where every attribute of theirs is another module's too: the X-Ray Filtration
+Module in the DX, MG and IO IODs, and the Enhanced Contrast/Bolus Module in the Legacy Converted
+Enhanced CT and MR Image IODs. And an attribute that two macros of unknown condition describe in the same
 data set or item, as the 2D and the 3D Spatial Coordinates Macros both describe Graphic Type
 (0070,0023) in an SR content item without a Value Type, is reported only if its value breaches
 the lists of each: one of them may be the one that applies.
