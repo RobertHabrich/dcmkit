@@ -2,10 +2,13 @@
 //!
 //! Which modules are checked:
 //! - a Mandatory module always (PS3.3 §A.1.3.1);
-//! - a Conditional or User Option module when it is present (§A.1.3.2, §A.1.3.3). Whether a
-//!   Conditional module is *required* depends on its condition, which is the standard's text and
-//!   not evaluated here: an absent one is reported as [`Rule::UnverifiedModuleCondition`], an
-//!   absent User Option module is not reported.
+//! - a Conditional or User Option module when it is present (§A.1.3.2, §A.1.3.3);
+//! - an absent Conditional module whose condition holds on the data set
+//!   ([`condition`](crate::condition) reads a few forms of it), which is then Mandatory
+//!   (§A.1.3.2): its absent attributes are reported by their types, the message quoting the
+//!   module's condition. One whose condition does not hold is not reported; one whose condition
+//!   is not known is reported as [`Rule::UnverifiedModuleCondition`]. An absent User Option
+//!   module is not reported.
 //!
 //! A Conditional or User Option module **counts as present** when at least one of its top-level
 //! attributes (macro inclusions expanded, outside any sequence item) is in the data set and no
@@ -15,7 +18,7 @@
 //! Image Pixel, the Floating Point and the Double Floating Point Image Pixel Modules all list,
 //! each Conditional on the kind of pixels in the Parametric Map IOD (PS3.3 Table A.75-1), only
 //! one of them applying. A module all of whose top-level attributes other modules list too thus
-//! never counts as present. This is a policy of this validator, which does not evaluate the
+//! never counts as present. This is a policy of this validator, which does not evaluate most
 //! conditions (PS3.3 §A.1.3.2): it keeps a module the data set does not hold from being checked.
 //!
 //! In a checked module, by type (PS3.5 §7.4):
@@ -24,9 +27,12 @@
 //!   have it, a character string of padding alone, of value delimiters (`\`) alone, or a PN of
 //!   component and component group delimiters (`^`, `=`) and spaces alone;
 //! - Type 2 absent: [`Rule::TypeTwoAbsent`];
-//! - Type 1C and 2C absent: [`Rule::UnverifiedCondition`], the condition not being evaluated; a
-//!   Type 1C present without a value: [`Rule::TypeOneEmpty`], since a Type 1C attribute, when
-//!   present, needs a value (§7.4.2); present otherwise, nothing;
+//! - Type 1C and 2C absent: by what the attribute's condition
+//!   ([`dcmkit_iod::Attribute::condition`]) gives on the data set or item the attribute is in: it
+//!   holds, [`Rule::TypeOneAbsent`] and [`Rule::TypeTwoAbsent`], as Type 1 and 2 (§7.4.2,
+//!   §7.4.4); it does not, nothing; it is not known, [`Rule::UnverifiedCondition`]. A Type 1C
+//!   present without a value: [`Rule::TypeOneEmpty`], since a Type 1C attribute, when present,
+//!   needs a value (§7.4.2); present otherwise, nothing, whatever the condition gives;
 //! - Type 3: nothing.
 //!
 //! The items of a sequence that is present are checked against the rows of the table that
@@ -37,16 +43,19 @@
 //! ([`condition`](crate::condition) reads its few forms):
 //! - it holds: the macro is checked as any other;
 //! - it does not hold: the macro is skipped, its attributes' presence and values alike. A macro
-//!   present although its condition does not hold is not reported;
+//!   present although its condition does not hold is not reported. But for a condition that says
+//!   the macro "May be present otherwise": then the macro's absent attributes are not reported,
+//!   and its present ones are checked as any other;
 //! - it is not known: an absent attribute of the macro of Type 1, 1C, 2 or 2C is reported as
 //!   [`Rule::UnverifiedCondition`], quoting the inclusion's condition; a present one is checked as
 //!   any other, a Type 1 without a value being [`Rule::TypeOneEmpty`], and so are the items of a
 //!   sequence that is present.
 //!
 //! Of nested conditional inclusions, one whose condition does not hold skips what it includes;
-//! otherwise one whose condition is not known makes what it includes uncertain. A content item of
-//! a Structured Report is so checked against the Document Content Macro (PS3.3 Table C.17-5) when
-//! it is by-value, and against the macro of its Value Type (0040,A040) alone.
+//! otherwise one whose condition is not known makes what it includes uncertain. Under such an
+//! inclusion, a Type 1C or 2C attribute whose own condition does not hold is not reported. A
+//! content item of a Structured Report is so checked against the Document Content Macro (PS3.3
+//! Table C.17-5) when it is by-value, and against the macro of its Value Type (0040,A040) alone.
 //!
 //! An attribute some modules of the IOD list more than once (the same attribute in two modules,
 //! or one sequence whose items two modules describe) is reported once per path. That is a policy
@@ -60,13 +69,18 @@
 //! set or item is one of alternatives, whose value need be in the lists of one of those rows only
 //! (see [`Walk::flush_values`]). A Conditional or User Option module that holds only attributes
 //! other modules of the IOD list too does not count as present (above), so neither its presence
-//! nor its values are checked. Beyond those that share all with Mandatory modules, seven module
-//! uses are so left unchecked, presence and lists, as module conditions are not evaluated: the
-//! X-Ray Filtration Module (U) in the DX, MG and IO IODs; the Enhanced Contrast/Bolus Module (U)
-//! in the Legacy Converted Enhanced CT and MR Image IODs; and the RT Beams and RT Ion Beams Salvage
-//! Record Modules (C) in the RT Beams and RT Ion Beams Treatment Record IODs, whose Type 1
-//! attributes, such as Primary Dosimeter Unit (300A,00B3) and Treatment Session Beam Sequence
-//! (3008,0020), go unchecked too.
+//! nor its values are checked, unless it is Conditional and its condition holds. Beyond those
+//! that share all with Mandatory modules, five module uses are so left unchecked, presence and
+//! lists: the X-Ray Filtration Module (U) in the DX, MG and IO IODs; and the Enhanced
+//! Contrast/Bolus Module (U) in the Legacy Converted Enhanced CT and MR Image IODs. The RT Beams
+//! and RT Ion Beams Salvage Record Modules (C) of the RT Beams and RT Ion Beams Treatment Record
+//! IODs, "Required if Treatment Record Content Origin (300A,0709) is present and has Value USER"
+//! (PS3.3 Tables A.29.3-1, A.50-1), are checked when their condition holds.
+//!
+//! A condition, of an attribute, an inclusion or a module, is evaluated on the data set or item
+//! it is in only when the attribute it tests is one of that level's: a row of the item's table,
+//! macros expanded, or at the top level of a module of the IOD. Otherwise it is not known: an
+//! attribute of another level is not in the data set or item, and its absence there says nothing.
 //!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
@@ -99,25 +113,37 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             *listed.entry(tag).or_default() += 1;
         }
     }
+    let mut levels = HashMap::new();
     for row in iod.modules {
         if found.is_truncated() {
             return;
         }
         let module = row.module;
+        let mut required_by = None;
         match row.usage {
             Usage::Mandatory => {}
             Usage::Conditional(condition) => {
                 if !is_present(module, &listed, dataset) {
-                    let message = format!(
-                        "The {} (PS3.3 §{}), Conditional in the {}, is absent; its condition was \
-                         not evaluated: {condition}",
-                        module.name, module.section, iod.name
-                    );
-                    found.push(
-                        Finding::new(Rule::UnverifiedModuleCondition, TagPath::root(), message)
-                            .in_module(module),
-                    );
-                    continue;
+                    match truth(condition, dataset, |tag| listed.contains_key(&tag)) {
+                        (Truth::True, _) => required_by = Some(condition),
+                        (Truth::False, _) => continue,
+                        (Truth::Unknown, _) => {
+                            let message = format!(
+                                "The {} (PS3.3 §{}), Conditional in the {}, is absent; its \
+                                 condition was not evaluated: {condition}",
+                                module.name, module.section, iod.name
+                            );
+                            found.push(
+                                Finding::new(
+                                    Rule::UnverifiedModuleCondition,
+                                    TagPath::root(),
+                                    message,
+                                )
+                                .in_module(module),
+                            );
+                            continue;
+                        }
+                    }
                 }
             }
             Usage::UserOption => {
@@ -130,10 +156,20 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             let mut walk = Walk {
                 found: &mut *found,
                 module,
+                required_by,
+                listed: &listed,
+                levels: &mut levels,
                 items: Vec::new(),
                 pending: Vec::new(),
             };
-            walk.entries(module.entries, dataset, delta, None, &mut Vec::new(), None);
+            let scope = Scope {
+                delta,
+                from: None,
+                uncertain: None,
+                optional: false,
+                level: None,
+            };
+            walk.entries(module.entries, dataset, scope, &mut Vec::new());
             walk.flush_values();
         }
     }
@@ -143,6 +179,14 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
 struct Walk<'f, 'd, 'a> {
     found: &'f mut Collector,
     module: &'static Module,
+    /// The condition of the Conditional module, when the module is walked because its condition
+    /// holds although the data set does not hold it.
+    required_by: Option<&'static str>,
+    /// How many modules of the IOD list each attribute at their top level.
+    listed: &'f HashMap<Tag, usize>,
+    /// The attributes of the levels of sequence items met, by the address and length of the
+    /// rows of the level ([`level_tags`]).
+    levels: &'f mut HashMap<(usize, usize), HashSet<Tag>>,
     /// The items the walk is in, outermost first: the sequence's tag, the item's index, and the
     /// item's number in the collector once a finding needed it.
     items: Vec<(Tag, usize, Option<u32>)>,
@@ -164,24 +208,21 @@ struct Pending<'d, 'a> {
 }
 
 impl<'d, 'a> Walk<'_, 'd, 'a> {
-    /// Checks `dataset`, the item that `self.items` leads to, against `entries`, the rows of the
-    /// macro `from` (`None`: of the module). `delta` is added to the group of repeating-group
-    /// attributes; `included` the macros being expanded at this level, whose inclusion inside
-    /// themselves is skipped; `uncertain` the innermost inclusion around the rows whose
-    /// condition is not known, if any.
+    /// Checks `dataset`, the item that `self.items` leads to, against `entries`, the rows of
+    /// `scope`; `included` holds the macros being expanded at this level, whose inclusion inside
+    /// themselves is skipped.
     ///
-    /// The condition of an inclusion is evaluated on `dataset` ([`condition::evaluate`]): the
-    /// macro of one that does not hold is skipped, its attributes' presence and values alike;
+    /// The condition of an inclusion is evaluated on `dataset` ([`Walk::truth`]): the macro of
+    /// one that does not hold is skipped, its attributes' presence and values alike, unless the
+    /// condition says the macro may be present otherwise, when its rows are checked as optional;
     /// the rows of one that is not known are checked as uncertain ([`attribute`](Self::attribute)),
     /// and so are those of every inclusion inside them.
     fn entries(
         &mut self,
         entries: &'static [Entry],
         dataset: &'d Dataset<'a>,
-        delta: u16,
-        from: Option<&'static Macro>,
+        scope: Scope,
         included: &mut Vec<&'static Macro>,
-        uncertain: Option<&'static Inclusion>,
     ) {
         for entry in entries {
             if self.found.is_truncated() {
@@ -189,52 +230,88 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             }
             match entry {
                 Entry::Attribute(attribute) => {
-                    self.attribute(attribute, dataset, delta, from, uncertain);
+                    self.attribute(attribute, dataset, scope);
                 }
                 Entry::Include(inclusion) => {
                     let table = inclusion.table;
                     if included.contains(&table) {
                         continue;
                     }
-                    let uncertain =
-                        match inclusion.condition.map(|c| condition::evaluate(c, dataset)) {
-                            None | Some(Truth::True) => uncertain,
-                            Some(Truth::False) => continue,
-                            Some(Truth::Unknown) => Some(inclusion),
-                        };
+                    let mut inner = Scope {
+                        from: Some(table),
+                        ..scope
+                    };
+                    if let Some(condition) = inclusion.condition {
+                        match self.truth(condition, dataset, scope.level) {
+                            (Truth::True, _) => {}
+                            (Truth::False, true) => inner.optional = true,
+                            (Truth::False, false) => continue,
+                            (Truth::Unknown, _) => inner.uncertain = Some(inclusion),
+                        }
+                    }
                     included.push(table);
-                    self.entries(
-                        table.entries,
-                        dataset,
-                        delta,
-                        Some(table),
-                        included,
-                        uncertain,
-                    );
+                    self.entries(table.entries, dataset, inner, included);
                     included.pop();
                 }
             }
         }
     }
 
-    /// Checks one attribute of `dataset`, a row of the macro `from` (`None`: of the module): its
-    /// presence, its values against the row's value lists, and the items of the sequence it is,
-    /// if it is one. `uncertain` is the inclusion around the row whose condition is not known,
-    /// if any: absent, the attribute is then an unverified condition whatever its type, but for
-    /// Type 3; present, it is checked as any other.
-    fn attribute(
+    /// What `condition` gives on `dataset`, the data set or item of the level `level` (`None`:
+    /// the top level), and whether it says that what it is about may be present otherwise
+    /// ([`truth`]). The attribute it tests must be one of the level's: of the item's rows, or
+    /// at the top level of a module of the IOD.
+    fn truth(
         &mut self,
-        attribute: &'static Attribute,
-        dataset: &'d Dataset<'a>,
-        delta: u16,
-        from: Option<&'static Macro>,
-        uncertain: Option<&'static Inclusion>,
-    ) {
-        let tag = in_group(attribute.tag, delta);
+        condition: &str,
+        dataset: &Dataset<'_>,
+        level: Option<&'static [Entry]>,
+    ) -> (Truth, bool) {
+        let listed = self.listed;
+        match level {
+            None => truth(condition, dataset, |tag| listed.contains_key(&tag)),
+            Some(rows) => {
+                let tags = self
+                    .levels
+                    .entry((rows.as_ptr().addr(), rows.len()))
+                    .or_insert_with(|| level_tags(rows));
+                truth(condition, dataset, |tag| tags.contains(&tag))
+            }
+        }
+    }
+
+    /// Checks one attribute of `dataset`, a row of `scope`: its presence, its values against
+    /// the row's value lists, and the items of the sequence it is, if it is one.
+    ///
+    /// Absent, a Type 1C or 2C attribute is required as Type 1 or 2 when its condition holds
+    /// ([`Walk::truth`]), and not when it does not; when it is not known, the attribute is an
+    /// unverified condition. Under an inclusion whose condition is not known (`scope.uncertain`),
+    /// an absent attribute is an unverified condition whatever its type, but for Type 3 and a
+    /// conditional one whose own condition does not hold; in an optional macro
+    /// (`scope.optional`), an absent attribute is no finding. Present, it is checked as any other.
+    fn attribute(&mut self, attribute: &'static Attribute, dataset: &'d Dataset<'a>, scope: Scope) {
+        let tag = in_group(attribute.tag, scope.delta);
         let element = dataset.get(tag);
+        let uncertain = scope.uncertain;
+        let own = match (
+            element,
+            attribute.kind.is_conditional(),
+            attribute.condition,
+        ) {
+            (None, true, Some(condition)) => self.truth(condition, dataset, scope.level).0,
+            _ => Truth::Unknown,
+        };
         let rule = match (attribute.kind, element) {
+            (_, None) if scope.optional => None,
+            (AttributeType::OneC | AttributeType::TwoC, None) if own == Truth::False => None,
             (AttributeType::One, None) if uncertain.is_none() => Some(Rule::TypeOneAbsent),
             (AttributeType::Two, None) if uncertain.is_none() => Some(Rule::TypeTwoAbsent),
+            (AttributeType::OneC, None) if uncertain.is_none() && own == Truth::True => {
+                Some(Rule::TypeOneAbsent)
+            }
+            (AttributeType::TwoC, None) if uncertain.is_none() && own == Truth::True => {
+                Some(Rule::TypeTwoAbsent)
+            }
             (
                 AttributeType::One | AttributeType::OneC | AttributeType::Two | AttributeType::TwoC,
                 None,
@@ -247,12 +324,18 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         if let Some(rule) = rule {
             let key = (self.item_number(), tag);
             let module = self.module;
+            let required_by = self.required_by.filter(|_| self.items.is_empty());
             let items = &self.items;
+            let why = Why {
+                uncertain,
+                own,
+                required_by,
+            };
             self.found.attribute(
                 key,
                 rule,
                 module,
-                || message(module, rule, attribute, tag, element, uncertain),
+                || message(module, rule, attribute, tag, element, why),
                 || {
                     items
                         .iter()
@@ -264,7 +347,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         }
 
         if let Some(element) = element {
-            self.values(attribute, tag, element, from, uncertain.is_some());
+            self.values(attribute, tag, element, scope.from, uncertain.is_some());
         }
 
         let Some(sequence) = element.and_then(DataElement::items) else {
@@ -281,7 +364,14 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             // Repeating groups are top-level; macros expanded around the sequence start over in
             // its items, where a recursive macro (the content tree of an SR) goes on. An item of
             // a sequence that is there is checked whatever the inclusion the sequence is in.
-            self.entries(attribute.items, item, 0, from, &mut Vec::new(), None);
+            let inner = Scope {
+                delta: 0,
+                from: scope.from,
+                uncertain: None,
+                optional: false,
+                level: Some(attribute.items),
+            };
+            self.entries(attribute.items, item, inner, &mut Vec::new());
             self.items.pop();
         }
     }
@@ -403,6 +493,74 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
     }
 }
 
+/// Where the walk is in a module's table.
+#[derive(Debug, Clone, Copy)]
+struct Scope {
+    /// What is added to the group of repeating-group attributes.
+    delta: u16,
+    /// The macro whose rows these are, `None` for the module's.
+    from: Option<&'static Macro>,
+    /// The innermost inclusion around the rows whose condition is not known, if any.
+    uncertain: Option<&'static Inclusion>,
+    /// Whether the rows are of a macro whose condition does not hold, but that may be present
+    /// otherwise: an absent attribute of it is no finding.
+    optional: bool,
+    /// The rows of the sequence items the rows are in, `None` at the top level.
+    level: Option<&'static [Entry]>,
+}
+
+/// Why an attribute's absence is reported, for its message.
+#[derive(Debug, Clone, Copy)]
+struct Why {
+    /// The inclusion around the attribute whose condition is not known, if any.
+    uncertain: Option<&'static Inclusion>,
+    /// What the attribute's own condition gave, unknown for one without.
+    own: Truth,
+    /// The condition of the Conditional module the attribute is at the top level of, when the
+    /// module is checked because its condition holds.
+    required_by: Option<&'static str>,
+}
+
+/// What `condition` gives on `dataset`, and whether it says that what it is about may be
+/// present otherwise ([`condition::read`]): unknown when it is of no form the evaluator reads,
+/// or the attribute it tests is not one of the level's (`is_of_level`), so that an attribute
+/// of another level, which the data set or item does not hold, is not taken for absent.
+fn truth(
+    condition: &str,
+    dataset: &Dataset<'_>,
+    is_of_level: impl Fn(Tag) -> bool,
+) -> (Truth, bool) {
+    match condition::read(condition) {
+        Some(read) if read.tag().is_none_or(is_of_level) => {
+            (read.evaluate(dataset), read.may_be_present_otherwise)
+        }
+        _ => (Truth::Unknown, false),
+    }
+}
+
+/// The attributes of the level whose rows are `rows`: those rows', with macro inclusions
+/// expanded, but not those of sequence items.
+fn level_tags(rows: &'static [Entry]) -> HashSet<Tag> {
+    fn walk(rows: &'static [Entry], seen: &mut Vec<&'static Macro>, tags: &mut HashSet<Tag>) {
+        for row in rows {
+            match row {
+                Entry::Attribute(attribute) => {
+                    tags.insert(attribute.tag);
+                }
+                Entry::Include(inclusion) => {
+                    if !seen.contains(&inclusion.table) {
+                        seen.push(inclusion.table);
+                        walk(inclusion.table.entries, seen, tags);
+                    }
+                }
+            }
+        }
+    }
+    let mut tags = HashSet::new();
+    walk(rows, &mut Vec::new(), &mut tags);
+    tags
+}
+
 /// The message of a finding of `rule` about `attribute` of `module`, at `tag`.
 fn message(
     module: &Module,
@@ -410,7 +568,7 @@ fn message(
     attribute: &Attribute,
     tag: Tag,
     element: Option<&DataElement<'_>>,
-    uncertain: Option<&Inclusion>,
+    why: Why,
 ) -> String {
     let what = format!(
         "{}, Type {} in the {},",
@@ -429,12 +587,13 @@ fn message(
                 format!("{what} {empty}")
             }
         }
-        Rule::UnverifiedCondition => match (uncertain, attribute.condition) {
+        Rule::UnverifiedCondition => match (why.uncertain, attribute.condition) {
             (Some(inclusion), own) => {
                 let table = inclusion.table;
                 let condition = inclusion.condition.unwrap_or_default();
-                let own = own.map_or_else(String::new, |own| {
-                    format!(" Its own condition was not evaluated: {own}")
+                let own = own.map_or_else(String::new, |own| match why.own {
+                    Truth::True => format!(" Its own condition holds: {own}"),
+                    _ => format!(" Its own condition was not evaluated: {own}"),
                 });
                 format!(
                     "{what} is absent; the {} (PS3.3 Table {}) is included under a condition \
@@ -450,7 +609,16 @@ fn message(
                  evaluated"
             ),
         },
-        _ => format!("{what} is absent"),
+        _ => {
+            let own = attribute
+                .condition
+                .filter(|_| why.own == Truth::True)
+                .map_or_else(String::new, |own| format!("; its condition holds: {own}"));
+            let module = why.required_by.map_or_else(String::new, |condition| {
+                format!("; the module is required, its condition holding: {condition}")
+            });
+            format!("{what} is absent{own}{module}")
+        }
     }
 }
 
@@ -593,4 +761,44 @@ fn is_present(
     top_level(module)
         .filter(|tag| listed.get(tag) == Some(&1))
         .any(|tag| holds(dataset, tag))
+}
+
+#[cfg(test)]
+mod tests {
+    use dcmkit_dictionary::tags;
+
+    use super::*;
+
+    #[test]
+    fn a_condition_on_an_attribute_of_another_level_is_unknown() {
+        // An attribute the level does not list may be in a data set or item the condition is
+        // not evaluated on: its absence here says nothing.
+        let condition =
+            "Required if Modality (0008,0060) is not present. May be present otherwise.";
+        let empty = Dataset::new();
+        assert_eq!(truth(condition, &empty, |_| true), (Truth::True, true));
+        assert_eq!(truth(condition, &empty, |_| false), (Truth::Unknown, false));
+        assert_eq!(
+            truth("Required if a Modality LUT is applied.", &empty, |_| true),
+            (Truth::Unknown, false)
+        );
+    }
+
+    #[test]
+    fn a_level_lists_the_attributes_of_its_macros_but_not_of_its_items() {
+        // PS3.3 Table C.17-6 (Document Relationship Macro), the rows of an item of Content
+        // Sequence (0040,A730): Referenced Content Item Identifier (0040,DB73) is its own row,
+        // Value Type (0040,A040) one of the Document Content Macro (Table C.17-5) it includes,
+        // and Code Value (0008,0100) a row of the items of Concept Name Code Sequence (0040,A043).
+        let module =
+            dcmkit_iod::module_by_section("C.17.3").expect("the SR Document Content Module");
+        let content = module
+            .flatten()
+            .find(|flat| flat.attribute.tag == tags::CONTENT_SEQUENCE)
+            .expect("Content Sequence");
+        let level = level_tags(content.attribute.items);
+        assert!(level.contains(&tags::REFERENCED_CONTENT_ITEM_IDENTIFIER));
+        assert!(level.contains(&tags::VALUE_TYPE));
+        assert!(!level.contains(&tags::CODE_VALUE));
+    }
 }

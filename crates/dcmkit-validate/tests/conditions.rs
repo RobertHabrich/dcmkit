@@ -300,3 +300,273 @@ fn an_image_without_rows_is_an_error_through_the_image_pixel_description_macro()
         );
     }
 }
+
+/// The rules of the presence findings (V01xx) whose path reads `path`.
+fn rules_at(report: &Report, path: &str) -> Vec<Rule> {
+    at(report, path).iter().map(|f| f.rule).collect()
+}
+
+/// A code sequence item of `code` of the DICOM Controlled Terminology (PS3.16 Annex D).
+fn dcm(code: &str, meaning: &str) -> Dataset<'static> {
+    let mut item = Dataset::new();
+    set(&mut item, tags::CODE_VALUE, code);
+    set(&mut item, tags::CODING_SCHEME_DESIGNATOR, "DCM");
+    set(&mut item, tags::CODE_MEANING, meaning);
+    item
+}
+
+#[test]
+fn a_type_1c_attribute_whose_condition_holds_is_required() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.7.6.16-1 (Multi-frame Functional Groups Module): In-concatenation Number
+    // (0020,9162), Type 1C, "Required if Concatenation UID (0020,9161) is present." A Type 1C
+    // attribute whose condition is met has the requirements of Type 1 (PS3.5 §7.4.2).
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::ENHANCED_CT_IMAGE_STORAGE,
+    );
+    let report = validate(&dataset);
+    assert_eq!(rules_at(&report, "(0020,9162)"), [], "not required");
+
+    set(&mut dataset, tags::CONCATENATION_UID, "1.2.3.4");
+    let report = validate(&dataset);
+    let found = at(&report, "(0020,9162)");
+    let [finding] = &found[..] else {
+        panic!("one finding about In-concatenation Number: {found:#?}");
+    };
+    assert_eq!(finding.rule, Rule::TypeOneAbsent);
+    assert_eq!(finding.severity, Severity::Error);
+    assert!(
+        finding
+            .message
+            .contains("its condition holds: Required if Concatenation UID (0020,9161) is present."),
+        "{}",
+        finding.message
+    );
+
+    // Present without a value, it needs one all the same.
+    dataset.insert(DataElement::bytes(
+        tags::IN_CONCATENATION_NUMBER,
+        Vr::Us,
+        Vec::new(),
+    ));
+    let report = validate(&dataset);
+    assert_eq!(rules_at(&report, "(0020,9162)"), [Rule::TypeOneEmpty]);
+}
+
+#[test]
+fn a_type_2c_attribute_whose_condition_holds_is_required() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.23.1-1 (Hanging Protocol Definition Module), in an item of Hanging Protocol
+    // Definition Sequence (0072,000C): Laterality (0020,0060), Type 2C, "Required if Anatomic
+    // Region Sequence (0008,2218) is present."; Modality (0008,0060) and Anatomic Region
+    // Sequence, Type 1C, each "Required if" the other "is not present. May be present
+    // otherwise." A Type 2C attribute whose condition is met has the requirements of Type 2
+    // (PS3.5 §7.4.4).
+    let definition = |item: Dataset<'static>| {
+        let mut dataset = Dataset::new();
+        set(
+            &mut dataset,
+            tags::SOP_CLASS_UID,
+            uids::HANGING_PROTOCOL_STORAGE,
+        );
+        dataset.insert(DataElement::sequence(
+            tags::HANGING_PROTOCOL_DEFINITION_SEQUENCE,
+            vec![item],
+        ));
+        validate(&dataset)
+    };
+    let mut item = Dataset::new();
+    item.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_SEQUENCE,
+        vec![dcm("113681", "Phantom")],
+    ));
+    let report = definition(item);
+    assert_eq!(
+        rules_at(&report, "(0072,000C)[0]/(0020,0060)"),
+        [Rule::TypeTwoAbsent]
+    );
+    assert_eq!(
+        rules_at(&report, "(0072,000C)[0]/(0008,0060)"),
+        [],
+        "Modality is not required with an Anatomic Region Sequence"
+    );
+
+    // With neither, each of the two is required; Laterality is not.
+    let report = definition(Dataset::new());
+    assert_eq!(rules_at(&report, "(0072,000C)[0]/(0020,0060)"), []);
+    assert_eq!(
+        rules_at(&report, "(0072,000C)[0]/(0008,0060)"),
+        [Rule::TypeOneAbsent]
+    );
+    assert_eq!(
+        rules_at(&report, "(0072,000C)[0]/(0008,2218)"),
+        [Rule::TypeOneAbsent]
+    );
+}
+
+/// An Ophthalmic Thickness Map of the map type `code` (Ophthalmic Thickness Map Type Code
+/// Sequence (0022,1436)), lossy compressed, with the elements `more`.
+fn thickness_map(code: &str, more: Vec<DataElement<'static>>) -> Report {
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::OPHTHALMIC_THICKNESS_MAP_STORAGE,
+    );
+    set(&mut dataset, tags::LOSSY_IMAGE_COMPRESSION, "01");
+    dataset.insert(DataElement::sequence(
+        tags::OPHTHALMIC_THICKNESS_MAP_TYPE_CODE_SEQUENCE,
+        vec![dcm(code, "Map type")],
+    ));
+    for element in more {
+        dataset.insert(element);
+    }
+    validate(&dataset)
+}
+
+#[test]
+fn coded_entry_conditions_read_the_code_sequence() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8.28.2-1 (Ophthalmic Thickness Map Module): the Real World Value Mapping
+    // Macro "Include if Ophthalmic Thickness Map Type Code Sequence (0022,1436) contains an Item
+    // of Coded Entry Value (111930, DCM, …) or (111932, DCM, …). May be present otherwise.", and
+    // Pixel Value Mapping to Coded Concept Sequence (0022,1450), Type 1C, required if it
+    // "contains an Item of Coded Entry Value (111931, DCM, …)".
+    let mapping = "(0040,9096)";
+    let coded = "(0022,1450)";
+    let thickness = thickness_map("111930", Vec::new());
+    assert_eq!(rules_at(&thickness, mapping), [Rule::TypeOneAbsent]);
+    assert_eq!(rules_at(&thickness, coded), []);
+
+    let category = thickness_map("111931", Vec::new());
+    assert_eq!(rules_at(&category, coded), [Rule::TypeOneAbsent]);
+    assert_eq!(
+        rules_at(&category, mapping),
+        [],
+        "a macro that may be present otherwise is not required, nor its absence unverified"
+    );
+
+    // Lossy Image Compression Ratio (0028,2112), "Required if Lossy Image Compression
+    // (0028,2110) is \"01\".", in the same module.
+    assert_eq!(rules_at(&category, "(0028,2112)"), [Rule::TypeOneAbsent]);
+}
+
+#[test]
+fn a_macro_that_may_be_present_otherwise_is_checked_when_present() {
+    // Covers: REQ-VAL-0003
+    // The Real World Value Mapping Macro of an Ophthalmic Thickness Map whose condition does not
+    // hold may be present all the same: present, its attributes are checked.
+    let report = thickness_map(
+        "111931",
+        vec![DataElement::sequence(
+            tags::REAL_WORLD_VALUE_MAPPING_SEQUENCE,
+            Vec::new(),
+        )],
+    );
+    assert_eq!(rules_at(&report, "(0040,9096)"), [Rule::TypeOneEmpty]);
+}
+
+/// An RT Beams Treatment Record whose Treatment Record Content Origin (300A,0709) is `origin`,
+/// if any.
+fn treatment_record(origin: Option<&str>) -> Report {
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::RT_BEAMS_TREATMENT_RECORD_STORAGE,
+    );
+    if let Some(origin) = origin {
+        set(&mut dataset, tags::TREATMENT_RECORD_CONTENT_ORIGIN, origin);
+    }
+    validate(&dataset)
+}
+
+/// The names of the modules of the unverified module conditions (V0105) of `report`.
+fn unverified_modules(report: &Report) -> Vec<&'static str> {
+    report
+        .findings
+        .iter()
+        .filter(|f| f.rule == Rule::UnverifiedModuleCondition)
+        .filter_map(|f| f.module.map(|m| m.name))
+        .collect()
+}
+
+#[test]
+fn a_conditional_module_whose_condition_holds_is_required() {
+    // Covers: REQ-VAL-0001, REQ-VAL-0003
+    // PS3.3 Table A.29.3-1 (RT Beams Treatment Record IOD): the RT Beams Session Record Module is
+    // "Required if Treatment Record Content Origin (300A,0709) is absent, or is present and has
+    // Value DEVICE or SIMULATION", the RT Beams Salvage Record Module "Required if Treatment
+    // Record Content Origin (300A,0709) is present and has Value USER". A Conditional module
+    // whose condition is met is Mandatory (PS3.3 §A.1.3.2): its absent attributes are reported
+    // by their types. Both list Treatment Session Beam Sequence (3008,0020), Type 1.
+    let beams = "(3008,0020)";
+    for origin in [None, Some("DEVICE"), Some("USER")] {
+        let report = treatment_record(origin);
+        let found = at(&report, beams);
+        let [finding] = &found[..] else {
+            panic!("one finding about {beams} ({origin:?}): {found:#?}");
+        };
+        assert_eq!(finding.rule, Rule::TypeOneAbsent, "{origin:?}");
+        let expected = if origin == Some("USER") {
+            "RT Beams Salvage Record Module"
+        } else {
+            "RT Beams Session Record Module"
+        };
+        assert_eq!(finding.module.map(|m| m.name), Some(expected), "{origin:?}");
+        assert!(
+            finding.message.contains(
+                "the module is required, its condition holding: Required if Treatment Record \
+                 Content Origin (300A,0709)"
+            ),
+            "{}",
+            finding.message
+        );
+        let unverified = unverified_modules(&report);
+        assert!(
+            !unverified.iter().any(|m| m.starts_with("RT Beams S")),
+            "{unverified:?}"
+        );
+    }
+}
+
+#[test]
+fn a_condition_on_an_attribute_of_another_level_stays_unverified() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-76 (Intra-Oral Image Module): in an item of Anatomic Region Sequence
+    // (0008,2218), Anatomic Region Modifier Sequence (0008,2220), Type 1C, "Required if Primary
+    // Anatomic Structure Sequence (0008,2228) is not present." Primary Anatomic Structure
+    // Sequence is an attribute of the module's top level, not of the item: that the item does
+    // not hold it says nothing, and the condition is not evaluated there.
+    let mut region = Dataset::new();
+    set(&mut region, tags::CODE_VALUE, "T-D0003");
+    set(&mut region, tags::CODING_SCHEME_DESIGNATOR, "SRT");
+    set(&mut region, tags::CODE_MEANING, "Jaw region");
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION,
+    );
+    dataset.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_SEQUENCE,
+        vec![region],
+    ));
+    let report = validate(&dataset);
+    let found = at(&report, "(0008,2218)[0]/(0008,2220)");
+    let [finding] = &found[..] else {
+        panic!("one finding about Anatomic Region Modifier Sequence: {found:#?}");
+    };
+    assert_eq!(finding.rule, Rule::UnverifiedCondition);
+    assert_eq!(finding.severity, Severity::Info);
+    assert!(
+        finding.message.contains(
+            "Required if Primary Anatomic Structure Sequence (0008,2228) is not present."
+        ),
+        "{}",
+        finding.message
+    );
+}
