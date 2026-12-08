@@ -95,3 +95,9 @@
 - milestone: 0.1
 - reference: PS3.5 Annex A.5; RFC 1951
 - statement: When reading a Deflated Explicit VR Little Endian data set, the reader shall inflate it to at most a caller-configurable number of bytes, by default 256 MiB, and shall fail with a typed error naming the limit as soon as the inflated data set would exceed it, without allocating more than the limit plus a constant.
+
+## REQ-PARSE-0017 — Damaged File Meta Information
+- status: implemented
+- milestone: 0.3
+- reference: PS3.10 §7.1 (Table 7.1-1); PS3.5 §7.1
+- statement: The file reader shall read a Part-10 file whose File Meta Information departs from PS3.10 §7.1 but whose end can be found, as the minimal-change edit (REQ-PARSE-0014) finds it: the group ends where its Group Length (0002,0000) says when it reads in Explicit VR Little Endian exactly up to there, and otherwise at the first element outside group 0002, read in Explicit VR Little Endian, or in Implicit VR Little Endian if its first element does not read as Explicit VR. A Group Length that does not end the group, a missing Group Length, and a group not in Explicit VR Little Endian shall each be accepted with a conformance warning naming the defect, the group kept as read; a strict read shall refuse such a file with the error it meets reading the group as long as its Group Length says, and a strict recovering read shall report the defect as a diagnostic and read on. A data set whose File Meta Information names no transfer syntax shall be read in one the caller gives, and refused without it.

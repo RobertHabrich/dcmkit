@@ -642,7 +642,7 @@ fn input_that_is_no_dicom_at_all_is_still_an_error() {
 }
 
 #[test]
-fn a_file_meta_group_that_does_not_end_where_declared_stops_with_what_it_holds() {
+fn a_file_meta_group_cut_short_stops_with_what_it_holds() {
     // Covers: REQ-PARSE-0012
     let file = &CONFORMANT[0];
     let original = read_file(&file.bytes).expect("conformant");
@@ -661,41 +661,8 @@ fn a_file_meta_group_that_does_not_end_where_declared_stops_with_what_it_holds()
     for element in meta {
         assert_eq!(original.meta.elements().get(element.tag), Some(element));
     }
-
-    // (0002,0000) too small: the last element runs past the group's declared end.
-    let mut short = file.bytes.clone();
-    let declared = u32::from_le_bytes(short[MAGIC_END + 8..MAGIC_END + 12].try_into().unwrap());
-    short[MAGIC_END + 8..MAGIC_END + 12].copy_from_slice(&(declared - 2).to_le_bytes());
-    let read = recover(&short);
-    let [diagnostic] = &read.diagnostics[..] else {
-        panic!("{:?}", read.diagnostics)
-    };
-    let group_end = file.dataset_start - 2;
-    assert_eq!(diagnostic.code, ErrorCode::UnexpectedEof);
-    assert_eq!(diagnostic.offset, offset(group_end), "where the group ends");
-    assert!(
-        diagnostic
-            .message
-            .starts_with(&format!("the File Meta Information group ends at byte offset {group_end}, inside data element (0002,")),
-        "{diagnostic}"
-    );
-    assert!(
-        read.file.dataset.is_empty(),
-        "the data set's start is unknown"
-    );
-
-    // (0002,0000) missing: nothing is known of the group.
-    let mut missing = file.bytes.clone();
-    missing[MAGIC_END + 2] = 0x01; // (0002,0001)
-    let read = recover(&missing);
-    let [diagnostic] = &read.diagnostics[..] else {
-        panic!("{:?}", read.diagnostics)
-    };
-    assert_eq!(diagnostic.code, ErrorCode::MissingGroupLength);
-    assert_eq!(diagnostic.offset, offset(MAGIC_END));
-    assert_eq!(diagnostic.path.to_string(), "(0002,0001)");
-    assert_eq!(read.stopped_at, Some(offset(MAGIC_END)));
-    assert!(read.file.meta.elements().is_empty());
+    // A group whose end is found though it is not where (0002,0000) says is read on, with a
+    // warning: `tests/damaged_meta.rs`.
 }
 
 #[test]

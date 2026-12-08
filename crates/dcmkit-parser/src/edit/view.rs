@@ -89,7 +89,7 @@ pub fn read_for_edit<'a>(
     read: &ReadOptions,
     options: &EditOptions,
 ) -> Result<EditView<'a>, EditError> {
-    let mut layout = Layout::read(bytes, read, options)?;
+    let layout = Layout::read(bytes, read, options)?;
     let meta_tree = layout.meta_tree(bytes)?;
     let transfer_syntax = layout.transfer_syntax(bytes, meta_tree.as_ref())?;
     let mut hidden = Vec::new();

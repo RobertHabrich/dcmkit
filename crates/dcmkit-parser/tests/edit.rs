@@ -2240,3 +2240,42 @@ fn a_damaged_meta_whose_end_is_not_found_is_refused() {
         assert_eq!(edit(&file, &meta_edits()), refused);
     }
 }
+
+#[test]
+fn a_meta_cut_short_is_refused_in_either_vr() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0017
+    // A right Group Length, the input cut between two group-0002 elements with nothing after
+    // them: where the group would end is not known, in Explicit as in Implicit VR, whose Group
+    // Length's value sits at the same bytes.
+    for enc in [LE, IM] {
+        let (elements, _) = meta_before_and_after(enc);
+        let file = with_meta(
+            &[enc.group_length(0x0002, len(&elements)), elements].concat(),
+            &[],
+        );
+        let cut = &file[..file.len() - ts_element(enc, uids::EXPLICIT_VR_LITTLE_ENDIAN).len()];
+        let refused = Err(EditError::Read(ParseError::Decode {
+            offset: 144,
+            source: DecodeError::UnexpectedEof,
+        }));
+        assert_eq!(
+            edit_file(cut, &[], &options()),
+            refused,
+            "explicit: {}",
+            enc.explicit
+        );
+        assert_eq!(
+            edit(cut, &meta_edits()),
+            refused,
+            "explicit: {}",
+            enc.explicit
+        );
+        // Whole, it is edited.
+        assert_eq!(
+            edit_file(&file, &[], &options()),
+            Ok(file.clone()),
+            "explicit: {}",
+            enc.explicit
+        );
+    }
+}
