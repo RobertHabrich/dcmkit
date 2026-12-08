@@ -104,7 +104,48 @@ line](validate-command.md).
 
 The presence of attributes by type, in the modules the IOD requires (M) and in the conditional (C)
 and user option (U) modules the data set holds: a Type 1 attribute absent or empty, a Type 2
-attribute absent.
+attribute absent, a Type 3 sequence present without items. And the attributes the IOD does not
+list:
+
+| Rule | Severity | What |
+|------|----------|------|
+| `V0101` | `Error` | a Type 1 attribute is absent (PS3.5 §7.4.1) |
+| `V0102` | `Error` | a Type 1 attribute is present without a value: zero length, a sequence without items, padding or delimiters alone |
+| `V0103` | `Error` | a Type 2 attribute is absent (PS3.5 §7.4.3) |
+| `V0104` | `Info` | a Type 1C or 2C attribute, or one of a macro included under a condition, is absent and its condition was not evaluated |
+| `V0105` | `Info` | a conditional module is absent and its condition was not evaluated |
+| `V0106` | `Info` | a standard attribute at the top level of the data set is in no module of the IOD: a Standard Extended Attribute, which PS3.4 §B.4.1 allows a Storage SCP to keep; no breach, but worth knowing about. The message names the modules of other composite IODs (PS3.3 Annex A) that list it |
+| `V0107` | `Error` | a sequence is present without items where it is Type 3: "Type 3 Data Elements may also be encoded with zero length and no Value, except for SQ Data Elements, which shall not be present with zero Items" (PS3.5 §7.4.5) |
+
+`V0106` is reported once per attribute, whatever its type in the modules of other IODs; private
+data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC) and
+tags the data dictionary does not know are not, nor are the attributes of sequence items. A
+repeating-group attribute such as Overlay Rows (6002,0010) is in the IOD when a module lists its
+range, (60xx,0010). `V0107` is reported in the data set and in the items of the sequences the
+presence checks walk, when every row that describes the sequence there is Type 3: in the Digital
+X-Ray Image IOD, Anatomic Region Sequence (0008,2218) is Type 3 in the General Image Module but
+Type 2 in the DX Anatomy Imaged Module, which allows it without items.
+
+```rust
+use dcmkit::core::Vr;
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::validate::{Rule, Severity, validate};
+
+let mut dataset = Dataset::new();
+dataset.set_str(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)?;
+// Anatomic Region Sequence is Type 3 in the General Image Module of the CT Image IOD.
+dataset.insert(DataElement::sequence(tags::ANATOMIC_REGION_SEQUENCE, vec![]));
+// Ultrasound Color Data Present is in the US Image Module, no module of the CT Image IOD.
+dataset.insert(DataElement::bytes(tags::ULTRASOUND_COLOR_DATA_PRESENT, Vr::Us, vec![0, 0]));
+let report = validate(&dataset);
+let rule_at = |path: &str| {
+    report.findings.iter().find(|f| f.path.to_string() == path).map(|f| (f.rule, f.severity))
+};
+assert_eq!(rule_at("(0008,2218)"), Some((Rule::TypeThreeEmptySequence, Severity::Error)));
+assert_eq!(rule_at("(0028,0014)"), Some((Rule::NotInIod, Severity::Info)));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 The conditions of Type 1C and 2C attributes, of conditional modules, and of macro inclusions
 (PS3.3 §5.4) are the standard's prose. The validator evaluates those of a form it reads, a single
