@@ -8,8 +8,9 @@ Act as the orchestrator for issue $ARGUMENTS. Follow "Protocol per task" in
 `.claude/agents/README.md` step by step. That file is the source of truth; this skill only starts
 it.
 
-- First, if an earlier task's PR is still open, finish it (merge on green, or fix it) before
-  starting.
+- First, if an earlier task's PR of this session is still open, finish it (merge on green, or
+  fix it) before starting. PRs of tasks that other sessions run in parallel (`/orchestrate`) are
+  theirs: stay out of the files their brief names.
 - For "next", or no number, take the issue the last summary proposed. Without one, take the
   lowest-milestone open issue whose dependencies are closed, and name it before starting.
 - A `type:decision` issue does not go through the agents: work out the ADR with the owner here.
