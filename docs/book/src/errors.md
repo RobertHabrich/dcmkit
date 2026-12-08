@@ -18,7 +18,7 @@ does not break it.
 | `WriteError` | `write_file` | why a file cannot be written |
 | `TranscodeError` | `transcode` | why a file cannot be converted |
 | `EditError` | `edit_file`, `edit_file_with` | which edit cannot be applied, and why |
-| `JsonError`, `json::DecodeError` | `Json`, `JsonDecoder` | which attribute failed to encode or decode |
+| `JsonError`, `json::DecodeError` | `Json`, `JsonDecoder` | which attribute failed to encode or decode, and where in the JSON text |
 | `DirectoryDiagnostic` | `dicomdir::Directory` | what does not hold together in a DICOMDIR's directory |
 
 ## Reading errors: offsets and stable codes

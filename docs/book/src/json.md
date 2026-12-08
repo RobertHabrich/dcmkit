@@ -117,6 +117,8 @@ assert_eq!(uid.strings()?, ["1.2.4"]);
 
 Decoding is strict about the model: keys in ascending order, each value of the JSON type its VR
 maps to, integers in range, padded base64. A `DecodeError` names the attribute and the item it
-is in. What the encoder writes decodes to the same elements, with one exception: a sequence item
-encoded on its own does not carry the character set it inherited, so its text is encoded back in
-the default repertoire.
+is in, the line and column of the value or key at fault in the text, and, from `datasets` or
+`read_datasets`, the index of the result: `$[2] > (0008,1140)[0] > (0008,1155): Value[0]:
+expected a string or null, found a number at line 1, column 72`. What the encoder writes decodes
+to the same elements, with one exception: a sequence item encoded on its own does not carry the
+character set it inherited, so its text is encoded back in the default repertoire.
