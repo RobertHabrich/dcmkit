@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, `dcmkit dump --raw`
+cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, validation categories, `dcmkit dump --raw`
 cargo xtask corpus test --parity      # plus parity with DCMTK: `dcmkit dump`, text as stored and decoded, and the DICOM JSON Model
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
@@ -54,10 +54,15 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.roundtrip` | `"exact"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
 | `expect.json` | absent — the DICOM JSON Model trip is exact; `{ lossy = "why" }` — it holds but for values the lenient encoding loses; `{ skip = "why", issue = N }` — decoding fails on such a value; absent for files that do not parse |
 | `expect.dcm2json` | absent — the DICOM JSON Model is at parity with DCMTK's `dcm2json` (checked under `--parity`); `{ skip = "why", issue = N }` — known not to be; absent for files that do not parse |
+| `expect.validate` | absent — known-good for validation: no finding of severity warning or error, or a file the recovering read refuses; `["V0101", "V0402"]` — known-bad: the rules its findings of those severities are under, sorted, each once (see [Validation categories](#validation-categories)) |
+| `expect.validate_false` | absent — no false finding; `{ rules = ["V0001"], issue = N, why = "…" }` — rules whose findings of those severities on the file are false, a fault of the validator the issue tracks; expected beside `expect.validate`'s |
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
 fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
-has no `roundtrip` expectation, since there is no Part-10 header to reproduce. A raw file must
+has no `roundtrip` expectation, since there is no Part-10 header to reproduce; an
+`expect.validate` list, and an `expect.validate_false.rules` one, is not empty, is sorted, names
+each rule once, and names rules of `dcmkit_validate::Rule` only; the two share no rule; and
+`expect.validate_false` references its issue and says why. A raw file must
 also be rejected by strict `read_file`, and, when it parses, read as a bare data set. A skip is checked
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
 with `"parity"` or `"exact"`, or, for `dcm2json`, removed.
@@ -191,6 +196,51 @@ A refusal passes only for a file `REFUSED` in `corpus/harness/src/deid.rs` lists
 rather than de-identified; files that reading stops in at a defect, whose rest the edit would
 copy unseen; and files the edit does not take (a private transfer syntax, a bare data set whose
 encoding does not infer). A listed file that is de-identified fails, so the list stays current.
+
+## Validation categories
+
+Every file is also validated against the IOD of its SOP Class (`dcmkit_validate::validate`,
+REQ-VAL-0003 to REQ-VAL-0007): the exit criterion of roadmap 0.3, that the known-bad files are
+flagged with the expected findings and the known-good ones have none.
+
+- **What is read:** each file as `dcmkit-validate`'s corpus test (`tests/corpus.rs`) reads it,
+  whatever its `read` mode: `read_file_recovering_from`, a bare data set accepted
+  (`allow_raw`), values over 64 KiB left unread. A file whose strict read fails is validated
+  too if the recovering read keeps what it read up to the defect; a file the recovering read
+  refuses has no category, and an `expect.validate` or `expect.validate_false` on it fails the
+  run.
+- **Threshold:** a finding of severity warning or error counts; one of severity info (an
+  unverified condition, a known tag encoded as UN, text under a character set the library does
+  not decode) does not, as in the lists of that test.
+- **Known-good**, no `expect.validate`: no finding counts. One that does is a false positive
+  and fails the run.
+- **Known-bad**, `expect.validate = [...]`: the rules of the findings that count must be exactly
+  the ones listed. A rule appearing or going fails the run until the manifest is changed: a
+  change of expectation is a reviewed change of the manifest.
+- **Tracked false findings**, `expect.validate_false`: where a known fault of the validator,
+  tracked by an issue, makes findings on a file that are wrong, their rules are listed apart
+  from the genuine ones, with the issue and why. The rules of the findings that count must be
+  exactly those of both keys; when the fault is fixed and its findings go, the run fails, saying
+  so, until they are removed. A file whose findings are all tracked false ones is known-good but
+  for them, and counted apart. Today: the DICOMDIRs, whose data set has no SOP Class UID, as the
+  Basic Directory IOD has none (PS3.3 Annex F; #274), and the SR content items checked against
+  the macros of every value type (#248).
+
+`--report` prints each file's rules as the keys are written: `VALIDATE <id> validate = [...]`,
+with `; validate_false.rules = [...] (#N)` for the found rules the entry lists as false;
+`good but for tracked false findings: ...`; `good`; or `not read: why`.
+
+The category is a file's, and independent of its `class`, which is about reading: a good file
+may be a fragment that is no complete instance of its IOD, and a bad one may validate cleanly.
+The summary counts the known-good, known-bad, known-good-but-for-tracked-false-findings (with
+their issues) and unread files, and the files under each rule; a
+run over the whole corpus with no known-good or no known-bad file fails, so that neither category
+is checked by nothing.
+
+The lists of `dcmkit-validate`'s corpus test (`corpus-vr-vm.tsv`, `corpus-values.tsv`,
+`corpus-enums.tsv`) stay: they vouch for each VR, VM, value-format and enumerated-value finding,
+element by element, each with the reason it is right. This gate is file by file, over every rule,
+the presence rules (V01xx) and the IOD lookup (V00xx) included, which no list vouches for.
 
 ## DICOM JSON Model
 

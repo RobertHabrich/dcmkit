@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 5;
+pub const SCHEMA: u32 = 6;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,6 +103,28 @@ pub struct Expect {
     pub json: Option<JsonExpect>,
     /// Absent: our DICOM JSON is at parity with DCMTK's `dcm2json`, checked under `--parity`.
     pub dcm2json: Option<Dcm2jsonExpect>,
+    /// `validate = ["V0101", "V0402"]`: the file is known-bad for validation, and these are the
+    /// rules, sorted and each once, its findings of severity warning or error are reported under
+    /// (see `validate`). Absent: it is known-good, no finding of either severity, or the
+    /// recovering read refuses it.
+    pub validate: Option<Vec<String>>,
+    /// `validate_false = { rules = ["V0001"], issue = 274, why = "…" }`: rules whose findings of
+    /// severity warning or error on the file are false, a known fault of the validator that the
+    /// issue tracks. Expected beside `validate`'s, so that a fix of the fault fails the run until
+    /// they are removed.
+    pub validate_false: Option<ValidateFalse>,
+}
+
+/// `expect.validate_false`: false findings of the validator on a file, tracked by an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateFalse {
+    /// Sorted, each once, none of `expect.validate`'s.
+    pub rules: Vec<String>,
+    /// Required: the issue tracking the fault.
+    pub issue: Option<u32>,
+    /// Why the findings are false.
+    pub why: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -290,6 +312,36 @@ impl Manifest {
                 }
                 None => None,
             };
+            if let Some(rules) = &entry.expect.validate {
+                problems.extend(
+                    validate_problems("expect.validate", rules).map(|p| format!("{id}: {p}")),
+                );
+            }
+            if let Some(tracked) = &entry.expect.validate_false {
+                problems.extend(
+                    validate_problems("expect.validate_false.rules", &tracked.rules)
+                        .map(|p| format!("{id}: {p}")),
+                );
+                if tracked.issue.is_none() {
+                    problems.push(format!(
+                        "{id}: expect.validate_false must reference the issue tracking the fault"
+                    ));
+                }
+                if tracked.why.trim().is_empty() {
+                    problems.push(format!("{id}: expect.validate_false must say why"));
+                }
+                let genuine = entry.expect.validate.iter().flatten();
+                let both: Vec<&str> = genuine
+                    .filter(|rule| tracked.rules.contains(rule))
+                    .map(String::as_str)
+                    .collect();
+                if !both.is_empty() {
+                    problems.push(format!(
+                        "{id}: {} in both expect.validate and expect.validate_false",
+                        both.join(", ")
+                    ));
+                }
+            }
             let dcm2json_skip = entry.expect.dcm2json.as_ref().map(|e| &e.skip);
             if dump_skip
                 .into_iter()
@@ -305,6 +357,32 @@ impl Manifest {
     }
 }
 
+/// What is wrong with a list of rules, the key `key`: empty (leave the key out instead), not
+/// sorted, an id twice, or an id that is no rule's.
+fn validate_problems<'r>(key: &'r str, rules: &'r [String]) -> impl Iterator<Item = String> + 'r {
+    let empty = rules
+        .is_empty()
+        .then(|| format!("{key} is empty: leave the key out"));
+    let unsorted = rules
+        .windows(2)
+        .any(|pair| pair[0] >= pair[1])
+        .then(|| format!("{key} must be sorted, each rule once, as --report prints it"));
+    let unknown = rules
+        .iter()
+        .filter(|rule| parse_rule(rule).is_none())
+        .map(move |rule| format!("{key}: {rule:?} is no rule of dcmkit-validate"));
+    empty.into_iter().chain(unsorted).chain(unknown)
+}
+
+/// The rule `text` names as it displays, `V` and four digits: `V0101`.
+fn parse_rule(text: &str) -> Option<dcmkit_validate::Rule> {
+    let digits = text.strip_prefix('V')?;
+    if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    dcmkit_validate::Rule::from_number(digits.parse().ok()?)
+}
+
 pub fn is_sha256(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -313,6 +391,7 @@ pub fn is_sha256(text: &str) -> bool {
 mod tests {
     use super::{
         Dcm2jsonExpect, DumpExpect, JsonExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect,
+        ValidateFalse,
     };
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -330,7 +409,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 5
+            r#"schema = 6
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -474,6 +553,131 @@ expect = {{ {expect} }}
         assert!(err.contains("a skip must say why"), "{err}");
         assert!(parse(&file(r#"parse = "ok", dcm2json = "parity""#)).is_err());
         assert!(parse(&file(r#"parse = "ok", dcm2json = { skip = "x", why = 1 }"#)).is_err());
+    }
+
+    #[test]
+    fn validate_lists_sorted_distinct_rules() {
+        let file = |expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/a.dcm"
+source = "s"
+path = "a.dcm"
+sha256 = "{HASH_A}"
+class = "bad"
+expect = {{ {expect} }}
+"#
+            ))
+        };
+        let manifest = parse(&file(r#"parse = { error = "X" }"#)).expect("valid");
+        assert_eq!(manifest.files[0].expect.validate, None, "known-good");
+        // A file that fails strict reading may still be validated after a recovering read.
+        let manifest = parse(&file(
+            r#"parse = { error = "X" }, validate = ["V0101", "V0402"]"#,
+        ))
+        .expect("valid");
+        assert_eq!(
+            manifest.files[0].expect.validate.as_deref(),
+            Some(&["V0101".to_owned(), "V0402".to_owned()][..])
+        );
+        for (validate, expected) in [
+            ("[]", "expect.validate is empty"),
+            (r#"["V0402", "V0101"]"#, "must be sorted"),
+            (r#"["V0101", "V0101"]"#, "must be sorted"),
+            (r#"["V0999"]"#, r#""V0999" is no rule"#),
+            (r#"["V101"]"#, r#""V101" is no rule"#),
+            (r#"["v0101"]"#, r#""v0101" is no rule"#),
+            (r#"["V+101"]"#, r#""V+101" is no rule"#),
+        ] {
+            let err = parse(&file(&format!(
+                r#"parse = {{ error = "X" }}, validate = {validate}"#
+            )))
+            .unwrap_err();
+            assert!(err.contains(expected), "{validate}: {err}");
+        }
+        assert!(parse(&file(r#"parse = { error = "X" }, validate = "V0101""#)).is_err());
+    }
+
+    #[test]
+    fn validate_false_lists_tracked_rules_apart() {
+        let file = |expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/a.dcm"
+source = "s"
+path = "a.dcm"
+sha256 = "{HASH_A}"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = {{ parse = "ok", {expect} }}
+"#
+            ))
+        };
+        let manifest = parse(&file(
+            r#"validate = ["V0302"], validate_false = { rules = ["V0001"], issue = 274, why = "x" }"#,
+        ))
+        .expect("valid");
+        assert_eq!(
+            manifest.files[0].expect.validate_false,
+            Some(ValidateFalse {
+                rules: vec!["V0001".into()],
+                issue: Some(274),
+                why: "x".into()
+            })
+        );
+        for (expect, expected) in [
+            (
+                r#"validate_false = { rules = [], issue = 1, why = "x" }"#,
+                "expect.validate_false.rules is empty",
+            ),
+            (
+                r#"validate_false = { rules = ["V0101", "V0001"], issue = 1, why = "x" }"#,
+                "expect.validate_false.rules must be sorted",
+            ),
+            (
+                r#"validate_false = { rules = ["V9999"], issue = 1, why = "x" }"#,
+                r#""V9999" is no rule"#,
+            ),
+            (
+                r#"validate_false = { rules = ["V0001"], why = "x" }"#,
+                "must reference the issue",
+            ),
+            (
+                r#"validate_false = { rules = ["V0001"], issue = 1, why = " " }"#,
+                "expect.validate_false must say why",
+            ),
+            (
+                r#"validate = ["V0001", "V0302"], validate_false = { rules = ["V0001"], issue = 1, why = "x" }"#,
+                "V0001 in both",
+            ),
+        ] {
+            let err = parse(&file(expect)).unwrap_err();
+            assert!(err.contains(expected), "{expect}: {err}");
+        }
+        assert!(
+            parse(&file(
+                r#"validate_false = { rules = ["V0001"], issue = 1, why = "x", note = "y" }"#
+            ))
+            .is_err(),
+            "unknown keys"
+        );
+        assert!(
+            parse(&file(
+                r#"validate_false = { rules = ["V0001"], issue = 1 }"#
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn every_rule_reads_back_from_its_text() {
+        for number in 0..10_000 {
+            if let Some(rule) = dcmkit_validate::Rule::from_number(number) {
+                assert_eq!(super::parse_rule(&rule.to_string()), Some(rule));
+            }
+        }
     }
 
     #[test]
