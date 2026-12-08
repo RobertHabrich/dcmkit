@@ -534,13 +534,13 @@ fn a_conditional_module_whose_condition_holds_is_required() {
 }
 
 #[test]
-fn a_condition_on_an_attribute_of_another_level_stays_unverified() {
+fn a_condition_in_an_item_on_a_top_level_attribute_is_read_at_the_top_level() {
     // Covers: REQ-VAL-0003
     // PS3.3 Table C.8-76 (Intra-Oral Image Module): in an item of Anatomic Region Sequence
     // (0008,2218), Anatomic Region Modifier Sequence (0008,2220), Type 1C, "Required if Primary
     // Anatomic Structure Sequence (0008,2228) is not present." Primary Anatomic Structure
-    // Sequence is an attribute of the module's top level, not of the item: that the item does
-    // not hold it says nothing, and the condition is not evaluated there.
+    // Sequence is an attribute of the module's top level, not of the item: the condition is read
+    // at the top level of the data set.
     let mut region = Dataset::new();
     set(&mut region, tags::CODE_VALUE, "T-D0003");
     set(&mut region, tags::CODING_SCHEME_DESIGNATOR, "SRT");
@@ -560,13 +560,29 @@ fn a_condition_on_an_attribute_of_another_level_stays_unverified() {
     let [finding] = &found[..] else {
         panic!("one finding about Anatomic Region Modifier Sequence: {found:#?}");
     };
-    assert_eq!(finding.rule, Rule::UnverifiedCondition);
-    assert_eq!(finding.severity, Severity::Info);
+    assert_eq!(finding.rule, Rule::TypeOneAbsent);
+    assert_eq!(finding.severity, Severity::Error);
     assert!(
         finding.message.contains(
-            "Required if Primary Anatomic Structure Sequence (0008,2228) is not present."
+            "its condition holds: Required if Primary Anatomic Structure Sequence (0008,2228) is \
+             not present."
         ),
         "{}",
         finding.message
+    );
+
+    // With the top-level sequence, the condition does not hold.
+    let mut tooth = Dataset::new();
+    set(&mut tooth, tags::CODE_VALUE, "T-54210");
+    set(&mut tooth, tags::CODING_SCHEME_DESIGNATOR, "SRT");
+    set(&mut tooth, tags::CODE_MEANING, "Tooth");
+    dataset.insert(DataElement::sequence(
+        tags::PRIMARY_ANATOMIC_STRUCTURE_SEQUENCE,
+        vec![tooth],
+    ));
+    let report = validate(&dataset);
+    assert_eq!(
+        at(&report, "(0008,2218)[0]/(0008,2220)"),
+        Vec::<&Finding>::new()
     );
 }
