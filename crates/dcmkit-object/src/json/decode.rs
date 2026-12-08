@@ -9,7 +9,7 @@ use std::io;
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 
-use super::reader::{Captured, Reader, Slice, Source, Stream};
+use super::reader::{Captured, Position, Reader, Slice, Source, Stream};
 use super::{Charset, Steps, allows_bulk_data};
 use crate::charset::{EncodeError, SpecificCharacterSet};
 use crate::dataset::Dataset;
@@ -308,8 +308,20 @@ type Resolver<'r> = dyn Fn(&[(Tag, usize)], Tag, Vr, &str) -> Result<Vec<u8>, Re
 /// Why [`JsonDecoder::dataset`], [`JsonDecoder::datasets`], [`JsonDecoder::read_dataset`] or
 /// [`JsonDecoder::read_datasets`] failed.
 ///
-/// The messages name the item the problem is in, as [`JsonError`](super::JsonError)'s do:
-/// `(0008,1140)[0] > (0008,1155): …`.
+/// The messages name the result the problem is in, for [`datasets`](JsonDecoder::datasets) and
+/// [`read_datasets`](JsonDecoder::read_datasets), and the item, as
+/// [`JsonError`](super::JsonError)'s do, and end with the place in the text:
+/// `$[2] > (0008,1140)[0] > (0008,1155): … at line 1, column 63`.
+///
+/// The place of a problem of the model is that of the JSON value at fault, where it starts: the
+/// value in `Value` at the index the reason names, the `vr` string, a member's value of the
+/// wrong type, the string of an `InlineBinary` or a `BulkDataURI`, the `Value` array that is
+/// empty or has more values than its VR, the item nested too deep. A problem of an attribute or a
+/// member itself — a key that is no tag or out of order, a missing `vr`, an unknown, repeated or
+/// conflicting member — is at the opening quote of its key. Text found not to encode once the
+/// data set is complete is at the value the reason names, wherever in the text the Specific
+/// Character Set (0008,0005) is, and a value read again after the `vr` that came after it is at
+/// its own place: the place is always where the value is written.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum DecodeError {
@@ -325,8 +337,18 @@ pub enum DecodeError {
     },
 
     /// The text is JSON, but not the DICOM JSON Model (PS3.18 §F.2).
-    #[error("{}{}{reason}", Steps(path), TagPrefix(*tag))]
+    #[error(
+        "{}{}{}{reason} at line {line}, column {column}",
+        ResultPrefix(*result),
+        Steps(path),
+        TagPrefix(*tag)
+    )]
     Invalid {
+        /// The zero-based index of the data set the problem is in, among the results of
+        /// [`datasets`](JsonDecoder::datasets) or [`read_datasets`](JsonDecoder::read_datasets);
+        /// `None` for [`dataset`](JsonDecoder::dataset) and
+        /// [`read_dataset`](JsonDecoder::read_dataset), and for a problem of the array itself.
+        result: Option<usize>,
         /// The item the problem is in: the enclosing `(sequence tag, item index)` steps, with
         /// zero-based indices, outermost first, as the [resolver](JsonDecoder::bulk_data) gets
         /// them; empty at the top level.
@@ -336,14 +358,21 @@ pub enum DecodeError {
         tag: Option<Tag>,
         /// What is wrong.
         reason: Malformed,
+        /// The line of the problem in the text, from 1 (see [above](DecodeError)).
+        line: usize,
+        /// The column of the problem in the text, from 1, in characters.
+        column: usize,
     },
 
     /// The [resolver](JsonDecoder::bulk_data) failed for a `BulkDataURI`.
     #[error(
-        "{}{tag}: cannot resolve the BulkDataURI {uri:?}: {source}",
+        "{}{}{tag}: cannot resolve the BulkDataURI {uri:?} at line {line}, column {column}: {source}",
+        ResultPrefix(*result),
         Steps(path)
     )]
     BulkData {
+        /// The result the attribute is in, as for [`DecodeError::Invalid`].
+        result: Option<usize>,
         /// The item the attribute is in, as for [`DecodeError::Invalid`].
         path: Vec<(Tag, usize)>,
         /// The attribute.
@@ -352,23 +381,63 @@ pub enum DecodeError {
         uri: String,
         /// The resolver's error.
         source: ResolverError,
+        /// The line of the URI's string in the text, from 1.
+        line: usize,
+        /// The column of the URI's string in the text, from 1, in characters.
+        column: usize,
     },
 
     /// A `BulkDataURI`, and no [resolver](JsonDecoder::bulk_data) to get its value with.
-    #[error("{}{tag}: no resolver for the BulkDataURI {uri:?}", Steps(path))]
+    #[error(
+        "{}{}{tag}: no resolver for the BulkDataURI {uri:?} at line {line}, column {column}",
+        ResultPrefix(*result),
+        Steps(path)
+    )]
     UnresolvedBulkData {
+        /// The result the attribute is in, as for [`DecodeError::Invalid`].
+        result: Option<usize>,
         /// The item the attribute is in, as for [`DecodeError::Invalid`].
         path: Vec<(Tag, usize)>,
         /// The attribute.
         tag: Tag,
         /// The URI.
         uri: String,
+        /// The line of the URI's string in the text, from 1.
+        line: usize,
+        /// The column of the URI's string in the text, from 1, in characters.
+        column: usize,
     },
 
     /// Reading the text failed: the error of the [`io::Read`] given to
     /// [`JsonDecoder::read_dataset`] or [`JsonDecoder::read_datasets`].
     #[error("cannot read the JSON text: {0}")]
     Io(#[from] io::Error),
+}
+
+impl DecodeError {
+    /// The error, as one in result `index` of an array of data sets: a problem of the model or
+    /// of a `BulkDataURI` gets the index; a syntax or I/O error, which no result has, is as is.
+    fn in_result(mut self, index: usize) -> Self {
+        if let Self::Invalid { result, .. }
+        | Self::BulkData { result, .. }
+        | Self::UnresolvedBulkData { result, .. } = &mut self
+        {
+            *result = Some(index);
+        }
+        self
+    }
+}
+
+/// The result an error is in as the start of its message, `$[2] > `, or nothing.
+struct ResultPrefix(Option<usize>);
+
+impl fmt::Display for ResultPrefix {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(index) => write!(f, "$[{index}] > "),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Decodes the DICOM JSON Model (PS3.18 §F.2) into data sets: the inverse of [`Json`](super::Json).
@@ -432,15 +501,17 @@ pub enum DecodeError {
 ///
 /// # Strictness
 /// A text that departs from §F.2 fails with [`DecodeError::Invalid`] — see [`Malformed`] for the
-/// cases — and one that is not JSON with [`DecodeError::Syntax`]. Of the problems of structure and
-/// type, the first in the text is reported; text that the character set cannot encode, and a
-/// value holding the delimiter, are found when the data set holding them is complete. The forms the encoder writes for values the model cannot hold are accepted, so
-/// that what it encodes decodes back: DS and IS as strings (Table F.2.3-1 permits them), FL and
-/// FD as the strings for NaN and the infinities (which the table does not), a `Phonetic` group
-/// holding `=` for a name of more than three groups, the VR it writes for a value of a kind
-/// the element's VR cannot hold, and `InlineBinary` under a VR other than the binary ones
-/// (which §F.2.2 does not allow). Sequences may nest [`MAX_DEPTH`](Self::MAX_DEPTH) deep; the
-/// reading itself does not recurse on anything but them, however deep the JSON nests.
+/// cases — and one that is not JSON with [`DecodeError::Syntax`], both at a line and column of the
+/// text ([`DecodeError`] says which). Of the problems of structure and type, the first in the
+/// text is reported; text that the character set cannot encode, and a value holding the
+/// delimiter, are found when the data set holding them is complete. The forms the encoder writes
+/// for values the model cannot hold are accepted, so that what it encodes decodes back: DS and
+/// IS as strings (Table F.2.3-1 permits them), FL and FD as the strings for NaN and the
+/// infinities (which the table does not), a `Phonetic` group holding `=` for a name of more than
+/// three groups, the VR it writes for a value of a kind the element's VR cannot hold, and
+/// `InlineBinary` under a VR other than the binary ones (which §F.2.2 does not allow).
+/// Sequences may nest [`MAX_DEPTH`](Self::MAX_DEPTH) deep; the reading itself does not recurse
+/// on anything but them, however deep the JSON nests.
 ///
 /// # Examples
 /// ```
@@ -458,8 +529,18 @@ pub enum DecodeError {
 /// let error = JsonDecoder::new().dataset(r#"{"00280010":{"vr":"US","Value":[70000]}}"#).unwrap_err();
 /// assert!(matches!(
 ///     error,
-///     DecodeError::Invalid { tag: Some(tags::ROWS), reason: Malformed::OutOfRange { index: 0 }, .. }
+///     DecodeError::Invalid {
+///         tag: Some(tags::ROWS),
+///         reason: Malformed::OutOfRange { index: 0 },
+///         line: 1,
+///         column: 33,
+///         ..
+///     }
 /// ));
+/// assert_eq!(
+///     error.to_string(),
+///     "(0028,0010): value 0 is out of range for the VR at line 1, column 33"
+/// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Default)]
@@ -648,19 +729,26 @@ impl<'r> JsonDecoder<'r> {
         let mut decoding = Decoding::new(Reader::new(source)?, self.bulk_data);
         let found = decoding.reader.peek()?;
         if found != JsonKind::Array {
-            return Err(decoding.invalid(None, wrong_type("$", None, "an array", found)));
+            let at = decoding.reader.position()?;
+            return Err(decoding.invalid(at, None, wrong_type("$", None, "an array", found)));
         }
         decoding.reader.begin_array()?;
         let mut sets = Vec::new();
         let mut first = true;
         while decoding.reader.next_item(&mut first)? {
-            decoding.expect_object("$", Some(sets.len()))?;
-            let elements = decoding.dataset()?;
-            sets.push(finish(
-                elements,
-                Charset::known(SpecificCharacterSet::Default),
-                &mut Vec::new(),
-            )?);
+            let index = sets.len();
+            let set = decoding
+                .expect_object("$", Some(index))
+                .and_then(|()| decoding.dataset())
+                .and_then(|elements| {
+                    finish(
+                        elements,
+                        Charset::known(SpecificCharacterSet::Default),
+                        &mut Vec::new(),
+                    )
+                })
+                .map_err(|error| error.in_result(index))?;
+            sets.push(set);
         }
         decoding.reader.finish()?;
         Ok(sets)
@@ -692,14 +780,33 @@ struct Pending<'t> {
 enum PendingValue<'t> {
     /// No value (§F.2.5).
     Empty,
-    /// The values of a string VR, `None` for an empty one.
-    Text(Vec<Option<Cow<'t, str>>>),
+    /// The values of a string VR, `None` for an empty one, each with its place in the text, for
+    /// the errors of encoding it.
+    Text(Vec<(Option<Cow<'t, str>>, Position)>),
     /// The value field.
     Bytes(Vec<u8>),
     /// The items of a sequence.
     Items(Vec<Vec<Pending<'t>>>),
     /// Encapsulated Pixel Data.
     Encapsulated(EncapsulatedPixelData<'static>),
+}
+
+/// The error `reason` of attribute `tag` (or of the data set, if `None`) at `at`, in the item at
+/// `path`.
+fn invalid(
+    path: &[(Tag, usize)],
+    at: Position,
+    tag: Option<Tag>,
+    reason: Malformed,
+) -> DecodeError {
+    DecodeError::Invalid {
+        result: None,
+        path: path.to_vec(),
+        tag,
+        reason,
+        line: at.line,
+        column: at.column,
+    }
 }
 
 /// The members of an attribute object that hold its value.
@@ -761,12 +868,9 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         }
     }
 
-    fn invalid(&self, tag: Option<Tag>, reason: Malformed) -> DecodeError {
-        DecodeError::Invalid {
-            path: self.path.clone(),
-            tag,
-            reason,
-        }
+    /// The error `reason` of attribute `tag` (or of the data set, if `None`) at `at`.
+    fn invalid(&self, at: Position, tag: Option<Tag>, reason: Malformed) -> DecodeError {
+        invalid(&self.path, at, tag, reason)
     }
 
     /// Fails unless an object comes next: a data set or item at `at`, `index`.
@@ -775,21 +879,24 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         if found == JsonKind::Object {
             Ok(())
         } else {
-            Err(self.invalid(None, wrong_type(at, index, "an object", found)))
+            let place = self.reader.position()?;
+            Err(self.invalid(place, None, wrong_type(at, index, "an object", found)))
         }
     }
 
-    /// Fails unless a value of `kind` comes next, at the member `at` of attribute `tag`.
+    /// Fails unless a value of `kind` comes next, at the member `at` of attribute `tag`; returns
+    /// where it starts.
     fn expect(
         &mut self,
         tag: Tag,
         at: &'static str,
         index: Option<usize>,
         kind: JsonKind,
-    ) -> Result<(), DecodeError> {
+    ) -> Result<Position, DecodeError> {
         let found = self.reader.peek()?;
+        let place = self.reader.position()?;
         if found == kind {
-            Ok(())
+            Ok(place)
         } else {
             let expected = match kind {
                 JsonKind::Object => "an object",
@@ -799,7 +906,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                 JsonKind::Boolean => "a boolean",
                 JsonKind::Null => "null",
             };
-            Err(self.invalid(Some(tag), wrong_type(at, index, expected, found)))
+            Err(self.invalid(place, Some(tag), wrong_type(at, index, expected, found)))
         }
     }
 
@@ -813,25 +920,26 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         self.reader.begin_object()?;
         let mut elements: Vec<Pending<'t>> = Vec::new();
         let mut first = true;
-        while let Some(tag) = self.next_tag(&mut first, elements.last().map(|e| e.tag))? {
-            let element = self.attribute(tag)?;
+        while let Some((tag, key)) = self.next_tag(&mut first, elements.last().map(|e| e.tag))? {
+            let element = self.attribute(tag, key)?;
             elements.push(element);
         }
         Ok(elements)
     }
 
-    /// The tag of the next attribute of a data set object, after `previous`, or `None` at its
-    /// end.
+    /// The tag of the next attribute of a data set object, after `previous`, with the place of
+    /// its key, or `None` at its end.
     fn next_tag(
         &mut self,
         first: &mut bool,
         previous: Option<Tag>,
-    ) -> Result<Option<Tag>, DecodeError> {
-        let Some(key) = self.reader.next_key(first)? else {
+    ) -> Result<Option<(Tag, Position)>, DecodeError> {
+        let Some((key, at)) = self.reader.next_key(first)? else {
             return Ok(None);
         };
         let Some(tag) = parse_tag(&key) else {
             return Err(self.invalid(
+                at,
                 None,
                 Malformed::BadKey {
                     key: key.into_owned(),
@@ -840,31 +948,33 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         };
         if let Some(previous) = previous {
             if tag == previous {
-                return Err(self.invalid(Some(tag), Malformed::DuplicateKey));
+                return Err(self.invalid(at, Some(tag), Malformed::DuplicateKey));
             }
             if tag < previous {
-                return Err(self.invalid(Some(tag), Malformed::KeyOrder { previous }));
+                return Err(self.invalid(at, Some(tag), Malformed::KeyOrder { previous }));
             }
         }
         if tag.is_group_length() {
-            return Err(self.invalid(Some(tag), Malformed::GroupLength));
+            return Err(self.invalid(at, Some(tag), Malformed::GroupLength));
         }
         if tag.group == tags::ITEM.group {
-            return Err(self.invalid(Some(tag), Malformed::ItemTag));
+            return Err(self.invalid(at, Some(tag), Malformed::ItemTag));
         }
         let found = self.reader.peek()?;
         if found != JsonKind::Object {
+            let place = self.reader.position()?;
             return Err(self.invalid(
+                place,
                 Some(tag),
                 wrong_type("attribute", None, "an attribute object", found),
             ));
         }
         self.reader.begin_object()?;
-        Ok(Some(tag))
+        Ok(Some((tag, at)))
     }
 
-    /// The attribute object of `tag`, after its `{`.
-    fn attribute(&mut self, tag: Tag) -> Result<Pending<'t>, DecodeError> {
+    /// The attribute object of `tag`, whose key is at `key`, after its `{`.
+    fn attribute(&mut self, tag: Tag, key: Position) -> Result<Pending<'t>, DecodeError> {
         let mut scan = Scan {
             first: true,
             vr: None,
@@ -876,7 +986,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         }
         let vr = scan
             .vr
-            .ok_or_else(|| self.invalid(Some(tag), Malformed::MissingVr))?;
+            .ok_or_else(|| self.invalid(key, Some(tag), Malformed::MissingVr))?;
         let value = match scan.value {
             Some((_, Slot::Read(value))) => value,
             Some((member, Slot::At(captured))) => {
@@ -899,11 +1009,11 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         tag: Tag,
         scan: &mut Scan<'t, S::Captured>,
     ) -> Result<Option<(Member, Vr)>, DecodeError> {
-        while let Some(name) = self.reader.next_key(&mut scan.first)? {
+        while let Some((name, at)) = self.reader.next_key(&mut scan.first)? {
             let member = match &*name {
                 "vr" => {
                     if scan.vr.is_some() {
-                        return Err(self.duplicate_member(tag, &name));
+                        return Err(self.duplicate_member(at, tag, &name));
                     }
                     scan.vr = Some(self.vr(tag)?);
                     continue;
@@ -913,6 +1023,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                 "BulkDataURI" => Member::BulkDataUri,
                 _ => {
                     return Err(self.invalid(
+                        at,
                         Some(tag),
                         Malformed::UnknownMember {
                             name: name.into_owned(),
@@ -922,9 +1033,9 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             };
             match &scan.value {
                 Some((seen, _)) if *seen == member => {
-                    return Err(self.duplicate_member(tag, &name));
+                    return Err(self.duplicate_member(at, tag, &name));
                 }
-                Some(_) => return Err(self.invalid(Some(tag), Malformed::ConflictingValues)),
+                Some(_) => return Err(self.invalid(at, Some(tag), Malformed::ConflictingValues)),
                 None => {}
             }
             if let Some(vr) = scan.vr {
@@ -938,13 +1049,14 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
 
     /// The `vr` of attribute `tag`, which comes next.
     fn vr(&mut self, tag: Tag) -> Result<Vr, DecodeError> {
-        self.expect(tag, "vr", None, JsonKind::String)?;
+        let at = self.expect(tag, "vr", None, JsonKind::String)?;
         let code = self.reader.string()?;
         <[u8; 2]>::try_from(code.as_bytes())
             .ok()
             .and_then(Vr::from_code)
             .ok_or_else(|| {
                 self.invalid(
+                    at,
                     Some(tag),
                     Malformed::UnknownVr {
                         vr: code.into_owned(),
@@ -953,8 +1065,9 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             })
     }
 
-    fn duplicate_member(&self, tag: Tag, name: &str) -> DecodeError {
+    fn duplicate_member(&self, at: Position, tag: Tag, name: &str) -> DecodeError {
         self.invalid(
+            at,
             Some(tag),
             Malformed::DuplicateMember {
                 name: name.to_owned(),
@@ -973,7 +1086,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
 
     /// The `Value` array of sequence `tag`, which comes next: an item per object.
     fn sequence(&mut self, tag: Tag) -> Result<PendingValue<'t>, DecodeError> {
-        self.expect(tag, "Value", None, JsonKind::Array)?;
+        let at = self.expect(tag, "Value", None, JsonKind::Array)?;
         self.reader.begin_array()?;
         let mut items = Vec::new();
         let mut first = true;
@@ -983,7 +1096,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             items.push(item);
         }
         if items.is_empty() {
-            return Err(self.invalid(Some(tag), Malformed::EmptyValue { member: "Value" }));
+            return Err(self.invalid(at, Some(tag), Malformed::EmptyValue { member: "Value" }));
         }
         Ok(PendingValue::Items(items))
     }
@@ -1000,14 +1113,16 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             return Ok(false);
         }
         let found = self.reader.peek()?;
+        let at = self.reader.position()?;
         if found != JsonKind::Object {
             return Err(self.invalid(
+                at,
                 Some(tag),
                 wrong_type("Value", Some(index), "an item object", found),
             ));
         }
         if self.path.len() >= JsonDecoder::MAX_DEPTH {
-            return Err(self.invalid(Some(tag), Malformed::TooDeep));
+            return Err(self.invalid(at, Some(tag), Malformed::TooDeep));
         }
         self.path.push((tag, index));
         Ok(true)
@@ -1028,7 +1143,9 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             Member::BulkDataUri => allows_bulk_data(vr),
         };
         if !allowed {
+            let at = self.reader.position()?;
             return Err(self.invalid(
+                at,
                 Some(tag),
                 Malformed::NotAllowed {
                     member: member.name(),
@@ -1039,12 +1156,13 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         match member {
             Member::Value => self.values(tag, vr),
             Member::InlineBinary => {
-                self.expect(tag, "InlineBinary", None, JsonKind::String)?;
+                let at = self.expect(tag, "InlineBinary", None, JsonKind::String)?;
                 // Decoded as it is read: the text is not held.
                 let mut base64 = Base64::default();
                 self.reader.string_with(&mut |text| base64.push(text))?;
                 if base64.length == 0 {
                     return Err(self.invalid(
+                        at,
                         Some(tag),
                         Malformed::EmptyValue {
                             member: "InlineBinary",
@@ -1053,28 +1171,36 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                 }
                 let bytes = base64
                     .finish()
-                    .map_err(|offset| self.invalid(Some(tag), Malformed::Base64 { offset }))?;
+                    .map_err(|offset| self.invalid(at, Some(tag), Malformed::Base64 { offset }))?;
                 Ok(binary(tag, vr, bytes))
             }
             Member::BulkDataUri => {
-                self.expect(tag, "BulkDataURI", None, JsonKind::String)?;
+                let at = self.expect(tag, "BulkDataURI", None, JsonKind::String)?;
                 let uri = self.reader.string()?.into_owned();
                 let Some(resolver) = self.bulk_data else {
                     return Err(DecodeError::UnresolvedBulkData {
+                        result: None,
                         path: self.path.clone(),
                         tag,
                         uri,
+                        line: at.line,
+                        column: at.column,
                     });
                 };
                 match resolver(&self.path, tag, vr, &uri) {
                     Ok(bytes) if is_binary(vr) => Ok(binary(tag, vr, bytes)),
-                    Ok(bytes) if vr.uses_specific_character_set() => self.bulk_text(tag, vr, bytes),
+                    Ok(bytes) if vr.uses_specific_character_set() => {
+                        self.bulk_text(at, tag, vr, bytes)
+                    }
                     Ok(bytes) => Ok(PendingValue::Bytes(bytes)),
                     Err(source) => Err(DecodeError::BulkData {
+                        result: None,
                         path: self.path.clone(),
                         tag,
                         uri,
                         source,
+                        line: at.line,
+                        column: at.column,
                     }),
                 }
             }
@@ -1083,10 +1209,18 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
 
     /// The bulk data of a character-set-dependent VR: UTF-8 (§F.2.2 Note), whose values are
     /// encoded in the data set's character set as those of `Value` are. A multi-valued VR's are
-    /// split on the backslash, as in a value field.
-    fn bulk_text(&self, tag: Tag, vr: Vr, bytes: Vec<u8>) -> Result<PendingValue<'t>, DecodeError> {
+    /// split on the backslash, as in a value field. `at` is the place of the `BulkDataURI`, which
+    /// the values have for their errors.
+    fn bulk_text(
+        &self,
+        at: Position,
+        tag: Tag,
+        vr: Vr,
+        bytes: Vec<u8>,
+    ) -> Result<PendingValue<'t>, DecodeError> {
         let text = String::from_utf8(bytes).map_err(|error| {
             self.invalid(
+                at,
                 Some(tag),
                 Malformed::BulkDataNotUtf8 {
                     offset: error.utf8_error().valid_up_to(),
@@ -1095,36 +1229,39 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         })?;
         let values = if vr.is_backslash_delimited() {
             text.split('\\')
-                .map(|value| Some(Cow::Owned(value.to_owned())))
+                .map(|value| (Some(Cow::Owned(value.to_owned())), at))
                 .collect()
         } else {
-            vec![Some(Cow::Owned(text))]
+            vec![(Some(Cow::Owned(text)), at)]
         };
         Ok(PendingValue::Text(values))
     }
 
     /// The `Value` array of attribute `tag` of VR `vr`, neither binary nor SQ, which comes next.
     fn values(&mut self, tag: Tag, vr: Vr) -> Result<PendingValue<'t>, DecodeError> {
-        self.expect(tag, "Value", None, JsonKind::Array)?;
+        let array = self.expect(tag, "Value", None, JsonKind::Array)?;
         self.reader.begin_array()?;
         let value = match vr {
-            Vr::Pn => self.texts(tag, vr, Self::person_name)?,
-            Vr::Ds | Vr::Is => self.texts(tag, vr, |decoding, tag, index| {
-                match decoding.reader.peek()? {
-                    JsonKind::Number => Ok(Some(decoding.reader.number()?)),
-                    JsonKind::String => Ok(Some(decoding.reader.string()?)),
-                    JsonKind::Null => decoding.reader.literal().map(|_| None),
-                    found => Err(decoding.invalid(
-                        Some(tag),
-                        wrong_type("Value", Some(index), "a number, a string or null", found),
-                    )),
-                }
-            })?,
-            Vr::At => self.binary_values(|decoding, index, out| {
+            Vr::Pn => self.texts(array, tag, vr, Self::person_name)?,
+            Vr::Ds | Vr::Is => {
+                self.texts(array, tag, vr, |decoding, tag, index, at| {
+                    match decoding.reader.peek()? {
+                        JsonKind::Number => Ok(Some(decoding.reader.number()?)),
+                        JsonKind::String => Ok(Some(decoding.reader.string()?)),
+                        JsonKind::Null => decoding.reader.literal().map(|_| None),
+                        found => Err(decoding.invalid(
+                            at,
+                            Some(tag),
+                            wrong_type("Value", Some(index), "a number, a string or null", found),
+                        )),
+                    }
+                })?
+            }
+            Vr::At => self.binary_values(|decoding, index, at, out| {
                 decoding.expect(tag, "Value", Some(index), JsonKind::String)?;
                 let text = decoding.reader.string()?;
                 let parsed = parse_tag(&text).ok_or_else(|| {
-                    decoding.invalid(Some(tag), Malformed::BadAttributeTag { index })
+                    decoding.invalid(at, Some(tag), Malformed::BadAttributeTag { index })
                 })?;
                 out.extend_from_slice(&parsed.group.to_le_bytes());
                 out.extend_from_slice(&parsed.element.to_le_bytes());
@@ -1176,35 +1313,42 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             })?,
             // AE, AS, CS, DA, DT, LO, LT, SH, ST, TM, UC, UI, UR, UT, and any string VR a later
             // edition adds.
-            _ => self.texts(tag, vr, |decoding, tag, index| {
+            _ => self.texts(array, tag, vr, |decoding, tag, index, at| {
                 match decoding.reader.peek()? {
                     JsonKind::String => Ok(Some(decoding.reader.string()?)),
                     JsonKind::Null => decoding.reader.literal().map(|_| None),
                     found => Err(decoding.invalid(
+                        at,
                         Some(tag),
                         wrong_type("Value", Some(index), "a string or null", found),
                     )),
                 }
             })?,
         };
-        value.ok_or_else(|| self.invalid(Some(tag), Malformed::EmptyValue { member: "Value" }))
+        value.ok_or_else(|| {
+            self.invalid(array, Some(tag), Malformed::EmptyValue { member: "Value" })
+        })
     }
 
-    /// The values of a string VR, each read by `read`; `None` if there are none.
+    /// The values of a string VR in the `Value` array at `array`, each read by `read`, which gets
+    /// its index and place; `None` if there are none.
     fn texts(
         &mut self,
+        array: Position,
         tag: Tag,
         vr: Vr,
-        read: impl Fn(&mut Self, Tag, usize) -> Result<Option<Cow<'t, str>>, DecodeError>,
+        read: impl Fn(&mut Self, Tag, usize, Position) -> Result<Option<Cow<'t, str>>, DecodeError>,
     ) -> Result<Option<PendingValue<'t>>, DecodeError> {
         let mut values = Vec::new();
         let mut first = true;
         while self.reader.next_item(&mut first)? {
-            let value = read(self, tag, values.len())?;
-            values.push(value);
+            let at = self.reader.position()?;
+            let value = read(self, tag, values.len(), at)?;
+            values.push((value, at));
         }
         if values.len() > 1 && matches!(vr, Vr::Lt | Vr::St | Vr::Ur | Vr::Ut) {
             return Err(self.invalid(
+                array,
                 Some(tag),
                 Malformed::NotSingleValued {
                     count: values.len(),
@@ -1214,14 +1358,20 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         Ok((!values.is_empty()).then_some(PendingValue::Text(values)))
     }
 
-    /// A PN value: an object of component groups, or `null`.
-    fn person_name(&mut self, tag: Tag, index: usize) -> Result<Option<Cow<'t, str>>, DecodeError> {
+    /// A PN value at `at`: an object of component groups, or `null`.
+    fn person_name(
+        &mut self,
+        tag: Tag,
+        index: usize,
+        at: Position,
+    ) -> Result<Option<Cow<'t, str>>, DecodeError> {
         const GROUPS: [&str; 3] = ["Alphabetic", "Ideographic", "Phonetic"];
         match self.reader.peek()? {
             JsonKind::Null => return self.reader.literal().map(|_| None),
             JsonKind::Object => {}
             found => {
                 return Err(self.invalid(
+                    at,
                     Some(tag),
                     wrong_type("Value", Some(index), "a person name object or null", found),
                 ));
@@ -1230,9 +1380,10 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         self.reader.begin_object()?;
         let mut groups: [Option<Cow<'t, str>>; 3] = [None, None, None];
         let mut first = true;
-        while let Some(name) = self.reader.next_key(&mut first)? {
+        while let Some((name, key)) = self.reader.next_key(&mut first)? {
             let Some(group) = GROUPS.iter().position(|known| *known == name) else {
                 return Err(self.invalid(
+                    key,
                     Some(tag),
                     Malformed::UnknownPersonNameGroup {
                         index,
@@ -1241,9 +1392,9 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                 ));
             };
             if groups.get(group).is_some_and(Option::is_some) {
-                return Err(self.duplicate_member(tag, &name));
+                return Err(self.duplicate_member(key, tag, &name));
             }
-            self.expect(
+            let place = self.expect(
                 tag,
                 GROUPS.get(group).copied().unwrap_or_default(),
                 Some(index),
@@ -1252,7 +1403,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             let text = self.reader.string()?;
             // Only the last group may hold more: what the encoder writes for more than three.
             if group < 2 && text.contains('=') {
-                return Err(self.invalid(Some(tag), Malformed::GroupDelimiter { index }));
+                return Err(self.invalid(place, Some(tag), Malformed::GroupDelimiter { index }));
             }
             if let Some(slot) = groups.get_mut(group) {
                 *slot = Some(text);
@@ -1275,17 +1426,18 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         })
     }
 
-    /// The values of a fixed-size binary VR, each appended to the value field by `read`; `None`
-    /// if there are none.
+    /// The values of a fixed-size binary VR, each appended to the value field by `read`, which
+    /// gets its index and place; `None` if there are none.
     fn binary_values(
         &mut self,
-        read: impl Fn(&mut Self, usize, &mut Vec<u8>) -> Result<(), DecodeError>,
+        read: impl Fn(&mut Self, usize, Position, &mut Vec<u8>) -> Result<(), DecodeError>,
     ) -> Result<Option<PendingValue<'t>>, DecodeError> {
         let mut field = Vec::new();
         let mut first = true;
         let mut index = 0;
         while self.reader.next_item(&mut first)? {
-            read(self, index, &mut field)?;
+            let at = self.reader.position()?;
+            read(self, index, at, &mut field)?;
             index += 1;
         }
         Ok((index > 0).then_some(PendingValue::Bytes(field)))
@@ -1299,7 +1451,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         strings: bool,
         write: impl Fn(i128, &mut Vec<u8>) -> Option<()>,
     ) -> Result<Option<PendingValue<'t>>, DecodeError> {
-        self.binary_values(|decoding, index, out| {
+        self.binary_values(|decoding, index, at, out| {
             let found = decoding.reader.peek()?;
             let text = match found {
                 JsonKind::Number => decoding.reader.number()?,
@@ -1310,12 +1462,16 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                     } else {
                         "a number"
                     };
-                    return Err(decoding
-                        .invalid(Some(tag), wrong_type("Value", Some(index), expected, found)));
+                    return Err(decoding.invalid(
+                        at,
+                        Some(tag),
+                        wrong_type("Value", Some(index), expected, found),
+                    ));
                 }
             };
             let value = parse_integer(&text).map_err(|reason| {
                 decoding.invalid(
+                    at,
                     Some(tag),
                     match reason {
                         IntegerError::NotAnInteger => Malformed::NotAnInteger { index },
@@ -1324,7 +1480,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                 )
             })?;
             write(value, out)
-                .ok_or_else(|| decoding.invalid(Some(tag), Malformed::OutOfRange { index }))
+                .ok_or_else(|| decoding.invalid(at, Some(tag), Malformed::OutOfRange { index }))
         })
     }
 
@@ -1335,9 +1491,10 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         tag: Tag,
         write: impl Fn(Float<'_>, &mut Vec<u8>) -> Option<()>,
     ) -> Result<Option<PendingValue<'t>>, DecodeError> {
-        self.binary_values(|decoding, index, out| {
+        self.binary_values(|decoding, index, at, out| {
             let wrong = |decoding: &Self, found| {
                 decoding.invalid(
+                    at,
                     Some(tag),
                     wrong_type(
                         "Value",
@@ -1362,7 +1519,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                 found => return Err(wrong(decoding, found)),
             };
             write(float, out)
-                .ok_or_else(|| decoding.invalid(Some(tag), Malformed::OutOfRange { index }))
+                .ok_or_else(|| decoding.invalid(at, Some(tag), Malformed::OutOfRange { index }))
         })
     }
 }
@@ -1651,16 +1808,11 @@ fn finish(
 /// The value field of a string VR: the values encoded, delimited and padded (PS3.5 §6.2, §6.4).
 fn text_field(
     vr: Vr,
-    values: &[Option<Cow<'_, str>>],
+    values: &[(Option<Cow<'_, str>>, Position)],
     charset: Charset,
     path: &[(Tag, usize)],
     tag: Tag,
 ) -> Result<Vec<u8>, DecodeError> {
-    let invalid = |reason| DecodeError::Invalid {
-        path: path.to_vec(),
-        tag: Some(tag),
-        reason,
-    };
     let charset = if vr.uses_specific_character_set() {
         charset
     } else {
@@ -1668,25 +1820,26 @@ fn text_field(
     };
     let delimited = vr.is_backslash_delimited();
     let mut field = Vec::new();
-    for (index, value) in values.iter().enumerate() {
+    for (index, (value, at)) in values.iter().enumerate() {
         if index > 0 {
             field.push(b'\\');
         }
         let Some(text) = value else {
             continue;
         };
+        let fail = |reason| invalid(path, *at, Some(tag), reason);
         if delimited && text.contains('\\') {
-            return Err(invalid(Malformed::Backslash { index }));
+            return Err(fail(Malformed::Backslash { index }));
         }
         // The yen sign of JIS X 0201 is 05/12 too.
         let bytes = charset
             .encode_value(vr, text)
             .map_err(|error| match error {
-                EncodeError::Delimiter { .. } => invalid(Malformed::Backslash { index }),
+                EncodeError::Delimiter { .. } => fail(Malformed::Backslash { index }),
                 EncodeError::Unencodable { offset } => {
-                    invalid(Malformed::Unencodable { index, offset })
+                    fail(Malformed::Unencodable { index, offset })
                 }
-                EncodeError::Unsupported => invalid(Malformed::Unencodable { index, offset: 0 }),
+                EncodeError::Unsupported => fail(Malformed::Unencodable { index, offset: 0 }),
             })?;
         field.extend_from_slice(&bytes);
     }
@@ -1701,3 +1854,6 @@ mod tests;
 
 #[cfg(test)]
 mod stream_tests;
+
+#[cfg(test)]
+mod position_tests;
