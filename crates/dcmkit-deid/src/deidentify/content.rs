@@ -6,6 +6,7 @@ use dcmkit_dictionary::sr::ValueType;
 use dcmkit_dictionary::tags;
 use dcmkit_object::{DataElement, Dataset, Value};
 
+use super::references::Tree;
 use super::{DeidError, Run, is_undecoded_sequence, read, set_text};
 use crate::iod_types::Scope;
 use crate::{Action, ContentRule, Mapping, ProfileOption, content_rules_for};
@@ -169,6 +170,24 @@ fn concept(item: &Dataset<'_>) -> Result<Concept, DeidError> {
 }
 
 impl<M: Mapping> Run<'_, M> {
+    /// Notes that the element `tag` of `dataset`, about to be acted on, is a Content Sequence
+    /// (0040,A730) of the content tree being cleaned that was not read as items: whatever
+    /// becomes of it, the Content Items it may hold are not the tree's any more.
+    pub(super) fn note_unread_content(&mut self, dataset: &Dataset<'_>, tag: Tag) {
+        if tag != tags::CONTENT_SEQUENCE {
+            return;
+        }
+        let unread = dataset.get(tag).is_some_and(|element| {
+            !matches!(element.value, Value::Sequence(_)) && element.value_len() > 0
+        });
+        if unread
+            && let Some(tree) = &mut self.tree
+            && tree.holds_positions(dataset)
+        {
+            tree.prune();
+        }
+    }
+
     /// Whether `C` on the sequence `tag` cleans its content tree by Table E.3.4-1: the Clean
     /// Structured Content Option is selected, and the sequence is one of §E.3.4.
     pub(super) fn cleans_content(&self, tag: Tag) -> bool {
@@ -179,6 +198,10 @@ impl<M: Mapping> Run<'_, M> {
     /// The items of the sequence `tag`, each a Content Item de-identified in `scope` by
     /// [`content_item`](Self::content_item), `dummied` as [`level`](Self::level) has it; an item
     /// whose action is `X` is removed from the sequence.
+    ///
+    /// The outermost Content Sequence (0040,A730) cleaned is a content tree whose root is
+    /// `dataset`: once it is cleaned, if it lost Content Items, its by-reference relationships
+    /// are repaired ([`Tree::repair`]).
     pub(super) fn content_items(
         &mut self,
         dataset: &mut Dataset<'_>,
@@ -186,22 +209,44 @@ impl<M: Mapping> Run<'_, M> {
         scope: &Scope,
         dummied: bool,
     ) -> Result<(), DeidError> {
+        let starts = tag == tags::CONTENT_SEQUENCE && self.tree.is_none();
+        if starts {
+            self.tree = Some(Tree::new(dataset));
+        }
+        let positions = tag == tags::CONTENT_SEQUENCE
+            && self
+                .tree
+                .as_ref()
+                .is_some_and(|tree| tree.holds_positions(dataset));
         self.content_depth = self.content_depth.saturating_add(1);
-        let result = self.each_content_item(dataset, tag, scope, dummied);
+        let mut result = self.each_content_item(dataset, tag, scope, dummied, positions);
         self.content_depth = self.content_depth.saturating_sub(1);
+        if starts && let Some(tree) = self.tree.take() {
+            result = result.and_then(|()| tree.repair(dataset));
+        }
         result
     }
 
+    /// [`content_items`](Self::content_items); `positions` if the items are Content Items of the
+    /// tree, whose removal the tree records.
     fn each_content_item(
         &mut self,
         dataset: &mut Dataset<'_>,
         tag: Tag,
         scope: &Scope,
         dummied: bool,
+        positions: bool,
     ) -> Result<(), DeidError> {
         let mut index = 0;
         while let Some(item) = dataset.item_mut(tag, index) {
-            if self.content_item(item, scope, dummied)? {
+            if positions && let Some(tree) = &mut self.tree {
+                tree.enter(item);
+            }
+            let kept = self.content_item(item, scope, dummied)?;
+            if positions && let Some(tree) = &mut self.tree {
+                tree.leave(kept);
+            }
+            if kept {
                 index += 1;
             } else {
                 dataset
