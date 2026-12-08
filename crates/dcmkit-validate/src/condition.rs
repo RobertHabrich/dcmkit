@@ -3,7 +3,8 @@
 //! and of Conditional modules ([`dcmkit_iod::Usage::Conditional`], PS3.3 §A.1.3.2).
 //!
 //! A condition is the standard's text. This evaluator [reads](read) a few forms of it, and gives
-//! [`Truth::Unknown`] for every other text: a text is read whole or not at all.
+//! [`Truth::Unknown`] for every other text. A text is read whole, or, where its joints are sure,
+//! with clauses not read in it ([Clauses not read](#clauses-not-read)), or not at all.
 //!
 //! # The forms read
 //! `"<lead> <clauses>."`:
@@ -72,7 +73,8 @@
 //! otherwise"; and by sentences that refer elsewhere, each starting "See " ("See Section
 //! C.8.8.25.8."), which are informative. The final period may be missing, as in the module
 //! conditions of the IOD tables. Anything else, such as another sentence, a name that is not the
-//! tag's, or a value that is no code, makes the text unknown.
+//! tag's, or a value that is no code, makes the text unknown, or, in a clause the text may be
+//! read without, that clause ([Clauses not read](#clauses-not-read)).
 //!
 //! # Clauses
 //! A joint between clauses is where one of the words that join them is followed by a subject,
@@ -87,6 +89,42 @@
 //! present, or if B is present and C is not present" is "A, or (B and C)". Other mixes are
 //! unknown. The truth of the whole is Kleene's three-valued one: "and" is false when a clause is
 //! false, whatever the others; "or" is true when a clause is true.
+//!
+//! # Clauses not read
+//! A clause of no form above is unknown, and may leave the whole known: "Required if the Patient
+//! is a non-human organism and if Patient Species Code Sequence (0010,2202) is not present"
+//! (PS3.3 Table C.7-1) is false when the sequence is present. As a joint is found only where a
+//! subject follows the word, a clause not read, which may be any prose, is one of its own only
+//! first or where it starts with a subject; elsewhere it is part of the one before. It is read as
+//! one only where nothing in it may be a joint that was not found or reach past it, so that the
+//! joints found are the text's and join as above:
+//! - it is a clause of its own: a word of a verb ("is", "are", "was", "were", "has", "have",
+//!   "does", "do", "equals", "contains", "exists", "includes") follows its last tag, or its first
+//!   word where it has none, so that it is no subject sharing the test of a later clause ("X and
+//!   Y are not present"), nor a subject of a test within it ("derived from an Instance where X
+//!   (gggg,eeee) or Y (gggg,eeee) is present");
+//! - it has no comma (but that of a tag), semicolon or colon, nor a word that may reach past it,
+//!   its words apart at spaces, slashes, parentheses and hyphens: "if", "unless", "except",
+//!   "otherwise", "only", "both", "either" (but as its first word), "neither", "nor",
+//!   "respectively", "but", "whether", "when", "where", "while", "whereas", "then", "that",
+//!   "which", "whose", "whom", "whereby", "case", "so", "provided", "because", "since", "until",
+//!   "although", "though", "given", "once", "long" ("an Instance in which X is present and Y is
+//!   present", "it is not the case that …", "as long as …");
+//! - an "and" or "or" in it, which may be a joint that no subject follows or a word of a list of
+//!   values, is only where every joint of the text is of that word, so that "and" or "or" joins
+//!   all alike however the clauses are grouped; "and/or" is both, so never;
+//! - it does not end a list of subjects that share its test ("X and Y are not present"), nor
+//!   follow a clause whose values are tags, which it may continue (see above); and a subject
+//!   that shares a later test follows it only when it names no tag, which may be a value of it;
+//! - it is not last where it names a tag: words at the end of the text may be about every
+//!   clause ("… and Y (gggg,eeee) is Z in the Referenced Image");
+//! - the text has a clause read.
+//!
+//! These guards list what is known to reach past a clause; a text they miss is read wrongly, so
+//! the texts read with a clause not read are counted, to be looked at when the counts change.
+//!
+//! Such a clause is unknown, and the whole is read with it: `A and <prose>` is false where A is,
+//! and unknown otherwise; `A or <prose>` is true where A is, and unknown otherwise.
 //!
 //! # Truth of a clause
 //! What the value tests give, on the attribute where the clause is ([Levels](#levels)):
@@ -465,6 +503,8 @@ enum Expression<'c> {
     Always,
     /// One clause.
     Clause(Subject<'c>, Test<'c>),
+    /// A clause not read ([Clauses not read](self#clauses-not-read)): unknown.
+    Unread,
     /// Every one holds.
     All(Vec<Expression<'c>>),
     /// One holds.
@@ -566,6 +606,7 @@ impl Expression<'_> {
     fn evaluate(&self, context: &Context<'_, '_>) -> Truth {
         match self {
             Self::Always => Truth::True,
+            Self::Unread => Truth::Unknown,
             Self::All(all) => all
                 .iter()
                 .fold(Truth::True, |truth, one| truth.and(one.evaluate(context))),
@@ -739,32 +780,84 @@ enum Part<'c> {
     Subject(Subject<'c>),
     /// A clause.
     Clause(Subject<'c>, Test<'c>),
+    /// A clause not read ([Clauses not read](self#clauses-not-read)), and whether it names a tag.
+    Unread { names_tag: bool },
 }
 
-/// The expression of `text`, clauses and joints (see [Clauses](self#clauses)).
-fn expression(text: &str) -> Option<Expression<'_>> {
+/// The parts of `text` between its joints, each with the joint before it but the first, if each
+/// is read, or is a clause not read where the text may be read without it ([Clauses not
+/// read](self#clauses-not-read)).
+fn parts(text: &str) -> Option<Vec<(Option<Joint>, Part<'_>)>> {
     let (segments, joints) = split(text);
-    // The parts, with the joint before each but the first.
     let mut parts: Vec<(Option<Joint>, Part<'_>)> = Vec::new();
     let mut previous: Option<Subject<'_>> = None;
+    // The kinds of the words that join clauses within the clauses not read.
+    let mut hidden: Vec<Kind> = Vec::new();
     for (number, segment) in segments.into_iter().enumerate() {
         let joint = number
             .checked_sub(1)
             .and_then(|before| joints.get(before).copied());
         let segment = segment.strip_prefix("either ").unwrap_or(segment);
-        let part = part(segment, previous)?;
-        previous = Some(match &part {
-            Part::Subject(subject) | Part::Clause(subject, _) => *subject,
-        });
+        let part = if let Some(part) = part(segment, previous) {
+            part
+        } else {
+            hidden.extend(unread(segment)?);
+            Part::Unread {
+                names_tag: last_tag_end(segment).is_some(),
+            }
+        };
+        previous = match &part {
+            Part::Subject(subject) | Part::Clause(subject, _) => Some(*subject),
+            // The subject of a clause not read is not known: no value of it follows.
+            Part::Unread { .. } => None,
+        };
         parts.push((joint, part));
     }
+    if parts
+        .iter()
+        .any(|(_, part)| matches!(part, Part::Unread { .. }))
+    {
+        // A clause read, for the whole to be.
+        if !parts
+            .iter()
+            .any(|(_, part)| matches!(part, Part::Clause(..)))
+        {
+            return None;
+        }
+        // Last, one that names a tag may end in words about every clause ("… is Y in the
+        // Referenced Image", "… for all Items").
+        if parts.len() > 1
+            && let Some((_, Part::Unread { names_tag: true })) = parts.last()
+        {
+            return None;
+        }
+        // A word that joins clauses within one not read: only where every joint is of it.
+        if let Some(&first) = hidden.first()
+            && !(hidden.iter().all(|&kind| kind == first)
+                && joints.iter().all(|joint| joint.kind == first))
+        {
+            return None;
+        }
+    }
+    Some(parts)
+}
+
+/// The expression of `text`, clauses and joints (see [Clauses](self#clauses) and [Clauses not
+/// read](self#clauses-not-read)).
+fn expression(text: &str) -> Option<Expression<'_>> {
+    let parts = parts(text)?;
 
     // Distributes the test of a clause over the subjects before it, into groups.
     let mut groups: Vec<(Option<Joint>, Expression<'_>)> = Vec::new();
     let mut pending: Vec<Subject<'_>> = Vec::new();
     let mut pending_joint: Option<Joint> = None;
     let mut kind: Option<Kind> = None;
+    // Whether the part before was a clause not read that names a tag, of which a subject may be
+    // a value.
+    let mut after_unread_tag = false;
     for (joint, part) in parts {
+        let unread_tag_before = after_unread_tag;
+        after_unread_tag = matches!(part, Part::Unread { names_tag: true });
         if pending.is_empty() {
             pending_joint = joint;
         } else {
@@ -776,6 +869,19 @@ fn expression(text: &str) -> Option<Expression<'_>> {
             }
         }
         match part {
+            Part::Unread { .. } => {
+                // Not the end of a list of subjects that share its test, nor a value of the
+                // clause before, the last group when no subject is pending.
+                if !pending.is_empty()
+                    || groups
+                        .last()
+                        .is_some_and(|(_, expression)| ends_in_tags(expression))
+                {
+                    return None;
+                }
+                groups.push((pending_joint, Expression::Unread));
+            }
+            Part::Subject(_) if unread_tag_before => return None,
             Part::Subject(subject) => {
                 // A tag that ends a list of values of VR AT.
                 if pending.is_empty()
@@ -899,6 +1005,131 @@ fn split(text: &str) -> (Vec<&str>, Vec<Joint>) {
     }
     segments.push(text.get(start..).unwrap_or_default());
     (segments, joints)
+}
+
+/// The words that may reach past a clause not read, which it may not hold ([Clauses not
+/// read](self#clauses-not-read)).
+const REACHING: &[&str] = &[
+    "if",
+    "unless",
+    "except",
+    "otherwise",
+    "only",
+    "both",
+    "either",
+    "neither",
+    "nor",
+    "respectively",
+    "but",
+    "whether",
+    "when",
+    "where",
+    "while",
+    "whereas",
+    "then",
+    "that",
+    "which",
+    "whose",
+    "whom",
+    "whereby",
+    "case",
+    "so",
+    "provided",
+    "because",
+    "since",
+    "until",
+    "although",
+    "though",
+    "given",
+    "once",
+    "long",
+];
+
+/// The words of a verb, one of which a clause not read holds after its subject ([Clauses not
+/// read](self#clauses-not-read)).
+const VERBS: &[&str] = &[
+    "is", "are", "was", "were", "has", "have", "does", "do", "equals", "contains", "exists",
+    "includes",
+];
+
+/// The kinds of the words in `segment` that may join clauses, if it may be read as a clause not
+/// read ([Clauses not read](self#clauses-not-read)): a clause of its own, without a comma,
+/// semicolon, colon or word that may reach past it.
+fn unread(segment: &str) -> Option<Vec<Kind>> {
+    // A comma but that of a tag.
+    let comma = segment.match_indices(',').any(|(at, _)| {
+        let tag = at
+            .checked_sub(5)
+            .and_then(|open| segment.get(open..open + 11))
+            .and_then(|tag| tag.strip_prefix('('))
+            .and_then(|tag| tag.strip_suffix(')'))
+            .and_then(parse_tag);
+        tag.is_none()
+    });
+    if comma || segment.contains([';', ':']) {
+        return None;
+    }
+    if words(segment).any(|word| {
+        REACHING
+            .iter()
+            .any(|reaching| word.eq_ignore_ascii_case(reaching))
+    }) {
+        return None;
+    }
+    // A verb after its last tag, or after its first word: its own subject and test.
+    let tail = match last_tag_end(segment) {
+        Some(end) => segment.get(end..)?,
+        None => segment.split_once(' ')?.1,
+    };
+    if !words(tail).any(|word| VERBS.contains(&word)) {
+        return None;
+    }
+    // "and/or" is both, so that a clause not read that holds it is never read.
+    Some(
+        words(segment)
+            .filter_map(|word| {
+                if word.eq_ignore_ascii_case("and") {
+                    Some(Kind::And)
+                } else if word.eq_ignore_ascii_case("or") {
+                    Some(Kind::Or)
+                } else {
+                    None
+                }
+            })
+            .collect(),
+    )
+}
+
+/// The words of `text`, apart at spaces, slashes, parentheses and hyphens: "and/or", "(if",
+/// "only)" and "unless-shaded" hold the words "and", "or", "if", "only" and "unless".
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split([' ', '/', '(', ')', '-'])
+        .filter(|word| !word.is_empty())
+}
+
+/// Where the last tag `(gggg,eeee)` in `text` ends, if it has one.
+fn last_tag_end(text: &str) -> Option<usize> {
+    text.match_indices('(')
+        .filter_map(|(open, _)| {
+            parse_tag(text.get(open + 1..open + 10)?)?;
+            text.get(open + 10..)?.starts_with(')').then_some(open + 11)
+        })
+        .next_back()
+}
+
+/// Whether `expression` ends in a clause whose values are tags, or of an attribute of VR AT,
+/// which an attribute after it may be a value of.
+fn ends_in_tags(expression: &Expression<'_>) -> bool {
+    match expression {
+        Expression::Clause(Subject::Attribute { tag, .. }, Test::Values { values, .. }) => {
+            values.iter().any(|value| matches!(value, Literal::Tag(_)))
+                || dcmkit_dictionary::get(*tag).is_some_and(|entry| entry.vrs.contains(&Vr::At))
+        }
+        Expression::All(expressions) | Expression::Any(expressions) => {
+            expressions.last().is_some_and(ends_in_tags)
+        }
+        _ => false,
+    }
 }
 
 /// Whether `text` starts with a subject, or, if `continues`, a subject's value after a clause
@@ -2060,12 +2291,164 @@ mod tests {
     }
 
     #[test]
-    fn a_clause_not_read_leaves_the_whole_unknown() {
-        // The first clause alone would be false: but the text is read whole or not at all.
-        let condition = "Required if Number of Radiation Generation Modes (300A,0685) is present \
-                         and the conditions in Section C.36.2.2.5.1.1 are satisfied.";
-        assert_eq!(read(condition), None);
-        assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+    fn a_known_clause_decides_beside_a_clause_not_read() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.7-1: false and unknown is false; true and unknown is unknown.
+        let species = "Required if the Patient is a non-human organism and if Patient Species \
+                       Code Sequence (0010,2202) is not present. May be present otherwise.";
+        let read_species = read(species).expect("read with a clause not read");
+        assert!(read_species.may_be_present_otherwise);
+        assert_eq!(
+            read_species.expression,
+            Expression::All(vec![
+                Expression::Unread,
+                Expression::Clause(
+                    Subject::Attribute {
+                        tag: tags::PATIENT_SPECIES_CODE_SEQUENCE,
+                        index: Index::One,
+                        at: At::Level,
+                    },
+                    Test::Absent
+                ),
+            ])
+        );
+        let mut coded = Dataset::new();
+        coded.insert(DataElement::sequence(
+            tags::PATIENT_SPECIES_CODE_SEQUENCE,
+            Vec::new(),
+        ));
+        assert_eq!(evaluate(species, &coded), Truth::False);
+        assert_eq!(evaluate(species, &Dataset::new()), Truth::Unknown);
+
+        // PS3.3 Table C.8-3 (CT Image Module): true or unknown is true; false or
+        // unknown is unknown.
+        let rescale = "Required if the Rescale Type is not HU (Hounsfield Units), or Multi-energy \
+                       CT Acquisition (0018,9361) is YES. May be present otherwise.";
+        let acquisition =
+            |value: &[u8]| dataset(&[(tags::MULTIENERGY_CT_ACQUISITION, Vr::Cs, value)]);
+        assert_eq!(evaluate(rescale, &acquisition(b"YES ")), Truth::True);
+        assert_eq!(evaluate(rescale, &acquisition(b"NO")), Truth::Unknown);
+        assert_eq!(evaluate(rescale, &Dataset::new()), Truth::Unknown);
+
+        // PS3.3 Table C.8-125, the joints mixed by commas: (U or A), and B.
+        let frame = "Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL or Image \
+                     Type (0008,0008) Value 1 is ORIGINAL, and the Value of Filter Type \
+                     (0018,1160) is other than NONE. May be present otherwise.";
+        let image = |image_type: &[u8], filter: &[u8]| {
+            dataset(&[
+                (tags::IMAGE_TYPE, Vr::Cs, image_type),
+                (tags::FILTER_TYPE, Vr::Sh, filter),
+            ])
+        };
+        assert_eq!(
+            evaluate(frame, &image(b"ORIGINAL\\PRIMARY", b"WEDGE ")),
+            Truth::True
+        );
+        assert_eq!(
+            evaluate(frame, &image(b"ORIGINAL\\PRIMARY", b"NONE")),
+            Truth::False
+        );
+        assert_eq!(
+            evaluate(frame, &image(b"DERIVED\\PRIMARY", b"WEDGE ")),
+            Truth::Unknown
+        );
+        assert_eq!(
+            evaluate(frame, &image(b"DERIVED\\PRIMARY", b"NONE")),
+            Truth::False
+        );
+    }
+
+    #[test]
+    fn a_clause_not_read_where_a_joint_may_be_missed_leaves_the_whole_unknown() {
+        // Covers: REQ-VAL-0003
+        let mut data = dataset(&[
+            (tags::GRAPHIC_FILLED, Vr::Cs, b"N "),
+            (tags::SHADOW_STYLE, Vr::Cs, b"N "),
+            (tags::GRAPHIC_TYPE, Vr::Cs, b"N "),
+            (
+                tags::FRAME_INCREMENT_POINTER,
+                Vr::At,
+                &[0x18, 0, 0x63, 0x10],
+            ),
+        ]);
+        data.insert(DataElement::sequence(
+            tags::ACQUISITION_DEVICE_SEQUENCE,
+            Vec::new(),
+        ));
+        for condition in [
+            // No subject after "and": no joint, one clause, not read.
+            "Required if Number of Radiation Generation Modes (300A,0685) is present and the \
+             conditions in Section C.36.2.2.5.1.1 are satisfied.",
+            // A subject with no test of its own, sharing the later one: a name not the tag's.
+            "Required if Graphic Fill (0070,0024) and Shadow Style (0070,0244) are not present.",
+            // The end of a list of subjects whose shared test is not read.
+            "Required if Graphic Filled (0070,0024) and Shadow Style (0070,0244) are missing or \
+             faded.",
+            "Required if Graphic Filled (0070,0024) and Shadow Style (0070,0244) are missing.",
+            // A subject within a clause not read: "where X or Y is …", "one of X or Y is …".
+            "Required if the Instance was derived from an Instance where Graphic Filled \
+             (0070,0024) or Shadow Style (0070,0244) is N.",
+            "Required if one of Graphic Filled (0070,0024) or Shadow Style (0070,0244) is N.",
+            // An "or" in it, which may be a joint, among joints "and" (PS3.3 Table C.36.2.4.3-1),
+            // or an "and" among joints "or".
+            "Required if Acquisition Device Sequence (3002,0117) is present and Value 1 of Image \
+             Type (0008,0008) has the Value ORIGINAL or the current Instance was derived from \
+             one.",
+            "Required if Image Type (0008,0008) Value 1 of this Frame is ORIGINAL or MIXED and \
+             Graphic Filled (0070,0024) is N.",
+            "Required if Graphic Filled (0070,0024) is Y or the graphic is drawn and shaded.",
+            // A word that may reach past it, a comma, a semicolon, a colon.
+            "Required if Graphic Filled (0070,0024) is Y or Shadow Style (0070,0244) is drawn \
+             unless the graphic is hidden.",
+            "Required if Graphic Filled (0070,0024) is N and Shadow Style (0070,0244) is drawn \
+             only.",
+            "Required if Graphic Filled (0070,0024) is N and the graphic is drawn, then shaded.",
+            "Required if Graphic Filled (0070,0024) is N and the graphic is drawn; or shaded.",
+            "Required if Graphic Filled (0070,0024) is N and the graphic is: drawn.",
+            // A subject that may be a value of the clause before, or of the one not read.
+            "Required if Frame Increment Pointer (0028,0009) is Frame Time (0018,1063) or Frame \
+             Time Vector (0018,1065) is the pointer.",
+            "Required if the pointer is Frame Time (0018,1063) and Frame Time Vector (0018,1065) \
+             and Graphic Filled (0070,0024) are present.",
+            // No clause read.
+            "Required if the graphic is drawn or Graphic Filled (0070,0024) is filled.",
+            // And and or mixed without commas, a clause not read among them.
+            "Required if the graphic is drawn and Graphic Filled (0070,0024) is Y or Shadow Style \
+             (0070,0244) is Y.",
+            // Another sentence.
+            "Required if the graphic is drawn and Graphic Filled (0070,0024) is N. Shall be one.",
+            // A value of the clause before that is no clause of its own.
+            "Required if the graphic is drawn and the Value is N.",
+            // "and/or", and words in parentheses or after a slash.
+            "Required if Graphic Filled (0070,0024) is Y and Shadow Style (0070,0244) is drawn \
+             and/or the graphic is hidden.",
+            "Required if the graphic is drawn and/or Graphic Filled (0070,0024) is Y and Shadow \
+             Style (0070,0244) is Y.",
+            "Required if the graphic is drawn (if shaded) and Graphic Filled (0070,0024) is N.",
+            "Required if the graphic is drawn (only) and Graphic Filled (0070,0024) is N.",
+            // Words that open a clause within it, which may reach past it.
+            "Required if the Instance was derived from an Instance in which Graphic Filled \
+             (0070,0024) is present and Shadow Style (0070,0244) is present.",
+            "Required if the Manufacturer states that Graphic Filled (0070,0024) is Y and Shadow \
+             Style (0070,0244) is Y.",
+            "Required if the graphic is drawn so that Graphic Filled (0070,0024) is Y and Shadow \
+             Style (0070,0244) is Y.",
+            "Required if it is not the case that the graphic is drawn or Graphic Filled \
+             (0070,0024) is Y.",
+            "Required if the graphic is drawn as long as it is shaded and Graphic Filled \
+             (0070,0024) is Y.",
+            "Required if the graphic is drawn provided it is shaded and Graphic Filled \
+             (0070,0024) is Y.",
+            "Required if the graphic is drawn unless-shaded and Graphic Filled (0070,0024) is Y.",
+            // Last, naming a tag: its end may be about every clause.
+            "Required if Graphic Filled (0070,0024) is N and Shadow Style (0070,0244) is N in the \
+             Referenced Image.",
+            "Required if Graphic Filled (0070,0024) is N and Shadow Style (0070,0244) is N for all \
+             Items.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+            assert_eq!(evaluate(condition, &data), Truth::Unknown, "{condition}");
+        }
     }
 
     #[test]
@@ -2174,6 +2557,79 @@ mod tests {
                      is Y."
                 );
                 proptest::prop_assert_eq!(evaluate(&condition, &data), expected, "{}", joint);
+            }
+        }
+
+        /// A text with a clause not read is known only where it is the same whatever that
+        /// clause is: as the text with a clause read in its place, true and false.
+        #[test]
+        fn a_clause_not_read_could_be_either(
+            a in proptest::option::of(proptest::bool::ANY),
+            b in proptest::option::of(proptest::bool::ANY),
+            at in 0_usize..3,
+            prose in 0_usize..10,
+            joints in proptest::collection::vec(0_usize..4, 2),
+        ) {
+            // Covers: REQ-VAL-0003
+            // Two clauses of their own, then ones the guards are for: the soundness below holds
+            // of each.
+            const PROSE: [&str; 10] = [
+                "the graphic is drawn",
+                "the Patient is a non-human organism",
+                "the graphic is drawn and shaded",
+                "the graphic is drawn or shaded",
+                "the graphic is drawn and/or shaded",
+                "the Instance in which the graphic is drawn",
+                "it is not the case that the graphic is drawn",
+                "the graphic of Frame Time (0018,1063) is drawn",
+                "the graphic is drawn so that it is shaded",
+                "the graphic is drawn as long as it is shaded",
+            ];
+            const JOINTS: [&str; 4] = [" and ", " or ", ", and ", ", or "];
+            let text = |clause: &str| {
+                let mut clauses = vec![
+                    "Graphic Filled (0070,0024) is Y",
+                    "Shadow Style (0070,0244) is Y",
+                ];
+                clauses.insert(at, clause);
+                format!(
+                    "Required if {}{}{}{}{}.",
+                    clauses[0], JOINTS[joints[0]], clauses[1], JOINTS[joints[1]], clauses[2]
+                )
+            };
+            let partly = text(PROSE[prose]);
+            let whole = text("Graphic Type (0070,0023) is Y");
+            let mut elements = Vec::new();
+            for (tag, value) in [(tags::GRAPHIC_FILLED, a), (tags::SHADOW_STYLE, b)] {
+                if let Some(value) = value {
+                    elements.push((tag, Vr::Cs, if value { &b"Y "[..] } else { b"N " }));
+                }
+            }
+            let with = |value: &'static [u8]| {
+                let mut elements = elements.clone();
+                elements.push((tags::GRAPHIC_TYPE, Vr::Cs, value));
+                dataset(&elements)
+            };
+            let (t, f) = (evaluate(&whole, &with(b"Y ")), evaluate(&whole, &with(b"N ")));
+            // A joint is found where a subject follows: before a clause not read, which starts
+            // with none, it is not, and that clause and the one before are one not read, or not
+            // read at all.
+            let split = at == 0 && prose < 2;
+            match read(&partly) {
+                Some(_) => {
+                    proptest::prop_assert!(read(&whole).is_some(), "{}", partly);
+                    let truth = evaluate(&partly, &dataset(&elements));
+                    if truth != Truth::Unknown {
+                        proptest::prop_assert!(truth == t && truth == f, "{}", partly);
+                    }
+                    // Kleene's logic is exact on a text that has each clause once.
+                    if split {
+                        let expected = if t == f { t } else { Truth::Unknown };
+                        proptest::prop_assert_eq!(truth, expected, "{}", partly);
+                    }
+                }
+                // Not read only where the whole is not, or where a joint may be missed.
+                None => proptest::prop_assert!(read(&whole).is_none() || !split, "{}", partly),
             }
         }
     }
@@ -2753,10 +3209,22 @@ mod tests {
 
     /// The forms the evaluator reads, counted over the distinct condition texts of the tables:
     /// a new edition that rewords a condition changes the counts here rather than going unknown
-    /// silently. Each text read by its own is there word for word.
+    /// silently. Each text read by its own is there word for word. A text read with a clause not
+    /// read ([Clauses not read](super#clauses-not-read)) counts as "partly" read. The guards on
+    /// those are a list of what is known to reach past a clause, not a proof: when a new edition
+    /// shifts a "partly" count, a person looks at what each new such text is read as.
     #[test]
     fn the_conditions_read_are_counted() {
         use std::collections::BTreeMap;
+
+        /// Whether `expression` has a clause not read.
+        fn partial(expression: &Expression<'_>) -> bool {
+            match expression {
+                Expression::Unread => true,
+                Expression::All(all) | Expression::Any(all) => all.iter().any(partial),
+                Expression::Always | Expression::Clause(..) => false,
+            }
+        }
 
         let conditions = table_conditions();
         assert!(conditions.contains(&("inclusion", BY_VALUE)));
@@ -2765,9 +3233,12 @@ mod tests {
         let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
         for &(kind, condition) in &conditions {
             let form = match read(condition).map(|c| c.expression) {
-                None => "unknown",
+                // A clause not read alone is never read: the text needs a clause read.
+                None | Some(Expression::Unread) => "unknown",
                 Some(Expression::Always) => "policy",
                 Some(Expression::Clause(subject, test)) => clause(&subject, &test),
+                Some(expression @ Expression::All(_)) if partial(&expression) => "partly and",
+                Some(expression @ Expression::Any(_)) if partial(&expression) => "partly or",
                 Some(Expression::All(_)) => "and",
                 Some(Expression::Any(_)) => "or",
             };
@@ -2791,7 +3262,9 @@ mod tests {
             (("attribute", "module"), 1),
             (("attribute", "and"), 113),
             (("attribute", "or"), 22),
-            (("attribute", "unknown"), 552),
+            (("attribute", "partly and"), 19),
+            (("attribute", "partly or"), 4),
+            (("attribute", "unknown"), 529),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -2807,7 +3280,9 @@ mod tests {
             (("module", "module"), 6),
             (("module", "and"), 1),
             (("module", "or"), 2),
-            (("module", "unknown"), 92),
+            (("module", "partly and"), 3),
+            (("module", "partly or"), 1),
+            (("module", "unknown"), 88),
         ]
         .into_iter()
         .collect();
