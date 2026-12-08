@@ -631,7 +631,7 @@ path = "reportsi.dcm"
 sha256 = "59ca5f4fbf524bd542a907f8f29028be510e9d907239dbe2f1c82ffc5088538b"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0101", "V0103"], issue = 248, why = "SR content items checked against the macros of every value type: the tables lose the inclusion conditions of PS3.3 Table C.17-5" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/reportsi_with_empty_number_tags.dcm"
@@ -640,7 +640,7 @@ path = "reportsi_with_empty_number_tags.dcm"
 sha256 = "fd8a8a5dc3eaa053d08974981f70ce4837f4a1676288b9f059d660f7c4701a92"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0101", "V0103"], issue = 248, why = "SR content items checked against the macros of every value type: the tables lose the inclusion conditions of PS3.3 Table C.17-5" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/rtdose.dcm"
@@ -735,7 +735,7 @@ path = "test-SR.dcm"
 sha256 = "eebf00a37e97503b5a65022f9c2f89db6e8dac4cc632682aa3456aee1b6c177e"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate_false = { rules = ["V0101", "V0103"], issue = 248, why = "SR content items checked against the macros of every value type: the tables lose the inclusion conditions of PS3.3 Table C.17-5" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
 
 [[file]]
 id = "pydicom/waveform_ecg.dcm"

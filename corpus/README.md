@@ -237,8 +237,7 @@ flagged with the expected findings and the known-good ones have none.
   from the genuine ones, with the issue and why. The rules of the findings that count must be
   exactly those of both keys; when the fault is fixed and its findings go, the run fails, saying
   so, until they are removed. A file whose findings are all tracked false ones is known-good but
-  for them, and counted apart. Today: the SR content items checked against the macros of every
-  value type (#248).
+  for them, and counted apart. Today there are none.
 
 `--report` prints each file's rules as the keys are written: `VALIDATE <id> validate = [...]`,
 with `; validate_false.rules = [...] (#N)` for the found rules the entry lists as false;
