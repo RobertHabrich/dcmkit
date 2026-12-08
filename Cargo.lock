@@ -137,6 +137,7 @@ dependencies = [
  "dcmkit-encoding",
  "dcmkit-object",
  "dcmkit-parser",
+ "dcmkit-validate",
  "serde_json",
 ]
 
