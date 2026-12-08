@@ -14,7 +14,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 |------|----------|
 | `crates/dcmkit` | The library in one dependency: re-exports each crate below as a module (`dcmkit::parser`, `dcmkit::object`, …) |
 | `crates/dcmkit-core` | Primitives: data-element tags, Value Representations and UIDs |
-| `crates/dcmkit-dictionary` | Data dictionary (PS3.6), and the context groups of PS3.16 the library uses (`cid`), generated from the vendored standard |
+| `crates/dcmkit-dictionary` | Data dictionary (PS3.6), the context groups of PS3.16 the library uses (`cid`) and the Value Types of SR Content Items (`sr`, PS3.3), generated from the vendored standard |
 | `crates/dcmkit-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dcmkit-object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dcmkit-parser` | Reading Part-10 DICOM files |
