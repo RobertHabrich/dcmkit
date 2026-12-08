@@ -14,6 +14,12 @@
 //! - **Attributes** — tag, type 1/1C/2/2C/3 (PS3.5 §7.4), the condition of a 1C/2C attribute
 //!   (from the first sentence of its description that starts "Required", "Shall be present", …),
 //!   and the nesting of a sequence's items from the `>` prefixes (PS3.3 §5.2).
+//! - **Inclusions** — the table an "Include Table …" row references, with the condition the
+//!   inclusion is under, if any: the words from `if` on after the table reference in the row's
+//!   first cell ("if and only if Value Type (0040,A040) is NUM.", Table C.17-5), else the
+//!   condition of the row's description read as an attribute's is, "Include if …" starting one
+//!   too ("Required if Graphic Filled (0070,0024) equals Y.", Table C.10-5).
+//! - **Usages** — M, C or U; the text after C is the condition, the text after M or U a note.
 //! - **Value lists** — the Enumerated Values and Defined Terms of an attribute (PS3.5 §6.3): each
 //!   `variablelist` of its description titled "Enumerated Values", "Defined Terms" or "Retired
 //!   Defined Terms" (any case, with or without the colon, perhaps "for Value N" or "Value N …"),
@@ -51,6 +57,16 @@ const CONDITION_STARTS: &[&str] = &[
     "Shall be present",
     "Shall not be present",
     "Shall only be present",
+];
+/// How the condition of an inclusion starts in the row's description (PS3.3 §5.4): as one of an
+/// attribute does ("Required if Graphic Filled (0070,0024) equals Y.", Table C.10-5), or
+/// "Include if …" (Table C.8.28.2-1).
+const INCLUDE_CONDITION_STARTS: &[&str] = &[
+    "Required",
+    "Shall be present",
+    "Shall not be present",
+    "Shall only be present",
+    "Include if",
 ];
 /// How the paragraphs that complete a condition start ("May be present otherwise.").
 const CONDITION_CONTINUATIONS: &[&str] = &[
@@ -163,8 +179,14 @@ enum Item {
         items: Vec<Item>,
         values: Vec<ValueList>,
     },
-    /// The `xml:id` of the included table.
-    Include(String),
+    /// An inclusion (PS3.3 §5.4).
+    Include {
+        /// The `xml:id` of the included table.
+        id: String,
+        /// The condition the inclusion is under, as the standard words it (see
+        /// [`Generator::read_include`]).
+        condition: Option<String>,
+    },
 }
 
 /// A list of Enumerated Values or Defined Terms of an attribute (PS3.5 §6.3), as generated.
@@ -237,10 +259,11 @@ struct ModuleRow {
     usage: UsageInfo,
 }
 
+/// A module's usage in an IOD; Mandatory and User Option with the text after the letter, if any.
 enum UsageInfo {
-    Mandatory,
+    Mandatory(Option<String>),
     Conditional(String),
-    UserOption,
+    UserOption(Option<String>),
 }
 
 /// A SOP Class row of PS3.4.
@@ -283,11 +306,11 @@ enum Kind {
     ValuesNotComparable,
     ValuesSectionUntied,
     ValuesSectionUnreferenced,
-    UsageText,
     UsageWithoutCondition,
     ConditionNotFound,
     ConditionUnfinished,
-    IncludeCondition,
+    IncludeTypeSpecialized,
+    IncludeConditionInlined,
     RepeatingGroup,
     TagNotInDictionary,
     NestingSkipped,
@@ -356,9 +379,6 @@ impl Kind {
                 "Value lists in a section no attribute description of the tables refers to: \
                  left out"
             }
-            Kind::UsageText => {
-                "Usage M or U with further text: kept as Mandatory or User Option, the text dropped"
-            }
             Kind::UsageWithoutCondition => {
                 "Usage C without a condition: kept as Conditional with an empty condition"
             }
@@ -369,8 +389,14 @@ impl Kind {
             Kind::ConditionUnfinished => {
                 "Conditions that do not end with a full stop, and may be cut off: kept as read"
             }
-            Kind::IncludeCondition => {
-                "Inclusions with a condition of their own: kept as an inclusion, the condition dropped"
+            Kind::IncludeTypeSpecialized => {
+                "Attribute types specialized in an inclusion's description (\"in this Module, \
+                 Attribute … is Type 1C\", \"specialized to be Type …\", \"shall be Type 3\"): \
+                 kept as the macro's type"
+            }
+            Kind::IncludeConditionInlined => {
+                "Conditional inclusions inlined, because rows below them extend a sequence of the \
+                 macro: the macro's rows kept in its place, the condition dropped"
             }
             Kind::RepeatingGroup => {
                 "Repeating-group attributes (`xx` in the tag): kept with the group's lowest tag"
@@ -453,7 +479,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                 .iter()
                 .map(|i| match i {
                     Item::Attribute { items, .. } => 1 + count(items),
-                    Item::Include(_) => 0,
+                    Item::Include { .. } => 0,
                 })
                 .sum()
         }
@@ -765,13 +791,11 @@ impl<'a, 'input> Generator<'a, 'input> {
         let what = format!("{module}: {text}");
         match letter {
             Some('M') | Some('U') => {
-                if !rest.is_empty() {
-                    self.find(Kind::UsageText, place, what);
-                }
+                let note = (!rest.is_empty()).then(|| rest.to_owned());
                 if letter == Some('M') {
-                    UsageInfo::Mandatory
+                    UsageInfo::Mandatory(note)
                 } else {
-                    UsageInfo::UserOption
+                    UsageInfo::UserOption(note)
                 }
             }
             Some('C') => {
@@ -981,15 +1005,33 @@ impl<'a, 'input> Generator<'a, 'input> {
             self.find(Kind::IncludeNotAttributeTable, place, row_text);
             return None;
         }
-        if texts
+        let in_row = texts.first().and_then(|t| include_condition(t));
+        let in_description = cells
+            .get(1..)
+            .unwrap_or_default()
             .iter()
-            .skip(1)
-            .any(|t| find_condition_start(t).is_some())
+            .find_map(|cell| self.condition_from(*cell, INCLUDE_CONDITION_STARTS));
+        let condition = match (in_row, in_description) {
+            (Some(row), Some(description)) => Some(format!("{row} {description}")),
+            (row, description) => row.or(description),
+        };
+        if let Some(c) = condition.as_ref().filter(|c| !c.ends_with('.')) {
+            let name = texts.first().map(String::as_str).unwrap_or_default();
+            self.find(Kind::ConditionUnfinished, place, format!("{name} | {c}"));
+        }
+        if texts
+            .get(1..)
+            .unwrap_or_default()
+            .iter()
+            .any(|t| specializes_type(t))
         {
-            self.find(Kind::IncludeCondition, place, row_text);
+            self.find(Kind::IncludeTypeSpecialized, place, row_text);
         }
         let id = target.attribute((XML_NS, "id")).unwrap_or_default();
-        Some(Item::Include(id.to_owned()))
+        Some(Item::Include {
+            id: id.to_owned(),
+            condition,
+        })
     }
 
     fn read_attribute(
@@ -1274,10 +1316,16 @@ impl<'a, 'input> Generator<'a, 'input> {
     /// introduces those, not more of the condition ("Required if … is 3D_RENDERING:", Table
     /// C.23.3-1): the condition ends there, with a full stop.
     fn condition(&self, description: Node<'_, '_>) -> Option<String> {
+        self.condition_from(description, CONDITION_STARTS)
+    }
+
+    /// The condition in `description` as [`Generator::condition`] reads it, the sentence it
+    /// starts with being one of `starts`.
+    fn condition_from(&self, description: Node<'_, '_>, starts: &[&str]) -> Option<String> {
         let blocks: Vec<Node<'_, '_>> = description.children().filter(Node::is_element).collect();
         let (index, start) = blocks.iter().enumerate().find_map(|(i, b)| {
             b.has_tag_name("para")
-                .then(|| find_condition_start(&self.text(*b)).map(|s| (i, s)))
+                .then(|| find_condition_start(&self.text(*b), starts).map(|s| (i, s)))
                 .flatten()
         })?;
         let mut condition = self.text(blocks[index])[start..].to_owned();
@@ -1288,7 +1336,7 @@ impl<'a, 'input> Generator<'a, 'input> {
             adjacent = false;
             if block.has_tag_name("para") {
                 let text = self.text(*block);
-                let continues = CONDITION_STARTS
+                let continues = starts
                     .iter()
                     .chain(CONDITION_CONTINUATIONS)
                     .any(|c| text.starts_with(c));
@@ -1355,13 +1403,17 @@ impl<'a, 'input> Generator<'a, 'input> {
         for (depth, item, row_text) in rows {
             if depth > open.len() {
                 let inlined = previous
-                    .filter(|(index, _)| matches!(arena[*index].0, Item::Include(_)))
+                    .filter(|(index, _)| matches!(arena[*index].0, Item::Include { .. }))
                     .and_then(|(index, parent)| {
-                        let Item::Include(id) = &arena[index].0 else {
+                        let Item::Include { id, condition } = &arena[index].0 else {
                             return None;
                         };
-                        let id = id.clone();
-                        self.inline(&mut arena, &mut roots, index, parent, &id)
+                        let (id, conditional) = (id.clone(), condition.is_some());
+                        let last = self.inline(&mut arena, &mut roots, index, parent, &id)?;
+                        if conditional {
+                            self.find(Kind::IncludeConditionInlined, place, &row_text);
+                        }
+                        Some(last)
                     });
                 match inlined {
                     Some(last) if depth == open.len() + 1 => open.push(Slot::Items(last)),
@@ -1431,7 +1483,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                         .collect(),
                     values: values.clone(),
                 },
-                Item::Include(id) => Item::Include(id.clone()),
+                Item::Include { .. } => item.clone(),
             }
         }
         roots.iter().map(|r| build(&arena, *r)).collect()
@@ -1588,14 +1640,14 @@ impl<'a, 'input> Generator<'a, 'input> {
                 iod.table_label, iod.name, iod.section
             );
             for row in &iod.rows {
-                let usage = match &row.usage {
-                    UsageInfo::Mandatory => "Usage::Mandatory".to_owned(),
-                    UsageInfo::UserOption => "Usage::UserOption".to_owned(),
-                    UsageInfo::Conditional(c) => format!("Usage::Conditional({c:?})"),
+                let (usage, note) = match &row.usage {
+                    UsageInfo::Mandatory(note) => ("Usage::Mandatory".to_owned(), note),
+                    UsageInfo::UserOption(note) => ("Usage::UserOption".to_owned(), note),
+                    UsageInfo::Conditional(c) => (format!("Usage::Conditional({c:?})"), &None),
                 };
                 let _ = writeln!(
                     body,
-                    "        ModuleUse {{ ie: {:?}, module: &{}, usage: {usage} }},",
+                    "        ModuleUse {{ ie: {:?}, module: &{}, usage: {usage}, note: {note:?} }},",
                     row.ie,
                     static_name(&row.module)
                 );
@@ -1626,7 +1678,7 @@ impl<'a, 'input> Generator<'a, 'input> {
              \n\
              use crate::AttributeType::{{One, OneC, Three, Two, TwoC}};\n\
              use crate::ValueKind::{{Defined, Enumerated}};\n\
-             use crate::{{Attribute, Entry, Iod, Macro, Module, ModuleUse, Usage, ValueSet}};",
+             use crate::{{Attribute, Entry, Inclusion, Iod, Macro, Module, ModuleUse, Usage, ValueSet}};",
             if literal_tags {
                 "use dcmkit_core::Tag;\n"
             } else {
@@ -1692,8 +1744,12 @@ fn render_item(
 ) {
     let pad = "    ".repeat(indent);
     match item {
-        Item::Include(id) => {
-            let _ = writeln!(out, "{pad}Entry::Include(&{}),", macro_name(id));
+        Item::Include { id, condition } => {
+            let _ = writeln!(
+                out,
+                "{pad}Entry::Include(Inclusion {{ table: &{}, condition: {condition:?} }}),",
+                macro_name(id)
+            );
         }
         Item::Attribute {
             tag,
@@ -1847,7 +1903,7 @@ fn includes(items: &[Item]) -> Vec<String> {
     let mut out = Vec::new();
     for item in items {
         match item {
-            Item::Include(id) => out.push(id.clone()),
+            Item::Include { id, .. } => out.push(id.clone()),
             Item::Attribute { items, .. } => out.extend(includes(items)),
         }
     }
@@ -1872,10 +1928,46 @@ fn is_include(name: &str) -> bool {
     name == "Include" || name.starts_with("Include ")
 }
 
+/// The condition an inclusion's first cell gives after the table reference ("Include Table
+/// C.18.2-1 if and only if Value Type (0040,A040) is NUM.", PS3.3 Table C.17-5): the words from
+/// `if` on, as the standard words them.
+fn include_condition(cell: &str) -> Option<String> {
+    let name = cell.trim_start_matches(['>', ' ']);
+    let reference = name.strip_prefix("Include")?.trim_start();
+    let at = reference.find(" if ")?;
+    let condition = reference.get(at + 1..)?.trim();
+    (!condition.is_empty()).then(|| condition.to_owned())
+}
+
+/// Whether an inclusion's description gives an attribute of the macro another type in the
+/// including table, which the model has no place for: a sentence that says "in this Module" and
+/// then "is Type" or "is specialized to be Type" ("in this Module, Attribute Fill Style Sequence
+/// (0070,0233) is Type 1C.", PS3.3 Table C.10-5; "in this Module Attribute Performed Protocol
+/// Code Sequence (0040,0260) is Type 1 …", Table C.8.26.1-1; "in this Module, Primary Anatomic
+/// Structure Sequence (0008,2228) is specialized to be Type 1C; …", Table C.8.17.5-1), or one that
+/// says "shall be Type" and a type ("Code Meaning (0008,0104) shall be Type 3 for historical
+/// reasons.", Table C.8-5). A sentence that only restates a type ("Although … is Type 3, …") is no
+/// specialization.
+fn specializes_type(description: &str) -> bool {
+    let in_module = description.match_indices("in this Module").any(|(at, _)| {
+        let rest = description.get(at..).unwrap_or_default();
+        let sentence = rest.split(". ").next().unwrap_or(rest);
+        sentence.contains(" is Type ") || sentence.contains(" is specialized to be Type ")
+    });
+    let shall_be = description
+        .match_indices("shall be Type ")
+        .any(|(at, text)| {
+            description
+                .get(at + text.len()..)
+                .is_some_and(|rest| rest.starts_with(['1', '2', '3']))
+        });
+    in_module || shall_be
+}
+
 /// Where the condition starts in a paragraph: at the start of a sentence that starts one of
-/// [`CONDITION_STARTS`].
-fn find_condition_start(paragraph: &str) -> Option<usize> {
-    CONDITION_STARTS
+/// `starts`.
+fn find_condition_start(paragraph: &str, starts: &[&str]) -> Option<usize> {
+    starts
         .iter()
         .flat_map(|start| {
             paragraph
@@ -2239,25 +2331,163 @@ mod tests {
     use roxmltree::{Document, Node};
 
     use super::{
-        Generator, Item, Kind, ListTitle, Table, TermForm, ValueList, find_condition_start,
-        find_tags, grid, ident, is_conditional_lead, is_include, is_plain_term, lead_position,
+        CONDITION_STARTS, Generator, INCLUDE_CONDITION_STARTS, Item, Kind, ListTitle, Table,
+        TermForm, UsageInfo, ValueList, find_condition_start, find_tags, grid, ident,
+        include_condition, is_conditional_lead, is_include, is_plain_term, lead_position,
         list_scope, merge_lists, olink_label, parse_integer_term, parse_list_title,
-        parse_real_term, quote, section_names,
+        parse_real_term, quote, section_names, specializes_type,
     };
+
+    /// An unconditional inclusion of the table `id`.
+    fn include(id: &str) -> Item {
+        Item::Include {
+            id: id.to_owned(),
+            condition: None,
+        }
+    }
 
     #[test]
     fn finds_conditions_at_the_start_of_a_sentence() {
-        assert_eq!(find_condition_start("Required if X is present."), Some(0));
         assert_eq!(
-            find_condition_start("The name. Required if X is present."),
+            find_condition_start("Required if X is present.", CONDITION_STARTS),
+            Some(0)
+        );
+        assert_eq!(
+            find_condition_start("The name. Required if X is present.", CONDITION_STARTS),
             Some(10)
         );
         assert_eq!(
-            find_condition_start("Shall be present if Y. May be present otherwise."),
+            find_condition_start(
+                "Shall be present if Y. May be present otherwise.",
+                CONDITION_STARTS
+            ),
             Some(0)
         );
-        assert_eq!(find_condition_start("Not Required here."), None);
-        assert_eq!(find_condition_start("The required Value."), None);
+        assert_eq!(
+            find_condition_start("Not Required here.", CONDITION_STARTS),
+            None
+        );
+        assert_eq!(
+            find_condition_start("The required Value.", CONDITION_STARTS),
+            None
+        );
+    }
+
+    #[test]
+    fn reads_the_condition_of_an_inclusion_after_the_table_reference() {
+        assert_eq!(
+            include_condition(
+                "Include Table C.18.2-1 if and only if Value Type (0040,A040) is NUM."
+            )
+            .as_deref(),
+            Some("if and only if Value Type (0040,A040) is NUM.")
+        );
+        assert_eq!(
+            include_condition(">Include Table C.11-1b if a Modality LUT is to be applied.")
+                .as_deref(),
+            Some("if a Modality LUT is to be applied.")
+        );
+        assert_eq!(include_condition(">>Include Table 10-18"), None);
+        assert_eq!(include_condition("Include Table 10-18 Macro"), None);
+    }
+
+    #[test]
+    fn finds_the_condition_of_an_inclusion_in_its_description() {
+        let xml = r#"<td>
+            <para>in this Module, Attribute Fill Style Sequence (0070,0233) is Type 1C.</para>
+            <para>Required if Graphic Filled (0070,0024) equals Y.</para>
+            <para>See Section C.10.5.1.3.14.</para>
+        </td>"#;
+        let doc = Document::parse(xml).expect("XML");
+        let generator = Generator::new(&doc);
+        let cell = doc.root_element();
+        assert_eq!(
+            generator
+                .condition_from(cell, INCLUDE_CONDITION_STARTS)
+                .as_deref(),
+            Some("Required if Graphic Filled (0070,0024) equals Y.")
+        );
+
+        let xml = r#"<td>
+            <para>Include if X (0022,1436) contains an Item.</para>
+            <para>May be present otherwise.</para>
+            <para>D CID 4260</para>
+        </td>"#;
+        let doc = Document::parse(xml).expect("XML");
+        let generator = Generator::new(&doc);
+        let cell = doc.root_element();
+        assert_eq!(
+            generator
+                .condition_from(cell, INCLUDE_CONDITION_STARTS)
+                .as_deref(),
+            Some("Include if X (0022,1436) contains an Item. May be present otherwise.")
+        );
+        // An attribute's condition never starts so.
+        assert_eq!(generator.condition(cell), None);
+
+        let xml = "<td><para>Baseline CID 7021.</para></td>";
+        let doc = Document::parse(xml).expect("XML");
+        let generator = Generator::new(&doc);
+        assert_eq!(
+            generator.condition_from(doc.root_element(), INCLUDE_CONDITION_STARTS),
+            None
+        );
+    }
+
+    #[test]
+    fn keeps_the_text_after_m_and_u() {
+        let doc = Document::parse("<book/>").expect("XML");
+        let mut generator = Generator::new(&doc);
+        let note = |usage: UsageInfo| match usage {
+            UsageInfo::Mandatory(note) | UsageInfo::UserOption(note) => note,
+            UsageInfo::Conditional(_) => panic!("not M or U"),
+        };
+        assert_eq!(note(generator.parse_usage("M", "Table A", "X")), None);
+        assert_eq!(
+            note(generator.parse_usage("M - See Section A.26.5", "Table A", "X")).as_deref(),
+            Some("See Section A.26.5")
+        );
+        assert_eq!(
+            note(generator.parse_usage(
+                "U - Shall not be present if the ICC Profile Module is present.",
+                "Table A",
+                "X"
+            ))
+            .as_deref(),
+            Some("Shall not be present if the ICC Profile Module is present.")
+        );
+        assert!(generator.findings.is_empty());
+    }
+
+    #[test]
+    fn tells_type_specializations_in_an_inclusions_description() {
+        assert!(specializes_type(
+            "in this Module, Attribute Fill Style Sequence (0070,0233) is Type 1C. Required if X."
+        ));
+        assert!(specializes_type(
+            "in this Module, Primary Anatomic Structure Sequence (0008,2228) is specialized to be \
+             Type 1C; required if …"
+        ));
+        assert!(specializes_type(
+            "in this Module Attribute Performed Protocol Code Sequence (0040,0260) is Type 1 and \
+             the Defined CID is 4254."
+        ));
+        assert!(specializes_type(
+            "Code Meaning (0008,0104) shall be Type 3 for historical reasons."
+        ));
+        assert!(!specializes_type("Baseline CID 7021."));
+        assert!(!specializes_type(
+            "Required if Graphic Filled (0070,0024) equals Y."
+        ));
+        // A type restated, not specialized.
+        assert!(!specializes_type(
+            "Although Primary Anatomic Structure Sequence (0008,2228) is Type 3, it is important \
+             that it be present."
+        ));
+        assert!(!specializes_type(
+            "in this Module Scheduled Protocol Code Sequence (0040,0008) has the Defined CIDs \
+             4250 and 4251. The Code is Type 1 there."
+        ));
     }
 
     #[test]
@@ -2313,10 +2543,10 @@ mod tests {
             row(0, Some(attribute(1, Vec::new()))),
             row(1, Some(attribute(2, Vec::new()))),
             row(2, Some(attribute(3, Vec::new()))),
-            row(1, Some(Item::Include("table_10-18".to_owned()))),
+            row(1, Some(include("table_10-18"))),
             row(0, None),
             row(1, Some(attribute(4, Vec::new()))),
-            row(0, Some(Item::Include("table_8.8-1".to_owned()))),
+            row(0, Some(include("table_8.8-1"))),
             row(1, Some(attribute(5, Vec::new()))),
             row(2, Some(attribute(6, Vec::new()))),
         ];
@@ -2328,10 +2558,10 @@ mod tests {
                     1,
                     vec![
                         attribute(2, vec![attribute(3, Vec::new())]),
-                        Item::Include("table_10-18".to_owned()),
+                        include("table_10-18"),
                     ]
                 ),
-                Item::Include("table_8.8-1".to_owned()),
+                include("table_8.8-1"),
                 attribute(5, vec![attribute(6, Vec::new())]),
             ]
         );
@@ -2440,12 +2670,12 @@ mod tests {
                 label: "M".to_owned(),
                 caption: "M Macro Attributes".to_owned(),
                 section: "1".to_owned(),
-                items: vec![attribute(1, vec![Item::Include("table_10-11".to_owned())])],
+                items: vec![attribute(1, vec![include("table_10-11")])],
             },
         );
         let row = |depth: usize, item: Item| (depth, Some(item), String::new());
         let rows = vec![
-            row(0, Item::Include("table_M".to_owned())),
+            row(0, include("table_M")),
             row(1, attribute(2, Vec::new())),
             row(1, attribute(3, Vec::new())),
             row(2, attribute(4, Vec::new())),
@@ -2458,7 +2688,7 @@ mod tests {
                 attribute(
                     1,
                     vec![
-                        Item::Include("table_10-11".to_owned()),
+                        include("table_10-11"),
                         attribute(2, Vec::new()),
                         attribute(3, vec![attribute(4, Vec::new())]),
                     ]

@@ -18,17 +18,21 @@
 //!   [`Usage`] — Mandatory, Conditional (with the condition, as the standard words it) or User
 //!   Option (PS3.3 §A.1.3);
 //! - a [`Module`] and a [`Macro`] are lists of [`Entry`]s: an [`Attribute`] with its tag, its
-//!   [`AttributeType`] (PS3.5 §7.4) and, for type 1C and 2C, its condition; or the inclusion of a
-//!   macro, which stays a reference to the shared [`Macro`] ("Include Table 10-18 …", PS3.3
-//!   §5.4), not copied in;
+//!   [`AttributeType`] (PS3.5 §7.4) and, for type 1C and 2C, its condition; or an [`Inclusion`]
+//!   of a macro, which stays a reference to the shared [`Macro`] ("Include Table 10-18 …", PS3.3
+//!   §5.4), not copied in, with the condition the inclusion is under, if any ("Include Table
+//!   C.18.2-1 … if and only if Value Type (0040,A040) is NUM.", PS3.3 Table C.17-5);
 //! - the attributes of a sequence's items nest in [`Attribute::items`] (the `>` of the
 //!   standard's tables, PS3.3 §5.2);
 //! - the Enumerated Values and Defined Terms a row gives its attribute are
 //!   [`Attribute::values`], each list a [`ValueSet`] (PS3.5 §6.3);
 //! - [`Module::flatten`] (and [`Macro::flatten`], [`flatten`]) walks the attributes with the
-//!   inclusions expanded, each with its nesting depth.
+//!   inclusions expanded, each with its nesting depth and the condition of the conditional
+//!   inclusion it came through.
 //!
-//! Conditions are the standard's text; evaluating them is not part of this crate.
+//! Conditions, of modules, inclusions and attributes, and the notes of Mandatory and User Option
+//! module usages ([`ModuleUse::note`]) are the standard's text; evaluating them is not part of
+//! this crate.
 //!
 //! # Examples
 //! ```
@@ -85,6 +89,11 @@ pub struct ModuleUse {
     pub module: &'static Module,
     /// Whether the module is mandatory, conditional, or a user option in this IOD.
     pub usage: Usage,
+    /// For a Mandatory or User Option module, the text the usage cell has after the `M` or `U`,
+    /// as the standard words it, e.g. `"See Section A.5.4.1"` or `"Shall not be present if the
+    /// ICC Profile Module is present."` (PS3.3 Table A.32.1-2); `None` when it has none, and for
+    /// a Conditional module, whose text is its [`Usage::Conditional`] condition.
+    pub note: Option<&'static str>,
 }
 
 /// The usage of a module in an IOD (PS3.3 §A.1.3).
@@ -172,8 +181,28 @@ impl Eq for Macro {}
 pub enum Entry {
     /// An attribute.
     Attribute(Attribute),
-    /// "Include Table …": the attributes of a macro, at this row's nesting level.
-    Include(&'static Macro),
+    /// "Include Table …": the attributes of a macro, at this row's nesting level (PS3.3 §5.4).
+    Include(Inclusion),
+}
+
+/// The inclusion of a macro in a module's or macro's table: a row "Include Table …" (PS3.3 §5.4).
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Inclusion {
+    /// The macro included.
+    pub table: &'static Macro,
+    /// The condition the macro is included under, as the standard words it; `None` for an
+    /// unconditional inclusion. The standard writes it in one of two places:
+    /// - in the row's first cell, after the table reference: the words from `if` on, e.g. `"if
+    ///   and only if Value Type (0040,A040) is CODE."` (PS3.3 Table C.17-5);
+    /// - in the row's description: from the sentence that starts the condition (`"Required if
+    ///   …"`, `"Include if …"`) to the end of its paragraph, with the paragraphs that complete it
+    ///   (`"May be present otherwise."`), e.g. `"Required if Graphic Filled (0070,0024) equals
+    ///   Y."` (PS3.3 Table C.10-5).
+    ///
+    /// The other text of a description, such as the Context Group a code sequence of the macro
+    /// draws from, is no condition and is not kept.
+    pub condition: Option<&'static str>,
 }
 
 /// An attribute of a module or macro (PS3.3 Annex C).
@@ -304,6 +333,12 @@ pub struct FlatAttribute {
     /// The macro whose table the attribute is in, `None` when it is in the table that was
     /// flattened.
     pub from: Option<&'static Macro>,
+    /// The [`condition`](Inclusion::condition) of the innermost conditional inclusion on the
+    /// attribute's path from the table that was flattened: of the macro it is in, or of one
+    /// that includes it, or that holds the sequence whose items it is in. `None` when no
+    /// inclusion on the path has a condition. The attribute is in the data set's model only
+    /// when that condition, and those of the outer conditional inclusions, hold.
+    pub inclusion_condition: Option<&'static str>,
 }
 
 /// Walks `entries` depth first, in the standard's order: each attribute, then the attributes
@@ -321,6 +356,7 @@ pub fn flatten(entries: &'static [Entry]) -> Flatten {
             depth: 0,
             from: None,
             included: false,
+            condition: None,
         }],
     }
 }
@@ -341,6 +377,8 @@ struct Frame {
     /// Whether the frame is the expansion of an inclusion of `from` (rather than the items of a
     /// sequence in it).
     included: bool,
+    /// The condition of the innermost conditional inclusion on the path to the entries.
+    condition: Option<&'static str>,
 }
 
 impl Iterator for Flatten {
@@ -354,7 +392,7 @@ impl Iterator for Flatten {
                 continue;
             };
             frame.next += 1;
-            let (depth, from) = (frame.depth, frame.from);
+            let (depth, from, condition) = (frame.depth, frame.from, frame.condition);
             match entry {
                 Entry::Attribute(attribute) => {
                     if !attribute.items.is_empty() {
@@ -364,26 +402,30 @@ impl Iterator for Flatten {
                             depth: depth + 1,
                             from,
                             included: false,
+                            condition,
                         });
                     }
                     return Some(FlatAttribute {
                         attribute,
                         depth,
                         from,
+                        inclusion_condition: condition,
                     });
                 }
-                Entry::Include(included) => {
+                Entry::Include(inclusion) => {
+                    let table = inclusion.table;
                     let recursive = self
                         .stack
                         .iter()
-                        .any(|f| f.included && f.from.is_some_and(|m| m == *included));
+                        .any(|f| f.included && f.from.is_some_and(|m| m == table));
                     if !recursive {
                         self.stack.push(Frame {
-                            entries: included.entries,
+                            entries: table.entries,
                             next: 0,
                             depth,
-                            from: Some(included),
+                            from: Some(table),
                             included: true,
+                            condition: inclusion.condition.or(condition),
                         });
                     }
                 }

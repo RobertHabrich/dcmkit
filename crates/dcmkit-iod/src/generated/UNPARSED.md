@@ -196,21 +196,7 @@ spelled out, cut at 140 characters.
 | Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 4: |
 | Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 5: |
 
-## Kept, simplified (49)
-
-### Usage M or U with further text: kept as Mandatory or User Option, the text dropped (9)
-
-| Where | What |
-|---|---|
-| Table A.5-1 | Acquisition Context: U - See Section A.5.4.1 |
-| Table A.19.3-1 | Frame of Reference: U - See note 2. |
-| Table A.26-1 | Acquisition Context: M - See Section A.26.5 |
-| Table A.32.1-2 | Optical Path: U - Shall not be present if the ICC Profile Module is present. |
-| Table A.32.1-2 | ICC Profile: U - Shall not be present if the Optical Path Module is present. |
-| Table A.32.1-3 | Optical Path: U - Shall not be present if the ICC Profile Module is present. |
-| Table A.32.1-3 | ICC Profile: U - Shall not be present if the Optical Path Module is present. |
-| Table A.32.8-1 | Multi-Resolution Pyramid: U - Shall be present only if Image Type Value 3 is VOLUME or THUMBNAIL. |
-| Table A.90.2.3-1 | Multi-Resolution Pyramid: U - Shall be present only if Image Type Value 3 is VOLUME or THUMBNAIL |
+## Kept, simplified (51)
 
 ### Type 1C or 2C attributes whose condition was not found in the description: kept, condition None (15)
 
@@ -241,12 +227,23 @@ spelled out, cut at 140 characters.
 | Table C.8.8.25-1 | >>Isocenter to Compensator Tray Distance \| Required if Compensator Mounting Position (300A,02E1) is not DOUBLE_SIDED. See Section C.8.8.25.4… |
 | Table C.8.25.14-5 | >Selected Total Ophthalmic Axial Length Sequence \| Required if the Value of Ophthalmic Axial Length Measurements Type (0022,1010) is present… |
 
-### Inclusions with a condition of their own: kept as an inclusion, the condition dropped (2)
+### Attribute types specialized in an inclusion's description ("in this Module, Attribute … is Type 1C", "specialized to be Type …", "shall be Type 3"): kept as the macro's type (13)
 
 | Where | What |
 |---|---|
-| Table C.7-11a | Include Table C.7-11c \| Required if the IOD is not being transferred in a STOW-RS Request and is not encoded as metadata and compressed bulk… |
+| Table C.8-5 | >Include Table 8.8-1 \| BPS3.16 CID 19. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-5 | >>Include Table 8.8-1 \| BPS3.16 CID 20. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-5 | >Include Table 8.8-1 \| BPS3.16 CID 21. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-10 | >>Include Table 8.8-1 \| BPS3.16 CID 18. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-10 | >>Include Table 8.8-1 \| BPS3.16 CID 11. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-10 | >>Include Table 8.8-1 \| BPS3.16 CID 25. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-10 | >>Include Table 8.8-1 \| BPS3.16 CID 10. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-10 | >>Include Table 8.8-1 \| BPS3.16 CID 11. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-11 | >>Include Table 8.8-1 \| BPS3.16 CID 26. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
+| Table C.8-11 | >>>Include Table 8.8-1 \| BPS3.16 CID 23. Code Meaning (0008,0104) shall be Type 3 for historical reasons. |
 | Table C.10-5 | >>Include Table C.10-5c \| in this Module, Attribute Fill Style Sequence (0070,0233) is Type 1C. Required if Graphic Filled (0070,0024) equal… |
+| Table C.8.17.5-1 | Include Table 10-5 \| DPS3.16 CID 4209 for Anatomic Region Sequence. DPS3.16 CID 4266 for Primary Anatomic Structure Sequence. in this Module… |
+| Table C.8.26.1-1 | Include Table 10-16 \| in this Module Attribute Performed Protocol Code Sequence (0040,0260) is Type 1 and the DPS3.16 CID 4250 and PS3.16 CI… |
 
 ### Repeating-group attributes (`xx` in the tag): kept with the group's lowest tag (17)
 
