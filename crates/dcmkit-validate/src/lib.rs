@@ -6,10 +6,13 @@
 //! [`dcmkit_iod`].
 //!
 //! [`validate`] finds the IOD from the data set's SOP Class UID (0008,0016)
-//! ([`dcmkit_iod::iod_for_sop_class`]); [`validate_against`] takes the IOD. [`validate_with`] and
-//! [`validate_against_with`] do the same with [`ValidateOptions`], which bound the number of
-//! findings (10 000 by default). Each gives a [`Report`]: the IOD, and a list of [`Finding`]s,
-//! each with
+//! ([`dcmkit_iod::iod_for_sop_class`]); [`validate_file`] does so for the data set of a
+//! [`DicomFile`], and, when the data set has no (0008,0016), as a DICOMDIR has none, from the
+//! Media Storage SOP Class UID (0002,0002) of its File Meta Information (PS3.10 §7.1), reporting
+//! the two when they differ; [`validate_against`] takes the IOD. [`validate_with`],
+//! [`validate_file_with`] and [`validate_against_with`] do the same with [`ValidateOptions`],
+//! which bound the number of findings (10 000 by default). Each gives a [`Report`]: the IOD, and
+//! a list of [`Finding`]s, each with
 //! - a stable [`Rule`] identifier, `V` and four digits such as `V0101`;
 //! - a [`Severity`]: error, warning, or info;
 //! - the [`TagPath`] of the attribute concerned, into nested sequence items;
@@ -86,7 +89,7 @@
 //! The presence checks read no values, only their lengths: a value left unread by the parser
 //! (deferred) counts as present with its length. The VM of an unread binary value is counted
 //! from its length; that of an unread text value is not checked. A data set that holds its SOP
-//! Class UID unread cannot be matched to an IOD by [`validate`].
+//! Class UID unread cannot be matched to an IOD by [`validate`] or [`validate_file`].
 //!
 //! # Examples
 //! ```
@@ -126,10 +129,10 @@ mod report;
 mod values;
 mod vr_vm;
 
-use dcmkit_core::Vr;
+use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{UidType, tags};
 use dcmkit_iod::{Iod, iod_for_sop_class};
-use dcmkit_object::{Dataset, trim_padding};
+use dcmkit_object::{Dataset, DicomFile, trim_padding};
 
 pub use finding::{Finding, PathStep, Rule, Severity, TagPath};
 pub use options::ValidateOptions;
@@ -144,7 +147,11 @@ use crate::collect::Collector;
 /// finding, an error; when the UID names no IOD of the tables (a retired, private or non-storage
 /// SOP Class), one [`Rule::UnknownSopClass`] finding, a warning. Either way the report's `iod` is
 /// `None`, and only the checks that need no IOD follow: the VRs and VMs of the data elements
-/// against the data dictionary.
+/// against the data dictionary, and the formats of their values.
+///
+/// A data set read from a Part-10 file is better validated with [`validate_file`], which also
+/// finds the IOD of a data set without (0008,0016), such as a DICOMDIR, from the File Meta
+/// Information.
 #[must_use]
 pub fn validate(dataset: &Dataset<'_>) -> Report {
     validate_with(dataset, &ValidateOptions::default())
@@ -153,39 +160,87 @@ pub fn validate(dataset: &Dataset<'_>) -> Report {
 /// [`validate`], with `options`.
 #[must_use]
 pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions) -> Report {
-    let path = TagPath::element(tags::SOP_CLASS_UID);
-    let mut found = Collector::new(*options);
-    let uid = match sop_class(dataset) {
-        Ok(uid) => uid,
-        Err(problem) => {
-            let message =
-                format!("SOP Class UID (0008,0016) {problem}: no IOD to validate against");
-            found.push(Finding::new(Rule::NoSopClass, path, message));
-            vr_vm::check(dataset, &mut found);
-            values::check(dataset, &mut found);
-            return Report::new(None, found.into_findings());
-        }
-    };
-    if let Some(iod) = iod_for_sop_class(uid) {
-        return validate_against_with(dataset, iod, options);
+    let found = Collector::new(*options);
+    match read_uid(dataset, tags::SOP_CLASS_UID) {
+        Ok(uid) => by_sop_class(dataset, uid, Source::Dataset, found),
+        Err(problem) => no_sop_class(dataset, problem, found),
     }
-    let known = dcmkit_dictionary::uid(uid).filter(|entry| entry.kind == UidType::SopClass);
-    let what = match known {
-        Some(entry) if entry.retired => format!("the retired SOP Class {}", entry.name),
-        Some(entry) => format!(
-            "the SOP Class {}, which stores no composite IOD",
-            entry.name
-        ),
-        None => "no SOP Class of the standard".to_owned(),
-    };
-    let message = format!(
-        "SOP Class UID (0008,0016) {uid} is {what}: no IOD of PS3.3 {} to validate against",
-        dcmkit_dictionary::EDITION
-    );
-    found.push(Finding::new(Rule::UnknownSopClass, path, message));
-    vr_vm::check(dataset, &mut found);
-    values::check(dataset, &mut found);
-    Report::new(None, found.into_findings())
+}
+
+/// Validates the data set of `file` against the IOD of its SOP Class, with the default
+/// [`ValidateOptions`].
+///
+/// The SOP Class is the data set's SOP Class UID (0008,0016), as for [`validate`]. When the data
+/// set has no (0008,0016), as a DICOMDIR has none (the Basic Directory IOD, PS3.3 Annex F), it is
+/// the Media Storage SOP Class UID (0002,0002) of the File Meta Information, which identifies the
+/// SOP Class of the data set (PS3.10 §7.1). The IOD so found is validated against as by
+/// [`validate_against`]: where the IOD has the SOP Common Module, the absent (0008,0016) is
+/// reported there.
+///
+/// - Without either UID — no (0008,0016), and no (0002,0002) that reads as a UID — the report
+///   has the [`Rule::NoSopClass`] finding [`validate`] gives; so it has when (0008,0016) is
+///   present but empty, or does not read as a UID, whatever (0002,0002) says.
+/// - When the (0002,0002) used in its place names no IOD, the [`Rule::UnknownSopClass`] finding
+///   is about (0002,0002).
+/// - When both UIDs read and differ, a [`Rule::SopClassMismatch`] finding, an error, comes first,
+///   and the data set is validated against the IOD of its own (0008,0016).
+///
+/// Only the data set is validated: the File Meta Information is not checked.
+///
+/// # Examples
+/// ```
+/// use dcmkit_dictionary::{tags, uids};
+/// use dcmkit_object::{Dataset, DicomFile, FileMeta};
+/// use dcmkit_validate::{Rule, validate_file};
+///
+/// let mut meta = Dataset::new();
+/// meta.set_str(tags::MEDIA_STORAGE_SOP_CLASS_UID, uids::MEDIA_STORAGE_DIRECTORY_STORAGE)?;
+/// // A DICOMDIR's data set has no SOP Class UID (0008,0016).
+/// let mut dataset = Dataset::new();
+/// dataset.set_str(tags::FILE_SET_ID, "SET")?;
+/// let file = DicomFile::new(FileMeta::new(meta), dataset);
+///
+/// let report = validate_file(&file);
+/// assert_eq!(report.iod.map(|iod| iod.name), Some("Basic Directory IOD"));
+/// assert!(report.findings.iter().all(|f| f.rule != Rule::NoSopClass));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub fn validate_file(file: &DicomFile<'_>) -> Report {
+    validate_file_with(file, &ValidateOptions::default())
+}
+
+/// [`validate_file`], with `options`.
+#[must_use]
+pub fn validate_file_with(file: &DicomFile<'_>, options: &ValidateOptions) -> Report {
+    let dataset = &file.dataset;
+    let mut found = Collector::new(*options);
+    let media = read_uid(file.meta.elements(), tags::MEDIA_STORAGE_SOP_CLASS_UID);
+    match read_uid(dataset, tags::SOP_CLASS_UID) {
+        Ok(uid) => {
+            if let Ok(media) = media
+                && media != uid
+            {
+                let message = format!(
+                    "SOP Class UID (0008,0016) {uid} differs from the Media Storage SOP Class UID \
+                     (0002,0002) {media} of the File Meta Information, which identifies the SOP \
+                     Class of the data set: validated as (0008,0016) says"
+                );
+                found.push(Finding::new(
+                    Rule::SopClassMismatch,
+                    TagPath::element(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+                    message,
+                ));
+            }
+            by_sop_class(dataset, uid, Source::Dataset, found)
+        }
+        Err(problem) => match media {
+            Ok(media) if dataset.get(tags::SOP_CLASS_UID).is_none() => {
+                by_sop_class(dataset, media, Source::FileMeta, found)
+            }
+            _ => no_sop_class(dataset, problem, found),
+        },
+    }
 }
 
 /// Validates `dataset` against `iod`, whatever its SOP Class UID says, with the default
@@ -202,16 +257,90 @@ pub fn validate_against_with(
     iod: &'static Iod,
     options: &ValidateOptions,
 ) -> Report {
-    let mut found = Collector::new(*options);
+    against(dataset, iod, Collector::new(*options))
+}
+
+/// Where the SOP Class UID that names the IOD came from.
+#[derive(Clone, Copy)]
+enum Source {
+    /// The data set's SOP Class UID (0008,0016).
+    Dataset,
+    /// The File Meta Information's Media Storage SOP Class UID (0002,0002), the data set having
+    /// no (0008,0016).
+    FileMeta,
+}
+
+/// Validates `dataset` against the IOD the SOP Class `uid` from `source` names, after the
+/// findings in `found`; reports a [`Rule::UnknownSopClass`] when it names none.
+fn by_sop_class(dataset: &Dataset<'_>, uid: &str, source: Source, mut found: Collector) -> Report {
+    if let Some(iod) = iod_for_sop_class(uid) {
+        return against(dataset, iod, found);
+    }
+    let known = dcmkit_dictionary::uid(uid).filter(|entry| entry.kind == UidType::SopClass);
+    let what = match known {
+        Some(entry) if entry.retired => format!("the retired SOP Class {}", entry.name),
+        Some(entry) => format!(
+            "the SOP Class {}, which stores no composite IOD",
+            entry.name
+        ),
+        None => "no SOP Class of the standard".to_owned(),
+    };
+    let edition = dcmkit_dictionary::EDITION;
+    let (tag, message) = match source {
+        Source::Dataset => (
+            tags::SOP_CLASS_UID,
+            format!(
+                "SOP Class UID (0008,0016) {uid} is {what}: no IOD of PS3.3 {edition} to \
+                 validate against"
+            ),
+        ),
+        Source::FileMeta => (
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            format!(
+                "the data set has no SOP Class UID; Media Storage SOP Class UID (0002,0002) \
+                 {uid} of the File Meta Information is {what}: no IOD of PS3.3 {edition} to \
+                 validate against"
+            ),
+        ),
+    };
+    found.push(Finding::new(
+        Rule::UnknownSopClass,
+        TagPath::element(tag),
+        message,
+    ));
+    without_iod(dataset, found)
+}
+
+/// Reports a [`Rule::NoSopClass`] finding, the SOP Class UID (0008,0016) of `dataset` having
+/// `problem`, after the findings in `found`, and validates what needs no IOD.
+fn no_sop_class(dataset: &Dataset<'_>, problem: &str, mut found: Collector) -> Report {
+    let message = format!("SOP Class UID (0008,0016) {problem}: no IOD to validate against");
+    found.push(Finding::new(
+        Rule::NoSopClass,
+        TagPath::element(tags::SOP_CLASS_UID),
+        message,
+    ));
+    without_iod(dataset, found)
+}
+
+/// Validates `dataset` against `iod`, after the findings in `found`.
+fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector) -> Report {
     presence::check(dataset, iod, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
     Report::new(Some(iod), found.into_findings())
 }
 
-/// The SOP Class UID of `dataset`, its padding removed, or what is wrong with it.
-fn sop_class<'d>(dataset: &'d Dataset<'_>) -> Result<&'d str, &'static str> {
-    let element = dataset.get(tags::SOP_CLASS_UID).ok_or("is absent")?;
+/// Validates what needs no IOD in `dataset`, after the findings in `found`.
+fn without_iod(dataset: &Dataset<'_>, mut found: Collector) -> Report {
+    vr_vm::check(dataset, &mut found);
+    values::check(dataset, &mut found);
+    Report::new(None, found.into_findings())
+}
+
+/// The UID `tag` of `dataset` holds, its padding removed, or what is wrong with it.
+fn read_uid<'d>(dataset: &'d Dataset<'_>, tag: Tag) -> Result<&'d str, &'static str> {
+    let element = dataset.get(tag).ok_or("is absent")?;
     let bytes = element
         .value_bytes()
         .ok_or("holds no value that can be read: a sequence, or a value not read yet")?;
