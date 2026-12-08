@@ -22,9 +22,9 @@
 //!   decoded back to the same elements, encoding to the same text again (REQ-OBJ-0015); see
 //!   `json_trip` for what is exempt. Every Part-10 file is also edited, without edits and with
 //!   edits drawn from its hash, and must change only where edited (REQ-PARSE-0014; see `edit`).
-//!   Every file is also de-identified through the edit by one run of the Basic Profile, changing
-//!   only the attributes it changes, leaving no original value, keeping UIDs related
-//!   (REQ-DEID-0005; see `deid`).
+//!   Every file is also de-identified through the edit by one run of the Basic Profile and one
+//!   with the Clean Structured Content Option, changing only the attributes it changes, leaving
+//!   no original value, keeping UIDs related (REQ-DEID-0005; see `deid`).
 //!   Every file the recovering read takes is also validated against the IOD of its SOP Class,
 //!   and must be known-good, without a finding of severity warning or error, or known-bad, with
 //!   findings of those severities under exactly the rules its `expect.validate` lists (the exit
@@ -168,6 +168,7 @@ fn test(
     let mut json = JsonTally::default();
     let mut edits = edit::Tally::default();
     let mut deidentified = deid::Run::default();
+    let mut structured = deid::Run::clean_structured_content();
     let mut validated = validate::Run::default();
     let mut decoded = DecodedTally::default();
     let mut dcm2json = Dcm2jsonTally::default();
@@ -213,6 +214,7 @@ fn test(
             problems.extend(findings.problems);
             let raw = entry.read == ReadMode::Raw;
             problems.extend(deidentified.check(&entry.id, &bytes, raw));
+            problems.extend(structured.check(&entry.id, &bytes, raw));
         }
         let validation = validate::run(&bytes);
         if options.report {
@@ -297,6 +299,7 @@ fn test(
         json.print();
         edits.print();
         deidentified.print();
+        structured.print();
         validated.print();
         raw.print();
     }
@@ -310,7 +313,8 @@ fn test(
         if !vacuous.is_empty() {
             failures.push(("edit check".into(), vacuous));
         }
-        let vacuous = deidentified.vacuous();
+        let mut vacuous = deidentified.vacuous();
+        vacuous.extend(structured.vacuous());
         if !vacuous.is_empty() {
             failures.push(("de-identification".into(), vacuous));
         }

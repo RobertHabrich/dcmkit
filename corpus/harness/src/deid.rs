@@ -1,8 +1,13 @@
 //! De-identification of every corpus file through the minimal-change edit (REQ-DEID-0005; the
-//! exit criterion of roadmap 0.3): one [`Deidentifier`] by the Basic Profile (PS3.15 Annex E)
-//! across the whole corpus, as one run, every file through
-//! [`Deidentifier::deidentify_bytes`] — a Part-10 file as it is, a file listed `read = "raw"`
-//! as a bare data set. Of each output:
+//! exit criterion of roadmap 0.3), in two runs over the whole corpus, each one [`Deidentifier`]
+//! with a mapping and UIDs of its own: by the Basic Profile (PS3.15 Annex E) alone
+//! ([`Run::default`]), and by the Basic Profile with the Clean Structured Content Option
+//! (§E.3.4, [`Run::clean_structured_content`]), which keeps the content trees of an SR's Content
+//! Sequence, an Acquisition Context Sequence and a Specimen Preparation Sequence and cleans them
+//! Content Item by Content Item by the concept names of Table E.3.4-1, where the Basic Profile
+//! replaces or removes them whole. Each run takes every file through
+//! [`Deidentifier::deidentify_bytes`] — a Part-10 file as it is, a file listed `read = "raw"` as
+//! a bare data set. Of each output:
 //!
 //! - the edit oracle (`dcmkit-edit-oracle`, [`changes`]) finds it to be the input with only some
 //!   elements removed, replaced or inserted, and the lengths enclosing them adjusted: every defect
@@ -10,9 +15,18 @@
 //!   changes ([`Deidentifier::deidentify_file`], run after the edit with the same mapping, so
 //!   with the same replacements), with the values it gives, File Meta Information included, Group
 //!   Lengths aside, which the in-memory path drops where it changes a group;
-//! - by PS3.15 Table E.1-1 alone, on input and output read anew: no element whose Basic Profile
-//!   action is `X` remains, private elements included, and none whose action replaces or empties
-//!   it holds its original value;
+//! - by PS3.15 Table E.1-1 alone, on input and output read anew: no element whose action under
+//!   the run's options is `X` remains, private elements included, and none whose action replaces
+//!   or empties it holds its original value; under the option, the three sequences it cleans
+//!   (action `C`) are gone through item by item, as a kept sequence is;
+//! - with the option, by PS3.15 Table E.3.4-1 alone ([`content_rules_for`] as the table, not the
+//!   cleaner's code), on input and output read anew: no Content Item of those trees whose concept
+//!   name and Value Type the table lists with `X` (or another action that only removes) is left,
+//!   and none listed with another action other than `K` keeps its original value
+//!   ([`ContentCheck`]); and over the run, some Content Item the table does not list is kept with
+//!   its value where the Basic Profile alone, run in memory beside it as a reference, does not
+//!   keep it, so that the run cannot pass doing no more than the Basic Profile
+//!   ([`Run::vacuous`]);
 //! - no original value of an attribute removed or replaced — a value of a character-string VR, a
 //!   UID, or of VR UN, of 4 bytes or more without its padding — is a value the edit wrote, nor is
 //!   left among the other values of the output (every one of a character-string VR, UI or UN, at
@@ -20,20 +34,29 @@
 //!   held it too; the De-identification Method (0012,0063) and its Code Sequence (0012,0064),
 //!   which a de-identification appends to, aside. A value the edit wrote is compared whole, since
 //!   a short original can turn up among the digits of a new UID or dummy by chance; values of the
-//!   binary VRs, such as Pixel Data, are not searched, for the same reason;
+//!   binary VRs, such as Pixel Data, are not searched, for the same reason. A sequence the oracle
+//!   finds replaced whole because items of it were removed (Content Items under `X`) is compared
+//!   item by item instead ([`refine`]): what its kept items kept is kept;
 //! - over the whole corpus, each UID replaced (at the same path in input and output) maps to one
 //!   replacement, and no two to the same: relationships between instances, such as a Study
 //!   Instance UID or a Referenced SOP Instance UID, survive.
 //!
-//! A file is refused only as [`REFUSED`] lists it, with the reason; a file listed there that is
-//! de-identified fails, so the list stays current.
+//! Where items of a sequence were removed, the items left are paired with their originals by
+//! [`align`]: in order, by what identifies a Content Item and no row of Table E.1-1 changes.
+//!
+//! A file is refused only as [`REFUSED`] lists it, with the reason, in either run; a file listed
+//! there that is de-identified fails, so the list stays current.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use dcmkit_core::Vr;
-use dcmkit_deid::{Action, DeidError, Deidentifier, Profile, action_for};
+use dcmkit_core::{Tag, Vr};
+use dcmkit_deid::{
+    Action, ContentRule, DeidError, Deidentifier, Options, Profile, ProfileOption, action_for,
+    content_rules_for,
+};
+use dcmkit_dictionary::sr::ValueType;
 use dcmkit_dictionary::tags;
 use dcmkit_edit_oracle::{Change, ChangeKind, changes, given_transfer_syntax};
 use dcmkit_object::{DataElement, Dataset, DicomFile, Origin, Value, trim_padding};
@@ -210,8 +233,37 @@ pub const REFUSED: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The de-identification run over the corpus.
+/// The Clean Structured Content Option, as the second run selects it.
+const CLEAN_STRUCTURED_CONTENT: ProfileOption = ProfileOption::CleanStructuredContent;
+
+/// The sequences whose items are the Content Items of a content tree the Clean Structured Content
+/// Option cleans (PS3.15 §E.3.4): an SR's Content Sequence (PS3.3 §C.17.3), and the structured
+/// content of other SOP Classes in an Acquisition Context Sequence (PS3.3 §C.7.6.14) or a
+/// Specimen Preparation Sequence (PS3.3 §C.7.6.22). Table E.1-1 gives them `C` under the option.
+const CONTENT_TREES: [Tag; 3] = [
+    tags::CONTENT_SEQUENCE,
+    tags::ACQUISITION_CONTEXT_SEQUENCE,
+    tags::SPECIMEN_PREPARATION_SEQUENCE,
+];
+
+/// Inside a content tree, the sequences whose items are Content Items too: the children of a
+/// Content Item (Content Sequence, PS3.3 §C.17.3), its modifiers (Content Item Modifier
+/// Sequence, PS3.3 §10.2.1), and the steps of a specimen preparation (Specimen Preparation Step
+/// Content Item Sequence, PS3.3 §C.7.6.22).
+const CONTENT_ITEMS: [Tag; 3] = [
+    tags::CONTENT_SEQUENCE,
+    tags::CONTENT_ITEM_MODIFIER_SEQUENCE,
+    tags::SPECIMEN_PREPARATION_STEP_CONTENT_ITEM_SEQUENCE,
+];
+
+/// A de-identification run over the corpus.
 pub struct Run {
+    /// What the run's problems are prefixed with.
+    name: &'static str,
+    /// The profile of the run, as its counts name it.
+    profile: &'static str,
+    /// The options selected besides the Basic Profile.
+    options: Options,
     /// The de-identifier of the run, through the edit and then, as the reference, in memory: its
     /// mapping gives the same replacement for the same original, so the in-memory path run after
     /// the edit writes the values the edit should have written.
@@ -223,19 +275,50 @@ pub struct Run {
     deidentified: usize,
     refused: BTreeMap<&'static str, usize>,
     changed: usize,
+    /// With the Clean Structured Content Option, a de-identifier by the Basic Profile alone, with
+    /// a mapping of its own: the reference that tells the content the option keeps from what the
+    /// Basic Profile would keep too ([`ContentCount::kept`]).
+    basic: Option<Deidentifier>,
+    /// The Content Items of the content trees the Clean Structured Content Option cleans, as
+    /// [`ContentCheck`] counts them.
+    content: ContentCount,
     /// The time the run took, checks included.
     elapsed: Duration,
 }
 
 impl Default for Run {
+    /// The run by the Basic Profile alone.
     fn default() -> Self {
+        Self::new("de-identification", "the Basic Profile", Options::NONE)
+    }
+}
+
+impl Run {
+    /// The run by the Basic Profile with the Clean Structured Content Option (PS3.15 §E.3.4).
+    pub fn clean_structured_content() -> Self {
+        Self::new(
+            "de-identification (Clean Structured Content)",
+            "the Basic Profile with the Clean Structured Content Option",
+            Options::NONE.with(CLEAN_STRUCTURED_CONTENT),
+        )
+    }
+
+    fn new(name: &'static str, profile: &'static str, options: Options) -> Self {
+        let selected = Profile::new(options).expect("options that go together");
         Self {
-            deidentifier: Deidentifier::new(Profile::BASIC),
+            name,
+            profile,
+            options,
+            deidentifier: Deidentifier::new(selected),
             uids: BTreeMap::new(),
             replacements: BTreeMap::new(),
             deidentified: 0,
             refused: BTreeMap::new(),
             changed: 0,
+            basic: options
+                .contains(CLEAN_STRUCTURED_CONTENT)
+                .then(|| Deidentifier::new(Profile::BASIC)),
+            content: ContentCount::default(),
             elapsed: Duration::ZERO,
         }
     }
@@ -265,6 +348,9 @@ impl Run {
         let problems = self.check_file(id, bytes, raw);
         self.elapsed += start.elapsed();
         problems
+            .into_iter()
+            .map(|problem| format!("{}: {problem}", self.name))
+            .collect()
     }
 
     fn check_file(&mut self, id: &str, bytes: &[u8], raw: bool) -> Vec<String> {
@@ -283,21 +369,19 @@ impl Run {
                 *self.refused.entry(variant).or_default() += 1;
                 return match listed {
                     Some((_, listed, _)) if *listed == variant => Vec::new(),
-                    _ => vec![format!(
-                        "de-identification: refused, not as listed: {error}"
-                    )],
+                    _ => vec![format!("refused, not as listed: {error}")],
                 };
             }
         };
         self.deidentified += 1;
         let mut problems = Vec::new();
         if listed.is_some() {
-            problems.push("de-identification: listed as refused, yet de-identified".into());
+            problems.push("listed as refused, yet de-identified".into());
         }
         let found = match changes(bytes, &out, &read, &edit) {
             Ok(found) => found,
             Err(problem) => {
-                problems.push(format!("de-identification: the edit oracle: {problem}"));
+                problems.push(format!("the edit oracle: {problem}"));
                 return problems;
             }
         };
@@ -306,12 +390,15 @@ impl Run {
             read_for_edit(bytes, &read, &edit),
             read_for_edit(&out, &read, &edit),
         ) else {
-            problems.push("de-identification: the output does not read".into());
+            problems.push("the output does not read".into());
             return problems;
         };
         let (before, after) = (&before.file.file, &after.file.file);
         problems.extend(self.as_in_memory(before, after, &found));
-        problems.extend(by_rule(bytes, &out, read));
+        let (by_table, content) = by_rule(bytes, &out, read, self.options, self.basic.as_mut());
+        problems.extend(by_table);
+        self.content.cleaned += content.cleaned;
+        self.content.kept += content.kept;
         for (meta, input, output) in [
             (true, before.meta.elements(), after.meta.elements()),
             (false, &before.dataset, &after.dataset),
@@ -345,7 +432,7 @@ impl Run {
         };
         if let Err(error) = done {
             return vec![format!(
-                "de-identification: the in-memory path fails where the edit does not: {error}"
+                "the in-memory path fails where the edit does not: {error}"
             )];
         }
         let mut paths = BTreeSet::new();
@@ -371,12 +458,12 @@ impl Run {
             .collect();
         for (meta, path) in edited.difference(&paths) {
             problems.push(format!(
-                "de-identification: {path} (meta: {meta}) changed, which the in-memory path keeps"
+                "{path} (meta: {meta}) changed, which the in-memory path keeps"
             ));
         }
         for (meta, path) in paths.difference(&edited) {
             problems.push(format!(
-                "de-identification: {path} (meta: {meta}) kept, which the in-memory path changes"
+                "{path} (meta: {meta}) kept, which the in-memory path changes"
             ));
         }
         problems
@@ -401,11 +488,12 @@ impl Run {
                 continue;
             };
             match (&old.value, &new.value) {
-                (Value::Sequence(old_items), Value::Sequence(new_items))
-                    if old_items.len() == new_items.len() =>
-                {
-                    for (old_item, new_item) in old_items.iter().zip(new_items) {
-                        self.pair_uids(old_item, new_item, meta, problems);
+                (Value::Sequence(old_items), Value::Sequence(new_items)) => {
+                    let pairs = align(old_items, new_items).unwrap_or_default();
+                    for (old_item, new_item) in old_items.iter().zip(pairs) {
+                        if let Some(new_item) = new_item.and_then(|index| new_items.get(index)) {
+                            self.pair_uids(old_item, new_item, meta, problems);
+                        }
                     }
                 }
                 (Value::Bytes(old_value), Value::Bytes(new_value))
@@ -423,10 +511,7 @@ impl Run {
                             continue;
                         }
                         if replacements.contains(&original) {
-                            problems.push(format!(
-                                "de-identification: {original} is left in {}",
-                                old.tag
-                            ));
+                            problems.push(format!("{original} is left in {}", old.tag));
                         }
                         let replacement = replacement.clone();
                         let mapped = self
@@ -434,18 +519,15 @@ impl Run {
                             .entry(original.clone())
                             .or_insert(replacement.clone());
                         if *mapped != replacement {
-                            problems.push(format!(
-                                "de-identification: {original} became {mapped} and {replacement}"
-                            ));
+                            problems.push(format!("{original} became {mapped} and {replacement}"));
                         }
                         let from = self
                             .replacements
                             .entry(replacement.clone())
                             .or_insert(original.clone());
                         if *from != original {
-                            problems.push(format!(
-                                "de-identification: {from} and {original} both became {replacement}"
-                            ));
+                            problems
+                                .push(format!("{from} and {original} both became {replacement}"));
                         }
                     }
                 }
@@ -461,10 +543,20 @@ impl Run {
             .iter()
             .map(|(variant, n)| format!("{n} {variant}"))
             .collect();
+        let cleaned = if self.options.contains(CLEAN_STRUCTURED_CONTENT) {
+            format!(
+                ", {} Content Item(s) cleaned by Table E.3.4-1 and {} it does not list kept with \
+                 their value",
+                self.content.cleaned, self.content.kept
+            )
+        } else {
+            String::new()
+        };
         println!(
-            "de-identified {} file(s) through the edit in {:.1} s, {} attribute(s) changed, {} \
-             UID(s) replaced consistently (REQ-DEID-0005); refused: {}",
+            "de-identified {} file(s) by {} through the edit in {:.1} s, {} attribute(s) \
+             changed{cleaned}, {} UID(s) replaced consistently (REQ-DEID-0005); refused: {}",
             self.deidentified,
+            self.profile,
             self.elapsed.as_secs_f64(),
             self.changed,
             self.uids.len(),
@@ -476,13 +568,29 @@ impl Run {
         );
     }
 
-    /// What is wrong with a run over the whole corpus: no file de-identified, so nothing checked.
+    /// What is wrong with a run over the whole corpus: no file de-identified, so nothing checked;
+    /// or with the Clean Structured Content Option, no Content Item kept with its value where the
+    /// Basic Profile alone does not keep it ([`ContentCount::kept`]), so that no content tree was
+    /// cleaned rather than replaced: the run did no more than the Basic Profile. (Under the Basic
+    /// Profile a Content Sequence is `D`: its items stay, the values of coded and numeric VRs,
+    /// such as a SCOORD's Graphic Data, with them, which is why the count is against the Basic
+    /// Profile's own output. Content Items cleaned by Table E.3.4-1 would not tell either: the
+    /// Basic Profile's dummies also replace their values.)
     pub fn vacuous(&self) -> Vec<String> {
+        let mut problems = Vec::new();
         if self.deidentified == 0 || self.uids.is_empty() {
-            vec!["de-identification: no file de-identified, or no UID replaced".into()]
-        } else {
-            Vec::new()
+            problems.push(format!(
+                "{}: no file de-identified, or no UID replaced",
+                self.name
+            ));
         }
+        if self.options.contains(CLEAN_STRUCTURED_CONTENT) && self.content.kept == 0 {
+            problems.push(format!(
+                "{}: no Content Item kept with its value: no content tree cleaned",
+                self.name
+            ));
+        }
+        problems
     }
 }
 
@@ -569,16 +677,16 @@ fn same_values(
                 }
                 _ if same_value(old, new) => {}
                 _ => problems.push(format!(
-                    "de-identification: {} (meta: {meta}) is not the value the in-memory path gives",
+                    "{} (meta: {meta}) is not the value the in-memory path gives",
                     at()
                 )),
             },
             (Some(_), None) => problems.push(format!(
-                "de-identification: {} (meta: {meta}) is missing, which the in-memory path keeps",
+                "{} (meta: {meta}) is missing, which the in-memory path keeps",
                 at()
             )),
             (None, Some(_)) => problems.push(format!(
-                "de-identification: {} (meta: {meta}) is present, which the in-memory path removes",
+                "{} (meta: {meta}) is present, which the in-memory path removes",
                 at()
             )),
             (None, None) => {}
@@ -588,19 +696,34 @@ fn same_values(
 }
 
 /// What is wrong with `output`, the de-identification of `input`, by PS3.15 Table E.1-1 alone,
-/// not by what the de-identification decided: both read anew by
+/// not by what the de-identification decided, with the run's `options`: both read anew by
 /// [`read_file_recovering`], not as the edit reads them. At any depth, File Meta Information
-/// included, Group Lengths aside: no element remains whose Basic Profile action is `X`, private
-/// elements included (the Basic Profile retains none); and none whose action replaces or empties
+/// included, Group Lengths aside: no element remains whose action is `X`, private elements
+/// included (no option the runs select retains one); and none whose action replaces or empties
 /// it (`U`, `Z`, `D`, `C`, or a combined code, under which an element may also stay if replaced
 /// or emptied) holds its original value, where that was not empty. A sequence that stays under
-/// `K`, `X/Z/U*` or no action is gone through item by item.
-fn by_rule(input: &[u8], output: &[u8], read: ReadOptions) -> Vec<String> {
+/// `K`, `X/Z/U*` or no action is gone through item by item, and so is, with the Clean Structured
+/// Content Option, a sequence of [`CONTENT_TREES`] under its `C`.
+///
+/// With that option, also [`ContentCheck::by_content_rule`] of the data set, whose count of
+/// Content Items comes with the problems; `basic`, a de-identifier by the Basic Profile alone,
+/// makes the reference it counts kept Content Items against, in memory. Without one, or where it
+/// fails, the input is its own reference, and no Content Item counts as kept.
+fn by_rule(
+    input: &[u8],
+    output: &[u8],
+    read: ReadOptions,
+    options: Options,
+    basic: Option<&mut Deidentifier>,
+) -> (Vec<String>, ContentCount) {
     let (Ok(input), Ok(output)) = (
         read_file_recovering(input, read),
         read_file_recovering(output, read),
     ) else {
-        return vec!["de-identification: input or output does not read for the rule check".into()];
+        return (
+            vec!["input or output does not read for the rule check".into()],
+            ContentCount::default(),
+        );
     };
     let mut problems = Vec::new();
     let (input, output) = (&input.file, &output.file);
@@ -608,36 +731,90 @@ fn by_rule(input: &[u8], output: &[u8], read: ReadOptions) -> Vec<String> {
         (input.meta.elements(), output.meta.elements()),
         (&input.dataset, &output.dataset),
     ] {
-        by_rule_in(before, after, &mut Vec::new(), &mut problems);
+        by_rule_in(before, after, options, &mut Vec::new(), &mut problems);
     }
-    problems
+    if !options.contains(CLEAN_STRUCTURED_CONTENT) {
+        return (problems, ContentCount::default());
+    }
+    let mut reference = input.clone();
+    let done = basic.map(|basic| {
+        if input.origin == Origin::Part10 || !input.meta.elements().is_empty() {
+            basic.deidentify_file(&mut reference)
+        } else {
+            basic.deidentify(&mut reference.dataset)
+        }
+    });
+    let reference = match done {
+        Some(Ok(())) => &reference.dataset,
+        _ => &input.dataset,
+    };
+    let mut check = ContentCheck::new(options);
+    check.by_content_rule(
+        &input.dataset,
+        &output.dataset,
+        Some(reference),
+        false,
+        &mut Vec::new(),
+    );
+    problems.extend(check.problems);
+    (problems, check.count)
 }
 
 /// [`by_rule`] of the data set or item `after`, at `path`, whose original is `before`.
 fn by_rule_in(
     before: &Dataset<'_>,
     after: &Dataset<'_>,
+    options: Options,
     path: &mut Vec<PathStep>,
     problems: &mut Vec<String>,
 ) {
-    let options = Profile::BASIC.options();
     for element in after.iter().filter(|e| !e.tag.is_group_length()) {
         path.push(PathStep::Tag(element.tag));
         let original = before.get(element.tag);
-        match (action_for(element.tag, options), &element.value) {
+        let action = action_for(element.tag, options);
+        let gone_through = match action {
+            None | Some(Action::Keep | Action::RemoveOrZeroOrUid) => true,
+            Some(Action::Clean) => {
+                options.contains(CLEAN_STRUCTURED_CONTENT) && CONTENT_TREES.contains(&element.tag)
+            }
+            Some(_) => false,
+        };
+        match (action, &element.value) {
             (Some(Action::Remove), _) => problems.push(format!(
-                "de-identification: {} remains, which the Basic Profile removes (X)",
+                "{} remains, which Table E.1-1 removes (X)",
                 TagPath::new(path.clone())
             )),
-            (None | Some(Action::Keep | Action::RemoveOrZeroOrUid), Value::Sequence(items)) => {
+            (_, Value::Sequence(items)) if gone_through => {
+                let old: &[Dataset<'_>] = match original.map(|o| &o.value) {
+                    Some(Value::Sequence(old)) => old,
+                    _ => &[],
+                };
+                // Each item of `after`, and its original, if it has one.
+                let mut originals = vec![None; items.len()];
+                match align(old, items) {
+                    Some(pairs) => {
+                        for (old_item, index) in old.iter().zip(pairs) {
+                            if let Some(slot) = index.and_then(|i| originals.get_mut(i)) {
+                                *slot = Some(old_item);
+                            }
+                        }
+                    }
+                    // Items added, not removed, such as the code of this de-identification
+                    // appended to the De-identification Method Code Sequence: in order.
+                    None if old.len() <= items.len() => {
+                        for (slot, old_item) in originals.iter_mut().zip(old) {
+                            *slot = Some(old_item);
+                        }
+                    }
+                    None => problems.push(format!(
+                        "the items of {} are not those of the input, some removed",
+                        TagPath::new(path.clone())
+                    )),
+                }
                 let empty = Dataset::new();
-                for (index, item) in items.iter().enumerate() {
-                    let old = match original.map(|o| &o.value) {
-                        Some(Value::Sequence(old)) => old.get(index).unwrap_or(&empty),
-                        _ => &empty,
-                    };
+                for (index, (item, old)) in items.iter().zip(originals).enumerate() {
                     path.push(PathStep::Item(index));
-                    by_rule_in(old, item, path, problems);
+                    by_rule_in(old.unwrap_or(&empty), item, options, path, problems);
                     path.pop();
                 }
             }
@@ -652,8 +829,8 @@ fn by_rule_in(
                 });
                 if held && original.is_some_and(|old| same_value(old, element)) {
                     problems.push(format!(
-                        "de-identification: {} keeps its original value, which the Basic \
-                         Profile's {action} replaces or empties",
+                        "{} keeps its original value, which Table E.1-1's {action} replaces or \
+                         empties",
                         TagPath::new(path.clone())
                     ));
                 }
@@ -661,6 +838,377 @@ fn by_rule_in(
         }
         path.pop();
     }
+}
+
+/// `bytes` without the spaces and NULs that pad it at either end.
+fn trimmed(bytes: &[u8]) -> &[u8] {
+    let padding = |b: &u8| *b == b' ' || *b == 0;
+    let start = bytes
+        .iter()
+        .position(|b| !padding(b))
+        .unwrap_or(bytes.len());
+    let end = bytes
+        .iter()
+        .rposition(|b| !padding(b))
+        .map_or(start, |end| end + 1);
+    bytes.get(start..end).unwrap_or_default()
+}
+
+/// The value of the element `tag` of `set`, [`trimmed`], if it has bytes.
+fn trimmed_value<'s>(set: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
+    set.get(tag)?.value_bytes().map(trimmed)
+}
+
+/// The first item of the sequence `tag` of `set`.
+fn first_item<'s, 'a>(set: &'s Dataset<'a>, tag: Tag) -> Option<&'s Dataset<'a>> {
+    match &set.get(tag)?.value {
+        Value::Sequence(items) => items.first(),
+        _ => None,
+    }
+}
+
+/// What identifies a Content Item through a de-identification that keeps it: its Relationship
+/// Type (0040,A010), its Value Type (0040,A040), and the Coding Scheme Designator (0008,0102) and
+/// Code Value (0008,0100) of its concept name (PS3.3 Table 10-2), none of which Table E.1-1 lists.
+/// All `None` for an item of another kind.
+fn item_key<'s>(item: &'s Dataset<'_>) -> [Option<&'s [u8]>; 4] {
+    let name = first_item(item, tags::CONCEPT_NAME_CODE_SEQUENCE);
+    [
+        trimmed_value(item, tags::RELATIONSHIP_TYPE),
+        trimmed_value(item, tags::VALUE_TYPE),
+        name.and_then(|name| trimmed_value(name, tags::CODING_SCHEME_DESIGNATOR)),
+        name.and_then(|name| trimmed_value(name, tags::CODE_VALUE)),
+    ]
+}
+
+/// For each item of `before`, the index of the item of `after` it became, or `None` if it was
+/// removed: `after` must be `before` with some items removed, the others in their order. Items as
+/// many in both are paired in order. Otherwise each item of `before` is paired with the next item
+/// of `after` if they have the same [`item_key`], else taken as removed; `None` if some item of
+/// `after` is left unpaired.
+///
+/// Items are removed from a sequence only as Content Items, by the action of Table E.3.4-1 of
+/// their concept name and Value Type, which are in the key: items with the same key go or stay
+/// together, so pairing the first is pairing the right one. (Under the Clean Descriptors or
+/// Modified Dates options, a `C` that finds nothing to clean can remove one item and keep another
+/// of the same concept: there a removed item could be paired with its kept sibling, and the
+/// checks compare the sibling with the removed item's values, not its own.)
+fn align(before: &[Dataset<'_>], after: &[Dataset<'_>]) -> Option<Vec<Option<usize>>> {
+    if before.len() == after.len() {
+        return Some((0..before.len()).map(Some).collect());
+    }
+    let mut next = 0;
+    let mut pairs = Vec::with_capacity(before.len());
+    for item in before {
+        match after.get(next) {
+            Some(kept) if item_key(kept) == item_key(item) => {
+                pairs.push(Some(next));
+                next += 1;
+            }
+            _ => pairs.push(None),
+        }
+    }
+    (next == after.len()).then_some(pairs)
+}
+
+/// The row of PS3.15 Table E.3.4-1 of the Content Item `item`: of the Coding Scheme Designator
+/// and Code Value of the first item of its Concept Name Code Sequence (0040,A043), and of its
+/// Value Type (0040,A040), `NUMERIC` (PS3.3 Table 10-2) read as `NUM`. `None` if the table does
+/// not list it, or that cannot be read.
+fn listed(item: &Dataset<'_>) -> Option<&'static ContentRule> {
+    let name = first_item(item, tags::CONCEPT_NAME_CODE_SEQUENCE)?;
+    let scheme = text_value(name, tags::CODING_SCHEME_DESIGNATOR)?;
+    let value = text_value(name, tags::CODE_VALUE)?;
+    let value_type = value_type(item)?;
+    content_rules_for(scheme, value)
+        .iter()
+        .find(|rule| rule.value_type == value_type)
+}
+
+/// The value of the element `tag` of `set`, [`trimmed`], as text.
+fn text_value<'s>(set: &'s Dataset<'_>, tag: Tag) -> Option<&'s str> {
+    std::str::from_utf8(trimmed_value(set, tag)?).ok()
+}
+
+/// The Value Type (0040,A040) of the Content Item `item`, `NUMERIC` (PS3.3 Table 10-2) read as
+/// `NUM`.
+fn value_type(item: &Dataset<'_>) -> Option<ValueType> {
+    match text_value(item, tags::VALUE_TYPE)? {
+        "NUMERIC" => Some(ValueType::Num),
+        code => ValueType::from_code(code),
+    }
+}
+
+/// Whether a Content Item of `value_type` holds its value as a reference to an instance, in a
+/// Referenced SOP Sequence (0008,1199) (PS3.3 Table 10-2, §C.18.3 to §C.18.5).
+fn references(value_type: ValueType) -> bool {
+    matches!(
+        value_type,
+        ValueType::Composite | ValueType::Image | ValueType::Waveform
+    )
+}
+
+/// The attributes that hold the value of a Content Item of `value_type` (PS3.3 Table 10-2,
+/// §C.18): for a reference, the Referenced SOP Sequence; empty for a CONTAINER or TABLE, whose
+/// content is its children.
+fn value_tags(value_type: ValueType) -> &'static [Tag] {
+    match value_type {
+        ValueType::Text => &[tags::TEXT_VALUE],
+        ValueType::PName => &[tags::PERSON_NAME],
+        ValueType::Date => &[tags::DATE],
+        ValueType::Time => &[tags::TIME],
+        ValueType::DateTime => &[tags::DATE_TIME],
+        ValueType::UidRef => &[tags::UID],
+        ValueType::Code => &[tags::CONCEPT_CODE_SEQUENCE],
+        // The SR's Measured Value Sequence (PS3.3 §C.18.1), or the Content Item Macro's
+        // attributes (PS3.3 Table 10-2).
+        ValueType::Num => &[
+            tags::MEASURED_VALUE_SEQUENCE,
+            tags::NUMERIC_VALUE,
+            tags::FLOATING_POINT_VALUE,
+            tags::RATIONAL_NUMERATOR_VALUE,
+            tags::RATIONAL_DENOMINATOR_VALUE,
+        ],
+        ValueType::Composite | ValueType::Image | ValueType::Waveform => {
+            &[tags::REFERENCED_SOP_SEQUENCE]
+        }
+        ValueType::Scoord | ValueType::Scoord3d => &[tags::GRAPHIC_DATA],
+        ValueType::Tcoord => &[
+            tags::REFERENCED_SAMPLE_POSITIONS,
+            tags::REFERENCED_TIME_OFFSETS,
+            tags::REFERENCED_DATE_TIME,
+        ],
+        _ => &[],
+    }
+}
+
+/// Adds to `out` every value of `element` [`trimmed`], at any depth, but empty ones; of a
+/// reference, only the Referenced SOP Instance UIDs (0008,1155), value by value, the class kept
+/// as it is.
+fn leaves(element: &DataElement<'_>, reference: bool, out: &mut Vec<Vec<u8>>) {
+    match &element.value {
+        Value::Sequence(items) => {
+            for item in items {
+                for element in item {
+                    leaves(element, reference, out);
+                }
+            }
+        }
+        _ if reference && element.tag != tags::REFERENCED_SOP_INSTANCE_UID => {}
+        _ => {
+            let Some(bytes) = element.value_bytes() else {
+                return;
+            };
+            let values: Vec<&[u8]> = if reference {
+                bytes.split(|&b| b == b'\\').collect()
+            } else {
+                vec![bytes]
+            };
+            out.extend(
+                values
+                    .into_iter()
+                    .map(trimmed)
+                    .filter(|value| !value.is_empty())
+                    .map(<[u8]>::to_vec),
+            );
+        }
+    }
+}
+
+/// The value of the Content Item `item` of `value_type`: [`leaves`] of its [`value_tags`].
+fn content_value(item: &Dataset<'_>, value_type: ValueType) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for &tag in value_tags(value_type) {
+        if let Some(element) = item.get(tag) {
+            leaves(element, references(value_type), &mut out);
+        }
+    }
+    out
+}
+
+/// The check of the content trees by PS3.15 Table E.3.4-1 alone
+/// ([`ContentCheck::by_content_rule`]): the run's `options`, which select the Clean Structured
+/// Content Option, and what it finds.
+struct ContentCheck {
+    options: Options,
+    problems: Vec<String>,
+    count: ContentCount,
+}
+
+/// The items of `after`'s sequence `tag`, for each item of `items`: the one it became, or `None`
+/// if it was removed, as [`align`] pairs them; `None` if they do not align.
+fn paired<'s, 'a>(
+    items: &[Dataset<'_>],
+    after: Option<&'s Dataset<'a>>,
+    tag: Tag,
+) -> Option<Vec<Option<&'s Dataset<'a>>>> {
+    let left: &[Dataset<'a>] = match after.and_then(|after| after.get(tag)).map(|e| &e.value) {
+        Some(Value::Sequence(left)) => left,
+        _ => &[],
+    };
+    let pairs = align(items, left)?;
+    Some(
+        pairs
+            .into_iter()
+            .map(|pair| pair.and_then(|i| left.get(i)))
+            .collect(),
+    )
+}
+
+impl ContentCheck {
+    fn new(options: Options) -> Self {
+        Self {
+            options,
+            problems: Vec::new(),
+            count: ContentCount::default(),
+        }
+    }
+
+    /// What is wrong with `after`, the de-identification of the data set or item `before`, at
+    /// `path`, by PS3.15 Table E.3.4-1 alone: what [`content_item`](Self::content_item) finds of
+    /// each Content Item of the content trees ([`CONTENT_TREES`] under its `C`, and inside them
+    /// [`CONTENT_ITEMS`]), at any depth; `tree` if `before` is inside one. `basic` is what the
+    /// Basic Profile alone makes of `before` (`None`: removed), for [`ContentCount::kept`].
+    ///
+    /// The items of a sequence are paired with those left of them by [`align`]: an item paired
+    /// with none was removed, its children with it. Where the items of a content tree do not
+    /// align, that is a problem; elsewhere, the items are not gone into. Where those the Basic
+    /// Profile leaves do not align, each item is its own reference, so that none counts as kept.
+    fn by_content_rule(
+        &mut self,
+        before: &Dataset<'_>,
+        after: &Dataset<'_>,
+        basic: Option<&Dataset<'_>>,
+        tree: bool,
+        path: &mut Vec<PathStep>,
+    ) {
+        for element in before {
+            let Value::Sequence(items) = &element.value else {
+                continue;
+            };
+            let tag = element.tag;
+            let content = if tree {
+                CONTENT_ITEMS.contains(&tag)
+            } else {
+                CONTENT_TREES.contains(&tag) && action_for(tag, self.options) == Some(Action::Clean)
+            };
+            path.push(PathStep::Tag(tag));
+            let Some(pairs) = paired(items, Some(after), tag) else {
+                if content {
+                    self.problems.push(format!(
+                        "the Content Items of {} are not those of the input, some removed",
+                        TagPath::new(path.clone())
+                    ));
+                }
+                path.pop();
+                continue;
+            };
+            let references = paired(items, basic, tag);
+            for (index, (item, pair)) in items.iter().zip(pairs).enumerate() {
+                let reference = match &references {
+                    Some(references) => references.get(index).copied().flatten(),
+                    None => Some(item),
+                };
+                path.push(PathStep::Item(index));
+                if content {
+                    self.content_item(item, pair, reference, path);
+                }
+                if let Some(pair) = pair {
+                    self.by_content_rule(item, pair, reference, tree || content, path);
+                }
+                path.pop();
+            }
+            path.pop();
+        }
+    }
+
+    /// What is wrong with `after`, the de-identification of the Content Item `before`, at `path`
+    /// (`None`: removed), by its row of PS3.15 Table E.3.4-1, if the table lists it with an action
+    /// other than `K`: under an action that only removes or empties (`X`, `Z`, `X/Z`, `X/Z/U*`),
+    /// which removes the Content Item, it is gone; under another (`D`, `X/D`, `C`), it is gone or
+    /// its value ([`content_value`]) is not its original — of a reference, it refers to none of
+    /// the instances it referred to. A `C` is held to that: a value it cleans is not the original,
+    /// and where nothing cleans it, the Basic Profile's action replaces or removes it.
+    ///
+    /// Counts in [`ContentCount::cleaned`] an item gone, or whose value is not its original; and
+    /// in [`ContentCount::kept`] an item the table does not list, or lists with `K`, left with its
+    /// value as it was, where it had one and `basic`, what the Basic Profile alone makes of the
+    /// item (`None`: removed), does not keep it.
+    fn content_item(
+        &mut self,
+        before: &Dataset<'_>,
+        after: Option<&Dataset<'_>>,
+        basic: Option<&Dataset<'_>>,
+        path: &[PathStep],
+    ) {
+        let rule = listed(before).filter(|rule| rule.action(self.options) != Action::Keep);
+        let Some(rule) = rule else {
+            let kept = after
+                .zip(value_type(before))
+                .is_some_and(|(after, value_type)| {
+                    let original = content_value(before, value_type);
+                    !original.is_empty()
+                        && content_value(after, value_type) == original
+                        && basic.is_none_or(|basic| content_value(basic, value_type) != original)
+                });
+            if kept {
+                self.count.kept += 1;
+            }
+            return;
+        };
+        let action = rule.action(self.options);
+        let Some(after) = after else {
+            self.count.cleaned += 1;
+            return;
+        };
+        let concept = format!(
+            "{} ({}, {}, \"{}\", {})",
+            TagPath::new(path.to_vec()),
+            rule.code.scheme,
+            rule.code.value,
+            rule.code.meaning,
+            rule.value_type.as_str()
+        );
+        let removes = matches!(
+            action,
+            Action::Remove | Action::Zero | Action::RemoveOrZero | Action::RemoveOrZeroOrUid
+        );
+        if removes {
+            self.problems.push(format!(
+                "{concept} remains, which Table E.3.4-1 removes ({action})"
+            ));
+            return;
+        }
+        let original = content_value(before, rule.value_type);
+        if original.is_empty() {
+            return;
+        }
+        let now = content_value(after, rule.value_type);
+        let kept = if references(rule.value_type) {
+            original.iter().any(|uid| now.contains(uid))
+        } else {
+            now == original
+        };
+        if kept {
+            self.problems.push(format!(
+                "{concept} keeps its original value, which Table E.3.4-1's {action} replaces"
+            ));
+        } else {
+            self.count.cleaned += 1;
+        }
+    }
+}
+
+/// The Content Items [`ContentCheck`] counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ContentCount {
+    /// Those that Table E.3.4-1 lists with an action other than `K`, removed or given another
+    /// value.
+    cleaned: usize,
+    /// Those that the table does not list, or lists with `K`, kept with their value as it was,
+    /// where the Basic Profile alone does not keep it: content the option keeps, and the Basic
+    /// Profile would not.
+    kept: usize,
 }
 
 /// Whether `vr` holds text the search looks at: a character-string VR, UI, or UN.
@@ -727,32 +1275,132 @@ fn find<'s, 'a>(set: &'s Dataset<'a>, steps: &[PathStep]) -> Option<&'s DataElem
     }
 }
 
+/// The elements `found` names (in the File Meta Information if `meta`), as paths: those removed
+/// or replaced, in `input` (`gone`), and those replaced or inserted, in `output` (`written`).
+/// The De-identification Method (0012,0063) and its Code Sequence (0012,0064) are not gone:
+/// they are appended to, their earlier values kept on purpose (PS3.15 §E.1.1).
+///
+/// A sequence the oracle finds replaced as a whole because it holds fewer items than it did,
+/// some removed, is compared item by item instead, the items left paired with their originals by
+/// [`align`] ([`diff_elements`]): the elements of a removed item are gone, and of an item left,
+/// those that differ are gone and written, each at its own path in input and output. So what a
+/// kept item kept, such as the concept names of the Content Items the Clean Structured Content
+/// Option leaves, is kept, not written.
+fn refine(
+    found: &[Change],
+    meta: bool,
+    input: &Dataset<'_>,
+    output: &Dataset<'_>,
+) -> (Vec<TagPath>, Vec<TagPath>) {
+    let (mut gone, mut written) = (Vec::new(), Vec::new());
+    for change in found.iter().filter(|change| change.meta == meta) {
+        let steps = change.path.steps();
+        match change.kind {
+            ChangeKind::Removed => gone.push(change.path.clone()),
+            ChangeKind::Inserted => written.push(change.path.clone()),
+            ChangeKind::Replaced => match (find(input, steps), find(output, steps)) {
+                (Some(old), Some(new)) => diff_elements(
+                    old,
+                    new,
+                    &mut steps.to_vec(),
+                    &mut steps.to_vec(),
+                    &mut gone,
+                    &mut written,
+                ),
+                _ => {
+                    gone.push(change.path.clone());
+                    written.push(change.path.clone());
+                }
+            },
+        }
+    }
+    gone.retain(|path| {
+        !matches!(
+            path.steps().first(),
+            Some(PathStep::Tag(tag)) if *tag == tags::DEIDENTIFICATION_METHOD
+                || *tag == tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE
+        )
+    });
+    (gone, written)
+}
+
+/// Adds the element `old`, at `in_path` in the input, to `gone`, and `new`, what it became at
+/// `out_path` in the output, to `written`, if they differ: a sequence of items that [`align`]
+/// pairs item by item, each item removed with all its elements gone.
+fn diff_elements(
+    old: &DataElement<'_>,
+    new: &DataElement<'_>,
+    in_path: &mut Vec<PathStep>,
+    out_path: &mut Vec<PathStep>,
+    gone: &mut Vec<TagPath>,
+    written: &mut Vec<TagPath>,
+) {
+    let pairs = match (&old.value, &new.value) {
+        (Value::Sequence(old_items), Value::Sequence(new_items)) => {
+            align(old_items, new_items).map(|pairs| (old_items, new_items, pairs))
+        }
+        _ => None,
+    };
+    let Some((old_items, new_items, pairs)) = pairs else {
+        if old.value != new.value {
+            gone.push(TagPath::new(in_path.clone()));
+            written.push(TagPath::new(out_path.clone()));
+        }
+        return;
+    };
+    for (index, (old_item, pair)) in old_items.iter().zip(pairs).enumerate() {
+        in_path.push(PathStep::Item(index));
+        match pair.and_then(|i| Some((i, new_items.get(i)?))) {
+            Some((pair, new_item)) => {
+                out_path.push(PathStep::Item(pair));
+                let tags: BTreeSet<Tag> = old_item
+                    .iter()
+                    .chain(new_item.iter())
+                    .map(|e| e.tag)
+                    .collect();
+                for tag in tags {
+                    in_path.push(PathStep::Tag(tag));
+                    out_path.push(PathStep::Tag(tag));
+                    match (old_item.get(tag), new_item.get(tag)) {
+                        (Some(old), Some(new)) => {
+                            diff_elements(old, new, in_path, out_path, gone, written);
+                        }
+                        (Some(_), None) => gone.push(TagPath::new(in_path.clone())),
+                        (None, Some(_)) => written.push(TagPath::new(out_path.clone())),
+                        (None, None) => {}
+                    }
+                    in_path.pop();
+                    out_path.pop();
+                }
+                out_path.pop();
+            }
+            None => {
+                for element in old_item {
+                    in_path.push(PathStep::Tag(element.tag));
+                    gone.push(TagPath::new(in_path.clone()));
+                    in_path.pop();
+                }
+            }
+        }
+        in_path.pop();
+    }
+}
+
 /// What is wrong with `output`: an original value of an element `found` removed or replaced in
-/// `input` (the File Meta Information if `meta`) that is left among its values, where no element
-/// kept in `input` holds it.
+/// `input` (the File Meta Information if `meta`), as [`refine`] finds them, that is left among
+/// its values, where no element kept in `input` holds it.
 fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'_>) -> Vec<String> {
-    let gone: Vec<&Change> = found
-        .iter()
-        .filter(|change| change.meta == meta && change.kind != ChangeKind::Inserted)
-        .filter(|change| {
-            // Appended to, its earlier values kept on purpose (PS3.15 §E.1.1).
-            !matches!(
-                change.path.steps().first(),
-                Some(PathStep::Tag(tag)) if *tag == tags::DEIDENTIFICATION_METHOD
-                    || *tag == tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE
-            )
-        })
-        .collect();
+    let (gone, written) = refine(found, meta, input, output);
     let mut originals = Vec::new();
-    for change in &gone {
-        if let Some(element) = find(input, change.path.steps()) {
+    for path in &gone {
+        if let Some(element) = find(input, path.steps()) {
             let mut values = Vec::new();
             element_text(element, &mut values);
             originals.extend(
                 values
                     .split(|&b| b == 0)
                     .filter(|value| value.len() >= 4)
-                    .map(|value| (change.path.to_string(), value.to_vec())),
+                    .map(|value| (path.to_string(), value.to_vec())),
             );
         }
     }
@@ -761,16 +1409,12 @@ fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'
     }
     let mut kept = Vec::new();
     kept_text(input, &mut Vec::new(), &gone, &mut kept);
-    let written: Vec<&Change> = found
-        .iter()
-        .filter(|change| change.meta == meta && change.kind != ChangeKind::Removed)
-        .collect();
     let mut left = Vec::new();
     left_text(output, &mut Vec::new(), &written, &mut left);
     // What the edit wrote, value by value: a replacement must not be an original.
     let mut new_values = BTreeSet::new();
-    for change in &written {
-        if let Some(element) = find(output, change.path.steps()) {
+    for path in &written {
+        if let Some(element) = find(output, path.steps()) {
             let mut values = Vec::new();
             element_text(element, &mut values);
             for value in values.split(|&b| b == 0) {
@@ -794,7 +1438,7 @@ fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'
             let mut problem = String::new();
             let _ = write!(
                 problem,
-                "de-identification: the original value of {path}, {:?}, is left",
+                "the original value of {path}, {:?}, is left",
                 String::from_utf8_lossy(&value)
             );
             problems.push(problem);
@@ -804,13 +1448,10 @@ fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'
 }
 
 /// The values of `set`, at `path`, of the elements not among `gone`, nor inside one.
-fn kept_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, gone: &[&Change], out: &mut Vec<u8>) {
+fn kept_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, gone: &[TagPath], out: &mut Vec<u8>) {
     for element in set {
         path.push(PathStep::Tag(element.tag));
-        if !gone
-            .iter()
-            .any(|change| change.path.steps() == path.as_slice())
-        {
+        if !gone.iter().any(|gone| gone.steps() == path.as_slice()) {
             if let Value::Sequence(items) = &element.value {
                 for (index, item) in items.iter().enumerate() {
                     path.push(PathStep::Item(index));
@@ -830,7 +1471,7 @@ fn kept_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, gone: &[&Change], out:
 /// `written`, which are new — dummies and UIDs, among whose digits a short original can turn up
 /// by chance, each compared whole with the originals instead — and the De-identification Method
 /// (0012,0063) and its Code Sequence (0012,0064), which name the profile.
-fn left_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, written: &[&Change], out: &mut Vec<u8>) {
+fn left_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, written: &[TagPath], out: &mut Vec<u8>) {
     for element in set {
         if path.is_empty()
             && (element.tag == tags::DEIDENTIFICATION_METHOD
@@ -841,7 +1482,7 @@ fn left_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, written: &[&Change], o
         path.push(PathStep::Tag(element.tag));
         let new = written
             .iter()
-            .any(|change| path.starts_with(change.path.steps()));
+            .any(|written| path.starts_with(written.steps()));
         if let Value::Sequence(items) = &element.value {
             for (index, item) in items.iter().enumerate() {
                 path.push(PathStep::Item(index));
@@ -867,11 +1508,20 @@ mod tests {
     use std::path::Path;
 
     use dcmkit_core::{Tag, Vr};
-    use dcmkit_dictionary::tags;
-    use dcmkit_object::{DataElement, Dataset};
-    use dcmkit_parser::ReadOptions;
+    use dcmkit_deid::{Deidentifier, Options, Profile, ProfileOption};
+    use dcmkit_dictionary::{tags, uids};
+    use dcmkit_encoding::TransferSyntax;
+    use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
+    use dcmkit_parser::{EditOptions, ReadOptions, WriteOptions, write_file};
 
-    use super::{Run, by_rule, same_values};
+    use dcmkit_edit_oracle::{Change, ChangeKind};
+    use dcmkit_parser::{PathStep, TagPath};
+
+    use super::{
+        ContentCheck, ContentCount, Run, align, by_rule, by_rule_in, remains, same_values,
+    };
+
+    const STRUCTURED: Options = Options::NONE.with(ProfileOption::CleanStructuredContent);
 
     /// The seeds, each with whether it is a bare data set.
     fn seeds() -> Vec<(String, Vec<u8>, bool)> {
@@ -887,20 +1537,311 @@ mod tests {
             .collect()
     }
 
+    /// A Content Item of `value_type` named by the concept `(scheme, value)`, holding `text` in
+    /// `tag`, if any.
+    fn item(
+        value_type: &str,
+        concept: (&str, &str),
+        value: Option<(Tag, &str)>,
+    ) -> Dataset<'static> {
+        let mut name = Dataset::new();
+        name.set_str(tags::CODE_VALUE, concept.1).unwrap();
+        name.set_str(tags::CODING_SCHEME_DESIGNATOR, concept.0)
+            .unwrap();
+        name.set_str(tags::CODE_MEANING, "a concept meaning")
+            .unwrap();
+        let mut item = Dataset::new();
+        item.set_str(tags::RELATIONSHIP_TYPE, "CONTAINS").unwrap();
+        item.set_str(tags::VALUE_TYPE, value_type).unwrap();
+        item.set_sequence(tags::CONCEPT_NAME_CODE_SEQUENCE, vec![name])
+            .unwrap();
+        if let Some((tag, value)) = value {
+            if tag == tags::UID {
+                item.set_uid(tag, value).unwrap();
+            } else {
+                item.set_str(tag, value).unwrap();
+            }
+        }
+        item
+    }
+
+    /// Subject UID (DCM 121028), a UIDREF that Table E.3.4-1 removes.
+    fn subject_uid(uid: &str) -> Dataset<'static> {
+        item("UIDREF", ("DCM", "121028"), Some((tags::UID, uid)))
+    }
+
+    /// A TEXT Content Item the table does not list.
+    fn note(text: &str) -> Dataset<'static> {
+        item("TEXT", ("99TEST", "NOTE"), Some((tags::TEXT_VALUE, text)))
+    }
+
+    /// A data set whose Content Sequence holds `content`.
+    fn tree(content: Vec<Dataset<'static>>) -> Dataset<'static> {
+        let mut set = Dataset::new();
+        set.set_sequence(tags::CONTENT_SEQUENCE, content).unwrap();
+        set
+    }
+
+    /// A SCOORD Content Item the table does not list: its Graphic Data (0070,0022), of VR FL, is
+    /// one the Basic Profile keeps inside a Content Sequence it gives dummies (`D`).
+    fn scoord() -> Dataset<'static> {
+        let mut item = item("SCOORD", ("99TEST", "OUTLINE"), None);
+        item.set_str(tags::GRAPHIC_TYPE, "POINT").unwrap();
+        let point: Vec<u8> = [12.5f32, 7.25]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        item.insert(DataElement::bytes(tags::GRAPHIC_DATA, Vr::Fl, point));
+        item
+    }
+
+    /// A Comprehensive SR file, in Explicit VR Little Endian, whose content Table E.3.4-1 acts
+    /// on: Content Items it removes (`X`) and gives dummies (`D`), among others it does not list,
+    /// nested in a CONTAINER, and in an Acquisition Context Sequence.
+    fn report() -> Vec<u8> {
+        let mut set = Dataset::new();
+        set.set_uid(tags::SOP_CLASS_UID, uids::COMPREHENSIVE_SR_STORAGE)
+            .unwrap();
+        set.set_uid(tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.2.1125.1")
+            .unwrap();
+        set.set_str(tags::PATIENT_ID, "PAT-0001").unwrap();
+        set.set_str(tags::VALUE_TYPE, "CONTAINER").unwrap();
+        let mut finding = item("CONTAINER", ("99TEST", "FINDING"), None);
+        finding
+            .set_sequence(
+                tags::CONTENT_SEQUENCE,
+                vec![
+                    item(
+                        "TEXT",
+                        ("DCM", "121022"),
+                        Some((tags::TEXT_VALUE, "ACC-1717")),
+                    ),
+                    note("seen in the left lobe"),
+                    item(
+                        "PNAME",
+                        ("DCM", "121008"),
+                        Some((tags::PERSON_NAME, "Doe^Jane")),
+                    ),
+                ],
+            )
+            .unwrap();
+        set.set_sequence(
+            tags::CONTENT_SEQUENCE,
+            vec![
+                subject_uid("1.2.826.0.1.3680043.2.1125.9"),
+                finding,
+                note("no change since the last study"),
+                scoord(),
+            ],
+        )
+        .unwrap();
+        set.set_sequence(
+            tags::ACQUISITION_CONTEXT_SEQUENCE,
+            vec![
+                note("supine"),
+                item(
+                    "TEXT",
+                    ("DCM", "121020"),
+                    Some((tags::TEXT_VALUE, "PLACER-42")),
+                ),
+            ],
+        )
+        .unwrap();
+        let file = DicomFile::new(FileMeta::new(Dataset::new()), set);
+        write_file(
+            &file,
+            TransferSyntax::ExplicitVrLittleEndian,
+            WriteOptions::new(),
+        )
+        .unwrap()
+    }
+
     /// The check by the rule table alone finds an input left as it is: what it reads is not the
     /// decisions under test.
     #[test]
     fn the_rule_check_finds_a_file_not_de_identified() {
-        let found = seeds()
-            .iter()
-            .filter(|(_, bytes, raw)| {
-                let read = ReadOptions::new().with_allow_raw(*raw);
-                by_rule(bytes, bytes, read)
-                    .iter()
-                    .any(|problem| problem.contains("keeps its original value"))
-            })
-            .count();
-        assert!(found > 0, "no seed left as it is is found");
+        for options in [Options::NONE, STRUCTURED] {
+            let found = seeds()
+                .iter()
+                .filter(|(_, bytes, raw)| {
+                    let read = ReadOptions::new().with_allow_raw(*raw);
+                    by_rule(bytes, bytes, read, options, None)
+                        .0
+                        .iter()
+                        .any(|problem| problem.contains("keeps its original value"))
+                })
+                .count();
+            assert!(found > 0, "no seed left as it is is found");
+        }
+    }
+
+    /// A count of Content Items.
+    fn counted(cleaned: usize, kept: usize) -> ContentCount {
+        ContentCount { cleaned, kept }
+    }
+
+    /// Person Observer Name (DCM 121008), a PNAME that Table E.3.4-1 gives a dummy.
+    fn observer(name: &str) -> Dataset<'static> {
+        item("PNAME", ("DCM", "121008"), Some((tags::PERSON_NAME, name)))
+    }
+
+    /// The check by Table E.3.4-1 alone finds a Content Item it lists with `X` left, whatever its
+    /// value, and one listed with `D` whose value is kept, at any depth; and counts one removed,
+    /// or given another value, and one it does not list kept with its value where the Basic
+    /// Profile's reference does not keep it.
+    #[test]
+    fn the_content_rule_check_finds_a_listed_concept_left() {
+        let check_against = |before: &Dataset<'_>, after: &Dataset<'_>, basic: &Dataset<'_>| {
+            let mut check = ContentCheck::new(STRUCTURED);
+            check.by_content_rule(before, after, Some(basic), false, &mut Vec::new());
+            (check.problems, check.count)
+        };
+        // A reference without the items: the Basic Profile keeps none of them.
+        let check = |before: &Dataset<'_>, after: &Dataset<'_>| {
+            check_against(before, after, &Dataset::new())
+        };
+        let uid = "1.2.826.0.1.3680043.2.1125.9";
+        let input = tree(vec![subject_uid(uid), observer("Doe^Jane"), note("kept")]);
+        let (problems, count) = check(&input, &input);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("Subject UID"), "{problems:?}");
+        assert!(problems[0].contains("remains"), "{problems:?}");
+        assert!(problems[1].contains("Person Observer Name"), "{problems:?}");
+        assert!(
+            problems[1].contains("keeps its original value"),
+            "{problems:?}"
+        );
+        assert_eq!(count, counted(0, 1));
+        // The Basic Profile keeping the note too: not counted.
+        assert_eq!(check_against(&input, &input, &input).1, counted(0, 0));
+
+        // Removed, and given another name.
+        let cleaned = tree(vec![observer("Roe^Richard"), note("kept")]);
+        assert_eq!(check(&input, &cleaned), (vec![], counted(2, 1)));
+        // An item under `X` left with another value, or without one, is left all the same.
+        let other = tree(vec![
+            subject_uid("2.25.1"),
+            observer("Roe^Richard"),
+            note("x"),
+        ]);
+        let (problems, count) = check(&input, &other);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("remains"), "{problems:?}");
+        assert_eq!(count, counted(1, 0));
+        let empty = tree(vec![item("UIDREF", ("DCM", "121028"), None)]);
+        let (problems, _) = check(&empty, &empty);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("remains"), "{problems:?}");
+
+        // Without the option, the content trees are not gone into.
+        let mut basic = ContentCheck::new(Options::NONE);
+        basic.by_content_rule(&input, &input, None, false, &mut Vec::new());
+        assert_eq!((basic.problems.len(), basic.count), (0, counted(0, 0)));
+
+        // Nested in a CONTAINER the table does not list, after an item removed.
+        let mut container = item("CONTAINER", ("99TEST", "FINDING"), None);
+        container
+            .set_sequence(tags::CONTENT_SEQUENCE, vec![subject_uid(uid)])
+            .unwrap();
+        let nested = tree(vec![subject_uid(uid), container]);
+        let mut left = nested.clone();
+        left.remove_item(tags::CONTENT_SEQUENCE, 0).unwrap();
+        let (problems, count) = check(&nested, &left);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("(0040,A730)[1].(0040,A730)[0]"),
+            "{problems:?}"
+        );
+        assert_eq!(count, counted(1, 0));
+
+        // The note's text is not what pairs it; the Subject UID left as the note removed.
+        let input = tree(vec![subject_uid(uid), note("kept")]);
+        let (problems, _) = check(&input, &tree(vec![note("other")]));
+        assert_eq!(problems, Vec::<String>::new());
+        let (problems, _) = check(&input, &tree(vec![subject_uid(uid)]));
+        assert!(problems[0].contains("remains"), "{problems:?}");
+        // Items left that are not those of the input, some removed.
+        let more = tree(vec![note("x"), note("y"), note("z")]);
+        let (problems, _) = check(&input, &more);
+        assert!(
+            problems[0].contains("not those of the input"),
+            "{problems:?}"
+        );
+    }
+
+    /// A sequence the oracle finds replaced whole, items of it removed, is compared item by item:
+    /// what an item left kept is not an original left, a removed item's value is.
+    #[test]
+    fn a_sequence_with_items_removed_is_compared_item_by_item() {
+        let uid = "1.2.826.0.1.3680043.2.1125.9";
+        let input = tree(vec![subject_uid(uid), note("kept as it was")]);
+        let found = [Change {
+            path: TagPath::new(vec![PathStep::Tag(tags::CONTENT_SEQUENCE)]),
+            meta: false,
+            kind: ChangeKind::Replaced,
+        }];
+        let left = tree(vec![note("kept as it was")]);
+        assert_eq!(remains(&found, false, &input, &left), Vec::<String>::new());
+        let leaked = tree(vec![note(uid)]);
+        let problems = remains(&found, false, &input, &leaked);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("(0040,A730)[0].(0040,A124)"),
+            "{problems:?}"
+        );
+    }
+
+    /// The E.1-1 check pairs the items of a sequence that grew, such as the De-identification
+    /// Method Code Sequence appended to, in order, and finds those of one that lost items but
+    /// does not keep the rest in order.
+    #[test]
+    fn the_rule_check_pairs_items_added_or_removed() {
+        let check = |before: &Dataset<'_>, after: &Dataset<'_>| {
+            let mut problems = Vec::new();
+            by_rule_in(before, after, STRUCTURED, &mut Vec::new(), &mut problems);
+            problems
+        };
+        let input = tree(vec![note("a"), subject_uid("2.25.1")]);
+        let mut grown = input.clone();
+        grown
+            .set_sequence(
+                tags::CONTENT_SEQUENCE,
+                vec![note("a"), subject_uid("2.25.2"), note("b")],
+            )
+            .unwrap();
+        assert_eq!(check(&input, &grown), Vec::<String>::new());
+        let swapped = tree(vec![subject_uid("2.25.2")]);
+        assert_eq!(check(&input, &swapped), Vec::<String>::new());
+        let other = tree(vec![item("TEXT", ("99TEST", "OTHER"), None)]);
+        let problems = check(&input, &other);
+        assert!(
+            problems[0].contains("not those of the input"),
+            "{problems:?}"
+        );
+    }
+
+    /// Items left are paired with their originals in order, by what identifies a Content Item.
+    #[test]
+    fn items_left_are_paired_with_their_originals() {
+        let a = note("a");
+        let b = subject_uid("1.2.3.4");
+        assert_eq!(
+            align(&[a.clone(), b.clone()], &[b.clone(), a.clone()]),
+            Some(vec![Some(0), Some(1)])
+        );
+        assert_eq!(
+            align(&[b.clone(), a.clone(), b.clone()], &[note("x")]),
+            Some(vec![None, Some(0), None])
+        );
+        assert_eq!(
+            align(&[a.clone(), a.clone()], std::slice::from_ref(&a)),
+            Some(vec![Some(0), None])
+        );
+        assert_eq!(
+            align(&[a.clone(), b.clone()], &[b.clone(), a.clone(), a.clone()]),
+            None
+        );
+        assert_eq!(align(&[a.clone(), a], &[b]), None);
     }
 
     /// The comparison of values with the in-memory path finds a value that differs, one missing,
@@ -930,19 +1871,66 @@ mod tests {
         assert_eq!(problems.len(), 3, "{problems:?}");
     }
 
-    /// Every fuzzer seed is de-identified through the edit, a bare one as a bare data set, and
-    /// passes every check.
+    /// Every fuzzer seed, and an SR whose content Table E.3.4-1 acts on, is de-identified
+    /// through the edit, a bare one as a bare data set, and passes every check, in both runs.
     #[test]
     fn every_seed_passes() {
-        let mut run = Run::default();
-        for (id, bytes, raw) in seeds() {
-            let problems = run.check(&id, &bytes, raw);
-            assert!(problems.is_empty(), "{id}: {problems:?}");
+        let mut files = seeds();
+        assert!(!files.is_empty(), "no seeds: run `cargo xtask fuzz-seeds`");
+        files.push(("a report".into(), report(), false));
+        for mut run in [Run::default(), Run::clean_structured_content()] {
+            for (id, bytes, raw) in &files {
+                let problems = run.check(id, bytes, *raw);
+                assert!(problems.is_empty(), "{id}: {problems:?}");
+            }
+            assert_eq!(run.deidentified, files.len());
+            assert_eq!(run.vacuous(), Vec::<String>::new());
         }
-        assert!(
-            run.deidentified > 0,
-            "no seeds: run `cargo xtask fuzz-seeds`"
-        );
-        assert_eq!(run.vacuous(), Vec::<String>::new());
+        let mut run = Run::clean_structured_content();
+        let problems = run.check("a report", &report(), false);
+        assert!(problems.is_empty(), "{problems:?}");
+        // Subject UID, Accession Number and Placer Number removed, Person Observer Name given a
+        // dummy; the three notes kept.
+        assert_eq!(run.content, counted(4, 3));
+    }
+
+    /// A run with the option that keeps no Content Item with its value is vacuous: it cleaned no
+    /// content tree. So is what the Basic Profile alone makes of one, though it keeps a SCOORD's
+    /// Graphic Data as it was: the count is against the Basic Profile's own output.
+    #[test]
+    fn a_run_cleaning_no_content_is_vacuous() {
+        let mut run = Run::clean_structured_content();
+        for (id, bytes, raw) in seeds() {
+            assert_eq!(run.check(&id, &bytes, raw), Vec::<String>::new(), "{id}");
+        }
+        let vacuous = run.vacuous();
+        assert_eq!(vacuous.len(), 1, "{vacuous:?}");
+        assert!(vacuous[0].contains("no Content Item kept"), "{vacuous:?}");
+
+        let input = report();
+        let read = ReadOptions::new();
+        let basic = Deidentifier::new(Profile::BASIC)
+            .deidentify_bytes(&input, &read, &EditOptions::new())
+            .unwrap();
+        let graphic = |bytes: &[u8]| {
+            let file = dcmkit_parser::read_file(bytes).unwrap();
+            let Some(DataElement {
+                value: Value::Sequence(items),
+                ..
+            }) = file.dataset.get(tags::CONTENT_SEQUENCE)
+            else {
+                panic!("a Content Sequence");
+            };
+            items[3]
+                .get(tags::GRAPHIC_DATA)
+                .unwrap()
+                .value
+                .clone()
+                .into_owned()
+        };
+        assert_eq!(graphic(&basic), graphic(&input), "kept in a `D` sequence");
+        let mut reference = Deidentifier::new(Profile::BASIC);
+        let (_, count) = by_rule(&input, &basic, read, STRUCTURED, Some(&mut reference));
+        assert_eq!(count.kept, 0, "{count:?}");
     }
 }
