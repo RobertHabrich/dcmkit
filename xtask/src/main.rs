@@ -2,8 +2,8 @@
 //!
 //! Commands:
 //! - `codegen [--check]` — generate `dcmkit-dictionary` tables (the context groups of PS3.16
-//!   among them), `dcmkit-iod`'s IOD tables and `dcmkit-deid`'s de-identification tables from the
-//!   vendored standard under `standard/`, and
+//!   and the Value Types of PS3.3 among them), `dcmkit-iod`'s IOD tables and `dcmkit-deid`'s
+//!   de-identification tables from the vendored standard under `standard/`, and
 //!   `dcmkit-object`'s character-set tables from the vendored Unicode mapping files. With
 //!   `--check`, fails if the checked-in output is not what would be generated.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
@@ -36,6 +36,7 @@ mod gb18030;
 mod iod;
 mod lint;
 mod multibyte;
+mod value_type;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

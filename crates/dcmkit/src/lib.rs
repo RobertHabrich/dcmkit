@@ -12,7 +12,7 @@
 //! | Module | Crate | What it holds |
 //! |--------|-------|---------------|
 //! | [`core`] | `dcmkit-core` | Primitives: tags (`Tag`), Value Representations (`Vr`), UIDs |
-//! | [`dictionary`] | `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`); the context groups of PS3.16 the library uses (`cid::DEIDENTIFICATION_METHOD`) |
+//! | [`dictionary`] | `dcmkit-dictionary` | The data dictionary of PS3.6: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`); the context groups of PS3.16 the library uses (`cid::DEIDENTIFICATION_METHOD`); the Value Types of SR Content Items (`sr::ValueType`) |
 //! | [`encoding`] | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
 //! | [`object`] | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
 //! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file`, `read_for_edit` |

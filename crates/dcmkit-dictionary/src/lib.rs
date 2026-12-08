@@ -1,7 +1,8 @@
 //! The DICOM data dictionary: the registry of data elements from PS3.6 §6 (Table 6-1), §7
 //! (Table 7-1, File Meta Information) and §8 (Table 8-1, directory structuring elements), and
-//! the registry of UIDs from PS3.6 Annex A (Table A-1); and, in [`cid`], the context groups of
-//! PS3.16 Annex B that the library uses.
+//! the registry of UIDs from PS3.6 Annex A (Table A-1); in [`cid`], the context groups of
+//! PS3.16 Annex B that the library uses; and, in [`sr`], the Value Types of the Content Items of
+//! structured content (PS3.3 §C.17.3.2.1).
 //!
 //! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
 //! `dcmkit::dictionary`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
@@ -45,6 +46,7 @@
 pub mod cid;
 mod generated;
 mod private;
+pub mod sr;
 mod uid;
 mod vm;
 

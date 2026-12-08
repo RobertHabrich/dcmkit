@@ -80,6 +80,9 @@ pub(crate) struct Output {
     pub tables: String,
     /// `UNPARSED.md`.
     pub report: String,
+    /// `dcmkit-dictionary`'s `value_types.rs`, from PS3.3 Table C.17.3-7 (see
+    /// [`crate::value_type`]), which this reads as it has PS3.3 parsed.
+    pub value_types: String,
     /// One line for the codegen summary.
     pub summary: String,
 }
@@ -93,6 +96,7 @@ pub(crate) fn render(
     let part04 = read(&edition_dir.join("part04.xml"))?;
     let doc03 = parse(&part03, edition_dir, "part03.xml", edition)?;
     let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
+    let value_types = crate::value_type::render(&doc03, edition)?;
     let mut generator = Generator::new(&doc03);
     generator.vrs.clone_from(&dict.vrs);
     let sop_rows = generator.read_sop_tables(&doc04)?;
@@ -117,6 +121,7 @@ pub(crate) fn render(
     Ok(Output {
         tables,
         report,
+        value_types,
         summary,
     })
 }
