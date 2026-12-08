@@ -29,8 +29,9 @@ decisions, and the agents do the rest:
 The owner talks only to the main session, never to the agents. `<base>` is the commit the task
 starts from, `<branch>` the issue's branch name `<type>/<issue>-<slug>`.
 
-1. **Start.** Check that no PR of an earlier task is still open and that the issue's dependencies
-   are closed. Run `git fetch origin`. `<base>` is `origin/main` (`git rev-parse`), or the tip of
+1. **Start.** Check that no PR of an earlier task of this session is still open and that the
+   issue's dependencies are closed (or, under `/orchestrate`, that the brief says which open PR to
+   start from). Run `git fetch origin`. `<base>` is `origin/main` (`git rev-parse`), or the tip of
    `<branch>` when a decision for the issue is already committed there (an ADR). Start one
    `implementer` in an isolated worktree; the brief gives the issue number, `<branch>`, `<base>` as
    a SHA, and the main checkout's conformance corpus cache as `CORPUS_DIR` (a worktree has a
@@ -127,6 +128,7 @@ the PR's body, so the record of how the change was made and reviewed stays on Gi
 - **Spec changes** to a requirement's statement, acceptance, or citation.
 - **Process changes** like this file's.
 
-One implementer at a time. The first task through this workflow is its pilot: record its effort,
-review findings, and friction here, as the earlier project did, before running implementers in
-parallel.
+One implementer per session. Several tasks run in parallel only as separate sessions, one issue
+each, started and cleaned up by `/orchestrate` ([skill](../skills/orchestrate/SKILL.md)). That
+skill picks issues that don't share a crate with work in flight, chooses each session's model,
+and archives a session once its PR has merged.

@@ -55,8 +55,11 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
     it first (`gh pr merge <n> --disable-auto`), and arm it again once the change is pushed and
     you agree.
   - Checks red: auto-merge waits, and Claude fixes them first (Auto-fix wakes it).
-  - No new task starts while a task's PR is open; at the start of your next message Claude checks
-    whether it merged and finishes the after-merge steps below.
+  - A session starts no new task while its own task's PR is open; at the start of your next
+    message Claude checks whether it merged and finishes the after-merge steps below. Tasks run
+    in parallel only as separate sessions under `/orchestrate`
+    ([skill](../../.claude/skills/orchestrate/SKILL.md)), which keeps them to files that don't
+    overlap.
   - **Dependabot's PRs** (action pins) merge by the same rule, after a review of the bump: each
     SHA resolves to its tag, and the release notes of a major bump are read; then Claude arms
     auto-merge on them.
