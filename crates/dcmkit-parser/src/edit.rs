@@ -377,8 +377,10 @@ pub enum EditError {
 /// first elements, and must be Implicit VR Little Endian, Explicit VR Little Endian or Explicit VR
 /// Big Endian, exactly one of them, or the input is refused with
 /// [`ParseError::UnrecognizedEncoding`]. Leading group-0002 elements, as some such files have, are
-/// its File Meta Information, which the `*_meta` edits edit, in the encoding inferred for them;
-/// without them those edits are refused with [`EditError::NotFound`]. The data set after them is
+/// its File Meta Information, which the `*_meta` edits edit; without them those edits are refused
+/// with [`EditError::NotFound`]. It ends, and is encoded, as a Part-10 file's does, damaged or not
+/// (above), and only where no end is found so, at the first element of another group, in the
+/// encoding inferred for them. The data set after them is
 /// in the transfer syntax their Transfer Syntax UID (0002,0010) names, else in the one inferred
 /// from its own first elements, as the reader reads it. [`edit_file_with`] can give the transfer
 /// syntax where nothing names it ([`EditOptions::transfer_syntax`]). The output is not checked
@@ -693,18 +695,21 @@ impl Layout {
         if !read.allow_raw {
             return Self::part10(bytes, given);
         }
-        let inferred = match recognize(&mut SliceSource::new(bytes), true) {
+        let (inferred, located) = match recognize(&mut SliceSource::new(bytes), true) {
             Ok(Format::Part10(_)) => return Self::part10(bytes, given),
-            Ok(Format::Raw(inferred)) => Some(inferred),
-            Err(ParseError::UnrecognizedEncoding { .. }) if given.is_some() => None,
+            Ok(Format::Raw(inferred)) => (Some(inferred), None),
+            // Led by File Meta Information found as a Part-10 file's is, as the reader finds it.
+            Ok(Format::RawMeta(extent)) => (Some(extent.encoding), Some(extent.end)),
+            Err(ParseError::UnrecognizedEncoding { .. }) if given.is_some() => (None, None),
             Err(error) => return Err(error),
         };
         // The first elements are in the encoding inferred, else in the one given; of a deflated
         // one, nothing before the data set is readable (PS3.5 Annex A.5).
         let first = inferred.or_else(|| given.filter(|ts| !ts.is_deflated()));
-        let meta_end = match first {
-            Some(first) => raw::meta_group_len(&mut SliceSource::new(bytes), first)?,
-            None => 0,
+        let meta_end = match (located, first) {
+            (Some(end), _) => end,
+            (None, Some(first)) => raw::meta_group_len(&mut SliceSource::new(bytes), first)?,
+            (None, None) => 0,
         };
         Ok(Self {
             meta: first.filter(|_| meta_end > 0).map(|first| (0, first)),
@@ -740,7 +745,7 @@ impl Layout {
             });
         }
         // As the reader finds it.
-        let extent = meta::locate(&mut SliceSource::new(bytes))?;
+        let extent = meta::locate(&mut SliceSource::new(bytes), META_START)?;
         Ok(Self {
             meta: Some((META_START, extent.encoding)),
             meta_end: extent.end,

@@ -190,12 +190,17 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
 /// as some such files have, becomes the File Meta Information, and a transfer syntax it names is
 /// the one the data set is read in; otherwise the reader adds a Transfer Syntax UID (0002,0010)
 /// naming the encoding it inferred for the data set, so that [`FileMeta::transfer_syntax`] names
-/// the data set's transfer syntax whatever the input was.
+/// the data set's transfer syntax whatever the input was. That group ends, and is encoded, as the
+/// File Meta Information of a Part-10 file does (REQ-PARSE-0017): where its Group Length
+/// (0002,0000) says, or, damaged — that Group Length wrong or missing, the group in Implicit VR —
+/// at the first element of another group, read so with the same conformance warning; its
+/// encoding is the one inferred.
 ///
 /// # Errors
 /// Those of [`read_file`], and, for a bare data set,
 /// [`ParseError::UnrecognizedEncoding`] if its first elements do not read as a data set in
-/// exactly one of the three encodings — as garbage does not in any.
+/// exactly one of the three encodings — as garbage does not in any — and, with
+/// [`ReadOptions::strict`], [`ParseError::NonConformant`] for a damaged leading File Meta group.
 ///
 /// # Examples
 /// ```
@@ -423,17 +428,23 @@ fn read_source_recovering<'a, S: Source<'a>>(
     })
 }
 
-/// How input is read: as a Part-10 file, with this File Preamble, or as a bare data set in the
-/// encoding inferred from its first elements.
+/// How input is read: as a Part-10 file, with this File Preamble, or as a bare data set: led by
+/// File Meta Information that ends, in the encoding found, as [`meta::locate`] finds it, or else
+/// in the encoding inferred from its first elements.
 #[derive(Debug, Clone, Copy)]
 enum Format {
     Part10([u8; PREAMBLE_LEN]),
     Raw(TransferSyntax),
+    RawMeta(meta::MetaExtent),
 }
 
 /// Recognizes `source`, at its start, as DICOM: a Part-10 file if it has the `DICM` magic after
-/// its File Preamble, and otherwise, if `allow_raw`, a bare data set whose encoding its first
-/// elements show. Anything else is no DICOM input at all. The position stays at the start.
+/// its File Preamble, and otherwise, if `allow_raw`, a bare data set. One led by group 0002 is led
+/// by File Meta Information, which ends, and is encoded, as that of a Part-10 file
+/// ([`meta::locate`], REQ-PARSE-0017): where its Group Length (0002,0000) says, or else, damaged,
+/// at the first element of another group; one whose group 0002 has no end so found, or that is
+/// not led by group 0002, is in the encoding its first elements show. Anything else is no DICOM
+/// input at all. The position stays at the start.
 fn recognize<'a, S: Source<'a>>(source: &mut S, allow_raw: bool) -> Result<Format, ParseError> {
     let mut head = [0; MAGIC_END];
     let whole_head = source
@@ -442,9 +453,23 @@ fn recognize<'a, S: Source<'a>>(source: &mut S, allow_raw: bool) -> Result<Forma
     if whole_head && let Some((preamble, b"DICM")) = head.split_first_chunk::<PREAMBLE_LEN>() {
         Ok(Format::Part10(*preamble))
     } else if allow_raw {
-        raw::infer(source)?
-            .map(Format::Raw)
-            .ok_or(ParseError::UnrecognizedEncoding { offset: 0 })
+        let located = if meta::led_by_meta_group(source, 0)? {
+            match meta::locate(source, 0) {
+                Ok(extent) => Some(extent),
+                // A failure of the source says nothing about the input.
+                Err(error @ ParseError::Io { .. }) => return Err(error),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        source.seek_to(0).map_err(|error| io_error(0, &error))?;
+        match located {
+            Some(extent) => Ok(Format::RawMeta(extent)),
+            None => raw::infer(source)?
+                .map(Format::Raw)
+                .ok_or(ParseError::UnrecognizedEncoding { offset: 0 }),
+        }
     } else if !whole_head {
         Err(ParseError::Truncated {
             offset: source.end(),
@@ -474,7 +499,7 @@ fn read_part10<'a, S: Source<'a>>(
     // Input that ends before a first header is cut short, not damaged.
     let room = source.end().saturating_sub(META_START) >= HEADER_LEN;
     let works_around = !decoder.strict || decoder.recovering;
-    let located = (room && works_around).then(|| meta::locate(source));
+    let located = (room && works_around).then(|| meta::locate(source, META_START));
     let read_meta = match located {
         Some(Ok(extent)) if let Some(damage) = extent.damage => {
             read_damaged_meta(source, extent, damage, decoder)
@@ -542,15 +567,7 @@ fn read_damaged_meta<'a, S: Source<'a>>(
     decoder: &mut Decoder,
 ) -> Result<(FileMeta<'a>, u64), Stopped<FileMeta<'a>>> {
     let input = Stream::input(source.end());
-    if decoder.strict {
-        let path = TagPath::new(vec![PathStep::Tag(damage.tag)]);
-        let error = ParseError::NonConformant(damage);
-        decoder
-            .diagnostics
-            .push(Diagnostic::of(&error, path, input));
-    } else {
-        decoder.warnings.push(damage);
-    }
+    decoder.meta_damage(damage, input);
     // Every length was checked against the input while the end was found.
     let meta_bytes = source
         .read_range(META_START, extent.end - META_START)
@@ -598,8 +615,8 @@ fn read_declared_meta<'a, S: Source<'a>>(
     };
     tag_read.map_err(|error| at_group_length(io_error(META_START, &error)))?;
     let missing_group_length = || ParseError::MissingGroupLength { offset: META_START };
-    let (group_length_tag, group_length) =
-        meta::read_group_length(source).map_err(|error| at_group_length(error.at(META_START)))?;
+    let (group_length_tag, group_length) = meta::read_group_length(source, META_START)
+        .map_err(|error| at_group_length(error.at(META_START)))?;
     if group_length_tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
         return Err(at_group_length(missing_group_length()));
     }
@@ -691,6 +708,18 @@ impl Decoder {
         }
     }
 
+    /// Takes the departure of a damaged File Meta Information from PS3.10 §7.1, read past: a
+    /// warning, or with [`ReadOptions::strict`] a diagnostic of the recovering read.
+    fn meta_damage(&mut self, damage: ConformanceWarning, input: Stream) {
+        if self.strict {
+            let path = TagPath::new(vec![PathStep::Tag(damage.tag)]);
+            let error = ParseError::NonConformant(damage);
+            self.diagnostics.push(Diagnostic::of(&error, path, input));
+        } else {
+            self.warnings.push(damage);
+        }
+    }
+
     /// Reads `source`, recognized as `format`.
     fn read<'a, S: Source<'a>>(
         &mut self,
@@ -699,7 +728,8 @@ impl Decoder {
     ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
         match format {
             Format::Part10(preamble) => read_part10(source, preamble, self),
-            Format::Raw(inferred) => raw::read_raw(source, inferred, self),
+            Format::Raw(inferred) => raw::read_raw(source, inferred, None, self),
+            Format::RawMeta(extent) => raw::read_raw(source, extent.encoding, Some(extent), self),
         }
     }
 
