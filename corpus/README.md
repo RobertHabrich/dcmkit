@@ -171,9 +171,12 @@ the trial, so that the check cannot pass by checking nothing.
 ## De-identification
 
 Every file is also de-identified through the minimal-change edit (`Deidentifier::deidentify_bytes`,
-REQ-DEID-0005), by one `Deidentifier` with the Basic Profile across the whole corpus, as one run
-(a file listed `read = "raw"` as a bare data set; one whose File Meta Information names no
-transfer syntax given the one the reader infers, as for the edits). Of each output:
+REQ-DEID-0005), in two runs across the whole corpus, each one `Deidentifier` with a mapping of its
+own: by the Basic Profile, and by the Basic Profile with the Clean Structured Content Option
+(PS3.15 §E.3.4), which keeps the content trees of a Content Sequence, an Acquisition Context
+Sequence and a Specimen Preparation Sequence and cleans them Content Item by Content Item (a file
+listed `read = "raw"` as a bare data set; one whose File Meta Information names no transfer syntax
+given the one the reader infers, as for the edits). Of each output:
 
 - the edit oracle (`changes`) finds it to be the input with only some elements removed,
   replaced or inserted and the lengths enclosing them adjusted, every other byte, defects
@@ -181,15 +184,25 @@ transfer syntax given the one the reader infers, as for the edits). Of each outp
   (`deidentify_file`, run after the edit with the same mapping, so the same replacements)
   changes, with the values it gives, File Meta Information included, Group Lengths aside;
 - by PS3.15 Table E.1-1 alone, input and output read anew (`read_file_recovering`): no element
-  whose Basic Profile action is `X` remains at any depth, private elements included, and none
-  whose action replaces or empties it (`U`, `Z`, `D`, `C`, or a combined code) holds its
-  original value;
+  whose action under the run's options is `X` remains at any depth, private elements included,
+  and none whose action replaces or empties it (`U`, `Z`, `D`, `C`, or a combined code) holds its
+  original value; under the option, the three sequences it cleans are gone through item by item;
+- with the option, by PS3.15 Table E.3.4-1 alone (`content_rules_for`, not the cleaner's code):
+  no Content Item of those trees whose concept name and Value Type the table lists with an
+  action other than `K` keeps its original value — under `X` it is gone, under another action
+  it is gone or its value differs; a run that keeps no Content Item the table does not list with
+  its value where the Basic Profile alone, run in memory beside it as a reference, does not keep
+  it fails, so that the option cannot pass untried (under the Basic Profile a Content Sequence
+  is `D`: its items stay, coded and numeric values such as a SCOORD's Graphic Data with them);
 - no original value of a removed or replaced attribute — of a character-string VR, UI or UN,
   4 bytes or more without padding — is a value the edit wrote, nor is left among the other values
   of the output unless a kept attribute held it too (De-identification Method and its Code
   Sequence aside, which a de-identification appends to);
 - across the corpus, each UID replaced maps to one replacement and no two to the same, so that
   relationships between instances survive.
+
+Where Content Items were removed, the items left are paired with their originals in order, by
+their Relationship Type, Value Type and concept name, which no row of Table E.1-1 changes.
 
 A refusal passes only for a file `REFUSED` in `corpus/harness/src/deid.rs` lists, with the
 `DeidError` variant and the reason: the DICOMDIRs, which are rebuilt from the de-identified files
