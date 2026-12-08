@@ -21,7 +21,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dcmkit-iod` | IOD, module and macro tables (PS3.3) and SOP Class → IOD mapping (PS3.4), generated from the vendored standard |
 | `crates/dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (PS3.3, PS3.5 §7.4), with findings by rule, severity and tag path, as JSON too |
 | `crates/dcmkit-deid` | De-identification of data sets by the Basic Application Level Confidentiality Profile and its attribute-level options (PS3.15 Annex E), with replacements consistent across a run and the method recorded (CID 7050); the profile's actions (Table E.1-1) and the safe private attributes (Table E.3.10-1), generated from the vendored standard |
-| `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes |
+| `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes, `dcmkit validate` validates files against the IOD of their SOP Class |
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
@@ -168,6 +168,17 @@ nothing for the other targets. The new file declares this library as its
 implementation and has a zero File Preamble. A bare data set is read only with `--raw`; the
 encapsulated transfer syntaxes are refused, as source and as target, since converting them means
 compressing or decompressing Pixel Data. Nothing is written when reading or converting fails.
+
+`dcmkit validate` validates files against the IOD of their SOP Class (`dcmkit::validate`): the
+presence of attributes by type, the VR, VM and format of each value, and the Enumerated Values
+and Defined Terms of the IOD's modules. It prints per file the findings by rule, severity and tag
+path, or with `--format json` one JSON array of the reports, and exits with 1 when any finding is
+an error or a file cannot be read:
+
+```bash
+cargo run -p dcmkit-cli -- validate path/to/file.dcm
+cargo run -p dcmkit-cli -- validate --format json --max-findings 100 a.dcm b.dcm
+```
 
 ## Reading metadata without the bulk values
 

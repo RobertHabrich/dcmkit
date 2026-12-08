@@ -73,6 +73,10 @@ The rest of this guide takes those steps one at a time:
 - [Writing and transcoding](writing.md): `write_file` and its options, converting between
   transfer syntaxes, and editing a file without rewriting it.
 - [The DICOM JSON Model](json.md): encoding and decoding PS3.18 Annex F.
+- [Validation](validation.md): checking a data set against the IOD of its SOP Class, and the
+  findings.
+- [Validating from the command line](validate-command.md): `dcmkit validate`, its text and
+  JSON output, and its exit status.
 - [Error handling](errors.md): the error types, their offsets and stable codes.
 
 The API documentation (`cargo doc --open`) has the details of every item; this guide shows how
@@ -83,10 +87,13 @@ they fit together.
 The `dcmkit` command carries the tools built on the library as subcommands: `dcmkit dump` lists
 a file's elements (`--format json` prints the DICOM JSON Model, `--lossless` with it keeps the VR
 of values the model cannot carry, `--raw` shows text as stored rather than decoded), and
-`dcmkit conv` converts a file between the uncompressed transfer syntaxes. `dcmkit help` lists
-them, and `dcmkit help <command>` gives the options of one.
+`dcmkit conv` converts a file between the uncompressed transfer syntaxes, and `dcmkit validate`
+validates files against the IOD of their SOP Class ([Validating from the command
+line](validate-command.md)). `dcmkit help` lists them, and `dcmkit help <command>` gives the
+options of one.
 
 ```text
 cargo run -p dcmkit-cli -- dump path/to/file.dcm
 cargo run -p dcmkit-cli -- conv --ts ExplicitVRLittleEndian in.dcm out.dcm
+cargo run -p dcmkit-cli -- validate --format json a.dcm b.dcm
 ```

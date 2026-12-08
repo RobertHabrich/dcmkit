@@ -75,6 +75,10 @@ assert_eq!(
 );
 ```
 
+On files, `dcmkit validate` prints these reports, for people or as JSON, and exits with a
+status that says whether any finding is an error: see [Validating from the command
+line](validate-command.md).
+
 ## What is checked
 
 The presence of attributes by type, in the modules the IOD requires (M) and in the conditional (C)
