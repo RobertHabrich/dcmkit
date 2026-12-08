@@ -8,20 +8,24 @@ use dcmkit_core::Tag;
 /// A departure from the encoding rules found while reading, at a byte offset in the input.
 ///
 /// Most are about one element or item; some, such as
-/// [`WarningKind::MissingDeflatePad`], are about how the data set is encoded as a whole.
-/// Lenient reading records it and goes on; strict reading fails with it instead. The validator
-/// and the tools report the same values.
+/// [`WarningKind::MissingDeflatePad`], are about how the data set is encoded as a whole, and
+/// some, such as [`WarningKind::MissingFileMetaGroupLength`], about the File Meta Information.
+/// Lenient reading records it and goes on; strict reading fails instead: with it, or, for one
+/// about the File Meta Information, with the error the departure meets when it is not worked
+/// around. The validator and the tools report the same values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ConformanceWarning {
     /// Byte offset of the tag of the element or item the warning is about — within a deflated
     /// data set, a position in the inflated stream (PS3.5 Annex A.5). For a warning about the
     /// encoding of the data set as a whole, the byte offset in the input where the departure is:
-    /// for those about a deflated data set's stream, where the stream ends in the input.
+    /// for those about a deflated data set's stream, where the stream ends in the input. For a
+    /// warning about the File Meta Information, where it starts, after the `DICM` prefix.
     pub offset: u64,
     /// That element's tag; an Item (FFFE,E000) for a fragment of encapsulated Pixel Data. For a
     /// warning about the encoding of the data set as a whole, the element that declares that
-    /// encoding: Transfer Syntax UID (0002,0010).
+    /// encoding: Transfer Syntax UID (0002,0010). For one about the File Meta Information, the
+    /// element its kind names.
     pub tag: Tag,
     /// What is wrong.
     pub kind: WarningKind,
@@ -71,6 +75,37 @@ pub enum WarningKind {
         /// included.
         length: u64,
     },
+    /// A File Meta Information whose Group Length (0002,0000) does not say where the group ends:
+    /// the group, read in Explicit VR Little Endian from its first element, does not end where
+    /// the Group Length says, which counts the bytes after its own value up to the end of the
+    /// group (PS3.10 §7.1, Table 7.1-1). The group is read up to the first element of another
+    /// group instead, and the Group Length is kept as it is.
+    ///
+    /// The warning's offset is where the File Meta Information starts, after the `DICM` prefix,
+    /// and its tag is File Meta Information Group Length (0002,0000).
+    FileMetaGroupLengthMismatch {
+        /// The value of the Group Length.
+        declared: u32,
+        /// The byte count of the group after the Group Length's value, as far as the group was
+        /// read: up to the first element of another group.
+        actual: u64,
+    },
+    /// A File Meta Information without its Group Length (0002,0000), which is Type 1 and its
+    /// first element (PS3.10 §7.1, Table 7.1-1): absent, not the first element, or without the
+    /// four bytes of a UL value. The group is read up to the first element of another group
+    /// instead, and nothing is added.
+    ///
+    /// The warning's offset is where the File Meta Information starts, after the `DICM` prefix,
+    /// and its tag is File Meta Information Group Length (0002,0000), the element missing.
+    MissingFileMetaGroupLength,
+    /// A File Meta Information encoded in Implicit VR Little Endian, where PS3.10 §7.1 has it in
+    /// Explicit VR Little Endian whatever the transfer syntax of the data set: its first element
+    /// does not read as Explicit VR. The group is read in Implicit VR Little Endian, up to the
+    /// first element of another group.
+    ///
+    /// The warning's offset is where the File Meta Information starts, after the `DICM` prefix,
+    /// and its tag that of the group's first element.
+    FileMetaNotExplicitVrLittleEndian,
 }
 
 impl fmt::Display for ConformanceWarning {
@@ -101,6 +136,22 @@ impl fmt::Display for WarningKind {
                      byte that pads a stream of odd length may follow (PS3.5 Annex A.5)"
                 )
             }
+            Self::FileMetaGroupLengthMismatch { declared, actual } => write!(
+                f,
+                "File Meta Information Group Length {declared} where the group, read up to the \
+                 first element of another group, has {actual} bytes after it \
+                 (PS3.10 §7.1, Table 7.1-1)"
+            ),
+            Self::MissingFileMetaGroupLength => write!(
+                f,
+                "File Meta Information without its Group Length (0002,0000) as its first \
+                 element (PS3.10 §7.1, Table 7.1-1)"
+            ),
+            Self::FileMetaNotExplicitVrLittleEndian => write!(
+                f,
+                "File Meta Information in Implicit VR Little Endian, where it is Explicit VR \
+                 Little Endian (PS3.10 §7.1)"
+            ),
         }
     }
 }
@@ -151,5 +202,43 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn file_meta_warnings_display_the_element_and_rule() {
+        let length = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+        let mismatch = ConformanceWarning::new(
+            132,
+            length,
+            WarningKind::FileMetaGroupLengthMismatch {
+                declared: 190,
+                actual: 204,
+            },
+        );
+        assert_eq!(
+            mismatch.to_string(),
+            format!(
+                "{length} at byte offset 132: File Meta Information Group Length 190 where the \
+                 group, read up to the first element of another group, has 204 bytes after it \
+                 (PS3.10 §7.1, Table 7.1-1)"
+            )
+        );
+        let missing = ConformanceWarning::new(132, length, WarningKind::MissingFileMetaGroupLength);
+        assert_eq!(
+            missing.to_string(),
+            format!(
+                "{length} at byte offset 132: File Meta Information without its Group Length \
+                 (0002,0000) as its first element (PS3.10 §7.1, Table 7.1-1)"
+            )
+        );
+        let implicit =
+            ConformanceWarning::new(132, length, WarningKind::FileMetaNotExplicitVrLittleEndian);
+        assert_eq!(
+            implicit.to_string(),
+            format!(
+                "{length} at byte offset 132: File Meta Information in Implicit VR Little \
+                 Endian, where it is Explicit VR Little Endian (PS3.10 §7.1)"
+            )
+        );
     }
 }
