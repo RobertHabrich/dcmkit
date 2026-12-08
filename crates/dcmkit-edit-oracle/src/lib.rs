@@ -8,7 +8,9 @@
 //! the editor takes one with `ReadOptions::allow_raw`: the same must hold of it. A file whose File
 //! Meta Information is damaged — its Group Length wrong or missing, the group in Implicit VR, no
 //! Transfer Syntax UID — is edited too, as far as the oracle finds the end of the group itself;
-//! [`damage`] makes such files of intact ones (REQ-DEID-0005).
+//! [`damage`] makes such files of intact ones (REQ-DEID-0005). So is its bare form led by that File
+//! Meta Information, which must read as the oracle lays the file out: the reader finds the end of
+//! a bare one as it does a Part-10 file's (REQ-PARSE-0017).
 //!
 //! The check does not trust the editor: it walks input and output with the token reader itself,
 //! works out which length fields enclose the edit, and compares the bytes.
@@ -19,7 +21,6 @@
 //! A check returns `Err` with what is wrong; a refusal is accepted only where the oracle works
 //! out that the editor must refuse, and for the reason it must give.
 
-use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -27,13 +28,13 @@ use std::sync::LazyLock;
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
-    ByteOrder, Length, TransferSyntax, deflate, inflate, padding_for, swap_value_bytes,
-    swap_word_size, uses_long_length_form,
+    ByteOrder, Length, TransferSyntax, deflate, inflate, padding_for, swap_word_size,
+    uses_long_length_form,
 };
 use dcmkit_object::{DataElement, Dataset, Origin, Value};
 use dcmkit_parser::{
-    Edit, EditError, EditOptions, ParseError, PathStep, ReadOptions, TagPath, Token, TokenReader,
-    edit_file, edit_file_with, read_file_recovering,
+    Edit, EditError, EditOptions, ParseError, PathStep, ReadOptions, RecoveredFile, TagPath, Token,
+    TokenReader, edit_file, edit_file_with, read_file_recovering,
 };
 
 mod changes;
@@ -87,6 +88,8 @@ pub fn is_part10(bytes: &[u8]) -> bool {
 /// A data set as the token reader yields it, with where everything is.
 #[derive(Debug)]
 struct Set {
+    /// The transfer syntax it is read in, and the byte order and VR form that follow from it.
+    ts: TransferSyntax,
     order: ByteOrder,
     implicit: bool,
     elements: Vec<Node>,
@@ -118,11 +121,34 @@ impl Set {
         self.elements.iter().find(|node| node.tag == tag)
     }
 
-    fn transfer_syntax(&self) -> TransferSyntax {
-        match (self.implicit, self.order) {
-            (true, _) => TransferSyntax::ImplicitVrLittleEndian,
-            (false, ByteOrder::BigEndian) => TransferSyntax::ExplicitVrBigEndian,
-            (false, ByteOrder::LittleEndian) => TransferSyntax::ExplicitVrLittleEndian,
+    const fn transfer_syntax(&self) -> TransferSyntax {
+        self.ts
+    }
+}
+
+/// The word size by which the value of the element `tag` of a data set in `ts`, read as `vr`, is
+/// big endian on the wire and held swapped (PS3.5 §7.3), `1` if it is not: the VR's word size
+/// for every value under Explicit VR Big Endian (PS3.5 Annex A.3), and 16-bit words whatever the
+/// VR for Pixel Data (7FE0,0010), at any depth, under GE's private Implicit VR Little Endian with
+/// big-endian Pixel Data. Worked out here, not asked of the encoding.
+fn big_endian_words(ts: TransferSyntax, tag: Tag, vr: Vr) -> usize {
+    if ts == TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData
+        && tag == tags::PIXEL_DATA
+    {
+        2
+    } else if ts == TransferSyntax::ExplicitVrBigEndian {
+        swap_word_size(vr)
+    } else {
+        1
+    }
+}
+
+/// `value` read from the wire with each `word`-byte word reversed, a trailing partial word as it
+/// is.
+fn swap_big_endian(word: usize, value: &mut [u8]) {
+    if word > 1 {
+        for unit in value.chunks_exact_mut(word) {
+            unit.reverse();
         }
     }
 }
@@ -136,16 +162,17 @@ fn offset(position: u64) -> usize {
 fn walk(bytes: &[u8], base: usize, ts: TransferSyntax) -> Set {
     let base = u64::try_from(base).expect("fits");
     let mut reader = TokenReader::with_base_offset(bytes, ts, base);
-    let order = ts.byte_order();
-    let (set, _) = read_set(&mut reader, order, !ts.is_explicit_vr());
+    let (set, _) = read_set(&mut reader, ts);
     set
 }
 
-/// Reads a data set up to the end of its item or the stream; `false` if it stops at a defect.
-fn read_set(reader: &mut TokenReader<'_>, order: ByteOrder, implicit: bool) -> (Set, bool) {
+/// Reads a data set in `ts` up to the end of its item or the stream; `false` if it stops at a
+/// defect.
+fn read_set(reader: &mut TokenReader<'_>, ts: TransferSyntax) -> (Set, bool) {
     let mut set = Set {
-        order,
-        implicit,
+        ts,
+        order: ts.byte_order(),
+        implicit: !ts.is_explicit_vr(),
         elements: Vec::new(),
         end: None,
     };
@@ -180,11 +207,13 @@ fn read_set(reader: &mut TokenReader<'_>, order: ByteOrder, implicit: bool) -> (
                 };
                 let complete = match (header.vr, header.length) {
                     (Vr::Sq, _) | (Vr::Un, Length::Undefined) => {
+                        // The items of a UN are Implicit VR Little Endian (PS3.5 §6.2.2).
                         let un = header.vr == Vr::Un;
                         let (items, end) = if un {
-                            read_items(reader, ByteOrder::LittleEndian, true, header.length)
+                            let implicit = TransferSyntax::ImplicitVrLittleEndian;
+                            read_items(reader, implicit, header.length)
                         } else {
-                            read_items(reader, order, implicit, header.length)
+                            read_items(reader, ts, header.length)
                         };
                         node.items = Some(items);
                         node.end = end;
@@ -221,8 +250,7 @@ fn read_set(reader: &mut TokenReader<'_>, order: ByteOrder, implicit: bool) -> (
 /// Reads the items of a sequence of `length`, and where it ends, if it does.
 fn read_items(
     reader: &mut TokenReader<'_>,
-    order: ByteOrder,
-    implicit: bool,
+    ts: TransferSyntax,
     length: Length,
 ) -> (Vec<Item>, Option<usize>) {
     let mut items = Vec::new();
@@ -232,7 +260,7 @@ fn read_items(
                 offset: start,
                 length: item_length,
             })) => {
-                let (set, complete) = read_set(reader, order, implicit);
+                let (set, complete) = read_set(reader, ts);
                 items.push(Item {
                     start: offset(start),
                     defined: item_length != Length::Undefined,
@@ -969,9 +997,7 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
     let span = (node.start, node.end?);
     let read_le = || {
         let mut read = stream[node.value_start..node.end.unwrap_or(node.value_start)].to_vec();
-        if place.set.order == ByteOrder::BigEndian && swap_word_size(node.vr) > 1 {
-            swap_value_bytes(node.vr, &mut read);
-        }
+        swap_big_endian(big_endian_words(place.set.ts, node.tag, node.vr), &mut read);
         read
     };
     let replace = |element| {
@@ -1201,7 +1227,11 @@ fn check_element(region: &[u8], stream: &[u8], aimed: &Aimed<'_>) -> Result<(), 
     };
     ensure_eq!(header.tag, aimed.tag);
     if let After::Value(value) = &aimed.expected {
-        let read = reader.read_value_le().map(Cow::into_owned).ok();
+        let read = reader.read_value().ok().map(|read| {
+            let mut read = read.to_vec();
+            swap_big_endian(big_endian_words(ts, header.tag, header.vr), &mut read);
+            read
+        });
         ensure_eq!(read.as_deref(), Some(&value[..]));
         ensure!(
             matches!(reader.next_token(), Ok(None)),
@@ -1255,7 +1285,8 @@ pub enum Form {
     Part10,
     /// The file without its File Preamble and `DICM` prefix and, unless `keep_meta`, without its
     /// File Meta Information: the data set alone, or led by the group-0002 elements of the File
-    /// Meta Information, which then declare its transfer syntax.
+    /// Meta Information, damaged or not, which then declare its transfer syntax, unless they name
+    /// none.
     Bare {
         /// Whether the File Meta Information is kept, as the leading group-0002 elements.
         keep_meta: bool,
@@ -1335,6 +1366,40 @@ struct Subject {
     meta: bool,
 }
 
+/// Checks that the bare form `view` read from a Part-10 file laid out as `laid`, whose data set is
+/// in `ts`, kept its File Meta Information: read as laid out, in its encoding, up to where the
+/// data set starts, which is in the transfer syntax it names, or else in the one the data set's
+/// own first elements show, which the reader adds to it.
+fn read_as_laid_out(
+    view: &Result<RecoveredFile<'_>, ParseError>,
+    laid: &Layout,
+    ts: TransferSyntax,
+) -> Result<(), Skip> {
+    let expected = (
+        Origin::Raw {
+            inferred: laid.meta_ts,
+            meta_group: true,
+            transfer_syntax_declared: laid.ts != Named::Missing,
+        },
+        Some(ts),
+    );
+    let read = match view {
+        Ok(file) => (file.file.origin, file.file.meta.transfer_syntax()),
+        Err(error) => {
+            return Err(Skip::Problem(format!(
+                "the bare form led by its File Meta Information does not read: {error}"
+            )));
+        }
+    };
+    if read != expected {
+        return Err(Skip::Problem(format!(
+            "the bare form led by its File Meta Information reads as {read:?} where {expected:?} \
+             was expected"
+        )));
+    }
+    Ok(())
+}
+
 impl Subject {
     /// `original`, injected with `seed` if given, in `form`, if it is an editable Part-10 file
     /// whose `form` the oracle can lay out; else why not.
@@ -1378,7 +1443,7 @@ impl Subject {
                 meta,
             },
             Form::Bare { keep_meta, given } => {
-                Self::bare(&bytes, meta_end, ts, keep_meta, given, meta)?
+                Self::bare(&bytes, &laid, ts, keep_meta, given, meta)?
             }
         };
         let (stream, base, end) = match (meta, subject.meta_span) {
@@ -1397,24 +1462,27 @@ impl Subject {
         Ok(subject)
     }
 
-    /// The bare form of the Part-10 file `bytes`, whose data set starts at `meta_end` in `ts`:
+    /// The bare form of the Part-10 file `bytes`, laid out as `laid`, whose data set is in `ts`:
     /// without File Meta Information unless `keep_meta`, its transfer syntax given if `given`.
     ///
-    /// Which encoding the editor must find for the first elements, and so where any File Meta
-    /// Information ends, is the reader's to say ([`read_file_recovering`], with
-    /// [`ReadOptions::allow_raw`]): a form it does not read as written — leading group-0002
-    /// elements that are not the File Meta Information, or File Meta Information whose encoding
-    /// it does not infer — is not taken. A data set whose encoding it infers is edited in that
-    /// one; one whose encoding it does not infer, and is not given, must be refused with
-    /// [`ParseError::UnrecognizedEncoding`], as the reader refuses it.
+    /// Led by its File Meta Information, the bare form must read as the oracle laid the file out
+    /// ([`read_file_recovering`], with [`ReadOptions::allow_raw`]), damaged or not, since the
+    /// reader finds the end of a bare one as it does a Part-10 file's: the group in the encoding
+    /// laid out, naming the transfer syntax laid out or, if it names none, the one inferred for the
+    /// data set alone; any other reading is a problem. Without it, which encoding the editor must
+    /// find for the first elements is the reader's to say: a data set whose encoding it infers is
+    /// edited in that one; one whose encoding it does not infer, and is not given, must be refused
+    /// with [`ParseError::UnrecognizedEncoding`], as the reader refuses it; one that begins with
+    /// group 0002 reads as led by File Meta Information, and is not taken.
     fn bare(
         bytes: &[u8],
-        meta_end: usize,
+        laid: &Layout,
         ts: TransferSyntax,
         keep_meta: bool,
         given: bool,
         meta: bool,
     ) -> Result<Self, Skip> {
+        let meta_end = laid.meta_end;
         let start = if keep_meta { META_START } else { meta_end };
         let input = bytes[start..].to_vec();
         let dataset_start = meta_end - start;
@@ -1436,28 +1504,7 @@ impl Subject {
             })
         };
         let data_ts = if keep_meta {
-            // The File Meta Information read as written: group-0002 elements in Explicit VR
-            // Little Endian (PS3.10 §7.1), declaring the data set's transfer syntax, and a data
-            // set that does not begin with group 0002 too.
-            let written = Origin::Raw {
-                inferred: TransferSyntax::ExplicitVrLittleEndian,
-                meta_group: true,
-                transfer_syntax_declared: true,
-            };
-            let as_written = view.as_ref().is_ok_and(|file| {
-                file.file.origin == written && file.file.meta.transfer_syntax() == Some(ts)
-            });
-            let group_0002_only = walk(
-                &input[..dataset_start],
-                0,
-                TransferSyntax::ExplicitVrLittleEndian,
-            )
-            .elements
-            .iter()
-            .all(|node| node.tag.group == 0x0002);
-            if !as_written || !group_0002_only || first_group(ByteOrder::LittleEndian) == Some(2) {
-                return Err("bare form not read as written".into());
-            }
+            read_as_laid_out(&view, laid, ts)?;
             ts
         } else {
             match &view {
@@ -1510,8 +1557,7 @@ impl Subject {
             read,
             options,
             meta_span: keep_meta.then_some((0, dataset_start)),
-            // Taken only as written, in Explicit VR Little Endian.
-            meta_ts: META_TS,
+            meta_ts: laid.meta_ts,
             dataset_start,
             ts: data_ts,
             stream: Vec::new(),
