@@ -366,43 +366,75 @@ fn the_items_of_sequences_are_checked_with_their_path() {
     assert!(finding.path.get(&dataset).is_some());
 }
 
+/// A Comprehensive SR content item of Value Type `value_type` (none if `None`) with Graphic
+/// Type (0070,0023) `graphic`, in the content tree of a CONTAINER.
+fn scoord_item(value_type: Option<&[u8]>, graphic: &[u8]) -> Dataset<'static> {
+    let mut item = Dataset::new();
+    item.insert(DataElement::bytes(
+        tags::RELATIONSHIP_TYPE,
+        Vr::Cs,
+        b"CONTAINS".to_vec(),
+    ));
+    if let Some(value_type) = value_type {
+        item.insert(DataElement::bytes(
+            tags::VALUE_TYPE,
+            Vr::Cs,
+            value_type.to_vec(),
+        ));
+    }
+    item.insert(DataElement::bytes(
+        tags::GRAPHIC_TYPE,
+        Vr::Cs,
+        graphic.to_vec(),
+    ));
+    let mut dataset = Dataset::new();
+    dataset.insert(DataElement::bytes(
+        tags::VALUE_TYPE,
+        Vr::Cs,
+        b"CONTAINER ".to_vec(),
+    ));
+    dataset.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, vec![item]));
+    dataset
+}
+
 #[test]
-fn alternative_macros_of_an_sr_content_item_accept_a_value_of_either() {
+fn an_sr_content_item_is_checked_against_the_macro_of_its_value_type() {
     // Covers: REQ-VAL-0006
     // The content item of a Comprehensive SR includes the Spatial Coordinates Macro (PS3.3
-    // Table C.18.6-1) and the 3D Spatial Coordinates Macro (Table C.18.9-1) by its Value Type,
-    // a condition the tables do not keep (#248): Graphic Type (0070,0023) is a value of one or
-    // the other. CIRCLE is a 2D one only.
-    let item = |graphic: &[u8]| {
-        let mut item = Dataset::new();
-        item.insert(DataElement::bytes(
-            tags::RELATIONSHIP_TYPE,
-            Vr::Cs,
-            b"CONTAINS".to_vec(),
-        ));
-        item.insert(DataElement::bytes(
-            tags::VALUE_TYPE,
-            Vr::Cs,
-            b"SCOORD".to_vec(),
-        ));
-        item.insert(DataElement::bytes(
-            tags::GRAPHIC_TYPE,
-            Vr::Cs,
-            graphic.to_vec(),
-        ));
-        let mut dataset = Dataset::new();
-        dataset.insert(DataElement::bytes(
-            tags::VALUE_TYPE,
-            Vr::Cs,
-            b"CONTAINER ".to_vec(),
-        ));
-        dataset.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, vec![item]));
-        dataset
-    };
+    // Table C.18.6-1) "if and only if Value Type (0040,A040) is SCOORD", and the 3D Spatial
+    // Coordinates Macro (Table C.18.9-1) if it is SCOORD3D (Table C.17-5). CIRCLE is a 2D
+    // Graphic Type (0070,0023) only, ELLIPSOID a 3D one only.
     let sr = uids::COMPREHENSIVE_SR_STORAGE;
-    assert_eq!(enums(sr, &item(b"CIRCLE")), []);
-    assert_eq!(enums(sr, &item(b"ELLIPSOID ")), []);
-    let found = enums(sr, &item(b"SQUARE"));
+    assert_eq!(enums(sr, &scoord_item(Some(b"SCOORD"), b"CIRCLE")), []);
+    assert_eq!(
+        enums(sr, &scoord_item(Some(b"SCOORD3D"), b"ELLIPSOID ")),
+        []
+    );
+    for (value_type, graphic, table) in [
+        (&b"SCOORD"[..], &b"ELLIPSOID "[..], "C.18.6-1"),
+        (b"SCOORD3D", b"CIRCLE", "C.18.9-1"),
+    ] {
+        let found = enums(sr, &scoord_item(Some(value_type), graphic));
+        let [finding] = &found[..] else {
+            panic!("one finding: {found:#?}");
+        };
+        assert_eq!(finding.rule, Rule::NotEnumeratedValue);
+        assert_eq!(finding.path.to_string(), "(0040,A730)[0]/(0070,0023)");
+        assert!(finding.message.contains(table), "{}", finding.message);
+    }
+    // Neither macro applies to a TEXT content item.
+    assert_eq!(enums(sr, &scoord_item(Some(b"TEXT"), b"SQUARE")), []);
+}
+
+#[test]
+fn alternative_macros_of_an_sr_content_item_of_unknown_value_type_accept_a_value_of_either() {
+    // Covers: REQ-VAL-0006
+    // Without a Value Type (0040,A040), which of the 2D and 3D Spatial Coordinates Macros
+    // applies is not known: Graphic Type (0070,0023) is a value of one or the other.
+    let sr = uids::COMPREHENSIVE_SR_STORAGE;
+    assert_eq!(enums(sr, &scoord_item(None, b"CIRCLE")), []);
+    assert_eq!(enums(sr, &scoord_item(None, b"ELLIPSOID ")), []);
+    let found = enums(sr, &scoord_item(None, b"SQUARE"));
     let [finding] = &found[..] else {
         panic!("one finding: {found:#?}");
     };

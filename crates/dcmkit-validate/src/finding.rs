@@ -134,7 +134,10 @@ pub enum Rule {
     /// A Type 2 attribute is absent (PS3.5 §7.4.3).
     TypeTwoAbsent = 103,
     /// A Type 1C or 2C attribute is absent and its condition was not evaluated, so whether it is
-    /// required is not known (PS3.5 §7.4.2, §7.4.4).
+    /// required is not known (PS3.5 §7.4.2, §7.4.4); or an attribute of Type 1, 1C, 2 or 2C is
+    /// absent whose macro is included under a condition (PS3.3 §5.4) that was not evaluated,
+    /// being of no form the validator reads, or depending on what is not known, such as an absent
+    /// Value Type (0040,A040).
     UnverifiedCondition = 104,
     /// A Conditional module is absent and its condition was not evaluated, so whether it is
     /// required is not known (PS3.3 §A.1.3.2).
@@ -270,7 +273,7 @@ impl Rule {
             Self::SopClassMismatch => "PS3.10 §7.1",
             Self::TypeOneAbsent | Self::TypeOneEmpty => "PS3.5 §7.4.1",
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
-            Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4",
+            Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4; PS3.3 §5.4",
             Self::UnverifiedModuleCondition => "PS3.3 §A.1.3.2",
             Self::VrMismatch | Self::LengthNotMultiple | Self::ValueTooLong | Self::LegacyForm => {
                 "PS3.5 §6.2"

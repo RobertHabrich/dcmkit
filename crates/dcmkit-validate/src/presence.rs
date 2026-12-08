@@ -32,6 +32,22 @@
 //! The items of a sequence that is present are checked against the rows of the table that
 //! describe them, recursively, whatever the sequence's own type (§7.4.6).
 //!
+//! A macro a table includes under a condition (PS3.3 §5.4; [`dcmkit_iod::Inclusion::condition`])
+//! is checked by what the condition gives on the data set or item the inclusion is in
+//! ([`condition`](crate::condition) reads its few forms):
+//! - it holds: the macro is checked as any other;
+//! - it does not hold: the macro is skipped, its attributes' presence and values alike. A macro
+//!   present although its condition does not hold is not reported;
+//! - it is not known: an absent attribute of the macro of Type 1, 1C, 2 or 2C is reported as
+//!   [`Rule::UnverifiedCondition`], quoting the inclusion's condition; a present one is checked as
+//!   any other, a Type 1 without a value being [`Rule::TypeOneEmpty`], and so are the items of a
+//!   sequence that is present.
+//!
+//! Of nested conditional inclusions, one whose condition does not hold skips what it includes;
+//! otherwise one whose condition is not known makes what it includes uncertain. A content item of
+//! a Structured Report is so checked against the Document Content Macro (PS3.3 Table C.17-5) when
+//! it is by-value, and against the macro of its Value Type (0040,A040) alone.
+//!
 //! An attribute some modules of the IOD list more than once (the same attribute in two modules,
 //! or one sequence whose items two modules describe) is reported once per path. That is a policy
 //! of this validator, not a rule of the standard: the strictest finding wins (the most serious,
@@ -40,16 +56,17 @@
 //!
 //! The walk checks the values of the attributes it meets against their rows' Enumerated Values and
 //! Defined Terms too ([`enumerated`](crate::enumerated), REQ-VAL-0006), once the walk of the module
-//! is done: an attribute two rows of the module describe in the same data set or item is one of
-//! alternatives the tables do not keep the conditions of (#248), whose value need be in the lists
-//! of one row only. A Conditional or User Option module that holds only attributes other modules
-//! of the IOD list too does not count as present (above), so neither its presence nor its values
-//! are checked. Beyond those that share all with Mandatory modules, seven module uses are so left
-//! unchecked, presence and lists, until conditions are evaluated: the X-Ray Filtration Module (U)
-//! in the DX, MG and IO IODs; the Enhanced Contrast/Bolus Module (U) in the Legacy Converted
-//! Enhanced CT and MR Image IODs; and the RT Beams and RT Ion Beams Salvage Record Modules (C) in
-//! the RT Beams and RT Ion Beams Treatment Record IODs, whose Type 1 attributes, such as Primary
-//! Dosimeter Unit (300A,00B3) and Treatment Session Beam Sequence (3008,0020), go unchecked too.
+//! is done: an attribute that rows under inclusions of unknown condition describe in the same data
+//! set or item is one of alternatives, whose value need be in the lists of one of those rows only
+//! (see [`Walk::flush_values`]). A Conditional or User Option module that holds only attributes
+//! other modules of the IOD list too does not count as present (above), so neither its presence
+//! nor its values are checked. Beyond those that share all with Mandatory modules, seven module
+//! uses are so left unchecked, presence and lists, as module conditions are not evaluated: the
+//! X-Ray Filtration Module (U) in the DX, MG and IO IODs; the Enhanced Contrast/Bolus Module (U)
+//! in the Legacy Converted Enhanced CT and MR Image IODs; and the RT Beams and RT Ion Beams Salvage
+//! Record Modules (C) in the RT Beams and RT Ion Beams Treatment Record IODs, whose Type 1
+//! attributes, such as Primary Dosimeter Unit (300A,00B3) and Treatment Session Beam Sequence
+//! (3008,0020), go unchecked too.
 //!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
@@ -58,10 +75,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
-use dcmkit_iod::{Attribute, AttributeType, Entry, Iod, Macro, Module, Usage, ValueSet};
+use dcmkit_iod::{Attribute, AttributeType, Entry, Inclusion, Iod, Macro, Module, Usage, ValueSet};
 use dcmkit_object::{DataElement, Dataset, split_values};
 
 use crate::collect::{AttributeKey, Collector};
+use crate::condition::{self, Truth};
 use crate::enumerated::{self, Breach};
 use crate::finding::{Finding, PathStep, Rule, TagPath};
 
@@ -115,7 +133,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                 items: Vec::new(),
                 pending: Vec::new(),
             };
-            walk.entries(module.entries, dataset, delta, None, &mut Vec::new());
+            walk.entries(module.entries, dataset, delta, None, &mut Vec::new(), None);
             walk.flush_values();
         }
     }
@@ -140,6 +158,8 @@ struct Pending<'d, 'a> {
     lists: &'static [ValueSet],
     /// The macro whose row it is, `None` for the module's.
     from: Option<&'static Macro>,
+    /// Whether the row is under an inclusion whose condition is not known.
+    uncertain: bool,
     path: Vec<PathStep>,
 }
 
@@ -147,7 +167,13 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
     /// Checks `dataset`, the item that `self.items` leads to, against `entries`, the rows of the
     /// macro `from` (`None`: of the module). `delta` is added to the group of repeating-group
     /// attributes; `included` the macros being expanded at this level, whose inclusion inside
-    /// themselves is skipped.
+    /// themselves is skipped; `uncertain` the innermost inclusion around the rows whose
+    /// condition is not known, if any.
+    ///
+    /// The condition of an inclusion is evaluated on `dataset` ([`condition::evaluate`]): the
+    /// macro of one that does not hold is skipped, its attributes' presence and values alike;
+    /// the rows of one that is not known are checked as uncertain ([`attribute`](Self::attribute)),
+    /// and so are those of every inclusion inside them.
     fn entries(
         &mut self,
         entries: &'static [Entry],
@@ -155,24 +181,36 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         delta: u16,
         from: Option<&'static Macro>,
         included: &mut Vec<&'static Macro>,
+        uncertain: Option<&'static Inclusion>,
     ) {
         for entry in entries {
             if self.found.is_truncated() {
                 return;
             }
             match entry {
-                Entry::Attribute(attribute) => self.attribute(attribute, dataset, delta, from),
+                Entry::Attribute(attribute) => {
+                    self.attribute(attribute, dataset, delta, from, uncertain);
+                }
                 Entry::Include(inclusion) => {
                     let table = inclusion.table;
                     if included.contains(&table) {
                         continue;
                     }
-                    // Deferred (#248): the condition of an inclusion ("Include … if and only if
-                    // Value Type (0040,A040) is CODE", PS3.3 Table C.17-5) is not evaluated yet,
-                    // so its attributes are checked as if it held: SR content items get findings
-                    // for the attributes of value types they are not.
+                    let uncertain =
+                        match inclusion.condition.map(|c| condition::evaluate(c, dataset)) {
+                            None | Some(Truth::True) => uncertain,
+                            Some(Truth::False) => continue,
+                            Some(Truth::Unknown) => Some(inclusion),
+                        };
                     included.push(table);
-                    self.entries(table.entries, dataset, delta, Some(table), included);
+                    self.entries(
+                        table.entries,
+                        dataset,
+                        delta,
+                        Some(table),
+                        included,
+                        uncertain,
+                    );
                     included.pop();
                 }
             }
@@ -181,20 +219,26 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
 
     /// Checks one attribute of `dataset`, a row of the macro `from` (`None`: of the module): its
     /// presence, its values against the row's value lists, and the items of the sequence it is,
-    /// if it is one.
+    /// if it is one. `uncertain` is the inclusion around the row whose condition is not known,
+    /// if any: absent, the attribute is then an unverified condition whatever its type, but for
+    /// Type 3; present, it is checked as any other.
     fn attribute(
         &mut self,
         attribute: &'static Attribute,
         dataset: &'d Dataset<'a>,
         delta: u16,
         from: Option<&'static Macro>,
+        uncertain: Option<&'static Inclusion>,
     ) {
         let tag = in_group(attribute.tag, delta);
         let element = dataset.get(tag);
         let rule = match (attribute.kind, element) {
-            (AttributeType::One, None) => Some(Rule::TypeOneAbsent),
-            (AttributeType::Two, None) => Some(Rule::TypeTwoAbsent),
-            (AttributeType::OneC | AttributeType::TwoC, None) => Some(Rule::UnverifiedCondition),
+            (AttributeType::One, None) if uncertain.is_none() => Some(Rule::TypeOneAbsent),
+            (AttributeType::Two, None) if uncertain.is_none() => Some(Rule::TypeTwoAbsent),
+            (
+                AttributeType::One | AttributeType::OneC | AttributeType::Two | AttributeType::TwoC,
+                None,
+            ) => Some(Rule::UnverifiedCondition),
             (AttributeType::One | AttributeType::OneC, Some(element)) if is_empty(element) => {
                 Some(Rule::TypeOneEmpty)
             }
@@ -208,7 +252,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
                 key,
                 rule,
                 module,
-                || message(module, rule, attribute, tag, element),
+                || message(module, rule, attribute, tag, element, uncertain),
                 || {
                     items
                         .iter()
@@ -220,7 +264,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         }
 
         if let Some(element) = element {
-            self.values(attribute, tag, element, from);
+            self.values(attribute, tag, element, from, uncertain.is_some());
         }
 
         let Some(sequence) = element.and_then(DataElement::items) else {
@@ -235,21 +279,23 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             }
             self.items.push((tag, index, None));
             // Repeating groups are top-level; macros expanded around the sequence start over in
-            // its items, where a recursive macro (the content tree of an SR) goes on.
-            self.entries(attribute.items, item, 0, from, &mut Vec::new());
+            // its items, where a recursive macro (the content tree of an SR) goes on. An item of
+            // a sequence that is there is checked whatever the inclusion the sequence is in.
+            self.entries(attribute.items, item, 0, from, &mut Vec::new(), None);
             self.items.pop();
         }
     }
 
     /// Keeps `element`, the attribute `attribute` at `tag`, a row of the macro `from` or of the
-    /// module, to check its values against the row's lists once the walk is done
-    /// ([`flush_values`](Self::flush_values)).
+    /// module, `uncertain` if under an inclusion whose condition is not known, to check its
+    /// values against the row's lists once the walk is done ([`flush_values`](Self::flush_values)).
     fn values(
         &mut self,
         attribute: &'static Attribute,
         tag: Tag,
         element: &'d DataElement<'a>,
         from: Option<&'static Macro>,
+        uncertain: bool,
     ) {
         if attribute.values.is_empty() {
             return;
@@ -267,17 +313,20 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             element,
             lists: attribute.values,
             from,
+            uncertain,
             path,
         });
     }
 
     /// Checks the values of the elements kept by [`values`](Self::values) (REQ-VAL-0006).
     ///
-    /// An element that several rows of the module's walk describe in the same data set or item
-    /// is one the table lists more than once at one level, which it does only for alternatives
-    /// whose conditions the tables do not keep (the macros of the value types of an SR content
-    /// item, PS3.3 Table C.17-5; #248): a rule is reported only if the values breach it against
-    /// the lists of each such row, about the first.
+    /// A row the walk met under inclusions that hold applies: each rule its lists' breach is
+    /// reported. Rows under an inclusion whose condition is not known may not apply, and may be
+    /// alternatives, one of which does: of the macros of the value types of an SR content item
+    /// whose Value Type (0040,A040) is not known (PS3.3 Table C.17-5), the 2D and the 3D Spatial
+    /// Coordinates Macros both describe Graphic Type (0070,0023). Of an element that such rows
+    /// describe in the same data set or item, a rule is reported only if the values breach it
+    /// against the lists of each, about the first.
     fn flush_values(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         // The rows of each element, grouped in one pass, in the order the elements were met.
@@ -292,45 +341,54 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
                 rows.push(entry);
             }
         }
-        let module = self.module;
         for (key, rows) in groups {
-            let breaches: Vec<Vec<Breach>> = rows
-                .iter()
-                .map(|row| {
-                    let owner = match row.from {
-                        Some(table) => format!("the {} (PS3.3 Table {})", table.name, table.table),
-                        None => format!("the {} (PS3.3 §{})", module.name, module.section),
-                    };
-                    enumerated::breaches(row.tag, row.element, row.lists, &owner)
-                })
-                .collect();
-            let Some((first, others)) = breaches.split_first() else {
-                continue;
-            };
-            let Some(row) = rows.first() else {
+            let (uncertain, certain): (Vec<&Pending<'_, '_>>, Vec<&Pending<'_, '_>>) =
+                rows.into_iter().partition(|row| row.uncertain);
+            for row in certain {
+                for breach in self.breaches(row) {
+                    self.report(key, row, &breach);
+                }
+            }
+            let breaches: Vec<Vec<Breach>> =
+                uncertain.iter().map(|row| self.breaches(row)).collect();
+            let (Some((first, others)), Some(row)) = (breaches.split_first(), uncertain.first())
+            else {
                 continue;
             };
             for breach in first {
-                if !others
+                if others
                     .iter()
                     .all(|other| other.iter().any(|b| b.rule == breach.rule))
                 {
-                    continue;
+                    self.report(key, row, breach);
                 }
-                let what = describe(row.tag);
-                self.found.value(
-                    key,
-                    breach.rule,
-                    module,
-                    || match breach.count {
-                        0 | 1 => format!("{what}: {}", breach.message),
-                        2 => format!("{what}: {}; and 1 more value", breach.message),
-                        more => format!("{what}: {}; and {} more values", breach.message, more - 1),
-                    },
-                    || row.path.iter().copied().collect(),
-                );
             }
         }
+    }
+
+    /// The breaches of the values of `row`'s element of its lists.
+    fn breaches(&self, row: &Pending<'_, '_>) -> Vec<Breach> {
+        let owner = match row.from {
+            Some(table) => format!("the {} (PS3.3 Table {})", table.name, table.table),
+            None => format!("the {} (PS3.3 §{})", self.module.name, self.module.section),
+        };
+        enumerated::breaches(row.tag, row.element, row.lists, &owner)
+    }
+
+    /// Reports `breach`, of the element of `row` at `key`.
+    fn report(&mut self, key: AttributeKey, row: &Pending<'_, '_>, breach: &Breach) {
+        let what = describe(row.tag);
+        self.found.value(
+            key,
+            breach.rule,
+            self.module,
+            || match breach.count {
+                0 | 1 => format!("{what}: {}", breach.message),
+                2 => format!("{what}: {}; and 1 more value", breach.message),
+                more => format!("{what}: {}; and {} more values", breach.message, more - 1),
+            },
+            || row.path.iter().copied().collect(),
+        );
     }
 
     /// The collector's number of the item the walk is in, `None` at the top level: each item of
@@ -352,6 +410,7 @@ fn message(
     attribute: &Attribute,
     tag: Tag,
     element: Option<&DataElement<'_>>,
+    uncertain: Option<&Inclusion>,
 ) -> String {
     let what = format!(
         "{}, Type {} in the {},",
@@ -370,11 +429,23 @@ fn message(
                 format!("{what} {empty}")
             }
         }
-        Rule::UnverifiedCondition => match attribute.condition {
-            Some(condition) => {
+        Rule::UnverifiedCondition => match (uncertain, attribute.condition) {
+            (Some(inclusion), own) => {
+                let table = inclusion.table;
+                let condition = inclusion.condition.unwrap_or_default();
+                let own = own.map_or_else(String::new, |own| {
+                    format!(" Its own condition was not evaluated: {own}")
+                });
+                format!(
+                    "{what} is absent; the {} (PS3.3 Table {}) is included under a condition \
+                     not known to hold: {condition}{own}",
+                    table.name, table.table
+                )
+            }
+            (None, Some(condition)) => {
                 format!("{what} is absent; its condition was not evaluated: {condition}")
             }
-            None => format!(
+            (None, None) => format!(
                 "{what} is absent; its condition, which the tables do not give, was not \
                  evaluated"
             ),

@@ -28,6 +28,14 @@
 //! a Type 1 attribute absent or empty, a Type 2 attribute absent. The conditions of Type 1C and
 //! 2C attributes and of Conditional modules are the standard's text, not evaluated: an absent
 //! conditional attribute or module is reported as an unverified condition, of severity info. The
+//! conditions of macro inclusions (PS3.3 §5.4), such as "Include Table C.18.2-1 … if and only if
+//! Value Type (0040,A040) is CODE." (PS3.3 Table C.17-5), are evaluated where they are of a form
+//! the validator reads: a macro whose condition does not hold is not checked, presence or
+//! values; one whose condition is not known has its absent attributes, but for Type 3, reported
+//! as unverified conditions, and its present ones checked. The Image Pixel Description Macro of
+//! the Image Pixel Module is checked by this validator's policy: it is required unless the data
+//! set is STOW-RS metadata with its bulk pixel data apart (PS3.3 Table C.7-11a), which a data set
+//! validated here never is. The
 //! data set holds a Conditional or User Option module, by this validator's policy, when it holds
 //! an attribute of the module that no other module of the IOD lists: Rows (0028,0010), say, which
 //! the Image Pixel and the Floating Point Image Pixel Modules both list, says nothing about which
@@ -37,13 +45,6 @@
 //!
 //! An attribute that several modules of the IOD list is reported once, with the strictest
 //! finding: a policy of this validator, not a rule of the standard.
-//!
-//! **Known limitation:** the tables have lost the condition of a macro inclusion whose condition
-//! is in its own row, such as "Include Table C.18.2-1 … if and only if Value Type (0040,A040) is
-//! CODE" (PS3.3 Table C.17-5): the attributes of such a macro are checked as if the inclusion
-//! held. Each content item of a Structured Report so gets false findings for the attributes of
-//! the value types it is not, such as Concept Code Sequence (0040,A168) as Type 1. Modelling
-//! those conditions is #248.
 //!
 //! The Value Representation and Value Multiplicity of every data element, nested items included,
 //! against the data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6), whatever the IOD lists and whether
@@ -81,8 +82,9 @@
 //! (see `src/generated/UNPARSED.md` of `dcmkit-iod`). By this validator's policy, a Conditional or
 //! User Option module that holds only attributes other modules of the IOD list too is not held,
 //! so its lists are not checked; and an attribute that two rows of one module describe in the
-//! same data set or item (the macros of the value types of an SR content item, whose conditions
-//! the tables do not keep) is reported only if its value breaches the lists of each.
+//! same data set or item under macro inclusions whose conditions are not known (the macros of the
+//! value types of an SR content item without a Value Type) is reported only if its value
+//! breaches the lists of each.
 //!
 //! Not checked yet: an attribute of a module the IOD does not include.
 //!
@@ -120,6 +122,7 @@
 //! ```
 
 mod collect;
+mod condition;
 mod enumerated;
 mod finding;
 mod json;

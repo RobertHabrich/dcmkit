@@ -108,6 +108,18 @@ attribute absent. The conditions of Type 1C and 2C attributes and of conditional
 standard's prose and are not evaluated yet: an absent conditional attribute or module is reported
 with severity `Info`, as an unverified condition.
 
+The conditions of macro inclusions (PS3.3 §5.4) are evaluated where the validator reads them:
+"if and only if Value Type (0040,A040) is CODE." in the Document Content Macro of a Structured
+Report (PS3.3 Table C.17-5), the by-value inclusion of that macro in a content item (Table
+C.17-6), and "Required if Graphic Filled (0070,0024) equals Y." (Table C.10-5), say. A macro whose
+condition does not hold is not checked; so a CODE content item is checked against the Code macro,
+and not against the macros of the other value types. A macro whose condition is not known, as of
+a content item without a Value Type, has its absent attributes reported as unverified conditions,
+quoting the condition, and its present ones checked. The Image Pixel Description Macro, with Rows
+(0028,0010) and the like, is required unless the data set is STOW-RS metadata whose compressed
+pixel data is apart (Table C.7-11a): by a policy of the validator, a data set it validates never
+is.
+
 The Value Representation (VR) and Value Multiplicity (VM) of every data element, nested sequence
 items included, against the data dictionary of PS3.6, whatever the IOD lists:
 
@@ -227,25 +239,17 @@ Two policies of the validator, not rules of the standard, keep false findings ou
 or user option module counts as present only by an attribute no other module of the IOD lists,
 and is otherwise checked neither for its attributes nor for their lists: the Image Pixel, the
 Floating Point and the Double Floating Point Image Pixel Modules share Rows (0028,0010) and Bits
-Allocated (0028,0100), and only the one whose pixel data is there applies. Until conditions are
-evaluated, that leaves a few modules unchecked, presence and lists, where every attribute of
-theirs is another module's too: the X-Ray Filtration Module in the DX, MG and IO IODs, the
-Enhanced Contrast/Bolus Module in the Legacy Converted Enhanced CT and MR Image IODs, and the RT
-Beams and RT Ion Beams Salvage Record Modules, Type 1 content included, in the two Treatment
-Record IODs. And an
-attribute two rows of one module describe in the same data set or item, as the 2D and the 3D
-Spatial Coordinates Macros of an SR content item both describe Graphic Type (0070,0023), is
-reported only if its value breaches the lists of each: the tables have lost which of the two the
-content item's Value Type selects (see the known limitation below).
+Allocated (0028,0100), and only the one whose pixel data is there applies. As the conditions of
+modules are not evaluated, that leaves a few modules unchecked, presence and lists, where every
+attribute of theirs is another module's too: the X-Ray Filtration Module in the DX, MG and IO
+IODs, the Enhanced Contrast/Bolus Module in the Legacy Converted Enhanced CT and MR Image IODs,
+and the RT Beams and RT Ion Beams Salvage Record Modules, Type 1 content included, in the two
+Treatment Record IODs. And an attribute that two macros of unknown condition describe in the same
+data set or item, as the 2D and the 3D Spatial Coordinates Macros both describe Graphic Type
+(0070,0023) in an SR content item without a Value Type, is reported only if its value breaches
+the lists of each: one of them may be the one that applies.
 
 By the presence checks, an attribute that several modules of the IOD list is reported once, with
 the strictest finding (the most serious; of equal severities, Type 1 before Type 2). That is a
 policy of the validator, not a rule of the standard. The VR and VM checks report apart from it:
 an element can carry a presence finding and a `V02xx` finding both.
-
-A known limitation: the IOD tables have lost the condition of a macro inclusion whose condition
-is written in its own row, such as "Include Table C.18.2-1 … if and only if Value Type (0040,A040)
-is CODE" in PS3.3 Table C.17-5. The attributes of such a macro are checked as if it were always
-included, so each content item of a Structured Report gets false findings for the attributes of
-the value types it is not, Concept Code Sequence (0040,A168) as Type 1 among them. Modelling those
-conditions is issue #248.
