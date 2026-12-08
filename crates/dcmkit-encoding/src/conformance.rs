@@ -20,7 +20,8 @@ pub struct ConformanceWarning {
     /// data set, a position in the inflated stream (PS3.5 Annex A.5). For a warning about the
     /// encoding of the data set as a whole, the byte offset in the input where the departure is:
     /// for those about a deflated data set's stream, where the stream ends in the input. For a
-    /// warning about the File Meta Information, where it starts, after the `DICM` prefix.
+    /// warning about the File Meta Information, where it starts: after the `DICM` prefix, or at the
+    /// start of a bare data set it leads.
     pub offset: u64,
     /// That element's tag; an Item (FFFE,E000) for a fragment of encapsulated Pixel Data. For a
     /// warning about the encoding of the data set as a whole, the element that declares that
@@ -81,7 +82,8 @@ pub enum WarningKind {
     /// group (PS3.10 §7.1, Table 7.1-1). The group is read up to the first element of another
     /// group instead, and the Group Length is kept as it is.
     ///
-    /// The warning's offset is where the File Meta Information starts, after the `DICM` prefix,
+    /// The warning's offset is where the File Meta Information starts: after the `DICM` prefix,
+    /// or at the start of a bare data set it leads (REQ-PARSE-0007),
     /// and its tag is File Meta Information Group Length (0002,0000).
     FileMetaGroupLengthMismatch {
         /// The value of the Group Length.
@@ -95,7 +97,8 @@ pub enum WarningKind {
     /// four bytes of a UL value. The group is read up to the first element of another group
     /// instead, and nothing is added.
     ///
-    /// The warning's offset is where the File Meta Information starts, after the `DICM` prefix,
+    /// The warning's offset is where the File Meta Information starts: after the `DICM` prefix,
+    /// or at the start of a bare data set it leads (REQ-PARSE-0007),
     /// and its tag is File Meta Information Group Length (0002,0000), the element missing.
     MissingFileMetaGroupLength,
     /// A File Meta Information encoded in Implicit VR Little Endian, where PS3.10 §7.1 has it in
@@ -103,7 +106,8 @@ pub enum WarningKind {
     /// does not read as Explicit VR. The group is read in Implicit VR Little Endian, up to the
     /// first element of another group.
     ///
-    /// The warning's offset is where the File Meta Information starts, after the `DICM` prefix,
+    /// The warning's offset is where the File Meta Information starts: after the `DICM` prefix,
+    /// or at the start of a bare data set it leads (REQ-PARSE-0007),
     /// and its tag that of the group's first element.
     FileMetaNotExplicitVrLittleEndian,
 }

@@ -13,10 +13,11 @@ use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{
     ConformanceWarning, DecodeError, RawElement, TransferSyntax, WarningKind, encode_element,
 };
-use dcmkit_object::{DataElement, DicomFile};
+use dcmkit_object::{DataElement, DicomFile, Origin};
 use dcmkit_parser::{
-    EditError, EditOptions, ErrorCode, ParseError, PathStep, ReadOptions, TagPath, read_file,
-    read_file_from, read_file_recovering, read_file_recovering_from, read_file_with, read_for_edit,
+    EditError, EditOptions, ErrorCode, ParseError, PathStep, ReadOptions, TagPath, edit_file_with,
+    read_file, read_file_from, read_file_recovering, read_file_recovering_from, read_file_with,
+    read_for_edit,
 };
 use proptest::prelude::*;
 
@@ -558,4 +559,152 @@ proptest! {
         prop_assert_eq!(codes, vec![code(damage)]);
         prop_assert!(read_file_with(&bytes, strict).is_err());
     }
+}
+
+// ---- Bare data sets led by File Meta Information (REQ-PARSE-0007) -----------------------------
+
+/// The bare form of a test file damaged as `damage` says: without its File Preamble and `DICM`
+/// prefix, led by its File Meta Information.
+fn bare(damage: Damage) -> Vec<u8> {
+    file(damage)[DicomFile::PREAMBLE_LEN + 4..].to_vec()
+}
+
+/// The warning a lenient read of the bare form of a test file damaged as `damage` says gives:
+/// that of the Part-10 file, where the bare form starts.
+fn bare_warning(damage: Damage) -> Option<ConformanceWarning> {
+    warning(damage).map(|warning| ConformanceWarning::new(0, warning.tag, warning.kind))
+}
+
+/// The encoding of the File Meta Information of a test file damaged as `damage` says.
+fn meta_encoding(damage: Damage) -> TransferSyntax {
+    match damage {
+        Damage::Implicit | Damage::ImplicitWithoutLength => IMPLICIT,
+        _ => EXPLICIT,
+    }
+}
+
+#[test]
+fn a_bare_data_set_led_by_a_damaged_file_meta_information_reads_as_its_part10_file() {
+    // Covers: REQ-PARSE-0007, REQ-PARSE-0017
+    let raw = ReadOptions::new().with_allow_raw(true);
+    let intact = read_file(&file(Damage::Intact))
+        .expect("conformant")
+        .into_owned();
+    for damage in [Damage::Intact].into_iter().chain(DAMAGED) {
+        let bytes = bare(damage);
+        let read = read_file_with(&bytes, raw).unwrap_or_else(|e| panic!("{damage:?}: {e}"));
+        assert_eq!(read.dataset, intact.dataset, "{damage:?}");
+        // The group as the Part-10 file has it, but for a Group Length that ends it, which the
+        // Part-10 read takes for the encoding's, and a bare read keeps as an element.
+        let part10 = read_file(&file(damage)).expect("reads").into_owned();
+        let meta = read.meta.elements();
+        for element in part10.meta.elements() {
+            assert_eq!(meta.get(element.tag), Some(element), "{damage:?}");
+        }
+        let kept = usize::from(damage == Damage::Intact);
+        assert_eq!(
+            meta.len(),
+            part10.meta.elements().len() + kept,
+            "{damage:?}"
+        );
+        assert_eq!(read.meta.transfer_syntax(), Some(EXPLICIT), "{damage:?}");
+        assert_eq!(
+            read.origin,
+            Origin::Raw {
+                inferred: meta_encoding(damage),
+                meta_group: true,
+                transfer_syntax_declared: true,
+            },
+            "{damage:?}"
+        );
+        assert_eq!(
+            read.warnings,
+            Vec::from_iter(bare_warning(damage)),
+            "{damage:?}"
+        );
+        assert_eq!(
+            read_file_from(&mut Cursor::new(&bytes), raw),
+            Ok(read.into_owned()),
+            "{damage:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bare_data_set_led_by_a_damaged_file_meta_information_is_strict_as_a_part10_file() {
+    // Covers: REQ-PARSE-0007, REQ-PARSE-0017, REQ-PARSE-0012
+    let strict = ReadOptions::new().with_allow_raw(true).with_strict(true);
+    let intact = read_file(&file(Damage::Intact))
+        .expect("conformant")
+        .into_owned();
+    assert!(read_file_with(&bare(Damage::Intact), strict).is_ok());
+    for damage in DAMAGED {
+        let bytes = bare(damage);
+        let expected = bare_warning(damage).expect("damaged");
+        assert_eq!(
+            read_file_with(&bytes, strict),
+            Err(ParseError::NonConformant(expected)),
+            "{damage:?}"
+        );
+
+        let read = read_file_recovering(&bytes, strict).expect("DICOM");
+        assert!(read.is_complete(), "{damage:?}");
+        assert_eq!(read.file.dataset, intact.dataset, "{damage:?}");
+        assert!(read.file.warnings.is_empty(), "{damage:?}");
+        let [diagnostic] = &read.diagnostics[..] else {
+            panic!("{damage:?}: {:?}", read.diagnostics)
+        };
+        assert_eq!(diagnostic.code, code(damage), "{damage:?}");
+        assert_eq!(diagnostic.offset, 0, "{damage:?}");
+        assert_eq!(
+            diagnostic.path,
+            TagPath::new(vec![PathStep::Tag(expected.tag)])
+        );
+    }
+}
+
+#[test]
+fn the_reader_and_the_edit_find_the_same_end_of_a_bare_file_meta_information() {
+    // Covers: REQ-PARSE-0007, REQ-PARSE-0014
+    let raw = ReadOptions::new().with_allow_raw(true);
+    for damage in [Damage::Intact].into_iter().chain(DAMAGED) {
+        let bytes = bare(damage);
+        let read = read_file_with(&bytes, raw).expect("reads");
+        let view = read_for_edit(&bytes, &raw, &EditOptions::new()).expect("view");
+        assert_eq!(view.file.stopped_at, None, "{damage:?}");
+        assert_eq!(view.file.file.dataset, read.dataset, "{damage:?}");
+        assert_eq!(view.file.file.meta, read.meta, "{damage:?}");
+        assert_eq!(
+            edit_file_with(&bytes, &[], &raw, &EditOptions::new()),
+            Ok(bytes.clone()),
+            "{damage:?}: comes back as it was"
+        );
+    }
+}
+
+#[test]
+fn a_bare_file_meta_information_without_a_group_length_need_not_infer() {
+    // Covers: REQ-PARSE-0007
+    // Without its Group Length, the group's first element is the File Meta Information Version,
+    // OB of two bytes, whose VR and length read in Implicit VR as a 4-byte length (0x0000_424F)
+    // that the input may well hold, followed by no group-0002 tag: the first elements read in
+    // either VR form, and no encoding infers. Found as a Part-10 file's is, the group is in
+    // Explicit VR, as its first header shows.
+    let pixels = vec![0; 0x5000];
+    let mut dataset = dataset();
+    dataset.extend(encode(
+        &[RawElement::new(tags::PIXEL_DATA, Vr::Ob, &pixels[..])],
+        EXPLICIT,
+    ));
+    let uid = ui(uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    let bytes =
+        file_with(Damage::Missing, Some(&uid), &dataset)[DicomFile::PREAMBLE_LEN + 4..].to_vec();
+    let read = read_file_with(&bytes, ReadOptions::new().with_allow_raw(true)).expect("reads");
+    assert_eq!(
+        read.dataset
+            .get(tags::PIXEL_DATA)
+            .and_then(DataElement::value_bytes),
+        Some(&pixels[..])
+    );
+    assert_eq!(read.warnings, Vec::from_iter(bare_warning(Damage::Missing)));
 }

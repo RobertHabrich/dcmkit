@@ -8,6 +8,14 @@
 //! exactly one of them decodes its first elements as a well-formed data set (PS3.5 §7.1, §7.5).
 //! Anything else — garbage, or input that reads plausibly more than one way — is rejected with
 //! [`ParseError::UnrecognizedEncoding`] rather than guessed at.
+//!
+//! Input led by group 0002 is led by File Meta Information, found as that of a Part-10 file is
+//! (REQ-PARSE-0017, [`meta::locate`](crate::meta::locate)): it ends where its Group Length
+//! (0002,0000) says, if it reads in Explicit VR Little Endian exactly up to there, and else,
+//! damaged, at the first element of another group, read in Explicit VR Little Endian, or in
+//! Implicit VR Little Endian if its first element does not read as Explicit VR. A damaged one is
+//! read as a damaged Part-10 one is, with a conformance warning. Only where no end is found so is
+//! its encoding inferred like any other's.
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
@@ -17,6 +25,7 @@ use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Origin};
 use crate::diagnostic::{PathStep, TagPath};
 use crate::error::{ParseError, TokenError};
 use crate::materialize::{Stop, Stopped, Stream, StreamKind};
+use crate::meta::MetaExtent;
 use crate::source::Source;
 use crate::token::{Token, Tokens};
 use crate::{Decoder, io_error};
@@ -40,12 +49,17 @@ const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 /// the encoding `inferred`.
 ///
 /// A leading group-0002 File Meta group is read as File Meta Information, in the encoding
-/// inferred for it. As in a Part-10 file, the data set that follows need not share that
-/// encoding: it is read in the transfer syntax the group names or, if the group names none, in
-/// the encoding inferred from its own first elements.
+/// inferred for it: up to where `located` says it ends, if it is found as a Part-10 file's is
+/// ([`meta::locate`](crate::meta::locate)), else up to the first element of another group. A
+/// damaged one is a conformance warning, or with [`ReadOptions::strict`](crate::ReadOptions) a
+/// diagnostic of a recovering read, and a strict read that does not recover fails with it. As in a
+/// Part-10 file, the data set that follows need not share that encoding: it is read in the
+/// transfer syntax the group names or, if the group names none, in the encoding inferred from its
+/// own first elements.
 pub(crate) fn read_raw<'a, S: Source<'a>>(
     source: &mut S,
     inferred: TransferSyntax,
+    located: Option<MetaExtent>,
     decoder: &mut Decoder,
 ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
     let file = |meta: Dataset<'a>, dataset, meta_group, declared| {
@@ -65,27 +79,41 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
         Box::new(Stopped::new(partial, stop))
     };
 
-    let meta_len = match meta_group_len(source, inferred) {
-        Ok(len) => len,
-        Err(error) => {
-            // A defect among the leading group-0002 elements. Decoding the input from its start
-            // meets it after the elements before it, the File Meta Information so far: so a
-            // recovering read does. A read that does not recover fails with it as found.
-            let at = error.offset();
-            let partial_meta = if decoder.recovering && source.seek_to(0).is_ok() {
-                decoder.stream(source.cursor(), inferred).err()
-            } else {
-                None
-            };
-            let stopped = partial_meta.unwrap_or_else(|| {
-                let stop = Stop::new(error, TagPath::default(), at, input);
-                Stopped::new(Dataset::new(), stop)
-            });
-            return Err(Box::new(stopped.map(|meta| {
-                let declared = names_transfer_syntax(&meta);
-                file(meta, Dataset::new(), true, declared)
-            })));
+    let meta_len = match located.map(|extent| (extent.end, extent.damage)) {
+        Some((end, None)) => end,
+        Some((end, Some(damage))) => {
+            if decoder.strict && !decoder.recovering {
+                let error = ParseError::NonConformant(damage);
+                let partial = file(Dataset::new(), Dataset::new(), true, false);
+                let path = TagPath::new(vec![PathStep::Tag(damage.tag)]);
+                let stop = Stop::new(error, path, damage.offset, input);
+                return Err(Box::new(Stopped::new(partial, stop)));
+            }
+            decoder.meta_damage(damage, input);
+            end
         }
+        None => match meta_group_len(source, inferred) {
+            Ok(len) => len,
+            Err(error) => {
+                // A defect among the leading group-0002 elements. Decoding the input from its start
+                // meets it after the elements before it, the File Meta Information so far: so a
+                // recovering read does. A read that does not recover fails with it as found.
+                let at = error.offset();
+                let partial_meta = if decoder.recovering && source.seek_to(0).is_ok() {
+                    decoder.stream(source.cursor(), inferred).err()
+                } else {
+                    None
+                };
+                let stopped = partial_meta.unwrap_or_else(|| {
+                    let stop = Stop::new(error, TagPath::default(), at, input);
+                    Stopped::new(Dataset::new(), stop)
+                });
+                return Err(Box::new(stopped.map(|meta| {
+                    let declared = names_transfer_syntax(&meta);
+                    file(meta, Dataset::new(), true, declared)
+                })));
+            }
+        },
     };
     let meta_bytes = source
         .read_range(0, meta_len)

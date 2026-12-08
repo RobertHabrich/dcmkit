@@ -40,7 +40,7 @@
 - status: implemented
 - milestone: 0.1
 - reference: PS3.10 §7.1 (informative: non-conformant legacy files)
-- statement: The reader shall detect input lacking the 128-byte preamble and "DICM" magic and, on explicit opt-in, decode it as a bare data set, inferring the transfer syntax (implicit/explicit VR, byte order) from the first elements and reporting the inference in the result.
+- statement: The reader shall detect input lacking the 128-byte preamble and "DICM" magic and, on explicit opt-in, decode it as a bare data set, inferring the transfer syntax (implicit/explicit VR, byte order) from the first elements and reporting the inference in the result. Leading group-0002 elements are its File Meta Information, whose end and encoding are found as those of a Part-10 file's (REQ-PARSE-0017), with the same conformance warnings where it is damaged; a strict read refuses a damaged one with `ParseError::NonConformant` carrying that warning (P0304–P0306).
 
 ## REQ-PARSE-0008 — Part-10 file writer
 - status: implemented

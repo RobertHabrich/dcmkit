@@ -48,7 +48,8 @@ pub enum Origin {
     /// read in either way, as if the file had declared it.
     Raw {
         /// The encoding inferred from the first elements — implicit or explicit VR, and byte
-        /// order — of the File Meta group the input began with, or else of the data set.
+        /// order — of the File Meta group the input began with, found as that of a Part-10 file
+        /// is, or else of the data set.
         inferred: TransferSyntax,
         /// Whether the input began with a group-0002 File Meta group, read (in `inferred`) into
         /// [`DicomFile::meta`].

@@ -1597,11 +1597,12 @@ fn a_failure_in_a_raw_probe_is_an_io_error_not_an_unrecognized_encoding() {
 }
 
 #[test]
-fn a_failure_past_the_probe_in_a_leading_meta_group_is_recovered_from_the_start() {
+fn a_failure_past_the_probe_in_a_leading_meta_group_is_met_recognizing_the_input() {
     // Covers: REQ-PARSE-0013, REQ-PARSE-0007
-    // More group-0002 elements than the probe looks at, so that measuring the group is the first
-    // to reach the last one. The recovering read then decodes from the start, which takes an
-    // absolute seek whatever the failure left the reader at.
+    // More group-0002 elements than the probe looks at. Recognizing a bare data set led by group
+    // 0002 finds where its File Meta Information ends, as a Part-10 file's (REQ-PARSE-0017), so
+    // it is the first to reach the last one: a failure there fails recognizing the input, which
+    // then is not recognized, as the source failed.
     let mut bytes = Vec::new();
     for element in 0..12_u16 {
         let tag = Tag::new(0x0002, 0x0100 + element);
@@ -1621,20 +1622,12 @@ fn a_failure_past_the_probe_in_a_leading_meta_group_is_recovered_from_the_start(
     ));
     let raw = ReadOptions::new().with_allow_raw(true);
     assert!(read_file_with(&bytes, raw).is_ok());
-    // In the header of the ninth element, past the head of the file and all the probe reads:
-    // its first two bytes are peeked at, and the rest fail inside the read of the header, which
-    // has consumed part of it by then.
+    // In the header of the ninth element, past the head of the file and all the probe reads.
     let ninth = 8 * 24;
     for at in ninth..ninth + 8 {
-        let recovered = read_file_recovering_from(&mut FailingOnce::at_byte(&bytes, at), raw)
-            .expect("recognized");
-        assert_eq!(
-            recovered.diagnostics.len(),
-            1,
-            "at {at}: {:?}",
-            recovered.diagnostics
-        );
-        assert_eq!(recovered.diagnostics[0].code, ErrorCode::Io, "at {at}");
+        let error = read_file_recovering_from(&mut FailingOnce::at_byte(&bytes, at), raw)
+            .expect_err("not recognized");
+        assert_eq!(error.code(), ErrorCode::Io, "at {at}: {error}");
     }
     // And wherever else in the file it fails.
     for at in 0..=offset(bytes.len()) {
