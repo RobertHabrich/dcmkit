@@ -16,10 +16,10 @@ the same way the dictionary is generated from PS3.6.
 - statement: The library shall map a SOP Class UID to the IOD it stores, for every standard storage SOP Class of the pinned edition, so that a data set can be validated against the IOD implied by its (0008,0016) SOP Class UID, or, for a Part-10 file whose data set has none, by the Media Storage SOP Class UID (0002,0002) of its File Meta Information; a Media Storage SOP Class UID that differs from the data set's SOP Class UID shall be reported.
 
 ## REQ-VAL-0003 — Attribute presence by type
-- status: draft
+- status: implemented
 - milestone: 0.3
-- reference: PS3.5 §7.4 (7.4.1–7.4.5)
-- statement: The validator shall report a Type 1 attribute that is absent or has no value (zero length, a sequence without items, or a character string of padding alone, of value delimiters alone, or for PN of component and component group delimiters alone), a Type 2 attribute that is absent, and a Type 1 or 2 attribute present in a module that is not part of the IOD as an error; Type 1C and 2C attributes shall be checked when their condition is machine-evaluable and otherwise reported as unverified conditions.
+- reference: PS3.5 §7.4 (7.4.1–7.4.5); PS3.4 §B.4.1
+- statement: The validator shall report a Type 1 attribute that is absent or has no value (zero length, a sequence without items, or a character string of padding alone, of value delimiters alone, or for PN of component and component group delimiters alone), a Type 2 attribute that is absent, and a sequence present with zero items where it is Type 3 (PS3.5 §7.4.5) as an error, and a standard attribute at the top level of the data set that no module of the IOD lists (a Standard Extended Attribute, PS3.4 §B.4.1) as information; Type 1C and 2C attributes shall be checked when their condition is machine-evaluable and otherwise reported as unverified conditions.
 
 ## REQ-VAL-0004 — VR and VM conformance
 - status: implemented

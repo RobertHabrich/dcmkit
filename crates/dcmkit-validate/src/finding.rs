@@ -80,7 +80,7 @@ impl fmt::Display for Severity {
 /// - `V00xx`: finding the IOD to validate against (PS3.4 Annex B; PS3.10 §7.1), and the report as
 ///   a whole;
 /// - `V01xx`: the presence of attributes and modules by their type and usage (PS3.5 §7.4,
-///   PS3.3 §A.1.3);
+///   PS3.3 §A.1.3), and of attributes the IOD does not list (PS3.4 §B.4.1);
 /// - `V02xx`: the Value Representation and Value Multiplicity of each data element against the
 ///   data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6);
 /// - `V03xx`: the value of each data element against the format of its VR: length, character
@@ -147,6 +147,21 @@ pub enum Rule {
     /// validator reads or depending on what is not known, so whether it is required is not known
     /// (PS3.3 §A.1.3.2).
     UnverifiedModuleCondition = 105,
+    /// A standard attribute is at the top level of the data set, but no module of the IOD lists
+    /// it at its top level (macro inclusions expanded): a Standard Extended Attribute, which a
+    /// Storage SCP of Level 2 (Full) stores (PS3.4 §B.4.1). Information only, not a breach: the
+    /// standard allows such an attribute, which is still worth knowing about; it may belong to a
+    /// module of another composite IOD (PS3.3 Annex A), which the message names. Reported once
+    /// per attribute, whatever its type in other modules. Not reported: private data elements, Group Lengths, item and delimitation tags, Data Set
+    /// Trailing Padding (FFFC,FFFC), and tags the data dictionary does not know. Sequence items
+    /// are not checked.
+    NotInIod = 106,
+    /// A sequence is present without items where every row of the IOD's modules that describes
+    /// it at its level is Type 3: "Type 3 Data Elements may also be encoded with zero length and
+    /// no Value, except for SQ Data Elements, which shall not be present with zero Items" (PS3.5
+    /// §7.4.5). A Type 2 or 2C row there allows the empty sequence, and a Type 1 or 1C row makes
+    /// it a [`Rule::TypeOneEmpty`]: the strictest finding wins.
+    TypeThreeEmptySequence = 107,
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
     /// tag (PS3.5 §6.2; PS3.6 §6): of an entry with several, such as "US or SS", any one is
@@ -238,6 +253,8 @@ impl Rule {
         Self::TypeTwoAbsent,
         Self::UnverifiedCondition,
         Self::UnverifiedModuleCondition,
+        Self::NotInIod,
+        Self::TypeThreeEmptySequence,
         Self::VrMismatch,
         Self::VmMismatch,
         Self::LengthNotMultiple,
@@ -280,6 +297,8 @@ impl Rule {
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
             Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4; PS3.3 §5.4",
             Self::UnverifiedModuleCondition => "PS3.3 §A.1.3.2",
+            Self::NotInIod => "PS3.4 §B.4.1",
+            Self::TypeThreeEmptySequence => "PS3.5 §7.4.5",
             Self::VrMismatch | Self::LengthNotMultiple | Self::ValueTooLong | Self::LegacyForm => {
                 "PS3.5 §6.2"
             }
@@ -308,6 +327,8 @@ impl Rule {
             Self::SopClassMismatch => Severity::Error,
             Self::UnknownSopClass | Self::Truncated => Severity::Warning,
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
+            Self::NotInIod => Severity::Info,
+            Self::TypeThreeEmptySequence => Severity::Error,
             Self::VrMismatch => Severity::Error,
             Self::VmMismatch => Severity::Error,
             Self::LengthNotMultiple => Severity::Error,
@@ -577,6 +598,8 @@ mod tests {
             (Rule::TypeTwoAbsent, 103),
             (Rule::UnverifiedCondition, 104),
             (Rule::UnverifiedModuleCondition, 105),
+            (Rule::NotInIod, 106),
+            (Rule::TypeThreeEmptySequence, 107),
             (Rule::VrMismatch, 201),
             (Rule::VmMismatch, 202),
             (Rule::LengthNotMultiple, 203),

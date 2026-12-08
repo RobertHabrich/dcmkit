@@ -211,9 +211,10 @@ fn a_type_2_attribute_that_is_absent_is_an_error_and_empty_is_fine() {
 }
 
 #[test]
-fn a_type_3_attribute_is_never_reported() {
+fn a_type_3_attribute_absent_or_empty_is_not_reported() {
     // Covers: REQ-VAL-0003
-    // Study Description (0008,1030) is Type 3 in the General Study Module.
+    // Study Description (0008,1030) is Type 3 in the General Study Module (PS3.5 §7.4.5); a
+    // sequence of Type 3 present without items is, below.
     assert!(at(&validate(&ct()), "(0008,1030)").is_empty());
     let mut dataset = ct();
     set(&mut dataset, tags::STUDY_DESCRIPTION, "");
@@ -655,6 +656,13 @@ proptest! {
                 prop_assert!(finding.module.is_none());
                 continue;
             }
+            // An attribute no module of the IOD lists (V0106) is there, and of no module.
+            if finding.rule == Rule::NotInIod {
+                prop_assert!(element.is_some(), "{}", finding);
+                prop_assert!(finding.module.is_none());
+                prop_assert!(paths.insert(finding.path.clone()), "twice: {}", finding);
+                continue;
+            }
             prop_assert!(finding.module.is_some());
             match finding.rule {
                 Rule::TypeOneAbsent | Rule::TypeTwoAbsent | Rule::UnverifiedCondition => {
@@ -676,4 +684,191 @@ proptest! {
             Some(report.findings.len())
         );
     }
+}
+
+/// The findings of `rule` in `report`, as `"path"` strings.
+fn paths_of(report: &Report, rule: Rule) -> Vec<String> {
+    report
+        .findings
+        .iter()
+        .filter(|finding| finding.rule == rule)
+        .map(|finding| finding.path.to_string())
+        .collect()
+}
+
+#[test]
+fn an_attribute_no_module_of_the_iod_lists_is_information() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    // Ultrasound Color Data Present (0028,0014) is in the US Image Module (PS3.3 §C.8.5.6), and
+    // in no module of the CT Image IOD: a Standard Extended Attribute (PS3.4 §B.4.1).
+    let mut dataset = ct();
+    dataset.insert(DataElement::bytes(
+        tags::ULTRASOUND_COLOR_DATA_PRESENT,
+        Vr::Us,
+        vec![0, 0],
+    ));
+    let report = validate(&dataset);
+    let finding = one_at(&report, "(0028,0014)");
+    assert_eq!(finding.rule, Rule::NotInIod);
+    assert_eq!(finding.severity, Severity::Info);
+    assert_eq!(finding.clause, "PS3.4 §B.4.1");
+    assert_eq!(finding.module, None);
+    assert!(
+        finding.message.starts_with(
+            "Ultrasound Color Data Present (0028,0014) is in no module of the CT Image IOD"
+        ) && finding
+            .message
+            .contains("the US Image Module (PS3.3 §C.8.5.6)"),
+        "{}",
+        finding.message
+    );
+
+    // Length to End (0008,0001), retired, is in no module of a composite IOD.
+    let mut dataset = ct();
+    dataset.insert(DataElement::bytes(tags::LENGTH_TO_END, Vr::Ul, vec![0; 4]));
+    let report = validate(&dataset);
+    let finding = one_at(&report, "(0008,0001)");
+    assert_eq!(finding.rule, Rule::NotInIod);
+    assert!(
+        finding.message.contains("retired")
+            && finding.message.ends_with(
+                "no module of a composite IOD (PS3.3 Annex A) lists it at its top level"
+            ),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
+fn what_the_iod_lists_private_tags_and_group_lengths_are_not_outside_it() {
+    // Covers: REQ-VAL-0003
+    let mut dataset = ct();
+    // A module of the CT Image IOD lists these: the Patient Module, and the Overlay Plane
+    // Module (U) with Overlay Rows (60xx,0010), in any group of its range (PS3.5 §7.6).
+    set(&mut dataset, tags::PATIENT_ID, "12345");
+    dataset.insert(DataElement::bytes(
+        Tag::new(tags::OVERLAY_ROWS.group + 2, tags::OVERLAY_ROWS.element),
+        Vr::Us,
+        vec![1, 0],
+    ));
+    // Private data elements, a Private Creator among them (PS3.5 §7.8).
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x0010),
+        Vr::Lo,
+        b"ACME".to_vec(),
+    ));
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x1001),
+        Vr::Lo,
+        b"X ".to_vec(),
+    ));
+    // A Group Length (PS3.5 §7.2), and a tag the data dictionary does not know.
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0018, 0x0000),
+        Vr::Ul,
+        vec![0; 4],
+    ));
+    let unknown = Tag::new(0x0018, 0x0002);
+    assert!(dcmkit_dictionary::get(unknown).is_none());
+    dataset.insert(DataElement::bytes(unknown, Vr::Un, vec![0; 2]));
+    // The padding of a file.
+    dataset.insert(DataElement::bytes(
+        tags::DATA_SET_TRAILING_PADDING,
+        Vr::Ob,
+        vec![0; 2],
+    ));
+    let report = validate(&dataset);
+    assert_eq!(paths_of(&report, Rule::NotInIod), Vec::<String>::new());
+}
+
+/// An item of a code sequence: Code Value, Coding Scheme Designator and Code Meaning.
+fn code(value: &str, scheme: &str, meaning: &str) -> Dataset<'static> {
+    let mut item = Dataset::new();
+    set(&mut item, tags::CODE_VALUE, value);
+    set(&mut item, tags::CODING_SCHEME_DESIGNATOR, scheme);
+    set(&mut item, tags::CODE_MEANING, meaning);
+    item
+}
+
+#[test]
+fn a_type_3_sequence_present_without_items_is_an_error() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    // Anatomic Region Sequence (0008,2218) is Type 3 in the General Image Module, the one module
+    // of the CT Image IOD that lists it: present, it needs an item (PS3.5 §7.4.5).
+    let mut dataset = ct();
+    dataset.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_SEQUENCE,
+        vec![],
+    ));
+    let report = validate(&dataset);
+    let finding = one_at(&report, "(0008,2218)");
+    assert_eq!(finding.rule, Rule::TypeThreeEmptySequence);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.clause, "PS3.5 §7.4.5");
+    assert_eq!(section(finding), Some("C.7.6.1"), "General Image Module");
+    assert!(
+        finding.message.starts_with(
+            "Anatomic Region Sequence (0008,2218), Type 3 in the General Image Module, is a \
+             sequence without items"
+        ),
+        "{}",
+        finding.message
+    );
+
+    // So in an item: Anatomic Region Modifier Sequence (0008,2220), Type 3 in the items of
+    // Anatomic Region Sequence.
+    let mut region = code("T-D3000", "SRT", "Chest");
+    region.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_MODIFIER_SEQUENCE,
+        vec![],
+    ));
+    let mut dataset = ct();
+    dataset.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_SEQUENCE,
+        vec![region],
+    ));
+    let report = validate(&dataset);
+    assert_eq!(
+        paths_of(&report, Rule::TypeThreeEmptySequence),
+        ["(0008,2218)[0]/(0008,2220)"]
+    );
+
+    // With an item, nothing.
+    let mut dataset = ct();
+    dataset.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_SEQUENCE,
+        vec![code("T-D3000", "SRT", "Chest")],
+    ));
+    let report = validate(&dataset);
+    assert_eq!(
+        paths_of(&report, Rule::TypeThreeEmptySequence),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_type_2_row_allows_a_sequence_without_items_that_a_type_3_row_does_not() {
+    // Covers: REQ-VAL-0003
+    // In the Digital X-Ray Image IOD, Anatomic Region Sequence (0008,2218) is Type 3 in the
+    // General Image Module and Type 2 in the DX Anatomy Imaged Module: the Type 2 row allows it
+    // present without items (PS3.5 §7.4.3), and no finding is made.
+    let dx = iod_for_sop_class(uids::DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION).expect("DX");
+    let mut dataset = Dataset::new();
+    dataset.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_SEQUENCE,
+        vec![],
+    ));
+    let report = validate_against(&dataset, dx);
+    assert_eq!(at(&report, "(0008,2218)"), Vec::<&Finding>::new());
+
+    // Of a Type 1 row and a Type 3 row, the Type 1's finding: in the Digital Mammography X-Ray
+    // Image IOD, View Code Sequence (0054,0220) is Type 3 in the DX Positioning Module and
+    // Type 1 in the Mammography Image Module.
+    let mammography =
+        iod_for_sop_class(uids::DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION)
+            .expect("MG");
+    let mut dataset = Dataset::new();
+    dataset.insert(DataElement::sequence(tags::VIEW_CODE_SEQUENCE, vec![]));
+    let report = validate_against(&dataset, mammography);
+    assert_eq!(one_at(&report, "(0054,0220)").rule, Rule::TypeOneEmpty);
 }
