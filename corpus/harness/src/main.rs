@@ -25,6 +25,10 @@
 //!   Every file is also de-identified through the edit by one run of the Basic Profile, changing
 //!   only the attributes it changes, leaving no original value, keeping UIDs related
 //!   (REQ-DEID-0005; see `deid`).
+//!   Every file the recovering read takes is also validated against the IOD of its SOP Class,
+//!   and must be known-good, without a finding of severity warning or error, or known-bad, with
+//!   findings of those severities under exactly the rules its `expect.validate` lists (the exit
+//!   criterion of roadmap 0.3; see `validate`).
 //!   Every file that parses is also listed by the `dcmkit` binary with `dump --raw`, which must
 //!   print its undecoded listing byte for byte (see `raw_dump`, which says where the binary is).
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
@@ -56,6 +60,7 @@ mod raw_dump;
 mod recover;
 mod roundtrip;
 mod transcode;
+mod validate;
 
 use check::Outcome;
 use manifest::{Class, DumpExpect, Entry, JsonExpect, Manifest, ReadMode, RoundTripExpect};
@@ -163,6 +168,7 @@ fn test(
     let mut json = JsonTally::default();
     let mut edits = edit::Tally::default();
     let mut deidentified = deid::Run::default();
+    let mut validated = validate::Run::default();
     let mut decoded = DecodedTally::default();
     let mut dcm2json = Dcm2jsonTally::default();
     let mut raw = raw_dump::Tally::default();
@@ -207,6 +213,12 @@ fn test(
             problems.extend(findings.problems);
             let raw = entry.read == ReadMode::Raw;
             problems.extend(deidentified.check(&entry.id, &bytes, raw));
+        }
+        let validation = validate::run(&bytes);
+        if options.report {
+            println!("VALIDATE\t{}\t{}", entry.id, validation.describe(entry));
+        } else {
+            problems.extend(validated.check(entry, &validation));
         }
         let json_findings = match &outcome {
             Outcome::Parsed(file) => Some(json_trip::run(&file.dataset)),
@@ -285,6 +297,7 @@ fn test(
         json.print();
         edits.print();
         deidentified.print();
+        validated.print();
         raw.print();
     }
     if options.parity {
@@ -300,6 +313,10 @@ fn test(
         let vacuous = deidentified.vacuous();
         if !vacuous.is_empty() {
             failures.push(("de-identification".into(), vacuous));
+        }
+        let vacuous = validated.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("validation".into(), vacuous));
         }
         let vacuous = raw.vacuous();
         if !vacuous.is_empty() {
@@ -808,6 +825,8 @@ mod tests {
                     skip: "why".to_owned(),
                     issue: None,
                 }),
+                validate: None,
+                validate_false: None,
             },
         }
     }

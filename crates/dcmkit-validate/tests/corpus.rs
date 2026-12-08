@@ -5,6 +5,10 @@
 //! `corpus-vr-vm.tsv` lists, file by file, the value-format findings of severity error or
 //! warning those `corpus-values.tsv` lists, and the Enumerated Value and Defined Term findings
 //! those `corpus-enums.tsv` lists. Without a cache the test says so on stderr and passes.
+//!
+//! The lists vouch for findings element by element; `cargo xtask corpus test` checks, file by
+//! file and over every rule, that each file read as here is known-good or reports the rules its
+//! manifest entry lists (`expect.validate`, corpus/README.md "Validation categories").
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;

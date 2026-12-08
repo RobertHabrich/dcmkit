@@ -73,6 +73,7 @@ dependencies = [
  "dcmkit-encoding",
  "dcmkit-object",
  "dcmkit-parser",
+ "dcmkit-validate",
  "ruzstd",
  "serde",
  "serde_json",
