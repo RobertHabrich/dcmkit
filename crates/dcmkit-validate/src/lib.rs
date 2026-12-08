@@ -26,22 +26,27 @@
 //! The presence of attributes by their type (PS3.5 §7.4), in the IOD's Mandatory modules and in
 //! the Conditional and User Option modules the data set holds, nested sequence items included:
 //! a Type 1 attribute absent or empty, a Type 2 attribute absent. The conditions of Type 1C and
-//! 2C attributes and of Conditional modules are the standard's text, not evaluated: an absent
-//! conditional attribute or module is reported as an unverified condition, of severity info. The
-//! conditions of macro inclusions (PS3.3 §5.4), such as "Include Table C.18.2-1 … if and only if
-//! Value Type (0040,A040) is CODE." (PS3.3 Table C.17-5), are evaluated where they are of a form
-//! the validator reads: a macro whose condition does not hold is not checked, presence or
-//! values; one whose condition is not known has its absent attributes, but for Type 3, reported
-//! as unverified conditions, and its present ones checked. The Image Pixel Description Macro of
-//! the Image Pixel Module is checked by this validator's policy: it is required unless the data
-//! set is STOW-RS metadata with its bulk pixel data apart (PS3.3 Table C.7-11a), which a data set
-//! validated here never is. The
-//! data set holds a Conditional or User Option module, by this validator's policy, when it holds
-//! an attribute of the module that no other module of the IOD lists: Rows (0028,0010), say, which
-//! the Image Pixel and the Floating Point Image Pixel Modules both list, says nothing about which
-//! of them is there (PS3.3 Table A.75-1). The
-//! rules and their numbers are listed at [`Rule`]; the details of the presence checks are those
-//! of the rules' documentation.
+//! 2C attributes, of Conditional modules and of macro inclusions (PS3.3 §5.4) are the standard's
+//! text; they are evaluated on the data set or item they are in where they are of a form the
+//! validator reads, a single clause about one attribute of the same level: "Required if
+//! Concatenation UID (0020,9161) is present.", "Required if Image Type (0008,0008) Value 1 is
+//! ORIGINAL or MIXED.", "Required if Treatment Record Content Origin (300A,0709) is present and
+//! has Value USER", "if and only if Value Type (0040,A040) is CODE." (PS3.3 Table C.17-5), and
+//! the like. A Type 1C or 2C attribute whose condition holds is required as Type 1 or 2 (PS3.5
+//! §7.4.2, §7.4.4), and a Conditional module whose condition holds as a Mandatory one (PS3.3
+//! §A.1.3.2); one whose condition does not hold is not. A macro whose condition does not hold
+//! is not checked, presence or values, unless it may be present otherwise, when its present
+//! attributes are. An absent conditional attribute or module whose condition is not known is
+//! reported as an unverified condition, of severity info, and so are the absent attributes, but
+//! for Type 3, of a macro whose condition is not known, its present ones being checked. The
+//! Image Pixel Description Macro of the Image Pixel Module is checked by this validator's policy:
+//! it is required unless the data set is STOW-RS metadata with its bulk pixel data apart (PS3.3
+//! Table C.7-11a), which a data set validated here never is. The data set holds a Conditional or
+//! User Option module, by this validator's policy, when it holds an attribute of the module that
+//! no other module of the IOD lists: Rows (0028,0010), say, which the Image Pixel and the
+//! Floating Point Image Pixel Modules both list, says nothing about which of them is there (PS3.3
+//! Table A.75-1). The rules and their numbers are listed at [`Rule`]; the details of the presence
+//! checks are those of the rules' documentation.
 //!
 //! An attribute that several modules of the IOD list is reported once, with the strictest
 //! finding: a policy of this validator, not a rule of the standard.
@@ -75,23 +80,31 @@
 //! modules the presence checks walk, nested sequence items included, so only with an IOD: a value
 //! none of the Enumerated Values for its position is an error, one none of the Defined Terms a
 //! warning, implementers being allowed to add to those. Each value of a multi-valued element is
-//! compared with the lists for its position, a character string exactly without its padding (and
-//! for AE, CS, LO and SH its leading spaces), a number by its value, and an empty value not at all; an
-//! attribute that several modules list is checked against the lists of each, and is reported
-//! once per rule. Lists PS3.3 gives under a condition are not in the tables, and are not checked
-//! (see `src/generated/UNPARSED.md` of `dcmkit-iod`). By this validator's policy, a Conditional or
-//! User Option module that holds only attributes other modules of the IOD list too is not held,
-//! so its lists are not checked; and an attribute that two rows of one module describe in the
-//! same data set or item under macro inclusions whose conditions are not known (the macros of the
-//! value types of an SR content item without a Value Type) is reported only if its value
-//! breaches the lists of each.
+//! compared with the lists for its position, a character string exactly without its padding
+//! (and for AE, CS, LO and SH its leading spaces), a number by its value, and an empty value not
+//! at all; an attribute that several modules list is checked against the lists of each, and is
+//! reported once per rule. Lists PS3.3 gives under a condition are not in the tables, and are not
+//! checked (see `src/generated/UNPARSED.md` of `dcmkit-iod`). By this validator's policy, a
+//! Conditional or User Option module that holds only attributes other modules of the IOD list
+//! too is not held, so its lists are not checked; and an attribute that two rows of one module
+//! describe in the same data set or item under macro inclusions whose conditions are not known
+//! (the macros of the value types of an SR content item without a Value Type) is reported only
+//! if its value breaches the lists of each.
 //!
 //! Not checked yet: an attribute of a module the IOD does not include.
 //!
-//! The presence checks read no values, only their lengths: a value left unread by the parser
-//! (deferred) counts as present with its length. The VM of an unread binary value is counted
-//! from its length; that of an unread text value is not checked. A data set that holds its SOP
-//! Class UID unread cannot be matched to an IOD by [`validate`] or [`validate_file`].
+//! The presence checks read no values, only their lengths, but for the values a condition tests:
+//! a value left unread by the parser (deferred) counts as present with its length, and a
+//! condition on its value is not known. The VM of an unread binary value is counted from its
+//! length; that of an unread text value is not checked. A data set that holds its SOP Class UID
+//! unread cannot be matched to an IOD by [`validate`] or [`validate_file`].
+//!
+//! Validation judges the data set as given, not the file it was read from: what the reading left
+//! out is absent. A data set read up to Pixel Data (7FE0,0010) alone, the header, as
+//! `ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` of `dcmkit_parser` reads it, has no
+//! Pixel Data, which in an image IOD is reported as [`Rule::TypeOneAbsent`]: the Image Pixel
+//! Module makes it Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present."
+//! (PS3.3 Table C.7-11a). So is a data set that the recovering read ended before its Pixel Data.
 //!
 //! # Examples
 //! ```

@@ -123,7 +123,10 @@ pub enum Rule {
     /// against the IOD of its own (0008,0016).
     SopClassMismatch = 4,
 
-    /// A Type 1 attribute is absent (PS3.5 §7.4.1).
+    /// A Type 1 attribute is absent (PS3.5 §7.4.1); or a Type 1C attribute whose condition
+    /// holds, which then has the requirements of Type 1 (PS3.5 §7.4.2). An attribute of a
+    /// Conditional module whose condition holds counts as one of a Mandatory module (PS3.3
+    /// §A.1.3.2).
     TypeOneAbsent = 101,
     /// A Type 1 attribute is present without a value (PS3.5 §7.4.1): with zero length; for a
     /// sequence, without an item; for a character string, with padding alone, with value
@@ -131,16 +134,18 @@ pub enum Rule {
     /// `=`) and spaces alone, which the notes of §7.4.1 count as no value. A Type 1C attribute
     /// counts too: when present, it needs a value (PS3.5 §7.4.2).
     TypeOneEmpty = 102,
-    /// A Type 2 attribute is absent (PS3.5 §7.4.3).
+    /// A Type 2 attribute is absent (PS3.5 §7.4.3); or a Type 2C attribute whose condition
+    /// holds, which then has the requirements of Type 2 (PS3.5 §7.4.4).
     TypeTwoAbsent = 103,
     /// A Type 1C or 2C attribute is absent and its condition was not evaluated, so whether it is
     /// required is not known (PS3.5 §7.4.2, §7.4.4); or an attribute of Type 1, 1C, 2 or 2C is
-    /// absent whose macro is included under a condition (PS3.3 §5.4) that was not evaluated,
-    /// being of no form the validator reads, or depending on what is not known, such as an absent
-    /// Value Type (0040,A040).
+    /// absent whose macro is included under a condition (PS3.3 §5.4) that was not evaluated.
+    /// A condition is not evaluated when it is of no form the validator reads, or depends on
+    /// what is not known, such as an absent Value Type (0040,A040).
     UnverifiedCondition = 104,
-    /// A Conditional module is absent and its condition was not evaluated, so whether it is
-    /// required is not known (PS3.3 §A.1.3.2).
+    /// A Conditional module is absent and its condition was not evaluated, being of no form the
+    /// validator reads or depending on what is not known, so whether it is required is not known
+    /// (PS3.3 §A.1.3.2).
     UnverifiedModuleCondition = 105,
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
