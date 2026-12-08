@@ -22,7 +22,7 @@
 - status: implemented
 - milestone: 0.1
 - reference: PS3.10 §7.1; PS3.5 §10, Annex A
-- statement: The file reader shall decode the main data set according to the transfer syntax named in (0002,0010), supporting Implicit VR Little Endian, Explicit VR Little Endian, Explicit VR Big Endian, and Deflated Explicit VR Little Endian; encapsulated transfer syntaxes shall be read with pixel data left as fragments.
+- statement: The file reader shall decode the main data set according to the transfer syntax named in (0002,0010), supporting Implicit VR Little Endian, Explicit VR Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian, and GE's private Implicit VR Little Endian with big-endian Pixel Data (1.2.840.113619.5.2, REQ-ENC-0017); encapsulated transfer syntaxes shall be read with pixel data left as fragments.
 
 ## REQ-PARSE-0005 — Streaming element reader
 - status: accepted

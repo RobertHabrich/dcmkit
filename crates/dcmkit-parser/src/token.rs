@@ -8,7 +8,7 @@ use dcmkit_dictionary::tags::{
 };
 use dcmkit_encoding::{
     ByteOrder, ConformanceWarning, DecodeError, ElementHeader, Header, Length, TransferSyntax,
-    WarningKind, decode_header, swap_value_bytes, swap_word_size,
+    WarningKind, decode_header, swap_words,
 };
 
 use crate::error::TokenError;
@@ -108,9 +108,11 @@ enum FrameKind {
 struct PendingValue {
     /// Byte length of the value.
     len: u32,
-    /// The VR whose byte order the value follows: an element's VR, or `None` for the offset table
-    /// and fragments of encapsulated pixel data, which are byte runs.
-    vr: Option<Vr>,
+    /// The word size by which the value is byte-swapped to little endian
+    /// ([`TransferSyntax::value_swap_size`]): `1` for a value stored little endian or without
+    /// byte order, and for the offset table and fragments of encapsulated pixel data, which are
+    /// byte runs.
+    swap: usize,
 }
 
 /// An open sequence or item the reader is inside of.
@@ -264,7 +266,8 @@ impl<'a> TokenReader<'a> {
     /// Borrows the value announced by the last token, zero-copy and exactly as encoded, and
     /// advances past it.
     ///
-    /// In a big-endian stream a binary value comes back big endian; use
+    /// A binary value stored big endian (in a big-endian stream, or Pixel Data under GE's private
+    /// transfer syntax) comes back big endian; use
     /// [`read_value_le`](Self::read_value_le) for the library's little-endian convention. Returns
     /// an empty slice if no value is pending (the last token had none, or it was already
     /// consumed).
@@ -285,9 +288,10 @@ impl<'a> TokenReader<'a> {
     /// it.
     ///
     /// Borrows the bytes like [`read_value`](Self::read_value) unless the value is a binary VR's
-    /// in a big-endian stream, in which case it is copied and byte-swapped (PS3.5 §7.3,
-    /// [`swap_value_bytes`]). The result is the same for a data set whichever byte order it was
-    /// encoded in.
+    /// stored big endian — in a big-endian stream, or Pixel Data under GE's private transfer
+    /// syntax, by 16-bit words whatever its VR ([`TransferSyntax::value_swap_size`]) — in which
+    /// case it is copied and byte-swapped (PS3.5 §7.3, [`swap_words`]). The result is the same
+    /// for a data set whichever byte order it was encoded in.
     pub fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
         self.tokens.read_value_le()
     }
@@ -549,7 +553,7 @@ impl<'a, S: Source<'a>> Tokens<S> {
                 self.check_even(offset, ITEM, length)?;
                 self.pending_value = Some(PendingValue {
                     len: length,
-                    vr: None,
+                    swap: 1,
                 });
                 if offset_table_seen {
                     Ok(Token::Fragment { offset, length })
@@ -603,7 +607,9 @@ impl<'a, S: Source<'a>> Tokens<S> {
                 self.check_even(offset, header.tag, n)?;
                 self.pending_value = Some(PendingValue {
                     len: n,
-                    vr: Some(vr),
+                    swap: self
+                        .current_transfer_syntax()
+                        .value_swap_size(header.tag, vr),
                 });
             }
             // Undefined-length Pixel Data is encapsulated (PS3.5 Annex A.4).
@@ -644,21 +650,14 @@ impl<'a, S: Source<'a>> Tokens<S> {
 
     /// See [`TokenReader::read_value_le`].
     pub(crate) fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
-        let swap = self
-            .pending_value
-            .and_then(|pending| pending.vr)
-            .filter(|vr| {
-                swap_word_size(*vr) > 1
-                    && self.current_transfer_syntax().byte_order() == ByteOrder::BigEndian
-            });
+        let swap = self.pending_value.map_or(1, |pending| pending.swap);
         let bytes = self.read_value()?;
-        Ok(match swap {
-            Some(vr) => {
-                let mut owned = bytes.into_owned();
-                swap_value_bytes(vr, &mut owned);
-                Cow::Owned(owned)
-            }
-            None => bytes,
+        Ok(if swap > 1 {
+            let mut owned = bytes.into_owned();
+            swap_words(swap, &mut owned);
+            Cow::Owned(owned)
+        } else {
+            bytes
         })
     }
 
