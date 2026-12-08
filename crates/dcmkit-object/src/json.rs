@@ -246,7 +246,8 @@ impl fmt::Display for Steps<'_> {
 type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> + 'a;
 
 /// A data set as the DICOM JSON Model (PS3.18 §F.2), written by [`to_json`](Self::to_json) or
-/// [`write_to`](Self::write_to).
+/// [`write_to`](Self::write_to). [`JsonDecoder`] is the inverse: it decodes the model back into
+/// data sets.
 ///
 /// Only the data set is encoded: the model represents one (§F.2.2), so a file's File Meta
 /// Information is not part of it. Group Length (gggg,0000) elements are left out at every level
