@@ -25,7 +25,8 @@
 //! # What is checked
 //! The presence of attributes by their type (PS3.5 §7.4), in the IOD's Mandatory modules and in
 //! the Conditional and User Option modules the data set holds, nested sequence items included:
-//! a Type 1 attribute absent or empty, a Type 2 attribute absent. The conditions of Type 1C and
+//! a Type 1 attribute absent or empty, a Type 2 attribute absent, a Type 3 sequence present
+//! without items (PS3.5 §7.4.5). The conditions of Type 1C and
 //! 2C attributes, of Conditional modules and of macro inclusions (PS3.3 §5.4) are the standard's
 //! text; they are evaluated on the data set or item they are in where they are of a form the
 //! validator reads, a single clause about one attribute of the same level: "Required if
@@ -91,7 +92,10 @@
 //! (the macros of the value types of an SR content item without a Value Type) is reported only
 //! if its value breaches the lists of each.
 //!
-//! Not checked yet: an attribute of a module the IOD does not include.
+//! A standard attribute at the top level of the data set that no module of the IOD lists is a
+//! Standard Extended Attribute, which a Storage SCP of Level 2 stores (PS3.4 §B.4.1): allowed,
+//! and reported for information, [`Rule::NotInIod`]. Private data elements, Group Lengths and tags
+//! the data dictionary does not know are not; nor are attributes in sequence items.
 //!
 //! The presence checks read no values, only their lengths, but for the values a condition tests:
 //! a value left unread by the parser (deferred) counts as present with its length, and a

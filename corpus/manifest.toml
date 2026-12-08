@@ -880,7 +880,7 @@ path = "JPGLosslessP14SV1_1s_1f_8b.dcm"
 sha256 = "1978d4f058e52d3239fae33f261b3dc74605fdd9f89031fffd57bea6218d0dbf"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0107", "V0402"] }
 
 [[file]]
 id = "pydicom-data/MR-SIEMENS-DICOM-WithOverlays.dcm"
@@ -2805,7 +2805,7 @@ path = "DX_GE_FALCON_SNOWY-VOI.dcm"
 sha256 = "ff03a7c36eacedb1d5f3f97fdd5a98cd0f1592d8a13696477679095614db0fde"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0301"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0107", "V0301"] }
 
 [[file]]
 id = "gdcm/DX_J2K_0Padding.dcm"
@@ -2860,7 +2860,7 @@ path = "ELSCINT1_LOSSLESS_RICE.dcm"
 sha256 = "314e8918c02fe6476a5b100a9242a272189e7375fc889ccfa719362b485181fe"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0107"] }
 
 [[file]]
 id = "gdcm/ELSCINT1_PMSCT_RLE1.dcm"
@@ -2879,7 +2879,7 @@ sha256 = "3c1f533fde67f16995d22b3dffa645b0b2b2bb0f44abf714fc74eca3e5b32afb"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "Empty icon (GDCM bug 417)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0107", "V0201"] }
 
 [[file]]
 id = "gdcm/EnhancedWithIPPPerFrameIOPShared.dcm"
@@ -3085,7 +3085,7 @@ sha256 = "ece20c1461547f502bab7f2cd5bb6fd754cc372dcdac691ae3f15abb372eb1aa"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "Encapsulated Pixel Data with a defined length, which PS3.5 Annex A.4 does not allow; read as one opaque value."
-expect = { parse = "ok", dump = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length." }, roundtrip = "exact", dcm2json = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length ('Only undefined length permitted')." }, validate = ["V0301", "V0402"] }
+expect = { parse = "ok", dump = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length." }, roundtrip = "exact", dcm2json = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length ('Only undefined length permitted')." }, validate = ["V0107", "V0301", "V0402"] }
 
 [[file]]
 id = "gdcm/JPEGInvalidSecondFrag.dcm"
@@ -3513,7 +3513,7 @@ path = "MR_Philips_Intera_No_PrivateSequenceImplicitVR.dcm"
 sha256 = "88f8c43409e648e834493292b9f953bf7bc0e76d2eb70cb65d705fe3c1c71ee4"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0107", "V0304", "V0402"] }
 
 [[file]]
 id = "gdcm/MR_Philips_Intera_PrivateSequenceExplicitVR_in_SQ_2001_e05f_item_wrong_lgt_use_NOSHADOWSEQ.dcm"
@@ -3540,7 +3540,7 @@ path = "MR_Philips_Intera_SwitchIndianess_noLgtSQItem_in_trueLgtSeq.dcm"
 sha256 = "c2e7559174aff6e2b384279f6ef40cb50cac026c35d6fddb084d2f97f80abf53"
 class = "bad"
 note = "Switches byte order inside a sequence (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0201", "V0402"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0107", "V0201", "V0402"] }
 
 [[file]]
 id = "gdcm/MR_SIEMENS_forceLoad29-1010_29-1020.dcm"
@@ -3686,7 +3686,7 @@ sha256 = "81f2a8caf3c21845161c5e8e2f19ac9afcc494d0ee819ab52a155f29e65a09e2"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Written by a buggy GDCM 1.2.x (per file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0107", "V0402"] }
 
 [[file]]
 id = "gdcm/PHILIPS_Gyroscan-12-Jpeg_Extended_Process_2_4.dcm"
@@ -3722,7 +3722,7 @@ path = "PHILIPS_Intera-16-MONO2-Uncompress.dcm"
 sha256 = "d3c220c35a7df3d39c60b20c6b5f5d5ced0a5046da24b4ea99406ec61fb5a70e"
 class = "bad"
 note = "Same Philips private-sequence defect as MR_Philips_Intera_SwitchIndianess_*."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0201", "V0402"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0107", "V0201", "V0402"] }
 
 [[file]]
 id = "gdcm/PICKER-16-MONO2-Nested_icon.dcm"
@@ -4144,7 +4144,7 @@ path = "UnexpectedSequenceDelimiterInFixedLengthSequence.dcm"
 sha256 = "b34a7d9392dc15a647cc8b82bc8a882292d8da6f3336b7c107c8cb2d930b8bfe"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0107"] }
 
 [[file]]
 id = "gdcm/XA-MONO2-8-12x-catheter.dcm"

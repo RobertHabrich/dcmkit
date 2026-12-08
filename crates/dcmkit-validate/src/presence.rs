@@ -33,7 +33,19 @@
 //!   §7.4.4); it does not, nothing; it is not known, [`Rule::UnverifiedCondition`]. A Type 1C
 //!   present without a value: [`Rule::TypeOneEmpty`], since a Type 1C attribute, when present,
 //!   needs a value (§7.4.2); present otherwise, nothing, whatever the condition gives;
-//! - Type 3: nothing.
+//! - Type 3: nothing; but for a sequence present without items, which PS3.5 §7.4.5 forbids:
+//!   [`Rule::TypeThreeEmptySequence`], when every row the walk meets that describes the sequence
+//!   in that data set or item, of any module, is Type 3. A Type 2 or 2C row allows it, and a
+//!   Type 1 or 1C row makes it a [`Rule::TypeOneEmpty`]. Such a sequence is reported once every
+//!   module is walked.
+//!
+//! A standard attribute at the top level of the data set that no module of the IOD lists at its
+//! top level, macro inclusions expanded and repeating groups matched in any group of their
+//! range, is a Standard Extended Attribute (PS3.4 §B.4.1), which the standard allows:
+//! [`Rule::NotInIod`], for information, once per attribute, the message naming the modules of
+//! other composite IODs that list it. Private data elements, Group Lengths, item and delimitation
+//! tags, Data Set Trailing Padding (FFFC,FFFC) and tags the data dictionary does not know are not
+//! reported; nor are the attributes of sequence items.
 //!
 //! The items of a sequence that is present are checked against the rows of the table that
 //! describe them, recursively, whatever the sequence's own type (§7.4.6).
@@ -87,8 +99,10 @@
 //! checked once per overlay.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::OnceLock;
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
+use dcmkit_dictionary::tags;
 use dcmkit_iod::{Attribute, AttributeType, Entry, Inclusion, Iod, Macro, Module, Usage, ValueSet};
 use dcmkit_object::{DataElement, Dataset, split_values};
 
@@ -114,6 +128,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
         }
     }
     let mut levels = HashMap::new();
+    let mut empty = EmptySequences::default();
     for row in iod.modules {
         if found.is_truncated() {
             return;
@@ -159,6 +174,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                 required_by,
                 listed: &listed,
                 levels: &mut levels,
+                empty: &mut empty,
                 items: Vec::new(),
                 pending: Vec::new(),
             };
@@ -173,6 +189,171 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             walk.flush_values();
         }
     }
+    empty.report(found);
+    outside(dataset, iod, &listed, found);
+}
+
+/// The present sequences without items the walk met, by attribute, to report as
+/// [`Rule::TypeThreeEmptySequence`] once every module is walked: only then is it known whether
+/// every row that describes one at its level is Type 3.
+#[derive(Default)]
+struct EmptySequences {
+    /// The sequences in the order first met.
+    list: Vec<EmptySequence>,
+    /// The index in `list` of each attribute's.
+    by_key: HashMap<AttributeKey, usize>,
+}
+
+/// A present sequence without items, and the rows that describe it.
+struct EmptySequence {
+    key: AttributeKey,
+    tag: Tag,
+    /// The module and row of the first row met.
+    module: &'static Module,
+    attribute: &'static Attribute,
+    path: Vec<PathStep>,
+    /// Whether every row met that describes it is Type 3.
+    all_type_three: bool,
+}
+
+impl EmptySequences {
+    /// Reports the sequences all of whose rows met are Type 3 (PS3.5 §7.4.5).
+    fn report(self, found: &mut Collector) {
+        for sequence in self.list {
+            if found.is_truncated() {
+                return;
+            }
+            if !sequence.all_type_three {
+                continue;
+            }
+            let EmptySequence {
+                key,
+                tag,
+                module,
+                attribute,
+                path,
+                ..
+            } = sequence;
+            found.attribute(
+                key,
+                Rule::TypeThreeEmptySequence,
+                module,
+                || {
+                    format!(
+                        "{}, Type {} in the {}, is a sequence without items: a Type 3 sequence \
+                         may be absent, but not present with zero items",
+                        describe(tag),
+                        attribute.kind,
+                        module.name
+                    )
+                },
+                || path.into_iter().collect(),
+            );
+        }
+    }
+}
+
+/// Reports each standard attribute at the top level of `dataset` that no module of `iod` lists
+/// at its top level, `listed` holding those the modules list ([`Rule::NotInIod`], PS3.4
+/// §B.4.1).
+///
+/// Not reported: private data elements, Private Creators included (PS3.5 §7.8); Group Lengths
+/// (PS3.5 §7.2); item and delimitation tags, group FFFE (PS3.5 §7.5); Data Set Trailing Padding
+/// (FFFC,FFFC), the padding of a file rather than an attribute of a module; and tags the data
+/// dictionary does not know. A repeating-group attribute, such as Overlay Rows `(6002,0010)`, is
+/// listed when its group's lowest tag is (PS3.5 §7.6).
+fn outside(
+    dataset: &Dataset<'_>,
+    iod: &'static Iod,
+    listed: &HashMap<Tag, usize>,
+    found: &mut Collector,
+) {
+    for element in dataset {
+        if found.is_truncated() {
+            return;
+        }
+        let tag = element.tag;
+        if tag.is_private()
+            || tag.is_group_length()
+            || tag.group == ITEM_GROUP
+            || tag == tags::DATA_SET_TRAILING_PADDING
+        {
+            continue;
+        }
+        let Some(entry) = dcmkit_dictionary::get(tag) else {
+            continue;
+        };
+        let listed_as = if entry.is_repeating() { entry.tag } else { tag };
+        if listed.contains_key(&listed_as) {
+            continue;
+        }
+        let elsewhere = match modules_listing(listed_as) {
+            [] => {
+                "no module of a composite IOD (PS3.3 Annex A) lists it at its top level".to_owned()
+            }
+            modules => {
+                let mut names: Vec<String> = modules
+                    .iter()
+                    .take(MODULES_NAMED)
+                    .map(|module| format!("the {} (PS3.3 §{})", module.name, module.section))
+                    .collect();
+                let more = modules.len().saturating_sub(MODULES_NAMED);
+                if more > 0 {
+                    names.push(format!(
+                        "{more} more module{}",
+                        if more == 1 { "" } else { "s" }
+                    ));
+                }
+                let last = names.pop().unwrap_or_default();
+                let names = if names.is_empty() {
+                    last
+                } else {
+                    format!("{} and {last}", names.join(", "))
+                };
+                let verb = if modules.len() == 1 { "lists" } else { "list" };
+                format!("of the modules of composite IODs (PS3.3 Annex A), {names} {verb} it")
+            }
+        };
+        let retired = if entry.retired { ", retired," } else { "" };
+        let message = format!(
+            "{}{retired} is in no module of the {}: a Standard Extended Attribute; {elsewhere}",
+            describe(tag),
+            iod.name
+        );
+        found.push(Finding::new(Rule::NotInIod, TagPath::element(tag), message));
+    }
+}
+
+/// The group of the item and delimitation tags (PS3.5 §7.5).
+const ITEM_GROUP: u16 = 0xFFFE;
+
+/// How many of the modules that list an attribute a [`Rule::NotInIod`] message names.
+const MODULES_NAMED: usize = 3;
+
+/// The modules of the tables, those of the composite IODs of PS3.3 Annex A
+/// ([`dcmkit_iod::iods`]), that list `tag` at their top level (macro inclusions expanded), in the
+/// order of the IODs and of their module tables. The other modules of PS3.3, such as those of
+/// patients, visits and procedures (§C.2–§C.4) or of printing (§C.13), are not in the tables.
+fn modules_listing(tag: Tag) -> &'static [&'static Module] {
+    static INDEX: OnceLock<HashMap<Tag, Vec<&'static Module>>> = OnceLock::new();
+    let index = INDEX.get_or_init(|| {
+        let mut index: HashMap<Tag, Vec<&'static Module>> = HashMap::new();
+        let mut seen: HashSet<&'static str> = HashSet::new();
+        for iod in dcmkit_iod::iods() {
+            for row in iod.modules {
+                let module = row.module;
+                if !seen.insert(module.section) {
+                    continue;
+                }
+                let tags: HashSet<Tag> = top_level(module).collect();
+                for tag in tags {
+                    index.entry(tag).or_default().push(module);
+                }
+            }
+        }
+        index
+    });
+    index.get(&tag).map_or(&[], Vec::as_slice)
 }
 
 /// The walk of one module's table over a data set, whose elements borrow for `'d`.
@@ -187,8 +368,10 @@ struct Walk<'f, 'd, 'a> {
     /// The attributes of the levels of sequence items met, by the address and length of the
     /// rows of the level ([`level_tags`]).
     levels: &'f mut HashMap<(usize, usize), HashSet<Tag>>,
+    /// The present sequences without items met, of every module walked.
+    empty: &'f mut EmptySequences,
     /// The items the walk is in, outermost first: the sequence's tag, the item's index, and the
-    /// item's number in the collector once a finding needed it.
+    /// item's number in the collector once a finding, or a sequence without items, needed it.
     items: Vec<(Tag, usize, Option<u32>)>,
     /// The elements met whose rows have value lists, checked once the walk is done.
     pending: Vec<Pending<'d, 'a>>,
@@ -348,6 +531,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
 
         if let Some(element) = element {
             self.values(attribute, tag, element, scope.from, uncertain.is_some());
+            if element.items().is_some_and(<[_]>::is_empty) {
+                self.empty_sequence(attribute, tag);
+            }
         }
 
         let Some(sequence) = element.and_then(DataElement::items) else {
@@ -374,6 +560,38 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             self.entries(attribute.items, item, inner, &mut Vec::new());
             self.items.pop();
         }
+    }
+
+    /// Notes the sequence `tag`, present without items, that the row `attribute` describes, to
+    /// report once every module is walked if every row met that describes it is Type 3
+    /// ([`EmptySequences::report`]).
+    fn empty_sequence(&mut self, attribute: &'static Attribute, tag: Tag) {
+        let key = (self.item_number(), tag);
+        let type_three = attribute.kind == AttributeType::Three;
+        let empty = &mut *self.empty;
+        if let Some(sequence) = empty
+            .by_key
+            .get(&key)
+            .and_then(|&index| empty.list.get_mut(index))
+        {
+            sequence.all_type_three &= type_three;
+            return;
+        }
+        let path = self
+            .items
+            .iter()
+            .map(|&(sequence, index, _)| PathStep::item(sequence, index))
+            .chain(std::iter::once(PathStep::element(tag)))
+            .collect();
+        empty.by_key.insert(key, empty.list.len());
+        empty.list.push(EmptySequence {
+            key,
+            tag,
+            module: self.module,
+            attribute,
+            path,
+            all_type_three: type_three,
+        });
     }
 
     /// Keeps `element`, the attribute `attribute` at `tag`, a row of the macro `from` or of the
@@ -482,7 +700,8 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
     }
 
     /// The collector's number of the item the walk is in, `None` at the top level: each item of
-    /// the chain is numbered once, the first time a finding is in it or below it.
+    /// the chain is numbered once, the first time a finding, or a sequence without items, is in
+    /// it or below it.
     fn item_number(&mut self) -> Option<u32> {
         let mut parent = None;
         for (sequence, index, number) in &mut self.items {
