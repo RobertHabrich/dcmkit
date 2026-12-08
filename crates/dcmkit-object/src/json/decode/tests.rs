@@ -35,7 +35,13 @@ fn key(tag: Tag) -> String {
 /// The model error of `text`: the path, the tag, and the reason.
 fn invalid(text: &str) -> (Vec<(Tag, usize)>, Option<Tag>, Malformed) {
     match JsonDecoder::new().dataset(text) {
-        Err(DecodeError::Invalid { path, tag, reason }) => (path, tag, reason),
+        Err(DecodeError::Invalid {
+            result: None,
+            path,
+            tag,
+            reason,
+            ..
+        }) => (path, tag, reason),
         other => panic!("expected a model error for {text}, got {other:?}"),
     }
 }
@@ -890,7 +896,7 @@ fn bulk_data_uris_are_resolved_with_the_item_path() {
         Err(error @ DecodeError::UnresolvedBulkData { .. }) => {
             assert_eq!(
                 error.to_string(),
-                r#"(0028,3010)[0] > (0028,3006): no resolver for the BulkDataURI "lut""#
+                r#"(0028,3010)[0] > (0028,3006): no resolver for the BulkDataURI "lut" at line 1, column 70"#
             );
         }
         other => panic!("{other:?}"),
@@ -898,11 +904,15 @@ fn bulk_data_uris_are_resolved_with_the_item_path() {
     let failing = |_: &[(Tag, usize)], _: Tag, _: Vr, _: &str| Err("gone".into());
     match JsonDecoder::new().bulk_data(&failing).dataset(text) {
         Err(DecodeError::BulkData {
+            result: None,
             path,
             tag,
             uri,
             source,
+            line,
+            column,
         }) => {
+            assert_eq!((line, column), (1, 70));
             assert_eq!(path, [(tags::VOILUT_SEQUENCE, 0)]);
             assert_eq!(tag, tags::LUT_DATA);
             assert_eq!(uri, "lut");
@@ -1176,7 +1186,7 @@ fn errors_name_the_item_they_are_in() {
     let error = JsonDecoder::new().dataset(text).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "(0008,1140)[1] > (0008,1155): Value[0]: expected a string or null, found a number"
+        "(0008,1140)[1] > (0008,1155): Value[0]: expected a string or null, found a number at line 1, column 68"
     );
     let (path, tag, _) = invalid(text);
     assert_eq!(path, [(tags::REFERENCED_IMAGE_SEQUENCE, 1)]);
@@ -1187,14 +1197,14 @@ fn errors_name_the_item_they_are_in() {
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"(0008,1140)[0] > the key "x" is not a tag as eight uppercase hexadecimal digits"#
+        r#"(0008,1140)[0] > the key "x" is not a tag as eight uppercase hexadecimal digits at line 1, column 34"#
     );
     let error = JsonDecoder::new()
         .dataset(r#"{"00100010":{"vr":"PN","Value":[{"Phonetic":1}]}}"#)
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "(0010,0010): Value[0].Phonetic: expected a string, found a number"
+        "(0010,0010): Value[0].Phonetic: expected a string, found a number at line 1, column 45"
     );
 }
 
@@ -3052,7 +3062,7 @@ proptest! {
         cut in any::<prop::sample::Index>(),
         edits in proptest::collection::vec(
             (any::<prop::sample::Index>(), proptest::sample::select(&[
-                '{', '}', '[', ']', '"', ',', ':', '\\', '0', '-', 'e', '.', 'n', 'A', ' ', '山',
+                '{', '}', '[', ']', '"', ',', ':', '\\', '0', '-', 'e', '.', 'n', 'A', ' ', '\n', '山',
             ][..])),
             0..4,
         ),

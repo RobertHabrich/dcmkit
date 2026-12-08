@@ -30,8 +30,8 @@ const BUFFER_SIZE: usize = 64 * 1024;
 /// A place in the text: its line and column, both from 1, the column in characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Position {
-    line: usize,
-    column: usize,
+    pub(super) line: usize,
+    pub(super) column: usize,
 }
 
 /// The error `reason` at `at`.
@@ -546,12 +546,20 @@ impl<'t, S: Source<'t>> Reader<S> {
         self.expect(b'{')
     }
 
-    /// Reads up to the value of the next member of an object, returning its name, or reads the
-    /// closing `}` and returns `None`. `first` is `true` before the first member, and is cleared.
+    /// The place of the next value, after the whitespace before it: where it starts, if one
+    /// does.
+    pub(super) fn position(&mut self) -> Result<Position, DecodeError> {
+        self.skip_whitespace()?;
+        Ok(self.at)
+    }
+
+    /// Reads up to the value of the next member of an object, returning its name and the place
+    /// of the name's opening quote, or reads the closing `}` and returns `None`. `first` is `true`
+    /// before the first member, and is cleared.
     pub(super) fn next_key(
         &mut self,
         first: &mut bool,
-    ) -> Result<Option<Cow<'t, str>>, DecodeError> {
+    ) -> Result<Option<(Cow<'t, str>, Position)>, DecodeError> {
         self.skip_whitespace()?;
         match self.byte()? {
             Some(b'}') => {
@@ -567,9 +575,10 @@ impl<'t, S: Source<'t>> Reader<S> {
         if self.byte()? != Some(b'"') {
             return Err(self.unexpected());
         }
+        let at = self.at;
         let key = self.string()?;
         self.expect(b':')?;
-        Ok(Some(key))
+        Ok(Some((key, at)))
     }
 
     /// Reads the `[` that opens an array; [`next_item`](Self::next_item) reads its values.
