@@ -85,8 +85,9 @@ impl Scope {
                         items.push(attribute.items);
                     }
                 }
-                Entry::Include(included) => {
-                    if !including.contains(included) {
+                Entry::Include(inclusion) => {
+                    let included = inclusion.table;
+                    if !including.contains(&included) {
                         including.push(included);
                         self.add(included.entries, including);
                         including.pop();

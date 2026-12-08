@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{UidType, tags, uid_entries, uids};
 use dcmkit_iod::{
-    Attribute, AttributeType, Entry, Iod, Macro, Module, Usage, ValueKind, ValueSet, flatten,
-    iod_for_sop_class, iods, module_by_section,
+    Attribute, AttributeType, Entry, Inclusion, Iod, Macro, Module, Usage, ValueKind, ValueSet,
+    flatten, iod_for_sop_class, iods, module_by_section,
 };
 
 fn module_use<'a>(iod: &'a Iod, section: &str) -> &'a dcmkit_iod::ModuleUse {
@@ -90,14 +90,15 @@ fn the_patient_module_has_its_attributes_types_and_nesting() {
     let Entry::Include(issuer) = &other_ids.items[1] else {
         panic!("the second item row includes the Issuer of Patient ID Macro");
     };
-    assert_eq!(issuer.table, "10-18");
-    assert_eq!(issuer.name, "Issuer of Patient ID Macro");
+    assert_eq!(issuer.table.table, "10-18");
+    assert_eq!(issuer.table.name, "Issuer of Patient ID Macro");
+    assert_eq!(issuer.condition, None, "an unconditional inclusion");
 
     // The same macro at the top level is the same shared definition.
     let Some(Entry::Include(top_issuer)) = patient.entries.get(2) else {
         panic!("the Patient Module includes Table 10-18 after Patient ID");
     };
-    assert!(std::ptr::eq(*top_issuer, *issuer));
+    assert!(std::ptr::eq(top_issuer.table, issuer.table));
 
     // Flattened, the macro's attributes appear in place: Issuer of Patient ID (0010,0021) at
     // the top level, after Patient ID, and in the items of Other Patient IDs Sequence.
@@ -303,11 +304,11 @@ fn recursive_macros_flatten_finitely() {
     let Some(Entry::Include(relationship)) = content
         .entries
         .iter()
-        .find(|e| matches!(e, Entry::Include(m) if m.table == "C.17-6"))
+        .find(|e| matches!(e, Entry::Include(m) if m.table.table == "C.17-6"))
     else {
         panic!("the module includes Table C.17-6");
     };
-    assert_eq!(relationship.name, "Document Relationship Macro");
+    assert_eq!(relationship.table.name, "Document Relationship Macro");
     assert_eq!(flatten(&[]).count(), 0);
 }
 
@@ -320,10 +321,10 @@ fn included_macro(table: &str) -> Option<&'static Macro> {
     ) -> Option<&'static Macro> {
         for entry in entries {
             match entry {
-                Entry::Include(m) if m.table == table => return Some(m),
+                Entry::Include(m) if m.table.table == table => return Some(m.table),
                 Entry::Include(m) => {
-                    if seen.insert(std::ptr::from_ref(*m))
-                        && let Some(found) = search(m.entries, table, seen)
+                    if seen.insert(std::ptr::from_ref(m.table))
+                        && let Some(found) = search(m.table.entries, table, seen)
                     {
                         return Some(found);
                     }
@@ -342,6 +343,271 @@ fn included_macro(table: &str) -> Option<&'static Macro> {
         .iter()
         .flat_map(|iod| iod.modules)
         .find_map(|m| search(m.module.entries, table, &mut seen))
+}
+
+/// Every inclusion of the macro of `table` in the tables, at any depth, each once.
+fn inclusions_of(table: &str) -> Vec<&'static Inclusion> {
+    fn search(
+        entries: &'static [Entry],
+        table: &str,
+        seen: &mut HashSet<*const Macro>,
+        out: &mut Vec<&'static Inclusion>,
+    ) {
+        for entry in entries {
+            match entry {
+                Entry::Include(inclusion) => {
+                    if inclusion.table.table == table
+                        && !out.iter().any(|i| std::ptr::eq(*i, inclusion))
+                    {
+                        out.push(inclusion);
+                    }
+                    if seen.insert(std::ptr::from_ref(inclusion.table)) {
+                        search(inclusion.table.entries, table, seen, out);
+                    }
+                }
+                Entry::Attribute(a) => search(a.items, table, seen, out),
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for module in iods().iter().flat_map(|iod| iod.modules) {
+        search(module.module.entries, table, &mut seen, &mut out);
+    }
+    out
+}
+
+/// The Document Content Macro (PS3.3 Table C.17-5) includes the macro of each value type "if and
+/// only if Value Type (0040,A040) is …": the inclusions keep those conditions.
+#[test]
+fn inclusions_keep_their_conditions_from_the_include_cell() {
+    // Covers: REQ-VAL-0001
+    let content = included_macro("C.17-5").expect("Table C.17-5 is used");
+    let conditions: Vec<(&str, Option<&str>)> = content
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Include(inclusion) => Some((inclusion.table.table, inclusion.condition)),
+            Entry::Attribute(_) => None,
+        })
+        .collect();
+    let expected = [
+        ("C.18.1-1", "NUM"),
+        ("C.18.2-1", "CODE"),
+        ("C.18.3-1", "COMPOSITE"),
+        ("C.18.4-1", "IMAGE"),
+        ("C.18.5-1", "WAVEFORM"),
+        ("C.18.6-1", "SCOORD"),
+        ("C.18.9-1", "SCOORD3D"),
+        ("C.18.7-1", "TCOORD"),
+        ("C.18.8-1", "CONTAINER"),
+        ("C.18.10-1", "TABLE"),
+    ];
+    assert_eq!(conditions.len(), expected.len(), "{conditions:?}");
+    for ((table, condition), (want_table, value_type)) in conditions.iter().zip(expected) {
+        assert_eq!(*table, want_table);
+        let want = format!("if and only if Value Type (0040,A040) is {value_type}.");
+        assert_eq!(*condition, Some(want.as_str()));
+    }
+
+    // The Document Relationship Macro (Table C.17-6) includes itself and C.17-5 in the items of
+    // Content Sequence (0040,A730) for a by-value content item only.
+    let by_value = "if the Target Content Item is included by-value in the Source Content Item. \
+                    The Macro shall not be present if the relationship is by-reference.";
+    for table in ["C.17-5", "C.17-6"] {
+        let nested: Vec<Option<&str>> = inclusions_of(table)
+            .iter()
+            .map(|inclusion| inclusion.condition)
+            .collect();
+        assert!(nested.contains(&Some(by_value)), "{table}: {nested:?}");
+        assert!(nested.contains(&None), "{table}: {nested:?}");
+    }
+
+    // The Modality LUT Macro in the Softcopy VOI LUT Module's sibling, Table C.11.14-1.
+    let modality_lut: Vec<Option<&str>> = inclusions_of("C.11-1b")
+        .iter()
+        .map(|inclusion| inclusion.condition)
+        .collect();
+    assert!(
+        modality_lut.contains(&Some(
+            "if a Modality LUT is to be applied to referenced image(s)."
+        )),
+        "{modality_lut:?}"
+    );
+}
+
+/// Every conditional inclusion of the tables, as `(including table, included table)`: the
+/// including table is a macro's (`"Table C.17-5"`) or a module's (`"§C.7.6.3"`). Each inclusion
+/// row is counted once, however many tables include the one it is in.
+fn conditional_inclusions() -> Vec<(String, &'static str)> {
+    fn walk(
+        owner: &str,
+        entries: &'static [Entry],
+        seen: &mut HashSet<*const Macro>,
+        out: &mut Vec<(String, &'static str)>,
+    ) {
+        for entry in entries {
+            match entry {
+                Entry::Include(inclusion) => {
+                    if inclusion.condition.is_some() {
+                        out.push((owner.to_owned(), inclusion.table.table));
+                    }
+                    if seen.insert(std::ptr::from_ref(inclusion.table)) {
+                        let table = format!("Table {}", inclusion.table.table);
+                        walk(&table, inclusion.table.entries, seen, out);
+                    }
+                }
+                Entry::Attribute(attribute) => walk(owner, attribute.items, seen, out),
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut modules = HashSet::new();
+    let mut out = Vec::new();
+    for row in iods().iter().flat_map(|iod| iod.modules) {
+        if modules.insert(std::ptr::from_ref(row.module)) {
+            let owner = format!("§{}", row.module.section);
+            walk(&owner, row.module.entries, &mut seen, &mut out);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The conditional inclusions of PS3.3 2026c are these 16: an invocation note of a later
+/// edition taken for a condition, or a condition lost, fails here.
+#[test]
+fn the_conditional_inclusions_are_the_standards() {
+    // Covers: REQ-VAL-0001
+    let mut expected: Vec<(String, &str)> = [
+        ("§C.7.6.3", "C.7-11c"),
+        ("§C.8.28.2", "C.7.6.16-12"),
+        ("§C.10.5", "C.10-5c"),
+        ("§C.11.14", "C.11-1b"),
+        ("Table C.17-5", "C.18.1-1"),
+        ("Table C.17-5", "C.18.2-1"),
+        ("Table C.17-5", "C.18.3-1"),
+        ("Table C.17-5", "C.18.4-1"),
+        ("Table C.17-5", "C.18.5-1"),
+        ("Table C.17-5", "C.18.6-1"),
+        ("Table C.17-5", "C.18.7-1"),
+        ("Table C.17-5", "C.18.8-1"),
+        ("Table C.17-5", "C.18.9-1"),
+        ("Table C.17-5", "C.18.10-1"),
+        ("Table C.17-6", "C.17-5"),
+        ("Table C.17-6", "C.17-6"),
+    ]
+    .into_iter()
+    .map(|(owner, table)| (owner.to_owned(), table))
+    .collect();
+    expected.sort();
+    assert_eq!(conditional_inclusions(), expected);
+}
+
+/// An inclusion whose condition is in the description of its row keeps it as the standard
+/// words it, completing paragraphs included.
+#[test]
+fn inclusions_keep_their_conditions_from_the_description() {
+    // Covers: REQ-VAL-0001
+    // The Image Pixel Module (PS3.3 Table C.7-11a) includes the Image Pixel Description Macro
+    // (Table C.7-11c) under a condition of the transfer.
+    let pixel = module_by_section("C.7.6.3").expect("the Image Pixel Module");
+    let Some(Entry::Include(description)) = pixel.entries.first() else {
+        panic!("the Image Pixel Module starts with an inclusion");
+    };
+    assert_eq!(description.table.table, "C.7-11c");
+    assert_eq!(
+        description.condition,
+        Some(
+            "Required if the IOD is not being transferred in a STOW-RS Request and is not \
+             encoded as metadata and compressed bulk pixel data. May be present otherwise."
+        )
+    );
+
+    // The Graphic Annotation Module (Table C.10-5) includes the Fill Style Sequence Macro
+    // (Table C.10-5c) in its graphic objects if they are filled.
+    let fill: Vec<Option<&str>> = inclusions_of("C.10-5c")
+        .iter()
+        .map(|inclusion| inclusion.condition)
+        .collect();
+    assert!(
+        fill.contains(&Some("Required if Graphic Filled (0070,0024) equals Y.")),
+        "{fill:?}"
+    );
+
+    // "Include if …" (Table C.8.28.2-1).
+    let thickness: Vec<Option<&str>> = inclusions_of("C.7.6.16-12")
+        .iter()
+        .filter_map(|inclusion| inclusion.condition)
+        .map(Some)
+        .collect();
+    assert!(
+        thickness.iter().flatten().any(|c| c.starts_with(
+            "Include if Ophthalmic Thickness Map Type Code Sequence (0022,1436) contains"
+        ) && c.ends_with("May be present otherwise.")),
+        "{thickness:?}"
+    );
+}
+
+/// Flattening carries the condition of the innermost conditional inclusion on each attribute's
+/// path.
+#[test]
+fn flattened_attributes_carry_the_condition_of_their_inclusion() {
+    // Covers: REQ-VAL-0001
+    let content = module_by_section("C.17.3").expect("the SR Document Content Module");
+    let condition = |tag: Tag, depth: usize| {
+        content
+            .flatten()
+            .find(|a| a.attribute.tag == tag && a.depth == depth)
+            .unwrap_or_else(|| panic!("{tag} at depth {depth}"))
+            .inclusion_condition
+    };
+    assert_eq!(condition(tags::VALUE_TYPE, 0), None);
+    assert_eq!(
+        condition(tags::CONCEPT_CODE_SEQUENCE, 0),
+        Some("if and only if Value Type (0040,A040) is CODE.")
+    );
+    // In the items of the Concept Code Sequence, still under the inclusion's condition.
+    let flat: Vec<_> = content.flatten().collect();
+    let code = flat
+        .iter()
+        .position(|a| a.attribute.tag == tags::CONCEPT_CODE_SEQUENCE && a.depth == 0)
+        .expect("Concept Code Sequence");
+    let item = &flat[code + 1];
+    assert_eq!(item.depth, 1);
+    assert_eq!(
+        item.inclusion_condition,
+        condition(tags::CONCEPT_CODE_SEQUENCE, 0)
+    );
+    assert!(
+        condition(tags::VALUE_TYPE, 1).is_some_and(|c| c.contains("by-value")),
+        "a nested content item's Value Type is under the by-value inclusion"
+    );
+    assert_eq!(condition(tags::RELATIONSHIP_TYPE, 1), None);
+}
+
+/// The text after the `M` or `U` of a module's usage is kept as its note.
+#[test]
+fn module_usages_keep_their_notes() {
+    // Covers: REQ-VAL-0001
+    let microscopic = iod_for_sop_class(uids::VL_MICROSCOPIC_IMAGE_STORAGE).expect("an IOD");
+    let icc = module_use(microscopic, "C.11.15");
+    assert_eq!(icc.module.name, "ICC Profile Module");
+    assert_eq!(icc.usage, Usage::UserOption);
+    assert_eq!(
+        icc.note,
+        Some("Shall not be present if the Optical Path Module is present.")
+    );
+    let ct = iod_for_sop_class(uids::CT_IMAGE_STORAGE).expect("an IOD");
+    assert!(ct.modules.iter().all(|m| m.note.is_none()));
+    // A Conditional module's text is its condition, not a note.
+    assert!(
+        iods()
+            .iter()
+            .flat_map(|iod| iod.modules)
+            .filter(|m| matches!(m.usage, Usage::Conditional(_)))
+            .all(|m| m.note.is_none())
+    );
 }
 
 /// The rows of the Image Reference Macro (Table C.18.4-1) one level below its inclusion of the

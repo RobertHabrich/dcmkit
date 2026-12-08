@@ -162,14 +162,15 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             }
             match entry {
                 Entry::Attribute(attribute) => self.attribute(attribute, dataset, delta, from),
-                Entry::Include(table) => {
-                    if included.contains(table) {
+                Entry::Include(inclusion) => {
+                    let table = inclusion.table;
+                    if included.contains(&table) {
                         continue;
                     }
-                    // Deferred (#248): an inclusion with a condition of its own ("Include … if and
-                    // only if Value Type (0040,A040) is CODE", PS3.3 Table C.17-5) has lost it in
-                    // the tables, so its attributes are checked as if it held: SR content items
-                    // get findings for the attributes of value types they are not.
+                    // Deferred (#248): the condition of an inclusion ("Include … if and only if
+                    // Value Type (0040,A040) is CODE", PS3.3 Table C.17-5) is not evaluated yet,
+                    // so its attributes are checked as if it held: SR content items get findings
+                    // for the attributes of value types they are not.
                     included.push(table);
                     self.entries(table.entries, dataset, delta, Some(table), included);
                     included.pop();
