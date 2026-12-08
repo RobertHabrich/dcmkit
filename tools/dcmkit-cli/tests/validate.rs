@@ -208,6 +208,48 @@ fn a_file_without_an_iod_says_so() {
 }
 
 #[test]
+fn a_dicomdir_is_validated_against_the_basic_directory_iod() {
+    // Covers: REQ-TOOL-0004, REQ-VAL-0002
+    // A DICOMDIR's data set has no SOP Class UID (0008,0016) (PS3.3 Annex F): the IOD comes from
+    // the Media Storage SOP Class UID (0002,0002) of the File Meta Information (PS3.10 §7.1).
+    let mut meta = Dataset::new();
+    set(
+        &mut meta,
+        tags::MEDIA_STORAGE_SOP_CLASS_UID,
+        uids::MEDIA_STORAGE_DIRECTORY_STORAGE,
+    );
+    set(
+        &mut meta,
+        tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+        "1.2.826.0.1.3680043.9.9999.2.6",
+    );
+    let mut dataset = Dataset::new();
+    set(&mut dataset, tags::FILE_SET_ID, "SET");
+    let file = DicomFile::new(FileMeta::new(meta), dataset);
+    let bytes = write_file(
+        &file,
+        TransferSyntax::ExplicitVrLittleEndian,
+        WriteOptions::new(),
+    )
+    .expect("writes the fixture");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-dicomdir");
+    std::fs::write(&path, bytes).expect("writes the fixture");
+
+    let output = validate(&[path.as_os_str()]);
+    let stdout = text(&output.stdout);
+    assert_eq!(
+        stdout.lines().next(),
+        Some(format!("{}: Basic Directory IOD (PS3.3 §F.3)", path.display()).as_str()),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("V0001"), "{stdout}");
+
+    let output = validate(&[OsStr::new("--format=json"), path.as_os_str()]);
+    let json: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(json[0]["report"]["iod"]["name"], "Basic Directory IOD");
+}
+
+#[test]
 fn json_prints_one_array_with_an_entry_per_file() {
     // Covers: REQ-TOOL-0004
     let valid = part10("dcmkit-validate-cli-json-valid.dcm", valid_pdf());

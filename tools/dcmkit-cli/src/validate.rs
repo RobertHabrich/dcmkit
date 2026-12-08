@@ -3,11 +3,13 @@
 //! Usage: `dcmkit validate [--format text|json] [--max-findings N] <file>...`. Each file is read
 //! as `dcmkit dump` reads it: a Part-10 file as such, input without the Part-10 header as a bare
 //! data set whose encoding is inferred, leniently, with the departures from the encoding rules
-//! that reading accepted reported on stderr as warnings, each after the file's path. Its data set
-//! is then validated by `dcmkit_validate::validate_with` against the IOD its SOP Class UID
-//! (0008,0016) names (PS3.3 Annex A): the presence of attributes by type (PS3.5 §7.4), the VR and
-//! VM of each data element (PS3.5 §6.2, §6.4), the format of each value (PS3.5 §6.2), and the
-//! Enumerated Values and Defined Terms of the IOD's modules (PS3.5 §6.3; PS3.3 Annex C).
+//! that reading accepted reported on stderr as warnings, each after the file's path. The file is
+//! then validated by `dcmkit_validate::validate_file_with`: its data set against the IOD its SOP
+//! Class UID (0008,0016) names (PS3.3 Annex A), or, when the data set has none, as a DICOMDIR has
+//! none, the Media Storage SOP Class UID (0002,0002) of its File Meta Information (PS3.10 §7.1),
+//! the two reported (`V0004`) when they differ: the presence of attributes by type (PS3.5 §7.4),
+//! the VR and VM of each data element (PS3.5 §6.2, §6.4), the format of each value (PS3.5 §6.2),
+//! and the Enumerated Values and Defined Terms of the IOD's modules (PS3.5 §6.3; PS3.3 Annex C).
 //!
 //! `--format text`, the default, prints for each file a line with its path and the IOD, one line
 //! per finding (`Finding`'s `Display`), and a line counting the findings by severity, the files
@@ -37,8 +39,9 @@ use dcmkit_validate::{Report, Severity, ValidateOptions};
 
 const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N] <file>...
 
-Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A) and prints
-what it finds. Files are read as `dcmkit dump` reads them, a bare data set without the Part-10
+Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A), that of the
+File Meta Information when the data set has none, as a DICOMDIR has none, and prints what it
+finds. Files are read as `dcmkit dump` reads them, a bare data set without the Part-10
 header included; departures from the encoding rules that reading accepts are warnings on stderr.
 The text output is for people to read, not a stable format to parse; for that, `--format json`
 prints one JSON array of an object per file.
@@ -149,17 +152,22 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     })
 }
 
-/// Reads the file at `path` as `dcmkit dump` does and validates its data set with `options`;
-/// the read warnings go to stderr, after `shown`, the path as printed. `Err` is why the file
-/// could not be read.
-fn validate_file(path: &OsString, shown: &str, options: ValidateOptions) -> Result<Report, String> {
+/// Reads the file at `path` as `dcmkit dump` does and validates its data set with `options`, its
+/// IOD found by the File Meta Information's Media Storage SOP Class UID (0002,0002) where the
+/// data set has no SOP Class UID; the read warnings go to stderr, after `shown`, the path as
+/// printed. `Err` is why the file could not be read.
+fn read_and_validate(
+    path: &OsString,
+    shown: &str,
+    options: ValidateOptions,
+) -> Result<Report, String> {
     let bytes = std::fs::read(path).map_err(|err| format!("cannot read: {err}"))?;
     let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
         .map_err(|err| err.to_string())?;
     for warning in &file.warnings {
         eprintln!("{shown}: warning: {warning}");
     }
-    Ok(dcmkit_validate::validate_with(&file.dataset, &options))
+    Ok(dcmkit_validate::validate_file_with(&file, &options))
 }
 
 /// `count` and `noun`, in the plural unless `count` is 1.
@@ -243,7 +251,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
     for (index, path) in args.paths.iter().enumerate() {
         let shown = path.to_string_lossy();
-        let result = validate_file(path, &shown, args.options);
+        let result = read_and_validate(path, &shown, args.options);
         failed |= match &result {
             Ok(report) => report.has_errors(),
             Err(_) => true,
