@@ -1,6 +1,18 @@
-use dcmkit_dictionary::uids;
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::{tags, uids};
 
-use crate::byte_order::ByteOrder;
+use crate::byte_order::{ByteOrder, swap_word_size};
+
+/// The UID of GE's private transfer syntax "Implicit VR Little Endian with big-endian Pixel
+/// Data", [`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`].
+///
+/// PS3.5 §10 lets an organization define private transfer syntaxes, which NEMA does not register.
+/// This one is under GE's UID root (1.2.840.113619) and declared by files of GE equipment; no
+/// PS3.x part defines it, and PS3.6 Table A-1 does not list it. Its encoding is the one such
+/// files have, and other toolkits read them so (DCMTK names it "Private GE Little Endian Implicit
+/// with big endian pixel data"). It is the one private transfer syntax the library reads and
+/// writes, so that such files can be read, edited, and converted to a standard one.
+pub const PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA: &str = "1.2.840.113619.5.2";
 
 /// The encapsulated transfer syntaxes (PS3.5 Annex A.4): Explicit VR Little Endian data elements
 /// with the Pixel Data encapsulated as fragments of an encoded bit stream. Which encoding the
@@ -67,7 +79,9 @@ pub const ENCAPSULATED: &[&str] = &[
 ///
 /// The UIDs come from the dictionary's UID registry (PS3.6 Table A-1, [`dcmkit_dictionary::uids`]);
 /// this enum names the subset the library can decode: the four uncompressed syntaxes by name,
-/// and the encapsulated family of Annex A.4 as [`Encapsulated`](Self::Encapsulated). Not
+/// and the encapsulated family of Annex A.4 as [`Encapsulated`](Self::Encapsulated). One private
+/// transfer syntax (PS3.5 §10) is supported besides them, as legacy files have it:
+/// [`PrivateGeImplicitVrLittleEndianBigEndianPixelData`](Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData). Not
 /// readable, and rejected by [`from_uid`](Self::from_uid): the JPIP referenced syntaxes (Annex
 /// A.6, pixel data fetched from a provider URL), the SMPTE ST 2110 real-time video syntaxes
 /// (PS3.22, not a file encoding), and the retired MIME, XML and Papyrus 3 encodings.
@@ -89,6 +103,19 @@ pub enum TransferSyntax {
     /// bytes and treat this syntax exactly as Explicit VR Little Endian; inflating is the file
     /// reader's job (see [`inflate`](crate::inflate)).
     DeflatedExplicitVrLittleEndian,
+    /// GE's private Implicit VR Little Endian with big-endian Pixel Data —
+    /// [`PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA`], a private transfer syntax
+    /// (PS3.5 §10) that no part of the standard defines. Sometimes called "Implicit VR Big Endian",
+    /// which it is not: the data set is Implicit VR Little Endian (PS3.5 §7.1.3, Annex A.1), tags,
+    /// lengths and values alike, except that the value of every Pixel Data (7FE0,0010), at any
+    /// depth (an Icon Image Sequence's too), is OW of big-endian 16-bit words, whatever its Bits
+    /// Allocated: 8-bit pixels are stored in byte pairs swapped. The one exception is a Pixel Data
+    /// inside an undefined-length sequence of unknown VR, whose items are Implicit VR Little
+    /// Endian through and through (PS3.5 §6.2.2) and so not swapped. Decoders normalize that
+    /// value to little endian, as they do Explicit VR Big Endian values, and encoders swap it
+    /// back, by 16-bit words whatever VR it is held as
+    /// ([`value_byte_order`](Self::value_byte_order), [`value_swap_size`](Self::value_swap_size)).
+    PrivateGeImplicitVrLittleEndianBigEndianPixelData,
     /// One of the encapsulated transfer syntaxes of PS3.5 Annex A.4 (see [`ENCAPSULATED`]):
     /// data elements are Explicit VR Little Endian and the Pixel Data (7FE0,0010) is encoded as
     /// fragments of a compressed — or, for two of them, uncompressed or deflated — bit stream,
@@ -112,6 +139,9 @@ impl TransferSyntax {
             uids::EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::ExplicitVrLittleEndian),
             uids::EXPLICIT_VR_BIG_ENDIAN => Some(Self::ExplicitVrBigEndian),
             uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN => Some(Self::DeflatedExplicitVrLittleEndian),
+            PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA => {
+                Some(Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData)
+            }
             other => ENCAPSULATED
                 .iter()
                 .find(|known| **known == other)
@@ -127,6 +157,9 @@ impl TransferSyntax {
             Self::ExplicitVrLittleEndian => uids::EXPLICIT_VR_LITTLE_ENDIAN,
             Self::ExplicitVrBigEndian => uids::EXPLICIT_VR_BIG_ENDIAN,
             Self::DeflatedExplicitVrLittleEndian => uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN,
+            Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData => {
+                PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA
+            }
             Self::Encapsulated { uid } => uid,
         }
     }
@@ -136,7 +169,8 @@ impl TransferSyntax {
     #[must_use]
     pub const fn is_explicit_vr(self) -> bool {
         match self {
-            Self::ImplicitVrLittleEndian => false,
+            Self::ImplicitVrLittleEndian
+            | Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData => false,
             Self::ExplicitVrLittleEndian
             | Self::ExplicitVrBigEndian
             | Self::DeflatedExplicitVrLittleEndian
@@ -144,15 +178,85 @@ impl TransferSyntax {
         }
     }
 
-    /// The byte order of tags, lengths and binary values on the wire (PS3.5 §7.3).
+    /// The byte order of tags, lengths and binary values on the wire (PS3.5 §7.3), the value of
+    /// Pixel Data (7FE0,0010) aside: see [`value_byte_order`](Self::value_byte_order).
     #[must_use]
     pub const fn byte_order(self) -> ByteOrder {
         match self {
             Self::ImplicitVrLittleEndian
             | Self::ExplicitVrLittleEndian
             | Self::DeflatedExplicitVrLittleEndian
+            | Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData
             | Self::Encapsulated { .. } => ByteOrder::LittleEndian,
             Self::ExplicitVrBigEndian => ByteOrder::BigEndian,
+        }
+    }
+
+    /// The byte order of the value of the data element `tag` on the wire, which a binary VR's
+    /// value is swapped from on decoding and to on encoding (PS3.5 §7.3):
+    /// [`byte_order`](Self::byte_order), except that the value of Pixel Data (7FE0,0010) is big
+    /// endian under
+    /// [`PrivateGeImplicitVrLittleEndianBigEndianPixelData`](Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData).
+    /// [`value_swap_size`](Self::value_swap_size) says by which word size it is swapped.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_encoding::{ByteOrder, TransferSyntax};
+    ///
+    /// let ge = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
+    /// assert_eq!(ge.value_byte_order(tags::PIXEL_DATA), ByteOrder::BigEndian);
+    /// assert_eq!(ge.value_byte_order(tags::ROWS), ByteOrder::LittleEndian);
+    /// ```
+    #[must_use]
+    pub const fn value_byte_order(self, tag: Tag) -> ByteOrder {
+        if is_pixel_data(tag)
+            && matches!(
+                self,
+                Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData
+            )
+        {
+            ByteOrder::BigEndian
+        } else {
+            self.byte_order()
+        }
+    }
+
+    /// The word size in bytes whose byte order is reversed between the wire and the
+    /// little-endian value in memory of the data element `tag` held as `vr` (PS3.5 §7.3), `1`
+    /// if none is: the VR's [`swap_word_size`] where [`value_byte_order`](Self::value_byte_order)
+    /// is big endian, except that the value of Pixel Data (7FE0,0010) under
+    /// [`PrivateGeImplicitVrLittleEndianBigEndianPixelData`](Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData)
+    /// is 16-bit words whatever VR it is held as, OB and UN included, so `2`. A trailing partial
+    /// word is left as it is ([`swap_words`](crate::swap_words)).
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_core::Vr;
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_encoding::TransferSyntax;
+    ///
+    /// let ge = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
+    /// assert_eq!(ge.value_swap_size(tags::PIXEL_DATA, Vr::Ob), 2);
+    /// assert_eq!(ge.value_swap_size(tags::ROWS, Vr::Us), 1);
+    /// let big = TransferSyntax::ExplicitVrBigEndian;
+    /// assert_eq!(big.value_swap_size(tags::PIXEL_DATA, Vr::Ob), 1);
+    /// assert_eq!(big.value_swap_size(tags::ROWS, Vr::Us), 2);
+    /// ```
+    #[must_use]
+    pub const fn value_swap_size(self, tag: Tag, vr: Vr) -> usize {
+        match self.value_byte_order(tag) {
+            ByteOrder::LittleEndian => 1,
+            ByteOrder::BigEndian
+                if is_pixel_data(tag)
+                    && matches!(
+                        self,
+                        Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData
+                    ) =>
+            {
+                2
+            }
+            ByteOrder::BigEndian => swap_word_size(vr),
         }
     }
 
@@ -171,18 +275,40 @@ impl TransferSyntax {
     }
 
     /// Returns `true` if this transfer syntax is retired by the standard (PS3.6 Table A-1) and
-    /// supported for reading legacy data only.
+    /// supported for reading legacy data only. A private one is never retired: the standard
+    /// does not list it.
     #[must_use]
     pub fn is_retired(self) -> bool {
         dcmkit_dictionary::uid(self.uid()).is_some_and(|entry| entry.retired)
     }
+
+    /// Returns `true` if this is a private transfer syntax (PS3.5 §10), which PS3.6 Table A-1 does
+    /// not register:
+    /// [`PrivateGeImplicitVrLittleEndianBigEndianPixelData`](Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData).
+    #[must_use]
+    pub const fn is_private(self) -> bool {
+        matches!(
+            self,
+            Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData
+        )
+    }
+}
+
+/// Whether `tag` is Pixel Data (7FE0,0010); `Tag`'s `==` is not usable in a `const fn`.
+const fn is_pixel_data(tag: Tag) -> bool {
+    tag.group == tags::PIXEL_DATA.group && tag.element == tags::PIXEL_DATA.element
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ENCAPSULATED, TransferSyntax};
+    use super::{
+        ENCAPSULATED, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
+    };
     use crate::byte_order::ByteOrder;
-    use dcmkit_dictionary::{transfer_syntax, uids};
+    use dcmkit_core::Tag;
+    use dcmkit_dictionary::{tags, transfer_syntax, uids};
+
+    const GE: TransferSyntax = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
 
     /// The uncompressed variants; the encapsulated ones are enumerated from [`ENCAPSULATED`].
     const UNCOMPRESSED: [TransferSyntax; 4] = [
@@ -192,7 +318,8 @@ mod tests {
         TransferSyntax::DeflatedExplicitVrLittleEndian,
     ];
 
-    /// Every supported transfer syntax.
+    /// Every supported transfer syntax the registry (PS3.6 Table A-1) lists: all but the private
+    /// one.
     fn all() -> Vec<TransferSyntax> {
         UNCOMPRESSED
             .into_iter()
@@ -352,6 +479,56 @@ mod tests {
         }
         for (uid, _) in UNSUPPORTED {
             assert_eq!(TransferSyntax::from_uid(uid), None, "{uid}");
+        }
+    }
+
+    #[test]
+    fn private_ge_syntax_is_implicit_vr_le_with_big_endian_pixel_data() {
+        // Covers: REQ-ENC-0017
+        let ts =
+            TransferSyntax::from_uid(PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA)
+                .expect("supported");
+        assert_eq!(ts, GE);
+        assert_eq!(
+            ts.uid(),
+            PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA
+        );
+        assert_eq!(
+            TransferSyntax::from_uid(&format!(
+                "{PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA} "
+            )),
+            Some(GE),
+            "padding is trimmed"
+        );
+        assert!(!ts.is_explicit_vr());
+        assert_eq!(ts.byte_order(), ByteOrder::LittleEndian);
+        assert_eq!(ts.value_byte_order(tags::PIXEL_DATA), ByteOrder::BigEndian);
+        for tag in [
+            tags::ROWS,
+            tags::OVERLAY_DATA,
+            tags::WAVEFORM_DATA,
+            tags::FLOAT_PIXEL_DATA,
+            Tag::new(0x7FE1, 0x0010),
+        ] {
+            assert_eq!(ts.value_byte_order(tag), ByteOrder::LittleEndian, "{tag}");
+        }
+        assert!(ts.is_private());
+        assert!(!ts.is_retired());
+        assert!(!ts.is_encapsulated());
+        assert!(!ts.is_deflated());
+        assert!(
+            dcmkit_dictionary::uid(ts.uid()).is_none(),
+            "a private UID, not in the registry"
+        );
+    }
+
+    #[test]
+    fn pixel_data_is_in_the_byte_order_of_the_syntax_but_for_the_private_one() {
+        // Covers: REQ-ENC-0017
+        for ts in all() {
+            assert_eq!(ts.value_byte_order(tags::PIXEL_DATA), ts.byte_order());
+            assert_eq!(ts.value_byte_order(tags::PATIENT_NAME), ts.byte_order());
+            assert!(!ts.is_private(), "{ts:?}");
         }
     }
 

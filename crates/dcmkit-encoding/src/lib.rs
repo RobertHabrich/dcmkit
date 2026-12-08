@@ -16,7 +16,7 @@ mod padding;
 mod reader;
 mod transfer_syntax;
 
-pub use byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
+pub use byte_order::{ByteOrder, swap_value_bytes, swap_word_size, swap_words};
 pub use conformance::{ConformanceWarning, WarningKind};
 pub use deflate::{DeflateLevel, Inflated, deflate, deflate_with, inflate, inflate_measured};
 pub use element::{RawElement, decode_element, encode_element};
@@ -30,4 +30,6 @@ pub use length::uses_long_length_form;
 pub use options::{EncodeOptions, ReadLengths, SequenceLength};
 pub use padding::padding_for;
 pub use reader::ByteReader;
-pub use transfer_syntax::{ENCAPSULATED, TransferSyntax};
+pub use transfer_syntax::{
+    ENCAPSULATED, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
+};
