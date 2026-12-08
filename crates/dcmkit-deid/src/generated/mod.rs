@@ -3,9 +3,12 @@
 //! in `UNPARSED.md` beside this file.
 
 #[rustfmt::skip]
+mod content_rules;
+#[rustfmt::skip]
 mod profile_tables;
 #[rustfmt::skip]
 mod safe_private;
 
+pub(crate) use content_rules::{CONTENT_RULES, CONTENT_RULES_BY_CODE};
 pub(crate) use profile_tables::{BY_TAG, PATTERNS, PRIVATE, RULES};
 pub(crate) use safe_private::{SAFE_PRIVATE, SAFE_PRIVATE_BY_KEY};

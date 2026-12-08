@@ -60,7 +60,14 @@
 //! - [`Options`] is the set of options selected besides the Basic Profile; an option's action
 //!   overrides the Basic Profile's ([`Rule::action`], [`action_for`]).
 //!
-//! Beside it, PS3.15 Table E.3.10-1 "Safe Private Attributes", the sample list of private data
+//! Beside it, PS3.15 Table E.3.4-1, the concept names of the Content Items that the Clean
+//! Structured Content Option (§E.3.4) acts on: every row is a [`ContentRule`], shaped like a
+//! [`Rule`] but for a concept name and a Value Type rather than a tag, found by its coding scheme
+//! designator and code value ([`content_rules_for`]; one row per Value Type the table lists the
+//! concept for), or listed in the standard's order ([`content_rules`]). A [`Deidentifier`] does
+//! not apply them yet: it treats the Content Sequence by the rows of Table E.1-1.
+//!
+//! And PS3.15 Table E.3.10-1 "Safe Private Attributes", the sample list of private data
 //! elements thought safe that the Retain Safe Private Option (§E.3.10) may retain: every row is
 //! a [`SafePrivate`], found by its private creator, group and offset within the creator's block
 //! ([`safe_private`], [`safe_private_tag`]; PS3.5 §7.8.1), or listed in the standard's order
@@ -104,6 +111,7 @@
 //! ```
 
 mod action;
+mod content;
 mod dates;
 mod deidentify;
 mod generated;
@@ -115,6 +123,7 @@ mod rule;
 mod safe_private;
 
 pub use action::Action;
+pub use content::{ContentRule, content_rules, content_rules_for};
 pub use deidentify::{DeidError, Deidentifier};
 pub use mapping::{Mapping, MappingError, MemoryMapping};
 pub use options::{Options, ProfileOption};

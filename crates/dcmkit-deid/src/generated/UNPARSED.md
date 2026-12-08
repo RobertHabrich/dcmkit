@@ -37,6 +37,16 @@ could not be read cleanly, or that does not match the dictionary.
 |---|
 | Icon Image Sequence (see Note 11) (0088,0200): PS3.6 has "Icon Image Sequence" |
 
+## Table E.3.4-1, `content_rules.rs`
+
+Every row of Table E.3.4-1 "Application Level Confidentiality Profile Clean
+Structured Content Option Content Item Concept Name Codes" that could not be read
+cleanly, or that lacks a cell.
+
+### Left out (0)
+
+### Kept (0)
+
 ## Table E.3.10-1, `safe_private.rs`
 
 Every row of Table E.3.10-1 "Safe Private Attributes" that could not be read

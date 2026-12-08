@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM de-identification by the Basic Application Level Confidentiality Profile and its options (PS3.15 Annex E), with consistent replacement across a run; the profile's actions and the safe private attributes, generated from the standard's DocBook sources."
+description = "DICOM de-identification by the Basic Application Level Confidentiality Profile and its options (PS3.15 Annex E), with consistent replacement across a run; the profile's actions, the concept names of the Clean Structured Content Option and the safe private attributes, generated from the standard's DocBook sources."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }

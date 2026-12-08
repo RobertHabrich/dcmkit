@@ -123,9 +123,20 @@ impl Rule {
     /// ```
     #[must_use]
     pub fn action(&self, options: Options) -> Action {
-        self.options
-            .iter()
-            .find(|(option, _)| options.contains(*option))
-            .map_or(self.basic, |&(_, action)| action)
+        option_action(self.basic, self.options, options)
     }
+}
+
+/// The action of a row of PS3.15 Table E.1-1 or E.3.4-1 whose Basic Profile action is `basic`
+/// and whose option columns with an action are `columns`, for the `selected` options: the action
+/// of the first selected option in column order, or else `basic` (§E.1.1).
+pub(crate) fn option_action(
+    basic: Action,
+    columns: &[(ProfileOption, Action)],
+    selected: Options,
+) -> Action {
+    columns
+        .iter()
+        .find(|(option, _)| selected.contains(*option))
+        .map_or(basic, |&(_, action)| action)
 }
