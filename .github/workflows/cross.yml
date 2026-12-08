@@ -37,6 +37,9 @@ jobs:
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
+      # `macos-latest` sometimes gets no runner from GitHub (macOS arm64 capacity); the job then
+      # fails after 15 minutes and rerun-unacquired.yml re-runs it (#339). The label stays, so
+      # does the required check's name, `test (macos-latest)`.
       matrix:
         os: [windows-latest, macos-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
