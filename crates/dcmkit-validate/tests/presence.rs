@@ -228,7 +228,7 @@ fn an_absent_conditional_attribute_is_an_unverified_condition() {
     let finding = one_at(&report, "(0028,0006)");
     assert_eq!(finding.rule, Rule::UnverifiedCondition);
     assert_eq!(finding.severity, Severity::Info);
-    assert_eq!(finding.clause, "PS3.5 §7.4.2, §7.4.4");
+    assert_eq!(finding.clause, "PS3.5 §7.4.2, §7.4.4; PS3.3 §5.4");
     assert_eq!(section(finding), Some("C.7.6.3"), "Image Pixel Module");
     assert!(
         finding
@@ -569,13 +569,8 @@ fn repeating_groups_are_checked_in_each_group_present() {
 fn a_recursive_content_tree_is_walked_by_its_items() {
     // Covers: REQ-VAL-0003
     // The content tree of an SR document nests the Document Content Macro in itself (PS3.3
-    // §C.17.3): Value Type (0040,A040) is Type 1 at every level.
-    //
-    // Only Value Type is checked: the tables have lost the conditions of the macros the
-    // Document Content Macro includes per value type ("Include … if and only if Value Type
-    // (0040,A040) is CODE"), so every item also gets findings for the attributes of the value
-    // types it is not, such as Concept Code Sequence (0040,A168). Those are a known limitation,
-    // to go with #248, not what this test is about.
+    // §C.17.3): Value Type (0040,A040) is Type 1 at every level. (The conditions of the
+    // inclusions in the tree are the tests of `conditions.rs`.)
     let mut leaf = Dataset::new();
     set(&mut leaf, tags::RELATIONSHIP_TYPE, "CONTAINS");
     let mut child = Dataset::new();
