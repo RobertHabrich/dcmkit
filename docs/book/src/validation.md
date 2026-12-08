@@ -199,11 +199,15 @@ assert_eq!(
 ```
 
 Two policies of the validator, not rules of the standard, keep false findings out. A conditional
-or user option module whose presence rests only on attributes other modules of the IOD list too
-has its lists left unchecked: the Floating Point and the Double Floating Point Image Pixel Modules
-share Bits Allocated (0028,0100), and only the one whose pixel data is there applies. It leaves a few lists of modules that are
-present unchecked too, such as Filter Type (0018,1160) of the X-Ray Filtration Module in the DX,
-MG and IO IODs, which other modules of those IODs list as well. And an
+or user option module counts as present only by an attribute no other module of the IOD lists,
+and is otherwise checked neither for its attributes nor for their lists: the Image Pixel, the
+Floating Point and the Double Floating Point Image Pixel Modules share Rows (0028,0010) and Bits
+Allocated (0028,0100), and only the one whose pixel data is there applies. Until conditions are
+evaluated, that leaves a few modules unchecked, presence and lists, where every attribute of
+theirs is another module's too: the X-Ray Filtration Module in the DX, MG and IO IODs, the
+Enhanced Contrast/Bolus Module in the Legacy Converted Enhanced CT and MR Image IODs, and the RT
+Beams and RT Ion Beams Salvage Record Modules, Type 1 content included, in the two Treatment
+Record IODs. And an
 attribute two rows of one module describe in the same data set or item, as the 2D and the 3D
 Spatial Coordinates Macros of an SR content item both describe Graphic Type (0070,0023), is
 reported only if its value breaches the lists of each: the tables have lost which of the two the
