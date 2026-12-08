@@ -17,8 +17,8 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
     ByteOrder, DecodeError, DeflateLevel, EncodeError, EncodeOptions, Length, RawElement,
-    ReadLengths, SequenceLength, TransferSyntax, decode_element_header, encode_element, inflate,
-    swap_value_bytes, swap_word_size, uses_long_length_form,
+    ReadLengths, SequenceLength, TransferSyntax, encode_element, inflate, swap_value_bytes,
+    swap_word_size, uses_long_length_form,
 };
 use dcmkit_object::{DataElement, Dataset, FileMeta, Value};
 
@@ -27,8 +27,8 @@ use crate::source::{SliceSource, Source};
 use crate::token::{self, Token, Tokens};
 use crate::writer::append_deflated;
 use crate::{
-    Format, MAGIC_END, META_START, META_TRANSFER_SYNTAX, PREAMBLE_LEN, PathStep, ReadOptions,
-    TagPath, encode_dataset, raw, read_group_length, recognize,
+    Format, MAGIC_END, META_START, PREAMBLE_LEN, PathStep, ReadOptions, TagPath, encode_dataset,
+    meta, raw, recognize,
 };
 
 mod view;
@@ -359,13 +359,14 @@ pub enum EditError {
 /// Endian exactly up to where it says the group ends (a wrong value; a group in Implicit VR), the
 /// group ends at the first element of another group — read from its start in Explicit VR Little
 /// Endian, or in Implicit VR Little Endian if the first element does not read as Explicit VR.
-/// Its defects are kept: a wrong Group Length is adjusted by the change in size like any other,
-/// and stays exactly as wrong; a missing one is not created; an element inserted into one in
-/// Implicit VR is encoded in Implicit VR. A group-0002 element that does not read in the encoding
-/// found, or runs past the end of the input, is refused with [`EditError::Read`], as is a File
-/// Meta Information that names a transfer syntax the library does not support. One that names
-/// none, or names it with an empty value, is refused with
-/// [`ParseError::UnsupportedTransferSyntax`] unless [`edit_file_with`] gives it
+/// That is where the reader finds its end too (REQ-PARSE-0017). Its defects are kept: a wrong
+/// Group Length is adjusted by the change in size like any other, and stays exactly as wrong; a
+/// missing one is not created; an element inserted into one in Implicit VR is encoded in Implicit
+/// VR. A group-0002 element that does not read in the encoding found, or runs past the end of the
+/// input, is refused with [`EditError::Read`], as is a group that runs to the end of the input
+/// though its Group Length says it goes on, and a File Meta Information that names a transfer
+/// syntax the library does not support. One that names none, or names it with an empty value, is
+/// refused with [`ParseError::UnsupportedTransferSyntax`] unless [`edit_file_with`] gives it
 /// ([`EditOptions::transfer_syntax`]). The end of a damaged File Meta Information before a
 /// deflated data set is where its group-0002 elements stop, which the compressed bytes can mislead
 /// where they happen to begin as a group-0002 tag would.
@@ -514,8 +515,9 @@ impl Default for EditOptions {
 ///
 /// `read` is to reading what `options` of [`edit_file`] is: its
 /// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) bounds the inflated data set,
-/// and its [`allow_raw`](ReadOptions::allow_raw) has a bare data set edited.
-/// An edited deflated data set (PS3.5 Annex A.5) is compressed again at
+/// and its [`allow_raw`](ReadOptions::allow_raw) has a bare data set edited; its
+/// [`transfer_syntax`](ReadOptions::transfer_syntax) does not apply to the edit, whose own is
+/// [`EditOptions::transfer_syntax`]. An edited deflated data set (PS3.5 Annex A.5) is compressed again at
 /// [`EditOptions::deflate_level`], with a NULL byte after a stream of odd length; with no edit of
 /// the data set its compressed bytes are copied as they are, whatever the level. A bare data set
 /// whose transfer syntax nothing in it names is taken to be in [`EditOptions::transfer_syntax`]
@@ -582,7 +584,7 @@ pub fn edit_file_with(
     read: &ReadOptions,
     options: &EditOptions,
 ) -> Result<Vec<u8>, EditError> {
-    let mut layout = Layout::read(bytes, read, options)?;
+    let layout = Layout::read(bytes, read, options)?;
     let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
         edits.iter().partition(|edit| edit.is_meta());
 
@@ -659,9 +661,6 @@ struct Layout {
     meta: Option<(u64, TransferSyntax)>,
     /// The offset of the first byte after the File Meta Information: where the data set starts.
     meta_end: u64,
-    /// The File Meta Information, if laying it out parsed it already, as it does for an intact
-    /// one: it then reads to its end.
-    meta_tree: Option<Tree>,
     /// What the input is.
     kind: Kind,
 }
@@ -710,7 +709,6 @@ impl Layout {
         Ok(Self {
             meta: first.filter(|_| meta_end > 0).map(|first| (0, first)),
             meta_end,
-            meta_tree: None,
             kind: Kind::Bare { inferred, given },
         })
     }
@@ -727,7 +725,9 @@ impl Layout {
     /// the start in Explicit VR Little Endian, or in Implicit VR Little Endian if the first element
     /// does not read as Explicit VR (its VR is no VR). A Group Length that is there but wrong is
     /// kept, as is the encoding found. A group-0002 element that does not read in that encoding,
-    /// or runs past the end of the input, is refused with the error where reading stopped.
+    /// or runs past the end of the input, is refused with the error where reading stopped, as is
+    /// a group cut short: one that runs to the end of the input though its Group Length says it
+    /// goes on, refused with [`DecodeError::UnexpectedEof`] where the Group Length's value ends.
     fn part10(bytes: &[u8], given: Option<TransferSyntax>) -> Result<Self, ParseError> {
         let Some(head) = bytes.get(..MAGIC_END) else {
             return Err(ParseError::Truncated {
@@ -739,36 +739,26 @@ impl Layout {
                 offset: stream_offset(PREAMBLE_LEN),
             });
         }
-        let (meta_end, encoding, meta_tree) =
-            if let Some((meta_end, tree)) = declared_meta_end(bytes) {
-                (meta_end, META_TRANSFER_SYNTAX, Some(tree))
-            } else {
-                let (meta_end, encoding) = scanned_meta_end(bytes)?;
-                (meta_end, encoding, None)
-            };
+        // As the reader finds it.
+        let extent = meta::locate(&mut SliceSource::new(bytes))?;
         Ok(Self {
-            meta: Some((META_START, encoding)),
-            meta_end,
-            meta_tree,
+            meta: Some((META_START, extent.encoding)),
+            meta_end: extent.end,
             kind: Kind::Part10 { given },
         })
     }
 
     /// The File Meta Information of `bytes`, parsed, if there is one: it must read to its end.
-    fn meta_tree(&mut self, bytes: &[u8]) -> Result<Option<Tree>, ParseError> {
-        Ok(match (self.meta_tree.take(), self.meta) {
-            // Parsed whole while laid out.
-            (Some(meta), _) => Some(meta),
-            (None, Some((start, transfer_syntax))) => {
-                let meta_bytes = slice(bytes, start, self.meta_end)?;
-                let meta = Tree::parse(meta_bytes, start, transfer_syntax);
-                if let Some((_, error)) = meta.defect {
-                    return Err(error.into());
-                }
-                Some(meta)
-            }
-            (None, None) => None,
-        })
+    fn meta_tree(&self, bytes: &[u8]) -> Result<Option<Tree>, ParseError> {
+        let Some((start, transfer_syntax)) = self.meta else {
+            return Ok(None);
+        };
+        let meta_bytes = slice(bytes, start, self.meta_end)?;
+        let meta = Tree::parse(meta_bytes, start, transfer_syntax);
+        if let Some((_, error)) = meta.defect {
+            return Err(error.into());
+        }
+        Ok(Some(meta))
     }
 
     /// The transfer syntax of the data set of `bytes`, whose File Meta Information is `meta`.
@@ -821,49 +811,6 @@ impl Layout {
             .map_err(|_| unrecognized.clone())?;
         raw::infer(&mut source)?.ok_or(unrecognized)
     }
-}
-
-/// Where the File Meta Information of the Part-10 file `bytes` ends by its Group Length
-/// (0002,0000), if that is its first element, holding four bytes or more, and the group reads as
-/// Explicit VR Little Endian exactly up to there (PS3.10 §7.1, Table 7.1-1): as every File Meta
-/// Information that is not damaged does; and the group, parsed.
-fn declared_meta_end(bytes: &[u8]) -> Option<(u64, Tree)> {
-    let mut source = SliceSource::new(bytes);
-    let (tag, group_length) = read_group_length(&mut source).ok()?;
-    if tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
-        return None;
-    }
-    let meta_end = source.position() + u64::from(group_length?);
-    let meta = slice(bytes, META_START, meta_end).ok()?;
-    let tree = Tree::parse(meta, META_START, META_TRANSFER_SYNTAX);
-    tree.defect.is_none().then_some((meta_end, tree))
-}
-
-/// Where the damaged File Meta Information of the Part-10 file `bytes` ends, and the encoding it
-/// is in: at the first element whose group is not 0002 (PS3.10 §7.1), read from its start in
-/// Explicit VR Little Endian, or in Implicit VR Little Endian if its first element, of group
-/// 0002, does not read as Explicit VR. One that begins with another group is empty, in the
-/// encoding the standard gives it.
-fn scanned_meta_end(bytes: &[u8]) -> Result<(u64, TransferSyntax), ParseError> {
-    let mut source = SliceSource::new(bytes);
-    let at_start = |source: &mut SliceSource<'_>| {
-        source.seek_to(META_START).map_err(|_| ParseError::Decode {
-            offset: META_START,
-            source: DecodeError::UnexpectedEof,
-        })
-    };
-    at_start(&mut source)?;
-    let explicit = bytes.get(MAGIC_END..MAGIC_END + 2) != Some(&META_GROUP.to_le_bytes()[..])
-        || source
-            .read_header(|reader| decode_element_header(reader, META_TRANSFER_SYNTAX))
-            .is_ok();
-    let encoding = if explicit {
-        META_TRANSFER_SYNTAX
-    } else {
-        TransferSyntax::ImplicitVrLittleEndian
-    };
-    at_start(&mut source)?;
-    Ok((raw::meta_group_len(&mut source, encoding)?, encoding))
 }
 
 /// Transfer Syntax UID (0002,0010) in the File Meta Information `meta` of `bytes`, and its value.

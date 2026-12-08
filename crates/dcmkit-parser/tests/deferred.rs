@@ -10,7 +10,7 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{
     ByteOrder, DecodeError, EncodeOptions, RawElement, ReadLengths, SequenceLength, TransferSyntax,
-    encode_element, swap_value_bytes, uses_long_length_form,
+    WarningKind, encode_element, swap_value_bytes, uses_long_length_form,
 };
 use dcmkit_object::{
     DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Origin, SpecificCharacterSet,
@@ -1279,13 +1279,42 @@ fn hostile_lengths_fail_before_any_read_of_them() {
         }
     }
 
-    // The File Meta group is not read at all if it cannot be there.
+    // The File Meta group is not read for a length that cannot be there: its end is looked for
+    // header by header, and a group that the input ends inside is cut short.
     let mut hostile = part10(EXPLICIT, &[]);
     hostile[140..144].copy_from_slice(&huge.to_le_bytes());
+    for options in [ReadOptions::new(), ReadOptions::new().with_strict(true)] {
+        let mut source = Counting::new(Cursor::new(&hostile));
+        let error = read_file_from(&mut source, options).expect_err("hostile");
+        assert_eq!(Err(error), read_file_with(&hostile, options).map(drop));
+        assert!(source.largest <= 132, "{}", source.largest);
+        assert!(source.read < 2 * offset(hostile.len()), "{}", source.read);
+    }
+
+    // Followed by an element of another group, the group ends there (PS3.10 §7.1), and is read
+    // once its end is found.
+    let name = RawElement::new(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]);
+    let mut dataset = Vec::new();
+    encode_element(&name, EXPLICIT, &mut dataset).expect("encodes");
+    let mut hostile = part10(EXPLICIT, &dataset);
+    hostile[140..144].copy_from_slice(&huge.to_le_bytes());
     let mut source = Counting::new(Cursor::new(&hostile));
-    let error = read_file_from(&mut source, ReadOptions::new()).expect_err("hostile");
-    assert_eq!(Err(error), read_file(&hostile).map(drop));
-    assert!(source.read <= 152, "{}", source.read);
+    let read = read_file_from(&mut source, ReadOptions::new()).expect("read past");
+    assert_eq!(
+        Ok(&read),
+        read_file(&hostile).map(DicomFile::into_owned).as_ref()
+    );
+    assert_eq!(read.meta.transfer_syntax(), Some(EXPLICIT));
+    assert_eq!(read.dataset.len(), 1);
+    let [warning] = &read.warnings[..] else {
+        panic!("{:?}", read.warnings)
+    };
+    assert!(matches!(
+        warning.kind,
+        WarningKind::FileMetaGroupLengthMismatch { declared, .. } if declared == huge
+    ));
+    assert!(source.largest <= hostile.len(), "{}", source.largest);
+    assert!(source.read < 3 * offset(hostile.len()), "{}", source.read);
 }
 
 #[test]

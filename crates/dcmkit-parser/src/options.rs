@@ -1,12 +1,14 @@
 //! How a file is read.
 
 use dcmkit_core::Tag;
+use dcmkit_encoding::TransferSyntax;
 
 /// How [`read_file_with`](crate::read_file_with) and the other read functions read their input.
 ///
 /// # Examples
 /// ```
 /// use dcmkit_dictionary::tags;
+/// use dcmkit_encoding::TransferSyntax;
 /// use dcmkit_parser::ReadOptions;
 ///
 /// let options = ReadOptions::new().with_allow_raw(true).with_strict(true);
@@ -21,6 +23,12 @@ use dcmkit_core::Tag;
 /// assert_eq!(index.defer_values_above, Some(4096));
 /// assert_eq!(index.stop_before, Some(tags::PIXEL_DATA));
 /// assert_eq!((default.defer_values_above, default.stop_before), (None, None), "read everything");
+///
+/// // For a file whose File Meta Information lacks its Transfer Syntax UID (0002,0010).
+/// let implicit = TransferSyntax::ImplicitVrLittleEndian;
+/// let options = ReadOptions::new().with_transfer_syntax(implicit);
+/// assert_eq!(options.transfer_syntax, Some(implicit));
+/// assert_eq!(default.transfer_syntax, None, "named by the file, or refused");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -96,6 +104,17 @@ pub struct ReadOptions {
     /// data set, and [`Dataset::load_deferred`](dcmkit_object::Dataset::load_deferred) cannot
     /// restore what was never read.
     pub stop_before: Option<Tag>,
+    /// The transfer syntax of the data set of a Part-10 file whose File Meta Information names
+    /// none: it has no Transfer Syntax UID (0002,0010), which it must have (PS3.10 §7.1,
+    /// Table 7.1-1), or one whose value is empty once its padding is removed. Default: `None`,
+    /// such a file is [`ParseError::UnsupportedTransferSyntax`](crate::ParseError::UnsupportedTransferSyntax).
+    ///
+    /// It is ignored for a file whose File Meta Information names a transfer syntax, supported or
+    /// not, and for a bare data set ([`allow_raw`](Self::allow_raw)), whose encoding is inferred.
+    /// The File Meta Information is kept as read: no Transfer Syntax UID is added to it, so
+    /// [`FileMeta::transfer_syntax`](dcmkit_object::FileMeta::transfer_syntax) stays `None`.
+    /// [`EditOptions::transfer_syntax`](crate::EditOptions::transfer_syntax) is the edit's own.
+    pub transfer_syntax: Option<TransferSyntax>,
 }
 
 impl ReadOptions {
@@ -108,6 +127,7 @@ impl ReadOptions {
             limits: Limits::new(),
             defer_values_above: None,
             stop_before: None,
+            transfer_syntax: None,
         }
     }
 
@@ -145,6 +165,15 @@ impl ReadOptions {
     #[must_use]
     pub const fn with_stop_before(mut self, tag: Tag) -> Self {
         self.stop_before = Some(tag);
+        self
+    }
+
+    /// These options taking the data set of a Part-10 file whose File Meta Information names no
+    /// transfer syntax to be in `transfer_syntax`: see
+    /// [`transfer_syntax`](Self::transfer_syntax).
+    #[must_use]
+    pub const fn with_transfer_syntax(mut self, transfer_syntax: TransferSyntax) -> Self {
+        self.transfer_syntax = Some(transfer_syntax);
         self
     }
 }

@@ -1,0 +1,561 @@
+//! Reading a Part-10 file whose File Meta Information is damaged (REQ-PARSE-0017; PS3.10 §7.1,
+//! Table 7.1-1): its Group Length (0002,0000) wrong or missing, or the group in Implicit VR.
+//!
+//! The group ends where the minimal-change edit finds its end, and is read up to there with a
+//! conformance warning naming the defect; a strict read fails as it did before, and a strict
+//! recovering read reports the defect as a diagnostic and reads on. A file whose File Meta
+//! Information names no transfer syntax reads in one the caller gives.
+
+use std::io::Cursor;
+
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_encoding::{
+    ConformanceWarning, DecodeError, RawElement, TransferSyntax, WarningKind, encode_element,
+};
+use dcmkit_object::{DataElement, DicomFile};
+use dcmkit_parser::{
+    EditError, EditOptions, ErrorCode, ParseError, PathStep, ReadOptions, TagPath, read_file,
+    read_file_from, read_file_recovering, read_file_recovering_from, read_file_with, read_for_edit,
+};
+use proptest::prelude::*;
+
+const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
+const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
+/// Where the File Meta Information starts, after the File Preamble and `DICM` prefix.
+const META_START: u64 = 132;
+/// The bytes of a Group Length (0002,0000) element in either VR form: tag, VR or reserved bytes
+/// and length, and its UL value (PS3.5 §7.1.2, §7.1.3).
+const GROUP_LENGTH_LEN: u32 = 12;
+
+/// How a test file's File Meta Information departs from PS3.10 §7.1, if it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Damage {
+    /// Conformant.
+    Intact,
+    /// A Group Length two bytes short of the group: its last element runs past it.
+    TooSmall,
+    /// A Group Length two bytes past the group: inside the data set's first element.
+    TooLarge,
+    /// No Group Length.
+    Missing,
+    /// A Group Length after the File Meta Information Version (0002,0001), not first.
+    NotFirst,
+    /// The group in Implicit VR Little Endian, its Group Length right.
+    Implicit,
+    /// The group in Implicit VR Little Endian, without a Group Length.
+    ImplicitWithoutLength,
+}
+
+const DAMAGED: [Damage; 6] = [
+    Damage::TooSmall,
+    Damage::TooLarge,
+    Damage::Missing,
+    Damage::NotFirst,
+    Damage::Implicit,
+    Damage::ImplicitWithoutLength,
+];
+
+/// `text` as a UI value, NUL-padded to even length (PS3.5 §6.2).
+fn ui(text: &str) -> Vec<u8> {
+    let mut value = text.as_bytes().to_vec();
+    if value.len() % 2 == 1 {
+        value.push(0);
+    }
+    value
+}
+
+fn len(bytes: &[u8]) -> u32 {
+    u32::try_from(bytes.len()).expect("fits")
+}
+
+fn encode(elements: &[RawElement<'_>], ts: TransferSyntax) -> Vec<u8> {
+    let mut out = Vec::new();
+    for element in elements {
+        encode_element(element, ts, &mut out).expect("encodes");
+    }
+    out
+}
+
+/// The File Meta Information elements after the Group Length, the transfer syntax named by
+/// `transfer_syntax`, if any.
+fn meta_elements(transfer_syntax: Option<&[u8]>) -> Vec<RawElement<'static>> {
+    let mut elements = vec![
+        RawElement::new(tags::FILE_META_INFORMATION_VERSION, Vr::Ob, vec![0, 1]),
+        RawElement::new(
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            Vr::Ui,
+            ui(uids::SECONDARY_CAPTURE_IMAGE_STORAGE),
+        ),
+        RawElement::new(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, Vr::Ui, ui("1.2.3.4")),
+    ];
+    if let Some(uid) = transfer_syntax {
+        elements.push(RawElement::new(
+            tags::TRANSFER_SYNTAX_UID,
+            Vr::Ui,
+            uid.to_vec(),
+        ));
+    }
+    elements.push(RawElement::new(
+        tags::IMPLEMENTATION_CLASS_UID,
+        Vr::Ui,
+        ui("1.2.3.5"),
+    ));
+    elements
+}
+
+/// The data set of the test files, in Explicit VR Little Endian.
+fn dataset() -> Vec<u8> {
+    encode(
+        &[
+            RawElement::new(
+                tags::SOP_CLASS_UID,
+                Vr::Ui,
+                ui(uids::SECONDARY_CAPTURE_IMAGE_STORAGE),
+            ),
+            RawElement::new(tags::SOP_INSTANCE_UID, Vr::Ui, ui("1.2.3.4")),
+            RawElement::new(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]),
+        ],
+        EXPLICIT,
+    )
+}
+
+fn group_length(value: u32, ts: TransferSyntax) -> Vec<u8> {
+    let element = RawElement::new(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        Vr::Ul,
+        value.to_le_bytes().to_vec(),
+    );
+    encode(&[element], ts)
+}
+
+/// A Part-10 file of `dataset`, its File Meta Information naming `transfer_syntax` and damaged
+/// as `damage` says; and the value of its Group Length, if it has one.
+fn file_with(damage: Damage, transfer_syntax: Option<&[u8]>, dataset: &[u8]) -> Vec<u8> {
+    let elements = meta_elements(transfer_syntax);
+    let meta_ts = match damage {
+        Damage::Implicit | Damage::ImplicitWithoutLength => IMPLICIT,
+        _ => EXPLICIT,
+    };
+    let group = encode(&elements, meta_ts);
+    let mut out = vec![0; DicomFile::PREAMBLE_LEN];
+    out.extend_from_slice(b"DICM");
+    match damage {
+        Damage::Intact | Damage::Implicit => {
+            out.extend(group_length(len(&group), meta_ts));
+            out.extend_from_slice(&group);
+        }
+        Damage::TooSmall => {
+            out.extend(group_length(len(&group) - 2, meta_ts));
+            out.extend_from_slice(&group);
+        }
+        Damage::TooLarge => {
+            out.extend(group_length(len(&group) + 2, meta_ts));
+            out.extend_from_slice(&group);
+        }
+        Damage::Missing | Damage::ImplicitWithoutLength => out.extend_from_slice(&group),
+        Damage::NotFirst => {
+            let (version, rest) = elements.split_at(1);
+            out.extend(encode(version, meta_ts));
+            out.extend(group_length(len(&group), meta_ts));
+            out.extend(encode(rest, meta_ts));
+        }
+    }
+    out.extend_from_slice(dataset);
+    out
+}
+
+/// A test file naming Explicit VR Little Endian, damaged as `damage` says.
+fn file(damage: Damage) -> Vec<u8> {
+    file_with(
+        damage,
+        Some(&ui(uids::EXPLICIT_VR_LITTLE_ENDIAN)),
+        &dataset(),
+    )
+}
+
+/// The byte count of the File Meta Information after its Group Length of a test file damaged as
+/// `damage` says: in Implicit VR, OB takes a shorter header (PS3.5 §7.1.2, §7.1.3).
+fn group_len(damage: Damage) -> u32 {
+    let implicit = matches!(damage, Damage::Implicit | Damage::ImplicitWithoutLength);
+    let ts = if implicit { IMPLICIT } else { EXPLICIT };
+    len(&encode(
+        &meta_elements(Some(&ui(uids::EXPLICIT_VR_LITTLE_ENDIAN))),
+        ts,
+    ))
+}
+
+/// The warning a lenient read of a test file damaged as `damage` says gives.
+fn warning(damage: Damage) -> Option<ConformanceWarning> {
+    let length = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+    let group = group_len(damage);
+    let mismatch = |declared| WarningKind::FileMetaGroupLengthMismatch {
+        declared,
+        actual: u64::from(group),
+    };
+    let (tag, kind) = match damage {
+        Damage::Intact => return None,
+        Damage::TooSmall => (length, mismatch(group - 2)),
+        Damage::TooLarge => (length, mismatch(group + 2)),
+        Damage::Missing | Damage::NotFirst => (length, WarningKind::MissingFileMetaGroupLength),
+        Damage::Implicit => (length, WarningKind::FileMetaNotExplicitVrLittleEndian),
+        Damage::ImplicitWithoutLength => (
+            tags::FILE_META_INFORMATION_VERSION,
+            WarningKind::FileMetaNotExplicitVrLittleEndian,
+        ),
+    };
+    Some(ConformanceWarning::new(META_START, tag, kind))
+}
+
+/// The code a strict recovering read reports a test file damaged as `damage` says with.
+fn code(damage: Damage) -> ErrorCode {
+    match damage {
+        Damage::Intact => unreachable!("not damaged"),
+        Damage::TooSmall | Damage::TooLarge => ErrorCode::FileMetaGroupLengthMismatch,
+        Damage::Missing | Damage::NotFirst => ErrorCode::MissingFileMetaGroupLength,
+        Damage::Implicit | Damage::ImplicitWithoutLength => {
+            ErrorCode::FileMetaNotExplicitVrLittleEndian
+        }
+    }
+}
+
+/// Where the data set of a test file damaged as `damage` says starts.
+fn dataset_start(damage: Damage) -> usize {
+    let missing = matches!(damage, Damage::Missing | Damage::ImplicitWithoutLength);
+    let length = if missing { 0 } else { GROUP_LENGTH_LEN };
+    usize::try_from(META_START + u64::from(length + group_len(damage))).expect("fits")
+}
+
+#[test]
+fn each_damaged_file_meta_information_reads_to_the_end_of_group_0002_with_a_warning() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0002
+    let intact = read_file(&file(Damage::Intact))
+        .expect("conformant")
+        .into_owned();
+    assert!(intact.warnings.is_empty());
+    assert!(
+        intact
+            .meta
+            .elements()
+            .get(tags::FILE_META_INFORMATION_GROUP_LENGTH)
+            .is_none(),
+        "a Group Length that ends the group is the encoding's, consumed"
+    );
+    for damage in DAMAGED {
+        let bytes = file(damage);
+        let read = read_file(&bytes).unwrap_or_else(|e| panic!("{damage:?}: {e}"));
+        assert_eq!(read.dataset, intact.dataset, "{damage:?}");
+        assert_eq!(read.meta.transfer_syntax(), Some(EXPLICIT), "{damage:?}");
+        assert_eq!(read.warnings, Vec::from_iter(warning(damage)), "{damage:?}");
+
+        // The group as the input holds it: every element, a Group Length as it is, its VRs
+        // the ones the encoding found gives, nothing added.
+        let meta = read.meta.elements();
+        for element in intact.meta.elements() {
+            let found = meta.get(element.tag).expect("kept");
+            assert_eq!(found.value_bytes(), element.value_bytes(), "{damage:?}");
+        }
+        let length = meta.get(tags::FILE_META_INFORMATION_GROUP_LENGTH);
+        let declared = match damage {
+            Damage::TooSmall => Some(group_len(damage) - 2),
+            Damage::TooLarge => Some(group_len(damage) + 2),
+            Damage::NotFirst | Damage::Implicit => Some(group_len(damage)),
+            _ => None,
+        };
+        let value = length.and_then(DataElement::value_bytes);
+        assert_eq!(
+            value,
+            declared.map(u32::to_le_bytes).as_ref().map(|v| &v[..]),
+            "{damage:?}"
+        );
+        assert_eq!(
+            meta.len(),
+            intact.meta.elements().len() + usize::from(length.is_some())
+        );
+    }
+}
+
+#[test]
+fn a_strict_read_fails_on_a_damaged_file_meta_information_as_before() {
+    // Covers: REQ-PARSE-0017
+    let strict = ReadOptions::new().with_strict(true);
+    for damage in DAMAGED {
+        let bytes = file(damage);
+        let error = read_file_with(&bytes, strict).expect_err("strict");
+        match damage {
+            Damage::TooSmall | Damage::TooLarge => {
+                assert_eq!(
+                    error.code(),
+                    ErrorCode::UnexpectedEof,
+                    "{damage:?}: {error}"
+                );
+            }
+            Damage::Missing | Damage::NotFirst => {
+                assert_eq!(error, ParseError::MissingGroupLength { offset: META_START });
+            }
+            Damage::Implicit | Damage::ImplicitWithoutLength => assert!(
+                matches!(
+                    error,
+                    ParseError::Decode {
+                        offset: META_START,
+                        source: DecodeError::UnknownVr(_)
+                    }
+                ),
+                "{damage:?}: {error}"
+            ),
+            Damage::Intact => unreachable!(),
+        }
+        assert_eq!(
+            read_file_from(&mut Cursor::new(&bytes), strict),
+            Err(error),
+            "{damage:?}"
+        );
+    }
+    assert!(read_file_with(&file(Damage::Intact), strict).is_ok());
+}
+
+#[test]
+fn a_recovering_read_reads_on_reporting_the_damage_only_when_strict() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0012
+    let intact = read_file(&file(Damage::Intact))
+        .expect("conformant")
+        .into_owned();
+    for damage in DAMAGED {
+        let bytes = file(damage);
+        let lenient = read_file_recovering(&bytes, ReadOptions::new()).expect("DICOM");
+        assert!(lenient.diagnostics.is_empty(), "{damage:?}");
+        assert!(lenient.is_complete(), "{damage:?}");
+        assert_eq!(Ok(&lenient.file), read_file(&bytes).as_ref());
+
+        let strict = ReadOptions::new().with_strict(true);
+        let read = read_file_recovering(&bytes, strict).expect("DICOM");
+        assert!(read.is_complete(), "{damage:?}");
+        assert_eq!(read.file.dataset, intact.dataset, "{damage:?}");
+        assert!(read.file.warnings.is_empty(), "{damage:?}");
+        let [diagnostic] = &read.diagnostics[..] else {
+            panic!("{damage:?}: {:?}", read.diagnostics)
+        };
+        let expected = warning(damage).expect("damaged");
+        assert_eq!(diagnostic.code, code(damage), "{damage:?}");
+        assert_eq!(diagnostic.offset, META_START, "{damage:?}");
+        assert_eq!(
+            diagnostic.path,
+            TagPath::new(vec![PathStep::Tag(expected.tag)])
+        );
+        assert_eq!(
+            diagnostic.message,
+            format!("not conformant: {expected}"),
+            "{damage:?}"
+        );
+        assert_eq!(read.file.meta, lenient.file.meta, "{damage:?}");
+    }
+}
+
+#[test]
+fn a_damaged_file_meta_information_reads_from_a_source_as_from_memory() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0013
+    for damage in DAMAGED {
+        let bytes = file(damage);
+        for options in [
+            ReadOptions::new(),
+            ReadOptions::new().with_strict(true),
+            ReadOptions::new().with_defer_values_above(4),
+            ReadOptions::new().with_stop_before(tags::PATIENT_NAME),
+        ] {
+            let from_source = read_file_from(&mut Cursor::new(&bytes), options);
+            let from_memory = read_file_with(&bytes, options).map(DicomFile::into_owned);
+            assert_eq!(from_source, from_memory, "{damage:?} {options:?}");
+            let from_source = read_file_recovering_from(&mut Cursor::new(&bytes), options);
+            let from_memory =
+                read_file_recovering(&bytes, options).map(dcmkit_parser::RecoveredFile::into_owned);
+            assert_eq!(from_source, from_memory, "{damage:?} {options:?}");
+        }
+    }
+}
+
+#[test]
+fn the_reader_and_the_edit_find_the_same_end() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0014
+    for damage in DAMAGED {
+        let bytes = file(damage);
+        let read = read_file(&bytes).expect("reads");
+        let view = read_for_edit(&bytes, &ReadOptions::new(), &EditOptions::new()).expect("view");
+        assert_eq!(view.file.stopped_at, None, "{damage:?}");
+        assert_eq!(view.file.file.dataset, read.dataset, "{damage:?}");
+        assert_eq!(view.file.file.meta, read.meta, "{damage:?}");
+        let first = read.dataset.iter().next().expect("an element");
+        assert_eq!(
+            first.tag,
+            tags::SOP_CLASS_UID,
+            "{damage:?}: the data set starts at byte {}",
+            dataset_start(damage)
+        );
+    }
+}
+
+#[test]
+fn a_group_cut_short_is_no_damaged_group() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0012
+    // Cut between two elements of the group: its Group Length says it goes on, and nothing of
+    // another group follows, so where it would end is not known.
+    let bytes = file(Damage::Intact);
+    let cut = dataset_start(Damage::Intact) - 16; // before (0002,0012), "1.2.3.5\0"
+    let cut_short = &bytes[..cut];
+    let error = read_file(cut_short).expect_err("cut short");
+    assert_eq!(error.code(), ErrorCode::UnexpectedEof, "{error}");
+    let read = read_file_recovering(cut_short, ReadOptions::new()).expect("DICOM");
+    let [diagnostic] = &read.diagnostics[..] else {
+        panic!("{:?}", read.diagnostics)
+    };
+    assert_eq!(diagnostic.code, ErrorCode::UnexpectedEof);
+    assert!(read.file.warnings.is_empty());
+    assert_eq!(read.file.meta.elements().len(), 4, "what precedes the cut");
+}
+
+#[test]
+fn a_group_in_implicit_vr_cut_short_is_refused_too() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0012
+    // Its Group Length right, its value where it is in Explicit VR: the group says it goes on.
+    // Its end not found, the reader reads it as long as its Group Length says, in Explicit VR,
+    // and fails as a strict read does at its first element; the edit names the cut.
+    let bytes = file(Damage::Implicit);
+    let cut_short = &bytes[..dataset_start(Damage::Implicit) - 16]; // before (0002,0012)
+    let unreadable = ParseError::Decode {
+        offset: META_START,
+        source: DecodeError::UnknownVr([4, 0]),
+    };
+    assert_eq!(read_file(cut_short).err(), Some(unreadable.clone()));
+    let read = read_file_recovering(cut_short, ReadOptions::new()).expect("DICOM");
+    let [diagnostic] = &read.diagnostics[..] else {
+        panic!("{:?}", read.diagnostics)
+    };
+    assert_eq!(diagnostic.code, unreadable.code());
+    assert!(read.file.warnings.is_empty());
+    let refused = read_for_edit(cut_short, &ReadOptions::new(), &EditOptions::new()).err();
+    assert_eq!(
+        refused,
+        Some(EditError::Read(ParseError::Decode {
+            offset: META_START + 12,
+            source: DecodeError::UnexpectedEof,
+        }))
+    );
+}
+
+#[test]
+fn a_file_meta_information_without_a_transfer_syntax_reads_in_the_one_given() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0003
+    let intact = read_file(&file(Damage::Intact))
+        .expect("conformant")
+        .into_owned();
+    let implicit_dataset = {
+        let mut set = Vec::new();
+        for element in &intact.dataset {
+            let raw = RawElement::new(
+                element.tag,
+                element.vr,
+                element.value_bytes().expect("value"),
+            );
+            set.extend(encode(&[raw], IMPLICIT));
+        }
+        set
+    };
+    let given = ReadOptions::new().with_transfer_syntax(IMPLICIT);
+    let empty = [0_u8; 2];
+    for (name, uid) in [
+        ("absent", None),
+        ("empty", Some(&empty[..])),
+        ("zero length", Some(&[][..])),
+    ] {
+        let bytes = file_with(Damage::Intact, uid, &implicit_dataset);
+        let refused = read_file(&bytes);
+        assert!(
+            matches!(
+                refused,
+                Err(ParseError::UnsupportedTransferSyntax {
+                    offset: META_START,
+                    ..
+                })
+            ),
+            "{name}: {refused:?}"
+        );
+        let read = read_file_with(&bytes, given).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(read.dataset, intact.dataset, "{name}");
+        assert_eq!(read.meta.transfer_syntax(), None, "{name}: kept as read");
+        assert!(read.warnings.is_empty(), "{name}");
+        assert_eq!(
+            read_file_from(&mut Cursor::new(&bytes), given),
+            Ok(read.into_owned()),
+            "{name}"
+        );
+
+        // Damaged as well: both at once.
+        let bytes = file_with(Damage::Missing, uid, &implicit_dataset);
+        let read = read_file_with(&bytes, given).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(read.dataset, intact.dataset, "{name}");
+        assert_eq!(read.warnings, Vec::from_iter(warning(Damage::Missing)));
+    }
+
+    // One the File Meta Information names wins, supported or not.
+    let named = read_file_with(&file(Damage::Intact), given)
+        .expect("reads")
+        .into_owned();
+    assert_eq!(named.dataset, intact.dataset);
+    let unknown = file_with(Damage::Intact, Some(&ui("1.2.3")), &dataset());
+    assert_eq!(
+        read_file_with(&unknown, given),
+        Err(ParseError::UnsupportedTransferSyntax {
+            offset: META_START,
+            uid: Some("1.2.3".into()),
+        })
+    );
+}
+
+/// Dictionary tags of text VRs, ascending, with their VR, for generated data sets.
+const TEXT_TAGS: &[(Tag, Vr)] = &[
+    (tags::STUDY_DATE, Vr::Da),
+    (tags::MODALITY, Vr::Cs),
+    (tags::STUDY_DESCRIPTION, Vr::Lo),
+    (tags::PATIENT_NAME, Vr::Pn),
+    (tags::PATIENT_ID, Vr::Lo),
+    (tags::STUDY_INSTANCE_UID, Vr::Ui),
+    (tags::SERIES_NUMBER, Vr::Is),
+];
+
+proptest! {
+    #[test]
+    fn any_damage_reads_the_data_set_of_its_intact_twin_with_one_warning(
+        values in prop::collection::vec(
+            proptest::option::of("[0-9A-Z]{0,7}"),
+            TEXT_TAGS.len(),
+        ),
+        damage in prop::sample::select(&DAMAGED[..]),
+    ) {
+        // Covers: REQ-PARSE-0017
+        prop_assume!(values.iter().any(Option::is_some), "a data set after the group");
+        let mut dataset = Vec::new();
+        for (&(tag, vr), text) in TEXT_TAGS.iter().zip(&values) {
+            let Some(text) = text else { continue };
+            let mut value = text.as_bytes().to_vec();
+            if value.len() % 2 == 1 {
+                value.push(if vr == Vr::Ui { 0 } else { b' ' });
+            }
+            dataset.extend(encode(&[RawElement::new(tag, vr, value)], EXPLICIT));
+        }
+        let uid = ui(uids::EXPLICIT_VR_LITTLE_ENDIAN);
+        let intact = read_file(&file_with(Damage::Intact, Some(&uid), &dataset)).expect("reads").into_owned();
+        let bytes = file_with(damage, Some(&uid), &dataset);
+        let read = read_file(&bytes).expect("reads");
+        prop_assert_eq!(&read.dataset, &intact.dataset);
+        prop_assert_eq!(&read.warnings, &Vec::from_iter(warning(damage)));
+        prop_assert_eq!(
+            read_file_from(&mut Cursor::new(&bytes), ReadOptions::new()),
+            Ok(read.into_owned())
+        );
+        let strict = ReadOptions::new().with_strict(true);
+        let recovered = read_file_recovering(&bytes, strict).expect("DICOM");
+        prop_assert!(recovered.is_complete());
+        let codes: Vec<ErrorCode> = recovered.diagnostics.iter().map(|d| d.code).collect();
+        prop_assert_eq!(codes, vec![code(damage)]);
+        prop_assert!(read_file_with(&bytes, strict).is_err());
+    }
+}

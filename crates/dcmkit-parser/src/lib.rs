@@ -33,6 +33,13 @@
 //! [`DicomFile::warnings`](dcmkit_object::DicomFile::warnings), with its byte offset and tag, and
 //! reading goes on. [`ReadOptions::strict`] makes it [`ParseError::NonConformant`] instead.
 //!
+//! So is a damaged File Meta Information (PS3.10 §7.1, Table 7.1-1) whose end can be found, as
+//! the minimal-change edit finds it (REQ-PARSE-0017): one whose Group Length (0002,0000) is wrong
+//! or missing, or which is in Implicit VR, ends at the first element of another group, and is
+//! read with a warning naming the defect; a strict read refuses it with the error the group meets
+//! when read as long as its Group Length says. [`ReadOptions::transfer_syntax`] gives the transfer
+//! syntax of a file whose File Meta Information names none.
+//!
 //! Malformed input fails the read with the first defect, an error that carries its byte offset
 //! and a stable [`ErrorCode`] ([`ParseError::code`]). [`read_file_recovering`] reads such input as
 //! far as it is readable instead: it returns the data set decoded up to the defect, and a
@@ -75,6 +82,7 @@ mod edit;
 mod error;
 mod implementation;
 mod materialize;
+mod meta;
 mod options;
 mod raw;
 mod source;
@@ -98,13 +106,12 @@ use std::io::{self, Read, Seek};
 
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
-    ConformanceWarning, DecodeError, Length, TransferSyntax, WarningKind, decode_element_header,
-    inflate_measured,
+    ConformanceWarning, DecodeError, TransferSyntax, WarningKind, inflate_measured,
 };
 use dcmkit_object::{Dataset, DicomFile, FileMeta};
 
 use materialize::{Stop, Stopped, Stream, StreamKind, Unread, Walk};
-use source::{SeekSource, SliceSource, Source, SourceError};
+use source::{SeekSource, SliceSource, Source};
 
 const PREAMBLE_LEN: usize = 128;
 /// Where the `DICM` magic after the File Preamble ends, and the File Meta Information starts.
@@ -123,6 +130,51 @@ const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEnd
 ///
 /// Strict: input without the File Preamble and `DICM` magic is an error. Use [`read_file_with`]
 /// to read bare data sets as well.
+///
+/// The File Meta Information is group 0002 in Explicit VR Little Endian, led by its Group Length
+/// (0002,0000), which counts the bytes after its own value up to the end of the group (PS3.10
+/// §7.1, Table 7.1-1). One that departs from this is read all the same, as far as its end can be
+/// found, as [`edit_file`] finds it (REQ-PARSE-0017): where its Group Length is missing or not the
+/// first element, or the group does not read in Explicit VR Little Endian exactly up to where it
+/// says the group ends (a wrong value; a group in Implicit VR), the group ends at the first
+/// element of another group, read from its start in Explicit VR Little Endian, or in Implicit VR
+/// Little Endian if the first element does not read as Explicit VR. A
+/// [`ConformanceWarning`] names the defect
+/// ([`WarningKind::FileMetaGroupLengthMismatch`], [`WarningKind::MissingFileMetaGroupLength`],
+/// [`WarningKind::FileMetaNotExplicitVrLittleEndian`]), at the start of the group. The
+/// [`FileMeta`] holds the group as read, from its first element: a wrong Group Length as it is, a
+/// missing one not added. (An intact group's Group Length, which only says where it ends, is not
+/// in it.) A group that the input ends inside, or whose elements do not read in the encoding
+/// found, is an error. With [`ReadOptions::strict`] so is every damaged one: the error is the one
+/// the group meets when read as long as its Group Length says, or
+/// [`ParseError::MissingGroupLength`] without one.
+///
+/// # Examples
+/// ```
+/// use dcmkit_dictionary::tags;
+/// use dcmkit_encoding::{TransferSyntax, WarningKind};
+/// use dcmkit_object::{Dataset, DicomFile, FileMeta};
+/// use dcmkit_parser::{ReadOptions, WriteOptions, read_file, read_file_with, write_file};
+///
+/// let mut dataset = Dataset::new();
+/// dataset.set_uid(tags::SOP_CLASS_UID, "1.2.3")?;
+/// dataset.set_uid(tags::SOP_INSTANCE_UID, "1.2.3.4")?;
+/// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
+/// let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+/// // Its File Meta Information Group Length, four bytes too small.
+/// let length = u32::from_le_bytes(bytes[140..144].try_into()?);
+/// bytes[140..144].copy_from_slice(&(length - 4).to_le_bytes());
+///
+/// let read = read_file(&bytes)?;
+/// assert_eq!(read.dataset.len(), 2, "read past the damage");
+/// assert!(matches!(
+///     read.warnings[0].kind,
+///     WarningKind::FileMetaGroupLengthMismatch { declared, .. } if declared == length - 4
+/// ));
+/// let strict = ReadOptions::new().with_strict(true);
+/// assert!(read_file_with(&bytes, strict).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
     read_file_with(bytes, ReadOptions::new())
 }
@@ -188,10 +240,12 @@ pub fn read_file_with(bytes: &[u8], options: ReadOptions) -> Result<DicomFile<'_
 /// The source's size is taken once at the start, and every length is checked against it before it
 /// is acted on, exactly as against a slice: hostile lengths fail before anything is read or
 /// allocated for them, and the File Meta Information group is read into a buffer only once its
-/// declared length has passed that check. A deflated data set (PS3.5 Annex A.5) has no offsets to
-/// record: the rest of the source is read into a buffer and inflated, as far as
-/// [`Limits::max_inflated_len`] allows, whatever the threshold. With [`ReadOptions::allow_raw`],
-/// input that is no DICOM costs a probe of a few headers, however long it is.
+/// end is known within the source: its declared length has passed that check, or, for a damaged
+/// group, its end has been found header by header, its values skipped. A deflated data set
+/// (PS3.5 Annex A.5) has no offsets to record: the rest of the source is read into a buffer and
+/// inflated, as far as [`Limits::max_inflated_len`] allows, whatever the threshold. With
+/// [`ReadOptions::allow_raw`], input that is no DICOM costs a probe of a few headers, however long
+/// it is.
 ///
 /// # Errors
 /// Those of [`read_file_with`], and [`ParseError::Io`] if reading or seeking in the source fails.
@@ -279,14 +333,18 @@ fn read_source<'a, S: Source<'a>>(
 ///
 /// A defect confined to the value of an element whose length is known is read past: a Basic
 /// Offset Table that is not a whole number of entries (read as empty), and, with
-/// [`ReadOptions::strict`], each departure from the encoding rules (the value read as it is). A
-/// defect that leaves the structure after it unknowable stops reading: a length beyond the
-/// remaining input, a header that does not decode, items and delimiters out of place, a File
-/// Meta Information group that does not end where (0002,0000) says, a transfer syntax that is
-/// missing or unsupported, a deflated data set that does not inflate. The input after it is not
-/// guessed at, and nothing is repaired: an element whose own header or value is at fault is
-/// left out, while a sequence, item or encapsulated Pixel Data that reading stopped inside is
-/// kept with what was decoded of it. [`RecoveredFile::stopped_at`] records where reading stopped.
+/// [`ReadOptions::strict`], each departure from the encoding rules (the value read as it is), a
+/// damaged File Meta Information among them: one whose Group Length (0002,0000) is wrong or
+/// missing, or which is in Implicit VR, read up to the first element of another group
+/// (REQ-PARSE-0017). A defect that leaves the structure after it unknowable stops reading: a
+/// length beyond the remaining input, a header that does not decode, items and delimiters out of
+/// place, a File Meta Information group whose end cannot be found (one cut short, or whose
+/// elements do not read), a transfer syntax that is missing and not given
+/// ([`ReadOptions::transfer_syntax`]) or unsupported, a deflated data set that does not inflate.
+/// The input after it is not guessed at, and nothing is repaired: an element whose own header or
+/// value is at fault is left out, while a sequence, item or encapsulated Pixel Data that reading
+/// stopped inside is kept with what was decoded of it. [`RecoveredFile::stopped_at`] records
+/// where reading stopped.
 /// [`ReadOptions::stop_before`] is no defect: reading ends there without a diagnostic, and
 /// `stopped_at` stays `None`.
 ///
@@ -400,16 +458,130 @@ fn recognize<'a, S: Source<'a>>(source: &mut S, allow_raw: bool) -> Result<Forma
 
 /// Reads `source`, recognized as a Part-10 file with this File Preamble: File Meta Information,
 /// then the data set.
+///
+/// The File Meta Information ends where [`meta::locate`] finds its end, as the minimal-change edit
+/// finds it. A damaged one — its Group Length (0002,0000) wrong or missing, the group in
+/// Implicit VR — is read up to there with a conformance warning, or with
+/// [`ReadOptions::strict`] a diagnostic of a recovering read. A strict read that does not recover,
+/// and every read of one whose end cannot be found, read it as long as its Group Length says
+/// ([`read_declared_meta`]), and fail as that fails.
 fn read_part10<'a, S: Source<'a>>(
     source: &mut S,
     preamble: [u8; PREAMBLE_LEN],
     decoder: &mut Decoder,
 ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
     let file = |meta: FileMeta<'a>, dataset| DicomFile::new(meta, dataset).with_preamble(preamble);
-    let no_meta = |stop| {
-        let partial = file(FileMeta::new(Dataset::new()), Dataset::new());
-        Box::new(Stopped::new(partial, stop))
+    // Input that ends before a first header is cut short, not damaged.
+    let room = source.end().saturating_sub(META_START) >= HEADER_LEN;
+    let works_around = !decoder.strict || decoder.recovering;
+    let located = (room && works_around).then(|| meta::locate(source));
+    let read_meta = match located {
+        Some(Ok(extent)) if let Some(damage) = extent.damage => {
+            read_damaged_meta(source, extent, damage, decoder)
+        }
+        // A failure of the source says nothing about the input.
+        Some(Err(error @ ParseError::Io { .. })) => {
+            let at = error.offset();
+            let stop = Stop::new(error, TagPath::default(), at, Stream::input(source.end()));
+            Err(Stopped::new(FileMeta::new(Dataset::new()), stop))
+        }
+        _ => read_declared_meta(source, decoder),
     };
+    let (meta, meta_end) =
+        read_meta.map_err(|stopped| Box::new(stopped.map(|meta| file(meta, Dataset::new()))))?;
+    let input = Stream::input(source.end());
+
+    // Resolve the transfer syntax the data set is encoded in: the one the File Meta Information
+    // names, or, where it names none, the one the caller gives.
+    let given = decoder
+        .transfer_syntax
+        .filter(|_| names_no_transfer_syntax(&meta));
+    let Some(transfer_syntax) = given.or_else(|| meta.transfer_syntax()) else {
+        let error = ParseError::UnsupportedTransferSyntax {
+            offset: META_START,
+            uid: meta.transfer_syntax_uid().map(str::to_owned),
+        };
+        let path = TagPath::new(vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)]);
+        let stop = Stop::new(error, path, meta_end, input);
+        return Err(Box::new(Stopped::new(file(meta, Dataset::new()), stop)));
+    };
+
+    // The rest of the input is the data set, from where reading the File Meta Information left
+    // the source.
+    match decoder.main_dataset(source, transfer_syntax) {
+        Ok(dataset) => Ok(file(meta, dataset)),
+        Err(stopped) => Err(Box::new(stopped.map(|dataset| file(meta, dataset)))),
+    }
+}
+
+/// The shortest element header: tag and a 2- or 4-byte length (PS3.5 §7.1.2, §7.1.3).
+const HEADER_LEN: u64 = 8;
+
+/// Whether the File Meta Information `meta` names no transfer syntax: it has no Transfer Syntax
+/// UID (0002,0010), which it must have (PS3.10 §7.1, Table 7.1-1), or one whose value is empty
+/// once its padding is removed.
+fn names_no_transfer_syntax(meta: &FileMeta<'_>) -> bool {
+    meta.elements()
+        .get(tags::TRANSFER_SYNTAX_UID)
+        .is_none_or(|element| {
+            element
+                .value_bytes()
+                .is_some_and(|value| value.iter().all(|&byte| byte == 0 || byte == b' '))
+        })
+}
+
+/// Reads the damaged File Meta Information of `source` that `extent` finds, departing from
+/// PS3.10 §7.1 as `damage` says: whole, from where it starts, in the encoding found, so that it
+/// holds what the input holds — a wrong Group Length (0002,0000) as it is, a missing one not
+/// added. The departure is a warning, or with [`ReadOptions::strict`] a diagnostic of the
+/// recovering read, which this is then. Returns it, and where it ends.
+fn read_damaged_meta<'a, S: Source<'a>>(
+    source: &mut S,
+    extent: meta::MetaExtent,
+    damage: ConformanceWarning,
+    decoder: &mut Decoder,
+) -> Result<(FileMeta<'a>, u64), Stopped<FileMeta<'a>>> {
+    let input = Stream::input(source.end());
+    if decoder.strict {
+        let path = TagPath::new(vec![PathStep::Tag(damage.tag)]);
+        let error = ParseError::NonConformant(damage);
+        decoder
+            .diagnostics
+            .push(Diagnostic::of(&error, path, input));
+    } else {
+        decoder.warnings.push(damage);
+    }
+    // Every length was checked against the input while the end was found.
+    let meta_bytes = source
+        .read_range(META_START, extent.end - META_START)
+        .map_err(|error| {
+            let stop = Stop::new(
+                io_error(META_START, &error),
+                TagPath::default(),
+                META_START,
+                input,
+            );
+            Stopped::new(FileMeta::new(Dataset::new()), stop)
+        })?;
+    let meta = decoder
+        .buffer(
+            meta_bytes,
+            extent.encoding,
+            META_START,
+            StreamKind::MetaGroup,
+        )
+        .map_err(|stopped| stopped.map(FileMeta::new))?;
+    Ok((FileMeta::new(meta), extent.end))
+}
+
+/// Reads the File Meta Information of `source` as long as its Group Length (0002,0000) says, as
+/// PS3.10 §7.1 has it: its first element, in Explicit VR Little Endian. Returns it, without the
+/// Group Length, and where it ends.
+fn read_declared_meta<'a, S: Source<'a>>(
+    source: &mut S,
+    decoder: &mut Decoder,
+) -> Result<(FileMeta<'a>, u64), Stopped<FileMeta<'a>>> {
+    let no_meta = |stop| Stopped::new(FileMeta::new(Dataset::new()), stop);
     let input = Stream::input(source.end());
 
     // File Meta Information Group Length (0002,0000): a UL whose value is the byte count of the
@@ -427,7 +599,7 @@ fn read_part10<'a, S: Source<'a>>(
     tag_read.map_err(|error| at_group_length(io_error(META_START, &error)))?;
     let missing_group_length = || ParseError::MissingGroupLength { offset: META_START };
     let (group_length_tag, group_length) =
-        read_group_length(source).map_err(|error| at_group_length(error.at(META_START)))?;
+        meta::read_group_length(source).map_err(|error| at_group_length(error.at(META_START)))?;
     if group_length_tag != tags::FILE_META_INFORMATION_GROUP_LENGTH {
         return Err(at_group_length(missing_group_length()));
     }
@@ -463,87 +635,14 @@ fn read_part10<'a, S: Source<'a>>(
     } else {
         StreamKind::MetaGroup
     };
-    let meta = match decoder.buffer(meta_bytes, META_TRANSFER_SYNTAX, meta_offset, kind) {
-        Ok(meta) => FileMeta::new(meta),
-        Err(stopped) => {
-            return Err(Box::new(
-                stopped.map(|meta| file(FileMeta::new(meta), Dataset::new())),
-            ));
-        }
-    };
+    let meta = decoder
+        .buffer(meta_bytes, META_TRANSFER_SYNTAX, meta_offset, kind)
+        .map_err(|stopped| stopped.map(FileMeta::new))?;
+    let meta = FileMeta::new(meta);
     if truncated {
-        let partial = file(meta, Dataset::new());
-        return Err(Box::new(Stopped::new(partial, meta_truncated())));
+        return Err(Stopped::new(meta, meta_truncated()));
     }
-
-    // Resolve the transfer syntax the data set is encoded in.
-    let Some(transfer_syntax) = meta.transfer_syntax() else {
-        let error = ParseError::UnsupportedTransferSyntax {
-            offset: META_START,
-            uid: meta.transfer_syntax_uid().map(str::to_owned),
-        };
-        let path = TagPath::new(vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)]);
-        let stop = Stop::new(error, path, meta_end, input);
-        return Err(Box::new(Stopped::new(file(meta, Dataset::new()), stop)));
-    };
-
-    // The rest of the input is the data set.
-    match decoder.main_dataset(source, transfer_syntax) {
-        Ok(dataset) => Ok(file(meta, dataset)),
-        Err(stopped) => Err(Box::new(stopped.map(|dataset| file(meta, dataset)))),
-    }
-}
-
-/// Why the element where the File Meta Information Group Length belongs could not be read.
-enum GroupLengthError {
-    Decode(DecodeError),
-    Io(io::Error),
-}
-
-impl GroupLengthError {
-    /// The error of what starts at `offset`.
-    fn at(self, offset: u64) -> ParseError {
-        match self {
-            Self::Decode(source) => ParseError::Decode { offset, source },
-            Self::Io(error) => io_error(offset, &error),
-        }
-    }
-}
-
-/// Reads the element at the start of the File Meta Information, moving past it: its tag, and, in
-/// its first four bytes, the group length (0002,0000) it should be, if it holds that many. Its
-/// value is checked against the input but no more of it is read, whatever it claims.
-fn read_group_length<'a, S: Source<'a>>(
-    source: &mut S,
-) -> Result<(dcmkit_core::Tag, Option<u32>), GroupLengthError> {
-    source.seek_to(META_START).map_err(GroupLengthError::Io)?;
-    let header = source
-        .read_header(|reader| decode_element_header(reader, META_TRANSFER_SYNTAX))
-        .map_err(|error| match error {
-            SourceError::Decode(source) => GroupLengthError::Decode(source),
-            SourceError::Io(error) => GroupLengthError::Io(error),
-        })?;
-    let length = match header.length {
-        Length::Defined(length) => length,
-        Length::Undefined => {
-            return Err(GroupLengthError::Decode(
-                DecodeError::UndefinedLengthUnsupported,
-            ));
-        }
-    };
-    if u64::from(length) > source.remaining() {
-        return Err(GroupLengthError::Decode(DecodeError::UnexpectedEof));
-    }
-    let mut value = [0; 4];
-    let holds_length = length >= 4
-        && source
-            .read_at(source.position(), &mut value)
-            .map_err(GroupLengthError::Io)?;
-    source.skip(length).map_err(|error| match error {
-        SourceError::Decode(source) => GroupLengthError::Decode(source),
-        SourceError::Io(error) => GroupLengthError::Io(error),
-    })?;
-    Ok((header.tag, holds_length.then(|| u32::from_le_bytes(value))))
+    Ok((meta, meta_end))
 }
 
 /// Decodes one element stream leniently, as the writer's tests check their output with.
@@ -571,6 +670,9 @@ struct Decoder {
     unread: Unread,
     warnings: Vec<ConformanceWarning>,
     diagnostics: Vec<Diagnostic>,
+    /// The transfer syntax of the data set of a Part-10 file whose File Meta Information names
+    /// none ([`ReadOptions::transfer_syntax`]).
+    transfer_syntax: Option<TransferSyntax>,
 }
 
 impl Decoder {
@@ -578,6 +680,7 @@ impl Decoder {
         Self {
             strict: options.strict,
             recovering,
+            transfer_syntax: options.transfer_syntax,
             limits: options.limits,
             unread: Unread {
                 defer_above: options.defer_values_above,

@@ -168,7 +168,11 @@ pub enum ParseError {
         offset: u64,
     },
 
-    /// The File Meta Information Group Length (0002,0000) was absent or malformed.
+    /// The File Meta Information Group Length (0002,0000) was absent or malformed, in a strict
+    /// read ([`ReadOptions::strict`](crate::ReadOptions::strict)) or a group whose end cannot be
+    /// found otherwise. A lenient read finds the end of the group at the first element of another
+    /// group, and accepts the group with
+    /// [`WarningKind::MissingFileMetaGroupLength`](dcmkit_encoding::WarningKind::MissingFileMetaGroupLength).
     #[error(
         "missing or malformed File Meta Information Group Length (0002,0000) at byte offset \
          {offset}"
@@ -178,7 +182,8 @@ pub enum ParseError {
         offset: u64,
     },
 
-    /// The declared transfer syntax is missing or not supported yet.
+    /// The declared transfer syntax is missing or not supported yet. One that is missing can be
+    /// given ([`ReadOptions::transfer_syntax`](crate::ReadOptions::transfer_syntax)).
     #[error("unsupported or missing transfer syntax {uid:?}, declared at byte offset {offset}")]
     UnsupportedTransferSyntax {
         /// Where the File Meta Information that declares it, or lacks it, starts.

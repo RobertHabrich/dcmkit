@@ -206,6 +206,7 @@ mod tests {
 
     #[test]
     fn file_meta_warnings_display_the_element_and_rule() {
+        // Covers: REQ-PARSE-0017
         let length = tags::FILE_META_INFORMATION_GROUP_LENGTH;
         let mismatch = ConformanceWarning::new(
             132,
