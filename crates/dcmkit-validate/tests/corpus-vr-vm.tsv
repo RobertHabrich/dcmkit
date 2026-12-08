@@ -77,8 +77,15 @@ e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0015,001
 e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0019,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
 ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1	V0202	(0028,0034)	Pixel Aspect Ratio has 1 value(s): PS3.6 gives VM 2
+f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0	V0201	(0018,9305)	Revolution Time encoded OB: PS3.6 gives FD
+f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0	V0201	(0018,9306)	Single Collimation Width encoded OB: PS3.6 gives FD
+f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0	V0201	(0018,9307)	Total Collimation Width encoded OB: PS3.6 gives FD
 f57571a153d22cc0ce8c66177f52466a0a3f3aaeff427f5225ada3364c9ab8dd	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
 f82a35573af7d5df350afacd67439925abe647be638054dbe435f402c27598a8	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(00E1,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
+f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(00E3,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
+f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(01F1,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
+f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(07A1,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
 f98902b394fdf75dd022498d0c21ba365815c4c1c4bdc256bb3456fddea54f1c	V0205	(0020,0070)	Image Geometry Type (retired) encoded CS: PS3.6 gives LO
 faddf9cb0d42c5fec6700f5a4452b8d8064be9de39d02b2fba38ef04e2568b1f	V0205	(0020,0070)	Image Geometry Type (retired) encoded CS: PS3.6 gives LO
 fda4f59503e99b9326f371642f12399f24f11b1d93e4de94f432e43b183622a0	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
