@@ -199,8 +199,10 @@ encoding does not infer). A listed file that is de-identified fails, so the list
 
 ## Validation categories
 
-Every file is also validated against the IOD of its SOP Class (`dcmkit_validate::validate`,
-REQ-VAL-0003 to REQ-VAL-0007): the exit criterion of roadmap 0.3, that the known-bad files are
+Every file is also validated against the IOD of its SOP Class (`dcmkit_validate::validate_file`,
+REQ-VAL-0002 to REQ-VAL-0007), that of its SOP Class UID (0008,0016), or of the Media Storage SOP
+Class UID (0002,0002) of its File Meta Information where the data set has none, as a DICOMDIR
+has none (PS3.10 §7.1): the exit criterion of roadmap 0.3, that the known-bad files are
 flagged with the expected findings and the known-good ones have none.
 
 - **What is read:** each file as `dcmkit-validate`'s corpus test (`tests/corpus.rs`) reads it,
@@ -222,9 +224,8 @@ flagged with the expected findings and the known-good ones have none.
   from the genuine ones, with the issue and why. The rules of the findings that count must be
   exactly those of both keys; when the fault is fixed and its findings go, the run fails, saying
   so, until they are removed. A file whose findings are all tracked false ones is known-good but
-  for them, and counted apart. Today: the DICOMDIRs, whose data set has no SOP Class UID, as the
-  Basic Directory IOD has none (PS3.3 Annex F; #274), and the SR content items checked against
-  the macros of every value type (#248).
+  for them, and counted apart. Today: the SR content items checked against the macros of every
+  value type (#248).
 
 `--report` prints each file's rules as the keys are written: `VALIDATE <id> validate = [...]`,
 with `; validate_false.rules = [...] (#N)` for the found rules the entry lists as false;

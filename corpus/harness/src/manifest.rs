@@ -108,10 +108,10 @@ pub struct Expect {
     /// (see `validate`). Absent: it is known-good, no finding of either severity, or the
     /// recovering read refuses it.
     pub validate: Option<Vec<String>>,
-    /// `validate_false = { rules = ["V0001"], issue = 274, why = "…" }`: rules whose findings of
-    /// severity warning or error on the file are false, a known fault of the validator that the
-    /// issue tracks. Expected beside `validate`'s, so that a fix of the fault fails the run until
-    /// they are removed.
+    /// `validate_false = { rules = ["V0101", "V0103"], issue = 248, why = "…" }`: rules whose
+    /// findings of severity warning or error on the file are false, a known fault of the
+    /// validator that the issue tracks. Expected beside `validate`'s, so that a fix of the fault
+    /// fails the run until they are removed.
     pub validate_false: Option<ValidateFalse>,
 }
 

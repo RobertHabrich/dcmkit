@@ -1,5 +1,5 @@
 //! The validation categories (the exit criterion of roadmap 0.3): every file the recovering read
-//! takes is validated against the IOD of its SOP Class (`dcmkit_validate::validate`), and is
+//! takes is validated against the IOD of its SOP Class (`dcmkit_validate::validate_file`), and is
 //! either known-good — no finding of severity warning or error — or known-bad, the rules of its
 //! findings of those severities exactly the ones its entry's `expect.validate` lists, with those
 //! of `expect.validate_false`: rules whose findings on the file are false, a known fault of the
@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::{Finding, Severity, validate};
+use dcmkit_validate::{Finding, Severity, validate_file};
 
 use crate::manifest::{Entry, ValidateFalse};
 
@@ -114,7 +114,7 @@ pub fn run(bytes: &[u8]) -> Outcome {
         Ok(read) => read,
         Err(error) => return Outcome::NotRead(error.to_string()),
     };
-    let findings: Vec<Finding> = validate(&read.file.dataset)
+    let findings: Vec<Finding> = validate_file(&read.file)
         .findings
         .into_iter()
         .filter(|finding| finding.severity >= Severity::Warning)

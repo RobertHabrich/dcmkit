@@ -16,7 +16,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::{Severity, validate};
+use dcmkit_validate::{Severity, validate_file};
 
 /// A finding as `corpus-vr-vm.tsv`, `corpus-values.tsv` and `corpus-enums.tsv` list it: the
 /// file's name, the rule, the path.
@@ -100,7 +100,7 @@ fn every_corpus_file_validates() {
             not_dicom += 1;
             continue;
         };
-        let report = validate(&read.file.dataset);
+        let report = validate_file(&read.file);
         if report.iod.is_some() {
             with_iod += 1;
         } else {
