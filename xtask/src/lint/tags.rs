@@ -18,20 +18,23 @@ pub fn run(root: &Path) -> ExitCode {
         &[],
         parse_constants,
         BTreeMap::len,
-        |constants, line| {
-            tag_literals(line)
-                .into_iter()
-                .filter_map(|tag| {
-                    constants.get(&tag).map(|name| {
-                        format!(
-                            "Tag::new({:#06X}, {:#06X}) — use dcmkit_dictionary::tags::{name}",
-                            tag.0, tag.1
-                        )
-                    })
-                })
-                .collect()
-        },
+        check,
     )
+}
+
+/// The messages for one source line: one per tag literal that has a constant in `constants`.
+fn check(constants: &BTreeMap<(u16, u16), String>, line: &str) -> Vec<String> {
+    tag_literals(line)
+        .into_iter()
+        .filter_map(|tag| {
+            constants.get(&tag).map(|name| {
+                format!(
+                    "Tag::new({:#06X}, {:#06X}) — use dcmkit_dictionary::tags::{name}",
+                    tag.0, tag.1
+                )
+            })
+        })
+        .collect()
 }
 
 /// Maps `(group, element)` to the constant name for every
@@ -88,7 +91,8 @@ fn parse_hex(s: &str) -> Option<(u16, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_constants, tag_literals};
+    use super::super::markdown::rust_lines;
+    use super::{check, parse_constants, tag_literals};
 
     #[test]
     fn finds_hex_tag_literals_only() {
@@ -132,5 +136,26 @@ mod tests {
         assert_eq!(constants.len(), 2);
         assert_eq!(constants[&(0x0010, 0x0010)], "PATIENT_NAME");
         assert_eq!(constants[&(0xFFFE, 0xE000)], "ITEM");
+    }
+
+    #[test]
+    fn flags_a_tag_literal_in_a_guide_chapter_rust_block() {
+        // A chapter of the user guide: the literal in its prose and in its `toml` and `text`
+        // blocks is documentation; in its `rust` block, a shown or a hidden line, it is code.
+        let chapter = include_str!("testdata/chapter.md");
+        let constants =
+            parse_constants("pub const PATIENT_NAME: Tag = Tag::new(0x0010, 0x0010);\n");
+        let flagged: Vec<(usize, Vec<String>)> = rust_lines(chapter)
+            .into_iter()
+            .map(|(number, line)| (number, check(&constants, line)))
+            .filter(|(_, messages)| !messages.is_empty())
+            .collect();
+        let message =
+            "Tag::new(0x0010, 0x0010) — use dcmkit_dictionary::tags::PATIENT_NAME".to_string();
+        assert_eq!(
+            flagged,
+            [(18, vec![message.clone()]), (20, vec![message])],
+            "the hidden line 18 and the shown line 20; not the private tag on line 21"
+        );
     }
 }
