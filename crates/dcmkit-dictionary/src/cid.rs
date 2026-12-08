@@ -27,12 +27,61 @@ pub use crate::generated::context_groups::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Code {
-    /// The Coding Scheme Designator (0008,0102), e.g. `"DCM"` (PS3.16 §8).
+    /// The Coding Scheme Designator (0008,0102), e.g. `"DCM"` (PS3.16 §8), without a version.
     pub scheme: &'static str,
+    /// The Coding Scheme Version (0008,0103), e.g. `"2.0b"`, where the code needs one to be
+    /// unambiguous (PS3.3 §8.2, Table 8.8-1a), as PS3.16 writes it in brackets after the
+    /// designator: `NCDR [2.0b]` (PS3.16 §6.1). `None` for most codes.
+    pub scheme_version: Option<&'static str>,
     /// The Code Value (0008,0100), e.g. `"113100"`.
     pub value: &'static str,
     /// The Code Meaning (0008,0104), e.g. `"Basic Application Confidentiality Profile"`.
     pub meaning: &'static str,
+}
+
+impl Code {
+    /// A coded concept of the coding scheme designator `scheme`, the code value `value` and the
+    /// code meaning `meaning`, as a table outside this module (such as PS3.15 Table E.3.4-1)
+    /// lists it, without a coding scheme version ([`Code::with_scheme_version`] adds one).
+    /// Nothing is checked: the three are kept as given.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_dictionary::cid::{Code, DEIDENTIFICATION_METHOD};
+    ///
+    /// const BASIC: Code = Code::new("DCM", "113100", "Basic Application Confidentiality Profile");
+    /// assert_eq!(BASIC.value, "113100");
+    /// assert_eq!(DEIDENTIFICATION_METHOD.code("DCM", "113100"), Some(&BASIC));
+    /// ```
+    #[must_use]
+    pub const fn new(scheme: &'static str, value: &'static str, meaning: &'static str) -> Code {
+        Code {
+            scheme,
+            scheme_version: None,
+            value,
+            meaning,
+        }
+    }
+
+    /// This code with the Coding Scheme Version (0008,0103) `version`, as PS3.16 writes
+    /// `CSD [CSV]` (§6.1). Nothing is checked.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_dictionary::cid::Code;
+    ///
+    /// // PS3.16 writes the code EV (15, NCDR [2.0b], "Admission DateTime").
+    /// const ADMISSION: Code = Code::new("NCDR", "15", "Admission DateTime").with_scheme_version("2.0b");
+    /// assert_eq!((ADMISSION.scheme, ADMISSION.scheme_version), ("NCDR", Some("2.0b")));
+    /// assert_ne!(ADMISSION, Code::new("NCDR", "15", "Admission DateTime"));
+    /// ```
+    #[must_use]
+    pub const fn with_scheme_version(self, version: &'static str) -> Code {
+        Code {
+            scheme_version: Some(version),
+            ..self
+        }
+    }
 }
 
 /// Whether a context group may be extended: its "Type" in PS3.16 Annex B, defined in PS3.16 §3
