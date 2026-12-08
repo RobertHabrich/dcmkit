@@ -95,3 +95,9 @@
 - milestone: 0.2
 - reference: PS3.5 §6.2.2, §7.3, Annex A.3 (retired)
 - statement: The encoder shall encode data elements in Explicit VR Big Endian (UID 1.2.840.10008.1.2.2), byte-swapping tag, length, and the values of binary VRs, the inverse of REQ-ENC-0005; the value of a UN element, and the items of an undefined-length UN element, stay Implicit VR Little Endian.
+
+## REQ-ENC-0017 — GE private Implicit VR Little Endian with big-endian Pixel Data
+- status: implemented
+- milestone: 0.3
+- reference: PS3.5 §10 (private transfer syntaxes), §7.1.3, §7.3, Annex A.1
+- statement: The library shall decode and encode data elements in GE's private transfer syntax 1.2.840.113619.5.2, which no part of the standard defines, as Implicit VR Little Endian (REQ-ENC-0004, REQ-ENC-0012), except that the value of Pixel Data (7FE0,0010), at any nesting depth, is OW of big-endian 16-bit words, whatever VR it is held as: byte-swapped to little endian on decoding, and back on encoding, a trailing odd byte left as it is. The one exception is a Pixel Data inside an undefined-length sequence of unknown VR, whose items are Implicit VR Little Endian (PS3.5 §6.2.2) and not swapped.

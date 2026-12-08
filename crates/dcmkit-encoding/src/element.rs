@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use dcmkit_core::{Tag, Vr};
 
-use crate::byte_order::{ByteOrder, swap_value_bytes, swap_word_size};
+use crate::byte_order::swap_words;
 use crate::error::{DecodeError, EncodeError};
 use crate::header::{ElementHeader, Length, decode_element_header, encode_element_header};
 use crate::padding::padding_for;
@@ -55,9 +55,11 @@ impl<'a> RawElement<'a> {
 
 /// Decodes one data element from `reader` in the given `transfer_syntax` (PS3.5 §7.1.2, §7.1.3).
 ///
-/// The value borrows from the reader's buffer, except that the value of a binary VR read from
-/// [`TransferSyntax::ExplicitVrBigEndian`] is copied and byte-swapped to little endian (PS3.5
-/// §7.3, [`swap_value_bytes`]), so the returned element does not depend on the transfer syntax it
+/// The value borrows from the reader's buffer, except that the value of a binary VR read big
+/// endian — from [`TransferSyntax::ExplicitVrBigEndian`], or Pixel Data from
+/// [`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`], as
+/// [`TransferSyntax::value_swap_size`] says — is copied and byte-swapped to little endian (PS3.5
+/// §7.3, [`swap_words`]), so the returned element does not depend on the transfer syntax it
 /// came from. Undefined-length values are rejected with
 /// [`DecodeError::UndefinedLengthUnsupported`]; the streaming token reader in `dcmkit-parser` is
 /// where sequences and fragments are handled.
@@ -71,11 +73,10 @@ pub fn decode_element<'a>(
         Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
     };
     let bytes = reader.read_bytes(length)?;
-    let needs_swap =
-        transfer_syntax.byte_order() == ByteOrder::BigEndian && swap_word_size(header.vr) > 1;
-    let value = if needs_swap {
+    let word_size = transfer_syntax.value_swap_size(header.tag, header.vr);
+    let value = if word_size > 1 {
         let mut owned = bytes.to_vec();
-        swap_value_bytes(header.vr, &mut owned);
+        swap_words(word_size, &mut owned);
         Cow::Owned(owned)
     } else {
         Cow::Borrowed(bytes)
@@ -92,11 +93,16 @@ pub fn decode_element<'a>(
 /// the length is computed, so the length written is always the padded one
 /// ([`padding_for`](crate::padding_for), PS3.5 §6.2, §7.1).
 ///
-/// [`RawElement`] holds values little endian, and they are written so, except that
-/// [`TransferSyntax::ExplicitVrBigEndian`] has a binary VR's value byte-swapped in place on the
-/// bytes just appended, nothing cloned (PS3.5 §7.3, [`swap_value_bytes`]). A trailing partial unit
+/// [`RawElement`] holds values little endian, and they are written so, except that a binary VR's
+/// value written big endian — under [`TransferSyntax::ExplicitVrBigEndian`], and Pixel Data under
+/// [`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`]
+/// ([`TransferSyntax::value_swap_size`]) — is byte-swapped in place on the bytes just appended,
+/// nothing cloned (PS3.5 §7.3, [`swap_words`]). A trailing partial unit
 /// stays as [`decode_element`] leaves it, so that it round-trips, and UN is not swapped (PS3.5
-/// §6.2.2). No VR that swaps has a padding byte, so padding never lands inside a swapped unit.
+/// §6.2.2), but for that private syntax's Pixel Data, swapped by 16-bit words whatever VR it is
+/// held as. No VR that swaps by its own word size has a padding byte; an odd OB or UN Pixel Data
+/// under that private syntax is padded first, its padding byte swapped into the last word, as a
+/// reader of the 16-bit words finds it.
 ///
 /// Encoding into an implicit-VR transfer syntax discards `element.vr`, keeping only its padding
 /// rule; a reader recovers the VR from the dictionary ([`implicit_vr`](crate::implicit_vr)), which
@@ -134,10 +140,11 @@ pub fn encode_element(
     )?;
     let value_at = out.len();
     out.extend_from_slice(&element.value);
-    if transfer_syntax.byte_order() == ByteOrder::BigEndian {
-        swap_value_bytes(element.vr, &mut out[value_at..]);
-    }
     out.extend(pad);
+    swap_words(
+        transfer_syntax.value_swap_size(element.tag, element.vr),
+        &mut out[value_at..],
+    );
     Ok(())
 }
 
@@ -158,6 +165,7 @@ mod tests {
     const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
     const BIG_ENDIAN: TransferSyntax = TransferSyntax::ExplicitVrBigEndian;
+    const GE: TransferSyntax = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
 
     /// Encodes `(tag, value)` as Implicit VR Little Endian, taking the VR from the dictionary as
     /// a reader will (PS3.5 §7.1.3).
@@ -775,7 +783,114 @@ mod tests {
         assert_eq!(&buf[8..12], &0xFFFF_FFFE_u32.to_le_bytes());
     }
 
+    #[test]
+    fn private_ge_pixel_data_is_big_endian_words_and_the_rest_implicit_le() {
+        // Covers: REQ-ENC-0017
+        let rows = RawElement::new(tags::ROWS, Vr::Us, 512u16.to_le_bytes().to_vec());
+        // Two words, 0x0102 and 0x0304, held little endian.
+        let pixels = RawElement::new(tags::PIXEL_DATA, Vr::Ow, vec![0x02, 0x01, 0x04, 0x03]);
+        let mut buf = Vec::new();
+        encode_element(&rows, GE, &mut buf).expect("encodes");
+        encode_element(&pixels, GE, &mut buf).expect("encodes");
+
+        let mut implicit = Vec::new();
+        encode_implicit(tags::ROWS, &512u16.to_le_bytes(), &mut implicit);
+        assert_eq!(
+            &buf[..10],
+            &implicit[..],
+            "Rows as Implicit VR Little Endian has it"
+        );
+        assert_eq!(
+            &buf[10..],
+            &[0xE0, 0x7F, 0x10, 0x00, 4, 0, 0, 0, 0x01, 0x02, 0x03, 0x04],
+            "Pixel Data: tag and length little endian, the words big endian"
+        );
+
+        let mut reader = ByteReader::new(&buf);
+        assert_eq!(decode_element(&mut reader, GE), Ok(rows));
+        assert_eq!(decode_element(&mut reader, GE), Ok(pixels));
+        assert!(reader.is_empty());
+    }
+
+    #[test]
+    fn private_ge_swaps_pixel_data_by_words_whatever_its_vr() {
+        // Covers: REQ-ENC-0017
+        // Held as OB or UN, as Explicit VR or an application may give it, Pixel Data is still
+        // 16-bit big-endian words on the wire, and reads back as the OW of Implicit VR.
+        for vr in [Vr::Ob, Vr::Un, Vr::Ow] {
+            let pixels = RawElement::new(tags::PIXEL_DATA, vr, vec![0x01, 0x02, 0x03, 0x04]);
+            let mut buf = Vec::new();
+            encode_element(&pixels, GE, &mut buf).expect("encodes");
+            assert_eq!(&buf[8..], &[0x02, 0x01, 0x04, 0x03], "{vr:?}");
+            let decoded = decode_element(&mut ByteReader::new(&buf), GE).expect("decodes");
+            assert_eq!(decoded.vr, Vr::Ow);
+            assert_eq!(decoded.value, pixels.value, "{vr:?}");
+        }
+        // Any other binary value is little endian.
+        let overlay = RawElement::new(tags::OVERLAY_DATA, Vr::Ow, vec![0x02, 0x01]);
+        let mut buf = Vec::new();
+        encode_element(&overlay, GE, &mut buf).expect("encodes");
+        assert_eq!(&buf[8..], &[0x02, 0x01]);
+    }
+
+    #[test]
+    fn private_ge_odd_pixel_data_swaps_whole_words_only() {
+        // Covers: REQ-ENC-0017
+        // An odd OB value is padded, and the padding byte swapped into the last word.
+        let odd = RawElement::new(tags::PIXEL_DATA, Vr::Ob, vec![0x01, 0x02, 0x03]);
+        let mut buf = Vec::new();
+        encode_element(&odd, GE, &mut buf).expect("encodes");
+        assert_eq!(&buf[4..8], &4u32.to_le_bytes());
+        assert_eq!(&buf[8..], &[0x02, 0x01, 0x00, 0x03]);
+        let decoded = decode_element(&mut ByteReader::new(&buf), GE).expect("decodes");
+        assert_eq!(&*decoded.value, &[0x01, 0x02, 0x03, 0x00]);
+        // An odd length on the wire, which no writer produces, leaves the trailing byte as is.
+        let mut wire = Vec::new();
+        wire.extend_from_slice(&[0xE0, 0x7F, 0x10, 0x00]);
+        wire.extend_from_slice(&3u32.to_le_bytes());
+        wire.extend_from_slice(&[0x01, 0x02, 0x03]);
+        let decoded = decode_element(&mut ByteReader::new(&wire), GE).expect("decodes");
+        assert_eq!(&*decoded.value, &[0x02, 0x01, 0x03]);
+    }
+
     proptest! {
+        #[test]
+        fn private_ge_round_trip(
+            // Covers: REQ-ENC-0017
+            entry in prop::sample::select(dcmkit_dictionary::entries()),
+            pixel_data in any::<bool>(),
+            pixel_vr in prop::sample::select(vec![Vr::Ow, Vr::Ob, Vr::Un]),
+            value in proptest::collection::vec(any::<u8>(), 0..128),
+        ) {
+            // Over dictionary tags in their Implicit VR, and Pixel Data held as OW, OB or UN;
+            // even values, as a well-formed stream has them.
+            let tag = if pixel_data { tags::PIXEL_DATA } else { entry.tag };
+            let mut value = value;
+            if value.len() % 2 == 1 {
+                value.push(0);
+            }
+            let vr = if pixel_data { pixel_vr } else { implicit_vr(tag) };
+            let original = RawElement::new(tag, vr, value);
+
+            let mut buf = Vec::new();
+            encode_element(&original, GE, &mut buf).expect("encodes");
+            let mut implicit = Vec::new();
+            encode_element(&original, IMPLICIT, &mut implicit).expect("encodes");
+            if tag == tags::PIXEL_DATA {
+                prop_assert_eq!(&buf[..8], &implicit[..8]);
+                let mut swapped = implicit[8..].to_vec();
+                crate::swap_value_bytes(Vr::Ow, &mut swapped);
+                prop_assert_eq!(&buf[8..], &swapped[..]);
+            } else {
+                prop_assert_eq!(&buf, &implicit, "as Implicit VR Little Endian");
+            }
+
+            let mut reader = ByteReader::new(&buf);
+            let decoded = decode_element(&mut reader, GE).expect("decodes");
+            prop_assert_eq!(decoded, RawElement::new(tag, implicit_vr(tag), original.value));
+            prop_assert!(reader.is_empty());
+        }
+
         #[test]
         fn encode_decode_round_trip(
             // Covers: REQ-ENC-0001

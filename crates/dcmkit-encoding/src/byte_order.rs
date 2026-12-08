@@ -4,13 +4,17 @@ use dcmkit_core::Vr;
 ///
 /// Every non-retired transfer syntax is little endian; only the retired Explicit VR Big Endian
 /// (PS3.5 Annex A.3) orders multi-byte binary values, tags and lengths most significant byte
-/// first. The library keeps values in **little-endian** order in memory: decoders that hand out
-/// owned bytes swap big-endian input on the way in (see [`swap_value_bytes`]).
+/// first, and GE's private transfer syntax the value of Pixel Data alone
+/// ([`TransferSyntax::value_byte_order`](crate::TransferSyntax::value_byte_order),
+/// [`swap_words`]). The library
+/// keeps values in **little-endian** order in memory: decoders that hand out owned bytes swap
+/// big-endian input on the way in (see [`swap_value_bytes`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ByteOrder {
     /// Least significant byte first.
     LittleEndian,
-    /// Most significant byte first (Explicit VR Big Endian only).
+    /// Most significant byte first (Explicit VR Big Endian, and the Pixel Data of GE's private
+    /// transfer syntax).
     BigEndian,
 }
 
@@ -38,7 +42,24 @@ pub enum ByteOrder {
 /// assert_eq!(&name, b"DOE^JOHN");
 /// ```
 pub fn swap_value_bytes(vr: Vr, value: &mut [u8]) {
-    let word_size = swap_word_size(vr);
+    swap_words(swap_word_size(vr), value);
+}
+
+/// Reverses the byte order of every `word_size`-byte word of `value` in place (PS3.5 §7.3), as
+/// [`swap_value_bytes`] does by a VR's word size, for a value whose word size its VR does not
+/// give: the Pixel Data of GE's private transfer syntax, 16-bit words whatever VR it is held as
+/// ([`TransferSyntax::value_swap_size`](crate::TransferSyntax::value_swap_size)). A trailing
+/// partial word is left untouched; a `word_size` of `0` or `1` changes nothing.
+///
+/// # Examples
+/// ```
+/// use dcmkit_encoding::swap_words;
+///
+/// let mut pixels = [1, 2, 3, 4, 5];
+/// swap_words(2, &mut pixels);
+/// assert_eq!(pixels, [2, 1, 4, 3, 5]);
+/// ```
+pub fn swap_words(word_size: usize, value: &mut [u8]) {
     if word_size > 1 {
         for word in value.chunks_exact_mut(word_size) {
             word.reverse();
