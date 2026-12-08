@@ -114,6 +114,20 @@ pub enum ErrorCode {
     /// Bytes after the end of a deflated data set's stream other than the NULL byte that pads one
     /// of odd length ([`WarningKind::DataAfterDeflateStream`]), read strictly.
     DataAfterDeflateStream = 303,
+    /// A File Meta Information whose Group Length (0002,0000) does not end it
+    /// ([`WarningKind::FileMetaGroupLengthMismatch`]), read strictly and recovering: a strict
+    /// read that does not recover fails with the error the group meets when read as long as the
+    /// Group Length says.
+    FileMetaGroupLengthMismatch = 304,
+    /// A File Meta Information without its Group Length (0002,0000)
+    /// ([`WarningKind::MissingFileMetaGroupLength`]), read strictly and recovering: a strict read
+    /// that does not recover fails with [`ParseError::MissingGroupLength`].
+    MissingFileMetaGroupLength = 305,
+    /// A File Meta Information in Implicit VR Little Endian
+    /// ([`WarningKind::FileMetaNotExplicitVrLittleEndian`]), read strictly and recovering: a
+    /// strict read that does not recover fails with the error its first element meets when read
+    /// as Explicit VR.
+    FileMetaNotExplicitVrLittleEndian = 306,
     /// A departure from the encoding rules without a code of its own: [`WarningKind`] may gain
     /// variants, and each reads as this until it is given one.
     NonConformant = 399,
@@ -152,6 +166,9 @@ impl ErrorCode {
         Self::OddLength,
         Self::MissingDeflatePad,
         Self::DataAfterDeflateStream,
+        Self::FileMetaGroupLengthMismatch,
+        Self::MissingFileMetaGroupLength,
+        Self::FileMetaNotExplicitVrLittleEndian,
         Self::NonConformant,
     ];
 
@@ -208,6 +225,11 @@ impl ErrorCode {
             WarningKind::OddLength { .. } => Self::OddLength,
             WarningKind::MissingDeflatePad => Self::MissingDeflatePad,
             WarningKind::DataAfterDeflateStream { .. } => Self::DataAfterDeflateStream,
+            WarningKind::FileMetaGroupLengthMismatch { .. } => Self::FileMetaGroupLengthMismatch,
+            WarningKind::MissingFileMetaGroupLength => Self::MissingFileMetaGroupLength,
+            WarningKind::FileMetaNotExplicitVrLittleEndian => {
+                Self::FileMetaNotExplicitVrLittleEndian
+            }
             _ => Self::NonConformant,
         }
     }
@@ -548,6 +570,9 @@ mod tests {
             (ErrorCode::OddLength, 301),
             (ErrorCode::MissingDeflatePad, 302),
             (ErrorCode::DataAfterDeflateStream, 303),
+            (ErrorCode::FileMetaGroupLengthMismatch, 304),
+            (ErrorCode::MissingFileMetaGroupLength, 305),
+            (ErrorCode::FileMetaNotExplicitVrLittleEndian, 306),
             (ErrorCode::NonConformant, 399),
         ];
         assert_eq!(fixed.len(), ErrorCode::ALL.len(), "every code is pinned");
@@ -567,6 +592,11 @@ mod tests {
         let missing_pad = ConformanceWarning::new(0, ts, WarningKind::MissingDeflatePad);
         let after_stream =
             ConformanceWarning::new(0, ts, WarningKind::DataAfterDeflateStream { length: 2 });
+        let meta = |kind| {
+            let warning =
+                ConformanceWarning::new(132, tags::FILE_META_INFORMATION_GROUP_LENGTH, kind);
+            ParseError::NonConformant(warning)
+        };
         let errors = [
             ParseError::Truncated { offset: 0 },
             ParseError::MissingMagic { offset: 0 },
@@ -616,6 +646,12 @@ mod tests {
             ParseError::NonConformant(warning),
             ParseError::NonConformant(missing_pad),
             ParseError::NonConformant(after_stream),
+            meta(WarningKind::FileMetaGroupLengthMismatch {
+                declared: 0,
+                actual: 2,
+            }),
+            meta(WarningKind::MissingFileMetaGroupLength),
+            meta(WarningKind::FileMetaNotExplicitVrLittleEndian),
         ];
         let codes: Vec<ErrorCode> = errors.iter().map(ParseError::code).collect();
         // All but the two fallbacks, each once.
