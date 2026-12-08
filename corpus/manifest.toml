@@ -583,7 +583,7 @@ source = "pydicom"
 path = "meta_missing_tsyntax.dcm"
 sha256 = "075dc51483951bb651ddafd77e803101fcee21ab656ca87d6e531eaeaeb440f2"
 class = "bad"
-note = "File Meta Information without Transfer Syntax UID (0002,0010)."
+note = "File Meta Information without Transfer Syntax UID (0002,0010), which is Type 1 (PS3.10 Table 7.1-1): refused unless ReadOptions::transfer_syntax gives one."
 expect = { parse = { error = "UnsupportedTransferSyntax" }, validate = ["V0001"] }
 
 [[file]]
@@ -612,8 +612,9 @@ source = "pydicom"
 path = "no_meta_group_length.dcm"
 sha256 = "76c6af82b4246285f6e5b53f150af44b9b7e2afe7ae25e1b604c549ba3d16733"
 class = "bad"
-note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
-expect = { parse = { error = "MissingGroupLength" }, validate = ["V0001"] }
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1): read up to the first element of another group, with a warning (P0305)."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "pydicom/priv_SQ.dcm"
@@ -2643,8 +2644,8 @@ source = "gdcm"
 path = "BugGDCM2_UndefItemWrongVL.dcm"
 sha256 = "f99fe81a59d583731fb5f76afd316a7e2bc4fc885714abee67d838ebef33299e"
 class = "bad"
-note = "File Meta Information not in Explicit VR Little Endian; undefined-length item with a wrong VL (per GDCM file name)."
-expect = { parse = { error = "Decode.UnknownVr" }, validate = ["V0001"] }
+note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); then an undefined-length item with a wrong VL (per GDCM file name): an Item Delimitation Item of length FFFFFFFFH."
+expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0004", "V0101", "V0103", "V0304"] }
 
 [[file]]
 id = "gdcm/Bug_Siemens_PrivateIconNoItem.dcm"
@@ -2840,8 +2841,9 @@ source = "gdcm"
 path = "DermaColorLossLess.dcm"
 sha256 = "5e8e5cfd305e1598a2bc2e1f2a9db1d882f5cea03f0a09c62a5a407e2d8245c3"
 class = "bad"
-note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
-expect = { parse = { error = "MissingGroupLength" }, validate = ["V0001"] }
+transfer_syntax = "JPEGLosslessSV1"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1): read up to the first element of another group, with a warning (P0305)."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." } }
 
 [[file]]
 id = "gdcm/ELSCINT1_JP2vsJ2K.dcm"
@@ -2953,8 +2955,8 @@ source = "gdcm"
 path = "GE_DLX-8-MONO2-PrivateSyntax.dcm"
 sha256 = "f0d94c193a26133fa8c0976c1a1503f87145c2ebe54265d3a3285d801e7ac8bd"
 class = "bad"
-note = "File Meta Information not in Explicit VR Little Endian (PS3.10 §7.1)."
-expect = { parse = { error = "Decode.UnknownVr" }, validate = ["V0001"] }
+note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); its data set in GE's private Implicit VR Big Endian transfer syntax 1.2.840.113619.5.2, which is not supported."
+expect = { parse = { error = "UnsupportedTransferSyntax", issue = 262 }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "gdcm/GE_GENESIS-16-MONO2-Uncompressed-UnusualVR.dcm"
@@ -3093,8 +3095,8 @@ source = "gdcm"
 path = "JPEGInvalidSecondFrag.dcm"
 sha256 = "f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0"
 class = "bad"
-note = "Invalid second fragment (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103"] }
+note = "(0002,0000) too small, read up to the first element of another group with a warning (P0304); invalid second fragment (per GDCM file name): its length runs past the end of the input, where DCMTK fails as well."
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0201"] }
 
 [[file]]
 id = "gdcm/JPEGLS_CharLS_10742.dcm"
@@ -3360,8 +3362,9 @@ source = "gdcm"
 path = "MARCONI_MxTWin-12-MONO2-JpegLossless-ZeroLengthSQ.dcm"
 sha256 = "f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36"
 class = "bad"
-note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
-expect = { parse = { error = "MissingGroupLength" }, validate = ["V0001"] }
+transfer_syntax = "JPEGLosslessSV1"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1): read up to the first element of another group, with a warning (P0305)."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, dcm2json = { skip = "(00E3,101A), a private CS value, holds bytes beyond the default repertoire: ours writes it as UN (InlineBinary), dcm2json as text.", issue = 348 }, validate = ["V0107", "V0201", "V0301", "V0302", "V0304"] }
 
 [[file]]
 id = "gdcm/MAROTECH_CT_JP2Lossy.dcm"
@@ -3712,8 +3715,9 @@ source = "gdcm"
 path = "PHILIPS_Gyroscan-8-MONO2-Odd_Sequence.dcm"
 sha256 = "8434469ae34d609d8f8093645ef6a51b416275f4349e0c690059a47507977cb9"
 class = "bad"
-note = "Malformed sequence (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103"] }
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "(0002,0000) too small: (0002,0016) runs past the File Meta group it declares; read up to the first element of another group, with a warning (P0304). Malformed sequence (per GDCM file name)."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0402"] }
 
 [[file]]
 id = "gdcm/PHILIPS_Intera-16-MONO2-Uncompress.dcm"
@@ -3759,8 +3763,8 @@ source = "gdcm"
 path = "PrivateGEImplicitVRBigEndianTransferSyntax16Bits.dcm"
 sha256 = "46b8651051279bb74cd72d46addc5c5d33ad2c48e38db7d849bcdbfbf3947b03"
 class = "bad"
-note = "File Meta Information not in Explicit VR Little Endian (PS3.10 §7.1)."
-expect = { parse = { error = "Decode.UnknownVr" }, validate = ["V0001"] }
+note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); its data set in GE's private Implicit VR Big Endian transfer syntax 1.2.840.113619.5.2, which is not supported."
+expect = { parse = { error = "UnsupportedTransferSyntax", issue = 262 }, validate = ["V0101", "V0103"] }
 
 [[file]]
 id = "gdcm/RLEDebianBug816607Orig.dcm"
@@ -3778,8 +3782,9 @@ source = "gdcm"
 path = "RadBWLossLess.dcm"
 sha256 = "9168051d62df2c6dac086d09464aca85bd03c5625b7a939963e721dc6bb3a867"
 class = "bad"
-note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1)."
-expect = { parse = { error = "MissingGroupLength" }, validate = ["V0001"] }
+transfer_syntax = "JPEGLosslessSV1"
+note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1): read up to the first element of another group, with a warning (P0305)."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." } }
 
 [[file]]
 id = "gdcm/SC16BitsAllocated_8BitsStoredJ2K.dcm"
@@ -4011,8 +4016,9 @@ source = "gdcm"
 path = "THERALYS-12-MONO2-Uncompressed-Even_Length_Tag.dcm"
 sha256 = "c9c122bf82be735bba22ff10854ac97af16a4e1bc72375e5744c4cfe1e554ef4"
 class = "bad"
-note = "File Meta Information not in Explicit VR Little Endian (PS3.10 §7.1)."
-expect = { parse = { error = "Decode.UnknownVr" }, validate = ["V0001"] }
+transfer_syntax = "ImplicitVRLittleEndian"
+note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306)."
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0107", "V0402"] }
 
 [[file]]
 id = "gdcm/TOSHIBA_J2K_OpenJPEGv2Regression.dcm"
@@ -4237,8 +4243,8 @@ source = "gdcm"
 path = "gdcm-JPEG-LossLess3a.dcm"
 sha256 = "356d7d692f62eb159245d30be7cd480579a29a84769dce6d99e64026bde3aa9d"
 class = "bad"
-note = "(0002,0000) too small: (0002,0016) runs past the File Meta group it declares."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103"] }
+note = "(0002,0000) too small: (0002,0016) runs past the File Meta group it declares; read up to the first element of another group, with a warning (P0304). Its encapsulated Pixel Data ends with 8 bytes that are no item where its Sequence Delimitation Item belongs, where DCMTK fails as well."
+expect = { parse = { error = "Token.Decode.UnknownVr" } }
 
 [[file]]
 id = "gdcm/gdcm-JPEG-LossLessThoravision.dcm"
