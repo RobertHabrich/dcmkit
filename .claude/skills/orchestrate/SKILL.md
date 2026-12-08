@@ -19,8 +19,11 @@ stay with the owner.
 - `git fetch origin`. Open PRs: `gh pr list --state open`. Recently merged:
   `gh pr list --state merged --limit 10`.
 - Your linked sessions: `list_sessions {"linked": true}`. A session counts as **in flight** until
-  its PR has merged (or it was stopped). `needs_input` means it waits for the owner. Name it to
-  the owner with a link, and never answer, stop or message it in the owner's place.
+  its PR has merged (or it was stopped). `needs_input` (or a note saying it waits on the owner)
+  means it waits for the owner. A note quotes only the start of its report, so read the whole
+  report (`get_session` / `list_events`). Then show the owner each question in full here: its
+  options, their trade-offs and the session's recommendation, with a link to the session. The
+  owner answers in that session. Never answer, stop or message it in the owner's place.
 - Free slots = `N` − in flight. Fill them (step 2), then report (step 5).
 
 ## 2. Pick the next issues
