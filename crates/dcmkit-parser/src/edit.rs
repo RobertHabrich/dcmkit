@@ -298,6 +298,49 @@ pub enum EditError {
         path: TagPath,
     },
 
+    /// The edits of a bare data set ([`ReadOptions::allow_raw`]) would leave output from which
+    /// the reader infers another encoding than from the input (PS3.5 §7; PS3.10 §7.1;
+    /// REQ-PARSE-0007, REQ-PARSE-0014): read back, it would not be the data set edited.
+    ///
+    /// Nothing declares the encoding of a bare data set: the reader infers it from its first
+    /// elements, up to eight of them, as [`read_file_with`](crate::read_file_with) does. An edit
+    /// among them — an insertion, a removal, or a replacement that changes a value's length —
+    /// can make them read as well in another encoding, in none, or in another one only. The
+    /// output is therefore laid out again as the input was, and each part whose encoding is
+    /// inferred is compared:
+    ///
+    /// - the first elements, at offset 0: the leading group-0002 elements where there are some,
+    ///   else the data set's own. Where the input inferred an encoding for them, the output must
+    ///   infer the same. Giving the transfer syntax ([`EditOptions::transfer_syntax`]) does not
+    ///   exempt them where they infer one; where they infer none and it is given, the output may
+    ///   infer none or the one given, never another. The output must also be laid out as the input
+    ///   was: a bare data set still, not a Part-10 file, led by group-0002 elements only if the
+    ///   input was, and those ending where the edit put their end; else the encoding of the first
+    ///   part counts as changed.
+    /// - the data set after leading group-0002 elements, at the offset where it starts, where its
+    ///   encoding is inferred: where they name no transfer syntax and none is given. Its output
+    ///   must be read in the encoding inferred for the input's.
+    ///
+    /// A Part-10 file declares its transfer syntax, and never fails so; nor does a deflated data
+    /// set (PS3.5 Annex A.5), whose encoding is named or given, never inferred: only what comes
+    /// before it is compared.
+    #[error(
+        "the edit changes the encoding the reader infers for the part at byte offset {offset}: \
+         {was:?} before, {now:?} after"
+    )]
+    EncodingChanged {
+        /// Where the part starts in the input: 0 for the first elements, else where the data set
+        /// after leading group-0002 elements starts.
+        offset: u64,
+        /// The encoding the reader infers for the part of the input; `None` for first elements
+        /// that infer none, whose transfer syntax is given.
+        was: Option<TransferSyntax>,
+        /// The encoding the reader would infer for it from the output, or for the data set the
+        /// one its group-0002 elements now name; `None` if it would infer none, or the output is
+        /// no longer laid out as the input was (see above).
+        now: Option<TransferSyntax>,
+    },
+
     /// The input is not a Part-10 file whose File Meta Information reads to its end, as
     /// [`edit_file`] finds it, and whose transfer syntax is named or given, nor, with
     /// [`ReadOptions::allow_raw`], a bare data set whose transfer syntax is inferred or given and
@@ -383,9 +426,13 @@ pub enum EditError {
 /// encoding inferred for them. The data set after them is
 /// in the transfer syntax their Transfer Syntax UID (0002,0010) names, else in the one inferred
 /// from its own first elements, as the reader reads it. [`edit_file_with`] can give the transfer
-/// syntax where nothing names it ([`EditOptions::transfer_syntax`]). The output is not checked
-/// to infer as the input did: an edit of the first elements can change what the reader infers
-/// from them. Input with the `DICM` magic is a Part-10 file either way, and edited as one.
+/// syntax where nothing names it ([`EditOptions::transfer_syntax`]). An edit of the first
+/// elements can change what the reader infers from them, so the output is laid out again as the
+/// input was: where the reader would infer another encoding for its first elements, or for the
+/// data set after leading group-0002 elements where that is inferred, than for the input's — or,
+/// where the input's infer none and the transfer syntax is given, one other than the given — the
+/// edit is refused with [`EditError::EncodingChanged`] (REQ-PARSE-0007). Input with the `DICM`
+/// magic is a Part-10 file either way, and edited as one.
 ///
 /// An edited deflated data set is compressed at [`DeflateLevel::DEFAULT`];
 /// [`edit_file_with`] takes the level.
@@ -393,7 +440,8 @@ pub enum EditError {
 /// # Errors
 /// An [`EditError`] naming the first edit that cannot be applied as asked, or
 /// [`EditError::Read`] if the input is not a Part-10 file readable up to its data set, as above,
-/// nor with [`ReadOptions::allow_raw`] a bare data set whose encoding is recognized.
+/// nor with [`ReadOptions::allow_raw`] a bare data set whose encoding is recognized; for a bare
+/// data set, [`EditError::EncodingChanged`] if the output would not infer as the input does.
 ///
 /// # Examples
 /// ```
@@ -474,6 +522,12 @@ pub struct EditOptions {
     /// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len) allows, edited, and deflated
     /// again at [`deflate_level`](Self::deflate_level), a bare one or the data set of a Part-10
     /// file alike.
+    ///
+    /// Giving it does not exempt the edit of a bare data set from the check that the reader
+    /// infers from the output what it infers from the input ([`EditError::EncodingChanged`]):
+    /// first elements that infer an encoding must still infer it, and those that infer none may
+    /// come to infer this one, never another. The data set after leading group-0002 elements
+    /// that name none is in this one, and not compared.
     pub transfer_syntax: Option<TransferSyntax>,
 }
 
@@ -525,7 +579,9 @@ impl Default for EditOptions {
 /// whose transfer syntax nothing in it names is taken to be in [`EditOptions::transfer_syntax`]
 /// if that is given, instead of the one inferred; so is the data set of a Part-10 file whose File
 /// Meta Information names none, instead of being refused. With [`EditOptions::new`] the output is
-/// [`edit_file`]'s, byte for byte.
+/// [`edit_file`]'s, byte for byte. The edit of a bare data set is refused with
+/// [`EditError::EncodingChanged`] where the reader would infer another encoding from the output
+/// than from the input, given transfer syntax or not, as [`edit_file`] says.
 ///
 /// # Errors
 /// As [`edit_file`]: an [`EditError`] naming the first edit that cannot be applied as asked, or
@@ -587,11 +643,43 @@ pub fn edit_file_with(
     options: &EditOptions,
 ) -> Result<Vec<u8>, EditError> {
     let layout = Layout::read(bytes, read, options)?;
-    let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
-        edits.iter().partition(|edit| edit.is_meta());
-
     let meta = layout.meta_tree(bytes)?;
     let transfer_syntax = layout.transfer_syntax(bytes, meta.as_ref())?;
+    let (edited, meta_change) = edit_laid_out(
+        bytes,
+        &layout,
+        meta.as_ref(),
+        transfer_syntax,
+        edits,
+        read,
+        options,
+    )?;
+    // Without edits the output is the input, which infers as it does.
+    if !edits.is_empty() {
+        let input = Laid {
+            layout: &layout,
+            meta: meta.as_ref(),
+            transfer_syntax,
+        };
+        check_inference(bytes, &input, &edited, meta_change, read, options)?;
+    }
+    Ok(edited)
+}
+
+/// Applies `edits` to `bytes`, laid out as `layout` with the File Meta Information `meta` and
+/// the data set in `transfer_syntax`, as [`edit_file_with`] does; and the change in size of the
+/// File Meta Information.
+fn edit_laid_out(
+    bytes: &[u8],
+    layout: &Layout,
+    meta: Option<&Tree>,
+    transfer_syntax: TransferSyntax,
+    edits: &[Edit<'_>],
+    read: &ReadOptions,
+    options: &EditOptions,
+) -> Result<(Vec<u8>, i64), EditError> {
+    let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
+        edits.iter().partition(|edit| edit.is_meta());
     for edit in &meta_edits {
         if let Some(PathStep::Tag(tag)) = edit.path.steps().first()
             && (*tag == tags::FILE_META_INFORMATION_GROUP_LENGTH
@@ -620,7 +708,7 @@ pub fn edit_file_with(
             });
         }
     }
-    let mut patches = match (&meta, meta_edits.first()) {
+    let mut patches = match (meta, meta_edits.first()) {
         (Some(meta), _) => plan(bytes, meta, &meta_edits)?,
         (None, None) => Vec::new(),
         // A bare data set that begins with no group-0002 elements has no File Meta Information.
@@ -630,9 +718,13 @@ pub fn edit_file_with(
             });
         }
     };
+    let meta_change = patches
+        .iter()
+        .map(|patch| signed(stream_offset(patch.bytes.len())) - signed(patch.len))
+        .sum();
 
     if dataset_edits.is_empty() {
-        return apply(bytes, patches);
+        return Ok((apply(bytes, patches)?, meta_change));
     }
     let dataset_bytes = slice(bytes, layout.meta_end, stream_offset(bytes.len()))?;
     if transfer_syntax.is_deflated() {
@@ -648,11 +740,100 @@ pub fn edit_file_with(
         let mut out = apply(head, patches)?;
         // The stream records no level to keep; the edited data set takes the caller's.
         append_deflated(&edited, options.deflate_level, &mut out);
-        return Ok(out);
+        return Ok((out, meta_change));
     }
     let tree = Tree::parse(dataset_bytes, layout.meta_end, transfer_syntax);
     patches.extend(plan(bytes, &tree, &dataset_edits)?);
-    apply(bytes, patches)
+    Ok((apply(bytes, patches)?, meta_change))
+}
+
+/// An input as [`edit_file_with`] lays it out: where its parts are, its File Meta Information,
+/// and the transfer syntax of its data set.
+struct Laid<'l> {
+    layout: &'l Layout,
+    meta: Option<&'l Tree>,
+    transfer_syntax: TransferSyntax,
+}
+
+/// Refuses `edited`, the edit of the bare data set `bytes` laid out as `input`, with
+/// [`EditError::EncodingChanged`] if the reader would infer another encoding for a part of it than
+/// for that part of the input (REQ-PARSE-0007, REQ-PARSE-0014); `meta_change` is the change in
+/// size of its leading group-0002 elements. A Part-10 file infers nothing, and passes.
+///
+/// The output is laid out again exactly as the input was, with the same `read` and `options`, and
+/// compared part by part:
+///
+/// - the first elements: the leading group-0002 elements where there are some, else the data
+///   set's own first elements. Where the input inferred an encoding for them, the output must
+///   infer the same; where it inferred none, its transfer syntax being given, the output may infer
+///   none or the one given, never another. The output must also be laid out alike: a bare data
+///   set still (not a Part-10 file), led by group-0002 elements exactly where the input was, and
+///   those ending where the edit put their end. Otherwise the encoding of the first part changed.
+/// - the data set after leading group-0002 elements, where it is inferred: where they name no
+///   transfer syntax and none is given. The output's must be in the one inferred for the input's,
+///   as its own first elements show it or, where there are none, as the group's do.
+///
+/// A deflated data set is never inferred (PS3.5 Annex A.5): where nothing comes before it, all
+/// of the input is the compressed stream, and there is nothing to compare.
+fn check_inference(
+    bytes: &[u8],
+    input: &Laid<'_>,
+    edited: &[u8],
+    meta_change: i64,
+    read: &ReadOptions,
+    options: &EditOptions,
+) -> Result<(), EditError> {
+    let layout = input.layout;
+    let Kind::Bare { inferred, given } = layout.kind else {
+        return Ok(());
+    };
+    if layout.meta.is_none() && input.transfer_syntax.is_deflated() {
+        return Ok(());
+    }
+    let changed = |offset, was, now| EditError::EncodingChanged { offset, was, now };
+
+    // The first elements: laid out alike, and in the encoding inferred for the input's.
+    let meta_end = u64::try_from(signed(layout.meta_end) + meta_change).ok();
+    let output = Layout::read(edited, read, options).ok().and_then(|output| {
+        let meta = output.meta_tree(edited).ok()?;
+        Some((output, meta))
+    });
+    let now = match &output {
+        Some((
+            Layout {
+                kind: Kind::Bare { inferred, .. },
+                ..
+            },
+            _,
+        )) => *inferred,
+        _ => None,
+    };
+    let alike = output.as_ref().is_some_and(|(output, _)| {
+        matches!(output.kind, Kind::Bare { .. })
+            && output.meta.is_some() == layout.meta.is_some()
+            && Some(output.meta_end) == meta_end
+    });
+    let kept = match inferred {
+        Some(was) => now == Some(was),
+        None => now.is_none() || now == given,
+    };
+    let Some((output, output_meta)) = output.filter(|_| alike && kept) else {
+        return Err(changed(0, inferred, now));
+    };
+
+    // The data set after leading group-0002 elements, where it is inferred.
+    let named = input
+        .meta
+        .and_then(|meta| bare_transfer_syntax_uid(bytes, meta))
+        .is_some();
+    if layout.meta.is_none() || named || given.is_some() {
+        return Ok(());
+    }
+    let now = output.transfer_syntax(edited, output_meta.as_ref()).ok();
+    if now != Some(input.transfer_syntax) {
+        return Err(changed(layout.meta_end, Some(input.transfer_syntax), now));
+    }
+    Ok(())
 }
 
 /// Where the parts of a Part-10 file, or of a bare data set, are.
