@@ -296,6 +296,7 @@ mod tests {
                 validate: validate.map(|rules| rules.iter().map(|&r| r.to_owned()).collect()),
                 validate_false: None,
             },
+            reviewed: true,
         }
     }
 
