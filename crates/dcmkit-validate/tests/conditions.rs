@@ -586,3 +586,93 @@ fn a_condition_in_an_item_on_a_top_level_attribute_is_read_at_the_top_level() {
         Vec::<&Finding>::new()
     );
 }
+
+#[test]
+fn a_condition_that_names_an_attribute_without_its_tag_is_read_at_the_level() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.11-1b (Modality LUT Macro): Rescale Slope (0028,1053) and Rescale Type
+    // (0028,1054), Type 1C, "Required if Rescale Intercept is present." The condition names the
+    // attribute without its tag: the one of that name at the top level of the IOD.
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::COMPUTED_RADIOGRAPHY_IMAGE_STORAGE,
+    );
+    for path in ["(0028,1053)", "(0028,1054)"] {
+        assert_eq!(
+            at(&validate(&dataset), path),
+            Vec::<&Finding>::new(),
+            "{path}"
+        );
+    }
+    set(&mut dataset, tags::RESCALE_INTERCEPT, "0");
+    let report = validate(&dataset);
+    for path in ["(0028,1053)", "(0028,1054)"] {
+        let found = at(&report, path);
+        let [finding] = &found[..] else {
+            panic!("one finding about {path}: {found:#?}");
+        };
+        assert_eq!(finding.rule, Rule::TypeOneAbsent, "{path}");
+        assert!(
+            finding
+                .message
+                .contains("Required if Rescale Intercept is present."),
+            "{}",
+            finding.message
+        );
+    }
+    set(&mut dataset, tags::RESCALE_SLOPE, "1");
+    set(&mut dataset, tags::RESCALE_TYPE, "US");
+    let report = validate(&dataset);
+    for path in ["(0028,1053)", "(0028,1054)"] {
+        assert_eq!(at(&report, path), Vec::<&Finding>::new(), "{path}");
+    }
+}
+
+#[test]
+fn a_name_without_a_tag_in_an_item_is_the_one_of_the_item() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.10-9 (Waveform Module): in an item of Channel Definition Sequence
+    // (003A,0200), Channel Time Skew (003A,0214), Type 1C, "Required if Channel Sample Skew is
+    // not present." Channel Sample Skew (003A,0215) is the one attribute of that name of the
+    // item's rows: read on the item, and not at the top level of the data set.
+    let path = "(5400,0100)[0]/(003A,0200)[0]/(003A,0214)";
+    let build = |item: Dataset<'static>, top: Option<&str>| {
+        let mut waveform = Dataset::new();
+        waveform.insert(DataElement::sequence(
+            tags::CHANNEL_DEFINITION_SEQUENCE,
+            vec![item],
+        ));
+        let mut dataset = Dataset::new();
+        set(
+            &mut dataset,
+            tags::SOP_CLASS_UID,
+            uids::TWELVE_LEAD_ECG_WAVEFORM_STORAGE,
+        );
+        dataset.insert(DataElement::sequence(
+            tags::WAVEFORM_SEQUENCE,
+            vec![waveform],
+        ));
+        if let Some(skew) = top {
+            set(&mut dataset, tags::CHANNEL_SAMPLE_SKEW, skew);
+        }
+        validate(&dataset)
+    };
+    // Absent from the item: the condition holds, and the attribute is required.
+    let report = build(Dataset::new(), None);
+    let found = at(&report, path);
+    let [finding] = &found[..] else {
+        panic!("one finding about Channel Time Skew: {found:#?}");
+    };
+    assert_eq!(finding.rule, Rule::TypeOneAbsent);
+    // Present in the item: the condition does not hold.
+    let mut item = Dataset::new();
+    set(&mut item, tags::CHANNEL_SAMPLE_SKEW, "0");
+    let report = build(item, None);
+    assert_eq!(at(&report, path), Vec::<&Finding>::new());
+    // Present only at the top level of the data set, not the item's: it does not count.
+    let report = build(Dataset::new(), Some("0"));
+    let found = at(&report, path);
+    assert_eq!(found.len(), 1, "{found:#?}");
+}

@@ -181,6 +181,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                         root: dataset,
                         is_top_level: &is_top_level,
                         modules: &modules,
+                        named: &|name| only_named(name, listed.keys().copied()),
                     };
                     match truth(condition, &context) {
                         (Truth::True, _) => required_by = Some(condition),
@@ -515,6 +516,10 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             root: self.root,
             is_top_level: &is_top_level,
             modules: self.modules,
+            named: &|name| match tags {
+                Some(tags) => only_named(name, tags.iter().copied()),
+                None => only_named(name, listed.keys().copied()),
+            },
         };
         truth(condition, &context)
     }
@@ -884,6 +889,17 @@ fn level_tags(rows: &'static [Entry]) -> HashSet<Tag> {
     tags
 }
 
+/// The tag of the one of `tags` whose name in the data dictionary is `name`, for a condition that
+/// names an attribute without its tag: `None` if none is, or more than one. An attribute of a
+/// repeating group (the overlays `60xx`, PS3.5 §7.6) is never the one: its group is not known.
+fn only_named(name: &str, tags: impl Iterator<Item = Tag>) -> Option<Tag> {
+    let mut named = tags.filter(|&tag| {
+        dcmkit_dictionary::get(tag).is_some_and(|e| !e.is_repeating() && e.name == name)
+    });
+    let first = named.next()?;
+    named.next().is_none().then_some(first)
+}
+
 /// The message of a finding of `rule` about `attribute` of `module`, at `tag`.
 fn message(
     module: &Module,
@@ -1117,8 +1133,35 @@ mod tests {
             root: dataset,
             is_top_level: &is_top_level,
             modules: &modules,
+            named: &|name| only_named(name, listed.keys().copied().filter(|_| known)),
         };
         truth(condition, &context)
+    }
+
+    #[test]
+    fn a_name_without_a_tag_is_the_one_attribute_of_the_level_of_that_name() {
+        // Covers: REQ-VAL-0003
+        let level = [tags::MODALITY, tags::ROWS, tags::COLUMNS];
+        assert_eq!(
+            only_named("Modality", level.into_iter()),
+            Some(tags::MODALITY)
+        );
+        // None of the level.
+        assert_eq!(only_named("Number of Frames", level.into_iter()), None);
+        assert_eq!(only_named("", level.into_iter()), None);
+        // Another case, or part of a name, is another name.
+        assert_eq!(only_named("modality", level.into_iter()), None);
+        assert_eq!(only_named("Row", level.into_iter()), None);
+        // Two attributes of the level of one name: the overlays' data, (6000,3000) and
+        // (6002,3000), both Overlay Data (PS3.5 §7.6).
+        let overlays = [tags::OVERLAY_DATA, Tag::new(0x6002, 0x3000), tags::ROWS];
+        assert_eq!(only_named("Overlay Data", overlays.into_iter()), None);
+        assert_eq!(only_named("Rows", overlays.into_iter()), Some(tags::ROWS));
+        // One alone of a repeating group is not the one either: it may be of another group.
+        assert_eq!(
+            only_named("Overlay Data", [tags::OVERLAY_DATA, tags::ROWS].into_iter()),
+            None
+        );
     }
 
     #[test]

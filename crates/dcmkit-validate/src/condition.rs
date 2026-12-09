@@ -14,15 +14,21 @@
 //!   "or if", ", and if" or ", or if" (see [Clauses](#clauses));
 //! - a clause is `<subject> <test>`, a subject being an attribute, a module or a section:
 //!   - `[the] <Name> (gggg,eeee)`, where `<Name>` must be the data dictionary's name of the
-//!     tag, optionally followed by `Value <n>` or `, Value <n>`, or preceded by `Value <n> of`,
-//!     `the Value of`, `Value of`, `any Value of` or `a Value of`: "Image Type (0008,0008) Value
-//!     1", "Value 3 of Image Type (0008,0008)". With `Value <n>`, the test is of the attribute's
+//!     tag, or another name of that attribute that PS3.3 gives it ([`names_tag`]: the same words
+//!     in another case, with a hyphen, the last word in the singular, "Delivery Type" for
+//!     "Treatment Delivery Type"; but not the name of another attribute), optionally followed
+//!     by `Value <n>` or `, Value <n>`, or preceded by `Value <n> of`, `the Value of`, `Value
+//!     of`, `any Value of` or `a Value of`: "Image Type (0008,0008) Value 1", "Value 3 of Image
+//!     Type (0008,0008)". With `Value <n>`, the test is of the attribute's
 //!     n-th value; with `any Value of` or `a Value of`, of any of its values (but not with a
 //!     test of none of the values, `is not <values>`, which may mean one value or every value:
 //!     unknown); otherwise, of its one value;
 //!   - after an attribute's name, where it is ([Levels](#levels)): `within [the] <Name>
 //!     (gggg,eeee)`, a sequence; `in the <Name> Module` or `in the Section <section>`; `at the
 //!     image level` or `of the SOP Instance including this Module`, the top level;
+//!   - `<Name>`, the data dictionary's name of an attribute, directly before a test, without its
+//!     tag ("Channel Sample Skew is not present", PS3.3 Table C.10-9): the one attribute of the
+//!     level of that name, see [Levels](#levels); for its one value only;
 //!   - `[the] <Name> Module` or `[the] Section <section>`, a module of the IOD;
 //!   - `the Value` or `Value <n>` after a clause, the attribute of that clause: "Selector
 //!     Attribute VR (0072,0050) is present and the Value is AE";
@@ -160,6 +166,12 @@
 //!   of the IOD: a condition in a sequence item about SOP Class UID (0008,0016), say;
 //! - otherwise nothing: unknown. An attribute of another level is not in the data set or item,
 //!   and its absence there says nothing.
+//!
+//! An attribute named without its tag is the one attribute of the level of the condition whose
+//! data dictionary name is the name written, as written ([`Context::named`]): the rows of the
+//! item's level, or the attributes at the top level of the IOD's modules at the top level. Where
+//! the level has none of that name, or more than one, or is not known, it is unknown: the name
+//! alone says nothing of an attribute of another level.
 //!
 //! `within the <Name> (gggg,eeee)` names a sequence, found as above, whose items the clause is
 //! evaluated on: true if it holds on an item; false if it holds on none and is known on each;
@@ -472,6 +484,10 @@ pub(crate) struct Context<'x, 'a> {
     pub(crate) is_top_level: &'x dyn Fn(Tag) -> bool,
     /// The IOD's modules.
     pub(crate) modules: &'x dyn Modules,
+    /// The tag of the one attribute of the level of `here` that has the data dictionary name
+    /// given: `None` for a name no attribute of the level has, or more than one does, or when
+    /// the level is not known.
+    pub(crate) named: &'x dyn Fn(&str) -> Option<Tag>,
 }
 
 impl<'x, 'a> Context<'x, 'a> {
@@ -518,6 +534,9 @@ enum Subject<'c> {
     Attribute { tag: Tag, index: Index, at: At<'c> },
     /// A module of the IOD.
     Module(ModuleRef<'c>),
+    /// An attribute named without its tag, by its data dictionary name, at the level of the
+    /// condition: its tag is the one attribute of that level of the name ([`Context::named`]).
+    Named(&'c str),
 }
 
 /// Which values of an attribute a clause tests.
@@ -618,6 +637,11 @@ impl Expression<'_> {
                 Test::Absent => !context.modules.present(*module),
                 _ => Truth::Unknown,
             },
+            Self::Clause(Subject::Named(name), test) => (context.named)(name)
+                .and_then(|tag| context.level(tag, At::Level).map(|level| (tag, level)))
+                .map_or(Truth::Unknown, |(tag, level)| {
+                    test.evaluate(level, tag, Index::One)
+                }),
             Self::Clause(Subject::Attribute { tag, index, at }, test) => match at {
                 At::Within(sequence) => {
                     let Some(items) = context
@@ -697,6 +721,13 @@ pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
         root: dataset,
         is_top_level: &|_| true,
         modules: &NoModules,
+        named: &|name| {
+            let mut found = dcmkit_dictionary::entries()
+                .iter()
+                .filter(|entry| entry.name == name);
+            let tag = found.next()?.tag;
+            found.next().is_none().then_some(tag)
+        },
     };
     read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
 }
@@ -994,7 +1025,7 @@ fn split(text: &str) -> (Vec<&str>, Vec<Joint>) {
                 .then_some((words.len(), Joint { kind, comma }))
         });
         match found {
-            Some((len, joint)) if at > start => {
+            Some((len, joint)) if at > start && !inside_name(text, start, at) => {
                 segments.push(text.get(start..at).unwrap_or_default());
                 joints.push(joint);
                 at += len;
@@ -1005,6 +1036,18 @@ fn split(text: &str) -> (Vec<&str>, Vec<Joint>) {
     }
     segments.push(text.get(start..).unwrap_or_default());
     (segments, joints)
+}
+
+/// Whether the attribute that starts the clause at `start` of `text` is named past `at`: a word
+/// in its name ("Physical and Geometric") is no joint, which a name that is not the dictionary's
+/// could have ("Geometric Content Detail Flag (gggg,eeee)" for the name it ends).
+fn inside_name(text: &str, start: usize, at: usize) -> bool {
+    let clause = text.get(start..).unwrap_or_default();
+    let clause = clause.strip_prefix("either ").unwrap_or(clause);
+    matches!(
+        subject(clause),
+        Some((Subject::Attribute { .. }, rest)) if text.len() - rest.len() > at
+    )
 }
 
 /// The words that may reach past a clause not read, which it may not hold ([Clauses not
@@ -1121,6 +1164,8 @@ fn last_tag_end(text: &str) -> Option<usize> {
 /// which an attribute after it may be a value of.
 fn ends_in_tags(expression: &Expression<'_>) -> bool {
     match expression {
+        // An attribute named without a tag may be of VR AT.
+        Expression::Clause(Subject::Named(_), Test::Values { .. }) => true,
         Expression::Clause(Subject::Attribute { tag, .. }, Test::Values { values, .. }) => {
             values.iter().any(|value| matches!(value, Literal::Tag(_)))
                 || dcmkit_dictionary::get(*tag).is_some_and(|entry| entry.vrs.contains(&Vr::At))
@@ -1203,7 +1248,8 @@ fn part<'c>(segment: &'c str, previous: Option<Subject<'c>>) -> Option<Part<'c>>
             },
             Test::Codes(_),
         ) => {}
-        (Subject::Module(_), _) | (Subject::Attribute { .. }, Test::Codes(_)) => return None,
+        (Subject::Module(_), _)
+        | (Subject::Attribute { .. } | Subject::Named(_), Test::Codes(_)) => return None,
         _ if ambiguous(&subject, &test) => return None,
         _ => {}
     }
@@ -1216,6 +1262,7 @@ fn part<'c>(segment: &'c str, previous: Option<Subject<'c>>) -> Option<Part<'c>>
 /// may mean that it holds on every item instead.
 fn ambiguous(subject: &Subject<'_>, test: &Test<'_>) -> bool {
     let Subject::Attribute { index, at, .. } = subject else {
+        // A name without a tag is read for the one value, at the level, only.
         return false;
     };
     let negative = matches!(test, Test::Values { negated: true, .. });
@@ -1352,7 +1399,13 @@ fn attribute(text: &str) -> Option<(Subject<'_>, &str)> {
     } else {
         (Index::One, text)
     };
-    let (tag, mut after) = named_tag(text).or_else(|| named_tag(text.strip_prefix("the ")?))?;
+    let Some((tag, mut after)) = named_tag(text).or_else(|| named_tag(text.strip_prefix("the ")?))
+    else {
+        // Without a tag: the plain name, for the one value, at the level.
+        return (index == Index::One)
+            .then(|| plain_name(text.strip_prefix("the ").unwrap_or(text)))
+            .flatten();
+    };
     let mut index = index;
     // "<Name> (gggg,eeee) Value <n> …", "<Name> (gggg,eeee), Value <n> …"
     if index == Index::One
@@ -1405,10 +1458,155 @@ fn named_tag(text: &str) -> Option<(Tag, &str)> {
             .then_some((open, tag))
     })?;
     let name = text.get(..open)?;
-    if dcmkit_dictionary::get(tag).is_none_or(|entry| entry.name != name) {
+    if dcmkit_dictionary::get(tag).is_none_or(|entry| !names_tag(name, entry.name)) {
         return None;
     }
     Some((tag, text.get(open + 12..)?))
+}
+
+/// The attribute `<Name> <test>` that starts `text`, named without its tag, where `<Name>` is
+/// the data dictionary's name of an attribute and `<test>` is a test of one of the forms read,
+/// to the end of `text`; and what follows it, the test.
+///
+/// Which attribute it is, is known where the condition is evaluated: the one attribute of the
+/// level of that name ([`Subject::Named`]). A text that is not a clause of this form, such as
+/// "the Patient is a non-human organism", has no name of the dictionary at its start, or no test
+/// after it.
+fn plain_name(text: &str) -> Option<(Subject<'_>, &str)> {
+    text.match_indices(' ').find_map(|(end, _)| {
+        let (name, rest) = (text.get(..end)?, text.get(end..)?);
+        (is_dictionary_name(name) && test(rest).is_some()).then_some((Subject::Named(name), rest))
+    })
+}
+
+/// Whether `name` is the data dictionary's name of an attribute, as written.
+fn is_dictionary_name(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            dcmkit_dictionary::entries()
+                .iter()
+                .map(|entry| entry.name)
+                .collect()
+        })
+        .contains(name)
+}
+
+/// The words of an attribute's name, in small letters, apart at anything but a letter, a digit
+/// or an apostrophe, and between a small letter and a capital: "Multi-Planar" is "multi
+/// planar", `GenerationModes` is "generation modes" (a capital after a small letter).
+fn name_words(name: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut previous_small = false;
+    for c in name.chars() {
+        if !(c.is_alphanumeric() || c == '\'') {
+            previous_small = false;
+            words.push(String::new());
+            continue;
+        }
+        if previous_small && c.is_uppercase() {
+            words.push(String::new());
+        }
+        previous_small = c.is_lowercase();
+        if let Some(word) = words.last_mut() {
+            word.extend(c.to_lowercase());
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
+}
+
+/// Whether `written`, the name before a tag in a condition, is a name of the attribute whose name
+/// in the data dictionary is `dictionary`: [`is_name_of`], and not the dictionary's name of
+/// another attribute ("Frame Time (0018,1065)", the tag of Frame Time Vector, is a misprint, Frame
+/// Time being another attribute's name).
+fn names_tag(written: &str, dictionary: &str) -> bool {
+    static KEYS: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    if written == dictionary {
+        return true;
+    }
+    let key = name_words(written).join(" ");
+    is_name_of(written, dictionary)
+        && (key == name_words(dictionary).join(" ")
+            || !KEYS
+                .get_or_init(|| {
+                    dcmkit_dictionary::entries()
+                        .iter()
+                        .map(|entry| name_words(entry.name).join(" "))
+                        .collect()
+                })
+                .contains(&key))
+}
+
+/// Whether `written`, the name a condition gives an attribute that it also gives the tag of, is
+/// the name of the attribute whose name in the data dictionary is `dictionary`. The tag decides
+/// which attribute it is; the name only has to be of the same attribute, so that a tag that is
+/// misprinted is not taken. The names of the conditions of PS3.3 differ from the data
+/// dictionary's (PS3.6) in these ways, and only these match:
+/// - the same words, whatever the case, hyphens and spaces inside a word ("Number Of Beams",
+///   "Multi Planar Reconstruction Style" for "Multi-Planar ...", and a word of the dictionary's
+///   name that is two words here, "Radiation Generation Modes", or the other way around), and
+///   the last word in the singular or the plural ("Scan Option" for "Scan Options");
+/// - the dictionary's name followed by the word "Sequence" ("Data Path Assignment Sequence" for
+///   "Data Path Assignment"), the dictionary's name having at least two words;
+/// - the dictionary's name without some of its words: at least two words, and half of the
+///   name, among them its first or its last ("Delivery Type" for "Treatment Delivery Type",
+///   "Annotation Generation Type" for "Annotation Group Generation Type");
+/// - the same words, four or more, in another order ("Patient's Alternative Death Date in
+///   Calendar" for "Patient's Death Date in Alternative Calendar").
+///
+/// A name with a word the dictionary's has not ("Cornea Measurement Type Code Sequence" for
+/// "Cornea Measurement Method Code Sequence"), or a single word of it, is another attribute's.
+fn is_name_of(written: &str, dictionary: &str) -> bool {
+    if written == dictionary {
+        return true;
+    }
+    words_match(&name_words(written), &name_words(dictionary))
+}
+
+/// [`is_name_of`] of the words of the names ([`name_words`]).
+fn words_match(written: &[String], dictionary: &[String]) -> bool {
+    let (w, d) = (written.len(), dictionary.len());
+    // The same words, the last one perhaps in the plural.
+    if w == d
+        && let (Some((last_w, rest_w)), Some((last_d, rest_d))) =
+            (written.split_last(), dictionary.split_last())
+        && rest_w == rest_d
+        && (last_w == last_d
+            || last_w.strip_suffix('s') == Some(last_d.as_str())
+            || last_d.strip_suffix('s') == Some(last_w.as_str()))
+    {
+        return true;
+    }
+    // The dictionary's name and "Sequence".
+    if d >= 2
+        && w == d + 1
+        && written.last().is_some_and(|word| word == "sequence")
+        && written.iter().zip(dictionary).all(|(a, b)| a == b)
+    {
+        return true;
+    }
+    // Some words of the dictionary's name, in its order.
+    if w >= 2 && w < d && 2 * w >= d {
+        let mut rest = dictionary.iter();
+        let in_order = written
+            .iter()
+            .all(|word| rest.by_ref().any(|other| other == word));
+        let ends = written.first() == dictionary.first() || written.last() == dictionary.last();
+        if in_order && ends {
+            return true;
+        }
+    }
+    // The same words of four or more, in another order.
+    if w == d && w >= 4 {
+        let (mut a, mut b) = (written.to_vec(), dictionary.to_vec());
+        a.sort();
+        b.sort();
+        return a == b;
+    }
+    false
 }
 
 /// The index from 0 of value `number`, a number from 1 without a sign or leading zero.
@@ -2877,6 +3075,13 @@ mod tests {
                 root,
                 is_top_level: &|tag| self.top_level.contains(&tag),
                 modules: self,
+                named: &|name| {
+                    let mut named = self.of_level.iter().copied().filter(|&tag| {
+                        dcmkit_dictionary::get(tag).is_some_and(|entry| entry.name == name)
+                    });
+                    let first = named.next()?;
+                    named.next().is_none().then_some(first)
+                },
             };
             read(condition).map_or(Truth::Unknown, |c| c.evaluate(&context))
         }
@@ -3082,9 +3287,8 @@ mod tests {
             "Required if Graphic Filled (0070,0024) equals Y. Shall be one.",
             "Required if Graphic Filled (0070,0024) equals Y. See Section C.10.5. Or not.",
             "Required if Graphic Filled (0070,0024) equals Y..",
-            // A name that is not the tag's, or no tag.
+            // A name that is not the tag's (a name without a tag is read, if of the level).
             "Required if Graphic Fill (0070,0024) equals Y.",
-            "Required if Graphic Filled equals Y.",
             "Required if Graphic Filled (0070,00G4) equals Y.",
             "Required if Graphic Filled (0070,0024 equals Y.",
             // Another lead, or other text.
@@ -3105,6 +3309,343 @@ mod tests {
              value PS3.16 DCM_111931.",
         ] {
             assert_eq!(evaluate(condition, &filled), Truth::Unknown, "{condition}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_differs_from_the_dictionarys_is_read_by_its_tag() {
+        // Covers: REQ-VAL-0003
+        // The names the conditions of PS3.3 give attributes, with the tag (PS3.6 names them
+        // otherwise): each is one of the forms of `is_name_of`.
+        for (written, tag) in [
+            // Case, hyphens and spaces inside a word, the plural of the last word.
+            ("Number Of Beams", tags::NUMBER_OF_BEAMS),
+            (
+                "Multi Planar Reconstruction Style",
+                tags::MULTI_PLANAR_RECONSTRUCTION_STYLE,
+            ),
+            (
+                "Radiation Generation Mode Sequence",
+                tags::RADIATION_GENERATION_MODE_SEQUENCE,
+            ),
+            (
+                "Number of Radiation Generation Modes",
+                tags::NUMBER_OF_RADIATION_GENERATION_MODES,
+            ),
+            ("DeviceType Code Sequence", tags::DEVICE_TYPE_CODE_SEQUENCE),
+            ("Scan Option", tags::SCAN_OPTIONS),
+            (
+                "Referenced Sample Position",
+                tags::REFERENCED_SAMPLE_POSITIONS,
+            ),
+            // The dictionary's name and "Sequence".
+            ("Data Path Assignment Sequence", tags::DATA_PATH_ASSIGNMENT),
+            // Words of the dictionary's name left out.
+            ("Delivery Type", tags::TREATMENT_DELIVERY_TYPE),
+            (
+                "Dose Mapping Sequence",
+                tags::METERSET_TO_DOSE_MAPPING_SEQUENCE,
+            ),
+            (
+                "Sound Speed Correction Mechanism",
+                tags::SOUND_SPEED_CORRECTION_MECHANISM_CODE_SEQUENCE,
+            ),
+            (
+                "Annotation Generation Type",
+                tags::ANNOTATION_GROUP_GENERATION_TYPE,
+            ),
+            (
+                "3D Implant Template Group Matching Point",
+                tags::THREE_D_IMPLANT_TEMPLATE_GROUP_MEMBER_MATCHING_POINT,
+            ),
+            // The same words in another order.
+            (
+                "Patient's Alternative Death Date in Calendar",
+                tags::PATIENT_DEATH_DATE_IN_ALTERNATIVE_CALENDAR,
+            ),
+        ] {
+            let condition = format!(
+                "Required if {written} ({:04X},{:04X}) is present.",
+                tag.as_u32() >> 16,
+                tag.as_u32() & 0xFFFF
+            );
+            let name = dcmkit_dictionary::get(tag).map(|entry| entry.name);
+            assert_eq!(
+                read(&condition).map(|c| c.expression),
+                Some(Expression::Clause(
+                    Subject::Attribute {
+                        tag,
+                        index: Index::One,
+                        at: At::Level
+                    },
+                    Test::Present
+                )),
+                "{condition} ({name:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_of_another_attribute_is_not_read_by_the_tag() {
+        // Covers: REQ-VAL-0003
+        for (written, tag) in [
+            // A word that is not the dictionary's.
+            (
+                "Cornea Measurement Type Code Sequence",
+                tags::CORNEA_MEASUREMENT_METHOD_CODE_SEQUENCE,
+            ),
+            // A single word of the name, or less than half of it.
+            ("Identifier", tags::FIDUCIAL_IDENTIFIER),
+            ("Delivery", tags::TREATMENT_DELIVERY_TYPE),
+            // Another attribute's name: Frame Time (0018,1063), not Frame Time Vector.
+            ("Frame Time", tags::FRAME_TIME_VECTOR),
+            // Three words in another order, a word that differs by more than the plural, a
+            // plural in a word that is not the last.
+            (
+                "Date Death Patient's",
+                tags::PATIENT_BIRTH_DATE_IN_ALTERNATIVE_CALENDAR,
+            ),
+            ("Number of Beam Doses", tags::NUMBER_OF_BEAMS),
+            ("Scans Option", tags::SCAN_OPTIONS),
+            // Words of the name, not at its ends.
+            ("Delivery Type", tags::CONTROL_POINT_DELIVERY_SEQUENCE),
+            // An unknown tag.
+            ("Dosimetric Objective UID", Tag::new(0x3010, 0x0948)),
+        ] {
+            let condition = format!(
+                "Required if {written} ({:04X},{:04X}) is present.",
+                tag.as_u32() >> 16,
+                tag.as_u32() & 0xFFFF
+            );
+            assert_eq!(read(&condition), None, "{condition}");
+        }
+    }
+
+    #[test]
+    fn a_dictionary_name_is_no_name_of_another_attribute() {
+        // Covers: REQ-VAL-0003
+        use std::collections::HashMap;
+        type Names<'a> = Vec<(&'a str, Vec<String>)>;
+
+        if cfg!(miri) {
+            return;
+        }
+        // A pair of dictionary names that a form of `is_name_of` may match shares its first or
+        // its last word (the plural aside), or all its words: bucket the names by those, and
+        // check each bucket exhaustively.
+        let singular = |word: &String| word.strip_suffix('s').unwrap_or(word).to_owned();
+        let mut buckets: HashMap<(u8, String), Names<'_>> = HashMap::new();
+        for entry in dcmkit_dictionary::entries() {
+            assert!(names_tag(entry.name, entry.name), "{}", entry.name);
+            let words = name_words(entry.name);
+            let (Some(first), Some(last)) = (words.first(), words.last()) else {
+                continue;
+            };
+            let mut all = words.clone();
+            all.sort();
+            for key in [
+                (0, singular(first)),
+                (1, singular(last)),
+                (2, all.join(" ")),
+            ] {
+                buckets
+                    .entry(key)
+                    .or_default()
+                    .push((entry.name, words.clone()));
+            }
+        }
+        for names in buckets.values() {
+            for (written, written_words) in names {
+                for (dictionary, dictionary_words) in names {
+                    // The words alone may match: the dictionary's name of another attribute
+                    // is never taken for this one.
+                    if written_words != dictionary_words
+                        && words_match(written_words, dictionary_words)
+                    {
+                        assert!(
+                            !names_tag(written, dictionary),
+                            "{written} is taken for {dictionary}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The names the tables give an attribute that are not the dictionary's, and are taken for
+    /// it, with the dictionary's: (PS3.3 name, PS3.6 name).
+    ///
+    /// "Defined Device Index" is the end of "whereReferenced Defined Device Index (300A,0602)", a
+    /// typo of a text that is no clause of its own, which the longest-suffix search of the test
+    /// finds; the clause parser takes a name from the start of a clause, so never this one.
+    const OBSERVED_NAMES: &[(&str, &str)] = &[
+        (
+            "3D Implant Template Group Matching Point",
+            "3D Implant Template Group Member Matching Point",
+        ),
+        (
+            "Annotation Generation Type",
+            "Annotation Group Generation Type",
+        ),
+        ("Data Path Assignment Sequence", "Data Path Assignment"),
+        ("Defined Device Index", "Referenced Defined Device Index"),
+        ("Delivery Type", "Treatment Delivery Type"),
+        ("DeviceType Code Sequence", "Device Type Code Sequence"),
+        ("Dose Mapping Sequence", "Meterset to Dose Mapping Sequence"),
+        (
+            "Multi Planar Reconstruction Style",
+            "Multi-Planar Reconstruction Style",
+        ),
+        ("Number Of Beams", "Number of Beams"),
+        (
+            "Number of Radiation Generation Modes",
+            "Number of Radiation GenerationModes",
+        ),
+        (
+            "Patient's Alternative Death Date in Calendar",
+            "Patient's Death Date in Alternative Calendar",
+        ),
+        (
+            "Radiation Generation Mode Sequence",
+            "Radiation GenerationMode Sequence",
+        ),
+        ("Referenced Sample Position", "Referenced Sample Positions"),
+        ("Scan Option", "Scan Options"),
+        (
+            "Sound Speed Correction Mechanism",
+            "Sound Speed Correction Mechanism Code Sequence",
+        ),
+    ];
+
+    #[test]
+    fn the_names_the_tables_give_that_are_not_the_dictionarys_are_the_observed_ones() {
+        // Covers: REQ-VAL-0003
+        // Of each tag in a condition of the tables, the longest words before it that are a name
+        // of its attribute: those that are not the dictionary's name are exactly the observed
+        // ones, so that a new edition, or dictionary, that adds one is noticed.
+        let mut accepted = std::collections::BTreeSet::new();
+        for (_, condition) in table_conditions() {
+            for (open, _) in condition.match_indices(" (") {
+                let Some(tag) = condition.get(open + 2..open + 11).and_then(parse_tag) else {
+                    continue;
+                };
+                let Some(entry) = dcmkit_dictionary::get(tag) else {
+                    continue;
+                };
+                if condition
+                    .get(open + 11..)
+                    .is_none_or(|rest| !rest.starts_with(')'))
+                {
+                    continue;
+                }
+                let before = condition.get(..open).unwrap_or_default();
+                let starts =
+                    std::iter::once(0).chain(before.match_indices(' ').map(|(at, _)| at + 1));
+                let longest = starts
+                    .map(|start| before.get(start..).unwrap_or_default())
+                    .find(|written| names_tag(written, entry.name));
+                if let Some(written) = longest
+                    && written != entry.name
+                {
+                    accepted.insert((written, entry.name));
+                }
+            }
+        }
+        let accepted: Vec<_> = accepted.into_iter().collect();
+        assert_eq!(accepted, OBSERVED_NAMES);
+    }
+
+    #[test]
+    fn a_joint_inside_a_name_is_no_joint() {
+        // Covers: REQ-VAL-0003
+        // "Physical and Geometric Content Detail Flag" is not a name that ends the other, a
+        // subject after an "and".
+        let condition = "Required if RT Radiation Physical and Geometric Content Detail Flag \
+                         (300A,0638) is FULL.";
+        assert_eq!(
+            read(condition).map(|c| c.expression),
+            Some(Expression::Clause(
+                Subject::Attribute {
+                    tag: tags::RT_RADIATION_PHYSICAL_AND_GEOMETRIC_CONTENT_DETAIL_FLAG,
+                    index: Index::One,
+                    at: At::Level
+                },
+                Test::Values {
+                    values: vec![Literal::Code("FULL")],
+                    negated: false,
+                    absent: Truth::Unknown
+                }
+            ))
+        );
+    }
+
+    #[test]
+    fn an_attribute_named_without_its_tag_is_the_one_of_that_name_at_the_level() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.7-11b: "Required if Frame Type is present": Frame Type (0008,9007) is of
+        // the level, Image Type (0008,0008) is, too; Modality (0008,0060) is of neither.
+        let here = dataset(&[(tags::FRAME_TYPE, Vr::Cs, b"ORIGINAL\\PRIMARY")]);
+        let root = Dataset::new();
+        assert_eq!(
+            ITEM.evaluate("Required if Frame Type is present.", &here, &root),
+            Truth::True
+        );
+        assert_eq!(
+            ITEM.evaluate("Required if Frame Type is not present.", &here, &root),
+            Truth::False
+        );
+        assert_eq!(
+            ITEM.evaluate("Required if the Frame Type is present.", &here, &root),
+            Truth::True
+        );
+        assert_eq!(
+            ITEM.evaluate("Required if Image Type is present.", &here, &root),
+            Truth::False
+        );
+        // Not of the level: unknown, absent here or not.
+        let with_modality = dataset(&[(tags::MODALITY, Vr::Cs, b"CT")]);
+        for condition in [
+            "Required if Modality is present.",
+            "Required if Modality is not present.",
+            "Required if Modality = CT.",
+            "Required if Modality is CT.",
+        ] {
+            assert_eq!(
+                ITEM.evaluate(condition, &here, &root),
+                Truth::Unknown,
+                "{condition}"
+            );
+            assert_eq!(
+                ITEM.evaluate(condition, &with_modality, &root),
+                Truth::Unknown,
+                "{condition}"
+            );
+        }
+        // Read, with a test of its value.
+        assert_eq!(
+            read("Required if Frame Type = ORIGINAL.").map(|c| c.expression),
+            Some(Expression::Clause(
+                Subject::Named("Frame Type"),
+                Test::Values {
+                    values: vec![Literal::Code("ORIGINAL")],
+                    negated: false,
+                    absent: Truth::Unknown
+                }
+            ))
+        );
+        // Not read: no name of the dictionary, no test, another level or value index.
+        for condition in [
+            "Required if the Frame is present.",
+            "Required if the Patient is a non-human organism.",
+            "Required if Frame Type.",
+            "Required if Frame Type is.",
+            "Required if Frame Type may be present.",
+            "Required if Value 1 of Frame Type is ORIGINAL.",
+            "Required if any Value of Frame Type is ORIGINAL.",
+            "Required if Frame Type within the Frame Type is present.",
+            "Required if Frame Type contains an Item with the value PS3.16 DCM_111931.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
         }
     }
 
@@ -3245,11 +3786,11 @@ mod tests {
             *counts.entry((kind, form)).or_default() += 1;
         }
         let expected: BTreeMap<(&str, &str), usize> = [
-            (("attribute", "present"), 62),
-            (("attribute", "absent"), 79),
-            (("attribute", "has a value"), 12),
-            (("attribute", "is"), 191),
-            (("attribute", "is one of"), 42),
+            (("attribute", "present"), 68),
+            (("attribute", "absent"), 84),
+            (("attribute", "has a value"), 13),
+            (("attribute", "is"), 194),
+            (("attribute", "is one of"), 43),
             (("attribute", "is not"), 13),
             (("attribute", "is present and has"), 13),
             (("attribute", "is absent or has"), 2),
@@ -3257,32 +3798,33 @@ mod tests {
             (("attribute", "number"), 26),
             (("attribute", "uid"), 13),
             (("attribute", "tag"), 19),
-            (("attribute", "contains an item"), 20),
+            (("attribute", "contains an item"), 23),
             (("attribute", "elsewhere"), 4),
             (("attribute", "module"), 1),
-            (("attribute", "and"), 113),
-            (("attribute", "or"), 22),
-            (("attribute", "partly and"), 19),
-            (("attribute", "partly or"), 4),
-            (("attribute", "unknown"), 529),
+            (("attribute", "and"), 114),
+            (("attribute", "or"), 24),
+            (("attribute", "partly and"), 21),
+            (("attribute", "partly or"), 3),
+            (("attribute", "unknown"), 506),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
             (("inclusion", "policy"), 1),
             (("inclusion", "unknown"), 1),
-            (("module", "is"), 18),
+            (("module", "is"), 20),
             (("module", "is one of"), 4),
             (("module", "is not"), 1),
             (("module", "is present and has"), 4),
             (("module", "is absent or has"), 1),
             (("module", "tag"), 1),
+            (("module", "number"), 1),
             (("module", "elsewhere"), 5),
             (("module", "module"), 6),
             (("module", "and"), 1),
             (("module", "or"), 2),
             (("module", "partly and"), 3),
             (("module", "partly or"), 1),
-            (("module", "unknown"), 88),
+            (("module", "unknown"), 85),
         ]
         .into_iter()
         .collect();
