@@ -142,6 +142,19 @@
 //! - it does not end a list of subjects that share its test ("X and Y are not present"), nor
 //!   follow a clause whose values are tags, which it may continue (see above); and a subject
 //!   that shares a later test follows it only when it names no tag, which may be a value of it;
+//! - where it holds an "and" or "or", its last words may be subjects that share the test after
+//!   it, with the subjects, if any, between: in "Required if the image is derived or ECG or
+//!   Graphic Filled (0070,0024) are not present", "ECG or Graphic Filled (0070,0024) are not
+//!   present" may be "neither is present" ([Clauses](#clauses)), so that Graphic Filled absent
+//!   does not make the whole true. That test is then not read where it is negated and the word
+//!   is "or", whatever its verb ("X or Y is not present" is singular in PS3.3 Table 10-3c).
+//!   Other tests the hidden subjects share as the clauses are joined: "… or ECG or X is Y" is
+//!   "… or ECG is Y or X is Y", and "… and ECG and X are not present" is "… and ECG is not
+//!   present and X is not present", which the clause read decides alike. A plural test ("are")
+//!   is not read there either, as a precaution only: its verb says that a list of subjects
+//!   shares it, and that list may start in the clause not read; no PS3.3 text uses it. A clause
+//!   not read without "and" or "or" ends in no such subject: a subject that starts a clause of
+//!   its own needs a word before it that joins or opens one, which it may not hold (above);
 //! - it is not last where it names a tag: words at the end of the text may be about every
 //!   clause ("… and Y (gggg,eeee) is Z in the Referenced Image");
 //! - the text has a clause read.
@@ -1121,6 +1134,9 @@ fn parts(text: &str) -> Option<Vec<(Option<Joint>, Part<'_>)>> {
     let mut previous: Option<Subject<'_>> = None;
     // The kinds of the words that join clauses within the clauses not read.
     let mut hidden: Vec<Kind> = Vec::new();
+    // The words that join clauses within the clause not read just before, while no test has
+    // followed it: its last words may be subjects that share the next test.
+    let mut sharing: Option<Vec<Kind>> = None;
     for (number, segment) in segments.into_iter().enumerate() {
         let joint = number
             .checked_sub(1)
@@ -1130,10 +1146,26 @@ fn parts(text: &str) -> Option<Vec<(Option<Joint>, Part<'_>)>> {
         let part = if let Some(part) = part(segment, previous) {
             match part {
                 Part::Subject(subject, _) => Part::Subject(subject, either.is_some()),
-                part => part,
+                Part::Clause(_, ref shared) => {
+                    // Subjects hidden in the clause not read may share this test. A negated test
+                    // after "or" they share otherwise than the clauses are joined ("X or Y is not
+                    // present" is "neither X nor Y is present"): not read. A plural verb says a
+                    // list of subjects shares it, which may start in the clause not read: kept
+                    // unread as a precaution; no PS3.3 text uses it.
+                    if let Some(kinds) = sharing.take()
+                        && (segment.split(' ').any(|word| word == "are")
+                            || (kinds.contains(&Kind::Or) && negative(shared)))
+                    {
+                        return None;
+                    }
+                    part
+                }
+                part @ Part::Unread { .. } => part,
             }
         } else {
-            hidden.extend(unread(segment)?);
+            let kinds = unread(segment)?;
+            sharing = (!kinds.is_empty()).then(|| kinds.clone());
+            hidden.extend(kinds);
             Part::Unread {
                 names_tag: last_tag_end(segment).is_some(),
             }
@@ -3173,6 +3205,115 @@ mod tests {
             assert_eq!(read(condition), None, "{condition}");
             assert_eq!(evaluate(condition, &data), Truth::Unknown, "{condition}");
         }
+    }
+
+    #[test]
+    fn a_test_that_subjects_in_a_clause_not_read_may_share_otherwise_is_not_read() {
+        // Covers: REQ-VAL-0003
+        // "ECG" may be a subject that shares the test after it: "neither ECG nor Graphic Filled
+        // is present", which Graphic Filled absent does not make true.
+        let shadow = dataset(&[(tags::SHADOW_STYLE, Vr::Cs, b"N ")]);
+        for condition in [
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) are not \
+             present.",
+            // Singular, as PS3.3 Table 10-3c writes a list of such subjects.
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is not \
+             present.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is not N.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is absent.",
+            // With subjects read between.
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) or Shadow \
+             Style (0070,0244) are not present.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) or Shadow \
+             Style (0070,0244) is not present.",
+            // Plural, whatever the joints.
+            "Required if the image is derived and ECG and Graphic Filled (0070,0024) are \
+             present.",
+            "Required if the image is derived and ECG and Graphic Filled (0070,0024) are not \
+             present.",
+            // Joints of both kinds.
+            "Required if Image Type (0008,0008) Value 1 of the current Frame is ORIGINAL or ECG \
+             and Graphic Filled (0070,0024) are not present.",
+            "Required if the image is derived or ECG and Graphic Filled (0070,0024) are present.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+            assert_eq!(
+                evaluate(condition, &Dataset::new()),
+                Truth::Unknown,
+                "{condition}"
+            );
+            assert_eq!(evaluate(condition, &shadow), Truth::Unknown, "{condition}");
+        }
+    }
+
+    #[test]
+    fn a_test_that_subjects_in_a_clause_not_read_share_alike_is_read() {
+        // Covers: REQ-VAL-0003
+        let filled = |test| {
+            Expression::Clause(
+                Subject::Attribute {
+                    tag: tags::GRAPHIC_FILLED,
+                    index: Index::One,
+                    at: At::Level,
+                },
+                test,
+            )
+        };
+        let y = Test::Values {
+            values: vec![Literal::Code("Y")],
+            negated: false,
+            absent: Truth::Unknown,
+        };
+        let with = |value: &[u8]| dataset(&[(tags::GRAPHIC_FILLED, Vr::Cs, value)]);
+        // "ECG or Graphic Filled is Y" is "ECG is Y or Graphic Filled is Y": the clause read
+        // decides alike.
+        let or = "Required if the image is derived or ECG or Graphic Filled (0070,0024) is Y.";
+        assert_eq!(
+            read(or).map(|condition| condition.expression),
+            Some(Expression::Any(vec![Expression::Unread, filled(y.clone())]))
+        );
+        assert_eq!(evaluate(or, &with(b"Y ")), Truth::True);
+        assert_eq!(evaluate(or, &with(b"N ")), Truth::Unknown);
+        // "ECG and Graphic Filled is not present": each is not.
+        let and = "Required if the image is derived and ECG and Graphic Filled (0070,0024) is not \
+                   present.";
+        assert_eq!(
+            read(and).map(|condition| condition.expression),
+            Some(Expression::All(vec![
+                Expression::Unread,
+                filled(Test::Absent)
+            ]))
+        );
+        assert_eq!(evaluate(and, &with(b"N ")), Truth::False);
+        assert_eq!(evaluate(and, &Dataset::new()), Truth::Unknown);
+        // Without "and" or "or" in it, the clause not read ends in no subject.
+        for (condition, expression) in [
+            (
+                "Required if the image is derived or Graphic Filled (0070,0024) is not present.",
+                Expression::Any(vec![Expression::Unread, filled(Test::Absent)]),
+            ),
+            (
+                "Required if the image is derived or Graphic Filled (0070,0024) are not present.",
+                Expression::Any(vec![Expression::Unread, filled(Test::Absent)]),
+            ),
+            (
+                "Required if the image is derived and Graphic Filled (0070,0024) are present.",
+                Expression::All(vec![Expression::Unread, filled(Test::Present)]),
+            ),
+        ] {
+            assert_eq!(
+                read(condition).map(|condition| condition.expression),
+                Some(expression),
+                "{condition}"
+            );
+        }
+        assert_eq!(
+            evaluate(
+                "Required if the image is derived or Graphic Filled (0070,0024) is not present.",
+                &Dataset::new()
+            ),
+            Truth::True
+        );
     }
 
     #[test]
