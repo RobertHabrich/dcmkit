@@ -22,6 +22,19 @@ use crate::{
     layout, put, walk,
 };
 
+/// Which VR a replaced element may take in the output, under Explicit VR, as [`changes_with`]
+/// checks it; under Implicit VR the header holds no VR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VrChanges {
+    /// The VR read, as an edit that keeps the header has it: the strict check of [`changes`].
+    #[default]
+    Kept,
+    /// The VR read, or UI: de-identification writes every UID it replaces as UI, whatever VR it
+    /// was encoded with, and the edit rewrites the header
+    /// ([`Edit::replace`](dcmkit_parser::Edit::replace)).
+    ToUi,
+}
+
 /// What happened to an element, as [`changes`] finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ChangeKind {
@@ -149,12 +162,12 @@ pub fn given_transfer_syntax(bytes: &[u8]) -> Option<TransferSyntax> {
 /// change in size.
 ///
 /// The File Preamble of a Part-10 file may be zeroed, and nothing else of it changed. A
-/// replacement keeps the element's header up to its length field: tag, and VR where explicit. A
-/// deflated data set (PS3.5 Annex A.5) is compared inflated. Elements are paired by tag in each
-/// data set and item: one whose tag an earlier one in the same data set has is not taken. A Group
-/// Length is a length field, not a change, except that it may be removed with the last element of
-/// its group in its data set, when there is no group left for it to count; one replaced, inserted,
-/// or removed from a group that stays is not taken.
+/// replacement keeps the element's header up to its length field: tag, and VR where explicit
+/// ([`changes_with`] lets the VR change). A deflated data set (PS3.5 Annex A.5) is compared
+/// inflated. Elements are paired by tag in each data set and item: one whose tag an earlier one in
+/// the same data set has is not taken. A Group Length is a length field, not a change, except that
+/// it may be removed with the last element of its group in its data set, when there is no group
+/// left for it to count; one replaced, inserted, or removed from a group that stays is not taken.
 ///
 /// # Errors
 /// What is wrong, as a message: input or output not laid out, a data set that does not read to
@@ -164,6 +177,21 @@ pub fn changes(
     output: &[u8],
     read: &ReadOptions,
     options: &EditOptions,
+) -> Result<Vec<Change>, String> {
+    changes_with(input, output, read, options, VrChanges::Kept)
+}
+
+/// [`changes`], where under Explicit VR a replaced element may take the VR `vr` allows besides
+/// the one read, its header then rewritten whole (PS3.5 §7.1.2).
+///
+/// # Errors
+/// As [`changes`].
+pub fn changes_with(
+    input: &[u8],
+    output: &[u8],
+    read: &ReadOptions,
+    options: &EditOptions,
+    vr: VrChanges,
 ) -> Result<Vec<Change>, String> {
     let before = parts(input, read, options).map_err(|e| format!("input: {e}"))?;
     let after = parts(output, read, options).map_err(|e| format!("output: {e}"))?;
@@ -199,6 +227,7 @@ pub fn changes(
                 range: (start, end),
                 out_range: (start, out_end),
                 meta: true,
+                vr,
             };
             found.extend(streams.compare(&ins, &outs)?);
         }
@@ -217,6 +246,7 @@ pub fn changes(
         range: (base, in_stream.len()),
         out_range: (out_base, out_stream.len()),
         meta: false,
+        vr,
     };
     found.extend(streams.compare(&ins, &outs)?);
     Ok(found)
@@ -229,6 +259,8 @@ struct Streams<'s> {
     range: (usize, usize),
     out_range: (usize, usize),
     meta: bool,
+    /// The VRs a replaced element may take.
+    vr: VrChanges,
 }
 
 /// Bytes of the output that take the place of `len` input bytes at `at`.
@@ -368,9 +400,14 @@ impl Streams<'_> {
                         }
                         continue;
                     }
-                    // The header up to the length field stays: tag, and VR where explicit.
+                    // The header up to the length field stays: tag, and VR where explicit, but
+                    // for a VR `self.vr` allows, the header rewritten (`Edit::replace`).
                     let kept = if ins.implicit { 4 } else { 6 };
-                    if old_bytes.get(..kept) != new_bytes.get(..kept) {
+                    let to_ui = self.vr == VrChanges::ToUi
+                        && !ins.implicit
+                        && new_bytes.get(4..6) == Some(&b"UI"[..]);
+                    let header = if to_ui { 4 } else { kept };
+                    if old_bytes.get(..header) != new_bytes.get(..header) {
                         return Err(format!(
                             "{}: the header changed",
                             change(ChangeKind::Replaced).path
