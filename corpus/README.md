@@ -15,7 +15,11 @@ cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every fil
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
 cargo xtask corpus test --report      # print what each file actually did, warnings counted; never fails
+cargo xtask corpus test --only parse,json   # only those checks (see "Choosing checks")
 ```
+
+The same harness runs on a collection of your own files outside the repository: see
+[A local collection](#a-local-collection).
 
 - **Cache:** files are stored by SHA-256 under `target/corpus/`, or `$CORPUS_DIR` if set.
   `fetch` needs `curl` and `tar` on the PATH (both ship with Linux, macOS and Windows 10+).
@@ -49,6 +53,7 @@ an immutable revision and records the publisher's terms. Each file has:
 | `transfer_syntax` | keyword (PS3.6 Table A-1) the file must declare, or the UID of a private one the library supports (PS3.5 §10); required when it parses |
 | `features` | free-form tags for selecting subsets |
 | `note` | why the file is here, or what is wrong with it |
+| `reviewed` | local collections only: `false` marks a draft that `scan` wrote and nobody has reviewed ([A local collection](#a-local-collection)); absent: reviewed |
 | `expect.parse` | `"ok"`, or `{ error = "<variant path>", issue = N }` |
 | `expect.dump` | `"parity"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
 | `expect.roundtrip` | `"exact"`, or `{ skip = "why", issue = N }`; absent for files that do not parse |
@@ -82,6 +87,86 @@ good file's Pixel Data must read as fragments.
 3. `cargo xtask corpus test --parity --report <id>` shows what the file actually does; set
    `expect` from it, and class the file `bad` (with a `note`) if the difference is the file's
    fault.
+
+## Choosing checks
+
+`--only parse,json` runs only the named checks, in both modes, for example to repeat the one a
+fault was found by. The checks are `parse` (the parse expectation, the transfer syntax, the
+fragments), `recover` (recovering reads of damaged copies), `edit`, `deid`, `json` (the DICOM
+JSON Model trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump
+--raw`, and with `--parity` the listing against `dcmdump`) and `dcm2json` (with `--parity`). A run
+of fewer than all of them reports only those, and does not make the findings about the corpus as a
+whole (a check that checked nothing, an exemption that excused no file), which only a run of every
+check on every file can; so `--only` never makes the run pass or fail on those. Unknown names are
+an error. In a scan it limits which expectations the drafts record (`parse` is always recorded).
+
+## A local collection
+
+The public corpus holds what others chose to publish and the fixtures what we designed. Files from
+production systems are where the unknown failures are, and a collection of them — however many,
+however odd — is checked with the same harness: same manifest schema, same checks, same report,
+on a folder outside the repository. It is **manual only**: never in `cargo xtask check` or CI.
+
+```sh
+export DCMKIT_LOCAL_CORPUS=/path/to/collection
+cargo xtask corpus scan --local               # draft entries for the files the manifest lacks
+cargo xtask corpus test --local               # check what the manifest lists
+cargo xtask corpus test --dir /other/folder --only parse,validate --jobs 4 --report
+```
+
+`--dir PATH` names the folder; `--local` takes `$DCMKIT_LOCAL_CORPUS` instead. Either makes the
+run a local one: `$DCMKIT_LOCAL_CORPUS` alone does not, so setting it never changes what a plain
+`cargo xtask corpus test` checks. A local run takes `--parity`, `--report`, `--only`, `--jobs N`
+(how many files are checked at once; default: the machine's parallelism) and a filter as the
+public corpus does; `--interop` is for the public corpus only, and `fetch` is not a local command.
+A file is read whole into memory by the worker that checks it, and the checks hold copies of
+it, so `--jobs` bounds the memory a run needs: about `N` times the largest files. A scan appends
+to the manifest as it is on disk when it finishes, replacing it in one step, so a review begun
+meanwhile is kept; it takes no `--parity`, `--interop` or `--report`.
+Files are checked on threads of one process, each with its own state, so UID relations across
+files, which the public corpus's de-identification run checks, are not checked in a local one;
+what is checked of one file (its de-identification included) is.
+
+**The manifest** is `manifest.toml` at the folder's root, with the schema and the entries of
+[The manifest](#the-manifest), but no `[sources]`; each entry has no `source`, its `path` is
+relative to the folder (no `..`), its `id` is conventionally that path, and its `sha256` is kept
+and checked: a file replaced since it was reviewed is reported as changed and not checked. Two
+more rules differ: an entry may carry `reviewed = false` (see below), which the public manifest
+refuses, and a file known not to read (`expect.parse` an error) is not given to the
+de-identification, which would only refuse it.
+
+**`scan`** walks the folder, any extension, in subfolders, with no regard to whether a file is a
+Part-10 file, a DICOMDIR or a bare data set; it does not follow links and skips the manifest. Each
+file whose path the manifest does not list is hashed; a content that is listed already, or that an
+earlier file of the scan has, is reported as a duplicate and added once. For each new content it
+reads the file as `read_file`, else as a bare data set, runs the checks in report mode and
+**appends** a draft entry: `class` (`good` only for a Part-10 file read without a conformance
+warning), the transfer syntax, `parse`, `roundtrip`, `json` and `validate` as the library behaves,
+and `reviewed = false`. Nothing the manifest holds is rewritten, a reviewed entry included, so
+running it again finds nothing to add. Expectations that need DCMTK (`dump`, `dcm2json`) are left
+out; set them from a `--parity --report` run if wanted. A file whose transfer syntax the harness
+cannot name is listed as not drafted, to be written by hand.
+
+**Review, not snapshot.** A draft records what the library does today, which may be a bug.
+Review each against PS3.x: set `class`, write a `note`, file a genuine fault as an issue
+(described structurally: see below) and link its entry with `issue = N`, then remove
+`reviewed = false`. Every `test` lists the entries not yet reviewed, apart from the pass/fail
+count; they do not fail the run.
+
+**`test`** prints a summary first (entries checked and failed, files by category, entries not yet
+reviewed) and, under `--report`, the per-file lines after it; failures are listed with their
+problems at the end, and the exit status is non-zero if there are any. A panic of the library on a
+file is reported as that file's failure. The summary's category table is the public one; the
+per-check summaries and the checks of the corpus as a whole are the public run's.
+
+### Data handling
+
+The repository is public; the collection is not. The collection and its manifest never enter the
+repository (they may hold identifying paths and notes). Issues, PRs and commits describe a fault
+by its structure, never by values, names or paths from a file; the fault is fixed with a small
+synthetic fixture that reproduces it, which is committed and so becomes a regression test in CI
+without the original file. See [docs/process/git-workflow.md](../docs/process/git-workflow.md),
+"Faults found in a local collection of real files".
 
 ## Byte-exact round trip
 

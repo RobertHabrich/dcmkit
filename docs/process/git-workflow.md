@@ -98,6 +98,22 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   meanwhile). The agent's worktree and its local branch are removed after that check, which covers
   the `git branch -D` that rebase-and-merge's new SHAs require.
 
+## Faults found in a local collection of real files
+The owner may keep a collection of real-world files outside the repository and run the corpus
+harness on it by hand (`cargo xtask corpus test --local`, `corpus/README.md`, "A local
+collection"). The repository is public, so what came from those files stays out of it:
+
+- The collection and its manifest never enter the repository, nor does anything copied from a
+  file: values, names, identifiers, UIDs, paths, hashes.
+- An issue, a PR, a commit message, a code comment and a test describes a fault by its structure
+  ("an undefined-length sequence inside an OB item"), never with a value, a name or a path from a
+  file.
+- The fix comes with a small **synthetic fixture** that reproduces the fault, committed to the
+  repository (a test, or a corpus-like seed). That makes it a regression test in CI without the
+  original file.
+- A manifest entry that links a fault (`issue = N`) lives in the local manifest only.
+- Local runs are manual, never part of `cargo xtask check` or CI.
+
 ## Guardrails (Claude will not, without asking)
 - Never commit to `main` directly, never merge with failing or pending checks, never force-push a
   pushed branch except for the rebase onto `main` that resolves a merge conflict (above).
