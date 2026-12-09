@@ -1536,7 +1536,7 @@ fn baseline(file: &[u8], ts: TransferSyntax) -> Vec<u8> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 2 } else { 64 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 2))]
 
     #[test]
     fn implicit_there_and_back_is_byte_identical(

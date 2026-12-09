@@ -146,6 +146,7 @@ dependencies = [
 name = "dcmkit-core"
 version = "0.0.0"
 dependencies = [
+ "dcmkit-test-support",
  "getrandom 0.4.3",
  "proptest",
  "thiserror",
@@ -162,6 +163,7 @@ dependencies = [
  "dcmkit-iod",
  "dcmkit-object",
  "dcmkit-parser",
+ "dcmkit-test-support",
  "proptest",
  "thiserror",
 ]
@@ -213,6 +215,7 @@ dependencies = [
  "dcmkit-core",
  "dcmkit-dictionary",
  "dcmkit-encoding",
+ "dcmkit-test-support",
  "jiff",
  "proptest",
  "serde_json",
@@ -228,6 +231,7 @@ dependencies = [
  "dcmkit-edit-oracle",
  "dcmkit-encoding",
  "dcmkit-object",
+ "dcmkit-test-support",
  "flate2",
  "proptest",
  "thiserror",
@@ -250,6 +254,7 @@ dependencies = [
  "dcmkit-iod",
  "dcmkit-object",
  "dcmkit-parser",
+ "dcmkit-test-support",
  "proptest",
  "serde_json",
 ]

@@ -556,7 +556,7 @@ fn string_bytes() -> impl Strategy<Value = Vec<u8>> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     #[test]
     fn strings_are_utf8_or_an_error_at_the_first_byte_that_is_not(
@@ -620,7 +620,7 @@ fn base64_in_pieces(text: &[u8], cuts: &[usize]) -> (usize, Result<Vec<u8>, usiz
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 512 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(512, 4))]
 
     #[test]
     fn base64_decodes_the_same_however_it_is_split(

@@ -24,6 +24,8 @@ jiff = ["dep:jiff"]
 
 [dev-dependencies]
 proptest = "1"
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
 # Tests parse the DICOM JSON Model output; the library writes JSON itself.
 serde_json = "1"
 

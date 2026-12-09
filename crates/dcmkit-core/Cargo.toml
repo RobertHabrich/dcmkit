@@ -15,6 +15,8 @@ thiserror = "2"
 
 [dev-dependencies]
 proptest = "1"
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
 
 [lints]
 workspace = true

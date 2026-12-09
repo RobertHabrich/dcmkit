@@ -502,7 +502,7 @@ fn count_in(vm: Vm, pick: u32) -> u32 {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     /// Any dictionary element encoded with one of its VRs and a number of values its VM allows
     /// gives no finding about VRs or VMs.

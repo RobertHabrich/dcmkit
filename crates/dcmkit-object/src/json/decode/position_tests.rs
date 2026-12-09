@@ -710,7 +710,7 @@ const TEMPLATES: &[(&[&str], usize, bool)] = &[
 ];
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 128 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(128, 4))]
 
     #[test]
     fn the_place_is_that_of_the_value_however_the_text_is_spaced(

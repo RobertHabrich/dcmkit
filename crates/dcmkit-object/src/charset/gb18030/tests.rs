@@ -435,7 +435,7 @@ fn pool() -> Vec<char> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     #[test]
     fn decoding_inverts_encoding(text in any::<String>()) {

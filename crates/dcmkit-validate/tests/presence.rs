@@ -684,7 +684,7 @@ fn dictionary_tag() -> impl Strategy<Value = Tag> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 2 } else { 64 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 2))]
 
     /// Whatever attributes a CT data set holds, empty or not, a finding agrees with what is
     /// there, each attribute path is reported once by the presence checks, and the report writes

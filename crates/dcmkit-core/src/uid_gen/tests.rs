@@ -245,7 +245,7 @@ fn valid_root() -> impl Strategy<Value = String> {
 const PER_CASE: usize = if cfg!(miri) { 4 } else { 200 };
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 64 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 4))]
 
     #[test]
     fn generated_uids_under_any_valid_root_are_valid_and_unique(root in valid_root()) {

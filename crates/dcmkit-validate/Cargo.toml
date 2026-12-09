@@ -16,6 +16,8 @@ dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 
 [dev-dependencies]
 proptest = "1"
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
 # Tests parse the JSON form of a report; the library writes JSON itself.
 serde_json = "1"
 # Tests build values left unread, which carry their byte order.
