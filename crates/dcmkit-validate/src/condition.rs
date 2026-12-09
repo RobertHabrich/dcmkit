@@ -143,9 +143,20 @@
 //!   its words apart at spaces, slashes, parentheses and hyphens: "if", "unless", "except",
 //!   "otherwise", "only", "both", "either" (but as its first word), "neither", "nor",
 //!   "respectively", "but", "whether", "when", "where", "while", "whereas", "then", "that",
-//!   "which", "whose", "whom", "whereby", "case", "so", "provided", "because", "since", "until",
-//!   "although", "though", "given", "once", "long" ("an Instance in which X is present and Y is
-//!   present", "it is not the case that …", "as long as …");
+//!   "which", "whose", "whom", "whereby", "wherein", "whereupon", "whereof", "whence", "case",
+//!   "so", "provided", "because", "since", "until", "although", "though", "given", "once",
+//!   "long", "after", "before", "whenever", "wherever", "whilst", "till", "lest", "than", "as"
+//!   (but in "as a result of"), "how", "what", "who", "whoever", "whomever", "whatever",
+//!   "whichever", "why", "providing", "assuming", "supposing", "considering" ("an Instance in
+//!   which X is present and Y is present", "it is not the case that …", "as long as …",
+//!   "derived after ECG or X is not present", "created as the Patient moves and X is not
+//!   present"). Each may open a clause, as a conjunction or a word that starts a noun or relative
+//!   clause, whose end may be a subject sharing a later test. A preposition opens none: it takes
+//!   a noun phrase, which holds no verb, and a clause within that phrase starts with a word above
+//!   ("that", "which", "where", "whose"). So "for", "from", "of", "in", "like" and their kin do
+//!   not reach past it ("defined for the Treatment Delivery Device", "used for treatment"), nor
+//!   "as" where it starts the preposition "as a result of" ("created as a result of a procedure
+//!   step request", PS3.3 Tables C.36.3-1 and C.36.4-1);
 //! - an "and" or "or" in it, which may be a joint that no subject follows or a word of a list of
 //!   values, is only where every joint of the text is of that word, so that "and" or "or" joins
 //!   all alike however the clauses are grouped; "and/or" is both, so never;
@@ -1475,6 +1486,10 @@ const REACHING: &[&str] = &[
     "whose",
     "whom",
     "whereby",
+    "wherein",
+    "whereupon",
+    "whereof",
+    "whence",
     "case",
     "so",
     "provided",
@@ -1486,7 +1501,32 @@ const REACHING: &[&str] = &[
     "given",
     "once",
     "long",
+    "after",
+    "before",
+    "whenever",
+    "wherever",
+    "whilst",
+    "till",
+    "lest",
+    "than",
+    "as",
+    "how",
+    "what",
+    "who",
+    "whoever",
+    "whomever",
+    "whatever",
+    "whichever",
+    "why",
+    "providing",
+    "assuming",
+    "supposing",
+    "considering",
 ];
+
+/// The fixed phrases in which a word of [`REACHING`] is a preposition, which takes a noun phrase
+/// and so opens no clause ([Clauses not read](self#clauses-not-read)).
+const PREPOSITIONS: &[&[&str]] = &[&["as", "a", "result", "of"]];
 
 /// The words of a verb, one of which a clause not read holds after its subject ([Clauses not
 /// read](self#clauses-not-read)).
@@ -1512,11 +1552,21 @@ fn unread(segment: &str) -> Option<Vec<Kind>> {
     if comma || segment.contains([';', ':']) {
         return None;
     }
-    if words(segment).any(|word| {
+    let all: Vec<&str> = words(segment).collect();
+    let reaches = all.iter().enumerate().any(|(at, word)| {
         REACHING
             .iter()
             .any(|reaching| word.eq_ignore_ascii_case(reaching))
-    }) {
+            && !PREPOSITIONS.iter().any(|phrase| {
+                all.get(at..at + phrase.len()).is_some_and(|these| {
+                    these
+                        .iter()
+                        .zip(phrase.iter())
+                        .all(|(word, fixed)| word.eq_ignore_ascii_case(fixed))
+                })
+            })
+    });
+    if reaches {
         return None;
     }
     // A verb after its last tag, or after its first word: its own subject and test.
@@ -3382,6 +3432,110 @@ mod tests {
                 "{condition}"
             );
             assert_eq!(evaluate(condition, &shadow), Truth::Unknown, "{condition}");
+        }
+    }
+
+    #[test]
+    fn a_word_that_may_open_a_clause_reaches_past_a_clause_not_read() {
+        // Covers: REQ-VAL-0003
+        // A clause opened within the clause not read may end in a subject that shares the later
+        // test: "derived after [ECG or Graphic Filled is not present]".
+        let filled = dataset(&[(tags::GRAPHIC_FILLED, Vr::Cs, b"Y ")]);
+        for condition in [
+            "Required if the image is derived after ECG or Graphic Filled (0070,0024) is not \
+             present.",
+            "Required if the image is derived after ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived before ECG and Graphic Filled (0070,0024) is not \
+             present.",
+            "Required if the image is derived whenever ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived wherever ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived whilst ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived till ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived lest ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived later than ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if it is unclear how ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if it is unclear what ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if it is unclear who ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived by whoever ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived by whomever ECG or Graphic Filled (0070,0024) is \
+             Y.",
+            "Required if the image is derived whatever ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived whichever ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if it is unclear why ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived providing ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived assuming ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived supposing ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived considering ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived wherein ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived whereupon ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived whereof ECG or Graphic Filled (0070,0024) is Y.",
+            "Required if the image is derived whence ECG or Graphic Filled (0070,0024) is Y.",
+            // "as" as a conjunction, whatever its case.
+            "Required if the image is created as the Patient moves and Graphic Filled (0070,0024) \
+             is not present.",
+            "Required if the image is created As ECG or Graphic Filled (0070,0024) is Y.",
+            // A prefix of the phrase "as a result of" is no preposition.
+            "Required if the image is created as a result and Graphic Filled (0070,0024) is not \
+             present.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+            assert_eq!(evaluate(condition, &filled), Truth::Unknown, "{condition}");
+            assert_eq!(
+                evaluate(condition, &Dataset::new()),
+                Truth::Unknown,
+                "{condition}"
+            );
+        }
+
+        // "as" starts the preposition "as a result of", which takes a noun phrase and opens no
+        // clause (PS3.3 Tables C.36.3-1 and C.36.4-1).
+        for (condition, tag) in [
+            (
+                "Required if the series has been created as a result of a single procedure step \
+                 request and the Instance-Level Referenced Performed Procedure Step Sequence \
+                 (3010,0044) is not present.",
+                tags::INSTANCE_LEVEL_REFERENCED_PERFORMED_PROCEDURE_STEP_SEQUENCE,
+            ),
+            (
+                "Required if this Instance has been created as a result of a procedure step \
+                 request and the Referenced Performed Procedure Step Sequence (0008,1111) is not \
+                 present.",
+                tags::REFERENCED_PERFORMED_PROCEDURE_STEP_SEQUENCE,
+            ),
+            (
+                "Required if this Instance has been created As A Result Of a procedure step \
+                 request and the Referenced Performed Procedure Step Sequence (0008,1111) is not \
+                 present.",
+                tags::REFERENCED_PERFORMED_PROCEDURE_STEP_SEQUENCE,
+            ),
+        ] {
+            assert_eq!(
+                read(condition).map(|condition| condition.expression),
+                Some(Expression::All(vec![
+                    Expression::Unread,
+                    Expression::Clause(
+                        Subject::Attribute {
+                            tag,
+                            index: Index::One,
+                            at: At::Level,
+                        },
+                        Test::Absent
+                    ),
+                ])),
+                "{condition}"
+            );
+            let mut referenced = Dataset::new();
+            referenced.insert(DataElement::sequence(tag, Vec::new()));
+            assert_eq!(
+                evaluate(condition, &referenced),
+                Truth::False,
+                "{condition}"
+            );
+            assert_eq!(
+                evaluate(condition, &Dataset::new()),
+                Truth::Unknown,
+                "{condition}"
+            );
         }
     }
 
