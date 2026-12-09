@@ -75,7 +75,7 @@ use manifest::{
 
 const USAGE: &str = "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] \
     [--report] [--only CHECKS] [FILTER] | test (--dir PATH | --local) [--parity] [--report] \
-    [--only CHECKS] [--jobs N] [FILTER] | scan (--dir PATH | --local) [--only CHECKS] [--jobs N]>";
+    [--readable] [--only CHECKS] [--jobs N] [FILTER] | scan (--dir PATH | --local) [--only CHECKS] [--jobs N]>";
 
 /// The command line, after the command.
 pub struct Cli {
@@ -118,7 +118,7 @@ impl Cli {
                             .ok_or("--jobs needs a positive number")?,
                     );
                 }
-                "--parity" | "--interop" | "--report" | "--local" => {
+                "--parity" | "--interop" | "--report" | "--local" | "--readable" => {
                     cli.flags.insert(arg.clone());
                 }
                 other if other.starts_with("--") => return Err(format!("unknown option {other}")),
@@ -238,7 +238,7 @@ fn main() -> ExitCode {
                     local::test(&dir, &cli, &options, &checks)
                 }
                 Some("scan") => {
-                    if let Some(flag) = ["--parity", "--interop", "--report"]
+                    if let Some(flag) = ["--parity", "--interop", "--report", "--readable"]
                         .into_iter()
                         .find(|flag| cli.flag(flag))
                     {
@@ -259,6 +259,10 @@ fn main() -> ExitCode {
         };
     }
 
+    if cli.flag("--readable") {
+        eprintln!("--readable is for a local collection (--dir PATH or --local)\n{USAGE}");
+        return ExitCode::FAILURE;
+    }
     let manifest = match Manifest::load(&root.join("corpus").join("manifest.toml")) {
         Ok(manifest) => manifest,
         Err(e) => {
@@ -330,6 +334,21 @@ pub struct TestOptions {
     interop: Option<Interop>,
 }
 
+impl TestOptions {
+    /// The same options without `--report`, so that the checks compare against the manifest
+    /// (a local run has no `--interop`).
+    fn comparing(&self) -> TestOptions {
+        TestOptions {
+            parity: self.parity,
+            report: false,
+            dcmdump: self.dcmdump.clone(),
+            dcm2json: self.dcm2json.clone(),
+            dcmkit: self.dcmkit.clone(),
+            interop: None,
+        }
+    }
+}
+
 struct Interop {
     dir: PathBuf,
     tools: interop::Tools,
@@ -347,6 +366,26 @@ pub struct State {
     decoded: DecodedTally,
     dcm2json: Dcm2jsonTally,
     raw: raw_dump::Tally,
+    /// What each check made of the file, in the order they ran, for a local run's readable
+    /// report (`--readable`).
+    trace: Vec<Step>,
+    /// Whether to keep the `trace`: a local run's, not the public one's.
+    record: bool,
+    /// Of the file, where it read.
+    transfer_syntax: Option<String>,
+}
+
+/// What one check of one file came to: the problems it found, none when the file passed it.
+#[derive(Debug, Clone)]
+pub struct Step {
+    /// The check's name, as the readable report labels it.
+    pub check: &'static str,
+    /// The problems of this check, as the run lists them.
+    pub problems: Vec<String>,
+    /// What the check saw, where that is worth a word when it passed.
+    pub detail: Option<String>,
+    /// The check passed because the manifest records the difference it saw.
+    pub recorded: bool,
 }
 
 impl Default for State {
@@ -362,11 +401,37 @@ impl Default for State {
             decoded: DecodedTally::default(),
             dcm2json: Dcm2jsonTally::default(),
             raw: raw_dump::Tally::default(),
+            trace: Vec::new(),
+            record: false,
+            transfer_syntax: None,
         }
     }
 }
 
 impl State {
+    /// Records that `check` found the problems of `all` after the first `mark`, and moves `mark`
+    /// past them.
+    fn step(
+        &mut self,
+        check: &'static str,
+        all: &[String],
+        mark: &mut usize,
+        detail: impl FnOnce() -> Option<String>,
+    ) {
+        // Only a run that asks for the readable report keeps them.
+        if !self.record {
+            return;
+        }
+        let problems = all.get(*mark..).unwrap_or_default().to_vec();
+        *mark = all.len();
+        self.trace.push(Step {
+            check,
+            problems,
+            detail: detail(),
+            recorded: false,
+        });
+    }
+
     /// The counts of files by category.
     pub fn into_tally(self) -> Tally {
         self.tally
@@ -393,6 +458,24 @@ pub fn check_entry(
     } else {
         check::check(entry, bytes, &outcome)
     };
+    let mut mark = 0;
+    state.transfer_syntax = match &outcome {
+        Outcome::Parsed(file) => check::transfer_syntax_keyword(file).map(str::to_owned),
+        Outcome::Failed(..) => None,
+    };
+    if checks.has("parse") {
+        let detail = || match &outcome {
+            Outcome::Parsed(file) => {
+                let warnings = file.warnings.len();
+                format!(
+                    "reads, {warnings} conformance warning{}",
+                    if warnings == 1 { "" } else { "s" }
+                )
+            }
+            Outcome::Failed(variant, message) => format!("does not read ({variant}: {message})"),
+        };
+        state.step("parse", &problems, &mut mark, || Some(detail()));
+    }
     if let Outcome::Parsed(file) = &outcome
         && !options.report
         && checks.has("recover")
@@ -400,12 +483,14 @@ pub fn check_entry(
         && entry.read == ReadMode::Part10
     {
         problems.extend(recover::check(bytes, file, &entry.sha256));
+        state.step("recovering read", &problems, &mut mark, || None);
     }
     if !options.report {
         if checks.has("edit") {
             let findings = edit::check(bytes, &entry.sha256);
             state.edits.count(&findings);
             problems.extend(findings.problems);
+            state.step("edit", &problems, &mut mark, || None);
         }
         // A file of a local collection that is known not to read is no input for the
         // de-identification, which refuses it (the public corpus lists its refusals instead).
@@ -415,6 +500,7 @@ pub fn check_entry(
             let raw = entry.read == ReadMode::Raw;
             problems.extend(state.deidentified.check(&entry.id, bytes, raw));
             problems.extend(state.structured.check(&entry.id, bytes, raw));
+            state.step("de-identification", &problems, &mut mark, || None);
         }
     }
     if checks.has("validate") {
@@ -428,6 +514,7 @@ pub fn check_entry(
         } else {
             problems.extend(state.validated.check(entry, &validation));
         }
+        state.step("validate", &problems, &mut mark, || None);
     }
     let json_findings = match &outcome {
         Outcome::Parsed(file) if checks.has("json") => Some(json_trip::run(&file.dataset)),
@@ -440,6 +527,11 @@ pub fn check_entry(
         problems.extend(findings.problems.iter().cloned());
         problems.extend(json_expectation(entry, findings));
     }
+    if let Some(findings) = &json_findings {
+        state.step("DICOM JSON", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
+    }
 
     let mut sink = interop::Sink::new(outputs, entry);
     let roundtrip = if checks.has("roundtrip") {
@@ -447,6 +539,18 @@ pub fn check_entry(
     } else {
         None
     };
+    if let Some(result) = &roundtrip {
+        state.step("round trip", &problems, &mut mark, || {
+            Some(result.describe())
+        });
+        // A difference the manifest records (`expect.roundtrip` skip) is no failure.
+        if matches!(entry.expect.roundtrip, Some(RoundTripExpect::Skip { .. }))
+            && *result != roundtrip::Outcome::Exact
+            && let Some(step) = state.trace.last_mut()
+        {
+            step.recorded = true;
+        }
+    }
     if checks.has("transcode")
         && let Some(findings) = transcode_trips(entry, &outcome, bytes, &mut sink)
     {
@@ -461,9 +565,15 @@ pub fn check_entry(
             );
         }
         state.transcoded.count(entry, &findings);
+        state.step("transcode", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
     }
     if let Outcome::Parsed(file) = &outcome {
         problems.extend(interop::dcmkit_conv(entry, file, &mut sink));
+        if problems.len() > mark {
+            state.step("conversion", &problems, &mut mark, || None);
+        }
         if !options.report && checks.has("dump") {
             let finding = raw_dump::check(&options.dcmkit, path, file);
             state.raw.count(&entry.id, &finding);
@@ -472,6 +582,7 @@ pub fn check_entry(
                     .problem
                     .map(|problem| format!("dcmkit dump --raw: {problem}")),
             );
+            state.step("dump --raw", &problems, &mut mark, || None);
         }
     }
     let dump = if options.parity && checks.has("dump") {
@@ -479,6 +590,11 @@ pub fn check_entry(
     } else {
         None
     };
+    if let Some(dump) = &dump {
+        state.step("dcmdump parity", &problems, &mut mark, || {
+            Some(dump.describe())
+        });
+    }
     if let Some(found) = dump.as_ref().and_then(|dump| dump.decoded.as_ref()) {
         state.decoded.count(&entry.id, found);
     }
@@ -488,6 +604,9 @@ pub fn check_entry(
         None
     };
     if let Some(found) = &json_parity {
+        state.step("dcm2json parity", &problems, &mut mark, || {
+            Some(found.describe())
+        });
         state.dcm2json.count(entry, found);
     }
     if options.report {
