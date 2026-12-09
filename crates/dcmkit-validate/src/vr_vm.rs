@@ -18,9 +18,14 @@
 //! item, its padding removed, and the offset `yy`; the rules below then apply with the entry's
 //! VRs and VM, [`Rule::VmMismatch`] and [`Rule::VrMismatch`] never the retired variants. An
 //! element is skipped whose Private Creator is absent, has no text value, is empty or has more
-//! than one value, or which the dictionary does not know. An element encoded as UN is skipped
-//! too, without a [`Rule::KnownTagAsUn`]: in implicit VR the parser can give a private element
-//! no other VR, so UN says nothing about what the file's encoder wrote.
+//! than one value, or which the dictionary does not know. An element encoded as UN is reported
+//! as [`Rule::KnownTagAsUn`] when its entry gives VRs (UN not among them) and the [transfer
+//! syntax](crate::ValidateOptions::transfer_syntax) is known to be explicit VR (PS3.5 §7.1.2),
+//! and is skipped otherwise: in implicit VR (PS3.5 §7.1.3) the parser can give a private element
+//! no other VR, so UN says nothing about what the file's encoder wrote. The items of a sequence
+//! encoded as UN, and every item nested in them, are Implicit VR whatever the transfer syntax
+//! (PS3.5 §6.2.2: a UN value of undefined length remains in Implicit VR form), so a private UN
+//! in them is skipped too.
 //!
 //! The rules:
 //! - [`Rule::VrMismatch`]: the encoded VR is none of the entry's VRs; any of "US or SS", "OB or
@@ -85,7 +90,7 @@ struct Expected<'e> {
     /// applying that to every retired entry is this validator's policy.
     retired: bool,
     /// Whether this is a private data element described by a private dictionary: UN is then
-    /// skipped silently.
+    /// skipped silently unless the transfer syntax is known to be explicit VR.
     private: bool,
 }
 
@@ -175,6 +180,7 @@ fn private_expected<'e>(
 pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     let mut walk = Walk {
         private: found.private_dictionary(),
+        explicit_vr: found.is_explicit_vr(),
         found,
         path: Vec::new(),
     };
@@ -186,6 +192,9 @@ struct Walk<'f, 'c> {
     found: &'f mut Collector<'c>,
     /// The private dictionary to check private elements against, if any.
     private: Option<&'c dyn PrivateDictionary>,
+    /// Whether the data set is known to be encoded with explicit VRs: a private element encoded
+    /// as UN is then checked.
+    explicit_vr: bool,
     /// The items the walk is in, outermost first.
     path: Vec<PathStep>,
 }
@@ -205,13 +214,23 @@ impl Walk<'_, '_> {
             if self.path.len() >= MAX_DEPTH {
                 continue;
             }
+            // PS3.5 §6.2.2: the items of a UN sequence of undefined length remain in Implicit VR,
+            // nested sequences included, whatever the transfer syntax.
+            let explicit_vr = self.explicit_vr;
+            if element.vr == Vr::Un {
+                self.explicit_vr = false;
+            }
             for (index, item) in items.iter().enumerate() {
                 if self.found.is_truncated() {
-                    return;
+                    break;
                 }
                 self.path.push(PathStep::item(element.tag, index));
                 self.dataset(item);
                 self.path.pop();
+            }
+            self.explicit_vr = explicit_vr;
+            if self.found.is_truncated() {
+                return;
             }
         }
     }
@@ -231,7 +250,11 @@ impl Walk<'_, '_> {
             return;
         };
         let vr = element.vr;
-        if expected.private && vr == Vr::Un {
+        let vr_mismatch = !expected.vrs.is_empty() && !expected.vrs.contains(&vr);
+        // Under Implicit VR (PS3.5 §7.1.3) the parser can give a private element no VR but UN,
+        // which so says nothing of what the encoder wrote: UN is checked only where the transfer
+        // syntax is known to be explicit VR, and the entry gives VRs other than UN.
+        if expected.private && vr == Vr::Un && !(self.explicit_vr && vr_mismatch) {
             return;
         }
         // The element's name and tag, built only for a finding.
@@ -244,7 +267,6 @@ impl Walk<'_, '_> {
             }
         };
         let source = expected.source;
-        let vr_mismatch = !expected.vrs.is_empty() && !expected.vrs.contains(&vr);
         if vr_mismatch && vr == Vr::Un && expected.un_allowed {
             // Information only; the value of an unknown VR is not counted (PS3.5 §6.2.2).
             let message = format!(

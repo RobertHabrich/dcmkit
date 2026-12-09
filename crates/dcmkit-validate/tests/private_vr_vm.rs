@@ -1,13 +1,15 @@
 //! VR and VM of private data elements through a private dictionary (REQ-VAL-0004; PS3.5
-//! §7.8.1), on data sets built in memory.
+//! §7.8.1), on data sets and files built in memory; private elements encoded as UN by the
+//! transfer syntax (PS3.5 §6.2.2, §7.1.2, §7.1.3).
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{PrivateDictionary, PrivateEntry, Vm, tags};
-use dcmkit_object::{DataElement, Dataset};
-use dcmkit_validate::{Finding, Rule, ValidateOptions, validate_with};
+use dcmkit_dictionary::{PrivateDictionary, PrivateEntry, Vm, tags, uids};
+use dcmkit_encoding::TransferSyntax;
+use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit_validate::{Finding, Rule, ValidateOptions, validate_file_with, validate_with};
 
 /// A dictionary of one creator, `"ACME 1.0"`, in group 0009: offset 0x01 is US with VM 1, 0x02 is
-/// DS with VM 1-2, 0x03 has neither VRs nor VM, 0x04 is OB or OW.
+/// DS with VM 1-2, 0x03 has neither VRs nor VM, 0x04 is OB or OW, 0x05 is US or UN with VM 1.
 struct Acme;
 
 impl PrivateDictionary for Acme {
@@ -20,6 +22,7 @@ impl PrivateDictionary for Acme {
             0x02 => (&[Vr::Ds], Some(Vm::range(1, 2))),
             0x03 => (&[], None),
             0x04 => (&[Vr::Ob, Vr::Ow], None),
+            0x05 => (&[Vr::Us, Vr::Un], Some(Vm::fixed(1))),
             _ => return None,
         };
         Some(PrivateEntry {
@@ -75,6 +78,9 @@ fn options_stay_copy_and_debug_hides_the_dictionary() {
     assert!(format!("{options:?}").contains("private_dictionary: true"));
     assert!(format!("{copy:?}").contains("max_findings"));
     assert!(format!("{:?}", ValidateOptions::new()).contains("private_dictionary: false"));
+    assert!(format!("{options:?}").contains("transfer_syntax: None"));
+    let explicit = options.with_transfer_syntax(TransferSyntax::ExplicitVrLittleEndian);
+    assert!(format!("{explicit:?}").contains("transfer_syntax: Some(ExplicitVrLittleEndian)"));
 }
 
 #[test]
@@ -177,4 +183,173 @@ fn creators_are_per_item() {
     let found = with_dictionary(&top);
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0].rule, Rule::VrMismatch);
+}
+
+/// The options with the private dictionary and, if any, `transfer_syntax`.
+fn options(transfer_syntax: Option<TransferSyntax>) -> ValidateOptions<'static> {
+    let options = ValidateOptions::new().with_private_dictionary(&Acme);
+    match transfer_syntax {
+        Some(transfer_syntax) => options.with_transfer_syntax(transfer_syntax),
+        None => options,
+    }
+}
+
+/// The findings of rules V0200 to V0299 about `file`.
+fn file_vr_vm(file: &DicomFile<'_>, options: &ValidateOptions<'_>) -> Vec<Finding> {
+    validate_file_with(file, options)
+        .findings
+        .into_iter()
+        .filter(|finding| (200..300).contains(&finding.rule.number()))
+        .collect()
+}
+
+/// A file of `dataset` whose File Meta Information names the transfer syntax `uid`.
+fn file(dataset: Dataset<'static>, uid: &str) -> DicomFile<'static> {
+    let mut meta = Dataset::new();
+    meta.set_str(tags::TRANSFER_SYNTAX_UID, uid)
+        .expect("a UID is a valid UI value");
+    DicomFile::new(FileMeta::new(meta), dataset)
+}
+
+/// A data set whose element (0009,1001), US by the dictionary, is encoded as UN.
+fn private_un() -> Dataset<'static> {
+    dataset(b"ACME 1.0", &[(0x1001, Vr::Un, &[0, 0])])
+}
+
+#[test]
+fn private_un_is_known_tag_as_un_under_explicit_vr() {
+    // Covers: REQ-VAL-0004
+    for syntax in [
+        TransferSyntax::ExplicitVrLittleEndian,
+        TransferSyntax::ExplicitVrBigEndian,
+        TransferSyntax::DeflatedExplicitVrLittleEndian,
+    ] {
+        let found = vr_vm(&private_un(), &options(Some(syntax)));
+        assert_eq!(found.len(), 1, "{syntax:?}: {found:#?}");
+        assert_eq!(found[0].rule, Rule::KnownTagAsUn);
+        assert_eq!(
+            found[0].message,
+            "Acme thing (0009,1001) is encoded with VR UN; the private dictionary gives US: its \
+             value is not checked"
+        );
+    }
+}
+
+#[test]
+fn private_un_is_skipped_under_implicit_or_unknown_vr() {
+    // Covers: REQ-VAL-0004
+    for syntax in [
+        None,
+        Some(TransferSyntax::ImplicitVrLittleEndian),
+        Some(TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData),
+    ] {
+        let found = vr_vm(&private_un(), &options(syntax));
+        assert!(found.is_empty(), "{syntax:?}: {found:#?}");
+    }
+}
+
+#[test]
+fn private_un_is_skipped_where_the_entry_gives_no_vr() {
+    // Covers: REQ-VAL-0004
+    // No VRs and no VM: nothing to compare UN with, nor to count its one value against.
+    let data = dataset(b"ACME 1.0", &[(0x1003, Vr::Un, &[0, 0])]);
+    let explicit = options(Some(TransferSyntax::ExplicitVrLittleEndian));
+    assert!(vr_vm(&data, &explicit).is_empty());
+}
+
+#[test]
+fn private_un_is_skipped_where_the_entry_allows_un() {
+    // Covers: REQ-VAL-0004
+    let data = dataset(b"ACME 1.0", &[(0x1005, Vr::Un, &[0, 0])]);
+    let explicit = options(Some(TransferSyntax::ExplicitVrLittleEndian));
+    assert!(vr_vm(&data, &explicit).is_empty());
+}
+
+/// A sequence (0009,1006), which the dictionary does not know, encoded as UN with `items`.
+fn un_sequence(items: Vec<Dataset<'static>>) -> DataElement<'static> {
+    let mut sequence = DataElement::sequence(Tag::new(0x0009, 0x1006), items);
+    sequence.vr = Vr::Un;
+    sequence
+}
+
+#[test]
+fn private_un_in_the_items_of_a_un_sequence_is_skipped_under_explicit_vr() {
+    // Covers: REQ-VAL-0004
+    // PS3.5 §6.2.2: the items of a UN sequence remain in Implicit VR, nested sequences too.
+    let mut nested = Dataset::new();
+    nested.insert(DataElement::sequence(
+        tags::CONTENT_SEQUENCE,
+        vec![private_un()],
+    ));
+    let mut top = private_un();
+    top.insert(un_sequence(vec![private_un(), nested]));
+    let found = vr_vm(&top, &options(Some(TransferSyntax::ExplicitVrLittleEndian)));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::KnownTagAsUn);
+    assert_eq!(found[0].path.to_string(), "(0009,1001)");
+    // Explicit VR again after the UN sequence: an SQ beside it is checked.
+    let mut after = Dataset::new();
+    after.insert(un_sequence(vec![private_un()]));
+    after.insert(DataElement::sequence(
+        tags::CONTENT_SEQUENCE,
+        vec![private_un()],
+    ));
+    let found = vr_vm(
+        &after,
+        &options(Some(TransferSyntax::ExplicitVrLittleEndian)),
+    );
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].path.to_string(), "(0040,A730)[0]/(0009,1001)");
+}
+
+#[test]
+fn private_un_without_a_dictionary_is_unchecked_under_explicit_vr() {
+    // Covers: REQ-VAL-0004
+    let explicit =
+        ValidateOptions::new().with_transfer_syntax(TransferSyntax::ExplicitVrLittleEndian);
+    assert!(vr_vm(&private_un(), &explicit).is_empty());
+}
+
+#[test]
+fn private_un_in_an_item_is_found_under_explicit_vr() {
+    // Covers: REQ-VAL-0004
+    let mut top = Dataset::new();
+    top.insert(DataElement::sequence(
+        tags::CONTENT_SEQUENCE,
+        vec![private_un()],
+    ));
+    let found = vr_vm(&top, &options(Some(TransferSyntax::ExplicitVrLittleEndian)));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::KnownTagAsUn);
+    assert_eq!(found[0].path.to_string(), "(0040,A730)[0]/(0009,1001)");
+    assert!(vr_vm(&top, &options(None)).is_empty());
+}
+
+#[test]
+fn validate_file_takes_the_transfer_syntax_from_the_meta() {
+    // Covers: REQ-VAL-0004
+    let explicit = file(private_un(), uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    let found = file_vr_vm(&explicit, &options(None));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::KnownTagAsUn);
+    let implicit = file(private_un(), uids::IMPLICIT_VR_LITTLE_ENDIAN);
+    assert!(file_vr_vm(&implicit, &options(None)).is_empty());
+    // A transfer syntax the library does not know, or none, tells nothing.
+    let unknown = file(private_un(), "1.2.3.4");
+    assert!(file_vr_vm(&unknown, &options(None)).is_empty());
+    let none = DicomFile::new(FileMeta::new(Dataset::new()), private_un());
+    assert!(file_vr_vm(&none, &options(None)).is_empty());
+}
+
+#[test]
+fn the_options_transfer_syntax_wins_over_the_meta() {
+    // Covers: REQ-VAL-0004
+    let explicit = file(private_un(), uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    let implicit_option = options(Some(TransferSyntax::ImplicitVrLittleEndian));
+    assert!(file_vr_vm(&explicit, &implicit_option).is_empty());
+    let implicit = file(private_un(), uids::IMPLICIT_VR_LITTLE_ENDIAN);
+    let explicit_option = options(Some(TransferSyntax::ExplicitVrLittleEndian));
+    let found = file_vr_vm(&implicit, &explicit_option);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::KnownTagAsUn);
 }

@@ -182,7 +182,10 @@ pub enum Rule {
     /// A data element whose tag the data dictionary knows is encoded with VR UN, which PS3.5
     /// §6.2.2 allows for a VR that was unknown where the element was last encoded in Implicit
     /// VR, or for a value too long for its VR's 16-bit length field. Not a violation: its value
-    /// is not checked.
+    /// is not checked. A private data element counts as known when the
+    /// [private dictionary](crate::ValidateOptions::private_dictionary) gives it VRs, and is
+    /// reported only when the [transfer syntax](crate::ValidateOptions::transfer_syntax) is known
+    /// to be explicit VR: under Implicit VR every private element reads as UN.
     KnownTagAsUn = 204,
     /// A retired data element is encoded with a VR, or has a number of values, other than the
     /// data dictionary gives: [`Rule::VrMismatch`] and [`Rule::VmMismatch`] for an entry PS3.6

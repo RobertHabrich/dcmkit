@@ -1,8 +1,10 @@
-//! What a validation may take: bounds on the report, and a private dictionary.
+//! What a validation may take: bounds on the report, a private dictionary, and the transfer
+//! syntax the data set was encoded in.
 
 use std::fmt;
 
 use dcmkit_dictionary::PrivateDictionary;
+use dcmkit_encoding::TransferSyntax;
 
 /// Options of a validation, for [`validate_with`](crate::validate_with) and
 /// [`validate_against_with`](crate::validate_against_with).
@@ -34,6 +36,18 @@ pub struct ValidateOptions<'a> {
     /// element is resolved through the Private Creator of its block, in the same data set or
     /// item.
     pub private_dictionary: Option<&'a dyn PrivateDictionary>,
+    /// The transfer syntax the data set was encoded in, or `None` (the default) when it is not
+    /// known. Only whether it is explicit VR matters: under Implicit VR (PS3.5 §7.1.3) the
+    /// parser can give a private data element no VR but UN, which so says nothing of what the
+    /// encoder wrote; under Explicit VR (PS3.5 §7.1.2) UN was written. A private element encoded
+    /// as UN whose [private dictionary](Self::private_dictionary) entry gives VRs is reported as
+    /// [`Rule::KnownTagAsUn`](crate::Rule::KnownTagAsUn) only when this is an explicit-VR
+    /// syntax, and skipped otherwise; it is skipped too in the items of a sequence encoded as UN
+    /// and every item nested in them, which remain in Implicit VR whatever the transfer syntax
+    /// (PS3.5 §6.2.2). [`validate_file_with`](crate::validate_file_with) takes it
+    /// from the Transfer Syntax UID (0002,0010) of the File Meta Information when it is `None`
+    /// here.
+    pub transfer_syntax: Option<TransferSyntax>,
 }
 
 impl<'a> ValidateOptions<'a> {
@@ -43,6 +57,7 @@ impl<'a> ValidateOptions<'a> {
         Self {
             max_findings: 10_000,
             private_dictionary: None,
+            transfer_syntax: None,
         }
     }
 
@@ -57,11 +72,40 @@ impl<'a> ValidateOptions<'a> {
     /// private data elements are then checked for VR and VM (rules V0201 to V0204) as standard
     /// ones are, against the entry `dictionary` has for their creator, group and offset. An
     /// element whose creator is absent or unreadable, or which the dictionary does not know, is
-    /// not checked; nor is the part (VR or VM) an entry leaves empty.
+    /// not checked; nor is the part (VR or VM) an entry leaves empty. An element encoded as UN
+    /// is reported as [`Rule::KnownTagAsUn`](crate::Rule::KnownTagAsUn) only when the
+    /// [transfer syntax](Self::transfer_syntax) is known to be explicit VR, and skipped
+    /// otherwise: under Implicit VR every private element reads as UN.
     #[must_use]
     pub const fn with_private_dictionary(mut self, dictionary: &'a dyn PrivateDictionary) -> Self {
         self.private_dictionary = Some(dictionary);
         self
+    }
+
+    /// The options with [`transfer_syntax`](Self::transfer_syntax) set to `transfer_syntax`, the
+    /// one the data set was encoded in. For [`validate_file_with`](crate::validate_file_with),
+    /// it wins over the Transfer Syntax UID (0002,0010) of the File Meta Information.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_encoding::TransferSyntax;
+    /// use dcmkit_validate::ValidateOptions;
+    ///
+    /// let options =
+    ///     ValidateOptions::new().with_transfer_syntax(TransferSyntax::ExplicitVrLittleEndian);
+    /// assert_eq!(options.transfer_syntax, Some(TransferSyntax::ExplicitVrLittleEndian));
+    /// assert_eq!(ValidateOptions::default().transfer_syntax, None);
+    /// ```
+    #[must_use]
+    pub const fn with_transfer_syntax(mut self, transfer_syntax: TransferSyntax) -> Self {
+        self.transfer_syntax = Some(transfer_syntax);
+        self
+    }
+
+    /// Whether the data set is known to be encoded with explicit VRs (PS3.5 §7.1.2).
+    pub(crate) fn is_explicit_vr(&self) -> bool {
+        self.transfer_syntax
+            .is_some_and(TransferSyntax::is_explicit_vr)
     }
 }
 
@@ -70,6 +114,7 @@ impl fmt::Debug for ValidateOptions<'_> {
         f.debug_struct("ValidateOptions")
             .field("max_findings", &self.max_findings)
             .field("private_dictionary", &self.private_dictionary.is_some())
+            .field("transfer_syntax", &self.transfer_syntax)
             .finish()
     }
 }
