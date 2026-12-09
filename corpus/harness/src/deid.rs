@@ -63,7 +63,7 @@ use dcmkit_deid::{
 };
 use dcmkit_dictionary::sr::ValueType;
 use dcmkit_dictionary::tags;
-use dcmkit_edit_oracle::{Change, ChangeKind, changes, given_transfer_syntax};
+use dcmkit_edit_oracle::{Change, ChangeKind, VrChanges, changes_with, given_transfer_syntax};
 use dcmkit_object::{DataElement, Dataset, DicomFile, Origin, Value, trim_padding};
 use dcmkit_parser::{
     EditError, EditOptions, PathStep, ReadOptions, TagPath, read_file_recovering, read_for_edit,
@@ -320,7 +320,8 @@ impl Run {
                 listed.name()
             ));
         }
-        let found = match changes(bytes, &out, &read, &edit) {
+        // A UID replaced comes out as UI whatever VR it was encoded with.
+        let found = match changes_with(bytes, &out, &read, &edit, VrChanges::ToUi) {
             Ok(found) => found,
             Err(problem) => {
                 problems.push(format!("the edit oracle: {problem}"));
@@ -412,7 +413,8 @@ impl Run {
     }
 
     /// Records the UIDs of `input` replaced in `output`, element by element at the same path,
-    /// value by value; adds to `problems` one that maps to two, or two to one.
+    /// value by value, of a UI element on either side (a UID encoded with another VR comes out as
+    /// UI); adds to `problems` one that maps to two, or two to one.
     /// The Implementation Class UID (0002,0012) of the File Meta Information (`meta`) is the
     /// de-identifying application's own, the same for every file, and no relationship.
     fn pair_uids(
@@ -439,12 +441,13 @@ impl Run {
                     }
                 }
                 (Value::Bytes(old_value), Value::Bytes(new_value))
-                    if old.vr == Vr::Ui && old_value != new_value =>
+                    if (old.vr == Vr::Ui || new.vr == Vr::Ui) && old_value != new_value =>
                 {
+                    // Each without the spaces and NULLs around it, as de-identification reads it.
                     let split = |value: &[u8]| -> Vec<String> {
                         String::from_utf8_lossy(value)
                             .split('\\')
-                            .map(|uid| uid.trim_end_matches(['\0', ' ']).trim().to_owned())
+                            .map(|uid| uid.trim_matches(['\0', ' ']).to_owned())
                             .collect()
                     };
                     let replacements = split(new_value);

@@ -6,7 +6,7 @@
 use dcmkit_core::{Tag, Vr};
 use dcmkit_deid::{Action, DeidError, Deidentifier, Profile, Target, rules};
 use dcmkit_dictionary::{tags, uids};
-use dcmkit_edit_oracle::{ChangeKind, Damage, changes, damage, inject};
+use dcmkit_edit_oracle::{ChangeKind, Damage, VrChanges, changes, changes_with, damage, inject};
 use dcmkit_encoding::{EncodeOptions, TransferSyntax};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
 use dcmkit_parser::{
@@ -621,7 +621,9 @@ proptest! {
         let out = Deidentifier::new(Profile::BASIC)
             .deidentify_bytes(&bytes, &read(), &options)
             .map_err(|e| TestCaseError::fail(format!("{e}")))?;
-        let found = changes(&bytes, &out, &read(), &options).map_err(TestCaseError::fail)?;
+        // An injected unexpected VR on a UID comes out as UI.
+        let found = changes_with(&bytes, &out, &read(), &options, VrChanges::ToUi)
+            .map_err(TestCaseError::fail)?;
         prop_assert!(!found.is_empty());
 
         let edited = dcmkit_parser::read_for_edit(&out, &read(), &options).unwrap();
