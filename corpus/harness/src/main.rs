@@ -44,7 +44,9 @@
 //! limits the run to the checks it names (`CHECKS`).
 //!
 //! - `test --dir PATH` (or `--local`, for `$DCMKIT_LOCAL_CORPUS`) and `scan --dir PATH` run the
-//!   same checks on a local collection of files outside the repository (`local`), by hand only.
+//!   same checks on a local collection of files outside the repository (`local`), by hand only;
+//!   `review --dir PATH --select GLOB --note TEXT` finishes the review of the drafts the glob
+//!   selects.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -76,10 +78,14 @@ use manifest::{
 const USAGE: &str = "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] \
     [--report] [--only CHECKS] [FILTER] | test (--dir PATH | --local) [--parity] [--report] \
     [--readable] [--unreviewed] [--groups | --groups-all] [--only CHECKS] [--jobs N] [FILTER] | \
-    scan (--dir PATH | --local) [--only CHECKS] [--jobs N]>";
+    scan (--dir PATH | --local) [--only CHECKS] [--jobs N] | review (--dir PATH | --local) \
+    --select GLOB --note TEXT [--class good|bad] [--force]>";
 
 /// The options of a local `test` alone.
 const LOCAL_TEST: [&str; 4] = ["--readable", "--unreviewed", "--groups", "--groups-all"];
+
+/// The options of `review` alone.
+const REVIEW: [&str; 4] = ["--select", "--note", "--class", "--force"];
 
 /// The command line, after the command.
 pub struct Cli {
@@ -91,6 +97,12 @@ pub struct Cli {
     only: Option<String>,
     /// `--jobs N`: how many files are checked at once in a local collection.
     jobs: Option<usize>,
+    /// `--select GLOB`: the drafts `review` finishes.
+    select: Option<String>,
+    /// `--note TEXT`: the note `review` writes.
+    note: Option<String>,
+    /// `--class good|bad`: the class `review` writes.
+    class: Option<Class>,
     /// Every option given, with a value or not, to refuse those a command does not take.
     given: BTreeSet<String>,
     /// The first argument that is no option: files whose id contains it, or that list it among
@@ -106,6 +118,9 @@ impl Cli {
             dir: None,
             only: None,
             jobs: None,
+            select: None,
+            note: None,
+            class: None,
             given: BTreeSet::new(),
             filter: None,
         };
@@ -128,8 +143,19 @@ impl Cli {
                             .ok_or("--jobs needs a positive number")?,
                     );
                 }
+                "--select" => {
+                    cli.select = Some(rest.next().ok_or("--select needs a glob")?.clone());
+                }
+                "--note" => cli.note = Some(rest.next().ok_or("--note needs a text")?.clone()),
+                "--class" => {
+                    cli.class = Some(match rest.next().map(String::as_str) {
+                        Some("good") => Class::Good,
+                        Some("bad") => Class::Bad,
+                        _ => return Err("--class needs good or bad".to_owned()),
+                    });
+                }
                 "--parity" | "--interop" | "--report" | "--local" | "--readable"
-                | "--unreviewed" | "--groups" | "--groups-all" => {
+                | "--unreviewed" | "--groups" | "--groups-all" | "--force" => {
                     cli.flags.insert(arg.clone());
                 }
                 other if other.starts_with("--") => return Err(format!("unknown option {other}")),
@@ -250,7 +276,7 @@ fn main() -> ExitCode {
     };
 
     // A local collection has its own manifest, in its own folder.
-    if cli.is_local() || cli.command.as_deref() == Some("scan") {
+    if cli.is_local() || matches!(cli.command.as_deref(), Some("scan" | "review")) {
         if let Some(problem) = local_misuse(&cli) {
             eprintln!("{problem}\n{USAGE}");
             return ExitCode::FAILURE;
@@ -259,8 +285,9 @@ fn main() -> ExitCode {
             Ok(dir) => match cli.command.as_deref() {
                 Some("test") => local::test(&dir, &cli, &options, &checks),
                 Some("scan") => local::scan(&dir, &cli, &checks),
+                Some("review") => local::review(&dir, &cli),
                 _ => {
-                    eprintln!("a local collection takes `test` and `scan`\n{USAGE}");
+                    eprintln!("a local collection takes `test`, `scan` and `review`\n{USAGE}");
                     ExitCode::FAILURE
                 }
             },
@@ -328,15 +355,16 @@ fn main() -> ExitCode {
 /// takes.
 fn public_misuse(cli: &Cli) -> Option<String> {
     cli.any_of(&LOCAL_TEST)
+        .or_else(|| cli.any_of(&REVIEW))
         .map(|option| format!("{option} is for a local collection (--dir PATH or --local)"))
 }
 
 /// What is wrong with the options of a command on a local collection: one the command does not
-/// take, or two that exclude each other.
+/// take, or one it needs and lacks.
 fn local_misuse(cli: &Cli) -> Option<String> {
     let command = cli.command.as_deref().unwrap_or_default();
     let refused: &[&str] = match command {
-        "test" => &["--interop"],
+        "test" => &["--interop", "--select", "--note", "--class", "--force"],
         "scan" => &[
             "--parity",
             "--interop",
@@ -345,6 +373,21 @@ fn local_misuse(cli: &Cli) -> Option<String> {
             "--unreviewed",
             "--groups",
             "--groups-all",
+            "--select",
+            "--note",
+            "--class",
+            "--force",
+        ],
+        "review" => &[
+            "--parity",
+            "--interop",
+            "--report",
+            "--readable",
+            "--unreviewed",
+            "--groups",
+            "--groups-all",
+            "--only",
+            "--jobs",
         ],
         _ => &[],
     };
@@ -353,6 +396,14 @@ fn local_misuse(cli: &Cli) -> Option<String> {
     }
     if command == "test" && cli.flag("--groups") && cli.flag("--groups-all") {
         return Some("--groups and --groups-all: give one".to_owned());
+    }
+    if command == "review" {
+        if cli.filter.is_some() {
+            return Some("review selects entries with --select GLOB, not a filter".to_owned());
+        }
+        if cli.select.is_none() || cli.note.is_none() {
+            return Some("review needs --select GLOB and --note TEXT".to_owned());
+        }
     }
     None
 }
