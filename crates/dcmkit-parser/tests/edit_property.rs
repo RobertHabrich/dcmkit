@@ -25,6 +25,13 @@
 //! files have it. The editor finds the end of the group where its Group Length does not give it,
 //! and edits the group as it is; the oracle finds that end on its own.
 //!
+//! Each of these is also drawn in GE's private transfer syntax (REQ-ENC-0017): the file transcoded
+//! to it, its Pixel Data values big-endian words, so that the edit property test covers it
+//! without the corpus. And a file with its File Meta Information damaged is edited as a bare data
+//! set too, led by the damaged group (Implicit VR, no Group Length, no Transfer Syntax UID, or its
+//! Group Length wrong), the bare form the reader and the editor find the end of as they do a
+//! Part-10 file's (REQ-PARSE-0007, REQ-DEID-0005).
+//!
 //! The check is `dcmkit-edit-oracle`'s, which does not trust the editor: it walks input and output
 //! with the token reader itself, works out which length fields enclose the edit, and compares the
 //! bytes.
@@ -33,6 +40,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use dcmkit_edit_oracle::{Damage, Draw, Form, damage, is_part10, no_edit, run, run_many};
+use dcmkit_encoding::TransferSyntax;
+use dcmkit_parser::{WriteOptions, read_file, transcode};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -94,6 +103,24 @@ fn file(index: usize) -> Option<Vec<u8>> {
     is_part10(&bytes).then_some(bytes)
 }
 
+/// The Part-10 file `bytes` transcoded to GE's private transfer syntax, Pixel Data values kept as
+/// they are (REQ-ENC-0017); `None` if it cannot be, as an encapsulated file or a directory cannot.
+fn in_ge(bytes: &[u8]) -> Option<Vec<u8>> {
+    let file = read_file(bytes).ok()?;
+    transcode(
+        &file,
+        TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData,
+        WriteOptions::pass_through(),
+    )
+    .ok()
+}
+
+/// File `index` of the pool, in GE's private transfer syntax if `ge`, else as it is.
+fn file_in(index: usize, ge: bool) -> Option<Vec<u8>> {
+    let bytes = file(index)?;
+    if ge { in_ge(&bytes) } else { Some(bytes) }
+}
+
 fn pool_len() -> usize {
     SEEDS.len() + CORPUS.len()
 }
@@ -132,6 +159,18 @@ fn damaged() -> impl Strategy<Value = Damage> {
         Just(Damage::NoGroupLength),
         Just(Damage::Implicit),
         Just(Damage::NoTransferSyntax),
+    ]
+}
+
+/// A form of a file with a damaged File Meta Information: the Part-10 file, or a bare data set led
+/// by the damaged group, its transfer syntax inferred or given.
+fn damaged_form() -> impl Strategy<Value = Form> {
+    prop_oneof![
+        Just(Form::Part10),
+        any::<bool>().prop_map(|given| Form::Bare {
+            keep_meta: true,
+            given
+        }),
     ]
 }
 
@@ -250,22 +289,43 @@ proptest! {
     #[test]
     fn so_it_does_in_a_file_whose_file_meta_information_is_damaged(
         file in any::<Index>(),
+        ge in any::<bool>(),
         damaged in damaged(),
+        form in damaged_form(),
         meta in any::<bool>(),
         draws in prop::collection::vec(draw(), 1..=3),
     ) {
-        // Covers: REQ-PARSE-0014, REQ-DEID-0005
-        let Some(bytes) = self::file(file.index(pool_len())) else {
+        // Covers: REQ-PARSE-0014, REQ-DEID-0005, REQ-PARSE-0007, REQ-ENC-0017
+        let Some(bytes) = self::file_in(file.index(pool_len()), ge) else {
             return Ok(());
         };
         // Only an intact file is damaged so.
         let Some(bytes) = damage(&bytes, damaged) else {
             return Ok(());
         };
-        no_edit(&bytes, Form::Part10).map_err(TestCaseError::fail)?;
+        no_edit(&bytes, form).map_err(TestCaseError::fail)?;
         match draws.as_slice() {
-            [draw] => run(&bytes, Form::Part10, None, meta, draw),
-            draws => run_many(&bytes, Form::Part10, None, meta, draws),
+            [draw] => run(&bytes, form, None, meta, draw),
+            draws => run_many(&bytes, form, None, meta, draws),
+        }
+        .map_err(TestCaseError::fail)?;
+    }
+
+    #[test]
+    fn so_it_does_in_the_private_ge_syntax(
+        file in any::<Index>(),
+        form in prop_oneof![Just(Form::Part10), bare()],
+        injected in any::<Option<u64>>(),
+        meta in prop::bool::weighted(0.2),
+        draws in prop::collection::vec(draw(), 1..=4),
+    ) {
+        // Covers: REQ-PARSE-0014, REQ-PARSE-0007, REQ-ENC-0017
+        let Some(bytes) = self::file_in(file.index(pool_len()), true) else {
+            return Ok(());
+        };
+        match draws.as_slice() {
+            [draw] => run(&bytes, form, injected, meta, draw),
+            draws => run_many(&bytes, form, injected, meta, draws),
         }
         .map_err(TestCaseError::fail)?;
     }
@@ -275,13 +335,42 @@ proptest! {
 fn every_file_comes_back_byte_for_byte_without_edits() {
     // Covers: REQ-PARSE-0014, REQ-PARSE-0007
     for index in 0..pool_len() {
-        let Some(bytes) = file(index) else {
-            continue;
-        };
-        for form in Form::ALL {
-            if let Err(problem) = no_edit(&bytes, form) {
-                panic!("file {index}, {form:?}: {problem}");
+        for ge in [false, true] {
+            let Some(bytes) = file_in(index, ge) else {
+                continue;
+            };
+            for form in Form::ALL {
+                if let Err(problem) = no_edit(&bytes, form) {
+                    panic!("file {index}, GE {ge}, {form:?}: {problem}");
+                }
             }
         }
     }
+}
+
+#[test]
+fn the_generators_reach_the_private_ge_syntax_and_a_bare_form_led_by_a_damaged_meta() {
+    // Covers: REQ-ENC-0017, REQ-DEID-0005
+    let led = Form::Bare {
+        keep_meta: true,
+        given: false,
+    };
+    let mut drawn = 0;
+    for index in 0..SEEDS.len() {
+        let Some(bytes) = file_in(index, true) else {
+            continue;
+        };
+        let file = read_file(&bytes).expect("reads");
+        assert_eq!(
+            file.meta.transfer_syntax(),
+            Some(TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData)
+        );
+        for damaged in Damage::all(-4) {
+            if let Some(damaged) = damage(&bytes, damaged) {
+                no_edit(&damaged, led).expect("taken");
+                drawn += 1;
+            }
+        }
+    }
+    assert!(drawn > 0, "no seed in the private syntax is damaged");
 }
