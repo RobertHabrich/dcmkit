@@ -110,19 +110,23 @@ on a folder outside the repository. It is **manual only**: never in `cargo xtask
 ```sh
 export DCMKIT_LOCAL_CORPUS=/path/to/collection
 cargo xtask corpus scan --local               # draft entries for the files the manifest lacks
-cargo xtask corpus test --local               # check what the manifest lists
+cargo xtask corpus test --local --unreviewed --groups   # the drafts alone, grouped
+cargo xtask corpus review --local --select 'ct/**' --note 'why' --class good   # finish a group
+cargo xtask corpus test --local               # check what the manifest lists: the verdict
 cargo xtask corpus test --dir /other/folder --only parse,validate --jobs 4 --report
 ```
 
 `--dir PATH` names the folder; `--local` takes `$DCMKIT_LOCAL_CORPUS` instead. Either makes the
 run a local one: `$DCMKIT_LOCAL_CORPUS` alone does not, so setting it never changes what a plain
-`cargo xtask corpus test` checks. A local run takes `--parity`, `--report`, `--readable`, `--only`,
+`cargo xtask corpus test` checks. A local run takes `--parity`, `--report`, `--readable`,
+`--unreviewed`, `--groups` or `--groups-all`, `--only`,
 `--jobs N` (how many files are checked at once; default: the machine's parallelism) and a filter as the
 public corpus does; `--interop` is for the public corpus only, and `fetch` is not a local command.
 A file is read whole into memory by the worker that checks it, and the checks hold copies of
 it, so `--jobs` bounds the memory a run needs: about `N` times the largest files. A scan appends
 to the manifest as it is on disk when it finishes, replacing it in one step, so a review begun
-meanwhile is kept; it takes no `--parity`, `--interop` or `--report`.
+meanwhile is kept; it takes no `--parity`, `--interop`, `--report` or an option of `test` or
+`review`.
 Files are checked on threads of one process, each with its own state, so UID relations across
 files, which the public corpus's de-identification run checks, are not checked in a local one;
 what is checked of one file (its de-identification included) is.
@@ -152,6 +156,37 @@ Review each against PS3.x: set `class`, write a `note`, file a genuine fault as 
 (described structurally: see below) and link its entry with `issue = N`, then remove
 `reviewed = false`. Every `test` lists the entries not yet reviewed, apart from the pass/fail
 count; they do not fail the run.
+
+**Review by group.** Drafts come in patterns (one scanner, one export, one fault), so a large
+collection is reviewed a group at a time:
+
+1. `scan`, as above.
+2. `test --unreviewed --groups` while reviewing. **`--unreviewed`** checks the drafts alone (those
+   the filter takes, if one is given); its summary and its "corpus OK" say that only drafts were
+   checked, since a library change can break an entry reviewed earlier. **`--groups`** adds a
+   section after the verdict that groups the drafts the run checked by the top folder of their
+   path, `class`, `transfer_syntax` and the `expect` table as written (the same keys and values,
+   however spaced), the largest first, each with its count, how many of its files failed, one
+   example id, and the validation findings of severity warning or error its files have: the rule
+   and the element path, with every sequence item index folded to `[n]` and the keyword of the
+   element named (a finding about the data set as a whole names its module instead), each with
+   the number of files that have it. The findings are those the run's `validate` check made, so
+   `--only` without `validate` shows none; a group lists 30 findings, `--report` all of them.
+   **`--groups-all`** groups every entry the run checked instead, the drafts first.
+3. **`review --select GLOB --note TEXT [--class good|bad] [--force]`** once a group is reviewed. On
+   every entry not yet reviewed whose `id` or `path` the glob matches, it writes `note` (and
+   `class`, where given) and removes `reviewed = false`; it never touches a reviewed entry, nor
+   any other key (`path` and `sha256` included). It refuses, writing nothing, if a selected entry
+   has a note already (`--force` replaces it), if the glob matches no entry not yet reviewed, or if
+   the result would be no valid manifest (a `good` file that does not read needs an `issue`, which
+   is written by hand), or if an entry's `reviewed = false` shares its line with other keys (an
+   inline table), which is left to a person. The glob matches the whole id or path: `*` any
+   characters but `/`, `?` one but `/`; a `**` that is a whole segment matches any characters,
+   `/` included, at the end, and `**/` any number of whole folders; any other `**` is a `*`, as in
+   gitignore; everything else stands for itself. The manifest is edited in place, its layout and
+   comments kept, but for a comment on the `reviewed = false` line, which goes with the line; it
+   is replaced in one step as a scan does. It prints how many entries it finished.
+4. A full `test`, without `--unreviewed`, is the verdict.
 
 **`test`** prints a summary first (entries checked and failed, files by category, entries not yet
 reviewed) and, under `--report`, the per-file lines after it; failures are listed with their
