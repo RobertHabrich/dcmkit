@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes (conv), and validates files against the IOD of their SOP Class (validate)."
+description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model (conv), and validates files against the IOD of their SOP Class (validate)."
 
 # Argument handling and I/O only: the listing is `dcmkit_object::listing`, the JSON
 # `dcmkit_object::json`, the conversion `dcmkit_parser::transcode`, the validation

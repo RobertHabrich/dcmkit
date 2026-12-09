@@ -21,7 +21,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dcmkit-iod` | IOD, module and macro tables (PS3.3) and SOP Class → IOD mapping (PS3.4), generated from the vendored standard |
 | `crates/dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (PS3.3, PS3.5 §7.4), with findings by rule, severity and tag path, as JSON too |
 | `crates/dcmkit-deid` | De-identification of data sets by the Basic Application Level Confidentiality Profile and its attribute-level options (PS3.15 Annex E), with replacements consistent across a run and the method recorded (CID 7050); the profile's actions (Table E.1-1), the concept names of the Clean Structured Content Option (Table E.3.4-1) and the safe private attributes (Table E.3.10-1), generated from the vendored standard |
-| `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes, `dcmkit validate` validates files against the IOD of their SOP Class |
+| `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model, `dcmkit validate` validates files against the IOD of their SOP Class |
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
@@ -184,6 +184,26 @@ nothing for the other targets. The new file declares this library as its
 implementation and has a zero File Preamble. A bare data set is read only with `--raw`; the
 encapsulated transfer syntaxes are refused, as source and as target, since converting them means
 compressing or decompressing Pixel Data. Nothing is written when reading or converting fails.
+
+`dcmkit conv --from json` writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F)
+instead, the inverse of `dcmkit dump --format json`: a JSON object, or an array of exactly one.
+
+```bash
+cargo run -p dcmkit-cli -- dump --format json in.dcm > in.json
+cargo run -p dcmkit-cli -- conv --from json --ts ImplicitVRLittleEndian in.json out.dcm
+cargo run -p dcmkit-cli -- conv --from json --bulk-data-dir bulk/ in.json out.dcm
+```
+
+Its group 0002 attributes go into the File Meta Information, which the writer completes as for
+any file (PS3.10 §7.1). The transfer syntax is the one `--ts` names, else the document's Transfer
+Syntax UID (0002,0010), else Explicit VR Little Endian. An encapsulated transfer syntax, such as
+`JPEGBaseline8Bit`, is written only when the document's Pixel Data is encapsulated, and an
+uncompressed one only when it is not: nothing is compressed or decompressed. A `BulkDataURI` that
+is a relative reference or a `file:` URI is read from a local file, the whole file being the value,
+resolved against the document's directory or `--bulk-data-dir`; a file outside that directory,
+after `..` and symbolic links, is refused unless `--bulk-data-anywhere`, so that a document from
+elsewhere cannot copy local files such as keys into the file written. Other schemes (`http`,
+`https`), hosts and network shares are refused even then: only local files are read.
 
 `dcmkit validate` validates files against the IOD of their SOP Class (`dcmkit::validate`): the
 presence of attributes by type, the VR, VM and format of each value, and the Enumerated Values
