@@ -1,0 +1,19 @@
+[package]
+name = "dcmkit-test-support"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Test support: the case count of the workspace's property tests, which PROPTEST_CASES raises."
+
+# Not a library to use, and outside the layering of CLAUDE.md: it depends on no dcmkit crate and
+# the crates take it as a dev-dependency only (path-only, like dcmkit-edit-oracle: publishing strips
+# dev-dependencies without a version). `tests/unpublished.rs` keeps it, and the oracle, unpublished.
+
+[dependencies]
+proptest = "1"
+
+[lints]
+workspace = true
