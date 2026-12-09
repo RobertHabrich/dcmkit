@@ -81,7 +81,9 @@ written in the same transfer syntax comes out byte for byte.
 ## Converting between transfer syntaxes
 
 `transcode` converts a file among the uncompressed transfer syntaxes (Implicit and Explicit VR
-Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) without touching its
+Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian, and GE's private
+Implicit VR Little Endian with big-endian Pixel Data, see
+[Reading files](reading.md#ges-private-transfer-syntax)) without touching its
 values (PS3.5 §7.3, Annex A.1 to A.3, A.5). Binary values are swapped for big endian, Group
 Lengths are recomputed, and an element read from Implicit VR gets the VR the dictionary gives it:
 
@@ -124,7 +126,8 @@ assert_eq!(back, implicit);
 With `pass_through`, a conformant file converted from A to B and back to A reproduces its bytes
 if A is Implicit VR Little Endian or neither is (deflated files compared inflated). An explicit-VR
 file taken through Implicit VR and back may lose only the VRs Implicit VR cannot recover: a
-private VR becomes UN, OB Pixel Data OW, SS US. `transcode` refuses
+private VR becomes UN, OB Pixel Data OW, SS US. Converting to or from GE's syntax swaps only the
+Pixel Data value, to and from big-endian words. `transcode` refuses
 with a `TranscodeError` what it cannot convert faithfully: an encapsulated source or target
 (converting those means compressing or decompressing Pixel Data), a DICOMDIR whose byte offsets
 a new encoding would make stale, a sequence Implicit VR could not carry, and values left unread.
