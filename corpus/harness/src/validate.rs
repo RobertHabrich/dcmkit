@@ -335,6 +335,7 @@ mod tests {
                 dcm2json: None,
                 validate: validate.map(|rules| rules.iter().map(|&r| r.to_owned()).collect()),
                 validate_false: None,
+                deid: None,
             },
             reviewed: true,
         }

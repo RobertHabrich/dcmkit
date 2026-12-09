@@ -34,7 +34,7 @@ use crate::check::{self, Outcome};
 use crate::interop::Sink;
 use crate::manifest::{Class, Entry, Expect, Manifest, ParseExpect, ReadMode, SCHEMA};
 use crate::{
-    Checks, Cli, State, Step, Tally, TestOptions, check_entry, fetch, json_trip, roundtrip,
+    Checks, Cli, State, Step, Tally, TestOptions, check_entry, deid, fetch, json_trip, roundtrip,
     validate,
 };
 
@@ -868,6 +868,15 @@ fn draft(dir: &Path, file: &str, sha256: &str, checks: &Checks) -> Result<String
         let rules: Vec<String> = rules.iter().map(|rule| quoted(rule)).collect();
         expect.push(format!("validate = [{}]", rules.join(", ")));
     }
+    if checks.has("deid")
+        && let Some((Some(refused), why)) = deid::refusal(&bytes, read == ReadMode::Raw)
+    {
+        expect.push(format!(
+            "deid = {{ refused = {}, why = {} }}",
+            quoted(refused.name()),
+            quoted(&format!("draft: {why}"))
+        ));
+    }
     let _ = writeln!(text, "reviewed = false");
     let _ = writeln!(text, "expect = {{ {} }}", expect.join(", "));
     Ok(text)
@@ -896,6 +905,7 @@ fn scratch_entry(id: &str, sha256: &str) -> Entry {
             dcm2json: None,
             validate: None,
             validate_false: None,
+            deid: None,
         },
         reviewed: false,
     }
@@ -1119,6 +1129,80 @@ mod tests {
             &options(),
             &checks(),
         )
+    }
+
+    /// A DICOMDIR: a file of Media Storage Directory Storage (PS3.10 §7.1), whose data set holds
+    /// a Directory Record Sequence (0004,1220) of the Basic Directory IOD (PS3.3 §F.3).
+    fn dicomdir() -> Vec<u8> {
+        let mut meta = Dataset::new();
+        meta.set_uid(
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            uids::MEDIA_STORAGE_DIRECTORY_STORAGE,
+        )
+        .expect("uid");
+        meta.set_uid(
+            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+            "1.2.826.0.1.3680043.2.1125.388.1",
+        )
+        .expect("uid");
+        let mut set = Dataset::new();
+        set.set_str(tags::FILE_SET_ID, "SET1").expect("id");
+        set.set_sequence(tags::DIRECTORY_RECORD_SEQUENCE, Vec::new())
+            .expect("sequence");
+        let file = DicomFile::new(FileMeta::new(meta), set);
+        write_file(
+            &file,
+            TransferSyntax::ExplicitVrLittleEndian,
+            WriteOptions::new(),
+        )
+        .expect("a file")
+    }
+
+    /// `scan` drafts the refusal of a file the de-identification refuses, which then passes as
+    /// listed; unlisted it fails, and a file listed as refused that is de-identified fails too.
+    #[test]
+    fn an_expected_refusal_is_drafted_and_checked() {
+        let folder = collection("refusal");
+        folder.write("DICOMDIR", &dicomdir());
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let text = folder.manifest().replace("reviewed = false\n", "");
+        assert!(
+            text.contains("deid = { refused = \"Directory\", why = \"draft: "),
+            "{text}"
+        );
+        let manifest = Manifest::parse(&text, true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        assert_eq!(run.failures, Vec::<(String, Vec<String>)>::new());
+
+        let mut manifest = Manifest::parse(&text, true).expect("valid");
+        let index = |manifest: &Manifest, path: &str| {
+            manifest
+                .files
+                .iter()
+                .position(|entry| entry.path == path)
+                .expect("listed")
+        };
+        let directory = index(&manifest, "DICOMDIR");
+        let refusal = manifest.files[directory].expect.deid.take();
+        let file = index(&manifest, "a.dcm");
+        manifest.files[file].expect.deid = refusal;
+        let (run, _) = run_again(&folder.0, &manifest);
+        let failed = |id: &str, problem: &str| {
+            run.failures
+                .iter()
+                .any(|(failed, problems)| failed == id && problems[0].contains(problem))
+        };
+        assert!(
+            failed("DICOMDIR", "refused, not as listed"),
+            "{:?}",
+            run.failures
+        );
+        assert!(
+            failed("a.dcm", "listed as refused (Directory), yet de-identified"),
+            "{:?}",
+            run.failures
+        );
+        assert_eq!(run.failures.len(), 2, "{:?}", run.failures);
     }
 
     #[test]
@@ -1355,7 +1439,7 @@ mod tests {
     fn a_local_manifest_has_no_sources_and_stays_in_its_folder() {
         let entry = |path: &str| {
             format!(
-                "schema = 6\n[[file]]\nid = \"x\"\npath = {path}\nsha256 = \"{}\"\nclass = \"bad\"\n\
+                "schema = 7\n[[file]]\nid = \"x\"\npath = {path}\nsha256 = \"{}\"\nclass = \"bad\"\n\
                  expect = {{ parse = {{ error = \"MissingMagic\" }} }}\n",
                 "a".repeat(64)
             )
@@ -1367,7 +1451,7 @@ mod tests {
         }
         let with_source = format!(
             "{}[sources.s]\nurl = \"u\"\nterms = \"t\"\n",
-            "schema = 6\n"
+            "schema = 7\n"
         );
         assert!(Manifest::parse(&with_source, true).is_err());
         // The public manifest takes no draft.
@@ -1391,13 +1475,13 @@ mod tests {
         let scanned = super::scan_dir_with(&folder.0, 2, &all, || {
             // A review of the manifest, begun after the scan read it.
             let path = folder.0.join(MANIFEST);
-            std::fs::write(&path, "schema = 6\n# edited meanwhile\n").expect("written");
+            std::fs::write(&path, "schema = 7\n# edited meanwhile\n").expect("written");
         })
         .expect("scans");
         assert_eq!(scanned.added.len(), 4);
         let text = folder.manifest();
         assert!(
-            text.starts_with("schema = 6\n# edited meanwhile\n"),
+            text.starts_with("schema = 7\n# edited meanwhile\n"),
             "{text}"
         );
         assert!(!folder.0.join("manifest.toml.tmp").exists());
@@ -1655,7 +1739,7 @@ mod tests {
             )
         };
         let text = format!(
-            "schema = 6\n{}{}{}",
+            "schema = 7\n{}{}{}",
             entry("a", "{ parse = { error = \"MissingMagic\" } }"),
             entry("b", "{parse={error=\"MissingMagic\"}}"),
             entry("c", "{ parse = { error = \"Other\" } }"),
@@ -1828,7 +1912,7 @@ mod tests {
         let folder = Folder::new("review-inline");
         let hash = "a".repeat(64);
         let text = format!(
-            "schema = 6\nfile = [\n  {{ id = \"x\", path = \"x\", sha256 = \"{hash}\", class = \"bad\", \
+            "schema = 7\nfile = [\n  {{ id = \"x\", path = \"x\", sha256 = \"{hash}\", class = \"bad\", \
              reviewed = false, expect = {{ parse = {{ error = \"MissingMagic\" }} }} }},\n]\n"
         );
         Manifest::parse(&text, true).expect("valid");

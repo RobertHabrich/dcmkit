@@ -340,11 +340,13 @@ given the one the reader infers, as for the edits). Of each output:
 Where Content Items were removed, the items left are paired with their originals in order, by
 their Relationship Type, Value Type and concept name, which no row of Table E.1-1 changes.
 
-A refusal passes only for a file `REFUSED` in `corpus/harness/src/deid.rs` lists, with the
-`DeidError` variant and the reason: the DICOMDIRs, which are rebuilt from the de-identified files
-rather than de-identified; files that reading stops in at a defect, whose rest the edit would
-copy unseen; and files the edit does not take (a bare data set whose encoding does not infer, or
-is no encoding of PS3.5). A listed file that is de-identified fails, so the list stays current.
+A refusal passes only for a file whose manifest entry states it, `expect.deid = { refused =
+"<DeidError variant>", why = "…" }`, in both runs, the public corpus and a local collection alike.
+In the public corpus they are the DICOMDIRs, which are rebuilt from the de-identified files
+rather than de-identified (PS3.15 §E.1.1); files that reading stops in at a defect, whose rest
+the edit would copy unseen; and files the edit does not take (a bare data set whose encoding does
+not infer, or is no encoding of PS3.5). A refusal by another variant fails, and so does a listed
+file that is de-identified, so the manifest stays current.
 
 ## Validation categories
 
