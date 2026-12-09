@@ -64,6 +64,13 @@
 //!   - `has a Value`, `is present and has a Value`, `is present with a Value`, `is non-zero
 //!     length`, `is not zero length`, `is non-null`: the attribute is present with a value,
 //!     false when it is absent; `is empty`: present without a value, unknown when it is absent;
+//!   - of a sequence, its items counted ([Items and frames](#items-and-frames)): `has more than
+//!     one Item`, `has multiple Items`, `contains multiple Items`, `is present and contains more
+//!     than one Item`, which are false when the sequence is absent, and `is not present or has
+//!     zero Items`; and, as a clause of their own, `there is more than one Item in <Name>
+//!     (gggg,eeee)` and `the number of Items in <Name> (gggg,eeee) is greater than <n>`;
+//!   - after `is [not] present` and its kin, `in this Sequence Item`, `in this Item` or `in this
+//!     Item of the <Name> (gggg,eeee)`: the attribute of the item the condition is in;
 //! - `<values>` is a list, `A`, `A or B`, `A, B or C`, `A, B, or C`, optionally after "either",
 //!   of values, each a code of capital letters, digits, `_` and single spaces, optionally in
 //!   quotes (`"01"`) and followed by its meaning in parentheses (`DF (Digitized Film)`), or a UID
@@ -186,6 +193,41 @@
 //! [`Modules`] knows of it: [`presence`](crate::presence) has a Mandatory module present, and a
 //! Conditional or User Option one present or absent by whether it counts as present.
 //!
+//! # Items and frames
+//! A condition in the items of a sequence knows where its item is ([`Context::item`]): the
+//! sequence it is of, its index, and the sequence's item count; and one in the functional groups
+//! of a multi-frame image knows the groups of its frame ([`Context::frame`]).
+//! - A count is of the sequence at the level of the condition ([Levels](#levels)); it is unknown
+//!   where the attribute is no sequence, or its level is not known. A sequence that is not there
+//!   has no items. A count of another Instance's sequence ("the referenced plan has more than
+//!   one Fraction Group Sequence (300A,0070) Item") is not read, nor is a count with other
+//!   clauses in prose after it ("… Item in X (gggg,eeee), and image is a Multi-frame Image"),
+//!   which the clause read could not be told from.
+//! - `<Name> (gggg,eeee) is [not] present in this Sequence Item` is evaluated on the item the
+//!   condition is in, where the attribute is one of the item's rows; with `of the <Name>
+//!   (gggg,eeee)`, only where the item is one of that sequence. At the top level, which is no
+//!   item, or in the item of another sequence, it is unknown.
+//! - `Required for first Item of <Name> [(gggg,eeee)], or if <words> changes during Beam` is
+//!   true at the first item of that sequence (the sequence by its tag, or by its name where one
+//!   attribute of the data dictionary has it), and otherwise as unknown as the change, which is a
+//!   clause not read: "or" with a clause not read ([Clauses not read](#clauses-not-read)). It is
+//!   read only where the words are one attribute's name or a few words: not where more clauses
+//!   follow the change, which a joint may bind to either side. `Required for all but the last
+//!   Item in this Sequence and for the last Item if <clauses>` is true for an item that is not the
+//!   last, and where the item is the last, as the clauses.
+//! - `<Name> (gggg,eeee) Value <n> of this Frame`, of Frame Type (0008,9007) or Image Type
+//!   (0008,0008) only. The Frame Type is the one of the functional groups of the frame (PS3.3
+//!   §C.7.6.16.1.1): of its item of the Per-Frame Functional Groups Sequence and of the one
+//!   item of the Shared Functional Groups Sequence, in the one functional group sequence whose
+//!   one item has it. A functional group is in one of the two sequences, not both; so where more
+//!   than one group has it, or a group has more than one item with it, or none does, it is
+//!   unknown which holds the frame's value, and so is the clause. Among the shared groups, which
+//!   are every frame's, it is read only where the shared groups have a Frame Type; the
+//!   per-frame ones may differ. The Image Type has one value for the instance, which every frame
+//!   has, so "Image Type Value 1 of this Frame" is read where the condition is in a frame's
+//!   groups, and is unknown elsewhere (in an attribute of the module at the top level, there is
+//!   no frame).
+//!
 //! # The conditions read by their text
 //! - The by-value condition of the Document Relationship Macro (PS3.3 Table C.17-6), "if the
 //!   Target Content Item is included by-value in the Source Content Item. The Macro shall not
@@ -271,6 +313,46 @@ const WHOLE_TESTS: &[(&str, Test<'static>)] = &[
     (" is not zero length", Test::HasValue),
     (" is non-null", Test::HasValue),
     (" is empty", Test::NoValue),
+    (
+        " has more than one Item",
+        Test::Items {
+            op: Op::Gt,
+            number: 1,
+            absent: Truth::False,
+        },
+    ),
+    (
+        " has multiple Items",
+        Test::Items {
+            op: Op::Gt,
+            number: 1,
+            absent: Truth::False,
+        },
+    ),
+    (
+        " contains multiple Items",
+        Test::Items {
+            op: Op::Gt,
+            number: 1,
+            absent: Truth::False,
+        },
+    ),
+    (
+        " is present and contains more than one Item",
+        Test::Items {
+            op: Op::Gt,
+            number: 1,
+            absent: Truth::False,
+        },
+    ),
+    (
+        " is not present or has zero Items",
+        Test::Items {
+            op: Op::Eq,
+            number: 0,
+            absent: Truth::True,
+        },
+    ),
     (
         " is non-zero",
         Test::Compare {
@@ -488,6 +570,64 @@ pub(crate) struct Context<'x, 'a> {
     /// given: `None` for a name no attribute of the level has, or more than one does, or when
     /// the level is not known.
     pub(crate) named: &'x dyn Fn(&str) -> Option<Tag>,
+    /// Where `here` is among the items of its sequence: `None` when it is not a sequence item
+    /// (the top level), or the position is not known.
+    pub(crate) item: Option<ItemPosition>,
+    /// The functional groups of the frame `here` is in: `None` when it is not in the groups of a
+    /// frame.
+    pub(crate) frame: Option<FrameGroups<'x, 'a>>,
+}
+
+/// Where a sequence item is: the sequence it is of, its place, and how many items the sequence
+/// has (see [Items and frames](self#items-and-frames)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ItemPosition {
+    /// The tag of the sequence.
+    pub(crate) sequence: Tag,
+    /// The item's index, from 0.
+    pub(crate) index: usize,
+    /// The number of items of the sequence.
+    pub(crate) count: usize,
+}
+
+/// The functional groups of one frame of a multi-frame image (PS3.3 §C.7.6.16.1.1): the item of
+/// the Per-Frame Functional Groups Sequence (5200,9230) of the frame, if the evaluation is in it,
+/// and the item of the Shared Functional Groups Sequence (5200,9229), if there is one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FrameGroups<'x, 'a> {
+    /// The frame's own item of the Per-Frame Functional Groups Sequence; `None` where the
+    /// evaluation is in the Shared Functional Groups Sequence, which is every frame's.
+    pub(crate) per_frame: Option<&'x Dataset<'a>>,
+    /// The item of the Shared Functional Groups Sequence, if the sequence has one item.
+    pub(crate) shared: Option<&'x Dataset<'a>>,
+}
+
+impl<'x, 'a> FrameGroups<'x, 'a> {
+    /// The item that holds the attribute `tag` for the frame: the item of the one functional
+    /// group sequence of the frame whose item has it. A functional group is in the Shared or the
+    /// Per-Frame Functional Groups Sequence, not both (PS3.3 §C.7.6.16.1.1), and has one item;
+    /// `None` where no group has the attribute, or more than one, or a group has more than one
+    /// item: it is then not known which holds the frame's value.
+    fn holder(&self, tag: Tag) -> Option<&'x Dataset<'a>> {
+        let mut found = None;
+        for groups in [self.per_frame, self.shared].into_iter().flatten() {
+            for element in groups {
+                let Some(items) = element.items() else {
+                    continue;
+                };
+                for item in items {
+                    if item.get(tag).is_none() {
+                        continue;
+                    }
+                    if found.is_some() || items.len() != 1 {
+                        return None;
+                    }
+                    found = Some(item);
+                }
+            }
+        }
+        found
+    }
 }
 
 impl<'x, 'a> Context<'x, 'a> {
@@ -521,10 +661,25 @@ enum Expression<'c> {
     Clause(Subject<'c>, Test<'c>),
     /// A clause not read ([Clauses not read](self#clauses-not-read)): unknown.
     Unread,
+    /// The item the condition is evaluated on is the first, the last, or not the last, of the
+    /// sequence given by its tag, or of the item's own sequence ([Items and
+    /// frames](self#items-and-frames)).
+    Item(Option<Tag>, Place),
     /// Every one holds.
     All(Vec<Expression<'c>>),
     /// One holds.
     Any(Vec<Expression<'c>>),
+}
+
+/// Which item of a sequence the item of a condition is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// The first.
+    First,
+    /// The last.
+    Last,
+    /// Any but the last.
+    NotLast,
 }
 
 /// What a clause is about.
@@ -561,6 +716,11 @@ enum At<'c> {
     Within(Tag),
     /// At the top level of the module.
     Module(ModuleRef<'c>),
+    /// In the item the condition is evaluated on, which is an item of the sequence given, if
+    /// any (`in this Sequence Item`, `in this Item of the <Name> (gggg,eeee)`).
+    Here(Option<Tag>),
+    /// Of the frame the condition is evaluated for ("Value 1 of this Frame").
+    Frame,
 }
 
 /// What a clause tests of its subject.
@@ -587,6 +747,9 @@ enum Test<'c> {
     /// Its number compared with `number` by `op`; `absent` is the truth when the attribute is
     /// absent.
     Compare { op: Op, number: i128, absent: Truth },
+    /// The number of items of the sequence compared with `number` by `op`; `absent` is the truth
+    /// when the sequence is absent.
+    Items { op: Op, number: i128, absent: Truth },
 }
 
 /// A comparison of numbers.
@@ -600,6 +763,18 @@ enum Op {
     Gt,
     /// Less than.
     Lt,
+}
+
+impl Op {
+    /// Whether `left` compares with `right` by the operator.
+    fn holds(self, left: i128, right: i128) -> bool {
+        match self {
+            Self::Eq => left == right,
+            Self::Ne => left != right,
+            Self::Gt => left > right,
+            Self::Lt => left < right,
+        }
+    }
 }
 
 /// A value a clause compares with.
@@ -626,6 +801,17 @@ impl Expression<'_> {
         match self {
             Self::Always => Truth::True,
             Self::Unread => Truth::Unknown,
+            Self::Item(of, place) => match context.item {
+                Some(item) if of.is_none_or(|sequence| sequence == item.sequence) => {
+                    let last = item.index.saturating_add(1) == item.count;
+                    match place {
+                        Place::First => (item.index == 0).into(),
+                        Place::Last => last.into(),
+                        Place::NotLast => (!last).into(),
+                    }
+                }
+                _ => Truth::Unknown,
+            },
             Self::All(all) => all
                 .iter()
                 .fold(Truth::True, |truth, one| truth.and(one.evaluate(context))),
@@ -654,6 +840,31 @@ impl Expression<'_> {
                     items.iter().fold(Truth::False, |truth, item| {
                         truth.or(test.evaluate(item, *tag, *index))
                     })
+                }
+                At::Here(of) => match context.item {
+                    // The attribute is one of the item's rows: its absence is the item's.
+                    Some(item)
+                        if of.is_none_or(|sequence| sequence == item.sequence)
+                            && (context.is_of_level)(*tag) =>
+                    {
+                        test.evaluate(context.here, *tag, *index)
+                    }
+                    _ => Truth::Unknown,
+                },
+                At::Frame => {
+                    let Some(frame) = context.frame else {
+                        return Truth::Unknown;
+                    };
+                    if *tag == tags::IMAGE_TYPE {
+                        // There is one Image Type, of the instance, which every frame has.
+                        context
+                            .level(*tag, At::Root)
+                            .map_or(Truth::Unknown, |level| test.evaluate(level, *tag, *index))
+                    } else {
+                        frame
+                            .holder(*tag)
+                            .map_or(Truth::Unknown, |item| test.evaluate(item, *tag, *index))
+                    }
                 }
                 _ => context
                     .level(*tag, *at)
@@ -696,6 +907,12 @@ impl Test<'_> {
                     Chosen::Unknown => Truth::Unknown,
                 })
             }
+            Self::Items { op, number, absent } => element.map_or(*absent, |element| {
+                element.items().map_or(Truth::Unknown, |items| {
+                    let count = i128::try_from(items.len()).unwrap_or(i128::MAX);
+                    op.holds(count, *number).into()
+                })
+            }),
         }
     }
 }
@@ -728,6 +945,8 @@ pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
             let tag = found.next()?.tag;
             found.next().is_none().then_some(tag)
         },
+        item: None,
+        frame: None,
     };
     read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
 }
@@ -765,11 +984,76 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
     if sentence.contains(". ") || sentence.ends_with('.') {
         return None;
     }
+    if let Some(expression) = by_item(sentence) {
+        return Some(Condition {
+            expression,
+            may_be_present_otherwise,
+        });
+    }
     let clauses = LEADS.iter().find_map(|lead| sentence.strip_prefix(lead))?;
     Some(Condition {
         expression: expression(clauses)?,
         may_be_present_otherwise,
     })
+}
+
+/// The condition `sentence` is where it is by the place of the item among those of its sequence
+/// ([Items and frames](self#items-and-frames)):
+/// - `Required for first Item of <Name> [(gggg,eeee)], or if <words> changes during Beam`, the
+///   first item of the sequence or a change the evaluator does not read;
+/// - `Required for all but the last Item in this Sequence and for the last Item if <clauses>`.
+fn by_item(sentence: &str) -> Option<Expression<'_>> {
+    if let Some(rest) = sentence
+        .strip_prefix("Required for first Item of ")
+        .or_else(|| sentence.strip_prefix("Required for first Item in "))
+    {
+        let (sequence, after) = if let Some(found) = named_tag(rest) {
+            found
+        } else {
+            // A name without its tag, which is one of a sequence in the data dictionary.
+            let end = rest.find(", or if ")?;
+            let name = rest.get(..end)?;
+            let mut found = dcmkit_dictionary::entries()
+                .iter()
+                .filter(|entry| entry.name == name);
+            let tag = found.next()?.tag;
+            if found.next().is_some() {
+                return None;
+            }
+            (tag, rest.get(end..)?)
+        };
+        let change = after.strip_prefix(", or if ")?;
+        let words = change
+            .strip_suffix(" changes during Beam")
+            .or_else(|| change.strip_suffix(" change during Beam"))?;
+        // One attribute, or a few words of one: no joint, list or other clause.
+        let plain = !words.is_empty()
+            && words
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '/'))
+            && !words.split(' ').any(|word| {
+                matches!(
+                    word,
+                    "and" | "or" | "if" | "but" | "not" | "nor" | "when" | "unless" | "except"
+                )
+            });
+        return plain.then(|| {
+            Expression::Any(vec![
+                Expression::Item(Some(sequence), Place::First),
+                Expression::Unread,
+            ])
+        });
+    }
+    let clauses = sentence.strip_prefix(
+        "Required for all but the last Item in this Sequence and for the last Item if ",
+    )?;
+    Some(Expression::Any(vec![
+        Expression::Item(None, Place::NotLast),
+        Expression::All(vec![
+            Expression::Item(None, Place::Last),
+            expression(clauses)?,
+        ]),
+    ]))
 }
 
 /// `text` without the sentences at its end that refer elsewhere, each starting "See ", its last
@@ -1205,6 +1489,9 @@ fn continuation(text: &str) -> Option<(Index, &str)> {
 
 /// The part that `segment` is, the subject of the part before being `previous`.
 fn part<'c>(segment: &'c str, previous: Option<Subject<'c>>) -> Option<Part<'c>> {
+    if let Some(clause) = item_count(segment) {
+        return Some(clause);
+    }
     let (subject, rest) = match (subject(segment), previous) {
         (Some(found), _) => found,
         (
@@ -1220,6 +1507,7 @@ fn part<'c>(segment: &'c str, previous: Option<Subject<'c>>) -> Option<Part<'c>>
         }
         (None, _) => return None,
     };
+    let (subject, rest) = this_item(subject, rest)?;
     if rest.is_empty() {
         return Some(Part::Subject(subject));
     }
@@ -1256,6 +1544,81 @@ fn part<'c>(segment: &'c str, previous: Option<Subject<'c>>) -> Option<Part<'c>>
     Some(Part::Clause(subject, test))
 }
 
+/// A clause that counts the items of a sequence in words of its own, that is not a test of a
+/// subject: `there is more than one Item in <Name> (gggg,eeee)`, `the number of Items in <Name>
+/// (gggg,eeee) is greater than <n>`.
+fn item_count(segment: &str) -> Option<Part<'_>> {
+    let (tag, test) = if let Some(rest) = segment.strip_prefix("there is more than one Item in ") {
+        let (tag, after) = named_tag(rest)?;
+        if !after.is_empty() {
+            return None;
+        }
+        (
+            tag,
+            Test::Items {
+                op: Op::Gt,
+                number: 1,
+                absent: Truth::False,
+            },
+        )
+    } else if let Some(rest) = segment.strip_prefix("the number of Items in ") {
+        let (tag, after) = named_tag(rest)?;
+        let number = number(after.strip_prefix(" is greater than ")?)?;
+        (
+            tag,
+            Test::Items {
+                op: Op::Gt,
+                number,
+                absent: Truth::False,
+            },
+        )
+    } else {
+        return None;
+    };
+    let subject = Subject::Attribute {
+        tag,
+        index: Index::One,
+        at: At::Level,
+    };
+    Some(Part::Clause(subject, test))
+}
+
+/// The subject placed in the item of the condition, where `rest`, what follows it, ends in `in
+/// this Sequence Item`, `in this Item` or `in this Item of the <Name> (gggg,eeee)` after a test of
+/// presence or absence; the subject and the rest unchanged for any other.
+fn this_item<'c>(subject: Subject<'c>, rest: &'c str) -> Option<(Subject<'c>, &'c str)> {
+    let Some(at) = rest.rfind(" in this ") else {
+        return Some((subject, rest));
+    };
+    let (head, tail) = (rest.get(..at)?, rest.get(at + " in this ".len()..)?);
+    let of = if tail == "Sequence Item" || tail == "Item" {
+        None
+    } else if let Some((sequence, "")) = tail.strip_prefix("Item of the ").and_then(named_tag) {
+        Some(sequence)
+    } else {
+        return Some((subject, rest));
+    };
+    let Subject::Attribute {
+        tag,
+        index: Index::One,
+        at: At::Level,
+    } = subject
+    else {
+        return None;
+    };
+    match test(head)? {
+        (Test::Present | Test::Absent, false) => Some((
+            Subject::Attribute {
+                tag,
+                index: Index::One,
+                at: At::Here(of),
+            },
+            head,
+        )),
+        _ => None,
+    }
+}
+
 /// Whether `test` of `subject` may mean more than one thing, so that it is not read: "any value
 /// is not A", which may mean that one value is not A or that none is; and, within a sequence,
 /// whose test holds when it holds on an item, a test that is negative or about absence, which
@@ -1271,6 +1634,10 @@ fn ambiguous(subject: &Subject<'_>, test: &Test<'_>) -> bool {
         Test::Absent
             | Test::NoValue
             | Test::Values {
+                absent: Truth::True,
+                ..
+            }
+            | Test::Items {
                 absent: Truth::True,
                 ..
             }
@@ -1420,6 +1787,13 @@ fn attribute(text: &str) -> Option<(Subject<'_>, &str)> {
         }
     }
     let (at, after) = place(after)?;
+    // "of this Frame" is read for the two attributes that carry the types of a frame, and for
+    // one of their values.
+    if at == At::Frame
+        && !(matches!(index, Index::Nth(_)) && [tags::FRAME_TYPE, tags::IMAGE_TYPE].contains(&tag))
+    {
+        return None;
+    }
     Some((Subject::Attribute { tag, index, at }, after))
 }
 
@@ -1432,6 +1806,9 @@ fn place(text: &str) -> Option<(At<'_>, &str)> {
         if let Some(rest) = text.strip_prefix(root) {
             return Some((At::Root, rest));
         }
+    }
+    if let Some(rest) = text.strip_prefix(" of this Frame") {
+        return Some((At::Frame, rest));
     }
     if let Some(rest) = text
         .strip_prefix(" within the ")
@@ -2592,8 +2969,8 @@ mod tests {
             "Required if Acquisition Device Sequence (3002,0117) is present and Value 1 of Image \
              Type (0008,0008) has the Value ORIGINAL or the current Instance was derived from \
              one.",
-            "Required if Image Type (0008,0008) Value 1 of this Frame is ORIGINAL or MIXED and \
-             Graphic Filled (0070,0024) is N.",
+            "Required if Image Type (0008,0008) Value 1 of the current Frame is ORIGINAL or \
+             MIXED and Graphic Filled (0070,0024) is N.",
             "Required if Graphic Filled (0070,0024) is Y or the graphic is drawn and shaded.",
             // A word that may reach past it, a comma, a semicolon, a colon.
             "Required if Graphic Filled (0070,0024) is Y or Shadow Style (0070,0244) is drawn \
@@ -3082,6 +3459,8 @@ mod tests {
                     let first = named.next()?;
                     named.next().is_none().then_some(first)
                 },
+                item: None,
+                frame: None,
             };
             read(condition).map_or(Truth::Unknown, |c| c.evaluate(&context))
         }
@@ -3707,6 +4086,14 @@ mod tests {
                 },
                 _,
             ) => "elsewhere",
+            (
+                Subject::Attribute {
+                    at: At::Here(_), ..
+                },
+                _,
+            ) => "this item",
+            (Subject::Attribute { at: At::Frame, .. }, _) => "this frame",
+            (_, Test::Items { .. }) => "item count",
             (_, Test::Present) => "present",
             (_, Test::Absent) => "absent",
             (_, Test::HasValue | Test::NoValue) => "has a value",
@@ -3763,7 +4150,7 @@ mod tests {
             match expression {
                 Expression::Unread => true,
                 Expression::All(all) | Expression::Any(all) => all.iter().any(partial),
-                Expression::Always | Expression::Clause(..) => false,
+                Expression::Always | Expression::Clause(..) | Expression::Item(..) => false,
             }
         }
 
@@ -3777,6 +4164,7 @@ mod tests {
                 // A clause not read alone is never read: the text needs a clause read.
                 None | Some(Expression::Unread) => "unknown",
                 Some(Expression::Always) => "policy",
+                Some(Expression::Item(..)) => "item place",
                 Some(Expression::Clause(subject, test)) => clause(&subject, &test),
                 Some(expression @ Expression::All(_)) if partial(&expression) => "partly and",
                 Some(expression @ Expression::Any(_)) if partial(&expression) => "partly or",
@@ -3800,12 +4188,14 @@ mod tests {
             (("attribute", "tag"), 19),
             (("attribute", "contains an item"), 23),
             (("attribute", "elsewhere"), 4),
+            (("attribute", "item count"), 4),
+            (("attribute", "this item"), 2),
             (("attribute", "module"), 1),
-            (("attribute", "and"), 114),
-            (("attribute", "or"), 24),
-            (("attribute", "partly and"), 21),
-            (("attribute", "partly or"), 3),
-            (("attribute", "unknown"), 506),
+            (("attribute", "and"), 117),
+            (("attribute", "or"), 27),
+            (("attribute", "partly and"), 19),
+            (("attribute", "partly or"), 28),
+            (("attribute", "unknown"), 471),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -3829,5 +4219,361 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(counts, expected);
+    }
+
+    /// What `condition` gives in `here`, an item of the sequence `item` says, in `root`, with the
+    /// attributes of `here` all of its level, and the groups of the frame `frame`.
+    fn in_item(
+        condition: &str,
+        here: &Dataset<'_>,
+        root: &Dataset<'_>,
+        item: Option<ItemPosition>,
+        frame: Option<FrameGroups<'_, '_>>,
+    ) -> Truth {
+        /// No module known.
+        struct NoModules;
+        impl Modules for NoModules {
+            fn present(&self, _: ModuleRef<'_>) -> Truth {
+                Truth::Unknown
+            }
+            fn lists(&self, _: ModuleRef<'_>, _: Tag) -> bool {
+                false
+            }
+        }
+        let context = Context {
+            here,
+            is_of_level: &|tag| tag != tags::IMAGE_TYPE && tag != tags::SOP_CLASS_UID,
+            root,
+            is_top_level: &|tag| tag == tags::IMAGE_TYPE || tag == tags::SOP_CLASS_UID,
+            modules: &NoModules,
+            named: &|_| None,
+            item,
+            frame,
+        };
+        read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
+    }
+
+    /// A sequence of `n` items without attributes.
+    fn items(tag: Tag, n: usize) -> DataElement<'static> {
+        DataElement::sequence(tag, (0..n).map(|_| Dataset::new()).collect())
+    }
+
+    #[test]
+    fn the_number_of_items_of_a_sequence_is_read() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8.8.1-1 style conditions: "has more than one Item", "is present and
+        // contains more than one Item", "the number of Items in … is greater than 1", and "is not
+        // present or has zero Items".
+        let more = [
+            "Required if Prescription Overview Sequence (300C,0114) has more than one Item. May \
+             be present otherwise.",
+            "Required when Prescription Overview Sequence (300C,0114) is present and contains \
+             more than one Item.",
+            "Required if the number of Items in Prescription Overview Sequence (300C,0114) is \
+             greater than 1.",
+            "Required if Prescription Overview Sequence (300C,0114) has multiple Items.",
+        ];
+        let sequence = |n: Option<usize>| {
+            let mut data = Dataset::new();
+            if let Some(n) = n {
+                data.insert(items(tags::PRESCRIPTION_OVERVIEW_SEQUENCE, n));
+            }
+            data
+        };
+        for condition in more {
+            assert_eq!(evaluate(condition, &sequence(Some(2))), Truth::True);
+            assert_eq!(evaluate(condition, &sequence(Some(1))), Truth::False);
+            assert_eq!(evaluate(condition, &sequence(Some(0))), Truth::False);
+            // Absent, it has no Items.
+            assert_eq!(evaluate(condition, &sequence(None)), Truth::False);
+        }
+        let none = "Required if Prescription Overview Sequence (300C,0114) is not present or has \
+                    zero Items. May be present otherwise.";
+        assert_eq!(evaluate(none, &sequence(None)), Truth::True);
+        assert_eq!(evaluate(none, &sequence(Some(0))), Truth::True);
+        assert_eq!(evaluate(none, &sequence(Some(1))), Truth::False);
+        // Not a sequence: not known.
+        let not_sequence = dataset(&[(tags::PRESCRIPTION_OVERVIEW_SEQUENCE, Vr::Lo, b"A ")]);
+        assert_eq!(evaluate(more[0], &not_sequence), Truth::Unknown);
+        // Where the count is that of an Instance other than this, or prose that the count may
+        // not be the whole of is part of the text, nothing is read.
+        for condition in [
+            "Required if the referenced plan has more than one Fraction Group Sequence (300A,0070) \
+             Item.",
+            "Required if there is more than one Item in Exposure Sequence (3002,0030), and image is \
+             a Multi-frame Image.",
+            "Required if Prescription Overview Sequence (300C,0114) has more than one Item in the \
+             referenced plan.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+        }
+    }
+
+    #[test]
+    fn an_attribute_in_this_item_is_read_in_the_item_the_condition_is_in() {
+        // Covers: REQ-VAL-0003
+        let present = "Required if Encapsulated Document (0042,0011) is present in this Sequence \
+                       Item.";
+        let absent = "Required if Encapsulated Document (0042,0011) is not present in this Item.";
+        let of = "Required if Frame of Reference UID (0020,0052) is present in this Item of the \
+                  Fiducial Set Sequence (0070,031C). Shall not be present otherwise.";
+        let root = Dataset::new();
+        let with = dataset(&[(tags::ENCAPSULATED_DOCUMENT, Vr::Ob, b"ab")]);
+        let without = Dataset::new();
+        let position = |sequence: Tag| {
+            Some(ItemPosition {
+                sequence,
+                index: 0,
+                count: 1,
+            })
+        };
+        let any = position(tags::CONTENT_SEQUENCE);
+        assert_eq!(in_item(present, &with, &root, any, None), Truth::True);
+        assert_eq!(in_item(present, &without, &root, any, None), Truth::False);
+        assert_eq!(in_item(absent, &with, &root, any, None), Truth::False);
+        assert_eq!(in_item(absent, &without, &root, any, None), Truth::True);
+        // At the top level, no item: the clause says nothing.
+        assert_eq!(in_item(present, &with, &root, None, None), Truth::Unknown);
+        assert_eq!(in_item(absent, &without, &root, None, None), Truth::Unknown);
+        // "of the Fiducial Set Sequence": only in an item of that sequence.
+        let reference = dataset(&[(tags::FRAME_OF_REFERENCE_UID, Vr::Ui, b"1.2.3\0")]);
+        let fiducial = position(tags::FIDUCIAL_SET_SEQUENCE);
+        assert_eq!(in_item(of, &reference, &root, fiducial, None), Truth::True);
+        assert_eq!(in_item(of, &without, &root, fiducial, None), Truth::False);
+        assert_eq!(in_item(of, &reference, &root, any, None), Truth::Unknown);
+        // Another item too ("nor in the containing … Item"), or a test but of presence: not read.
+        for condition in [
+            "Required if Encapsulated Document (0042,0011) is not present in this Sequence Item \
+             nor in the containing Track Set Sequence (0066,0101) Item.",
+            "Required if Encapsulated Document (0042,0011) is ABC in this Sequence Item.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+        }
+    }
+
+    #[test]
+    fn the_place_of_an_item_among_its_sequence_is_read() {
+        // Covers: REQ-VAL-0003
+        let first = "Required for first Item of Control Point Sequence (300A,0111), or if Gantry \
+                     Angle changes during Beam.";
+        let untagged = "Required for first Item in Control Point Sequence, or if Snout Position \
+                        changes during Beam.";
+        let here = Dataset::new();
+        let at = |sequence: Tag, index: usize, count: usize| {
+            Some(ItemPosition {
+                sequence,
+                index,
+                count,
+            })
+        };
+        for condition in [first, untagged] {
+            let in_control_point = |index: usize| {
+                let item = at(tags::CONTROL_POINT_SEQUENCE, index, 3);
+                in_item(condition, &here, &here, item, None)
+            };
+            // The first item: required; any other: the change is not read.
+            assert_eq!(in_control_point(0), Truth::True, "{condition}");
+            assert_eq!(in_control_point(1), Truth::Unknown, "{condition}");
+            // The item of another sequence, or no item at all: not known.
+            let other = at(tags::ION_CONTROL_POINT_SEQUENCE, 0, 3);
+            assert_eq!(
+                in_item(condition, &here, &here, other, None),
+                Truth::Unknown
+            );
+            assert_eq!(in_item(condition, &here, &here, None, None), Truth::Unknown);
+        }
+        // More words around the change, which the evaluator does not read: nothing is read.
+        for condition in [
+            "Required for first Item of Control Point Sequence (300A,0111), or if Nominal Beam \
+             Energy changes during Beam, and KVP (0018,0060) is not present.",
+            "Required for first Item of Control Point Sequence (300A,0111) if Number of Wedges \
+             (300A,00D0) is non-zero, and in subsequent control points if Wedge Position \
+             (300A,0118) changes during Beam.",
+            "Required for first Item of Control Point Sequence (300A,0111), or if the Values of \
+             the Beam Limiting Device change during Beam and if Enhanced RT Beam Limiting Device \
+             Definition Flag (3008,00A3) is present and has the Value YES.",
+            // A name that is not one attribute's.
+            "Required for first Item of Beam, or if Gantry Angle changes during Beam.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+        }
+
+        // "all but the last Item in this Sequence and for the last Item if …"
+        let last = "Required for all but the last Item in this Sequence and for the last Item if \
+                    Depth Value Averaging Flag (300A,0093) has a Value of NO.";
+        let flag = |value: &[u8]| dataset(&[(tags::DEPTH_VALUE_AVERAGING_FLAG, Vr::Cs, value)]);
+        let sequence = tags::CONTENT_SEQUENCE;
+        // Not the last: the flag does not matter.
+        assert_eq!(
+            in_item(last, &flag(b"YES "), &here, at(sequence, 0, 2), None),
+            Truth::True
+        );
+        // The last: the flag does.
+        assert_eq!(
+            in_item(last, &flag(b"NO"), &here, at(sequence, 1, 2), None),
+            Truth::True
+        );
+        assert_eq!(
+            in_item(last, &flag(b"YES "), &here, at(sequence, 1, 2), None),
+            Truth::False
+        );
+        assert_eq!(
+            in_item(last, &here, &here, at(sequence, 1, 2), None),
+            Truth::Unknown
+        );
+        assert_eq!(in_item(last, &here, &here, None, None), Truth::Unknown);
+    }
+
+    proptest::proptest! {
+        /// Among `count` items, the item at `index` is the first or not, the last or not, and the
+        /// conditions that read the place give just that.
+        #[test]
+        fn the_place_of_an_item_is_one_of_first_and_last(count in 1_usize..8, pick in 0_usize..8) {
+            // Covers: REQ-VAL-0003
+            let index = pick % count;
+            let here = Dataset::new();
+            let item = Some(ItemPosition { sequence: tags::CONTROL_POINT_SEQUENCE, index, count });
+            let first = "Required for first Item of Control Point Sequence (300A,0111), or if \
+                         Gantry Angle changes during Beam.";
+            proptest::prop_assert_eq!(
+                in_item(first, &here, &here, item, None),
+                if index == 0 { Truth::True } else { Truth::Unknown }
+            );
+            let last = "Required for all but the last Item in this Sequence and for the last \
+                        Item if Depth Value Averaging Flag (300A,0093) has a Value of NO.";
+            // With the flag as the condition wants it, every item is required.
+            let no = dataset(&[(tags::DEPTH_VALUE_AVERAGING_FLAG, Vr::Cs, b"NO")]);
+            proptest::prop_assert_eq!(in_item(last, &no, &here, item, None), Truth::True);
+            let yes = dataset(&[(tags::DEPTH_VALUE_AVERAGING_FLAG, Vr::Cs, b"YES ")]);
+            proptest::prop_assert_eq!(
+                in_item(last, &yes, &here, item, None),
+                Truth::from(index + 1 != count)
+            );
+        }
+    }
+
+    /// The functional group of a frame that has a Frame Type, if `frame_type` is given: an item
+    /// of the CT Image Frame Type Sequence.
+    fn group(frame_type: Option<&[u8]>) -> Dataset<'static> {
+        let mut groups = Dataset::new();
+        if let Some(value) = frame_type {
+            let item = dataset(&[(tags::FRAME_TYPE, Vr::Cs, value)]);
+            groups.insert(DataElement::sequence(
+                tags::CT_IMAGE_FRAME_TYPE_SEQUENCE,
+                vec![item],
+            ));
+        }
+        groups
+    }
+
+    #[test]
+    fn a_value_of_this_frame_is_that_of_the_frames_functional_groups() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-125 (CT X-Ray Details Macro).
+        let condition = "Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL or \
+                         Image Type (0008,0008) Value 1 is ORIGINAL. May be present otherwise.";
+        let image_type = |value: &[u8]| dataset(&[(tags::IMAGE_TYPE, Vr::Cs, value)]);
+        let here = Dataset::new();
+        let item = Some(ItemPosition {
+            sequence: tags::CTX_RAY_DETAILS_SEQUENCE,
+            index: 0,
+            count: 1,
+        });
+        let derived = image_type(b"DERIVED\\PRIMARY");
+        let eval = |root: &Dataset<'_>, frame: Option<FrameGroups<'_, '_>>| {
+            in_item(condition, &here, root, item, frame)
+        };
+        let (original_frame, derived_frame) = (
+            group(Some(b"ORIGINAL\\PRIMARY")),
+            group(Some(b"DERIVED\\PRIMARY")),
+        );
+        let per_frame = |frame: &Dataset<'_>, shared: Option<&Dataset<'_>>| {
+            let groups = FrameGroups {
+                per_frame: Some(frame),
+                shared,
+            };
+            eval(&derived, Some(groups))
+        };
+        // The frame's own Frame Type is read; the Image Type is DERIVED here.
+        assert_eq!(per_frame(&original_frame, None), Truth::True);
+        assert_eq!(per_frame(&derived_frame, None), Truth::False);
+        // The Frame Type group is the shared one.
+        assert_eq!(
+            per_frame(&Dataset::new(), Some(&original_frame)),
+            Truth::True
+        );
+        assert_eq!(
+            per_frame(&Dataset::new(), Some(&derived_frame)),
+            Truth::False
+        );
+        // No group has a Frame Type: the frame's is not known.
+        assert_eq!(per_frame(&Dataset::new(), None), Truth::Unknown);
+        // Two groups that have one: not known which is the frame's.
+        let mut two = group(Some(b"DERIVED\\PRIMARY"));
+        two.insert(DataElement::sequence(
+            tags::MR_IMAGE_FRAME_TYPE_SEQUENCE,
+            vec![dataset(&[(tags::FRAME_TYPE, Vr::Cs, b"ORIGINAL\\PRIMARY")])],
+        ));
+        assert_eq!(per_frame(&two, None), Truth::Unknown);
+        // A group of two items: not known which holds it.
+        let mut long = Dataset::new();
+        long.insert(DataElement::sequence(
+            tags::CT_IMAGE_FRAME_TYPE_SEQUENCE,
+            vec![
+                dataset(&[(tags::FRAME_TYPE, Vr::Cs, b"ORIGINAL\\PRIMARY")]),
+                Dataset::new(),
+            ],
+        ));
+        assert_eq!(per_frame(&long, None), Truth::Unknown);
+        // In the shared groups, which are every frame's, with the Frame Type there; and in none.
+        let shared = FrameGroups {
+            per_frame: None,
+            shared: Some(&original_frame),
+        };
+        assert_eq!(eval(&derived, Some(shared)), Truth::True);
+        let nowhere = FrameGroups {
+            per_frame: None,
+            shared: None,
+        };
+        assert_eq!(eval(&derived, Some(nowhere)), Truth::Unknown);
+        assert_eq!(eval(&derived, None), Truth::Unknown);
+        // The Image Type of this Frame is the instance's, but in a frame only.
+        let of_frame = "Required if Image Type (0008,0008) Value 1 of this Frame is ORIGINAL or \
+                        MIXED and SOP Class UID (0008,0016) is not \"1.2.3\".";
+        let mut classed = image_type(b"MIXED");
+        classed.insert(DataElement::bytes(
+            tags::SOP_CLASS_UID,
+            Vr::Ui,
+            b"1.2.3\0".to_vec(),
+        ));
+        let frame = FrameGroups {
+            per_frame: Some(&derived_frame),
+            shared: None,
+        };
+        // The class is the one the clause excludes: false, in a frame or not.
+        assert_eq!(
+            in_item(of_frame, &here, &classed, item, Some(frame)),
+            Truth::False
+        );
+        assert_eq!(in_item(of_frame, &here, &classed, item, None), Truth::False);
+        let other_class = dataset(&[
+            (tags::IMAGE_TYPE, Vr::Cs, b"MIXED"),
+            (tags::SOP_CLASS_UID, Vr::Ui, b"1.2.4\0"),
+        ]);
+        assert_eq!(
+            in_item(of_frame, &here, &other_class, item, Some(frame)),
+            Truth::True
+        );
+        assert_eq!(
+            in_item(of_frame, &here, &other_class, item, None),
+            Truth::Unknown
+        );
+        // Of another attribute, or of no value given: not read.
+        for condition in [
+            "Required if Volumetric Properties (0008,9206) Value 1 of this Frame is VOLUME.",
+            "Required if Frame Type (0008,9007) of this Frame is ORIGINAL.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+        }
     }
 }

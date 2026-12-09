@@ -676,3 +676,79 @@ fn a_name_without_a_tag_in_an_item_is_the_one_of_the_item() {
     let found = at(&report, path);
     assert_eq!(found.len(), 1, "{found:#?}");
 }
+
+/// An RT Plan whose one beam has a control point sequence of `points` empty items.
+fn rt_plan(points: usize) -> Dataset<'static> {
+    let mut beam = Dataset::new();
+    beam.insert(DataElement::sequence(
+        tags::CONTROL_POINT_SEQUENCE,
+        (0..points).map(|_| Dataset::new()).collect(),
+    ));
+    let mut dataset = Dataset::new();
+    set(&mut dataset, tags::SOP_CLASS_UID, uids::RT_PLAN_STORAGE);
+    dataset.insert(DataElement::sequence(tags::BEAM_SEQUENCE, vec![beam]));
+    dataset
+}
+
+#[test]
+fn a_condition_for_the_first_item_of_a_sequence_is_read_at_the_item() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-39 (RT Beams Module): Gantry Angle (300A,011E) in the items of Control Point
+    // Sequence (300A,0111), Type 1C, "Required for first Item of Control Point Sequence
+    // (300A,0111), or if Gantry Angle changes during Beam." The first item requires it; whether
+    // the angle changes in the others is not read.
+    let report = validate(&rt_plan(2));
+    assert_eq!(
+        rules_at(&report, "(300A,00B0)[0]/(300A,0111)[0]/(300A,011E)"),
+        [Rule::TypeOneAbsent]
+    );
+    assert_eq!(
+        rules_at(&report, "(300A,00B0)[0]/(300A,0111)[1]/(300A,011E)"),
+        [Rule::UnverifiedCondition]
+    );
+}
+
+/// An RT Radiation Salvage Record with one tolerance violation, whose Treatment Tolerance Violation
+/// Attribute Sequence has `attributes` items, if any.
+fn violation(attributes: Option<usize>) -> Report {
+    let mut item = Dataset::new();
+    if let Some(attributes) = attributes {
+        item.insert(DataElement::sequence(
+            tags::TREATMENT_TOLERANCE_VIOLATION_ATTRIBUTE_SEQUENCE,
+            (0..attributes).map(|_| Dataset::new()).collect(),
+        ));
+    }
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::RT_RADIATION_SALVAGE_RECORD_STORAGE,
+    );
+    dataset.insert(DataElement::sequence(
+        tags::TREATMENT_TOLERANCE_VIOLATION_SEQUENCE,
+        vec![item],
+    ));
+    validate(&dataset)
+}
+
+#[test]
+fn a_condition_on_the_number_of_items_of_a_sequence_is_read_in_the_item() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.36.22-1 (RT Radiation Record Common Module): in an item of
+    // Treatment Tolerance Violation Sequence (300A,0731), Treatment Tolerance Violation
+    // Identification (300A,0735) is Type 1C, "Required if Treatment Tolerance Violation Attribute
+    // Sequence (300A,0733) is not present or has zero Items. May be present otherwise."
+    let path = "(300A,0731)[0]/(300A,0735)";
+    for attributes in [None, Some(0)] {
+        assert_eq!(
+            rules_at(&violation(attributes), path),
+            [Rule::TypeOneAbsent],
+            "{attributes:?}"
+        );
+    }
+    assert_eq!(
+        rules_at(&violation(Some(1)), path),
+        Vec::<Rule>::new(),
+        "the sequence has an item"
+    );
+}

@@ -123,7 +123,7 @@ use dcmkit_iod::{
 use dcmkit_object::{DataElement, Dataset, split_values};
 
 use crate::collect::{AttributeKey, Collector};
-use crate::condition::{self, Context, ModuleRef, Modules, Truth};
+use crate::condition::{self, Context, FrameGroups, ItemPosition, ModuleRef, Modules, Truth};
 use crate::enumerated::{self, Breach};
 use crate::finding::{Finding, PathStep, Rule, TagPath};
 
@@ -182,6 +182,8 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                         is_top_level: &is_top_level,
                         modules: &modules,
                         named: &|name| only_named(name, listed.keys().copied()),
+                        item: None,
+                        frame: None,
                     };
                     match truth(condition, &context) {
                         (Truth::True, _) => required_by = Some(condition),
@@ -420,9 +422,10 @@ struct Walk<'f, 'd, 'a> {
     levels: &'f mut HashMap<(usize, usize), HashSet<Tag>>,
     /// The present sequences without items met, of every module walked.
     empty: &'f mut EmptySequences,
-    /// The items the walk is in, outermost first: the sequence's tag, the item's index, and the
-    /// item's number in the collector once a finding, or a sequence without items, needed it.
-    items: Vec<(Tag, usize, Option<u32>)>,
+    /// The items the walk is in, outermost first: the sequence's tag, the item's index, the
+    /// sequence's item count, and the item's number in the collector once a finding, or a
+    /// sequence without items, needed it.
+    items: Vec<(Tag, usize, usize, Option<u32>)>,
     /// The elements met whose rows have value lists, checked once the walk is done.
     pending: Vec<Pending<'d, 'a>>,
 }
@@ -503,6 +506,23 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
     ) -> (Truth, bool) {
         let listed = self.listed;
         let is_top_level = |tag| listed.contains_key(&tag);
+        // The walk is in the item that `dataset` is when it has a level of rows.
+        let item =
+            self.items
+                .last()
+                .filter(|_| level.is_some())
+                .map(|&(sequence, index, count, _)| ItemPosition {
+                    sequence,
+                    index,
+                    count,
+                });
+        // Deferred (#375): the Functional Groups rows have no items yet, so the frame context is
+        // not reached by the walk.
+        let frame = self
+            .items
+            .first()
+            .filter(|_| level.is_some())
+            .and_then(|&(sequence, index, _, _)| frame_groups(self.root, sequence, index));
         let tags = level.map(|rows| {
             &*self
                 .levels
@@ -520,6 +540,8 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
                 Some(tags) => only_named(name, tags.iter().copied()),
                 None => only_named(name, listed.keys().copied()),
             },
+            item,
+            frame,
         };
         truth(condition, &context)
     }
@@ -594,7 +616,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
                 || {
                     items
                         .iter()
-                        .map(|&(sequence, index, _)| PathStep::item(sequence, index))
+                        .map(|&(sequence, index, _, _)| PathStep::item(sequence, index))
                         .chain(std::iter::once(PathStep::element(tag)))
                         .collect()
                 },
@@ -618,7 +640,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
             if self.found.is_truncated() {
                 return;
             }
-            self.items.push((tag, index, None));
+            self.items.push((tag, index, sequence.len(), None));
             // Repeating groups are top-level; macros expanded around the sequence start over in
             // its items, where a recursive macro (the content tree of an SR) goes on. An item of
             // a sequence that is there is checked whatever the inclusion the sequence is in.
@@ -652,7 +674,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         let path = self
             .items
             .iter()
-            .map(|&(sequence, index, _)| PathStep::item(sequence, index))
+            .map(|&(sequence, index, _, _)| PathStep::item(sequence, index))
             .chain(std::iter::once(PathStep::element(tag)))
             .collect();
         empty.by_key.insert(key, empty.list.len());
@@ -684,7 +706,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
         let path = self
             .items
             .iter()
-            .map(|&(sequence, index, _)| PathStep::item(sequence, index))
+            .map(|&(sequence, index, _, _)| PathStep::item(sequence, index))
             .chain(std::iter::once(PathStep::element(tag)))
             .collect();
         self.pending.push(Pending {
@@ -776,11 +798,44 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
     /// it or below it.
     fn item_number(&mut self) -> Option<u32> {
         let mut parent = None;
-        for (sequence, index, number) in &mut self.items {
+        for (sequence, index, _, number) in &mut self.items {
             let item = *number.get_or_insert_with(|| self.found.item(parent, *sequence, *index));
             parent = Some(item);
         }
         parent
+    }
+}
+
+/// The functional groups of the frame an item of the top-level sequence `sequence`, at `index`,
+/// is of, if `sequence` is the Shared or the Per-Frame Functional Groups Sequence (PS3.3
+/// §C.7.6.16.1.1): the frame's own item of the per-frame sequence, and the one item of the shared
+/// sequence, where it has one.
+fn frame_groups<'d, 'a>(
+    root: &'d Dataset<'a>,
+    sequence: Tag,
+    index: usize,
+) -> Option<FrameGroups<'d, 'a>> {
+    let shared = match root
+        .get(tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE)
+        .and_then(DataElement::items)
+    {
+        Some([item]) => Some(item),
+        _ => None,
+    };
+    match sequence {
+        tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE => Some(FrameGroups {
+            per_frame: None,
+            shared,
+        }),
+        tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE => Some(FrameGroups {
+            per_frame: Some(
+                root.get(sequence)
+                    .and_then(DataElement::items)
+                    .and_then(|items| items.get(index))?,
+            ),
+            shared,
+        }),
+        _ => None,
     }
 }
 
@@ -1134,6 +1189,8 @@ mod tests {
             is_top_level: &is_top_level,
             modules: &modules,
             named: &|name| only_named(name, listed.keys().copied().filter(|_| known)),
+            item: None,
+            frame: None,
         };
         truth(condition, &context)
     }
@@ -1237,5 +1294,55 @@ mod tests {
         assert!(level.contains(&tags::REFERENCED_CONTENT_ITEM_IDENTIFIER));
         assert!(level.contains(&tags::VALUE_TYPE));
         assert!(!level.contains(&tags::CODE_VALUE));
+    }
+
+    #[test]
+    fn the_groups_of_a_frame_are_its_per_frame_item_and_the_shared_item() {
+        // Covers: REQ-VAL-0003
+        let mut shared = Dataset::new();
+        shared.insert(DataElement::bytes(tags::ROWS, Vr::Us, vec![1, 0]));
+        let mut first = Dataset::new();
+        first.insert(DataElement::bytes(tags::COLUMNS, Vr::Us, vec![2, 0]));
+        let mut root = Dataset::new();
+        root.insert(DataElement::sequence(
+            tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE,
+            vec![shared],
+        ));
+        root.insert(DataElement::sequence(
+            tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
+            vec![first, Dataset::new()],
+        ));
+        // An item of the per-frame sequence: its own, and the shared one.
+        let second = frame_groups(&root, tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE, 1)
+            .expect("the groups of the second frame");
+        assert_eq!(second.per_frame.map(Dataset::len), Some(0));
+        assert!(
+            second
+                .shared
+                .is_some_and(|item| item.get(tags::ROWS).is_some())
+        );
+        let first = frame_groups(&root, tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE, 0)
+            .expect("the groups of the first frame");
+        assert!(
+            first
+                .per_frame
+                .is_some_and(|item| item.get(tags::COLUMNS).is_some())
+        );
+        // An item of the shared sequence: every frame's, no frame's own.
+        let every = frame_groups(&root, tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE, 0)
+            .expect("the shared groups");
+        assert!(every.per_frame.is_none() && every.shared.is_some());
+        // A frame the sequence has no item for, or another sequence: no groups of a frame.
+        assert!(frame_groups(&root, tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE, 2).is_none());
+        assert!(frame_groups(&root, tags::CONTENT_SEQUENCE, 0).is_none());
+        // A shared sequence of more than one item has no shared item to read.
+        let mut several = Dataset::new();
+        several.insert(DataElement::sequence(
+            tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE,
+            vec![Dataset::new(), Dataset::new()],
+        ));
+        let groups = frame_groups(&several, tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE, 0)
+            .expect("the shared groups");
+        assert!(groups.shared.is_none());
     }
 }
