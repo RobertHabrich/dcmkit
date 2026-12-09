@@ -61,13 +61,15 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.dcm2json` | absent — the DICOM JSON Model is at parity with DCMTK's `dcm2json` (checked under `--parity`); `{ skip = "why", issue = N }` — known not to be; absent for files that do not parse |
 | `expect.validate` | absent — known-good for validation: no finding of severity warning or error, or a file the recovering read refuses; `["V0101", "V0402"]` — known-bad: the rules its findings of those severities are under, sorted, each once (see [Validation categories](#validation-categories)) |
 | `expect.validate_false` | absent — no false finding; `{ rules = ["V0001"], issue = N, why = "…" }` — rules whose findings of those severities on the file are false, a fault of the validator the issue tracks; expected beside `expect.validate`'s |
+| `expect.deid` | absent — the de-identification takes the file, except that a local file known not to read is then not de-identified at all (see [A local collection](#a-local-collection)); `{ refused = "Directory", why = "…", issue = N }` — both runs refuse it with this `DeidError` variant (`Directory`, `Unreadable`, `Unrepresented`, `Edit(Read)`, `Edit`, `Mapping`, `Deferred`, `NotASequence`, `Set`), for the reason given; `issue` where the refusal is a fault of the library being tracked (see [De-identification](#de-identification)) |
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
 fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
 has no `roundtrip` expectation, since there is no Part-10 header to reproduce; an
 `expect.validate` list, and an `expect.validate_false.rules` one, is not empty, is sorted, names
 each rule once, and names rules of `dcmkit_validate::Rule` only; the two share no rule; and
-`expect.validate_false` references its issue and says why. A raw file must
+`expect.validate_false` references its issue and says why; an `expect.deid` names a refusal
+of that list and says why. A raw file must
 also be rejected by strict `read_file`, and, when it parses, read as a bare data set. A skip is checked
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
 with `"parity"` or `"exact"`, or, for `dcm2json`, removed.
@@ -137,7 +139,10 @@ relative to the folder (no `..`), its `id` is conventionally that path, and its 
 and checked: a file replaced since it was reviewed is reported as changed and not checked. Two
 more rules differ: an entry may carry `reviewed = false` (see below), which the public manifest
 refuses, and a file known not to read (`expect.parse` an error) is not given to the
-de-identification, which would only refuse it.
+de-identification, which would only refuse it, unless its entry states the refusal
+(`expect.deid`), which is then checked. Any other file the de-identification must refuse, a
+DICOMDIR say, records it as a public entry does: `expect.deid = { refused = "Directory", why =
+"…" }`.
 
 **`scan`** walks the folder, any extension, in subfolders, with no regard to whether a file is a
 Part-10 file, a DICOMDIR or a bare data set; it does not follow links and skips the manifest. Each
@@ -145,8 +150,9 @@ file whose path the manifest does not list is hashed; a content that is listed a
 earlier file of the scan has, is reported as a duplicate and added once. For each new content it
 reads the file as `read_file`, else as a bare data set, runs the checks in report mode and
 **appends** a draft entry: `class` (`good` only for a Part-10 file read without a conformance
-warning), the transfer syntax, `parse`, `roundtrip`, `json` and `validate` as the library behaves,
-and `reviewed = false`. Nothing the manifest holds is rewritten, a reviewed entry included, so
+warning), the transfer syntax, `parse`, `roundtrip`, `json`, `validate` and, for a file the
+de-identification by the Basic Profile refuses, `deid` as the library behaves, and
+`reviewed = false`. Nothing the manifest holds is rewritten, a reviewed entry included, so
 running it again finds nothing to add. Expectations that need DCMTK (`dump`, `dcm2json`) are left
 out; set them from a `--parity --report` run if wanted. A file whose transfer syntax the harness
 cannot name is listed as not drafted, to be written by hand.

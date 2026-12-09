@@ -38,9 +38,14 @@ its manifest live outside the repository and never enter it.
      deviation by the library (rejects or mangles a conformant file, or accepts a non-conformant
      one without a finding): the library is at fault. Record the expectation the standard asks
      for, not the one the library meets, with `issue = N` once an issue exists.
-   - Never leave the draft's "draft: …" reasons in place: each `skip`/`lossy` says why, per the
-     README's field table. Those, `issue = N` and any other `expect` change are edits by hand,
-     before the group is finished.
+   - A file the de-identification refuses carries a drafted `deid = { refused = "…", why =
+     "draft: …" }`. Keep it where the refusal is right (a DICOMDIR is rebuilt from the
+     de-identified files, PS3.15 §E.1.1; reading stops at a defect, so the rest is unseen), its
+     `why` saying so; where the file could be de-identified, the refusal is a library fault:
+     `issue = N`.
+   - Never leave the draft's "draft: …" reasons in place: each `skip`/`lossy`, and `deid`'s `why`,
+     says why, per the README's field table. Those, `issue = N` and any other `expect` change are
+     edits by hand, before the group is finished.
    - Set no `issue = N` that does not exist. Collect the library faults, show the owner the
      structural descriptions, and file them on a yes.
 4. **Finish a group** with `cargo xtask corpus review --dir <folder> --select '<glob>' --note
