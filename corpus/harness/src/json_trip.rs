@@ -20,15 +20,17 @@
 //! on a `VrMismatch` element, the lossless trip has failed on it too, and reports it.
 //!
 //! Elements are the same when their tags and VRs are (a UN read as a sequence comes back as SQ)
-//! and their values are as the model carries them: string values split, without padding, AE and
-//! CS without leading spaces, DS and IS numbers by their digits; FL and FD bit for bit but for
-//! which NaN; everything else byte for byte. PN depends on the trip. The lossless one promises
-//! PN byte for byte, so its values are compared so, their padding aside. By default, the `Value`
-//! form (PS3.18 §F.2.2) carries the non-empty component groups of a value, so each group is
-//! compared without its trailing spaces, which PS3.5 Table 6.2-1 (PN) considers insignificant
-//! (`A =B` is `A=B`, `A ^B` keeps its space), a group of component delimiters `^` alone is
-//! empty (PS3.5 §7.4.1), the empty groups at the end go with their delimiters (PS3.5 §6.2), and
-//! a value of empty groups alone is an empty value.
+//! and their values are as the model carries them: string values split, without padding, AE,
+//! CS, LO and SH without leading spaces, DS and IS numbers by their digits; FL and FD bit for bit
+//! but for which NaN; everything else byte for byte. Trailing NULs and PN depend on the trip.
+//! The lossless one promises a text value with a trailing NUL, and PN, byte for byte, so their
+//! values are compared so, their padding aside. By default, a NUL that ends a value of a VR other
+//! than UI goes with the spaces around it, and the `Value` form (PS3.18 §F.2.2) carries the
+//! non-empty component groups of a value, so each component is compared without its leading and
+//! trailing spaces, which PS3.5 Table 6.2-1 (PN) considers insignificant (`A =B` is `A=B`,
+//! `A ^ B` is `A^B`), a group of component delimiters `^` alone is empty (PS3.5 §7.4.1), the
+//! empty groups at the end go with their delimiters (PS3.5 §6.2), and a value of empty groups
+//! alone is an empty value.
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
@@ -246,7 +248,7 @@ fn decode(text: &str, problems: &mut Vec<String>) -> Result<Dataset<'static>, De
 }
 
 /// Which encoding a trip takes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     /// [`Json::dataset`] as it is.
     Default,
@@ -471,10 +473,20 @@ fn text_values(mode: Mode, vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
     let values: Vec<Vec<u8>> = split_values(vr, bytes)
         .unwrap_or_default()
         .into_iter()
-        .map(|value| {
+        .map(|mut value| {
+            // By default, trailing NULs and the spaces around them go too, but in UI; lossless
+            // keeps them, writing their field whole. Trimmed on the bytes, not the decoded text:
+            // a NUL before a trailing ISO 2022 escape sequence, which the encoder drops, stays
+            // here, so such a value fails the trip falsely, never passes it falsely.
+            while mode == Mode::Default
+                && vr != Vr::Ui
+                && let [rest @ .., b' ' | 0] = value
+            {
+                value = rest;
+            }
             let name: Vec<u8>;
             let value = match vr {
-                Vr::Ae | Vr::Cs => {
+                Vr::Ae | Vr::Cs | Vr::Lo | Vr::Sh => {
                     let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
                     &value[start..]
                 }
@@ -511,19 +523,22 @@ fn text_values(mode: Mode, vr: Vr, bytes: &[u8]) -> Vec<Vec<u8>> {
 
 /// The PN value `value` as the `Value` form carries it (PS3.18 §F.2.2): its non-empty component
 /// groups, split at the first two delimiters `=` (beyond them `=` is text of the phonetic
-/// group), joined by `=` up to the last non-empty one. Each group goes without its trailing
-/// spaces, which PS3.5 Table 6.2-1 (PN) considers insignificant; its leading spaces and those
-/// inside it stay (`A ^B`). A group of component delimiters `^` (and spaces) alone is empty
+/// group), joined by `=` up to the last non-empty one. Each component goes without its leading
+/// and trailing spaces, which PS3.5 Table 6.2-1 (PN) considers insignificant; the spaces inside
+/// it stay (`A B^C`). A group of component delimiters `^` (and spaces) alone is empty
 /// (PS3.5 §7.4.1), and the empty groups at the end go with their delimiters (PS3.5 §6.2), so a
 /// value of empty groups alone is empty.
 fn name_groups(value: &[u8]) -> Vec<u8> {
-    let mut groups: Vec<&[u8]> = value
+    let mut groups: Vec<Vec<u8>> = value
         .splitn(3, |&b| b == b'=')
         .map(|group| {
-            let end = group.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
-            let group = group.get(..end).unwrap_or_default();
-            if group.iter().all(|&b| b == b'^' || b == b' ') {
-                &[][..]
+            let group = group
+                .split(|&b| b == b'^')
+                .map(trim_spaces)
+                .collect::<Vec<_>>()
+                .join(&b'^');
+            if group.iter().all(|&b| b == b'^') {
+                Vec::new()
             } else {
                 group
             }
@@ -595,8 +610,8 @@ mod tests {
     #[test]
     fn person_names_are_the_same_as_the_value_form_carries_them_by_default() {
         // Groups of component delimiters alone are empty (PS3.5 §7.4.1), the empty groups at
-        // the end go with their delimiters (PS3.5 §6.2), and a group's trailing spaces are
-        // insignificant (PS3.5 Table 6.2-1, PN).
+        // the end go with their delimiters (PS3.5 §6.2), a component's leading and trailing
+        // spaces are insignificant (PS3.5 Table 6.2-1, PN), and so is a trailing NUL.
         for (original, decoded) in [
             (&b"^^^^"[..], &b""[..]),
             (b"^^", b""),
@@ -617,23 +632,26 @@ mod tests {
             (b"A =^ =C", b"A==C"),
             (b"A=B=C=", b"A=B=C="),
             (b"DOE^J \\ =B", b"DOE^J\\=B"),
+            (b" DOE ^ JOHN = YAMADA ^TARO", b"DOE^JOHN=YAMADA^TARO"),
+            (b"A ^B", b"A^B"),
+            (b" A= B", b"A=B"),
+            (b"DOE^JOHN\0", b"DOE^JOHN"),
         ] {
             assert!(
                 same_field(Mode::Default, Vr::Pn, original, decoded),
                 "{original:?}"
             );
         }
-        // A group with text keeps its delimiters, and its leading and inner spaces; beyond the
-        // second delimiter, `=` is text of the phonetic group.
+        // A group with text keeps its delimiters, and the spaces inside its components; beyond
+        // the second delimiter, `=` is text of the phonetic group.
         for (original, decoded) in [
             (&b"A^"[..], &b"A"[..]),
             (b"^A", b"A"),
             (b"^", b"A"),
             (b"A^^", b"A"),
-            (b"A ^B", b"A^B"),
-            (b" A=B", b"A=B"),
-            (b"A= B", b"A=B"),
+            (b"A B^C", b"AB^C"),
             (b"A=B=C=", b"A=B=C"),
+            (b"A\0B", b"AB"),
         ] {
             assert!(
                 !same_field(Mode::Default, Vr::Pn, original, decoded),
@@ -670,11 +688,49 @@ mod tests {
             (b"A=^", b"A"),
             (b"DOE^J==", b"DOE^J"),
             (b"^\\DOE", b"\\DOE"),
+            (b" A", b"A"),
+            (b"A ^B", b"A^B"),
+            (b"DOE^JOHN\0", b"DOE^JOHN"),
         ] {
             assert!(
                 !same_field(Mode::Lossless, Vr::Pn, original, decoded),
                 "{original:?}"
             );
         }
+    }
+
+    #[test]
+    fn leading_spaces_of_lo_and_sh_are_padding_and_trailing_nuls_by_default() {
+        // PS3.5 Table 6.2-1 lets LO and SH be padded with leading spaces: gone in either trip.
+        for vr in [Vr::Lo, Vr::Sh, Vr::Ae, Vr::Cs] {
+            for mode in [Mode::Default, Mode::Lossless] {
+                assert!(same_field(mode, vr, b"  A \\ B", b"A\\B"), "{vr:?}");
+            }
+        }
+        assert!(!same_field(Mode::Default, Vr::Lt, b"  A", b"A"));
+        // A trailing NUL of text other than UI, with the spaces around it, goes by default
+        // only: lossless keeps it.
+        for (vr, original, decoded) in [
+            (Vr::Lo, &b"ACME \0"[..], &b"ACME"[..]),
+            (Vr::Lo, b"A\0\\B\0", b"A\\B"),
+            (Vr::Ds, b"10.00\0", b"10.00"),
+            (Vr::Lt, b"TEXT\0", b"TEXT"),
+        ] {
+            assert!(
+                same_field(Mode::Default, vr, original, decoded),
+                "{original:?}"
+            );
+            assert!(
+                !same_field(Mode::Lossless, vr, original, decoded),
+                "{original:?}"
+            );
+        }
+        assert!(!same_field(
+            Mode::Default,
+            Vr::Ui,
+            b"1.2\0\\1.3",
+            b"1.2\\1.3"
+        ));
+        assert!(!same_field(Mode::Default, Vr::Lo, b"A\0B", b"AB"));
     }
 }

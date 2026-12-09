@@ -487,9 +487,10 @@ impl fmt::Display for ResultPrefix {
 /// - **`InlineBinary` under any other VR but SQ**: the value field, as is — no character set
 ///   translation, no padding added. §F.2.2 allows `InlineBinary` only for the binary VRs; this
 ///   departs from it to be the inverse of [`Json::lossless`](super::Json::lossless), which
-///   writes text that does not decode, binary values of partial length, and PN values with an
-///   empty last component group, a group ending with spaces before a `=`, or a group of
-///   component delimiters `^` only so, under their own VR. Under SQ it is
+///   writes text that does not decode, binary values of partial length, text with a value that
+///   ends with a NUL (but UI), and PN values with an empty last component group, a component
+///   with leading or trailing spaces, or a group of component delimiters `^` only so, under
+///   their own VR. Under SQ it is
 ///   [`Malformed::NotAllowed`].
 /// - **`BulkDataURI`**: the bytes the [resolver](Self::bulk_data) returns, taken like
 ///   `InlineBinary` for the binary VRs (UN too: its source bytes are kept, §F.2.2 Note); for LT,

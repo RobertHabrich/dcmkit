@@ -27,6 +27,11 @@ assert_eq!(
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+Text values go without what PS3.5 Table 6.2-1 makes insignificant: the padding at the end of
+each value, the leading spaces of AE, CS, LO and SH, and the spaces around each person name
+component (` Doe ^ John ` is `Doe^John`). A NUL that ends a value of any VR but UI goes too, as
+padding, though PS3.5 §6.2 pads only UI with NUL: a DS `10.00\0` is the number `10.00`.
+
 Bulk data is inline as `InlineBinary` by default. `bulk_data` lets a callback replace any value
 by a `BulkDataURI` of its choosing (PS3.18 §F.2.6), with the path of the item that holds it:
 
@@ -62,10 +67,13 @@ decodes only through an ISO 2022 escape sequence of a set Specific Character Set
 not declare and that the declared sets cannot encode back (PS3.5 §6.1.2.4), and a binary value
 whose length is not a whole number of values. By default these are written as VR
 `UN` with their bytes as `InlineBinary` (PS3.18 §F.2.2), which loses their VR. `lossless()` keeps
-it: they are written as `InlineBinary` under their own VR, and so is a person name the `Value`
-form drops bytes of, one with an empty trailing component group, a group ending in spaces before
-a `=` (insignificant, PS3.5 Table 6.2-1), or a group of `^` delimiters alone (empty, PS3.5
-§7.4.1). This departs from §F.2.2, which allows
+it: they are written as `InlineBinary` under their own VR, and so is text whose value ends with a
+NUL (`ACME\0`; by default the NUL goes as padding, which PS3.5 §6.2 makes it for UI only), and a
+person name the `Value` form drops bytes of, one with an empty trailing component group, a
+component with leading or trailing spaces (` DOE ^JOHN`, insignificant, PS3.5 Table 6.2-1), or a
+group of `^` delimiters alone (empty, PS3.5 §7.4.1). Padding stays out in either mode: the
+trailing spaces of a value, and the leading spaces of AE, CS, LO and SH, which PS3.5 Table 6.2-1
+makes insignificant there. This departs from §F.2.2, which allows
 `InlineBinary` only for the binary VRs and UN, so a consumer that follows it to the letter
 rejects such attributes; `JsonDecoder` accepts them and gives back the value field byte for
 byte:

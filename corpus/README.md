@@ -397,12 +397,14 @@ Every file that parses is also encoded as the DICOM JSON Model (REQ-OBJ-0013), l
 lossless (`Json::lossless`), and decoded back (REQ-OBJ-0015). The encoding must succeed and give
 a JSON object; the decoded data set must hold the same elements — the same tags and VRs (a UN
 read as a sequence comes back as SQ), and the values as the model carries them: string values
-without padding, AE and CS without leading spaces, DS and IS numbers by their digits, PN without
-empty groups at the end, FL and FD bit for bit but for which NaN, everything else byte for byte —
-and encode to the same text again.
+without padding (by default a NUL that ends a value of a VR other than UI too), AE, CS, LO and
+SH without leading spaces, DS and IS numbers by their digits, PN without the spaces around its
+components and without empty groups at the end, FL and FD bit for bit but for which NaN,
+everything else byte for byte — and encode to the same text again.
 
 Lossless, text that does not decode in its character set and a binary value of partial length
-are `InlineBinary` under their own VR, and come back byte for byte. The one value it cannot
+are `InlineBinary` under their own VR, and come back byte for byte, as do text with a NUL that
+ends a value and a PN value the `Value` form loses bytes of. The one value it cannot
 carry is of a kind its VR cannot hold. A file with such an element states it in `expect.json`:
 `{ lossy = "why" }` when the trip holds but for those values, which are not compared;
 `{ skip = "why" }` when decoding fails on one — the trip is then checked again without them,
