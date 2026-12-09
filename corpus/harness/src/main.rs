@@ -593,13 +593,16 @@ pub fn check_entry(
             state.step("edit", &problems, &mut mark, || None);
         }
         // A file of a local collection that is known not to read is no input for the
-        // de-identification, which refuses it (the public corpus lists its refusals instead).
-        let unread =
-            entry.source.is_empty() && matches!(entry.expect.parse, ParseExpect::Error { .. });
+        // de-identification, which refuses it, unless its entry states how (`expect.deid`, as
+        // the public corpus states each refusal).
+        let refused = entry.expect.deid.as_ref().map(|deid| deid.refused);
+        let unread = entry.source.is_empty()
+            && matches!(entry.expect.parse, ParseExpect::Error { .. })
+            && refused.is_none();
         if checks.has("deid") && !unread {
             let raw = entry.read == ReadMode::Raw;
-            problems.extend(state.deidentified.check(&entry.id, bytes, raw));
-            problems.extend(state.structured.check(&entry.id, bytes, raw));
+            problems.extend(state.deidentified.check(bytes, raw, refused));
+            problems.extend(state.structured.check(bytes, raw, refused));
             state.step("de-identification", &problems, &mut mark, || None);
         }
     }
@@ -1394,6 +1397,7 @@ mod tests {
                 }),
                 validate: None,
                 validate_false: None,
+                deid: None,
             },
             reviewed: true,
         }

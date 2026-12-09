@@ -48,8 +48,9 @@
 //! Where items of a sequence were removed, the items left are paired with their originals by
 //! [`align`]: in order, by what identifies a Content Item and no row of Table E.1-1 changes.
 //!
-//! A file is refused only as [`REFUSED`] lists it, with the reason, in either run; a file listed
-//! there that is de-identified fails, so the list stays current.
+//! A file is refused only as its manifest entry expects, `expect.deid = { refused = "Directory",
+//! why = "…" }` with the [`Refused`] variant and the reason, in either run; a file listed so that
+//! is de-identified fails, so the manifest stays current.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -68,164 +69,126 @@ use dcmkit_parser::{
     EditError, EditOptions, PathStep, ReadOptions, TagPath, read_file_recovering, read_for_edit,
 };
 
-/// The corpus files de-identification refuses, by id, with the [`DeidError`] variant and why.
-/// Each refusal is a decision: the file stays as it is rather than be de-identified in part.
-pub const REFUSED: &[(&str, &str, &str)] = &[
-    // A DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from
-    // the de-identified files, not de-identified on its own (PS3.15 §E.1.1).
-    ("gdcm/DICOMDIR", "Directory", "a DICOMDIR"),
-    (
-        "gdcm/DICOMDIR-Philips-EasyVision-4200-Entries",
-        "Directory",
-        "a DICOMDIR",
-    ),
-    ("gdcm/DICOMDIR_MR_B_VA12A", "Directory", "a DICOMDIR"),
-    (
-        "gdcm/dicomdir_Acusson_WithPrivate_WithSR",
-        "Directory",
-        "a DICOMDIR",
-    ),
-    (
-        "gdcm/dicomdir_Pms_WithVisit_WithPrivate_WithStudyComponents",
-        "Directory",
-        "a DICOMDIR",
-    ),
-    (
-        "gdcm/dicomdir_Pms_With_heavy_embedded_sequence",
-        "Directory",
-        "a DICOMDIR",
-    ),
-    (
-        "gdcm/dicomdir_With_embedded_icons",
-        "Directory",
-        "a DICOMDIR",
-    ),
-    (
-        "dclunie-charset/charsettests/DICOMDIR",
-        "Directory",
-        "a DICOMDIR",
-    ),
-    // Reading stops at a defect after which the structure is unknowable: the edit would copy
-    // the rest unseen, and it could hold identifying values.
-    ("pydicom/MR_truncated.dcm", "Unreadable", "truncated"),
-    ("pydicom/rtplan_truncated.dcm", "Unreadable", "truncated"),
-    (
-        "pydicom-data/emri_small_jpeg_2k_lossless_too_short.dcm",
-        "Unreadable",
-        "truncated inside Pixel Data",
-    ),
-    (
-        "pydicom/SC_rgb_jpeg.dcm",
-        "Unreadable",
-        "Implicit VR under an explicit-VR transfer syntax",
-    ),
-    (
-        "gdcm/SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm",
-        "Unreadable",
-        "encoding other than the declared transfer syntax",
-    ),
-    (
-        "gdcm/DMCPACS_ExplicitImplicit_BogusIOP.dcm",
-        "Unreadable",
-        "switches from Explicit to Implicit VR",
-    ),
-    (
-        "gdcm/ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm",
-        "Unreadable",
-        "Implicit VR private elements in an Explicit VR data set",
-    ),
-    (
-        "gdcm/MR_Philips_Intera_SwitchIndianess_noLgtSQItem_in_trueLgtSeq.dcm",
-        "Unreadable",
-        "switches byte order inside a sequence",
-    ),
-    (
-        "gdcm/PHILIPS_Intera-16-MONO2-Uncompress.dcm",
-        "Unreadable",
-        "switches byte order inside a sequence",
-    ),
-    (
-        "gdcm/BugGDCM2_UndefItemWrongVL.dcm",
-        "Unreadable",
-        "an item with a wrong length",
-    ),
-    (
-        "gdcm/GE_GENESIS-16-MONO2-WrongLengthItem.dcm",
-        "Unreadable",
-        "an item with a wrong length",
-    ),
-    (
-        "gdcm/LengthOfItemLarger.dcm",
-        "Unreadable",
-        "an item length past its content",
-    ),
-    (
-        "gdcm/MR_Philips_Intera_PrivateSequenceExplicitVR_in_SQ_2001_e05f_item_wrong_lgt_use_NOSHADOWSEQ.dcm",
-        "Unreadable",
-        "a private sequence item with a wrong length",
-    ),
-    (
-        "gdcm/Bug_Siemens_PrivateIconNoItem.dcm",
-        "Unreadable",
-        "a private sequence without its Item",
-    ),
-    (
-        "gdcm/MR-SIEMENS-DICOM-WithOverlays-extracted-overlays.dcm",
-        "Unreadable",
-        "an Item Delimitation Item of length FFFFFFFFH",
-    ),
-    (
-        "gdcm/SIEMENS-MR-RGB-16Bits.dcm",
-        "Unreadable",
-        "an Item Delimitation Item of length FFFFFFFFH",
-    ),
-    (
-        "gdcm/PhilipsInteraSeqTermInvLen.dcm",
-        "Unreadable",
-        "a Sequence Delimitation Item after a defined-length sequence",
-    ),
-    (
-        "gdcm/gdcm-MR-PHILIPS-16-Multi-Seq.dcm",
-        "Unreadable",
-        "an Item directly inside an Item",
-    ),
-    (
-        "gdcm/SIEMENS_MAGNETOM-12-MONO2-GDCM12-VRUN.dcm",
-        "Unreadable",
-        "values rewritten as UN with wrong lengths",
-    ),
-    (
-        "gdcm/TheralysGDCM120Bug.dcm",
-        "Unreadable",
-        "written by a buggy GDCM 1.2.0",
-    ),
-    (
-        "gdcm/IM-0001-0066.dcm",
-        "Unreadable",
-        "trailing bytes (UTF-16 text) after the last element",
-    ),
-    (
-        "gdcm/JPEGInvalidSecondFrag.dcm",
-        "Unreadable",
-        "a Pixel Data fragment past the end of the input",
-    ),
-    (
-        "gdcm/gdcm-JPEG-LossLess3a.dcm",
-        "Unreadable",
-        "encapsulated Pixel Data followed by no Item nor Sequence Delimitation Item",
-    ),
-    // The edit does not take the input: nor does the reader.
-    (
-        "pydicom/no_meta.dcm",
-        "Edit(Read)",
-        "a bare data set whose encoding does not infer: a stray byte first",
-    ),
-    (
-        "gdcm/LIBIDO-16-ACR_NEMA-Volume.dcm",
-        "Edit(Read)",
-        "a bare data set in Implicit VR Big Endian, no encoding of PS3.5",
-    ),
-];
+/// A refusal of the de-identification: the variant of the [`DeidError`] it returns, as a
+/// manifest entry's `expect.deid.refused` names it ([`Refused::name`]). Each refusal is a
+/// decision: the file stays as it is rather than be de-identified in part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Refused {
+    /// [`DeidError::Directory`]: a DICOMDIR.
+    Directory,
+    /// [`DeidError::Unreadable`]: reading stops at a defect.
+    Unreadable,
+    /// [`DeidError::Unrepresented`].
+    Unrepresented,
+    /// [`DeidError::Edit`] of an [`EditError::Read`]: the edit does not take the input.
+    EditRead,
+    /// [`DeidError::Edit`] of any other [`EditError`].
+    Edit,
+    /// [`DeidError::Mapping`].
+    Mapping,
+    /// [`DeidError::Deferred`].
+    Deferred,
+    /// [`DeidError::NotASequence`].
+    NotASequence,
+    /// [`DeidError::Set`].
+    Set,
+}
+
+impl Refused {
+    /// Every refusal, each once.
+    pub const ALL: [Self; 9] = [
+        Self::Directory,
+        Self::Unreadable,
+        Self::Unrepresented,
+        Self::EditRead,
+        Self::Edit,
+        Self::Mapping,
+        Self::Deferred,
+        Self::NotASequence,
+        Self::Set,
+    ];
+
+    /// The name of the refusal, as the manifest writes it: the variant of [`DeidError`], and of
+    /// the [`EditError`] an `Edit` wraps where that decides, `Edit(Read)`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Directory => "Directory",
+            Self::Unreadable => "Unreadable",
+            Self::Unrepresented => "Unrepresented",
+            Self::EditRead => "Edit(Read)",
+            Self::Edit => "Edit",
+            Self::Mapping => "Mapping",
+            Self::Deferred => "Deferred",
+            Self::NotASequence => "NotASequence",
+            Self::Set => "Set",
+        }
+    }
+
+    /// The refusal `name` names, if any.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|refused| refused.name() == name)
+    }
+
+    /// The refusal `error` is; `None` for a variant of [`DeidError`] added since.
+    pub fn of(error: &DeidError) -> Option<Self> {
+        Some(match error {
+            DeidError::Directory => Self::Directory,
+            DeidError::Unreadable { .. } => Self::Unreadable,
+            DeidError::Unrepresented { .. } => Self::Unrepresented,
+            DeidError::Edit(EditError::Read(_)) => Self::EditRead,
+            DeidError::Edit(_) => Self::Edit,
+            DeidError::Mapping { .. } => Self::Mapping,
+            DeidError::Deferred { .. } => Self::Deferred,
+            DeidError::NotASequence { .. } => Self::NotASequence,
+            DeidError::Set { .. } => Self::Set,
+            _ => return None,
+        })
+    }
+}
+
+impl TryFrom<String> for Refused {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        Self::named(&name).ok_or_else(|| {
+            let names: Vec<&str> = Self::ALL.iter().map(|refused| refused.name()).collect();
+            format!(
+                "{name:?} is no refusal of the de-identification: one of {}",
+                names.join(", ")
+            )
+        })
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Refused {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Self::try_from(name).map_err(serde::de::Error::custom)
+    }
+}
+
+/// How the de-identification by the Basic Profile refuses `bytes` (a bare data set if `raw`),
+/// read and edited as a run reads and edits them: the refusal, if it is one [`Refused`] names,
+/// and the error's message. `None` where it de-identifies the file. What `scan` drafts.
+pub fn refusal(bytes: &[u8], raw: bool) -> Option<(Option<Refused>, String)> {
+    let (read, edit) = options(bytes, raw);
+    Deidentifier::new(Profile::BASIC)
+        .deidentify_bytes(bytes, &read, &edit)
+        .err()
+        .map(|error| (Refused::of(&error), error.to_string()))
+}
+
+/// How a run reads and edits `bytes`, a bare data set if `raw`.
+fn options(bytes: &[u8], raw: bool) -> (ReadOptions, EditOptions) {
+    let read = ReadOptions::new().with_allow_raw(raw);
+    // As the edit check gives it: the transfer syntax the reader infers for the data set of a
+    // file whose File Meta Information names none.
+    let edit = match given_transfer_syntax(bytes).filter(|_| !raw) {
+        Some(ts) => EditOptions::new().with_transfer_syntax(ts),
+        None => EditOptions::new(),
+    };
+    (read, edit)
+}
 
 /// The Clean Structured Content Option, as the second run selects it.
 const CLEAN_STRUCTURED_CONTENT: ProfileOption = ProfileOption::CleanStructuredContent;
@@ -318,28 +281,18 @@ impl Run {
     }
 }
 
-/// The variant of `error`, as [`REFUSED`] names it.
+/// The name of `error`'s refusal ([`Refused::name`]), as the summary counts it.
 fn variant(error: &DeidError) -> &'static str {
-    match error {
-        DeidError::Directory => "Directory",
-        DeidError::Unreadable { .. } => "Unreadable",
-        DeidError::Unrepresented { .. } => "Unrepresented",
-        DeidError::Edit(EditError::Read(_)) => "Edit(Read)",
-        DeidError::Edit(_) => "Edit",
-        DeidError::Mapping { .. } => "Mapping",
-        DeidError::Deferred { .. } => "Deferred",
-        DeidError::NotASequence { .. } => "NotASequence",
-        DeidError::Set { .. } => "Set",
-        _ => "other",
-    }
+    Refused::of(error).map_or("other", Refused::name)
 }
 
 impl Run {
-    /// De-identifies `bytes`, the corpus file `id` (a bare data set if `raw`), and checks the
-    /// output; what is wrong, if anything.
-    pub fn check(&mut self, id: &str, bytes: &[u8], raw: bool) -> Vec<String> {
+    /// De-identifies `bytes` (a bare data set if `raw`), and checks the output; what is wrong, if
+    /// anything. `refused` is the refusal the file's manifest entry expects (`expect.deid`): the
+    /// file must be refused so, and is not checked further.
+    pub fn check(&mut self, bytes: &[u8], raw: bool, refused: Option<Refused>) -> Vec<String> {
         let start = Instant::now();
-        let problems = self.check_file(id, bytes, raw);
+        let problems = self.check_file(bytes, raw, refused);
         self.elapsed += start.elapsed();
         problems
             .into_iter()
@@ -347,30 +300,25 @@ impl Run {
             .collect()
     }
 
-    fn check_file(&mut self, id: &str, bytes: &[u8], raw: bool) -> Vec<String> {
-        let read = ReadOptions::new().with_allow_raw(raw);
-        // As the edit check gives it: the transfer syntax the reader infers for the data set of a
-        // file whose File Meta Information names none.
-        let edit = match given_transfer_syntax(bytes).filter(|_| !raw) {
-            Some(ts) => EditOptions::new().with_transfer_syntax(ts),
-            None => EditOptions::new(),
-        };
-        let listed = REFUSED.iter().find(|(listed, ..)| *listed == id);
+    fn check_file(&mut self, bytes: &[u8], raw: bool, listed: Option<Refused>) -> Vec<String> {
+        let (read, edit) = options(bytes, raw);
         let out = match self.deidentifier.deidentify_bytes(bytes, &read, &edit) {
             Ok(out) => out,
             Err(error) => {
-                let variant = variant(&error);
-                *self.refused.entry(variant).or_default() += 1;
+                *self.refused.entry(variant(&error)).or_default() += 1;
                 return match listed {
-                    Some((_, listed, _)) if *listed == variant => Vec::new(),
+                    Some(listed) if Refused::of(&error) == Some(listed) => Vec::new(),
                     _ => vec![format!("refused, not as listed: {error}")],
                 };
             }
         };
         self.deidentified += 1;
         let mut problems = Vec::new();
-        if listed.is_some() {
-            problems.push("listed as refused, yet de-identified".into());
+        if let Some(listed) = listed {
+            problems.push(format!(
+                "listed as refused ({}), yet de-identified",
+                listed.name()
+            ));
         }
         let found = match changes(bytes, &out, &read, &edit) {
             Ok(found) => found,
@@ -1531,7 +1479,8 @@ mod tests {
     use dcmkit_parser::{PathStep, TagPath};
 
     use super::{
-        ContentCheck, ContentCount, Run, align, by_rule, by_rule_in, remains, same_values,
+        ContentCheck, ContentCount, Refused, Run, align, by_rule, by_rule_in, refusal, remains,
+        same_values,
     };
 
     const STRUCTURED: Options = Options::NONE.with(ProfileOption::CleanStructuredContent);
@@ -1963,18 +1912,117 @@ mod tests {
         files.push(("a report".into(), report(), false));
         for mut run in [Run::default(), Run::clean_structured_content()] {
             for (id, bytes, raw) in &files {
-                let problems = run.check(id, bytes, *raw);
+                let problems = run.check(bytes, *raw, None);
                 assert!(problems.is_empty(), "{id}: {problems:?}");
             }
             assert_eq!(run.deidentified, files.len());
             assert_eq!(run.vacuous(), Vec::<String>::new());
         }
         let mut run = Run::clean_structured_content();
-        let problems = run.check("a report", &report(), false);
+        let problems = run.check(&report(), false, None);
         assert!(problems.is_empty(), "{problems:?}");
         // Subject UID, Accession Number and Placer Number removed, Person Observer Name given a
         // dummy; the three notes kept.
         assert_eq!(run.content, counted(4, 3));
+    }
+
+    /// A file whose data set holds a Directory Record Sequence (0004,1220), empty: a DICOMDIR's
+    /// (the Basic Directory IOD, PS3.3 §F.3), which the de-identification refuses, the DICOMDIR to be rebuilt
+    /// from the de-identified files (PS3.15 §E.1.1).
+    fn directory() -> Vec<u8> {
+        let mut set = Dataset::new();
+        set.set_str(tags::FILE_SET_ID, "SET1").unwrap();
+        set.set_sequence(tags::DIRECTORY_RECORD_SEQUENCE, Vec::new())
+            .unwrap();
+        let mut meta = Dataset::new();
+        meta.set_uid(
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            uids::MEDIA_STORAGE_DIRECTORY_STORAGE,
+        )
+        .unwrap();
+        meta.set_uid(
+            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+            "1.2.826.0.1.3680043.2.1125.388",
+        )
+        .unwrap();
+        let file = DicomFile::new(FileMeta::new(meta), set);
+        write_file(
+            &file,
+            TransferSyntax::ExplicitVrLittleEndian,
+            WriteOptions::new(),
+        )
+        .unwrap()
+    }
+
+    /// A refusal passes only as the manifest entry lists it, by its variant; and a file listed
+    /// as refused that is de-identified fails, in both runs.
+    #[test]
+    fn a_refusal_passes_only_as_listed() {
+        for mut run in [Run::default(), Run::clean_structured_content()] {
+            let listed = run.check(&directory(), false, Some(Refused::Directory));
+            assert_eq!(listed, Vec::<String>::new());
+            for refused in [None, Some(Refused::Unreadable)] {
+                let problems = run.check(&directory(), false, refused);
+                assert_eq!(problems.len(), 1, "{refused:?}: {problems:?}");
+                assert!(
+                    problems[0].contains("refused, not as listed"),
+                    "{problems:?}"
+                );
+            }
+            assert_eq!(run.refused.get("Directory"), Some(&3));
+
+            let problems = run.check(&report(), false, Some(Refused::Directory));
+            assert!(
+                problems
+                    .iter()
+                    .any(|p| p.contains("listed as refused (Directory), yet de-identified")),
+                "{problems:?}"
+            );
+            assert_eq!(run.deidentified, 1);
+        }
+    }
+
+    /// What `scan` drafts: the refusal of a file the de-identification refuses, and none for one
+    /// it de-identifies.
+    #[test]
+    fn the_refusal_of_a_file_is_named() {
+        let (refused, why) = refusal(&directory(), false).expect("refused");
+        assert_eq!(refused, Some(Refused::Directory));
+        assert!(!why.is_empty());
+        assert_eq!(refusal(&report(), false), None);
+    }
+
+    /// Each refusal reads back from its name, the names differ, and no other name is one.
+    #[test]
+    fn every_refusal_reads_back_from_its_name() {
+        // Every variant, by the position `Refused::ALL` must give it. The match has no wildcard,
+        // so a variant added to `Refused` fails to compile here until it is given the next
+        // position, and `VARIANTS`, one per arm, raised: `ALL` without it then fails below.
+        const VARIANTS: usize = 9;
+        let position = |refused: Refused| match refused {
+            Refused::Directory => 0,
+            Refused::Unreadable => 1,
+            Refused::Unrepresented => 2,
+            Refused::EditRead => 3,
+            Refused::Edit => 4,
+            Refused::Mapping => 5,
+            Refused::Deferred => 6,
+            Refused::NotASequence => 7,
+            Refused::Set => 8,
+        };
+        assert_eq!(Refused::ALL.len(), VARIANTS, "a variant missing from ALL");
+        for (index, refused) in Refused::ALL.into_iter().enumerate() {
+            assert_eq!(position(refused), index, "{refused:?}");
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for refused in Refused::ALL {
+            assert_eq!(Refused::named(refused.name()), Some(refused));
+            assert!(names.insert(refused.name()), "{refused:?}");
+        }
+        for name in ["other", "directory", "Edit(Write)", ""] {
+            assert_eq!(Refused::named(name), None, "{name}");
+            assert!(Refused::try_from(name.to_owned()).is_err(), "{name}");
+        }
     }
 
     /// A run with the option that keeps no Content Item with its value is vacuous: it cleaned no
@@ -1984,7 +2032,7 @@ mod tests {
     fn a_run_cleaning_no_content_is_vacuous() {
         let mut run = Run::clean_structured_content();
         for (id, bytes, raw) in seeds() {
-            assert_eq!(run.check(&id, &bytes, raw), Vec::<String>::new(), "{id}");
+            assert_eq!(run.check(&bytes, raw, None), Vec::<String>::new(), "{id}");
         }
         let vacuous = run.vacuous();
         assert_eq!(vacuous.len(), 1, "{vacuous:?}");

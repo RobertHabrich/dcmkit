@@ -4,7 +4,7 @@
 # SHA-256; nothing here is vendored. `cargo xtask corpus test [--parity]` checks each file
 # against `expect`. Edit by hand; keep entries grouped by source and sorted by path.
 
-schema = 6
+schema = 7
 
 [sources.pydicom]
 repo = "https://github.com/pydicom/pydicom"
@@ -239,7 +239,7 @@ path = "MR_truncated.dcm"
 sha256 = "a3f26c279dd214951d32a1548362df3c93f9730135fa893a01552c0e632f587f"
 class = "bad"
 note = "Deliberately truncated (pydicom README)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101"], deid = { refused = "Unreadable", why = "truncated: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "pydicom/SC_jpeg_no_color_transform.dcm"
@@ -347,7 +347,7 @@ path = "SC_rgb_jpeg.dcm"
 sha256 = "868ec7a87827844f66be5fd25c01dc76d3a87dd72b69e06c4651c28aac9ade5f"
 class = "bad"
 note = "Data set written in Implicit VR under an explicit-VR transfer syntax."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"], deid = { refused = "Unreadable", why = "Implicit VR under an explicit-VR transfer syntax: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "pydicom/SC_rgb_jpeg_dcmd.dcm"
@@ -604,7 +604,7 @@ sha256 = "52912b9950f457ac7618efaad0cdd91b52354e07fbc25abee895bd86beebf9bc"
 class = "bad"
 read = "raw"
 note = "No Part-10 header, and a stray 0x20 byte before the first element: from byte 1 on it is an Explicit VR Little Endian data set, but nothing reads it from byte 0."
-expect = { parse = { error = "UnrecognizedEncoding" } }
+expect = { parse = { error = "UnrecognizedEncoding" }, deid = { refused = "Edit(Read)", why = "a bare data set whose encoding does not infer: a stray byte first; the edit does not take the input, nor does the reader" } }
 
 [[file]]
 id = "pydicom/no_meta_group_length.dcm"
@@ -716,7 +716,7 @@ path = "rtplan_truncated.dcm"
 sha256 = "15009ec7713dc53b95adfd4e1a692885240ddd34a0f18f52c0327a05cacbfd53"
 class = "bad"
 note = "Deliberately truncated (pydicom README)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101"], deid = { refused = "Unreadable", why = "truncated: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "pydicom/rtstruct.dcm"
@@ -1361,7 +1361,7 @@ path = "emri_small_jpeg_2k_lossless_too_short.dcm"
 sha256 = "8742a49b7d02dedb11e7926d30900a415c42efeff02a64a0aa0f0873cf6da582"
 class = "bad"
 note = "Deliberately truncated inside the Pixel Data (pydicom-data)."
-expect = { parse = { error = "Token.UnterminatedPixelData" }, validate = ["V0101", "V0102", "V0103"] }
+expect = { parse = { error = "Token.UnterminatedPixelData" }, validate = ["V0101", "V0102", "V0103"], deid = { refused = "Unreadable", why = "truncated inside Pixel Data: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "pydicom-data/emri_small_jpeg_ls_lossless.dcm"
@@ -2645,7 +2645,7 @@ path = "BugGDCM2_UndefItemWrongVL.dcm"
 sha256 = "f99fe81a59d583731fb5f76afd316a7e2bc4fc885714abee67d838ebef33299e"
 class = "bad"
 note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); then an undefined-length item with a wrong VL (per GDCM file name): an Item Delimitation Item of length FFFFFFFFH."
-expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0004", "V0101", "V0103", "V0304"] }
+expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0004", "V0101", "V0103", "V0304"], deid = { refused = "Unreadable", why = "an item with a wrong length: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/Bug_Siemens_PrivateIconNoItem.dcm"
@@ -2654,7 +2654,7 @@ path = "Bug_Siemens_PrivateIconNoItem.dcm"
 sha256 = "8727ad01ff3810ced96d44a6848589eeb63c1fd8a723cb30a7f455f0ec2d3059"
 class = "bad"
 note = "Private icon sequence without its Item (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0202"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0202"], deid = { refused = "Unreadable", why = "a private sequence without its Item: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/CR-MONO1-10-chest.dcm"
@@ -2770,7 +2770,7 @@ path = "DICOMDIR"
 sha256 = "08f60807b01268bf96ee6fc5ab37854df5ce5c6d2c003ab51b523ce2a1dcefbe"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "gdcm/DICOMDIR-Philips-EasyVision-4200-Entries"
@@ -2779,7 +2779,7 @@ path = "DICOMDIR-Philips-EasyVision-4200-Entries"
 sha256 = "a55ac49ef4b4548562119d246953916f590f615c43ad4ce0b6c29042431267c4"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "gdcm/DICOMDIR_MR_B_VA12A"
@@ -2788,7 +2788,7 @@ path = "DICOMDIR_MR_B_VA12A"
 sha256 = "a4e58f1ba12aaa1b744d04960b45d52b24c8bad27c8ae305902ef4c6366d5a81"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "gdcm/DMCPACS_ExplicitImplicit_BogusIOP.dcm"
@@ -2797,7 +2797,7 @@ path = "DMCPACS_ExplicitImplicit_BogusIOP.dcm"
 sha256 = "f77949fd96ec0a68809302244f1b825ebc821381d5b1540be3d7ad027003ad7c"
 class = "bad"
 note = "Switches from Explicit to Implicit VR mid data set (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0303"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0303"], deid = { refused = "Unreadable", why = "switches from Explicit to Implicit VR: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/DX_GE_FALCON_SNOWY-VOI.dcm"
@@ -2899,7 +2899,7 @@ path = "ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm"
 sha256 = "90a03cb556b00f9c589ece185696c190d7b9f5c0e0e553674af3f2c4de83614e"
 class = "bad"
 note = "Implicit VR private elements inside an Explicit VR data set (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0303", "V0304", "V0402"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0303", "V0304", "V0402"], deid = { refused = "Unreadable", why = "Implicit VR private elements in an Explicit VR data set: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/FUJI-10-MONO1-ACR_NEMA_2.dcm"
@@ -2976,7 +2976,7 @@ path = "GE_GENESIS-16-MONO2-WrongLengthItem.dcm"
 sha256 = "cb7cbe81f5ceaf617d7589122606be13fab6357ba42432703c88191ff64e7258"
 class = "bad"
 note = "Item with a wrong length (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103", "V0302"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0101", "V0103", "V0302"], deid = { refused = "Unreadable", why = "an item with a wrong length: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/GE_LOGIQBook-8-RGB-HugePreview.dcm"
@@ -3039,7 +3039,7 @@ path = "IM-0001-0066.dcm"
 sha256 = "3af4f9b443ae038f172d752fb7e5fde1ec0357729ab6e9d2aeb2a615cd019510"
 class = "bad"
 note = "Trailing bytes (UTF-16 text) after the last element."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0103", "V0304", "V0402"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0103", "V0304", "V0402"], deid = { refused = "Unreadable", why = "trailing bytes (UTF-16 text) after the last element: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/ITK_GDCM124_MultiframeSecondaryCaptureInvalid.dcm"
@@ -3097,7 +3097,7 @@ path = "JPEGInvalidSecondFrag.dcm"
 sha256 = "f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0"
 class = "bad"
 note = "(0002,0000) too small, read up to the first element of another group with a warning (P0304); invalid second fragment (per GDCM file name): its length runs past the end of the input, where DCMTK fails as well."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0201"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0201"], deid = { refused = "Unreadable", why = "a Pixel Data fragment past the end of the input: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/JPEGLS_CharLS_10742.dcm"
@@ -3314,7 +3314,7 @@ sha256 = "b09a42623279bb2a2016412f0f361b581dedbf975a342f32f1a2ab74c736aacb"
 class = "bad"
 read = "raw"
 note = "ACR-NEMA file in implicit VR big endian, which no DICOM transfer syntax is (PS3.5 §10): not a data set in any encoding a bare data set is inferred in."
-expect = { parse = { error = "UnrecognizedEncoding" } }
+expect = { parse = { error = "UnrecognizedEncoding" }, deid = { refused = "Edit(Read)", why = "a bare data set in Implicit VR Big Endian, no encoding of PS3.5; the edit does not take the input, nor does the reader" } }
 
 [[file]]
 id = "gdcm/LIBIDO-24-ACR_NEMA-Rectangle.dcm"
@@ -3355,7 +3355,7 @@ path = "LengthOfItemLarger.dcm"
 sha256 = "a3fc1463e3aea3df3a45295fa211df9c073db7646f81fb5ac5eb5fbfcc7eea8b"
 class = "bad"
 note = "Item length larger than its content (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"], deid = { refused = "Unreadable", why = "an item length past its content: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/MARCONI_MxTWin-12-MONO2-JpegLossless-ZeroLengthSQ.dcm"
@@ -3469,7 +3469,7 @@ path = "MR-SIEMENS-DICOM-WithOverlays-extracted-overlays.dcm"
 sha256 = "cfbe2547abdf63c002eb3389f7067b3cfa3d19b8f79b38c0e9058def18f10586"
 class = "bad"
 note = "Item Delimitation Item with length FFFFFFFFH instead of 0 (PS3.5 §7.5.2)."
-expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0101", "V0103", "V0304"] }
+expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0101", "V0103", "V0304"], deid = { refused = "Unreadable", why = "an Item Delimitation Item of length FFFFFFFFH: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/MR16BitsAllocated_8BitsStored.dcm"
@@ -3526,7 +3526,7 @@ path = "MR_Philips_Intera_PrivateSequenceExplicitVR_in_SQ_2001_e05f_item_wrong_l
 sha256 = "015bc29d8e965a582d4f8181c35f41a70111319a84af3e42af439ac992cb4cc1"
 class = "bad"
 note = "Private sequence item with a wrong length (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0402"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0402"], deid = { refused = "Unreadable", why = "a private sequence item with a wrong length: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/MR_Philips_Intera_PrivateSequenceImplicitVR.dcm"
@@ -3544,7 +3544,7 @@ path = "MR_Philips_Intera_SwitchIndianess_noLgtSQItem_in_trueLgtSeq.dcm"
 sha256 = "c2e7559174aff6e2b384279f6ef40cb50cac026c35d6fddb084d2f97f80abf53"
 class = "bad"
 note = "Switches byte order inside a sequence (per GDCM file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0107", "V0201", "V0402"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0107", "V0201", "V0402"], deid = { refused = "Unreadable", why = "switches byte order inside a sequence: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/MR_SIEMENS_forceLoad29-1010_29-1020.dcm"
@@ -3727,7 +3727,7 @@ path = "PHILIPS_Intera-16-MONO2-Uncompress.dcm"
 sha256 = "d3c220c35a7df3d39c60b20c6b5f5d5ced0a5046da24b4ea99406ec61fb5a70e"
 class = "bad"
 note = "Same Philips private-sequence defect as MR_Philips_Intera_SwitchIndianess_*."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0107", "V0201", "V0402"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0107", "V0201", "V0402"], deid = { refused = "Unreadable", why = "switches byte order inside a sequence: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/PICKER-16-MONO2-Nested_icon.dcm"
@@ -3756,7 +3756,7 @@ path = "PhilipsInteraSeqTermInvLen.dcm"
 sha256 = "164c0a6e3cd58c8d54249b6a85680465345209907481fef7ff8311bd3515007a"
 class = "bad"
 note = "Sequence Delimitation Item after a defined-length sequence (per GDCM file name)."
-expect = { parse = { error = "Token.UnexpectedDelimiter" }, validate = ["V0101", "V0402"] }
+expect = { parse = { error = "Token.UnexpectedDelimiter" }, validate = ["V0101", "V0402"], deid = { refused = "Unreadable", why = "a Sequence Delimitation Item after a defined-length sequence: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/PrivateGEImplicitVRBigEndianTransferSyntax16Bits.dcm"
@@ -3823,7 +3823,7 @@ path = "SIEMENS-MR-RGB-16Bits.dcm"
 sha256 = "69ffe0c629a5632534c70b7f6e8cf896e5998b80e38290499d82b5b73dbffca9"
 class = "bad"
 note = "Item Delimitation Item with length FFFFFFFFH instead of 0 (PS3.5 §7.5.2)."
-expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0004", "V0101", "V0103", "V0304"] }
+expect = { parse = { error = "Token.Decode.DelimiterWithLength" }, validate = ["V0004", "V0101", "V0103", "V0304"], deid = { refused = "Unreadable", why = "an Item Delimitation Item of length FFFFFFFFH: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/SIEMENS_CSA2.dcm"
@@ -3923,7 +3923,7 @@ path = "SIEMENS_MAGNETOM-12-MONO2-GDCM12-VRUN.dcm"
 sha256 = "66bb320bcbba058aad9002ea515ac4dcf2c575e9741613ef72cdfd13bc9e5aba"
 class = "bad"
 note = "Values rewritten as UN with wrong lengths by GDCM 1.2 (per file name)."
-expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0004", "V0101", "V0103", "V0303"] }
+expect = { parse = { error = "Token.Decode.UnexpectedEof" }, validate = ["V0004", "V0101", "V0103", "V0303"], deid = { refused = "Unreadable", why = "values rewritten as UN with wrong lengths: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
@@ -3932,7 +3932,7 @@ path = "SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
 sha256 = "a2b0238d18bd8047cc9a197c750063a45a524eeb6c58ee06d1525456640bbb71"
 class = "bad"
 note = "Data set encoding does not match the declared transfer syntax."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"], deid = { refused = "Unreadable", why = "encoding other than the declared transfer syntax: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-VRUN.dcm"
@@ -4067,7 +4067,7 @@ path = "TheralysGDCM120Bug.dcm"
 sha256 = "a2ee66402d19c38b21524f67adda1c7e5c31e91d2625f076f206ce8286d0e2f5"
 class = "bad"
 note = "Written by a buggy GDCM 1.2.0 (per file name)."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0004", "V0101", "V0103", "V0304"] }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0004", "V0101", "V0103", "V0304"], deid = { refused = "Unreadable", why = "written by a buggy GDCM 1.2.0: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/US-GE-4AICL142.dcm"
@@ -4170,7 +4170,7 @@ path = "dicomdir_Acusson_WithPrivate_WithSR"
 sha256 = "64d14590e54a97ad7c86a82f4ee56222a3f8db0352196502150bdff837d17d58"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0401"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "gdcm/dicomdir_Pms_WithVisit_WithPrivate_WithStudyComponents"
@@ -4180,7 +4180,7 @@ sha256 = "766278d24269bf602cd79af8ea8bd5a630a45ed38a2c3e737826bb25ca1c78eb"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The private element (00A9,0020) is stored before (0010,0030): elements are not in ascending tag order (PS3.5 §7.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0401"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "gdcm/dicomdir_Pms_With_heavy_embedded_sequence"
@@ -4189,7 +4189,7 @@ path = "dicomdir_Pms_With_heavy_embedded_sequence"
 sha256 = "f3561b3fb72d6dafe96e05d8d597349a43eb9626f05f36aace101c624dd086e9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "gdcm/dicomdir_With_embedded_icons"
@@ -4198,7 +4198,7 @@ path = "dicomdir_With_embedded_icons"
 sha256 = "d702473c33b64ae4d0a3794f28f1fc92ed10d6c5a7c0de3b0470350d2d5d6ae3"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "gdcm/fffc0000UN.dcm"
@@ -4246,7 +4246,7 @@ path = "gdcm-JPEG-LossLess3a.dcm"
 sha256 = "356d7d692f62eb159245d30be7cd480579a29a84769dce6d99e64026bde3aa9d"
 class = "bad"
 note = "(0002,0000) too small: (0002,0016) runs past the File Meta group it declares; read up to the first element of another group, with a warning (P0304). Its encapsulated Pixel Data ends with 8 bytes that are no item where its Sequence Delimitation Item belongs, where DCMTK fails as well."
-expect = { parse = { error = "Token.Decode.UnknownVr" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, deid = { refused = "Unreadable", why = "encapsulated Pixel Data followed by no Item nor Sequence Delimitation Item: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/gdcm-JPEG-LossLessThoravision.dcm"
@@ -4265,7 +4265,7 @@ path = "gdcm-MR-PHILIPS-16-Multi-Seq.dcm"
 sha256 = "9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5"
 class = "bad"
 note = "An (FFFE,0000) group length and an Item directly inside an Item."
-expect = { parse = { error = "Token.UnexpectedItem" }, validate = ["V0101", "V0205", "V0402"] }
+expect = { parse = { error = "Token.UnexpectedItem" }, validate = ["V0101", "V0205", "V0402"], deid = { refused = "Unreadable", why = "an Item directly inside an Item: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/gdcm-MR-PHILIPS-16-NonSquarePixels.dcm"
@@ -4353,7 +4353,7 @@ sha256 = "6a29028f8b6833e04b28211c9f22360b34f533131c66017b27392a2d71b3d37f"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSARAB"

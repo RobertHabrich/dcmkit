@@ -5,8 +5,10 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::deid::Refused;
+
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 6;
+pub const SCHEMA: u32 = 7;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +127,22 @@ pub struct Expect {
     /// validator that the issue tracks. Expected beside `validate`'s, so that a fix of the fault
     /// fails the run until they are removed.
     pub validate_false: Option<ValidateFalse>,
+    /// `deid = { refused = "Directory", why = "…", issue = N }`: the de-identification refuses
+    /// the file, in both runs, with this variant of `DeidError`. Absent: it de-identifies it.
+    pub deid: Option<DeidExpect>,
+}
+
+/// `expect.deid`: the de-identification refuses the file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeidExpect {
+    /// The refusal, as [`Refused::name`] spells it: `"Directory"`, `"Edit(Read)"`.
+    pub refused: Refused,
+    /// Why the file is refused.
+    pub why: String,
+    /// The issue tracking the refusal, where it is a fault of the library.
+    #[allow(dead_code)]
+    pub issue: Option<u32>,
 }
 
 /// `expect.validate_false`: false findings of the validator on a file, tracked by an issue.
@@ -396,6 +414,11 @@ impl Manifest {
                     ));
                 }
             }
+            if let Some(deid) = &entry.expect.deid
+                && deid.why.trim().is_empty()
+            {
+                problems.push(format!("{id}: expect.deid must say why"));
+            }
             let dcm2json_skip = entry.expect.dcm2json.as_ref().map(|e| &e.skip);
             if dump_skip
                 .into_iter()
@@ -453,9 +476,10 @@ pub fn is_sha256(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dcm2jsonExpect, DumpExpect, JsonExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect,
-        ValidateFalse,
+        Dcm2jsonExpect, DeidExpect, DumpExpect, JsonExpect, Manifest, ParseExpect, ReadMode,
+        RoundTripExpect, ValidateFalse,
     };
+    use crate::deid::Refused;
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -472,7 +496,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 6
+            r#"schema = 7
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -732,6 +756,63 @@ expect = {{ parse = "ok", {expect} }}
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn deid_names_the_refusal_and_says_why() {
+        let file = |expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/a.dcm"
+source = "s"
+path = "a.dcm"
+sha256 = "{HASH_A}"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+expect = {{ parse = "ok", {expect} }}
+"#
+            ))
+        };
+        let manifest = parse(&file(
+            r#"deid = { refused = "Directory", why = "a DICOMDIR" }"#,
+        ))
+        .expect("valid");
+        assert_eq!(
+            manifest.files[0].expect.deid,
+            Some(DeidExpect {
+                refused: Refused::Directory,
+                why: "a DICOMDIR".into(),
+                issue: None
+            })
+        );
+        let manifest = parse(&file(
+            r#"deid = { refused = "Edit(Read)", why = "x", issue = 389 }"#,
+        ))
+        .expect("valid");
+        let deid = manifest.files[0].expect.deid.as_ref().expect("listed");
+        assert_eq!((deid.refused, deid.issue), (Refused::EditRead, Some(389)));
+
+        let err = parse(&file(r#"deid = { refused = "Directory", why = " " }"#)).unwrap_err();
+        assert!(err.contains("expect.deid must say why"), "{err}");
+        for expect in [
+            r#"deid = { refused = "Dicomdir", why = "x" }"#,
+            r#"deid = { refused = "other", why = "x" }"#,
+        ] {
+            let err = parse(&file(expect)).unwrap_err();
+            assert!(
+                err.contains("is no refusal of the de-identification"),
+                "{expect}: {err}"
+            );
+        }
+        for expect in [
+            r#"deid = { refused = "Directory" }"#,
+            r#"deid = { why = "x" }"#,
+            r#"deid = { refused = "Directory", why = "x", note = "y" }"#,
+            r#"deid = "Directory""#,
+        ] {
+            assert!(parse(&file(expect)).is_err(), "{expect}");
+        }
     }
 
     #[test]
