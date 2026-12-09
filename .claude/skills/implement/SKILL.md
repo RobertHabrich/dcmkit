@@ -12,7 +12,8 @@ it.
   fix it) before starting. PRs of tasks that other sessions run in parallel (`/orchestrate`) are
   theirs: stay out of the files their brief names.
 - For "next", or no number, take the issue the last summary proposed. Without one, take the
-  lowest-milestone open issue whose dependencies are closed, and name it before starting.
+  lowest-milestone open issue whose dependencies are closed (Backlog comes after every numbered
+  milestone), and name it before starting.
 - A `type:decision` issue does not go through the agents: work out the ADR with the owner here.
 - Stop for the owner only on the important decisions the README lists. Settle everything else
   and list it in the summary.
