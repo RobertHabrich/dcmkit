@@ -32,6 +32,13 @@
 //! Group Length wrong), the bare form the reader and the editor find the end of as they do a
 //! Part-10 file's (REQ-PARSE-0007, REQ-DEID-0005).
 //!
+//! An edit of a bare data set must also leave the encoding the reader infers from it as it was,
+//! or be refused (`EditError::EncodingChanged`): the oracle reads the output back as the reader
+//! does, and where the editor refuses, the output it would have written, which the edit of the
+//! file's Part-10 twin gives. Real files seldom come to that, their first elements telling their
+//! encoding by several values; small data sets of mostly empty values, which read as well in the
+//! other byte order of Explicit VR, come to it in a few percent of the edits drawn.
+//!
 //! The check is `dcmkit-edit-oracle`'s, which does not trust the editor: it walks input and output
 //! with the token reader itself, works out which length fields enclose the edit, and compares the
 //! bytes.
@@ -39,9 +46,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use dcmkit_edit_oracle::{Damage, Draw, Form, damage, is_part10, no_edit, run, run_many};
-use dcmkit_encoding::TransferSyntax;
-use dcmkit_parser::{WriteOptions, read_file, transcode};
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::tags;
+use dcmkit_edit_oracle::{
+    Damage, Draw, Form, Outcome, Random, damage, is_part10, no_edit, run, run_many,
+};
+use dcmkit_encoding::{TransferSyntax, swap_word_size};
+use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit_parser::{WriteOptions, read_file, transcode, write_file};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -123,6 +135,79 @@ fn file_in(index: usize, ge: bool) -> Option<Vec<u8>> {
 
 fn pool_len() -> usize {
     SEEDS.len() + CORPUS.len()
+}
+
+// ---- Small data sets, whose encoding an edit easily changes -----------------------------------
+
+/// The dictionary's tags of one VR other than SQ, outside the File Meta group, whose group and
+/// element are below 0100H: real tags, of which a small data set is made. Byte-swapped, they keep
+/// their order, so that elements of them with empty values read as a data set in either byte
+/// order of Explicit VR (PS3.5 §7.1).
+static SMALL_TAGS: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
+    dcmkit_dictionary::entries()
+        .iter()
+        .filter(|entry| entry.vrs.len() == 1 && entry.vrs[0] != Vr::Sq)
+        .filter(|entry| entry.tag.group != 0x0002)
+        .filter(|entry| entry.tag.group < 0x0100 && entry.tag.element < 0x0100)
+        .map(|entry| (entry.tag, entry.vrs[0]))
+        .collect()
+});
+
+/// The transfer syntaxes a bare data set is inferred in (REQ-PARSE-0007).
+const INFERRED: [TransferSyntax; 3] = [
+    TransferSyntax::ImplicitVrLittleEndian,
+    TransferSyntax::ExplicitVrLittleEndian,
+    TransferSyntax::ExplicitVrBigEndian,
+];
+
+/// A Part-10 file in `INFERRED[ts % 3]` of a small data set: an element of the dictionary tag
+/// scaled from each of `tags`, its value empty but for the one `filled` picks, if any. Empty
+/// values read as well in the other byte order of Explicit VR: what a bare data set infers, if
+/// anything, turns on the one value there is, which an edit easily removes or empties, or on an
+/// element the edit inserts (REQ-PARSE-0007). `None` if it cannot be written.
+fn small_file(ts: u8, tags: &[usize], filled: Option<usize>) -> Option<Vec<u8>> {
+    let filled = filled.map(|filled| dcmkit_edit_oracle::index(filled, tags.len()));
+    let mut dataset = Dataset::new();
+    for (n, &tag) in tags.iter().enumerate() {
+        let (tag, vr) = SMALL_TAGS[dcmkit_edit_oracle::index(tag, SMALL_TAGS.len())];
+        // A binary value in a whole 8-byte unit, which every word size divides; text in letters.
+        let value = match (filled == Some(n), swap_word_size(vr) > 1) {
+            (false, _) => Vec::new(),
+            (true, true) => vec![1; 8],
+            (true, false) => b"AB".to_vec(),
+        };
+        dataset.insert(DataElement::bytes(tag, vr, value));
+    }
+    let mut meta = Dataset::new();
+    meta.insert(DataElement::bytes(
+        tags::MEDIA_STORAGE_SOP_CLASS_UID,
+        Vr::Ui,
+        &b"1.2.3\0"[..],
+    ));
+    meta.insert(DataElement::bytes(
+        tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+        Vr::Ui,
+        &b"1.2.3.4\0"[..],
+    ));
+    let file = DicomFile::new(FileMeta::new(meta), dataset);
+    let ts = INFERRED[usize::from(ts) % INFERRED.len()];
+    write_file(&file, ts, WriteOptions::new()).ok()
+}
+
+/// A small file for [`small_file`]: up to eight elements, one value filled three times in four.
+fn small() -> impl Strategy<Value = Option<Vec<u8>>> {
+    (
+        0u8..3,
+        prop::collection::vec(any::<usize>(), 1..=8),
+        prop::option::weighted(0.75, any::<usize>()),
+    )
+        .prop_map(|(ts, tags, filled)| small_file(ts, &tags, filled))
+}
+
+/// A drawn edit whose value is short, often empty: one that makes a value empty, or keeps it so.
+fn short_draw() -> impl Strategy<Value = Draw> {
+    (draw(), prop::collection::vec(any::<u8>(), 0..3))
+        .prop_map(|(draw, value)| Draw { value, ..draw })
 }
 
 // ---- The properties --------------------------------------------------------------------------
@@ -325,6 +410,79 @@ proptest! {
         }
         .map_err(TestCaseError::fail)?;
     }
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    #[test]
+    fn an_edit_of_a_bare_data_set_is_refused_exactly_where_it_changes_the_encoding_inferred(
+        file in small(),
+        untold in any::<bool>(),
+        form in bare(),
+        meta in prop::bool::weighted(0.2),
+        draws in prop::collection::vec(short_draw(), 1..=3),
+    ) {
+        // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+        // Its File Meta Information naming no transfer syntax, the data set after it is inferred
+        // on its own.
+        let file = if untold {
+            file.and_then(|bytes| damage(&bytes, Damage::NoTransferSyntax))
+        } else {
+            file
+        };
+        let Some(bytes) = file else {
+            return Ok(());
+        };
+        match draws.as_slice() {
+            [draw] => run(&bytes, form, None, meta, draw),
+            draws => run_many(&bytes, form, None, meta, draws),
+        }
+        .map_err(TestCaseError::fail)?;
+    }
+}
+
+#[test]
+fn the_generators_reach_an_edit_refused_for_the_encoding_inferred() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    // Refused in a bare data set without File Meta Information, for its first elements; and in
+    // one led by group-0002 elements naming no transfer syntax, for the data set after them.
+    let mut random = Random::new(254);
+    let (mut first, mut after_meta) = (0, 0);
+    for _ in 0..if cfg!(miri) { 8 } else { 400 } {
+        let tags: Vec<usize> = (0..=random.below(8)).map(|_| random.next_usize()).collect();
+        let filled = (random.below(4) != 0).then(|| random.next_usize());
+        let ts = u8::try_from(random.below(3)).unwrap_or(0);
+        let Some(bytes) = small_file(ts, &tags, filled) else {
+            continue;
+        };
+        let bytes = if random.below(2) == 0 {
+            damage(&bytes, Damage::NoTransferSyntax).unwrap_or(bytes)
+        } else {
+            bytes
+        };
+        let keep_meta = random.below(2) == 1;
+        let form = Form::Bare {
+            keep_meta,
+            given: random.below(2) == 1,
+        };
+        let mut draw = Draw::random(&mut random);
+        draw.value.truncate(random.below(3));
+        match run(&bytes, form, None, false, &draw) {
+            Ok(Outcome::Refused("EncodingChanged")) if keep_meta => after_meta += 1,
+            Ok(Outcome::Refused("EncodingChanged")) => first += 1,
+            Ok(_) => {}
+            Err(problem) => panic!("{form:?}, {draw:?}: {problem}"),
+        }
+    }
+    assert!(
+        cfg!(miri) || first > 0,
+        "no edit of the first elements is refused"
+    );
+    assert!(
+        cfg!(miri) || after_meta > 0,
+        "no edit after group 0002 is refused"
+    );
 }
 
 #[test]

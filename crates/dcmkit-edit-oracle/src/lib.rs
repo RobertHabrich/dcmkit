@@ -22,7 +22,7 @@
 //! out that the editor must refuse, and for the reason it must give.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use dcmkit_core::{Tag, Vr};
@@ -1364,6 +1364,120 @@ struct Subject {
     /// Where it ends.
     end: usize,
     meta: bool,
+    /// Of a bare form: how the reader reads it, and the Part-10 file it is cut from.
+    bare: Option<Bare>,
+}
+
+/// What the oracle keeps of a bare form, to work out whether an edit changes the encoding the
+/// reader infers from it (REQ-PARSE-0007), which the editor must then refuse.
+struct Bare {
+    /// How the reader reads the input.
+    reading: Reading,
+    /// The Part-10 file the input is cut from, which has the editor make the same edit where it
+    /// refuses the bare form's: its output, cut alike, is what the bare form's would be.
+    twin: Vec<u8>,
+    /// Where the input starts in `twin`.
+    cut: usize,
+    /// How the editor is told the transfer syntax of `twin`'s data set.
+    twin_options: EditOptions,
+}
+
+/// How the reader reads a bare data set ([`read_file_recovering`] with
+/// [`ReadOptions::allow_raw`]): the part of it that tells what the editor must keep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reading {
+    /// What it is read as.
+    kind: Taken,
+    /// Whether it is led by group-0002 elements: File Meta Information.
+    led: bool,
+    /// The tags of those elements as read, without a Transfer Syntax UID the reader adds.
+    meta_tags: BTreeSet<Tag>,
+    /// Whether they name a transfer syntax.
+    declared: bool,
+    /// The transfer syntax the data set is read in, named or inferred; `None` if neither.
+    dataset: Option<TransferSyntax>,
+}
+
+/// What the reader takes input for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    /// A bare data set, its first elements in this encoding.
+    Bare(TransferSyntax),
+    /// A bare data set whose first elements infer no encoding: refused.
+    NoEncoding,
+    /// A Part-10 file.
+    Part10,
+}
+
+/// How the reader reads `bytes`, with [`ReadOptions::allow_raw`].
+fn reading(bytes: &[u8]) -> Result<Reading, String> {
+    let none = |kind| Reading {
+        kind,
+        led: false,
+        meta_tags: BTreeSet::new(),
+        declared: false,
+        dataset: None,
+    };
+    let file = match read_file_recovering(bytes, ReadOptions::new().with_allow_raw(true)) {
+        Ok(file) => file.file,
+        Err(ParseError::UnrecognizedEncoding { offset: 0 }) => return Ok(none(Taken::NoEncoding)),
+        Err(error) => return Err(format!("the bare data set does not read: {error}")),
+    };
+    let Origin::Raw {
+        inferred,
+        meta_group,
+        transfer_syntax_declared,
+    } = file.origin
+    else {
+        return Ok(none(Taken::Part10));
+    };
+    let mut meta_tags: BTreeSet<Tag> = file.meta.elements().iter().map(|e| e.tag).collect();
+    if !transfer_syntax_declared {
+        meta_tags.remove(&tags::TRANSFER_SYNTAX_UID);
+    }
+    Ok(Reading {
+        kind: Taken::Bare(inferred),
+        led: meta_group,
+        meta_tags,
+        declared: transfer_syntax_declared,
+        dataset: file.meta.transfer_syntax(),
+    })
+}
+
+impl Taken {
+    /// The encoding inferred for the first elements, if one is.
+    const fn inferred(self) -> Option<TransferSyntax> {
+        match self {
+            Self::Bare(inferred) => Some(inferred),
+            Self::NoEncoding | Self::Part10 => None,
+        }
+    }
+}
+
+/// A Part-10 file of the bare data set `bare`, its File Meta Information naming `ts`, and where
+/// `bare` starts in it (PS3.10 §7.1).
+fn part10_of(bare: &[u8], ts: TransferSyntax) -> (Vec<u8>, usize) {
+    let mut uid = ts.uid().as_bytes().to_vec();
+    if uid.len() % 2 == 1 {
+        uid.push(0);
+    }
+    let element = |tag: Tag, vr: &[u8; 2], value: &[u8]| {
+        let length = u16::try_from(value.len()).expect("short");
+        [
+            &tag.group.to_le_bytes()[..],
+            &tag.element.to_le_bytes(),
+            vr,
+            &length.to_le_bytes(),
+            value,
+        ]
+        .concat()
+    };
+    let uid = element(tags::TRANSFER_SYNTAX_UID, b"UI", &uid);
+    let length = u32::try_from(uid.len()).expect("short").to_le_bytes();
+    let group_length = element(tags::FILE_META_INFORMATION_GROUP_LENGTH, b"UL", &length);
+    let head = [&[0; 128][..], b"DICM", &group_length, &uid].concat();
+    let cut = head.len();
+    ([head, bare.to_vec()].concat(), cut)
 }
 
 /// Checks that the bare form `view` read from a Part-10 file laid out as `laid`, whose data set is
@@ -1441,9 +1555,11 @@ impl Subject {
                 base: 0,
                 end: 0,
                 meta,
+                bare: None,
             },
             Form::Bare { keep_meta, given } => {
-                Self::bare(&bytes, &laid, ts, keep_meta, given, meta)?
+                let twin = (&bytes[..], options);
+                Self::bare(twin, &laid, ts, keep_meta, given, meta)?
             }
         };
         let (stream, base, end) = match (meta, subject.meta_span) {
@@ -1475,7 +1591,7 @@ impl Subject {
     /// with [`ParseError::UnrecognizedEncoding`], as the reader refuses it; one that begins with
     /// group 0002 reads as led by File Meta Information, and is not taken.
     fn bare(
-        bytes: &[u8],
+        (bytes, twin_options): (&[u8], EditOptions),
         laid: &Layout,
         ts: TransferSyntax,
         keep_meta: bool,
@@ -1552,6 +1668,20 @@ impl Subject {
                 }
             }
         };
+        // Led by its File Meta Information, it is the Part-10 file cut; else its data set's twin
+        // names the transfer syntax the editor finds for it.
+        let (twin, cut, twin_options) = if keep_meta {
+            (bytes.to_vec(), start, twin_options)
+        } else {
+            let (twin, cut) = part10_of(&input, data_ts);
+            (twin, cut, EditOptions::new())
+        };
+        let bare = Bare {
+            reading: reading(&input).map_err(Skip::Problem)?,
+            twin,
+            cut,
+            twin_options,
+        };
         Ok(Self {
             bytes: input,
             read,
@@ -1564,6 +1694,7 @@ impl Subject {
             base: 0,
             end: 0,
             meta,
+            bare: Some(bare),
         })
     }
 
@@ -1573,15 +1704,47 @@ impl Subject {
         walk(&self.stream[self.base..self.end], self.base, ts)
     }
 
-    /// Applies `edits`, giving the editor's answer as the stream it is checked on; `Err` if an
-    /// edit of a deflated data set changes what comes before it or does not inflate.
-    fn edit(&self, edits: &[Edit<'_>]) -> Result<Result<Vec<u8>, EditError>, String> {
-        let edited = match edit_file_with(&self.bytes, edits, &self.read, &self.options) {
-            Ok(edited) => edited,
-            Err(error) => return Ok(Err(error)),
+    /// Applies the edits `aimed`, giving the editor's answer as the stream it is checked on, and
+    /// whether the editor refused them for changing the encoding the reader infers
+    /// ([`EditError::EncodingChanged`]); `Err` if an edit of a deflated data set changes what
+    /// comes before it or does not inflate, or if the editor refuses where the reader would infer
+    /// as before, or edits where it would not.
+    ///
+    /// The output of a bare form is read back as the reader reads it ([`reading`]). Where the
+    /// editor refuses, the stream given is the output it would have written, as its Part-10 twin's
+    /// edit gives it (to be checked as an output is), read back so to show that the refusal is
+    /// the one due.
+    fn edit(&self, aimed: &[&Aimed<'_>]) -> Result<(Result<Vec<u8>, EditError>, bool), String> {
+        let edits: Vec<Edit<'_>> = aimed.iter().map(|aimed| aimed.edit.clone()).collect();
+        let result = edit_file_with(&self.bytes, &edits, &self.read, &self.options);
+        let (edited, refused) = match (result, &self.bare) {
+            (Ok(edited), None) => (edited, false),
+            (Ok(edited), Some(bare)) => {
+                let change = self.encoding_change(bare, &edited, aimed)?;
+                ensure!(
+                    change.is_none(),
+                    "edited, yet the reader would infer another encoding: {change:?}"
+                );
+                (edited, false)
+            }
+            (Err(error @ EditError::EncodingChanged { .. }), Some(bare)) => {
+                let twin =
+                    edit_file_with(&bare.twin, &edits, &ReadOptions::new(), &bare.twin_options)
+                        .map_err(|twin| {
+                            format!("{error:?}, where the Part-10 twin is refused: {twin:?}")
+                        })?;
+                let would = twin
+                    .get(bare.cut..)
+                    .ok_or("the Part-10 twin's output is shorter than its header")?
+                    .to_vec();
+                let change = self.encoding_change(bare, &would, aimed)?;
+                ensure_eq!(Some(error), change, "the refusal for the encoding inferred");
+                (would, true)
+            }
+            (Err(error), _) => return Ok((Err(error), false)),
         };
         if self.meta || !self.ts.is_deflated() {
-            return Ok(Ok(edited));
+            return Ok((Ok(edited), refused));
         }
         let start = self.dataset_start;
         ensure!(
@@ -1590,7 +1753,70 @@ impl Subject {
         );
         let inflated = inflate(&edited[start..], usize::MAX)
             .map_err(|error| format!("the edited data set does not inflate: {error}"))?;
-        Ok(Ok(inflated))
+        Ok((Ok(inflated), refused))
+    }
+
+    /// The refusal [`EditError::EncodingChanged`] the editor owes for `edited`, the output of the
+    /// edits `aimed` of this bare form, worked out from how the reader reads input and output
+    /// ([`reading`]); `None` if it owes none.
+    ///
+    /// The first elements must be read alike: as a bare data set still, led by group-0002
+    /// elements if the input is, those being the input's with the edits of them made (else they
+    /// end elsewhere), in the encoding inferred for the input's; where none is inferred for the
+    /// input's, the transfer syntax given, in none or the one given. Otherwise the refusal is at
+    /// offset 0. Then, where the input is led by group-0002 elements that name no transfer syntax
+    /// and none is given, the data set must be read in the one inferred for the input's; else the
+    /// refusal is where the data set starts. A deflated data set with nothing before it is all
+    /// compressed stream, from which nothing is inferred.
+    fn encoding_change(
+        &self,
+        bare: &Bare,
+        edited: &[u8],
+        aimed: &[&Aimed<'_>],
+    ) -> Result<Option<EditError>, String> {
+        let before = &bare.reading;
+        if !before.led && self.ts.is_deflated() {
+            return Ok(None);
+        }
+        let after = reading(edited)?;
+        let given = self.options.transfer_syntax;
+        let mut meta_tags = before.meta_tags.clone();
+        for aimed in aimed.iter().filter(|aimed| aimed.meta) {
+            match (aimed.node, &aimed.expected) {
+                (_, After::Removed) => meta_tags.remove(&aimed.tag),
+                (None, _) => meta_tags.insert(aimed.tag),
+                (Some(_), _) => true,
+            };
+        }
+        let was = before.kind.inferred();
+        let now = after.kind.inferred();
+        // A bare data set whose first elements infer nothing is taken with the transfer syntax
+        // given, and led by no group-0002 elements.
+        let bare_still = match after.kind {
+            Taken::Bare(_) => true,
+            Taken::NoEncoding => given.is_some(),
+            Taken::Part10 => false,
+        };
+        let alike = bare_still && after.led == before.led && after.meta_tags == meta_tags;
+        let kept = match was {
+            Some(was) => now == Some(was),
+            None => now.is_none() || now == given,
+        };
+        if !(alike && kept) {
+            return Ok(Some(EditError::EncodingChanged {
+                offset: 0,
+                was,
+                now,
+            }));
+        }
+        if !before.led || before.declared || given.is_some() || after.dataset == before.dataset {
+            return Ok(None);
+        }
+        Ok(Some(EditError::EncodingChanged {
+            offset: u64::try_from(self.dataset_start).expect("fits"),
+            was: before.dataset,
+            now: after.dataset,
+        }))
     }
 }
 
@@ -1643,7 +1869,12 @@ fn no_meta(subject: &Subject, draw: &Draw) -> Result<Outcome, String> {
         0 | 3 => Edit::replace_meta(at, element),
         _ => Edit::remove_meta(at),
     };
-    let edited = subject.edit(std::slice::from_ref(&edit))?;
+    let edited = edit_file_with(
+        &subject.bytes,
+        std::slice::from_ref(&edit),
+        &subject.read,
+        &subject.options,
+    );
     ensure_eq!(
         edited,
         Err(EditError::NotFound {
@@ -1676,8 +1907,13 @@ pub fn run(
     let Some(aimed) = aim(draw, &subject.stream, &set, meta) else {
         return Ok(Outcome::NoTarget);
     };
-    let edited = subject.edit(std::slice::from_ref(&aimed.edit))?;
-    check(&subject.stream, &aimed, edited)
+    let (edited, refused) = subject.edit(&[&aimed])?;
+    let outcome = check(&subject.stream, &aimed, edited)?;
+    Ok(if refused {
+        Outcome::Refused("EncodingChanged")
+    } else {
+        outcome
+    })
 }
 
 /// Aims each of `draws` at `bytes` as [`run`] does, keeps those at distinct places, and checks
@@ -1722,11 +1958,12 @@ pub fn run_many(
         if kept.iter().any(|(other, _)| aimed.conflicts_with(other)) {
             continue;
         }
-        let edited = subject.edit(std::slice::from_ref(&aimed.edit))?;
+        let (edited, refused) = subject.edit(&[&aimed])?;
         let alone = edited
             .as_ref()
             .map(|edited| size_change(stream, edited))
-            .ok();
+            .ok()
+            .filter(|_| !refused);
         check(stream, &aimed, edited)?;
         if let Some(delta) = alone {
             kept.push((aimed, delta));
@@ -1759,8 +1996,8 @@ pub fn run_many(
             fields.entry(at).or_insert((order, 0)).1 += delta;
         }
     }
-    let edits: Vec<Edit<'_>> = kept.iter().map(|(aimed, _)| aimed.edit.clone()).collect();
-    let result = subject.edit(&edits)?;
+    let together: Vec<&Aimed<'_>> = kept.iter().map(|(aimed, _)| aimed).collect();
+    let (result, refused) = subject.edit(&together)?;
     let out_of_range = fields.iter().find(|&(&at, &(order, delta))| {
         !(0..=0xFFFF_FFFE).contains(&(i64::from(get(stream, at, order)) + delta))
     });
@@ -1771,13 +2008,20 @@ pub fn run_many(
     }
     let edited = match result {
         Ok(edited) => edited,
-        Err(error) => return Err(format!("{edits:?}: {error:?}")),
+        Err(error) => {
+            let edits: Vec<&Edit<'_>> = together.iter().map(|aimed| &aimed.edit).collect();
+            return Err(format!("{edits:?}: {error:?}"));
+        }
     };
     kept.sort_by_key(|(aimed, _)| aimed.order());
     let in_order: Vec<(&Aimed<'_>, i64)> = kept.iter().map(|(a, d)| (a, *d)).collect();
     check_all(stream, &edited, &in_order, &fields)?;
     check_paths(&subject, &edited, &in_order)?;
-    Ok(Outcome::Edited)
+    Ok(if refused {
+        Outcome::Refused("EncodingChanged")
+    } else {
+        Outcome::Edited
+    })
 }
 
 /// Checks, independently of the order [`check_all`] assumes, that each element `edits` replaced
@@ -1869,10 +2113,9 @@ mod tests {
             tag: 0,
         };
         let aimed = aim(&draw, &subject.stream, &set, false).expect("an element to replace");
-        let edited = subject
-            .edit(std::slice::from_ref(&aimed.edit))
-            .expect("checkable")
-            .expect("edited");
+        let (edited, refused) = subject.edit(&[&aimed]).expect("checkable");
+        assert!(!refused, "a Part-10 file infers nothing");
+        let edited = edited.expect("edited");
         let right = check(&subject.stream, &aimed, Ok(edited.clone()));
         assert_eq!(right, Ok(super::Outcome::Edited));
 
