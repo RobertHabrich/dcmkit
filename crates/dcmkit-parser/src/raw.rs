@@ -23,7 +23,7 @@ use dcmkit_encoding::{ByteOrder, ElementHeader, Length, TransferSyntax};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Origin};
 
 use crate::diagnostic::{PathStep, TagPath};
-use crate::error::{ParseError, TokenError};
+use crate::error::{EncodingPart, ParseError, TokenError};
 use crate::materialize::{Stop, Stopped, Stream, StreamKind};
 use crate::meta::MetaExtent;
 use crate::source::Source;
@@ -141,10 +141,7 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
         None if meta_len == 0 || meta_len == source.end() => Ok(inferred),
         None => match infer(source) {
             Ok(Some(transfer_syntax)) => Ok(transfer_syntax),
-            Ok(None) => Err((
-                ParseError::UnrecognizedEncoding { offset: meta_len },
-                Vec::new(),
-            )),
+            Ok(None) => Err((unrecognized_dataset(meta_len), Vec::new())),
             Err(error) => Err((error, Vec::new())),
         },
     };
@@ -166,6 +163,15 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
         Err(stopped) => Err(Box::new(
             stopped.map(|dataset| file(meta, dataset, meta_group, declared)),
         )),
+    }
+}
+
+/// The refusal of a data set after leading group-0002 elements, at `offset` where they end, whose
+/// encoding does not infer.
+const fn unrecognized_dataset(offset: u64) -> ParseError {
+    ParseError::UnrecognizedEncoding {
+        offset,
+        part: EncodingPart::Dataset,
     }
 }
 
@@ -317,7 +323,7 @@ fn transfer_syntax_uid_element(transfer_syntax: TransferSyntax) -> DataElement<'
 mod tests {
     use super::PROBE_ELEMENTS;
     use crate::ReadOptions;
-    use crate::{ParseError, read_file, read_file_with};
+    use crate::{EncodingPart, ParseError, read_file, read_file_with};
     use dcmkit_core::{Tag, Vr};
     use dcmkit_dictionary::tags;
     use dcmkit_encoding::{
@@ -644,7 +650,10 @@ mod tests {
         ] {
             assert_eq!(
                 read_file_with(bytes, RAW),
-                Err(ParseError::UnrecognizedEncoding { offset: 0 }),
+                Err(ParseError::UnrecognizedEncoding {
+                    offset: 0,
+                    part: EncodingPart::Dataset,
+                }),
                 "{name}"
             );
         }
@@ -660,7 +669,10 @@ mod tests {
         put(EXPLICIT_LE, tags::PATIENT_NAME, b"", &mut bytes);
         assert_eq!(
             read_file_with(&bytes, RAW),
-            Err(ParseError::UnrecognizedEncoding { offset: 0 })
+            Err(ParseError::UnrecognizedEncoding {
+                offset: 0,
+                part: EncodingPart::Dataset,
+            })
         );
     }
 
@@ -727,9 +739,15 @@ mod tests {
         #[test]
         fn random_bytes_are_rejected(bytes in prop::collection::vec(any::<u8>(), 0..512)) {
             // Covers: REQ-PARSE-0007, REQ-PARSE-0006
+            // Bytes that happen to begin with a group-0002 tag lead with a File Meta group.
+            let part = if bytes.starts_with(&[0x02, 0x00]) {
+                EncodingPart::MetaGroup
+            } else {
+                EncodingPart::Dataset
+            };
             prop_assert_eq!(
                 read_file_with(&bytes, RAW),
-                Err(ParseError::UnrecognizedEncoding { offset: 0 })
+                Err(ParseError::UnrecognizedEncoding { offset: 0, part })
             );
         }
     }

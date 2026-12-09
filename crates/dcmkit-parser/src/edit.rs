@@ -22,7 +22,7 @@ use dcmkit_encoding::{
 };
 use dcmkit_object::{DataElement, Dataset, FileMeta, Value};
 
-use crate::error::{ParseError, TokenError};
+use crate::error::{EncodingPart, ParseError, TokenError};
 use crate::source::{SliceSource, Source};
 use crate::token::{self, Token, Tokens};
 use crate::writer::append_deflated;
@@ -325,13 +325,17 @@ pub enum EditError {
     /// set (PS3.5 Annex A.5), whose encoding is named or given, never inferred: only what comes
     /// before it is compared.
     #[error(
-        "the edit changes the encoding the reader infers for the part at byte offset {offset}: \
-         {was:?} before, {now:?} after"
+        "the edit changes the encoding the reader infers for the {part} at byte offset \
+         {offset}: {was:?} before, {now:?} after"
     )]
     EncodingChanged {
         /// Where the part starts in the input: 0 for the first elements, else where the data set
         /// after leading group-0002 elements starts.
         offset: u64,
+        /// Which part it is: [`EncodingPart::MetaGroup`] for first elements that are leading
+        /// group-0002 elements, else [`EncodingPart::Dataset`], at offset 0 for a data set no
+        /// such elements lead, else where they end.
+        part: EncodingPart,
         /// The encoding the reader infers for the part of the input; `None` for first elements
         /// that infer none, whose transfer syntax is given.
         was: Option<TransferSyntax>,
@@ -790,7 +794,18 @@ fn check_inference(
     if layout.meta.is_none() && input.transfer_syntax.is_deflated() {
         return Ok(());
     }
-    let changed = |offset, was, now| EditError::EncodingChanged { offset, was, now };
+    let changed = |offset, part, was, now| EditError::EncodingChanged {
+        offset,
+        part,
+        was,
+        now,
+    };
+    // The first elements are the leading group-0002 elements where there are some.
+    let first = if layout.meta.is_some() {
+        EncodingPart::MetaGroup
+    } else {
+        EncodingPart::Dataset
+    };
 
     // The first elements: laid out alike, and in the encoding inferred for the input's.
     let meta_end = u64::try_from(signed(layout.meta_end) + meta_change).ok();
@@ -818,7 +833,7 @@ fn check_inference(
         None => now.is_none() || now == given,
     };
     let Some((output, output_meta)) = output.filter(|_| alike && kept) else {
-        return Err(changed(0, inferred, now));
+        return Err(changed(0, first, inferred, now));
     };
 
     // The data set after leading group-0002 elements, where it is inferred.
@@ -831,7 +846,12 @@ fn check_inference(
     }
     let now = output.transfer_syntax(edited, output_meta.as_ref()).ok();
     if now != Some(input.transfer_syntax) {
-        return Err(changed(layout.meta_end, Some(input.transfer_syntax), now));
+        return Err(changed(
+            layout.meta_end,
+            EncodingPart::Dataset,
+            Some(input.transfer_syntax),
+            now,
+        ));
     }
     Ok(())
 }
@@ -987,6 +1007,7 @@ impl Layout {
         }
         let unrecognized = ParseError::UnrecognizedEncoding {
             offset: self.meta_end,
+            part: EncodingPart::Dataset,
         };
         if self.meta_end == 0 || self.meta_end == stream_offset(bytes.len()) {
             return inferred.ok_or(unrecognized);

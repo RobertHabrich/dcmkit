@@ -514,7 +514,7 @@ impl RecoveredFile<'_> {
 #[cfg(test)]
 mod tests {
     use super::{ErrorCode, PathStep, TagPath};
-    use crate::error::{ParseError, TokenError};
+    use crate::error::{EncodingPart, ParseError, TokenError};
     use dcmkit_core::Tag;
     use dcmkit_dictionary::tags;
     use dcmkit_encoding::{ConformanceWarning, DecodeError, WarningKind};
@@ -588,6 +588,7 @@ mod tests {
         let token = |error| ParseError::Token(error);
         let warning =
             ConformanceWarning::new(0, tags::PATIENT_NAME, WarningKind::OddLength { length: 3 });
+        let part = EncodingPart::Dataset;
         let ts = tags::TRANSFER_SYNTAX_UID;
         let missing_pad = ConformanceWarning::new(0, ts, WarningKind::MissingDeflatePad);
         let after_stream =
@@ -600,7 +601,7 @@ mod tests {
         let errors = [
             ParseError::Truncated { offset: 0 },
             ParseError::MissingMagic { offset: 0 },
-            ParseError::UnrecognizedEncoding { offset: 0 },
+            ParseError::UnrecognizedEncoding { offset: 0, part },
             ParseError::MissingGroupLength { offset: 0 },
             ParseError::UnsupportedTransferSyntax {
                 offset: 0,

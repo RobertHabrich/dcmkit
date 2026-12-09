@@ -33,8 +33,8 @@ use dcmkit_encoding::{
 };
 use dcmkit_object::{DataElement, Dataset, Origin, Value};
 use dcmkit_parser::{
-    Edit, EditError, EditOptions, ParseError, PathStep, ReadOptions, RecoveredFile, TagPath, Token,
-    TokenReader, edit_file, edit_file_with, read_file_recovering,
+    Edit, EditError, EditOptions, EncodingPart, ParseError, PathStep, ReadOptions, RecoveredFile,
+    TagPath, Token, TokenReader, edit_file, edit_file_with, read_file_recovering,
 };
 
 mod changes;
@@ -1420,7 +1420,9 @@ fn reading(bytes: &[u8]) -> Result<Reading, String> {
     };
     let file = match read_file_recovering(bytes, ReadOptions::new().with_allow_raw(true)) {
         Ok(file) => file.file,
-        Err(ParseError::UnrecognizedEncoding { offset: 0 }) => return Ok(none(Taken::NoEncoding)),
+        Err(ParseError::UnrecognizedEncoding { offset: 0, .. }) => {
+            return Ok(none(Taken::NoEncoding));
+        }
         Err(error) => return Err(format!("the bare data set does not read: {error}")),
     };
     let Origin::Raw {
@@ -1451,6 +1453,18 @@ impl Taken {
             Self::Bare(inferred) => Some(inferred),
             Self::NoEncoding | Self::Part10 => None,
         }
+    }
+}
+
+/// The part whose first elements are at offset 0 of the bare data set `bare`: its leading group
+/// 0002 where a tag of that group begins it, read little endian as File Meta Information is
+/// (PS3.10 §7.1), else its data set.
+fn first_part(bare: &[u8]) -> EncodingPart {
+    let group = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
+    if bare.starts_with(&group.to_le_bytes()) {
+        EncodingPart::MetaGroup
+    } else {
+        EncodingPart::Dataset
     }
 }
 
@@ -1588,7 +1602,8 @@ impl Subject {
     /// data set alone; any other reading is a problem. Without it, which encoding the editor must
     /// find for the first elements is the reader's to say: a data set whose encoding it infers is
     /// edited in that one; one whose encoding it does not infer, and is not given, must be refused
-    /// with [`ParseError::UnrecognizedEncoding`], as the reader refuses it; one that begins with
+    /// with [`ParseError::UnrecognizedEncoding`], as the reader refuses it, naming the leading
+    /// group 0002 if a tag of that group begins it and else the data set; one that begins with
     /// group 0002 reads as led by File Meta Information, and is not taken.
     fn bare(
         (bytes, twin_options): (&[u8], EditOptions),
@@ -1648,10 +1663,11 @@ impl Subject {
                     }
                     ts
                 }
-                Err(ParseError::UnrecognizedEncoding { offset: 0 }) => {
+                Err(ParseError::UnrecognizedEncoding { offset: 0, .. }) => {
                     let refused = edit_file_with(&input, &[], &read, &options);
                     let must = Err(EditError::Read(ParseError::UnrecognizedEncoding {
                         offset: 0,
+                        part: first_part(&input),
                     }));
                     if refused != must {
                         return Err(Skip::Problem(format!(
@@ -1764,10 +1780,11 @@ impl Subject {
     /// elements if the input is, those being the input's with the edits of them made (else they
     /// end elsewhere), in the encoding inferred for the input's; where none is inferred for the
     /// input's, the transfer syntax given, in none or the one given. Otherwise the refusal is at
-    /// offset 0. Then, where the input is led by group-0002 elements that name no transfer syntax
-    /// and none is given, the data set must be read in the one inferred for the input's; else the
-    /// refusal is where the data set starts. A deflated data set with nothing before it is all
-    /// compressed stream, from which nothing is inferred.
+    /// offset 0, naming the leading group-0002 elements where the input has some, else the data
+    /// set ([`EncodingPart`]). Then, where the input is led by group-0002 elements that name no
+    /// transfer syntax and none is given, the data set must be read in the one inferred for the
+    /// input's; else the refusal is where the data set starts, naming it. A deflated data set
+    /// with nothing before it is all compressed stream, from which nothing is inferred.
     fn encoding_change(
         &self,
         bare: &Bare,
@@ -1803,8 +1820,15 @@ impl Subject {
             None => now.is_none() || now == given,
         };
         if !(alike && kept) {
+            // The first elements are the leading group-0002 elements where the input has some.
+            let part = if before.led {
+                EncodingPart::MetaGroup
+            } else {
+                EncodingPart::Dataset
+            };
             return Ok(Some(EditError::EncodingChanged {
                 offset: 0,
+                part,
                 was,
                 now,
             }));
@@ -1814,6 +1838,7 @@ impl Subject {
         }
         Ok(Some(EditError::EncodingChanged {
             offset: u64::try_from(self.dataset_start).expect("fits"),
+            part: EncodingPart::Dataset,
             was: before.dataset,
             now: after.dataset,
         }))

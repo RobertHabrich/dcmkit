@@ -17,9 +17,9 @@ use dcmkit_object::{
     Value,
 };
 use dcmkit_parser::{
-    ErrorCode, Limits, ParseError, ReadOptions, RecoveredFile, TokenError, WriteOptions,
-    encode_dataset, read_file, read_file_from, read_file_recovering, read_file_recovering_from,
-    read_file_with, write_file,
+    EncodingPart, ErrorCode, Limits, ParseError, ReadOptions, RecoveredFile, TokenError,
+    WriteOptions, encode_dataset, read_file, read_file_from, read_file_recovering,
+    read_file_recovering_from, read_file_with, write_file,
 };
 use proptest::prelude::*;
 
@@ -811,7 +811,10 @@ fn a_bare_data_set_is_inferred_before_it_is_stopped() {
         bytes_element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
     ]);
     let bytes = cut_pixel_data(&set);
-    let unrecognized = ParseError::UnrecognizedEncoding { offset: 0 };
+    let unrecognized = ParseError::UnrecognizedEncoding {
+        offset: 0,
+        part: EncodingPart::Dataset,
+    };
     assert_eq!(read_file_with(&bytes, raw_stop).unwrap_err(), unrecognized);
     assert_eq!(
         read_file_from(&mut Cursor::new(&bytes), raw_stop).unwrap_err(),
@@ -1677,14 +1680,20 @@ fn a_huge_input_that_is_no_dicom_costs_a_bounded_probe() {
     let raw = ReadOptions::new().with_allow_raw(true);
     assert_eq!(
         read_file_from(&mut source, raw),
-        Err(ParseError::UnrecognizedEncoding { offset: 0 })
+        Err(ParseError::UnrecognizedEncoding {
+            offset: 0,
+            part: EncodingPart::Dataset,
+        })
     );
     assert!(source.read < 1024, "{} bytes read", source.read);
 
     let mut source = Virtual::new(terabyte, garbage);
     assert_eq!(
         read_file_recovering_from(&mut source, raw).map(drop),
-        Err(ParseError::UnrecognizedEncoding { offset: 0 })
+        Err(ParseError::UnrecognizedEncoding {
+            offset: 0,
+            part: EncodingPart::Dataset,
+        })
     );
     assert!(source.read < 1024, "{} bytes read", source.read);
 
