@@ -7,29 +7,7 @@ generator of `iod_tables.rs` could not read cleanly, with what it did instead. R
 cell by cell (`|` between cells), a value list by its attribute and title, cross-references
 spelled out, cut at 140 characters.
 
-## Left out (107)
-
-### Rows that are neither an attribute (four cells) nor an inclusion: left out (10)
-
-| Where | What |
-|---|---|
-| Table C.36.23-1 | Optionally, all other Attributes at Instance level that are part of the RT Radiation SOP Instance referenced in Referenced RT Instance Seque… |
-| Table C.36.23-1 | >Optionally, all other Attributes at RT Control Point level that are part of the RT Radiation SOP Instance referenced in Referenced RT Insta… |
-| Table 8.8-1 | BASIC CODED ENTRY ATTRIBUTES |
-| Table 8.8-1 | ENHANCED ENCODING MODE |
-| Table C.12.1.1.9-1 | >>Any Attribute from the top level Data Set that was modified or removed. \| 2 \| May include Sequence Attributes and their Items. |
-| Table C.38.2-1 | >>Any DA, DT, or TM Attributes \| 2 \| Key Attribute Values for matching. Multiple Attributes may be present. |
-| Table C.38.2-1 | >>Any UI Key Attribute \| 1 \| Key Attribute Value for matching. |
-| Table C.38.2-1 | >>Any Attributes \| 2 \| Key Attributes with zero-length Values. Multiple Attributes may be present. |
-| Table C.38.2-1 | >>Any Attributes \| 1 \| Key Attribute Values for matching. Multiple Attributes may be present. |
-| Table 8.8-1a | BASIC CODED ENTRY ATTRIBUTES |
-
-### Inclusions that reference no table ("Include Record Selection Keys"): left out (2)
-
-| Where | What |
-|---|---|
-| Table C.19-1 | Include any Private Attributes that contain Raw Data information. See Section C.19.1.1 for further explanation. |
-| Table F.3-3 | >Include Record Selection Keys \| A number of DICOM Data Elements that contain specific Keys defined for each type of Directory Record (0004,… |
+## Left out (95)
 
 ### Value lists that apply under a condition or to one case only ("Enumerated Values if …", "… when …", "Defined Terms for CT"): left out (45)
 

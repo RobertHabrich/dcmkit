@@ -334,6 +334,7 @@ fn included_macro(table: &str) -> Option<&'static Macro> {
                         return Some(found);
                     }
                 }
+                _ => {}
             }
         }
         None
@@ -366,6 +367,7 @@ fn inclusions_of(table: &str) -> Vec<&'static Inclusion> {
                     }
                 }
                 Entry::Attribute(a) => search(a.items, table, seen, out),
+                _ => {}
             }
         }
     }
@@ -388,7 +390,7 @@ fn inclusions_keep_their_conditions_from_the_include_cell() {
         .iter()
         .filter_map(|entry| match entry {
             Entry::Include(inclusion) => Some((inclusion.table.table, inclusion.condition)),
-            Entry::Attribute(_) => None,
+            _ => None,
         })
         .collect();
     let expected = [
@@ -458,6 +460,7 @@ fn conditional_inclusions() -> Vec<(String, &'static str)> {
                     }
                 }
                 Entry::Attribute(attribute) => walk(owner, attribute.items, seen, out),
+                _ => {}
             }
         }
     }

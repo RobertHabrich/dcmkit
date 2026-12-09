@@ -19,6 +19,17 @@
 //!   first cell ("if and only if Value Type (0040,A040) is NUM.", Table C.17-5), else the
 //!   condition of the row's description read as an attribute's is, "Include if …" starting one
 //!   too ("Required if Graphic Filled (0070,0024) equals Y.", Table C.10-5).
+//! - **Rows of any attribute of a kind** — the rows of [`ANY_ROWS`], matched by their exact text
+//!   (">>Any Attributes", Table C.38.2-1; "Include any Private Attributes …", Table C.19-1; …),
+//!   and the forms of the key tables of §F.5 ("Any other Attribute of the Patient IE Modules";
+//!   "Any other Attribute of the Section C.24.2 except …"), see [`any_row`]: what they stand
+//!   for, their type (3 for a row with no Type cell) and their text.
+//! - **Selections** — ">Include Record Selection Keys" (Table F.3-3): the attribute table of
+//!   each subsection of the section its description refers to (§F.5), selected by the value its
+//!   text gives ("Directory Record Type (0004,1430) of Value \"PATIENT\""); the tables are
+//!   generated as macros.
+//! - **Subheadings** — the rows of [`SUBHEADINGS`] ("BASIC CODED ENTRY ATTRIBUTES", Table 8.8-1)
+//!   name no attribute and are skipped.
 //! - **Usages** — M, C or U; the text after C is the condition, the text after M or U a note.
 //! - **Functional groups** — every table of Annex A whose columns are `Functional Group Macro |
 //!   Section | Usage` (PS3.3 §C.7.6.16, e.g. Table A.38-2) is the functional group macros of the
@@ -97,6 +108,49 @@ const CONDITION_CONTINUATIONS: &[&str] = &[
     "Shall not be present otherwise",
     "Otherwise shall not be present",
 ];
+/// The rows that stand for no single attribute but any number of attributes of a kind, by the
+/// text of their first cell without the `>`s of its nesting, matched exactly: a row worded
+/// otherwise, a new edition's included, is a finding rather than read as one of these.
+const ANY_ROWS: &[(&str, AnyRow)] = &[
+    // PS3.3 Table C.38.2-1, the items of the Range, List of UID, Empty Value and General
+    // Matching Sequences.
+    ("Any Attributes", AnyRow::Any),
+    (
+        "Any DA, DT, or TM Attributes",
+        AnyRow::Vr(&["Da", "Dt", "Tm"]),
+    ),
+    ("Any UI Key Attribute", AnyRow::Vr(&["Ui"])),
+    // PS3.3 Table C.12.1.1.9-1, the items of the Modified Attributes Sequence.
+    (
+        "Any Attribute from the top level Data Set that was modified or removed.",
+        AnyRow::TopLevelDataset,
+    ),
+    // PS3.3 Table C.19-1, §C.19.1.1.
+    (
+        "Include any Private Attributes that contain Raw Data information. See Section C.19.1.1 \
+         for further explanation.",
+        AnyRow::Private,
+    ),
+    // PS3.3 Table C.36.23-1, §C.36.23.1.1.
+    (
+        "Optionally, all other Attributes at Instance level that are part of the RT Radiation SOP \
+         Instance referenced in Referenced RT Instance Sequence (300A,0631), describing the \
+         delivery device. See Section C.36.23.1.1.",
+        AnyRow::ReferencedInstance,
+    ),
+    (
+        "Optionally, all other Attributes at RT Control Point level that are part of the RT \
+         Radiation SOP Instance referenced in Referenced RT Instance Sequence (300A,0631). See \
+         Section C.36.23.1.1.",
+        AnyRow::ReferencedInstance,
+    ),
+];
+/// The rows of an attribute table that head a group of its rows and name no attribute (PS3.3
+/// Tables 8.8-1 and 8.8-1a), matched exactly: they are skipped.
+const SUBHEADINGS: &[&str] = &["BASIC CODED ENTRY ATTRIBUTES", "ENHANCED ENCODING MODE"];
+/// The inclusions whose attributes are those of a table the value of an attribute selects
+/// (PS3.3 Table F.3-3, §F.5), matched exactly (see [`Generator::read_selection`]).
+const SELECTIONS: &[&str] = &["Include Record Selection Keys"];
 /// A finding's row or text is cut to this many characters in `UNPARSED.md`.
 const QUOTE_LIMIT: usize = 140;
 
@@ -215,6 +269,56 @@ enum Item {
         /// The condition the inclusion is under, as the standard words it (see
         /// [`Generator::read_include`]).
         condition: Option<String>,
+    },
+    /// A row that stands for any number of attributes of a kind (see [`any_row`]).
+    Any {
+        kind: &'static str,
+        of: AnyItem,
+        /// The first cell without its `>`s, then, after a `'\n'`, the description cell if any.
+        description: String,
+    },
+    /// A row whose attributes are those of the table the value of attribute `by` selects (see
+    /// [`Generator::read_selection`]).
+    Select {
+        by: u32,
+        /// Each value with the `xml:id` of its table.
+        cases: Vec<(String, String)>,
+    },
+}
+
+/// What kind of row of any attribute a row is, by its text (see [`any_row`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AnyRow {
+    Any,
+    /// The VRs, as the names of the variants of `Vr`.
+    Vr(&'static [&'static str]),
+    TopLevelDataset,
+    Private,
+    /// The attributes of the instance a sequence attribute, whose tag the row's text names,
+    /// references.
+    ReferencedInstance,
+    /// "Any other Attribute of the <IE> IE Modules", "Any Attribute of the <IE> IE Modules".
+    IeModules,
+    /// "Any other Attribute of the Section <label> except <Name> (gggg,eeee)".
+    Module,
+}
+
+/// What attributes an [`Item::Any`] row stands for: the variants of `AnyOf`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AnyItem {
+    Any,
+    /// The VRs, as the names of the variants of `Vr`.
+    Vr(&'static [&'static str]),
+    TopLevelDataset,
+    Private,
+    /// The sequence attribute that references the instance.
+    ReferencedInstance(u32),
+    /// The Information Entity's name.
+    IeModules(String),
+    /// The module's section label, and the attributes excepted.
+    Module {
+        section: String,
+        except: Vec<u32>,
     },
 }
 
@@ -358,6 +462,7 @@ enum Kind {
     RowType,
     IncludeWithoutTable,
     IncludeNotAttributeTable,
+    SelectionCaseUnread,
     UnderDroppedRow,
     SopUnresolved,
     SopDuplicate,
@@ -414,11 +519,13 @@ impl Kind {
             }
             Kind::RowTag => "Attribute rows whose Tag is not a tag: left out",
             Kind::RowType => "Attribute rows whose Type is not 1, 1C, 2, 2C or 3: left out",
-            Kind::IncludeWithoutTable => {
-                "Inclusions that reference no table (\"Include Record Selection Keys\"): left out"
-            }
+            Kind::IncludeWithoutTable => "Inclusions that reference no table: left out",
             Kind::IncludeNotAttributeTable => {
                 "Inclusions of a table that is not an attribute table: left out"
+            }
+            Kind::SelectionCaseUnread => {
+                "Sections of a selection's cases (\"Include Record Selection Keys\", §F.5) with a \
+                 value but no attribute table, or a table but no value: left out of the selection"
             }
             Kind::UnderDroppedRow => "Rows nested in a row that was left out: left out",
             Kind::SopUnresolved => {
@@ -573,7 +680,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                 .iter()
                 .map(|i| match i {
                     Item::Attribute { items, .. } => 1 + count(items),
-                    Item::Include { .. } => 0,
+                    Item::Include { .. } | Item::Any { .. } | Item::Select { .. } => 0,
                 })
                 .sum()
         }
@@ -1265,7 +1372,15 @@ impl<'a, 'input> Generator<'a, 'input> {
                     continue;
                 }
             }
-            let item = if is_include(name) {
+            if cells.len() == 1 && SUBHEADINGS.contains(&first) {
+                continue;
+            }
+            let any = any_row(name);
+            let item = if let Some(of) = any {
+                self.read_any(of, name, &texts, &place, &row_text)
+            } else if SELECTIONS.contains(&name) {
+                self.read_selection(&cells, &place, &row_text)
+            } else if is_include(name) {
                 self.read_include(&cells, &texts, &place, &row_text)
             } else if cells.len() == 4 {
                 self.read_attribute(&cells, &texts, &place, &row_text)
@@ -1286,6 +1401,146 @@ impl<'a, 'input> Generator<'a, 'input> {
                 items,
             },
         );
+    }
+
+    /// A row of any attribute ([`any_row`]), whose first cell without its `>`s is `name`: with a
+    /// Type cell and a description (three cells), or the first cell alone, type 3 (it says the
+    /// attributes may be present, and requires none).
+    fn read_any(
+        &mut self,
+        of: AnyRow,
+        name: &str,
+        texts: &[String],
+        place: &str,
+        row_text: &str,
+    ) -> Option<Item> {
+        let (kind, description) = match texts {
+            [_] => ("Three", name.to_owned()),
+            [_, kind, description] => {
+                let Some(kind) = attribute_type(kind) else {
+                    self.find(Kind::RowType, place, row_text);
+                    return None;
+                };
+                let description = if description.is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{name}\n{description}")
+                };
+                (kind, description)
+            }
+            _ => {
+                self.find(Kind::RowShape, place, row_text);
+                return None;
+            }
+        };
+        let of = match of {
+            AnyRow::Any => AnyItem::Any,
+            AnyRow::Vr(vrs) => AnyItem::Vr(vrs),
+            AnyRow::TopLevelDataset => AnyItem::TopLevelDataset,
+            AnyRow::Private => AnyItem::Private,
+            AnyRow::ReferencedInstance => {
+                let tags = literal_tags(name);
+                let [tag] = tags.as_slice() else {
+                    self.find(Kind::RowTag, place, row_text);
+                    return None;
+                };
+                AnyItem::ReferencedInstance(*tag)
+            }
+            AnyRow::IeModules => {
+                let ie = ie_modules(name).unwrap_or_default();
+                AnyItem::IeModules(ie.to_owned())
+            }
+            AnyRow::Module => {
+                let (section, except) = module_except(name).unwrap_or_default();
+                let except = literal_tags(except);
+                if except.is_empty() {
+                    self.find(Kind::RowTag, place, row_text);
+                    return None;
+                }
+                AnyItem::Module {
+                    section: section.to_owned(),
+                    except,
+                }
+            }
+        };
+        Some(Item::Any {
+            kind,
+            of,
+            description,
+        })
+    }
+
+    /// A row of [`SELECTIONS`]: its description refers to a section (§F.5) whose subsections
+    /// each give a value of an attribute ("It is identified by a Directory Record Type
+    /// (0004,1430) of Value \"PATIENT\".", §F.5.1) and the attribute table directly in them
+    /// (Table F.5-1); the value selects the table. A subsection with neither (a retired type of
+    /// Directory Record) gives no case; one with one of them only is a finding. The tables are
+    /// generated as macros.
+    fn read_selection(
+        &mut self,
+        cells: &[Node<'a, 'input>],
+        place: &str,
+        row_text: &str,
+    ) -> Option<Item> {
+        let section = cells.get(1..).unwrap_or_default().iter().find_map(|cell| {
+            cell.descendants()
+                .filter(|n| n.has_tag_name("xref"))
+                .filter_map(|x| x.attribute("linkend"))
+                .find_map(|l| {
+                    self.ids
+                        .get(l)
+                        .copied()
+                        .filter(|n| n.has_tag_name("section"))
+                })
+        });
+        let Some(section) = section else {
+            self.find(Kind::IncludeWithoutTable, place, row_text);
+            return None;
+        };
+        let mut by: Option<u32> = None;
+        let mut cases = Vec::new();
+        let subsections: Vec<Node<'a, 'input>> = section
+            .children()
+            .filter(|n| n.has_tag_name("section"))
+            .collect();
+        for subsection in subsections {
+            let label = subsection.attribute("label").unwrap_or_default();
+            let selector = subsection
+                .children()
+                .filter(|n| n.has_tag_name("para"))
+                .find_map(|p| selected_by(&self.text(p)));
+            let table = direct_tables(subsection)
+                .into_iter()
+                .find(|t| self.is_attribute_table(*t));
+            match (selector, table) {
+                (None, None) => {}
+                (Some((tag, value)), Some(table)) if by.is_none_or(|b| b == tag) => {
+                    by = Some(tag);
+                    let id = table.attribute((XML_NS, "id")).unwrap_or_default();
+                    cases.push((value, id.to_owned()));
+                }
+                (selector, table) => {
+                    let value = selector.map_or_else(
+                        || "no value".to_owned(),
+                        |(tag, value)| {
+                            let tag = crate::codegen::fmt_pattern(tag, u32::MAX);
+                            format!("{tag} of Value {value:?}")
+                        },
+                    );
+                    let table = table.map_or_else(
+                        || "no attribute table".to_owned(),
+                        |t| format!("Table {}", t.attribute("label").unwrap_or_default()),
+                    );
+                    let what = format!("{}: {value}, {table}", self.title(subsection));
+                    self.find(Kind::SelectionCaseUnread, format!("Section {label}"), what);
+                }
+            }
+        }
+        let Some(by) = by else {
+            self.find(Kind::IncludeWithoutTable, place, row_text);
+            return None;
+        };
+        Some(Item::Select { by, cases })
     }
 
     fn read_include(
@@ -1349,16 +1604,9 @@ impl<'a, 'input> Generator<'a, 'input> {
             self.find(Kind::RowTag, place, row_text);
             return None;
         };
-        let kind = match texts[2].as_str() {
-            "1" => "One",
-            "1C" => "OneC",
-            "2" => "Two",
-            "2C" => "TwoC",
-            "3" => "Three",
-            _ => {
-                self.find(Kind::RowType, place, row_text);
-                return None;
-            }
+        let Some(kind) = attribute_type(&texts[2]) else {
+            self.find(Kind::RowType, place, row_text);
+            return None;
         };
         let condition = if kind.ends_with('C') {
             let condition = self.condition(cells[3]);
@@ -1787,7 +2035,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                         .collect(),
                     values: values.clone(),
                 },
-                Item::Include { .. } => item.clone(),
+                Item::Include { .. } | Item::Any { .. } | Item::Select { .. } => item.clone(),
             }
         }
         roots.iter().map(|r| build(&arena, *r)).collect()
@@ -2002,19 +2250,64 @@ impl<'a, 'input> Generator<'a, 'input> {
         }
         body.push_str("];\n");
 
+        // The types the tables use beside those every edition has.
+        let used_items = || {
+            self.tables
+                .iter()
+                .filter(|(id, _)| used.contains(id))
+                .map(|(_, table)| &table.items)
+        };
+        let uses = |predicate: &dyn Fn(&Item) -> bool| {
+            used_items().any(|items| any_item(items, predicate))
+        };
+        let any = uses(&|i| matches!(i, Item::Any { .. }));
+        let vr = uses(&|i| {
+            matches!(
+                i,
+                Item::Any {
+                    of: AnyItem::Vr(_),
+                    ..
+                }
+            )
+        });
+        let select = uses(&|i| matches!(i, Item::Select { .. }));
+        let core: Vec<&str> = [(literal_tags, "Tag"), (vr, "Vr")]
+            .into_iter()
+            .filter_map(|(used, name)| used.then_some(name))
+            .collect();
+        let core = match core.as_slice() {
+            [] => String::new(),
+            [one] => format!("use dcmkit_core::{one};\n"),
+            more => format!("use dcmkit_core::{{{}}};\n", more.join(", ")),
+        };
+        let mut types = vec![
+            "Attribute",
+            "Entry",
+            "FunctionalGroupUse",
+            "Inclusion",
+            "Iod",
+            "Macro",
+            "Module",
+            "ModuleUse",
+            "Placement",
+            "Usage",
+            "ValueSet",
+        ];
+        if any {
+            types.extend(["AnyAttributes", "AnyOf"]);
+        }
+        if select {
+            types.extend(["Selection", "SelectionCase"]);
+        }
+        types.sort_unstable();
         let _ = writeln!(
             out,
-            "{}use dcmkit_dictionary::{{tags, uids}};\n\
+            "{core}use dcmkit_dictionary::{{tags, uids}};\n\
              \n\
              use crate::AttributeType::{{One, OneC, Three, Two, TwoC}};\n\
              use crate::ValueKind::{{Defined, Enumerated}};\n\
-             use crate::{{Attribute, Entry, FunctionalGroupUse, Inclusion, Iod, Macro, Module, ModuleUse, \
-             Placement, Usage, ValueSet}};",
-            if literal_tags {
-                "use dcmkit_core::Tag;\n"
-            } else {
-                ""
-            }
+             use crate::{{{}}};",
+            types.join(", ")
         );
         out.push_str(&body);
         for (kind, place, what) in tag_findings {
@@ -2090,27 +2383,7 @@ fn render_item(
             items,
             values,
         } => {
-            let constant = if *mask == u32::MAX {
-                dict.tags.get(tag)
-            } else {
-                findings.push((
-                    Kind::RepeatingGroup,
-                    place.to_owned(),
-                    crate::codegen::fmt_pattern(*tag, *mask),
-                ));
-                dict.repeating.get(&(*tag, *mask))
-            };
-            let tag = if let Some(c) = constant {
-                format!("tags::{c}")
-            } else {
-                findings.push((
-                    Kind::TagNotInDictionary,
-                    place.to_owned(),
-                    crate::codegen::fmt_pattern(*tag, *mask),
-                ));
-                *literal_tags = true;
-                format!("Tag::new(0x{:04X}, 0x{:04X})", tag >> 16, tag & 0xFFFF)
-            };
+            let tag = render_tag(*tag, *mask, dict, place, findings, literal_tags);
             let condition = condition
                 .as_ref()
                 .map_or_else(|| "None".to_owned(), |c| format!("Some({c:?})"));
@@ -2131,7 +2404,94 @@ fn render_item(
                 let _ = writeln!(out, "{pad}] }}),");
             }
         }
+        Item::Any {
+            kind,
+            of,
+            description,
+        } => {
+            let of = match of {
+                AnyItem::Any => "AnyOf::Any".to_owned(),
+                AnyItem::Vr(vrs) => {
+                    let vrs: Vec<String> = vrs.iter().map(|vr| format!("Vr::{vr}")).collect();
+                    format!("AnyOf::Vr(&[{}])", vrs.join(", "))
+                }
+                AnyItem::TopLevelDataset => "AnyOf::TopLevelDataset".to_owned(),
+                AnyItem::Private => "AnyOf::Private".to_owned(),
+                AnyItem::ReferencedInstance(tag) => {
+                    let tag = render_tag(*tag, u32::MAX, dict, place, findings, literal_tags);
+                    format!("AnyOf::ReferencedInstance({tag})")
+                }
+                AnyItem::IeModules(ie) => format!("AnyOf::IeModules({ie:?})"),
+                AnyItem::Module { section, except } => {
+                    let except: Vec<String> = except
+                        .iter()
+                        .map(|t| render_tag(*t, u32::MAX, dict, place, findings, literal_tags))
+                        .collect();
+                    format!(
+                        "AnyOf::Module {{ section: {section:?}, except: &[{}] }}",
+                        except.join(", ")
+                    )
+                }
+            };
+            let _ = writeln!(
+                out,
+                "{pad}Entry::Any(AnyAttributes {{ kind: {kind}, of: {of}, description: {description:?} }}),"
+            );
+        }
+        Item::Select { by, cases } => {
+            let by = render_tag(*by, u32::MAX, dict, place, findings, literal_tags);
+            let _ = writeln!(out, "{pad}Entry::Select(Selection {{ by: {by}, cases: &[");
+            for (value, id) in cases {
+                let _ = writeln!(
+                    out,
+                    "{pad}    SelectionCase {{ value: {value:?}, table: &{} }},",
+                    macro_name(id)
+                );
+            }
+            let _ = writeln!(out, "{pad}] }}),");
+        }
     }
+}
+
+/// A tag, `tag` with `mask` (`u32::MAX` for a literal tag), as Rust: its `tags::` constant, or a
+/// `Tag::new(…)` literal (a finding) where the dictionary has none.
+fn render_tag(
+    tag: u32,
+    mask: u32,
+    dict: &Dictionary,
+    place: &str,
+    findings: &mut Vec<(Kind, String, String)>,
+    literal_tags: &mut bool,
+) -> String {
+    let constant = if mask == u32::MAX {
+        dict.tags.get(&tag)
+    } else {
+        findings.push((
+            Kind::RepeatingGroup,
+            place.to_owned(),
+            crate::codegen::fmt_pattern(tag, mask),
+        ));
+        dict.repeating.get(&(tag, mask))
+    };
+    if let Some(c) = constant {
+        format!("tags::{c}")
+    } else {
+        findings.push((
+            Kind::TagNotInDictionary,
+            place.to_owned(),
+            crate::codegen::fmt_pattern(tag, mask),
+        ));
+        *literal_tags = true;
+        format!("Tag::new(0x{:04X}, 0x{:04X})", tag >> 16, tag & 0xFFFF)
+    }
+}
+
+/// Whether an item of `items`, or of their sequences' items, is one `predicate` holds for.
+fn any_item(items: &[Item], predicate: &dyn Fn(&Item) -> bool) -> bool {
+    items.iter().any(|item| {
+        predicate(item)
+            || matches!(item, Item::Attribute { items, .. } if any_item(items, predicate))
+    })
 }
 
 /// A usage as Rust (`Usage::Mandatory`, `Usage::Conditional("…")`), with its note.
@@ -2244,7 +2604,9 @@ fn includes(items: &[Item]) -> Vec<String> {
     for item in items {
         match item {
             Item::Include { id, .. } => out.push(id.clone()),
+            Item::Select { cases, .. } => out.extend(cases.iter().map(|(_, id)| id.clone())),
             Item::Attribute { items, .. } => out.extend(includes(items)),
+            Item::Any { .. } => {}
         }
     }
     out
@@ -2266,6 +2628,86 @@ fn is_unfinished(condition: &str) -> bool {
 /// an attribute whose name starts with the word, such as "Includes Imaging Subject".
 fn is_include(name: &str) -> bool {
     name == "Include" || name.starts_with("Include ")
+}
+
+/// What kind of row of any attribute a first cell without its `>`s is, if it is one: a row of
+/// [`ANY_ROWS`], matched exactly, or one of the forms of the key tables of PS3.3 §F.5 (Table
+/// F.5-1, …), "Any other Attribute of the <IE> IE Modules" or "Any Attribute of the <IE> IE
+/// Modules" ([`ie_modules`]), "Any other Attribute of the Section <label> except <Name>
+/// (gggg,eeee)" ([`module_except`]).
+fn any_row(name: &str) -> Option<AnyRow> {
+    if let Some((_, of)) = ANY_ROWS.iter().find(|(text, _)| *text == name) {
+        return Some(*of);
+    }
+    if ie_modules(name).is_some() {
+        return Some(AnyRow::IeModules);
+    }
+    module_except(name).map(|_| AnyRow::Module)
+}
+
+/// The Information Entity of "Any other Attribute of the Patient IE Modules" (`Patient`), "Any
+/// Attribute of the SR Document IE Modules" (`SR Document`), PS3.3 §F.5: a name of words of
+/// letters and digits.
+fn ie_modules(name: &str) -> Option<&str> {
+    let rest = name
+        .strip_prefix("Any other Attribute of the ")
+        .or_else(|| name.strip_prefix("Any Attribute of the "))?;
+    let ie = rest.strip_suffix(" IE Modules")?;
+    let words = ie
+        .split(' ')
+        .all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    (words && !ie.starts_with("Section ")).then_some(ie)
+}
+
+/// The section label and the text after "except" of "Any other Attribute of the Section C.24.2
+/// except Encapsulated Document (0042,0011)" (PS3.3 Table F.5-32): `C.24.2`, `Encapsulated
+/// Document (0042,0011)`. The section label is of letters, digits and dots, the text after
+/// "except" ends with a tag.
+fn module_except(name: &str) -> Option<(&str, &str)> {
+    let rest = name.strip_prefix("Any other Attribute of the Section ")?;
+    let (section, except) = rest.split_once(" except ")?;
+    let label = !section.is_empty()
+        && section
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.');
+    (label && except.ends_with(')') && !literal_tags(except).is_empty())
+        .then_some((section, except))
+}
+
+/// The tags `(gggg,eeee)` in `text` that are no repeating group.
+fn literal_tags(text: &str) -> Vec<u32> {
+    find_tags(text)
+        .iter()
+        .filter_map(|(_, _, tag)| crate::codegen::parse_tag(tag))
+        .filter(|(_, mask)| *mask == u32::MAX)
+        .map(|(tag, _)| tag)
+        .collect()
+}
+
+/// The variant of `AttributeType` of a Type cell: `1`, `1C`, `2`, `2C` or `3` (PS3.5 §7.4).
+fn attribute_type(text: &str) -> Option<&'static str> {
+    Some(match text {
+        "1" => "One",
+        "1C" => "OneC",
+        "2" => "Two",
+        "2C" => "TwoC",
+        "3" => "Three",
+        _ => return None,
+    })
+}
+
+/// The attribute and value a paragraph says identify a case of a selection: "It is identified by
+/// a Directory Record Type (0004,1430) of Value \"PATIENT\"." (PS3.3 §F.5.1) → (0004,1430),
+/// `PATIENT`.
+fn selected_by(paragraph: &str) -> Option<(u32, String)> {
+    const PHRASE: &str = " of Value \"";
+    let at = paragraph.find(PHRASE)?;
+    let before = paragraph[..at].trim_end();
+    let tag_text = before.get(before.len().checked_sub(11)?..)?;
+    let (tag, mask) = crate::codegen::parse_tag(tag_text)?;
+    let rest = &paragraph[at + PHRASE.len()..];
+    let value = &rest[..rest.find('"')?];
+    (mask == u32::MAX && !value.is_empty()).then(|| (tag, value.to_owned()))
 }
 
 /// Whether an attribute-name cell (its `>` removed) is an inclusion of an IOD's functional group
@@ -2726,11 +3168,12 @@ mod tests {
     use roxmltree::{Document, Node};
 
     use super::{
-        CONDITION_STARTS, Generator, INCLUDE_CONDITION_STARTS, Item, Kind, ListTitle, Table,
-        TermForm, UsageInfo, ValueList, find_condition_start, find_tags, grid, ident,
-        include_condition, is_conditional_lead, is_functional_group_include, is_include,
-        is_plain_term, lead_position, list_scope, merge_lists, olink_label, parse_integer_term,
-        parse_list_title, parse_real_term, placement, quote, section_names, specializes_type,
+        AnyItem, AnyRow, CONDITION_STARTS, Generator, INCLUDE_CONDITION_STARTS, Item, Kind,
+        ListTitle, Table, TermForm, UsageInfo, ValueList, any_row, find_condition_start, find_tags,
+        grid, ident, include_condition, includes, is_conditional_lead, is_functional_group_include,
+        is_include, is_plain_term, lead_position, list_scope, merge_lists, olink_label,
+        parse_integer_term, parse_list_title, parse_real_term, placement, quote, section_names,
+        selected_by, specializes_type,
     };
 
     /// An unconditional inclusion of the table `id`.
@@ -3676,5 +4119,200 @@ mod tests {
                 .iter()
                 .any(|f| f.kind == Kind::ValuesNotComparable)
         );
+    }
+
+    /// The rows of [`ANY_ROWS`] are read with their type (type 3 without a Type cell) and their
+    /// text; a subheading is skipped; another row of the same shape stays a finding.
+    #[test]
+    fn reads_the_rows_that_name_no_single_attribute() {
+        let rows = r#"
+            <tr><td colspan="4">BASIC CODED ENTRY ATTRIBUTES</td></tr>
+            <tr><td>Range Matching Sequence</td><td>(0008,0410)</td><td>3</td><td>Ranges.</td></tr>
+            <tr><td colspan="2">&gt;Any DA, DT, or TM Attributes</td><td>2</td>
+                <td><para>Key Attribute Values for matching.</para>
+                <para>Multiple Attributes may be present.</para></td></tr>
+            <tr><td colspan="4">Optionally, all other Attributes at RT Control Point level that are
+                part of the RT Radiation SOP Instance referenced in Referenced RT Instance Sequence
+                (300A,0631). See Section C.36.23.1.1.</td></tr>
+            <tr><td colspan="2">Any Attributes of the Patient Module</td><td>3</td>
+                <td/></tr>"#;
+        let xml = format!(
+            r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+                <section label="C.9" xml:id="sect_C.9"><title>N Module</title>{}</section>
+            </book>"#,
+            attribute_table("table_C.9-1", "C.9-1", rows)
+        );
+        let doc = Document::parse(&xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        generator.read_table("table_C.9-1");
+        let mut sequence = attribute(0x0008_0410, Vec::new());
+        if let Item::Attribute { kind, items, .. } = &mut sequence {
+            *kind = "Three";
+            items.push(Item::Any {
+                kind: "Two",
+                of: AnyItem::Vr(&["Da", "Dt", "Tm"]),
+                description: "Any DA, DT, or TM Attributes\nKey Attribute Values for matching. \
+                              Multiple Attributes may be present."
+                    .to_owned(),
+            });
+        }
+        let expected = vec![
+            sequence,
+            Item::Any {
+                kind: "Three",
+                of: AnyItem::ReferencedInstance(0x300A_0631),
+                description: "Optionally, all other Attributes at RT Control Point level that \
+                              are part of the RT Radiation SOP Instance referenced in Referenced \
+                              RT Instance Sequence (300A,0631). See Section C.36.23.1.1."
+                    .to_owned(),
+            },
+        ];
+        assert_eq!(generator.tables["table_C.9-1"].items, expected);
+        let kinds: Vec<Kind> = generator.findings.iter().map(|f| f.kind).collect();
+        assert_eq!(kinds, [Kind::RowShape]);
+    }
+
+    /// A selection's cases come from the subsections of the section its description refers to:
+    /// each value with the attribute table of its subsection; a subsection with neither gives no
+    /// case, one with only one of them is a finding.
+    #[test]
+    fn reads_the_cases_of_a_selection() {
+        let keys = |id: &str, label: &str| {
+            attribute_table(
+                id,
+                label,
+                "<tr><td>Patient's Name</td><td>(0010,0010)</td><td>2</td><td>N.</td></tr>",
+            )
+        };
+        let xml = format!(
+            r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+                {}
+                <section label="F.5" xml:id="sect_F.5"><title>Records</title>
+                    <section label="F.5.1" xml:id="sect_F.5.1"><title>Patient</title>
+                        <para>It is identified by a Directory Record Type (0004,1430) of Value
+                        "PATIENT". The table lists the Keys.</para>{}</section>
+                    <section label="F.5.5" xml:id="sect_F.5.5"><title>Retired</title>
+                        <para>Retired.</para></section>
+                    <section label="F.5.6" xml:id="sect_F.5.6"><title>Odd</title>
+                        <para>Of Value nothing.</para>{}</section>
+                    <section label="F.5.7" xml:id="sect_F.5.7"><title>Study</title>
+                        <para>A Directory Record Type (0004,1430) of Value "STUDY".</para>{}
+                    </section>
+                </section>
+            </book>"#,
+            attribute_table(
+                "table_F.3-3",
+                "F.3-3",
+                r#"<tr><td colspan="3">Include Record Selection Keys</td>
+                    <td>Keys defined in <xref linkend="sect_F.5"/>.</td></tr>"#
+            ),
+            keys("table_F.5-1", "F.5-1"),
+            keys("table_F.5-6", "F.5-6"),
+            keys("table_F.5-7", "F.5-7"),
+        );
+        let doc = Document::parse(&xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        generator.read_table("table_F.3-3");
+        let expected = vec![Item::Select {
+            by: 0x0004_1430,
+            cases: vec![
+                ("PATIENT".to_owned(), "table_F.5-1".to_owned()),
+                ("STUDY".to_owned(), "table_F.5-7".to_owned()),
+            ],
+        }];
+        assert_eq!(generator.tables["table_F.3-3"].items, expected);
+        let findings: Vec<(Kind, &str)> = generator
+            .findings
+            .iter()
+            .map(|f| (f.kind, f.place.as_str()))
+            .collect();
+        assert_eq!(findings, [(Kind::SelectionCaseUnread, "Section F.5.6")]);
+        assert_eq!(
+            includes(&expected),
+            ["table_F.5-1".to_owned(), "table_F.5-7".to_owned()]
+        );
+    }
+
+    /// A row worded otherwise than the rows of any attribute and the selections the generator
+    /// knows is an inclusion that references no table, left out.
+    #[test]
+    fn falls_back_on_rows_worded_otherwise() {
+        let rows = r#"
+            <tr><td colspan="4">Include any Private Attributes that contain Raw Data. See
+                Section C.19.1.1.</td></tr>
+            <tr><td colspan="3">Include Record Selection Key</td>
+                <td>Keys defined in <xref linkend="sect_F.5"/>.</td></tr>"#;
+        let xml = format!(
+            r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+                <section label="C.9" xml:id="sect_C.9"><title>N Module</title>{}</section>
+                <section label="F.5" xml:id="sect_F.5"><title>Records</title></section>
+            </book>"#,
+            attribute_table("table_C.9-1", "C.9-1", rows)
+        );
+        let doc = Document::parse(&xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        generator.read_table("table_C.9-1");
+        assert!(generator.tables["table_C.9-1"].items.is_empty());
+        let kinds: Vec<Kind> = generator.findings.iter().map(|f| f.kind).collect();
+        assert_eq!(
+            kinds,
+            [Kind::IncludeWithoutTable, Kind::IncludeWithoutTable]
+        );
+    }
+
+    #[test]
+    fn reads_the_value_that_selects_a_case() {
+        assert_eq!(
+            selected_by(
+                "It is identified by a Directory Record Type (0004,1430) of Value \"RT DOSE\". \
+                 Table F.5-19 lists the Keys."
+            ),
+            Some((0x0004_1430, "RT DOSE".to_owned()))
+        );
+        assert_eq!(selected_by("Of Value \"X\"."), None);
+        assert_eq!(selected_by("(0004,1430) of Value \"\"."), None);
+        assert_eq!(selected_by("(60xx,0010) of Value \"X\"."), None);
+        assert_eq!(selected_by("(0004,1430) of Value \"X"), None);
+    }
+
+    /// The rows of any attribute of the key tables of PS3.3 §F.5 are told by their form, and
+    /// nothing else of a similar wording is.
+    #[test]
+    fn tells_the_rows_of_any_attribute_of_the_key_tables() {
+        assert_eq!(
+            any_row("Any other Attribute of the Patient IE Modules"),
+            Some(AnyRow::IeModules)
+        );
+        assert_eq!(
+            any_row("Any Attribute of the SR Document IE Modules"),
+            Some(AnyRow::IeModules)
+        );
+        assert_eq!(
+            super::ie_modules("Any other Attribute of the Waveform Presentation State IE Modules"),
+            Some("Waveform Presentation State")
+        );
+        assert_eq!(
+            any_row(
+                "Any other Attribute of the Section C.24.2 except Encapsulated Document (0042,0011)"
+            ),
+            Some(AnyRow::Module)
+        );
+        assert_eq!(
+            super::module_except(
+                "Any other Attribute of the Section C.24.2 except Encapsulated Document (0042,0011)"
+            ),
+            Some(("C.24.2", "Encapsulated Document (0042,0011)"))
+        );
+        for other in [
+            "Any other Attribute of the Patient IE Module",
+            "Any other Attribute of the IE Modules",
+            "Any other Attribute of the Patient, Study IE Modules",
+            "Any other Attribute of the Section C.24.2 IE Modules",
+            "Any other Attribute of the Section C.24.2",
+            "Any other Attribute of the Section C.24.2 except Encapsulated Document",
+            "Any Attribute",
+        ] {
+            assert_eq!(any_row(other), None, "{other}");
+        }
     }
 }
