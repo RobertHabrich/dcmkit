@@ -218,9 +218,13 @@ impl Manifest {
     }
 
     /// Reads and validates the manifest of a local collection at `path`: no sources, every
-    /// `path` relative to the folder (`local`).
-    pub fn load_local(path: &Path) -> Result<Self, String> {
-        Self::load_as(path, true)
+    /// `path` relative to the folder (`local`). Returns its text too, which `--groups` reads the
+    /// `expect` tables of as written.
+    pub fn load_local(path: &Path) -> Result<(String, Self), String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let manifest = Self::parse(&text, true).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok((text, manifest))
     }
 
     fn load_as(path: &Path, local: bool) -> Result<Self, String> {

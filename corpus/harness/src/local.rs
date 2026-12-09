@@ -10,6 +10,9 @@
 //!   whether or not they are Part-10 files, and appends a draft entry for each new content,
 //!   `reviewed = false`, recording what the library does with it today. It never rewrites what
 //!   the manifest holds: a second scan finds nothing to add.
+//! - `test --unreviewed` checks the drafts alone; `--groups` (`--groups-all`) groups the drafts
+//!   (every entry) checked by top folder, class, transfer syntax and `expect`, with the
+//!   validation findings of each group.
 //!
 //! The collection, its manifest, and what they hold stay out of the repository: see
 //! `corpus/README.md`, "A local collection".
@@ -33,6 +36,8 @@ use crate::{
     Checks, Cli, State, Step, Tally, TestOptions, check_entry, fetch, json_trip, roundtrip,
     validate,
 };
+
+mod groups;
 
 /// The environment variable that names the collection's folder when `--local` is given.
 pub const ENV: &str = "DCMKIT_LOCAL_CORPUS";
@@ -146,6 +151,8 @@ struct FileResult {
     transfer_syntax: Option<String>,
     /// Absent where the file could not be checked: unreadable, or changed.
     tally: Option<Tally>,
+    /// The validation findings of severity warning or error, folded, for `--groups`.
+    findings: BTreeSet<String>,
 }
 
 fn check_one(dir: &Path, entry: &Entry, options: &TestOptions, checks: &Checks) -> FileResult {
@@ -155,6 +162,7 @@ fn check_one(dir: &Path, entry: &Entry, options: &TestOptions, checks: &Checks) 
         trace: Vec::new(),
         transfer_syntax: None,
         tally: None,
+        findings: BTreeSet::new(),
     };
     let path = dir.join(&entry.path);
     let bytes = match std::fs::read(&path) {
@@ -182,17 +190,21 @@ fn check_one(dir: &Path, entry: &Entry, options: &TestOptions, checks: &Checks) 
     .unwrap_or_else(|panic| vec![panic]);
     let trace = std::mem::take(&mut state.trace);
     let transfer_syntax = state.transfer_syntax.take();
+    let findings = std::mem::take(&mut state.findings);
     FileResult {
         problems,
         lines,
         trace,
         transfer_syntax,
         tally: Some(state.into_tally()),
+        findings,
     }
 }
 
 /// What a run on a local collection came to.
 struct Run {
+    /// Whether the run checked the drafts alone (`--unreviewed`).
+    drafts_only: bool,
     checked: usize,
     failures: Vec<(String, Vec<String>)>,
     unreviewed: Vec<String>,
@@ -214,9 +226,12 @@ struct Detail {
     /// be checked (unreadable, changed).
     problems: Vec<String>,
     steps: Vec<Step>,
+    /// The validation findings of severity warning or error, folded (`validate::folded`).
+    findings: BTreeSet<String>,
 }
 
-/// Checks the entries of `manifest` that the command line selects, in parallel.
+/// Checks the entries of `manifest` that the command line selects, in parallel: those the filter
+/// takes, and only the drafts under `--unreviewed`.
 fn run(
     dir: &Path,
     manifest: &Manifest,
@@ -224,12 +239,18 @@ fn run(
     options: &TestOptions,
     checks: &Checks,
 ) -> (Run, Tally) {
-    let entries: Vec<&Entry> = manifest.files.iter().filter(|e| cli.wanted(e)).collect();
+    let drafts_only = cli.flag("--unreviewed");
+    let entries: Vec<&Entry> = manifest
+        .files
+        .iter()
+        .filter(|e| cli.wanted(e) && !(drafts_only && e.reviewed))
+        .collect();
     let results = par_map(&entries, jobs(cli), |entry| {
         check_one(dir, entry, options, checks)
     });
     let mut tally = Tally::default();
     let mut run = Run {
+        drafts_only,
         checked: entries.len(),
         failures: Vec::new(),
         lines: Vec::new(),
@@ -250,6 +271,7 @@ fn run(
             transfer_syntax: result.transfer_syntax,
             problems: result.problems.clone(),
             steps: result.trace,
+            findings: result.findings,
         });
         if let Some(files) = result.tally {
             tally.merge(files);
@@ -263,8 +285,8 @@ fn run(
 
 /// `test` on a local collection.
 pub fn test(dir: &Path, cli: &Cli, options: &TestOptions, checks: &Checks) -> ExitCode {
-    let manifest = match Manifest::load_local(&dir.join(MANIFEST)) {
-        Ok(manifest) => manifest,
+    let (text, manifest) = match Manifest::load_local(&dir.join(MANIFEST)) {
+        Ok(loaded) => loaded,
         Err(e) => {
             eprintln!("{e}\nrun `cargo xtask corpus scan` to start one");
             return ExitCode::FAILURE;
@@ -272,13 +294,7 @@ pub fn test(dir: &Path, cli: &Cli, options: &TestOptions, checks: &Checks) -> Ex
     };
     let (run, tally) = run(dir, &manifest, cli, options, checks);
     // The summary first; the detail of each file only on request (--report).
-    println!(
-        "local collection: {} of {} entries checked, {} failed, {} not yet reviewed",
-        run.checked,
-        manifest.files.len(),
-        run.failures.len(),
-        run.unreviewed.len()
-    );
+    println!("{}", summary(&run, manifest.files.len()));
     tally.print(run.checked);
     if !run.lines.is_empty() {
         println!(
@@ -298,13 +314,61 @@ per file:"
         details: &second.as_ref().unwrap_or(&run).details,
         all: options.report,
     });
+    let grouped = if cli.flag("--groups") || cli.flag("--groups-all") {
+        match groups::expects(&text) {
+            Ok(expects) => Some(groups::report(
+                &manifest,
+                &expects,
+                &run.details,
+                cli.flag("--groups-all"),
+                options.report,
+            )),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     conclude(
         &run,
-        readable,
+        Ending {
+            groups: grouped,
+            readable,
+        },
         options.report,
         &mut std::io::stdout(),
         &mut std::io::stderr(),
     )
+}
+
+/// The run's first line: what it checked, and of a run of the drafts alone, that it is one.
+fn summary(run: &Run, listed: usize) -> String {
+    if run.drafts_only {
+        format!(
+            "local collection, drafts only (--unreviewed): {} entries not yet reviewed checked, {} \
+             failed; the other {} of the {listed} entries, reviewed or filtered out, not checked: \
+             a run without --unreviewed is the verdict",
+            run.checked,
+            run.failures.len(),
+            listed - run.checked
+        )
+    } else {
+        format!(
+            "local collection: {} of {listed} entries checked, {} failed, {} not yet reviewed",
+            run.checked,
+            run.failures.len(),
+            run.unreviewed.len()
+        )
+    }
+}
+
+/// What a run ends with, after the verdict: the groups, then the readable report, each where
+/// asked for.
+struct Ending<'a> {
+    groups: Option<String>,
+    readable: Option<Readable<'a>>,
 }
 
 /// What the readable report lists.
@@ -318,13 +382,13 @@ struct Readable<'a> {
 /// readable report, so that it is what is left on the screen.
 fn conclude(
     run: &Run,
-    readable: Option<Readable<'_>>,
+    ending: Ending<'_>,
     report: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> ExitCode {
     // Nothing to do where a stream is gone: the verdict is the exit status.
-    let _ = write_conclusion(run, readable, report, out, err);
+    let _ = write_conclusion(run, ending, report, out, err);
     if run.failures.is_empty() {
         ExitCode::SUCCESS
     } else {
@@ -334,7 +398,7 @@ fn conclude(
 
 fn write_conclusion(
     run: &Run,
-    readable: Option<Readable<'_>>,
+    ending: Ending<'_>,
     report: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -345,7 +409,7 @@ fn write_conclusion(
             "{} entries not yet reviewed (reviewed = false): their expectations record what the \
              library did when they were scanned, not what the standard says; review each against \
              PS3.x, set `class`, write a `note`, file genuine faults and link them with \
-             `issue = N`, then remove the key",
+             `issue = N`, then remove the key (`--unreviewed --groups` groups them)",
             run.unreviewed.len()
         )?;
         let shown = if report { run.unreviewed.len() } else { 10 };
@@ -360,7 +424,13 @@ fn write_conclusion(
             )?;
         }
     }
-    if run.failures.is_empty() {
+    if run.failures.is_empty() && run.drafts_only {
+        writeln!(
+            out,
+            "corpus OK: {} draft(s) (--unreviewed: the reviewed entries were not checked)",
+            run.checked
+        )?;
+    } else if run.failures.is_empty() {
         writeln!(out, "corpus OK: {} file(s)", run.checked)?;
     } else {
         writeln!(err, "\ncorpus failures ({}):", run.failures.len())?;
@@ -371,13 +441,16 @@ fn write_conclusion(
             }
         }
     }
-    if let Some(readable) = readable {
-        // Both streams are flushed first, so that the section is last wherever they go.
-        err.flush()?;
-        out.flush()?;
-        write!(out, "{}", readable_report(readable.details, readable.all))?;
-        out.flush()?;
+    // Both streams are flushed first, so that the sections are last wherever they go.
+    err.flush()?;
+    out.flush()?;
+    if let Some(groups) = &ending.groups {
+        write!(out, "{groups}")?;
     }
+    if let Some(readable) = ending.readable {
+        write!(out, "{}", readable_report(readable.details, readable.all))?;
+    }
+    out.flush()?;
     Ok(())
 }
 
@@ -581,7 +654,8 @@ pub fn scan(dir: &Path, cli: &Cli, checks: &Checks) -> ExitCode {
             if !scanned.added.is_empty() {
                 println!(
                     "review each against PS3.x, then remove `reviewed = false`: `cargo xtask \
-                     corpus test --local` lists the entries not yet reviewed"
+                     corpus test --local --unreviewed --groups` groups the entries not yet \
+                     reviewed"
                 );
             }
             ExitCode::SUCCESS
@@ -1113,7 +1187,11 @@ mod tests {
             }
         }
         let buffer = std::cell::RefCell::new(Vec::new());
-        super::conclude(run, readable, false, &mut Both(&buffer), &mut Both(&buffer));
+        let ending = super::Ending {
+            groups: None,
+            readable,
+        };
+        super::conclude(run, ending, false, &mut Both(&buffer), &mut Both(&buffer));
         String::from_utf8(buffer.into_inner()).expect("text")
     }
 
@@ -1417,5 +1495,220 @@ mod tests {
             items.iter().map(|n| n * 2).collect::<Vec<_>>()
         );
         assert!(super::par_map(&Vec::<usize>::new(), 4, |n| *n).is_empty());
+    }
+
+    /// The collection, drafted, with a second file in `sub` like the first, and every entry but
+    /// `sub/b.noextension` and `sub/d.dcm` reviewed.
+    fn half_reviewed(name: &str) -> (Folder, String) {
+        let folder = collection(name);
+        folder.write("sub/d.dcm", &part10("Doe^D"));
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let mut text = String::new();
+        let mut draft = false;
+        for line in folder.manifest().lines() {
+            if let Some(id) = line.strip_prefix("id = ") {
+                draft = id.starts_with("\"sub/b") || id.starts_with("\"sub/d");
+            }
+            if line == "reviewed = false" && !draft {
+                continue;
+            }
+            text.push_str(line);
+            text.push('\n');
+        }
+        std::fs::write(folder.0.join(MANIFEST), &text).expect("written");
+        (folder, text)
+    }
+
+    #[test]
+    fn unreviewed_checks_the_drafts_alone_and_says_so() {
+        let (folder, text) = half_reviewed("unreviewed");
+        let manifest = Manifest::parse(&text, true).expect("valid");
+        let all = checks();
+        let drafts = cli(&["test", "--local", "--unreviewed"]);
+        let (run, _) = run(&folder.0, &manifest, &drafts, &options(), &all);
+        assert_eq!(run.checked, 2);
+        assert!(
+            run.drafts_only && run.failures.is_empty(),
+            "{:?}",
+            run.failures
+        );
+        let ids: Vec<&str> = run.details.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, ["sub/b.noextension", "sub/d.dcm"]);
+        let summary = super::summary(&run, manifest.files.len());
+        assert!(
+            summary.contains("drafts only (--unreviewed): 2 entries not yet reviewed checked")
+                && summary.contains("the other 3 of the 5 entries")
+                && summary.contains("a run without --unreviewed is the verdict"),
+            "{summary}"
+        );
+        let text = concluded(&run, None);
+        assert!(
+            text.contains("corpus OK: 2 draft(s) (--unreviewed: the reviewed entries were not"),
+            "{text}"
+        );
+        // With a filter, the drafts it takes.
+        let filtered = cli(&["test", "--local", "--unreviewed", "sub/d"]);
+        assert_eq!(run_with(&folder.0, &manifest, &filtered).checked, 1);
+        // Without the option, every entry, and the summary as before.
+        let (every, _) = run_again(&folder.0, &manifest);
+        assert_eq!(every.checked, 5);
+        assert!(
+            super::summary(&every, 5).starts_with("local collection: 5 of 5 entries checked"),
+            "{}",
+            super::summary(&every, 5)
+        );
+    }
+
+    fn run_with(dir: &Path, manifest: &Manifest, cli: &Cli) -> super::Run {
+        run(dir, manifest, cli, &options(), &checks()).0
+    }
+
+    #[test]
+    fn groups_gather_the_drafts_by_folder_class_syntax_and_expect_with_their_findings() {
+        let (folder, text) = half_reviewed("groups");
+        let manifest = Manifest::parse(&text, true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        let expects = super::groups::expects(&text).expect("expects");
+        let drafts = super::groups::report(&manifest, &expects, &run.details, false, false);
+        // The two drafts, alike, are one group, with the findings of both files counted.
+        assert!(
+            drafts.contains("=== groups: 2 entries not yet reviewed, in 1 group(s) ==="),
+            "{drafts}"
+        );
+        assert!(
+            drafts.contains("GROUP 1  2 file(s), e.g. sub/b.noextension"),
+            "{drafts}"
+        );
+        assert!(
+            drafts.contains(
+                "not yet reviewed, folder sub, class good, transfer syntax ExplicitVRLittleEndian"
+            ),
+            "{drafts}"
+        );
+        assert!(
+            drafts.contains("  expect = { parse = \"ok\", roundtrip = \"exact\""),
+            "{drafts}"
+        );
+        assert!(
+            drafts.contains("validate = [\"V0101\", \"V0103\"] }"),
+            "{drafts}"
+        );
+        let findings: Vec<&str> = drafts
+            .lines()
+            .filter(|line| line.starts_with("         2  V0"))
+            .collect();
+        assert!(!findings.is_empty(), "{drafts}");
+        assert!(
+            findings.iter().all(|line| line.contains(" (")),
+            "each with where: {findings:?}"
+        );
+        assert!(!drafts.contains("a.dcm") && !drafts.contains("notes.txt"));
+
+        // Every entry checked: the reviewed ones after the drafts, each in a group of its own.
+        let every = super::groups::report(&manifest, &expects, &run.details, true, false);
+        assert!(
+            every.contains("=== groups: 5 entries checked, in 4 group(s) ==="),
+            "{every}"
+        );
+        let draft = every.find("GROUP 1  2 file(s)").expect("drafts first");
+        let reviewed = every
+            .find("  reviewed, folder (none: at the root)")
+            .expect("reviewed");
+        assert!(draft < reviewed, "{every}");
+        assert!(
+            every.contains("class bad, transfer syntax (none)"),
+            "{every}"
+        );
+        assert!(every.contains("findings: none of severity warning or error"));
+
+        // A failing file is counted in its group.
+        folder.write("sub/d.dcm", &part10("Doe^Changed"));
+        let (run, _) = run_again(&folder.0, &manifest);
+        let failing = super::groups::report(&manifest, &expects, &run.details, false, false);
+        assert!(
+            failing.contains("GROUP 1  2 file(s), 1 failed"),
+            "{failing}"
+        );
+    }
+
+    #[test]
+    fn groups_read_the_expect_table_as_written_whatever_its_spacing() {
+        let entry = |id: &str, expect: &str| {
+            format!(
+                "[[file]]\nid = \"{id}\"\npath = \"{id}\"\nsha256 = \"{}\"\nclass = \"bad\"\n\
+                 expect = {expect}\n",
+                id.repeat(64)
+            )
+        };
+        let text = format!(
+            "schema = 6\n{}{}{}",
+            entry("a", "{ parse = { error = \"MissingMagic\" } }"),
+            entry("b", "{parse={error=\"MissingMagic\"}}"),
+            entry("c", "{ parse = { error = \"Other\" } }"),
+        );
+        Manifest::parse(&text, true).expect("valid");
+        let expects = super::groups::expects(&text).expect("expects");
+        assert_eq!(expects["a"], expects["b"]);
+        assert_ne!(expects["a"], expects["c"]);
+        assert!(expects["a"].contains("MissingMagic"), "{}", expects["a"]);
+        // The end of the run shows the groups, then the readable report.
+        let folder = collection("groups-ending");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let manifest = Manifest::parse(&folder.manifest(), true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        let expects = super::groups::expects(&folder.manifest()).expect("expects");
+        let groups = super::groups::report(&manifest, &expects, &run.details, false, false);
+        let mut out = Vec::new();
+        let ending = super::Ending {
+            groups: Some(groups),
+            readable: Some(super::Readable {
+                details: &run.details,
+                all: false,
+            }),
+        };
+        super::conclude(&run, ending, false, &mut out, &mut Vec::new());
+        let out = String::from_utf8(out).expect("text");
+        let verdict = out.find("corpus OK").expect("verdict");
+        let groups = out.find("=== groups:").expect("groups");
+        let readable = out.find("=== readable report").expect("readable");
+        assert!(verdict < groups && groups < readable, "{out}");
+    }
+
+    #[test]
+    fn options_of_a_local_command_are_checked() {
+        for (args, expected) in [
+            (
+                &["scan", "--dir", "x", "--groups"][..],
+                "scan takes no --groups",
+            ),
+            (
+                &["scan", "--dir", "x", "--unreviewed"],
+                "scan takes no --unreviewed",
+            ),
+            (
+                &["test", "--dir", "x", "--interop"],
+                "test takes no --interop",
+            ),
+            (
+                &["test", "--dir", "x", "--groups", "--groups-all"],
+                "give one",
+            ),
+        ] {
+            let problem = crate::local_misuse(&cli(args)).unwrap_or_default();
+            assert!(problem.contains(expected), "{args:?}: {problem}");
+        }
+        assert!(
+            crate::local_misuse(&cli(&["test", "--dir", "x", "--unreviewed", "--groups"]))
+                .is_none()
+        );
+        // The public corpus takes none of a local run's own options.
+        for option in ["--readable", "--unreviewed", "--groups", "--groups-all"] {
+            let problem = crate::public_misuse(&cli(&["test", option])).unwrap_or_default();
+            assert!(
+                problem == format!("{option} is for a local collection (--dir PATH or --local)"),
+                "{option}: {problem}"
+            );
+        }
+        assert!(crate::public_misuse(&cli(&["test", "--parity", "--report", "x"])).is_none());
     }
 }

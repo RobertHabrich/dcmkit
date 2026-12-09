@@ -75,7 +75,11 @@ use manifest::{
 
 const USAGE: &str = "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] \
     [--report] [--only CHECKS] [FILTER] | test (--dir PATH | --local) [--parity] [--report] \
-    [--readable] [--only CHECKS] [--jobs N] [FILTER] | scan (--dir PATH | --local) [--only CHECKS] [--jobs N]>";
+    [--readable] [--unreviewed] [--groups | --groups-all] [--only CHECKS] [--jobs N] [FILTER] | \
+    scan (--dir PATH | --local) [--only CHECKS] [--jobs N]>";
+
+/// The options of a local `test` alone.
+const LOCAL_TEST: [&str; 4] = ["--readable", "--unreviewed", "--groups", "--groups-all"];
 
 /// The command line, after the command.
 pub struct Cli {
@@ -87,6 +91,8 @@ pub struct Cli {
     only: Option<String>,
     /// `--jobs N`: how many files are checked at once in a local collection.
     jobs: Option<usize>,
+    /// Every option given, with a value or not, to refuse those a command does not take.
+    given: BTreeSet<String>,
     /// The first argument that is no option: files whose id contains it, or that list it among
     /// their features.
     filter: Option<String>,
@@ -100,10 +106,14 @@ impl Cli {
             dir: None,
             only: None,
             jobs: None,
+            given: BTreeSet::new(),
             filter: None,
         };
         let mut rest = args.iter().skip(1);
         while let Some(arg) = rest.next() {
+            if arg.starts_with("--") {
+                cli.given.insert(arg.clone());
+            }
             match arg.as_str() {
                 "--dir" => {
                     let value = rest.next().ok_or("--dir needs a path")?;
@@ -118,7 +128,8 @@ impl Cli {
                             .ok_or("--jobs needs a positive number")?,
                     );
                 }
-                "--parity" | "--interop" | "--report" | "--local" | "--readable" => {
+                "--parity" | "--interop" | "--report" | "--local" | "--readable"
+                | "--unreviewed" | "--groups" | "--groups-all" => {
                     cli.flags.insert(arg.clone());
                 }
                 other if other.starts_with("--") => return Err(format!("unknown option {other}")),
@@ -131,6 +142,14 @@ impl Cli {
 
     fn flag(&self, name: &str) -> bool {
         self.flags.contains(name)
+    }
+
+    /// The first of `options` given, for a command that does not take them.
+    fn any_of<'o>(&self, options: &[&'o str]) -> Option<&'o str> {
+        options
+            .iter()
+            .copied()
+            .find(|option| self.given.contains(*option))
     }
 
     /// Whether the files are of a local collection: `--dir PATH`, or `--local` for the folder
@@ -232,23 +251,16 @@ fn main() -> ExitCode {
 
     // A local collection has its own manifest, in its own folder.
     if cli.is_local() || cli.command.as_deref() == Some("scan") {
+        if let Some(problem) = local_misuse(&cli) {
+            eprintln!("{problem}\n{USAGE}");
+            return ExitCode::FAILURE;
+        }
         return match local::dir(&cli) {
             Ok(dir) => match cli.command.as_deref() {
-                Some("test") if !cli.flag("--interop") => {
-                    local::test(&dir, &cli, &options, &checks)
-                }
-                Some("scan") => {
-                    if let Some(flag) = ["--parity", "--interop", "--report", "--readable"]
-                        .into_iter()
-                        .find(|flag| cli.flag(flag))
-                    {
-                        eprintln!("scan takes no {flag}\n{USAGE}");
-                        return ExitCode::FAILURE;
-                    }
-                    local::scan(&dir, &cli, &checks)
-                }
+                Some("test") => local::test(&dir, &cli, &options, &checks),
+                Some("scan") => local::scan(&dir, &cli, &checks),
                 _ => {
-                    eprintln!("a local collection takes `test` (no --interop) and `scan`\n{USAGE}");
+                    eprintln!("a local collection takes `test` and `scan`\n{USAGE}");
                     ExitCode::FAILURE
                 }
             },
@@ -259,8 +271,8 @@ fn main() -> ExitCode {
         };
     }
 
-    if cli.flag("--readable") {
-        eprintln!("--readable is for a local collection (--dir PATH or --local)\n{USAGE}");
+    if let Some(problem) = public_misuse(&cli) {
+        eprintln!("{problem}\n{USAGE}");
         return ExitCode::FAILURE;
     }
     let manifest = match Manifest::load(&root.join("corpus").join("manifest.toml")) {
@@ -310,6 +322,39 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What is wrong with the options of a command on the public corpus: one only a local collection
+/// takes.
+fn public_misuse(cli: &Cli) -> Option<String> {
+    cli.any_of(&LOCAL_TEST)
+        .map(|option| format!("{option} is for a local collection (--dir PATH or --local)"))
+}
+
+/// What is wrong with the options of a command on a local collection: one the command does not
+/// take, or two that exclude each other.
+fn local_misuse(cli: &Cli) -> Option<String> {
+    let command = cli.command.as_deref().unwrap_or_default();
+    let refused: &[&str] = match command {
+        "test" => &["--interop"],
+        "scan" => &[
+            "--parity",
+            "--interop",
+            "--report",
+            "--readable",
+            "--unreviewed",
+            "--groups",
+            "--groups-all",
+        ],
+        _ => &[],
+    };
+    if let Some(option) = cli.any_of(refused) {
+        return Some(format!("{command} takes no {option}"));
+    }
+    if command == "test" && cli.flag("--groups") && cli.flag("--groups-all") {
+        return Some("--groups and --groups-all: give one".to_owned());
+    }
+    None
 }
 
 fn workspace_root() -> PathBuf {
@@ -373,6 +418,9 @@ pub struct State {
     record: bool,
     /// Of the file, where it read.
     transfer_syntax: Option<String>,
+    /// The file's validation findings of severity warning or error, each once, as a local run's
+    /// groups list them (`validate::folded`); kept where the trace is.
+    findings: BTreeSet<String>,
 }
 
 /// What one check of one file came to: the problems it found, none when the file passed it.
@@ -404,6 +452,7 @@ impl Default for State {
             trace: Vec::new(),
             record: false,
             transfer_syntax: None,
+            findings: BTreeSet::new(),
         }
     }
 }
@@ -505,6 +554,11 @@ pub fn check_entry(
     }
     if checks.has("validate") {
         let validation = validate::run(bytes);
+        if state.record
+            && let validate::Outcome::Validated(_, findings) = &validation
+        {
+            state.findings = findings.iter().map(validate::folded).collect();
+        }
         if options.report {
             lines.push(format!(
                 "VALIDATE\t{}\t{}",
