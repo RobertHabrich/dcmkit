@@ -32,7 +32,8 @@ Candidates: `gh issue list --state open --limit 200 --json number,title,mileston
    out"; list a blocking one in the report instead). Every `Depends on: #NN` is closed, or its PR
    is open with auto-merge armed. In that case the brief says to start from `main` once that PR
    has merged, or to rebase onto it before pushing.
-2. **Order:** the lowest milestone first (the roadmap's next version, `docs/roadmap.md`). Within
+2. **Order:** the lowest milestone first (the roadmap's next version, `docs/roadmap.md`), and
+   Backlog after every numbered milestone. Within
    it, prefer the issue a finished session's summary named as **Next**, then follow-ups of work
    that just merged (its context is fresh), then the lowest number.
 3. **No conflict:** a candidate must not share a crate's source with a task in flight. Read the

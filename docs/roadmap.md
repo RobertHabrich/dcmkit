@@ -241,6 +241,15 @@ target, every `unsafe` reviewed, API audit signed off.
 See [Definitions](#10). Ships when the 0.8 exit criteria hold and the API audit finds nothing
 left to break.
 
+## Backlog
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/10)
+
+Not a version: refinements of shipped features (deeper validation rules, de-identification
+options, parser and CLI extras) that no exit criterion or driving use case needs yet. Every open
+issue has a milestone; one that fits no version's theme goes here. An issue moves into a numbered
+milestone when a use case or the roadmap needs it. Backlog is picked after every numbered
+milestone.
+
 ## Deferred beyond 1.0
 `dcmkit-ffi` (C ABI) — added when C++ interop is actually needed. Browser tools phase 2 (local
 backend driving real associations from the browser). DICOM over TLS (`REQ-NET-0007`) lands when
