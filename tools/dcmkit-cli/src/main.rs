@@ -2,8 +2,9 @@
 //!
 //! Usage: `dcmkit <command> [<args>]`, where the command is `dump` (print the elements of a
 //! DICOM file, see [`dump`]), `conv` (convert a DICOM file to another uncompressed transfer
-//! syntax, see [`conv`]) or `validate` (validate DICOM files against the IOD of their SOP Class,
-//! see [`validate`]). `dcmkit help <command>` is `dcmkit <command> --help`.
+//! syntax, or write one from the DICOM JSON Model, see [`conv`]) or `validate` (validate DICOM
+//! files against the IOD of their SOP Class, see [`validate`]). `dcmkit help <command>` is
+//! `dcmkit <command> --help`.
 //!
 //! Exit status: that of the command; 0 for `--help` and `help`; 2 for a usage error, such as no
 //! command or an unknown one.
@@ -19,7 +20,8 @@ const USAGE: &str = "usage: dcmkit <command> [<args>]
 
 Commands:
   dump          print the elements of a DICOM file
-  conv          convert a DICOM file to another uncompressed transfer syntax
+  conv          convert a DICOM file to another uncompressed transfer syntax, or write
+                one from the DICOM JSON Model
   validate      validate DICOM files against the IOD of their SOP Class
   help [<command>]
                 print this help, or that of a command
