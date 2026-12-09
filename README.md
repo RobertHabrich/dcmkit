@@ -149,11 +149,14 @@ let set = JsonDecoder::new().dataset(&text)?;
 
 `dcmkit conv` converts a DICOM file to another uncompressed transfer syntax — Implicit VR Little
 Endian, Explicit VR Little or Big Endian, or Deflated Explicit VR Little Endian — named by keyword
-(in any case) or UID, and writes it as a Part-10 file with a File Meta Information group:
+(in any case) or UID, or GE's private one (1.2.840.113619.5.2: Implicit VR Little Endian with
+big-endian Pixel Data), which has no keyword and is named by UID — and writes it as a Part-10
+file with a File Meta Information group:
 
 ```bash
 cargo run -p dcmkit-cli -- conv --ts ExplicitVRLittleEndian in.dcm out.dcm
 cargo run -p dcmkit-cli -- conv --ts 1.2.840.10008.1.2.1.99 in.dcm out.dcm   # deflated, by UID
+cargo run -p dcmkit-cli -- conv --ts 1.2.840.113619.5.2 in.dcm out.dcm   # GE's private syntax, UID only
 cargo run -p dcmkit-cli -- conv --raw dataset.bin out.dcm   # a bare data set, in its inferred encoding
 cargo run -p dcmkit-cli -- conv --sequence-length undefined in.dcm out.dcm
 cargo run -p dcmkit-cli -- conv --ts DeflatedExplicitVRLittleEndian --deflate-level 9 in.dcm out.dcm

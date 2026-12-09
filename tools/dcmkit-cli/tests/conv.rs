@@ -11,7 +11,10 @@ use std::process::{Command, Output};
 
 use dcmkit_core::Tag;
 use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::{DeflateLevel, TransferSyntax, inflate};
+use dcmkit_encoding::{
+    DeflateLevel, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
+    inflate,
+};
 use dcmkit_parser::{ReadOptions, WriteOptions, read_file, read_file_with, transcode};
 
 /// Runs the built `dcmkit conv` with `args`.
@@ -246,6 +249,57 @@ fn converts_to_each_uncompressed_transfer_syntax() {
             "{keyword}"
         );
     }
+}
+
+#[test]
+fn converts_to_ges_private_transfer_syntax_by_uid() {
+    // Covers: REQ-TOOL-0003
+    // The test data set with Pixel Data of the words 0x0102 and 0x0304, held little endian in
+    // Implicit VR Little Endian (PS3.5 §A.1).
+    let input = scratch("dcmkit-conv-cli-ge-in.dcm");
+    let mut bytes = Encoding::Implicit.dataset(Form::Defined, Form::Defined);
+    bytes.extend(Encoding::Implicit.tag(tags::PIXEL_DATA));
+    bytes.extend(4_u32.to_le_bytes());
+    bytes.extend([0x02, 0x01, 0x04, 0x03]);
+    std::fs::write(&input, bytes).expect("writes the fixture");
+
+    let out = scratch("dcmkit-conv-cli-ge-out.dcm");
+    let output = conv(&[
+        "--raw".as_ref(),
+        "--ts".as_ref(),
+        PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA.as_ref(),
+        input.as_os_str(),
+        out.as_os_str(),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        output.stdout.is_empty() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let written = std::fs::read(&out).expect("written");
+    let file = read_file(&written).expect("reads back");
+    assert_eq!(
+        file.meta.transfer_syntax(),
+        Some(TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData)
+    );
+    assert_eq!(
+        written,
+        library_output(
+            &input,
+            TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData,
+            WriteOptions::new()
+        )
+    );
+    // The data set is Implicit VR Little Endian, but the Pixel Data value is big endian.
+    let dataset = dataset_bytes(&written);
+    assert_eq!(
+        dataset,
+        [
+            Encoding::Implicit.dataset(Form::Defined, Form::Defined),
+            [0xE0, 0x7F, 0x10, 0x00, 4, 0, 0, 0, 0x01, 0x02, 0x03, 0x04].to_vec(),
+        ]
+        .concat()
+    );
 }
 
 #[test]

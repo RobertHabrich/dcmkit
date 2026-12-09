@@ -1,10 +1,13 @@
-//! `dcmkit conv` — convert a DICOM file to another uncompressed transfer syntax.
+//! `dcmkit conv` — convert a DICOM file to another uncompressed transfer syntax, or a supported
+//! private one.
 //!
 //! Usage: `dcmkit conv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
-//! [--deflate-level 0-9] <in> <out>`. The input is read as a Part-10 file, or with `--raw` also as a bare data set whose
-//! encoding is inferred; it is written to `<out>` as a Part-10 file with a File Meta Information
+//! [--deflate-level 0-9] <in> <out>`. The input is read as a Part-10 file, or with `--raw` also as
+//! a bare data set whose encoding is inferred; it is written to `<out>` as a Part-10 file with a File Meta Information
 //! group (PS3.10 §7.1) in the transfer syntax `--ts` names, one of the uncompressed ones (PS3.5
-//! §10, Annex A.1–A.3, A.5), or in its own when `--ts` is absent. The conversion is
+//! §10, Annex A.1–A.3, A.5) by keyword or UID, or a supported private one by UID, which has no
+//! keyword (GE's 1.2.840.113619.5.2: Implicit VR Little Endian with big-endian Pixel Data), or in
+//! its own when `--ts` is absent. The conversion is
 //! `dcmkit_parser::transcode`: values do not change, and the writer stamps this library's
 //! implementation identity and a zero File Preamble on the new encoding.
 //!
@@ -27,13 +30,15 @@ const USAGE: &str =
     "usage: dcmkit conv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
                    [--deflate-level 0-9] <in> <out>
 
-Converts a DICOM file to another uncompressed transfer syntax and writes it as a Part-10 file
-with a File Meta Information group. Values do not change; the new file declares this library as
+Converts a DICOM file to another uncompressed transfer syntax, or a supported private one, and
+writes it as a Part-10 file with a File Meta Information group. Values do not change; the new file declares this library as
 its implementation and has a zero File Preamble.
 
   --ts <name|uid>     the transfer syntax to write, by UID or keyword (any case):
                         ImplicitVRLittleEndian, ExplicitVRLittleEndian,
                         ExplicitVRBigEndian, DeflatedExplicitVRLittleEndian;
+                      a supported private one by UID only: 1.2.840.113619.5.2, GE's
+                        (Implicit VR Little Endian, big-endian Pixel Data);
                       the input's own when absent
   --sequence-length defined
                       sequences and items with defined lengths (the default)
@@ -80,15 +85,21 @@ fn option_value(
         .map(str::to_owned)
 }
 
-/// The uncompressed transfer syntax `name` names, by UID or by its keyword in the UID registry
-/// (PS3.6 Table A-1), ignoring case; or the usage error for it.
+/// The transfer syntax `name` names, by UID or by its keyword in the UID registry (PS3.6
+/// Table A-1), ignoring case; or the usage error for it. Besides the uncompressed ones it accepts,
+/// by UID only, a private one the library supports (`TransferSyntax::from_uid`).
 fn parse_transfer_syntax(name: &str) -> Result<TransferSyntax, (u8, String)> {
     if name.is_empty() {
         return Err(usage_error("--ts needs a transfer syntax keyword or UID"));
     }
     let entry = dcmkit_dictionary::transfer_syntaxes()
-        .find(|entry| entry.value == name || entry.keyword.eq_ignore_ascii_case(name))
-        .ok_or_else(|| usage_error(&format!("unknown transfer syntax {name}")))?;
+        .find(|entry| entry.value == name || entry.keyword.eq_ignore_ascii_case(name));
+    let Some(entry) = entry else {
+        // Not in the registry: a private syntax has its UID and no keyword.
+        return TransferSyntax::from_uid(name)
+            .filter(|syntax| !syntax.is_encapsulated())
+            .ok_or_else(|| usage_error(&format!("unknown transfer syntax {name}")));
+    };
     match TransferSyntax::from_uid(entry.value) {
         Some(syntax) if !syntax.is_encapsulated() => Ok(syntax),
         _ => Err(usage_error(&format!(
@@ -240,7 +251,8 @@ mod tests {
     use super::{Args, parse_args};
     use dcmkit_dictionary::uids;
     use dcmkit_encoding::{
-        DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax,
+        DeflateLevel, EncodeOptions, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA,
+        ReadLengths, SequenceLength, TransferSyntax,
     };
     use std::ffi::OsString;
 
@@ -272,6 +284,28 @@ mod tests {
             assert_eq!(by_uid.to, Some(expected), "{name}");
         }
         assert_eq!(parse(&["a", "b"]).expect("parses").to, None);
+    }
+
+    #[test]
+    fn a_supported_private_transfer_syntax_by_uid() {
+        // Covers: REQ-TOOL-0003
+        let ge = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
+        assert_eq!(
+            ge.uid(),
+            PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA
+        );
+        let spaced = parse(&["--ts", ge.uid(), "a", "b"]).expect("parses");
+        assert_eq!(spaced.to, Some(ge));
+        let joined = format!("--ts={}", ge.uid());
+        assert_eq!(parse(&[&joined, "a", "b"]).expect("parses").to, Some(ge));
+        // An unsupported UID stays unknown.
+        let unknown = parse(&["--ts", "1.2.840.113619.5.99", "a", "b"]).expect_err("refused");
+        assert_eq!(unknown.0, 2);
+        assert!(
+            unknown
+                .1
+                .starts_with("dcmkit conv: unknown transfer syntax 1.2.840.113619.5.99")
+        );
     }
 
     #[test]
