@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::{Finding, Severity, validate_file};
+use dcmkit_validate::{Finding, Severity, TagPath, validate_file};
 
 use crate::manifest::{Entry, ValidateFalse};
 
@@ -105,6 +105,46 @@ impl Outcome {
         }
     }
 }
+
+/// A finding as a local collection's groups list it (`local`): its rule and where, the index of
+/// every sequence item folded to `[n]`, so that the same attribute in any item is one finding,
+/// and the keyword of the data element named, where the dictionary has it. A finding about the
+/// data set as a whole names the module it is about instead, where there is one.
+pub fn folded(finding: &Finding) -> String {
+    fold(
+        &finding.rule.to_string(),
+        &finding.path,
+        finding.module.map(|module| module.name),
+    )
+}
+
+fn fold(rule: &str, path: &TagPath, module: Option<&str>) -> String {
+    let steps = path.steps();
+    let Some(last) = steps.last() else {
+        return match module {
+            Some(module) => format!("{rule} data set, {module}"),
+            None => format!("{rule} data set"),
+        };
+    };
+    let mut text = format!("{rule} ");
+    for (index, step) in steps.iter().enumerate() {
+        if index > 0 {
+            text.push('/');
+        }
+        text.push_str(&step.tag.to_string());
+        if step.item.is_some() {
+            text.push_str("[n]");
+        }
+    }
+    if last.item.is_none()
+        && let Some(entry) = dcmkit_dictionary::get(last.tag).filter(|e| !e.keyword.is_empty())
+    {
+        text.push(' ');
+        text.push_str(entry.keyword);
+    }
+    text
+}
+
 /// Validates `bytes` as `dcmkit-validate`'s corpus test does.
 pub fn run(bytes: &[u8]) -> Outcome {
     let options = ReadOptions::new()
@@ -390,6 +430,41 @@ mod tests {
         );
         assert_eq!(run.not_read, 3);
         assert_eq!(run.vacuous().len(), 1, "no category checked");
+    }
+
+    #[test]
+    fn a_finding_folds_its_item_indices_and_names_its_element() {
+        use dcmkit_core::Tag;
+        use dcmkit_dictionary::tags;
+        use dcmkit_validate::{PathStep, TagPath};
+
+        let nested = |item: usize| {
+            TagPath::new(vec![
+                PathStep::item(tags::CONTENT_SEQUENCE, item),
+                PathStep::item(tags::CONCEPT_NAME_CODE_SEQUENCE, 0),
+                PathStep::element(tags::CODE_VALUE),
+            ])
+        };
+        let folded = super::fold("V0301", &nested(0), None);
+        assert_eq!(
+            folded,
+            "V0301 (0040,A730)[n]/(0040,A043)[n]/(0008,0100) CodeValue"
+        );
+        assert_eq!(super::fold("V0301", &nested(7), None), folded);
+        // An item as a whole names no element; a private tag has no keyword.
+        let item = TagPath::new(vec![PathStep::item(tags::CONTENT_SEQUENCE, 3)]);
+        assert_eq!(super::fold("V0102", &item, None), "V0102 (0040,A730)[n]");
+        let private = TagPath::element(Tag::new(0x0009, 0x1001));
+        assert_eq!(super::fold("V0201", &private, None), "V0201 (0009,1001)");
+        // The data set as a whole: the module, where there is one.
+        assert_eq!(
+            super::fold("V0104", &TagPath::root(), Some("Patient Module")),
+            "V0104 data set, Patient Module"
+        );
+        assert_eq!(
+            super::fold("V0001", &TagPath::root(), None),
+            "V0001 data set"
+        );
     }
 
     #[test]
