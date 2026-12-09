@@ -7,44 +7,7 @@ generator of `iod_tables.rs` could not read cleanly, with what it did instead. R
 cell by cell (`|` between cells), a value list by its attribute and title, cross-references
 spelled out, cut at 140 characters.
 
-## Left out (147)
-
-### Functional group macro tables of IODs: not generated, the model has no place for them (32)
-
-| Where | What |
-|---|---|
-| Table A.8-3b | Multi-frame Grayscale Byte Secondary Capture Image IOD |
-| Table A.8-4b | Multi-frame Grayscale Word Secondary Capture Image IOD |
-| Table A.8-5b | Multi-frame True Color Secondary Capture Image IOD |
-| Table A.32.8-2 | VL Whole Slide Microscopy Image IOD |
-| Table A.32.9-2 | Real-Time Video Endoscopic Image IOD |
-| Table A.32.10-2 | Real-Time Video Photographic Image IOD |
-| Table A.34.11-2 | Real-Time Audio Waveform IOD |
-| Table A.36-2 | Enhanced MR Image IOD |
-| Table A.36-4 | MR Spectroscopy IOD |
-| Table A.38-2 | Enhanced CT Image IOD |
-| Table A.47-2 | Enhanced XA Image IOD |
-| Table A.48-2 | Enhanced XRF Image IOD |
-| Table A.51-2 | Segmentation IOD |
-| Table A.52.4.3-1 | Ophthalmic Tomography Image IOD |
-| Table A.53-2 | X-Ray 3D Angiographic Image IOD |
-| Table A.54-2 | X-Ray 3D Craniofacial Image IOD |
-| Table A.55-2 | Breast Tomosynthesis Image IOD |
-| Table A.56-2 | Enhanced PET Image IOD |
-| Table A.59-2 | Enhanced US Volume IOD |
-| Table A.66.4.3-1 | Intravascular Optical Coherence Tomography Image IOD |
-| Table A.70-2 | Legacy Converted Enhanced CT Image IOD |
-| Table A.71-2 | Legacy Converted Enhanced MR Image IOD |
-| Table A.72-2 | Legacy Converted Enhanced PET Image IOD |
-| Table A.74-2 | Breast Projection X-Ray Image IOD |
-| Table A.75-2 | Parametric Map IOD |
-| Table A.84.3.2-1 | Ophthalmic Optical Coherence Tomography B-scan Volume Analysis IOD |
-| Table A.86.1.15-2 | Enhanced RT Image IOD |
-| Table A.86.1.16-2 | Enhanced Continuous RT Image IOD |
-| Table A.89.4-1 | Photoacoustic Image IOD |
-| Table A.90.1.5-1 | Confocal Microscopy Image IOD |
-| Table A.90.2.5-1 | Confocal Microscopy Tiled Pyramidal Image IOD |
-| Table A.91-2 | Height Map Segmentation IOD |
+## Left out (107)
 
 ### Rows that are neither an attribute (four cells) nor an inclusion: left out (10)
 
@@ -61,20 +24,14 @@ spelled out, cut at 140 characters.
 | Table C.38.2-1 | >>Any Attributes \| 1 \| Key Attribute Values for matching. Multiple Attributes may be present. |
 | Table 8.8-1a | BASIC CODED ENTRY ATTRIBUTES |
 
-### Inclusions that reference no table ("Include … Functional Group Macros"): left out (8)
+### Inclusions that reference no table ("Include Record Selection Keys"): left out (2)
 
 | Where | What |
 |---|---|
-| Table C.7.6.16-1 | >Include zero or more Functional Group Macros that are shared by all Frames. The selected Functional Group Macros shall not be present in th… |
-| Table C.7.6.16-1 | >Include one or more Functional Group Macros. \| For each IOD that includes this Module, a table is defined in which the permitted Functional… |
-| Table C.7.6.28-1 | >Include one or more Functional Group Macros that are shared by all Frames. \| For each IOD that includes this module, a table is defined in … |
-| Table C.7.6.27-1 | >Include one or more Functional Group Macros that are contained in every Frame. \| For each IOD that includes this module, a table is defined… |
 | Table C.19-1 | Include any Private Attributes that contain Raw Data information. See Section C.19.1.1 for further explanation. |
-| Table C.7.6.29-1 | >Include zero or more Functional Group Macros that are shared by all Frames. The selected Functional Group Macros shall not be present in th… |
-| Table C.7.6.29-1 | >Include one or more Functional Group Macros. \| For each IOD that includes this Module, a table is defined in which the permitted Functional… |
 | Table F.3-3 | >Include Record Selection Keys \| A number of DICOM Data Elements that contain specific Keys defined for each type of Directory Record (0004,… |
 
-### Value lists that apply under a condition or to one case only ("Enumerated Values if …", "… when …", "Defined Terms for CT"): left out (44)
+### Value lists that apply under a condition or to one case only ("Enumerated Values if …", "… when …", "Defined Terms for CT"): left out (45)
 
 | Where | What |
 |---|---|
@@ -119,6 +76,7 @@ spelled out, cut at 140 characters.
 | Table C.8.32-2 | Bits Allocated (0028,0100) \| Enumerated Values if Pixel Data (7FE0,0010) or Pixel Data Provider URL (0028,7FE0) is present: |
 | Table C.8.32-2 | Bits Allocated (0028,0100) \| Enumerated Values if Float Pixel Data (7FE0,0008) is present: |
 | Table C.8.32-2 | Bits Allocated (0028,0100) \| Enumerated Values if Double Float Pixel Data (7FE0,0009) is present: |
+| Table C.7.6.16-11 | Window Center & Width Explanation (0028,1055) \| Defined Terms for CT: |
 | Section 10.20.1.1 | Slice Progression Direction (0054,0500) \| Enumerated Values (after "If View Code Sequence (0054,0220) indicates a short axis view, such as w… |
 | Section 10.20.1.1 | Slice Progression Direction (0054,0500) \| Enumerated Values (after "If View Code Sequence (0054,0220) indicates a vertical long axis view, s… |
 | Section 10.20.1.1 | Slice Progression Direction (0054,0500) \| Enumerated Values (after "If View Code Sequence (0054,0220) indicates a horizontal long axis view,… |
@@ -144,7 +102,7 @@ spelled out, cut at 140 characters.
 |---|---|
 | Section C.7.6.10.1.1 | Mask Operation \| Defined Terms: (after "Mask Operation (0028,6101) specifies a type of mask operation to be performed.") |
 
-### Value lists in a section no attribute description of the tables refers to: left out (47)
+### Value lists in a section no attribute description of the tables refers to: left out (44)
 
 | Where | What |
 |---|---|
@@ -192,9 +150,6 @@ spelled out, cut at 140 characters.
 | Section C.32.1.1 | System Status \| Defined Terms for System Status (0028,7006): |
 | Section C.32.1.2 | Measurement Equipment Type \| Enumerated Values for Measurement Equipment Type (0028,7014): |
 | Section C.32.2.1 | Display Function Type \| Enumerated Values for Display Function Type (0028,7019): |
-| Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 3: (after "Values 3 and 4 are required to be present.") |
-| Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 4: |
-| Section C.36.2.4.8.1.1 | Frame Type \| Defined Terms for Value 5: |
 
 ## Kept, simplified (51)
 

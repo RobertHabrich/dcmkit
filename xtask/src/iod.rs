@@ -20,6 +20,16 @@
 //!   condition of the row's description read as an attribute's is, "Include if …" starting one
 //!   too ("Required if Graphic Filled (0070,0024) equals Y.", Table C.10-5).
 //! - **Usages** — M, C or U; the text after C is the condition, the text after M or U a note.
+//! - **Functional groups** — every table of Annex A whose columns are `Functional Group Macro |
+//!   Section | Usage` (PS3.3 §C.7.6.16, e.g. Table A.38-2) is the functional group macros of the
+//!   nearest enclosing IOD: each row's macro is the first attribute table directly in the
+//!   section the row references, generated as a macro; its usage is read as a module's, and the
+//!   usage's text places it ("May not be used as a Shared Functional Group": per frame only;
+//!   "May not be used as a Per-Frame Functional Group", "Shall be used as a Shared Functional
+//!   Group": shared only). An IOD that uses a module holding functional group sequences
+//!   ([`FUNCTIONAL_GROUP_SEQUENCES`]) and has no such table has the one its "… Functional Group
+//!   Macros" section refers to (§A.36.4.4). The rows "Include … Functional Group Macros" in the
+//!   items of those sequences stand for that list and are not rows of the module.
 //! - **Value lists** — the Enumerated Values and Defined Terms of an attribute (PS3.5 §6.3): each
 //!   `variablelist` of its description titled "Enumerated Values", "Defined Terms" or "Retired
 //!   Defined Terms" (any case, with or without the colon, perhaps "for Value N" or "Value N …"),
@@ -46,9 +56,21 @@ const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// The leading columns of an IOD's module table (PS3.3 §A.1.3).
 const IOD_HEADER: [&str; 4] = ["IE", "Module", "Reference", "Usage"];
-/// The columns of an IOD's functional group macro table (PS3.3 §A.1.3), which the model has no
-/// place for.
+/// The columns of an IOD's functional group macro table (PS3.3 §A.1.3, §C.7.6.16).
 const FUNCTIONAL_GROUP_HEADER: [&str; 3] = ["Functional Group Macro", "Section", "Usage"];
+/// The functional group sequences, by the section of the module that holds them: Shared and
+/// Per-Frame Functional Groups Sequence (PS3.3 §C.7.6.16), Current Frame Functional Groups
+/// Sequence (§C.7.6.27), Shared Functional Groups Sequence (§C.7.6.28), Shared and Selected
+/// Frame Functional Groups Sequence (§C.7.6.29). An "Include … Functional Group Macros" row in
+/// their items stands for the IOD's functional group macros.
+const FUNCTIONAL_GROUP_SEQUENCES: &[(&str, u32)] = &[
+    ("C.7.6.16", 0x5200_9229),
+    ("C.7.6.16", 0x5200_9230),
+    ("C.7.6.27", 0x0006_0001),
+    ("C.7.6.28", 0x5200_9229),
+    ("C.7.6.29", 0x5200_9229),
+    ("C.7.6.29", 0x3002_0101),
+];
 /// The PS3.4 tables that map a SOP Class to the PS3.3 section of its IOD.
 const SOP_TABLES: &[&str] = &["table_B.5-1", "table_GG.3-1", "table_I.4-1"];
 /// How a condition of a type 1C or 2C attribute starts (PS3.5 §7.4.2, §7.4.4).
@@ -117,6 +139,7 @@ pub(crate) fn render(
     generator.vrs.clone_from(&dict.vrs);
     let sop_rows = generator.read_sop_tables(&doc04)?;
     generator.read_iods(&sop_rows);
+    generator.read_functional_groups();
     let sop_classes = generator.resolve_sop_classes(&sop_rows, dict);
     generator.read_macros();
     generator.check_module_tables();
@@ -125,9 +148,15 @@ pub(crate) fn render(
     let report = generator.render_report(edition);
     let (enumerated, defined) = generator.value_list_count();
     let summary = format!(
-        "{} IODs, {} modules, {} macros, {} attributes ({enumerated} lists of Enumerated Values, \
-         {defined} of Defined Terms), {} SOP Classes; {} finding(s) in UNPARSED.md",
+        "{} IODs ({} with functional groups), {} modules, {} macros, {} attributes ({enumerated} \
+         lists of Enumerated Values, {defined} of Defined Terms), {} SOP Classes; {} finding(s) \
+         in UNPARSED.md",
         generator.iods.len(),
+        generator
+            .iods
+            .iter()
+            .filter(|i| i.functional_groups.is_some())
+            .count(),
         generator.modules.len(),
         generator.included.len(),
         generator.attribute_count(),
@@ -247,9 +276,40 @@ struct ModuleInfo {
 struct IodInfo {
     name: String,
     section: String,
+    /// The IOD's section (the module table's, if none encloses it titled "… IOD").
+    section_node: NodeId,
     table: NodeId,
     table_label: String,
     rows: Vec<ModuleRow>,
+    /// The `xml:id` of its functional group macro table, its own or the one it refers to.
+    functional_groups: Option<String>,
+}
+
+/// An IOD's functional group macro table (PS3.3 §C.7.6.16, e.g. Table A.38-2).
+struct FunctionalGroupTable {
+    /// The label, e.g. `A.38-2`.
+    label: String,
+    /// The caption, e.g. `Enhanced CT Image Functional Group Macros`.
+    caption: String,
+    rows: Vec<FunctionalGroupRow>,
+}
+
+/// One row of a functional group macro table.
+struct FunctionalGroupRow {
+    /// The `xml:id` of the macro's attribute table.
+    table: String,
+    usage: UsageInfo,
+    /// The variant of `Placement`: `Any`, `Shared` or `PerFrame` (see [`placement`]).
+    placement: &'static str,
+}
+
+/// The section of a functional group macro, as [`ModuleInfo`]: to check that its first table
+/// includes the others.
+struct MacroSection {
+    section: String,
+    name: String,
+    table: String,
+    others: Vec<String>,
 }
 
 struct ModuleRow {
@@ -288,7 +348,9 @@ struct Finding {
 /// The kinds of findings, in the order `UNPARSED.md` lists them. Each says what was done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
-    FunctionalGroups,
+    FunctionalGroupsWithoutIod,
+    FunctionalGroupWithoutTable,
+    FunctionalGroupsMissing,
     ModuleWithoutReference,
     ModuleWithoutTable,
     RowShape,
@@ -311,11 +373,14 @@ enum Kind {
     ConditionUnfinished,
     IncludeTypeSpecialized,
     IncludeConditionInlined,
+    PlacementUnread,
+    FunctionalGroupsWithoutModule,
     RepeatingGroup,
     TagNotInDictionary,
     NestingSkipped,
     ModuleTableInSubsection,
     ModuleOtherTables,
+    FunctionalGroupOtherTables,
     UidNotInRegistry,
 }
 
@@ -327,8 +392,16 @@ impl Kind {
 
     fn title(self) -> &'static str {
         match self {
-            Kind::FunctionalGroups => {
-                "Functional group macro tables of IODs: not generated, the model has no place for them"
+            Kind::FunctionalGroupsWithoutIod => {
+                "Functional group macro tables in no IOD's section: not generated"
+            }
+            Kind::FunctionalGroupWithoutTable => {
+                "Functional group macro rows whose Section has no attribute table: left out of the \
+                 IOD's functional groups"
+            }
+            Kind::FunctionalGroupsMissing => {
+                "IODs with a module that holds functional groups but no functional group macro \
+                 table: generated with no functional groups"
             }
             Kind::ModuleWithoutReference => {
                 "IOD rows whose Reference is not a section: the row is left out of the IOD"
@@ -342,7 +415,7 @@ impl Kind {
             Kind::RowTag => "Attribute rows whose Tag is not a tag: left out",
             Kind::RowType => "Attribute rows whose Type is not 1, 1C, 2, 2C or 3: left out",
             Kind::IncludeWithoutTable => {
-                "Inclusions that reference no table (\"Include … Functional Group Macros\"): left out"
+                "Inclusions that reference no table (\"Include Record Selection Keys\"): left out"
             }
             Kind::IncludeNotAttributeTable => {
                 "Inclusions of a table that is not an attribute table: left out"
@@ -398,6 +471,14 @@ impl Kind {
                 "Conditional inclusions inlined, because rows below them extend a sequence of the \
                  macro: the macro's rows kept in its place, the condition dropped"
             }
+            Kind::PlacementUnread => {
+                "Functional group macro usages that say where the macro may be used in words the \
+                 generator does not read: kept, placement Any"
+            }
+            Kind::FunctionalGroupsWithoutModule => {
+                "IODs with a functional group macro table but no module that holds functional \
+                 groups: kept"
+            }
             Kind::RepeatingGroup => {
                 "Repeating-group attributes (`xx` in the tag): kept with the group's lowest tag"
             }
@@ -415,6 +496,10 @@ impl Kind {
             Kind::ModuleOtherTables => {
                 "Modules with further attribute tables in their section that the first does not \
                  include: only the first is used"
+            }
+            Kind::FunctionalGroupOtherTables => {
+                "Functional group macros with further attribute tables in their section that the \
+                 first does not include: only the first is used"
             }
             Kind::UidNotInRegistry => "SOP Class UIDs PS3.6 does not list: kept as a literal UID",
         }
@@ -442,6 +527,12 @@ struct Generator<'a, 'input> {
     /// The value lists in sections that have a finding already: a section is referred to by
     /// many rows, its list is reported once.
     reported_lists: HashSet<NodeId>,
+    /// The functional group macro tables of Annex A met by [`Generator::read_iods`].
+    functional_group_nodes: Vec<NodeId>,
+    /// Functional group macro table `xml:id` → its rows, for those an IOD has.
+    functional_groups: BTreeMap<String, FunctionalGroupTable>,
+    /// The sections of the functional group macros, each once.
+    macro_sections: Vec<MacroSection>,
 }
 
 impl<'a, 'input> Generator<'a, 'input> {
@@ -462,6 +553,9 @@ impl<'a, 'input> Generator<'a, 'input> {
             vrs: HashMap::new(),
             section_lists: HashMap::new(),
             reported_lists: HashSet::new(),
+            functional_group_nodes: Vec::new(),
+            functional_groups: BTreeMap::new(),
+            macro_sections: Vec::new(),
         }
     }
 
@@ -718,8 +812,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                 .skip(1)
                 .find(|n| n.has_tag_name("section") && self.title(*n).ends_with(" IOD"));
             if header.len() >= 3 && header[..3] == FUNCTIONAL_GROUP_HEADER && in_annex_a {
-                let iod = iod_section.map(|s| self.title(s)).unwrap_or_default();
-                self.find(Kind::FunctionalGroups, format!("Table {label}"), iod);
+                self.functional_group_nodes.push(table.id());
                 continue;
             }
             if header.len() < 4 || header[..4] != IOD_HEADER {
@@ -738,9 +831,11 @@ impl<'a, 'input> Generator<'a, 'input> {
             let iod = IodInfo {
                 name: self.title(section),
                 section: section.attribute("label").unwrap_or_default().to_owned(),
+                section_node: section.id(),
                 table: table.id(),
                 table_label: label.clone(),
                 rows: self.read_iod_rows(table, &header, &label),
+                functional_groups: None,
             };
             self.iods.push(iod);
         }
@@ -860,6 +955,179 @@ impl<'a, 'input> Generator<'a, 'input> {
         );
     }
 
+    // ---- PS3.3 §C.7.6.16: the functional group macros of the IODs ---------------------------
+
+    /// Reads the functional group macro tables [`Generator::read_iods`] met, each for the IOD of
+    /// the nearest enclosing section titled "… IOD"; then gives each IOD that uses a module
+    /// holding functional groups and has no table the one its "… Functional Group …" section
+    /// refers to (§A.36.4.4).
+    fn read_functional_groups(&mut self) {
+        for node in std::mem::take(&mut self.functional_group_nodes) {
+            let Some(table) = self.doc.get_node(node) else {
+                continue;
+            };
+            let label = table.attribute("label").unwrap_or_default().to_owned();
+            let id = table
+                .attribute((XML_NS, "id"))
+                .unwrap_or_default()
+                .to_owned();
+            let section = table
+                .ancestors()
+                .skip(1)
+                .find(|n| n.has_tag_name("section") && self.title(*n).ends_with(" IOD"));
+            let owners: Vec<usize> = section
+                .map(|s| s.attribute("label").unwrap_or_default())
+                .map(|s| {
+                    (0..self.iods.len())
+                        .filter(|i| self.iods[*i].section == s)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let caption = table
+                .children()
+                .find(|n| n.has_tag_name("caption"))
+                .map(|c| self.text(c))
+                .unwrap_or_default();
+            if owners.is_empty() {
+                self.find(
+                    Kind::FunctionalGroupsWithoutIod,
+                    format!("Table {label}"),
+                    caption,
+                );
+                continue;
+            }
+            let rows = self.read_functional_group_rows(table, &label);
+            self.functional_groups.insert(
+                id.clone(),
+                FunctionalGroupTable {
+                    label,
+                    caption,
+                    rows,
+                },
+            );
+            for owner in owners {
+                self.iods[owner].functional_groups = Some(id.clone());
+            }
+        }
+
+        for index in 0..self.iods.len() {
+            let iod = &self.iods[index];
+            let holds = iod.rows.iter().any(|row| {
+                self.modules.get(&row.module).is_some_and(|m| {
+                    FUNCTIONAL_GROUP_SEQUENCES
+                        .iter()
+                        .any(|(section, _)| *section == m.section)
+                })
+            });
+            let place = format!("Table {}", iod.table_label);
+            let (name, section) = (iod.name.clone(), iod.section_node);
+            match (holds, iod.functional_groups.is_some()) {
+                (true, false) => {
+                    let referred = self.referred_functional_groups(section);
+                    if referred.is_some() {
+                        self.iods[index].functional_groups = referred;
+                    } else {
+                        self.find(Kind::FunctionalGroupsMissing, place, name);
+                    }
+                }
+                (false, true) => self.find(Kind::FunctionalGroupsWithoutModule, place, name),
+                _ => {}
+            }
+        }
+    }
+
+    /// The functional group macro table that a section titled "… Functional Group …" in the IOD
+    /// section `section` refers to, if it is one that was read: "Table A.36-2 specifies the use
+    /// of the Functional Group Macros used in the Multi-frame Functional Groups Module for the
+    /// Enhanced MR Color Image IOD." (§A.36.4.4).
+    fn referred_functional_groups(&self, section: NodeId) -> Option<String> {
+        let section = self.doc.get_node(section)?;
+        section
+            .descendants()
+            .filter(|n| n.has_tag_name("section") && self.title(*n).contains("Functional Group"))
+            .flat_map(|s| {
+                s.children()
+                    .filter(|n| n.has_tag_name("para"))
+                    .flat_map(|p| p.descendants().filter(|n| n.has_tag_name("xref")))
+            })
+            .filter_map(|x| x.attribute("linkend"))
+            .find(|l| self.functional_groups.contains_key(*l))
+            .map(str::to_owned)
+    }
+
+    /// The rows of the functional group macro table `table`, labelled `label`: each row's macro
+    /// (the first attribute table directly in the section its Section cell references, read and
+    /// generated as a macro), usage and placement.
+    fn read_functional_group_rows(
+        &mut self,
+        table: Node<'a, 'input>,
+        label: &str,
+    ) -> Vec<FunctionalGroupRow> {
+        let place = format!("Table {label}");
+        let mut rows = Vec::new();
+        for row in grid(table, FUNCTIONAL_GROUP_HEADER.len()) {
+            let cell = |i: usize| row.get(i).copied().flatten();
+            let name = cell(0).map(|c| self.text(c)).unwrap_or_default();
+            let reference = cell(1).map(|c| self.text(c)).unwrap_or_default();
+            let usage_text = cell(2).map(|c| self.text(c)).unwrap_or_default();
+            let section = cell(1).and_then(|c| {
+                c.descendants()
+                    .filter(|n| n.has_tag_name("xref"))
+                    .filter_map(|x| x.attribute("linkend"))
+                    .find_map(|l| {
+                        self.ids
+                            .get(l)
+                            .copied()
+                            .filter(|n| n.has_tag_name("section"))
+                    })
+            });
+            let tables: Vec<Node<'a, 'input>> = section
+                .map(direct_tables)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|t| self.is_attribute_table(*t))
+                .collect();
+            let (Some(section), Some((first, others))) = (section, tables.split_first()) else {
+                let what = format!("{name} | {reference} | {usage_text}");
+                self.find(Kind::FunctionalGroupWithoutTable, place.clone(), what);
+                continue;
+            };
+            let id_of =
+                |t: &Node<'_, '_>| t.attribute((XML_NS, "id")).unwrap_or_default().to_owned();
+            let id = id_of(first);
+            let section_label = section.attribute("label").unwrap_or_default();
+            if !self
+                .macro_sections
+                .iter()
+                .any(|s| s.section == section_label)
+            {
+                self.macro_sections.push(MacroSection {
+                    section: section_label.to_owned(),
+                    name: self.title(section),
+                    table: id.clone(),
+                    others: others.iter().map(id_of).collect(),
+                });
+            }
+            self.read_table(&id);
+            self.included.insert(id.clone());
+            let usage = self.parse_usage(&usage_text, &place, &name);
+            let placement = placement(&usage_text).unwrap_or_else(|| {
+                self.find(
+                    Kind::PlacementUnread,
+                    place.clone(),
+                    format!("{name}: {usage_text}"),
+                );
+                "Any"
+            });
+            rows.push(FunctionalGroupRow {
+                table: id,
+                usage,
+                placement,
+            });
+        }
+        rows
+    }
+
     // ---- PS3.3 Annex C, Section 10, …: the attribute tables ---------------------------------
 
     /// Reads every table the tables read so far include, and those they include, and so on.
@@ -914,6 +1182,24 @@ impl<'a, 'input> Generator<'a, 'input> {
         for (place, what) in missing {
             self.find(Kind::ModuleOtherTables, place, what);
         }
+        let mut missing = Vec::new();
+        for section in &self.macro_sections {
+            let reachable = self.reachable(&section.table);
+            for other in section.others.iter().filter(|o| !reachable.contains(o)) {
+                let label = self
+                    .ids
+                    .get(other.as_str())
+                    .and_then(|n| n.attribute("label"))
+                    .unwrap_or_default();
+                missing.push((
+                    format!("Section {}", section.section),
+                    format!("{}: Table {label} is not included", section.name),
+                ));
+            }
+        }
+        for (place, what) in missing {
+            self.find(Kind::FunctionalGroupOtherTables, place, what);
+        }
     }
 
     fn reachable(&self, from: &str) -> Vec<String> {
@@ -946,6 +1232,7 @@ impl<'a, 'input> Generator<'a, 'input> {
             .map(|c| self.text(c))
             .unwrap_or_default();
         let place = format!("Table {label}");
+        let section = Self::section_label(table);
         self.reading.insert(id.to_owned());
         let mut rows: Vec<(usize, Option<Item>, String)> = Vec::new();
         let body_rows: Vec<Node<'a, 'input>> = table
@@ -961,6 +1248,23 @@ impl<'a, 'input> Generator<'a, 'input> {
             let first = texts.first().map(String::as_str).unwrap_or_default();
             let name = first.trim_start_matches(['>', ' ']);
             let depth = first.len() - first.trim_start_matches('>').len();
+            if depth == 1 && is_functional_group_include(name) {
+                // In the items of a functional group sequence, the row stands for the IOD's
+                // functional group macros ([`Generator::read_functional_groups`]).
+                let sequence =
+                    rows.iter()
+                        .rev()
+                        .find(|(d, ..)| *d == 0)
+                        .and_then(|row| match &row.1 {
+                            Some(Item::Attribute { tag, .. }) => Some(*tag),
+                            _ => None,
+                        });
+                if sequence.is_some_and(|tag| {
+                    FUNCTIONAL_GROUP_SEQUENCES.contains(&(section.as_str(), tag))
+                }) {
+                    continue;
+                }
+            }
             let item = if is_include(name) {
                 self.read_include(&cells, &texts, &place, &row_text)
             } else if cells.len() == 4 {
@@ -978,7 +1282,7 @@ impl<'a, 'input> Generator<'a, 'input> {
             Table {
                 label,
                 caption,
-                section: Self::section_label(table),
+                section,
                 items,
             },
         );
@@ -1591,6 +1895,28 @@ impl<'a, 'input> Generator<'a, 'input> {
             }
         }
 
+        // The functional group macros of the IODs.
+        for table in self.functional_groups.values() {
+            let _ = writeln!(
+                body,
+                "\n// Table {} \"{}\".\nstatic {}: [FunctionalGroupUse; {}] = [",
+                table.label,
+                table.caption,
+                functional_groups_name(&table.label),
+                table.rows.len()
+            );
+            for row in &table.rows {
+                let (usage, note) = render_usage(&row.usage);
+                let _ = writeln!(
+                    body,
+                    "    FunctionalGroupUse {{ table: &{}, usage: {usage}, note: {note:?}, placement: Placement::{} }},",
+                    macro_name(&row.table),
+                    row.placement
+                );
+            }
+            body.push_str("];\n");
+        }
+
         // The modules, and the index by section.
         body.push('\n');
         for (id, module) in &self.modules {
@@ -1640,11 +1966,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                 iod.table_label, iod.name, iod.section
             );
             for row in &iod.rows {
-                let (usage, note) = match &row.usage {
-                    UsageInfo::Mandatory(note) => ("Usage::Mandatory".to_owned(), note),
-                    UsageInfo::UserOption(note) => ("Usage::UserOption".to_owned(), note),
-                    UsageInfo::Conditional(c) => (format!("Usage::Conditional({c:?})"), &None),
-                };
+                let (usage, note) = render_usage(&row.usage);
                 let _ = writeln!(
                     body,
                     "        ModuleUse {{ ie: {:?}, module: &{}, usage: {usage}, note: {note:?} }},",
@@ -1652,7 +1974,15 @@ impl<'a, 'input> Generator<'a, 'input> {
                     static_name(&row.module)
                 );
             }
-            body.push_str("    ] },\n");
+            let functional_groups = iod
+                .functional_groups
+                .as_ref()
+                .and_then(|id| self.functional_groups.get(id))
+                .map_or_else(
+                    || "&[]".to_owned(),
+                    |table| format!("&{}", functional_groups_name(&table.label)),
+                );
+            let _ = writeln!(body, "    ], functional_groups: {functional_groups} }},");
         }
         body.push_str("];\n");
 
@@ -1678,7 +2008,8 @@ impl<'a, 'input> Generator<'a, 'input> {
              \n\
              use crate::AttributeType::{{One, OneC, Three, Two, TwoC}};\n\
              use crate::ValueKind::{{Defined, Enumerated}};\n\
-             use crate::{{Attribute, Entry, Inclusion, Iod, Macro, Module, ModuleUse, Usage, ValueSet}};",
+             use crate::{{Attribute, Entry, FunctionalGroupUse, Inclusion, Iod, Macro, Module, ModuleUse, \
+             Placement, Usage, ValueSet}};",
             if literal_tags {
                 "use dcmkit_core::Tag;\n"
             } else {
@@ -1800,6 +2131,15 @@ fn render_item(
                 let _ = writeln!(out, "{pad}] }}),");
             }
         }
+    }
+}
+
+/// A usage as Rust (`Usage::Mandatory`, `Usage::Conditional("…")`), with its note.
+fn render_usage(usage: &UsageInfo) -> (String, Option<&str>) {
+    match usage {
+        UsageInfo::Mandatory(note) => ("Usage::Mandatory".to_owned(), note.as_deref()),
+        UsageInfo::UserOption(note) => ("Usage::UserOption".to_owned(), note.as_deref()),
+        UsageInfo::Conditional(c) => (format!("Usage::Conditional({c:?})"), None),
     }
 }
 
@@ -1926,6 +2266,55 @@ fn is_unfinished(condition: &str) -> bool {
 /// an attribute whose name starts with the word, such as "Includes Imaging Subject".
 fn is_include(name: &str) -> bool {
     name == "Include" || name.starts_with("Include ")
+}
+
+/// Whether an attribute-name cell (its `>` removed) is an inclusion of an IOD's functional group
+/// macros, which references no table: "Include one or more Functional Group Macros.", "Include
+/// zero or more Functional Group Macros that are shared by all Frames. …" (PS3.3 Table
+/// C.7.6.16-1).
+fn is_functional_group_include(name: &str) -> bool {
+    is_include(name) && name.contains(" Functional Group Macros") && !name.contains("Table ")
+}
+
+/// Where a functional group macro may be used, from its usage cell's text (PS3.3 §C.7.6.16): the
+/// variant of `Placement`. `PerFrame` for "May not be used as a Shared Functional Group" or
+/// "Shall not be used as a Shared Functional Group"; `Shared` for "May not be used as a
+/// Per-Frame Functional Group" or "Shall be used as a Shared Functional Group"; any case, anywhere
+/// in the text (in a condition too: "Required if created by conversion from a DICOM source; may
+/// not be used as a Shared Functional Group", Table A.70-2). `Any` when the text says nothing of
+/// it. `None` when it does in other words, or contradicts itself.
+fn placement(usage: &str) -> Option<&'static str> {
+    const PHRASES: &[(&str, &str)] = &[
+        ("may not be used as a shared functional group", "PerFrame"),
+        ("shall not be used as a shared functional group", "PerFrame"),
+        ("shall be used as a per-frame functional group", "PerFrame"),
+        ("may not be used as a per-frame functional group", "Shared"),
+        (
+            "shall not be used as a per-frame functional group",
+            "Shared",
+        ),
+        ("shall be used as a shared functional group", "Shared"),
+    ];
+    let mut text = usage.to_lowercase();
+    let mut found: Option<&'static str> = None;
+    for (phrase, placement) in PHRASES {
+        if text.contains(phrase) {
+            if found.is_some_and(|f| f != *placement) {
+                return None;
+            }
+            found = Some(placement);
+            text = text.replace(phrase, "");
+        }
+    }
+    let unread = [
+        "shared functional group",
+        "per-frame functional group",
+        "per frame functional group",
+    ]
+    .iter()
+    .any(|p| text.contains(p))
+        || (text.contains("used as a") && text.contains("functional group"));
+    (!unread).then_some(found.unwrap_or("Any"))
 }
 
 /// The condition an inclusion's first cell gives after the table reference ("Include Table
@@ -2308,6 +2697,12 @@ fn macro_name(table_id: &str) -> String {
     format!("MACRO_{}", ident(table_id))
 }
 
+/// The static of an IOD's functional group macros, by the table's label: `A.38-2` →
+/// `FUNCTIONAL_GROUPS_A_38_2`.
+fn functional_groups_name(label: &str) -> String {
+    format!("FUNCTIONAL_GROUPS_{}", ident(label))
+}
+
 fn quote(text: &str) -> String {
     let mut chars = text.chars();
     let cut: String = chars.by_ref().take(QUOTE_LIMIT).collect();
@@ -2333,9 +2728,9 @@ mod tests {
     use super::{
         CONDITION_STARTS, Generator, INCLUDE_CONDITION_STARTS, Item, Kind, ListTitle, Table,
         TermForm, UsageInfo, ValueList, find_condition_start, find_tags, grid, ident,
-        include_condition, is_conditional_lead, is_include, is_plain_term, lead_position,
-        list_scope, merge_lists, olink_label, parse_integer_term, parse_list_title,
-        parse_real_term, quote, section_names, specializes_type,
+        include_condition, is_conditional_lead, is_functional_group_include, is_include,
+        is_plain_term, lead_position, list_scope, merge_lists, olink_label, parse_integer_term,
+        parse_list_title, parse_real_term, placement, quote, section_names, specializes_type,
     };
 
     /// An unconditional inclusion of the table `id`.
@@ -2567,6 +2962,321 @@ mod tests {
         );
         let kinds: Vec<Kind> = generator.findings.iter().map(|f| f.kind).collect();
         assert_eq!(kinds, [Kind::UnderDroppedRow, Kind::NestingSkipped]);
+    }
+
+    /// Where a functional group macro may be used, in the wordings of PS3.3 2026c's tables; other
+    /// wordings of it are not read.
+    #[test]
+    fn reads_the_placement_of_a_functional_group_macro() {
+        let cases = [
+            ("M", Some("Any")),
+            ("C - Required if X is present.", Some("Any")),
+            (
+                "U - May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2.",
+                Some("Any"),
+            ),
+            (
+                "C - Required if Derivation Image Functional Group (C.7.6.16.2.6) is not present.",
+                Some("Any"),
+            ),
+            (
+                "M - May not be used as a Shared Functional Group.",
+                Some("PerFrame"),
+            ),
+            (
+                "M - shall not be used as a Shared Functional Group",
+                Some("PerFrame"),
+            ),
+            (
+                "U - Shall not be used as a shared functional group",
+                Some("PerFrame"),
+            ),
+            (
+                "C - Required if created by conversion from a DICOM source; may not be used as a \
+                 Shared Functional Group",
+                Some("PerFrame"),
+            ),
+            (
+                "C - Required if not empty. Shall not be used as a Shared Functional Group.",
+                Some("PerFrame"),
+            ),
+            (
+                "M - May not be used as a Per-Frame Functional Group. See A.59.4.1.2.",
+                Some("Shared"),
+            ),
+            (
+                "M - Shall be used as a Shared Functional Group.",
+                Some("Shared"),
+            ),
+            (
+                "M - Shall be used as a shared functional group",
+                Some("Shared"),
+            ),
+            // Other words, or both.
+            ("U - May be used as a Shared Functional Group only.", None),
+            ("M - Should be used as a Per Frame Functional Group.", None),
+            (
+                "M - May not be used as a Shared Functional Group. Shall be used as a Shared \
+                 Functional Group.",
+                None,
+            ),
+        ];
+        for (usage, expected) in cases {
+            assert_eq!(placement(usage), expected, "{usage}");
+        }
+    }
+
+    #[test]
+    fn tells_functional_group_inclusions() {
+        assert!(is_functional_group_include(
+            "Include one or more Functional Group Macros."
+        ));
+        assert!(is_functional_group_include(
+            "Include zero or more Functional Group Macros that are shared by all Frames."
+        ));
+        assert!(!is_functional_group_include(
+            "Include Table C.7.6.16-12b \"Real World Value Mapping Item Macro\""
+        ));
+        assert!(!is_functional_group_include(
+            "Include Record Selection Keys"
+        ));
+    }
+
+    /// The table of `xml:id` `id` and label `label`, with the columns of an attribute table and
+    /// `rows` as its body.
+    fn attribute_table(id: &str, label: &str, rows: &str) -> String {
+        format!(
+            r#"<table label="{label}" xml:id="{id}"><caption>T Attributes</caption>
+                <thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th>
+                <th>Attribute Description</th></tr></thead><tbody>{rows}</tbody></table>"#
+        )
+    }
+
+    /// In a module that holds functional group sequences, the row "Include … Functional Group
+    /// Macros" in the items of one of them stands for the IOD's functional groups: it is no row
+    /// of the module, and no finding. Anywhere else it stays a finding.
+    #[test]
+    fn skips_the_functional_group_rows_of_their_sequences() {
+        let rows = r#"
+            <tr><td>Shared Functional Groups Sequence</td><td>(5200,9229)</td><td>1</td>
+                <td>Groups.</td></tr>
+            <tr><td colspan="3">&gt;Include one or more Functional Group Macros.</td>
+                <td>For each IOD …</td></tr>
+            <tr><td>Instance Number</td><td>(0020,0013)</td><td>1</td><td>A number.</td></tr>
+            <tr><td colspan="3">&gt;Include one or more Functional Group Macros.</td>
+                <td>Not here.</td></tr>"#;
+        let xml = format!(
+            r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+                <section label="C.7.6.16" xml:id="sect_C.7.6.16"><title>M Module</title>{}</section>
+                <section label="C.9" xml:id="sect_C.9"><title>N Module</title>{}</section>
+            </book>"#,
+            attribute_table("table_C.7.6.16-1", "C.7.6.16-1", rows),
+            attribute_table("table_C.9-1", "C.9-1", rows)
+        );
+        let doc = Document::parse(&xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        generator.read_table("table_C.7.6.16-1");
+        let expected = vec![
+            attribute(0x5200_9229, Vec::new()),
+            attribute(0x0020_0013, Vec::new()),
+        ];
+        assert_eq!(generator.tables["table_C.7.6.16-1"].items, expected);
+        let kinds: Vec<Kind> = generator.findings.iter().map(|f| f.kind).collect();
+        assert_eq!(kinds, [Kind::IncludeWithoutTable]);
+
+        // Another module's table: both rows are findings.
+        let mut generator = Generator::new(&doc);
+        generator.read_table("table_C.9-1");
+        assert_eq!(generator.tables["table_C.9-1"].items, expected);
+        let kinds: Vec<Kind> = generator.findings.iter().map(|f| f.kind).collect();
+        assert_eq!(
+            kinds,
+            [Kind::IncludeWithoutTable, Kind::IncludeWithoutTable]
+        );
+    }
+
+    /// A functional group macro table's rows: each macro the first attribute table of the
+    /// section its row references, with its usage and placement; a row whose section has no
+    /// table, and a placement in other words, are findings.
+    #[test]
+    fn reads_the_rows_of_a_functional_group_macro_table() {
+        let sequence = r#"<tr><td>Pixel Measures Sequence</td><td>(0028,9110)</td><td>1</td>
+            <td>One Item.</td></tr>"#;
+        let xml = format!(
+            r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+                <section label="A.1" xml:id="sect_A.1"><title>X IOD</title>
+                    <table label="A.1-2" xml:id="table_A.1-2"><caption>X Functional Group Macros</caption>
+                        <thead><tr><th>Functional Group Macro</th><th>Section</th><th>Usage</th></tr></thead>
+                        <tbody>
+                            <tr><td>Pixel Measures</td><td><xref linkend="sect_C.1"/></td>
+                                <td>M - May not be used as a Shared Functional Group.</td></tr>
+                            <tr><td>Odd</td><td><xref linkend="sect_C.1"/></td>
+                                <td>U - May be used as a Shared Functional Group only.</td></tr>
+                            <tr><td>Missing</td><td><xref linkend="sect_C.2"/></td><td>U</td></tr>
+                        </tbody>
+                    </table>
+                </section>
+                <section label="C.1" xml:id="sect_C.1"><title>Pixel Measures Macro</title>{}{}</section>
+                <section label="C.2" xml:id="sect_C.2"><title>Nothing</title><para/></section>
+            </book>"#,
+            attribute_table("table_C.1-1", "C.1-1", sequence),
+            attribute_table("table_C.1-2", "C.1-2", sequence)
+        );
+        let doc = Document::parse(&xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        let table = doc
+            .descendants()
+            .find(|n| n.attribute("label") == Some("A.1-2"))
+            .expect("the table");
+        let rows = generator.read_functional_group_rows(table, "A.1-2");
+        let read: Vec<(&str, &str, Option<&str>)> = rows
+            .iter()
+            .map(|r| {
+                let note = match &r.usage {
+                    UsageInfo::Mandatory(note) | UsageInfo::UserOption(note) => note.as_deref(),
+                    UsageInfo::Conditional(_) => None,
+                };
+                (r.table.as_str(), r.placement, note)
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (
+                    "table_C.1-1",
+                    "PerFrame",
+                    Some("May not be used as a Shared Functional Group.")
+                ),
+                (
+                    "table_C.1-1",
+                    "Any",
+                    Some("May be used as a Shared Functional Group only.")
+                ),
+            ]
+        );
+        assert!(generator.included.contains("table_C.1-1"));
+        assert!(generator.tables.contains_key("table_C.1-1"));
+        assert!(!generator.tables.contains_key("table_C.1-2"));
+        let kinds: Vec<Kind> = generator.findings.iter().map(|f| f.kind).collect();
+        assert_eq!(
+            kinds,
+            [Kind::PlacementUnread, Kind::FunctionalGroupWithoutTable]
+        );
+
+        // The section's second table is not included by its first: a finding.
+        generator.check_module_tables();
+        assert_eq!(
+            generator.findings.last().map(|f| f.kind),
+            Some(Kind::FunctionalGroupOtherTables)
+        );
+    }
+
+    /// Each functional group macro table goes to the IOD of its section; an IOD that uses a
+    /// module holding functional groups and has no table takes the one its "… Functional Group
+    /// …" section refers to. A table in no IOD's section, an IOD with such a module but no table,
+    /// and an IOD with a table but no such module are findings.
+    #[test]
+    fn gives_each_iod_its_functional_group_macros() {
+        let fg_table = |label: &str| {
+            format!(
+                r#"<table label="{label}" xml:id="table_{label}"><caption>FG</caption>
+                    <thead><tr><th>Functional Group Macro</th><th>Section</th><th>Usage</th></tr></thead>
+                    <tbody><tr><td>M</td><td><xref linkend="sect_C.1"/></td><td>M</td></tr></tbody>
+                </table>"#
+            )
+        };
+        let sequence = r#"<tr><td>M Sequence</td><td>(0028,9110)</td><td>1</td>
+            <td>One Item.</td></tr>"#;
+        let xml = format!(
+            r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+                <section label="A.1" xml:id="sect_A.1"><title>Own IOD</title>{}</section>
+                <section label="A.2" xml:id="sect_A.2"><title>Referring IOD</title>
+                    <section label="A.2.4" xml:id="sect_A.2.4"><title>Referring Functional Group Macros</title>
+                        <para><xref linkend="table_A.1-2"/> specifies the use of the Functional Group Macros.</para>
+                    </section>
+                </section>
+                <section label="A.3" xml:id="sect_A.3"><title>Missing IOD</title></section>
+                <section label="A.4" xml:id="sect_A.4"><title>Moduleless IOD</title>{}</section>
+                <section label="B.1" xml:id="sect_B.1"><title>Elsewhere</title>{}</section>
+                <section label="C.1" xml:id="sect_C.1"><title>M Macro</title>{}</section>
+            </book>"#,
+            fg_table("A.1-2"),
+            fg_table("A.4-2"),
+            fg_table("A.9-2"),
+            attribute_table("table_C.1-1", "C.1-1", sequence)
+        );
+        let doc = Document::parse(&xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        let node = |id: &str| {
+            doc.descendants()
+                .find(|n| n.attribute((super::XML_NS, "id")) == Some(id))
+                .expect(id)
+                .id()
+        };
+        generator.modules.insert(
+            "sect_C.7.6.16".to_owned(),
+            super::ModuleInfo {
+                section: "C.7.6.16".to_owned(),
+                name: "Multi-frame Functional Groups Module".to_owned(),
+                table: None,
+                others: Vec::new(),
+            },
+        );
+        for (section, holds) in [("A.1", true), ("A.2", true), ("A.3", true), ("A.4", false)] {
+            let rows = if holds {
+                vec![super::ModuleRow {
+                    ie: "Image".to_owned(),
+                    module: "sect_C.7.6.16".to_owned(),
+                    usage: UsageInfo::Mandatory(None),
+                }]
+            } else {
+                Vec::new()
+            };
+            let section_node = node(&format!("sect_{section}"));
+            generator.iods.push(super::IodInfo {
+                name: format!("{section} IOD"),
+                section: section.to_owned(),
+                section_node,
+                table: section_node,
+                table_label: format!("{section}-1"),
+                rows,
+                functional_groups: None,
+            });
+        }
+        generator.functional_group_nodes = ["table_A.1-2", "table_A.4-2", "table_A.9-2"]
+            .iter()
+            .map(|id| node(id))
+            .collect();
+        generator.read_functional_groups();
+
+        let tables: Vec<Option<&str>> = generator
+            .iods
+            .iter()
+            .map(|iod| iod.functional_groups.as_deref())
+            .collect();
+        assert_eq!(
+            tables,
+            [
+                Some("table_A.1-2"),
+                Some("table_A.1-2"),
+                None,
+                Some("table_A.4-2")
+            ]
+        );
+        assert!(!generator.functional_groups.contains_key("table_A.9-2"));
+        let findings: Vec<(Kind, &str)> = generator
+            .findings
+            .iter()
+            .map(|f| (f.kind, f.place.as_str()))
+            .collect();
+        assert_eq!(
+            findings,
+            [
+                (Kind::FunctionalGroupsWithoutIod, "Table A.9-2"),
+                (Kind::FunctionalGroupsMissing, "Table A.3-1"),
+                (Kind::FunctionalGroupsWithoutModule, "Table A.4-1"),
+            ]
+        );
     }
 
     /// A cell that spans rows fills its column in each of them.
