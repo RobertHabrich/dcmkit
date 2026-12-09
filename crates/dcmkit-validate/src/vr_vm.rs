@@ -9,8 +9,18 @@
 //! - a Private Creator `(gggg,0010-00FF)`, odd `gggg`, as LO, VM 1 (PS3.5 §7.8.1).
 //!
 //! Any other private data element, and a standard tag the dictionary does not know, is not
-//! checked: there is nothing to check it against. A dictionary entry without a VR (or without a
-//! VM) has that half skipped.
+//! checked: there is nothing to check it against, unless a [private
+//! dictionary](crate::ValidateOptions::with_private_dictionary) is given. A dictionary entry
+//! without a VR (or without a VM) has that half skipped.
+//!
+//! With a private dictionary, a private data element `(gggg,xxyy)` in a reservable block (PS3.5
+//! §7.8.1) is looked up by the value of the Private Creator `(gggg,00xx)` of the same data set or
+//! item, its padding removed, and the offset `yy`; the rules below then apply with the entry's
+//! VRs and VM, [`Rule::VmMismatch`] and [`Rule::VrMismatch`] never the retired variants. An
+//! element is skipped whose Private Creator is absent, has no text value, is empty or has more
+//! than one value, or which the dictionary does not know. An element encoded as UN is skipped
+//! too, without a [`Rule::KnownTagAsUn`]: in implicit VR the parser can give a private element
+//! no other VR, so UN says nothing about what the file's encoder wrote.
 //!
 //! The rules:
 //! - [`Rule::VrMismatch`]: the encoded VR is none of the entry's VRs; any of "US or SS", "OB or
@@ -45,7 +55,7 @@
 //! (deferred) is counted from its length if its VR is binary, and not counted if it is text.
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{Entry, Vm};
+use dcmkit_dictionary::{Entry, PrivateDictionary, Vm};
 use dcmkit_object::{
     DataElement, Dataset, SpecificCharacterSet, Value, split_values, trim_padding,
 };
@@ -58,11 +68,11 @@ use crate::finding::{Finding, PathStep, Rule, TagPath};
 const MAX_DEPTH: usize = 256;
 
 /// What the dictionary or the standard says of a tag, for these checks.
-struct Expected {
+struct Expected<'e> {
     /// The name to describe the element by, empty for none.
-    name: &'static str,
+    name: &'e str,
     /// The VRs allowed, empty for no check.
-    vrs: &'static [Vr],
+    vrs: &'e [Vr],
     /// The VM, `None` for no check.
     vm: Option<Vm>,
     /// Who gives `vrs` and `vm`, for the messages: `"the dictionary"`, or a clause.
@@ -74,6 +84,9 @@ struct Expected {
     /// §6 makes VR and VM a recommendation only for the retired elements of ACR-NEMA 1.0 and 2.0;
     /// applying that to every retired entry is this validator's policy.
     retired: bool,
+    /// Whether this is a private data element described by a private dictionary: UN is then
+    /// skipped silently.
+    private: bool,
 }
 
 /// The Group Length VR, as a slice.
@@ -82,7 +95,7 @@ const UL: &[Vr] = &[Vr::Ul];
 const LO: &[Vr] = &[Vr::Lo];
 
 /// What `tag` is checked against, or `None` for a tag that is not checked.
-fn expected(tag: Tag) -> Option<Expected> {
+fn expected(tag: Tag) -> Option<Expected<'static>> {
     let un_allowed = tag.group != 0x0002;
     if tag.is_group_length() {
         // PS3.5 §7.2: UL, VM 1, in standard and private groups alike. Checked before the
@@ -97,6 +110,7 @@ fn expected(tag: Tag) -> Option<Expected> {
             source: "PS3.5 §7.2",
             un_allowed,
             retired: false,
+            private: false,
         });
     }
     if tag.is_private() {
@@ -109,6 +123,7 @@ fn expected(tag: Tag) -> Option<Expected> {
             source: "PS3.5 §7.8.1",
             un_allowed: false,
             retired: false,
+            private: false,
         });
     }
     dcmkit_dictionary::get(tag).map(|entry: &'static Entry| Expected {
@@ -118,13 +133,48 @@ fn expected(tag: Tag) -> Option<Expected> {
         source: "the dictionary",
         un_allowed,
         retired: entry.retired,
+        private: false,
+    })
+}
+
+/// What the private data element `tag` of `dataset` is checked against, by `dictionary`: `None`
+/// where `tag` is no private data element in a reservable block, its Private Creator is absent
+/// or unreadable, or the dictionary does not know it.
+fn private_expected<'e>(
+    dictionary: &'e dyn PrivateDictionary,
+    dataset: &Dataset<'_>,
+    tag: Tag,
+) -> Option<Expected<'e>> {
+    // PS3.5 §7.8.1: the creator of the block is the value of (gggg,00xx), in this data set.
+    let creator = dataset.get(tag.private_creator()?)?;
+    let bytes = creator.value_bytes()?;
+    let bytes = trim_padding(Vr::Lo, bytes).unwrap_or(bytes);
+    let creator = std::str::from_utf8(bytes).ok()?;
+    // Empty, or several values (a Private Creator has VM 1): no creator to look up.
+    if creator.is_empty() || creator.contains('\\') {
+        return None;
+    }
+    let entry = dictionary.get_tag(creator, tag)?;
+    Some(Expected {
+        name: if entry.name.is_empty() {
+            entry.keyword
+        } else {
+            entry.name
+        },
+        vrs: entry.vrs,
+        vm: entry.vm,
+        source: "the private dictionary",
+        un_allowed: true,
+        retired: false,
+        private: true,
     })
 }
 
 /// Collects the findings about VRs and VMs in `dataset`, nested items included, until `found`
 /// is full.
-pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector) {
+pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     let mut walk = Walk {
+        private: found.private_dictionary(),
         found,
         path: Vec::new(),
     };
@@ -132,13 +182,15 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector) {
 }
 
 /// The walk over a data set's tree of items.
-struct Walk<'f> {
-    found: &'f mut Collector,
+struct Walk<'f, 'c> {
+    found: &'f mut Collector<'c>,
+    /// The private dictionary to check private elements against, if any.
+    private: Option<&'c dyn PrivateDictionary>,
     /// The items the walk is in, outermost first.
     path: Vec<PathStep>,
 }
 
-impl Walk<'_> {
+impl Walk<'_, '_> {
     /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
     fn dataset(&mut self, dataset: &Dataset<'_>) {
         let charset = dataset.character_set();
@@ -146,7 +198,7 @@ impl Walk<'_> {
             if self.found.is_truncated() {
                 return;
             }
-            self.element(element, charset);
+            self.element(element, dataset, charset);
             let Some(items) = element.items() else {
                 continue;
             };
@@ -164,12 +216,24 @@ impl Walk<'_> {
         }
     }
 
-    /// Checks one element, in a data set or item whose character set is `charset`.
-    fn element(&mut self, element: &DataElement<'_>, charset: SpecificCharacterSet) {
-        let Some(expected) = expected(element.tag) else {
+    /// Checks one element of `dataset`, which or whose item has the character set `charset`.
+    fn element(
+        &mut self,
+        element: &DataElement<'_>,
+        dataset: &Dataset<'_>,
+        charset: SpecificCharacterSet,
+    ) {
+        let expected = expected(element.tag).or_else(|| {
+            let dictionary = self.private?;
+            private_expected(dictionary, dataset, element.tag)
+        });
+        let Some(expected) = expected else {
             return;
         };
         let vr = element.vr;
+        if expected.private && vr == Vr::Un {
+            return;
+        }
         // The element's name and tag, built only for a finding.
         let what = || {
             let what = describe(expected.name, element.tag);

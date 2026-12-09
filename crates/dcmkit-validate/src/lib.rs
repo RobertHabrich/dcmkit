@@ -61,9 +61,11 @@
 //! the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only, and this
 //! validator, by its own policy, treats every retired element so. A Group Length is checked as
 //! UL (PS3.5 §7.2) and a Private Creator as LO (PS3.5 §7.8.1), each VM 1; other private data
-//! elements, and standard tags the dictionary does not know, are not checked. Values are counted
-//! under the Specific Character Set in effect, so that a backslash byte inside a multi-byte
-//! character is no delimiter.
+//! elements, unless `ValidateOptions::with_private_dictionary` gives a private dictionary (then
+//! each is checked as a standard one against the entry its creator has for it), and standard tags
+//! the dictionary does not know, are not checked. Values are counted under the Specific
+//! Character Set in effect, so that a backslash byte inside a multi-byte character is no
+//! delimiter.
 //!
 //! The value of every data element, nested items included, against the format of the VR it is
 //! encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD lists and whether an
@@ -179,7 +181,7 @@ pub fn validate(dataset: &Dataset<'_>) -> Report {
 
 /// [`validate`], with `options`.
 #[must_use]
-pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions) -> Report {
+pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Report {
     let found = Collector::new(*options);
     match read_uid(dataset, tags::SOP_CLASS_UID) {
         Ok(uid) => by_sop_class(dataset, uid, Source::Dataset, found),
@@ -232,7 +234,7 @@ pub fn validate_file(file: &DicomFile<'_>) -> Report {
 
 /// [`validate_file`], with `options`.
 #[must_use]
-pub fn validate_file_with(file: &DicomFile<'_>, options: &ValidateOptions) -> Report {
+pub fn validate_file_with(file: &DicomFile<'_>, options: &ValidateOptions<'_>) -> Report {
     let dataset = &file.dataset;
     let mut found = Collector::new(*options);
     let media = read_uid(file.meta.elements(), tags::MEDIA_STORAGE_SOP_CLASS_UID);
@@ -275,7 +277,7 @@ pub fn validate_against(dataset: &Dataset<'_>, iod: &'static Iod) -> Report {
 pub fn validate_against_with(
     dataset: &Dataset<'_>,
     iod: &'static Iod,
-    options: &ValidateOptions,
+    options: &ValidateOptions<'_>,
 ) -> Report {
     against(dataset, iod, Collector::new(*options))
 }
@@ -292,7 +294,12 @@ enum Source {
 
 /// Validates `dataset` against the IOD the SOP Class `uid` from `source` names, after the
 /// findings in `found`; reports a [`Rule::UnknownSopClass`] when it names none.
-fn by_sop_class(dataset: &Dataset<'_>, uid: &str, source: Source, mut found: Collector) -> Report {
+fn by_sop_class(
+    dataset: &Dataset<'_>,
+    uid: &str,
+    source: Source,
+    mut found: Collector<'_>,
+) -> Report {
     if let Some(iod) = iod_for_sop_class(uid) {
         return against(dataset, iod, found);
     }
@@ -333,7 +340,7 @@ fn by_sop_class(dataset: &Dataset<'_>, uid: &str, source: Source, mut found: Col
 
 /// Reports a [`Rule::NoSopClass`] finding, the SOP Class UID (0008,0016) of `dataset` having
 /// `problem`, after the findings in `found`, and validates what needs no IOD.
-fn no_sop_class(dataset: &Dataset<'_>, problem: &str, mut found: Collector) -> Report {
+fn no_sop_class(dataset: &Dataset<'_>, problem: &str, mut found: Collector<'_>) -> Report {
     let message = format!("SOP Class UID (0008,0016) {problem}: no IOD to validate against");
     found.push(Finding::new(
         Rule::NoSopClass,
@@ -344,7 +351,7 @@ fn no_sop_class(dataset: &Dataset<'_>, problem: &str, mut found: Collector) -> R
 }
 
 /// Validates `dataset` against `iod`, after the findings in `found`.
-fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector) -> Report {
+fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector<'_>) -> Report {
     presence::check(dataset, iod, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
@@ -352,7 +359,7 @@ fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector) -> Re
 }
 
 /// Validates what needs no IOD in `dataset`, after the findings in `found`.
-fn without_iod(dataset: &Dataset<'_>, mut found: Collector) -> Report {
+fn without_iod(dataset: &Dataset<'_>, mut found: Collector<'_>) -> Report {
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
     Report::new(None, found.into_findings())

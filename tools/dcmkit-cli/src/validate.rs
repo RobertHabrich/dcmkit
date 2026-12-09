@@ -70,7 +70,7 @@ enum Format {
 /// What the command line asks for.
 struct Args {
     format: Format,
-    options: ValidateOptions,
+    options: ValidateOptions<'static>,
     paths: Vec<OsString>,
 }
 
@@ -159,7 +159,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
 fn read_and_validate(
     path: &OsString,
     shown: &str,
-    options: ValidateOptions,
+    options: ValidateOptions<'_>,
 ) -> Result<Report, String> {
     let bytes = std::fs::read(path).map_err(|err| format!("cannot read: {err}"))?;
     let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
