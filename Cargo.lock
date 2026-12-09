@@ -234,6 +234,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-test-support"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "dcmkit-validate"
 version = "0.0.0"
 dependencies = [
