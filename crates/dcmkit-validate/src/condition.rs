@@ -277,6 +277,28 @@
 //!   groups, and is unknown elsewhere (in an attribute of the module at the top level, there is
 //!   no frame).
 //!
+//! # Conditions of other words
+//! A few conditions of Type 1C attributes are worded otherwise than with a lead above. Each is
+//! one sentence, read strictly:
+//! - `Either one or both of <Name> (gggg,eeee) or <Name> (gggg,eeee) are required.` (PS3.3
+//!   Table C.10-5, Text Object Sequence (0070,0008) and Graphic Object Sequence (0070,0009)), the
+//!   attributes joined by "or" or ", ", each named with its tag: on the row of one of them, the
+//!   attribute is required when every other one is absent. It holds when they are all absent,
+//!   does not when one is present, and is unknown where an attribute's level is not known
+//!   ([Levels](#levels)). On a row that is none of them, or where the row is not known
+//!   ([`Context::row`]), it is unknown;
+//! - `Mutually exclusive with <Name> (gggg,eeee).` (Table C.10-11, Unformatted Text Value
+//!   (0070,0006) and Concept Name Code Sequence (0040,A043)): the attribute is not required when
+//!   the other is present. Otherwise it is unknown: the text states no requirement;
+//! - `May be present if <words>.` alone, without a sentence that requires the attribute nor
+//!   "shall", "must" or "required" in its words (Table C.29.3-1): it states no requirement, so
+//!   the attribute is never required, and the condition never holds.
+//!
+//! The other conditions of other words stay unknown: "If required by treatment delivery device,
+//! shall be present for first Item of …" (Tables C.8-50, C.8-57), on the device, and "When the
+//! Directory Record does not reference any SOP Instance this Attribute shall not be present."
+//! (Table F.3-3), which says when the attribute is absent but not when it is required.
+//!
 //! # The conditions read by their text
 //! - The by-value condition of the Document Relationship Macro (PS3.3 Table C.17-6), "if the
 //!   Target Content Item is included by-value in the Source Content Item. The Macro shall not
@@ -631,6 +653,10 @@ pub(crate) struct Context<'x, 'a> {
     /// The functional groups of the frame `here` is in: `None` when it is not in the groups of a
     /// frame.
     pub(crate) frame: Option<FrameGroups<'x, 'a>>,
+    /// The tag of the attribute whose condition is evaluated: `None` for the condition of an
+    /// inclusion or a module, or where it is not known ([Conditions of other
+    /// words](self#conditions-of-other-words)).
+    pub(crate) row: Option<Tag>,
 }
 
 /// Where a sequence item is: the sequence it is of, its place, and how many items the sequence
@@ -712,6 +738,15 @@ pub(crate) struct Condition<'c> {
 enum Expression<'c> {
     /// Holds by policy (the STOW-RS condition).
     Always,
+    /// Never holds: the text states no requirement ("May be present if …", [Conditions of other
+    /// words](self#conditions-of-other-words)).
+    Never,
+    /// "Either one or both of <attributes> are required": the attribute of the row, one of these,
+    /// is required when every other one is absent.
+    OneOrBoth(Vec<Tag>),
+    /// "Mutually exclusive with <attribute>": does not hold when that attribute is present, and
+    /// is unknown otherwise.
+    ExclusiveWith(Tag),
     /// One clause.
     Clause(Subject<'c>, Test<'c>),
     /// A clause not read ([Clauses not read](self#clauses-not-read)): unknown.
@@ -857,6 +892,20 @@ impl Expression<'_> {
     fn evaluate(&self, context: &Context<'_, '_>) -> Truth {
         match self {
             Self::Always => Truth::True,
+            Self::Never => Truth::False,
+            Self::OneOrBoth(listed) => match context.row {
+                Some(row) if listed.contains(&row) => listed
+                    .iter()
+                    .filter(|&&tag| tag != row)
+                    .fold(Truth::True, |truth, &tag| {
+                        truth.and(absent_at_level(context, tag))
+                    }),
+                _ => Truth::Unknown,
+            },
+            Self::ExclusiveWith(tag) => match absent_at_level(context, *tag) {
+                Truth::False => Truth::False,
+                Truth::True | Truth::Unknown => Truth::Unknown,
+            },
             Self::Unread => Truth::Unknown,
             Self::Item(of, place) => match context.item {
                 Some(item) if of.is_none_or(|sequence| sequence == item.sequence) => {
@@ -929,6 +978,16 @@ impl Expression<'_> {
             },
         }
     }
+}
+
+/// Whether the attribute `tag` is absent from the level of the condition ([Levels](self#levels)):
+/// unknown where that level is not known.
+fn absent_at_level(context: &Context<'_, '_>, tag: Tag) -> Truth {
+    context
+        .level(tag, At::Level)
+        .map_or(Truth::Unknown, |level| {
+            Test::Absent.evaluate(level, tag, Index::One)
+        })
 }
 
 impl Test<'_> {
@@ -1004,6 +1063,7 @@ pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
         },
         item: None,
         frame: None,
+        row: None,
     };
     read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
 }
@@ -1041,7 +1101,7 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
     if sentence.contains(". ") || sentence.ends_with('.') {
         return None;
     }
-    if let Some(expression) = by_item(sentence) {
+    if let Some(expression) = by_item(sentence).or_else(|| other_words(sentence)) {
         return Some(Condition {
             expression,
             may_be_present_otherwise,
@@ -1111,6 +1171,47 @@ fn by_item(sentence: &str) -> Option<Expression<'_>> {
             expression(clauses)?,
         ]),
     ]))
+}
+
+/// The condition `sentence`, its final period removed, of one of the forms in other words
+/// ([Conditions of other words](self#conditions-of-other-words)):
+/// - `Either one or both of <Name> (gggg,eeee) or <Name> (gggg,eeee) are required`, the
+///   attributes joined by "or" or ", ";
+/// - `Mutually exclusive with <Name> (gggg,eeee)`;
+/// - `May be present if <words>`, the words without "shall", "must" or "required".
+fn other_words(sentence: &str) -> Option<Expression<'_>> {
+    if let Some(list) = sentence
+        .strip_prefix("Either one or both of ")
+        .and_then(|rest| rest.strip_suffix(" are required"))
+    {
+        let mut listed = Vec::new();
+        for item in list.split(" or ").flat_map(|part| part.split(", ")) {
+            let (tag, rest) = named_tag(item)?;
+            if !rest.is_empty() || listed.contains(&tag) {
+                return None;
+            }
+            listed.push(tag);
+        }
+        return (listed.len() > 1).then_some(Expression::OneOrBoth(listed));
+    }
+    if let Some(rest) = sentence.strip_prefix("Mutually exclusive with ") {
+        let (tag, rest) = named_tag(rest)?;
+        return rest.is_empty().then_some(Expression::ExclusiveWith(tag));
+    }
+    sentence
+        .strip_prefix("May be present if ")
+        .filter(|words| !words.is_empty() && !states_requirement(words))
+        .map(|_| Expression::Never)
+}
+
+/// Whether `words` hold a word that states a requirement ("shall", "must", "required"), which a
+/// condition "May be present if …" that requires nothing does not.
+fn states_requirement(words: &str) -> bool {
+    words.split(|c: char| !c.is_alphanumeric()).any(|word| {
+        ["shall", "must", "required"]
+            .iter()
+            .any(|w| word.eq_ignore_ascii_case(w))
+    })
 }
 
 /// `text` without the sentences at its end that refer elsewhere, each starting "See ", its last
@@ -4044,6 +4145,7 @@ mod tests {
                 },
                 item: None,
                 frame: None,
+                row: None,
             };
             read(condition).map_or(Truth::Unknown, |c| c.evaluate(&context))
         }
@@ -4735,7 +4837,12 @@ mod tests {
             match expression {
                 Expression::Unread => true,
                 Expression::All(all) | Expression::Any(all) => all.iter().any(partial),
-                Expression::Always | Expression::Clause(..) | Expression::Item(..) => false,
+                Expression::Always
+                | Expression::Never
+                | Expression::OneOrBoth(_)
+                | Expression::ExclusiveWith(_)
+                | Expression::Clause(..)
+                | Expression::Item(..) => false,
             }
         }
 
@@ -4749,6 +4856,9 @@ mod tests {
                 // A clause not read alone is never read: the text needs a clause read.
                 None | Some(Expression::Unread) => "unknown",
                 Some(Expression::Always) => "policy",
+                Some(Expression::Never) => "never",
+                Some(Expression::OneOrBoth(_)) => "one or both",
+                Some(Expression::ExclusiveWith(_)) => "mutually exclusive",
                 Some(Expression::Item(..)) => "item place",
                 Some(Expression::Clause(subject, test)) => clause(&subject, &test),
                 Some(expression @ Expression::All(_)) if partial(&expression) => "partly and",
@@ -4780,7 +4890,10 @@ mod tests {
             (("attribute", "or"), 26),
             (("attribute", "partly and"), 19),
             (("attribute", "partly or"), 28),
-            (("attribute", "unknown"), 485),
+            (("attribute", "one or both"), 1),
+            (("attribute", "mutually exclusive"), 2),
+            (("attribute", "never"), 2),
+            (("attribute", "unknown"), 480),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -4834,6 +4947,7 @@ mod tests {
             named: &|_| None,
             item,
             frame,
+            row: None,
         };
         read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
     }
@@ -5159,6 +5273,177 @@ mod tests {
             "Required if Frame Type (0008,9007) of this Frame is ORIGINAL.",
         ] {
             assert_eq!(read(condition), None, "{condition}");
+        }
+    }
+
+    /// What `condition` gives on `here`, the condition of the row `row`, the attributes `of_level`
+    /// alone of the level of `here`.
+    fn on_row(condition: &str, here: &Dataset<'_>, row: Option<Tag>, of_level: &[Tag]) -> Truth {
+        /// No module known.
+        struct NoModules;
+        impl Modules for NoModules {
+            fn present(&self, _: ModuleRef<'_>) -> Truth {
+                Truth::Unknown
+            }
+            fn lists(&self, _: ModuleRef<'_>, _: Tag) -> bool {
+                false
+            }
+        }
+        let context = Context {
+            here,
+            is_of_level: &|tag| of_level.contains(&tag),
+            root: here,
+            is_top_level: &|_| false,
+            modules: &NoModules,
+            named: &|_| None,
+            item: None,
+            frame: None,
+            row,
+        };
+        read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
+    }
+
+    /// A data set of empty sequences, one per tag of `sequences`.
+    fn with_sequences(sequences: &[Tag]) -> Dataset<'static> {
+        let mut dataset = Dataset::new();
+        for &tag in sequences {
+            dataset.insert(items(tag, 1));
+        }
+        dataset
+    }
+
+    #[test]
+    fn either_one_or_both_requires_the_row_when_the_others_are_absent() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.10-5, the rows of Text Object Sequence and Graphic Object Sequence.
+        let condition = "Either one or both of Text Object Sequence (0070,0008) or Graphic Object \
+                         Sequence (0070,0009) are required.";
+        let (text, graphic) = (tags::TEXT_OBJECT_SEQUENCE, tags::GRAPHIC_OBJECT_SEQUENCE);
+        let level = [text, graphic];
+        let none = Dataset::new();
+        // Neither there: each row is required.
+        assert_eq!(on_row(condition, &none, Some(text), &level), Truth::True);
+        assert_eq!(on_row(condition, &none, Some(graphic), &level), Truth::True);
+        // The other there: not required.
+        let graphics = with_sequences(&[graphic]);
+        assert_eq!(
+            on_row(condition, &graphics, Some(text), &level),
+            Truth::False
+        );
+        let texts = with_sequences(&[text]);
+        assert_eq!(
+            on_row(condition, &texts, Some(graphic), &level),
+            Truth::False
+        );
+        // The other of no level known, a row not listed, or no row: unknown.
+        assert_eq!(
+            on_row(condition, &none, Some(text), &[text]),
+            Truth::Unknown
+        );
+        assert_eq!(
+            on_row(condition, &none, Some(tags::UNFORMATTED_TEXT_VALUE), &level),
+            Truth::Unknown
+        );
+        assert_eq!(on_row(condition, &none, None, &level), Truth::Unknown);
+        assert_eq!(evaluate(condition, &none), Truth::Unknown);
+
+        // Three attributes, each other one absent.
+        let three = "Either one or both of Text Object Sequence (0070,0008), Graphic Object \
+                     Sequence (0070,0009) or Unformatted Text Value (0070,0006) are required.";
+        let level = [text, graphic, tags::UNFORMATTED_TEXT_VALUE];
+        assert_eq!(on_row(three, &none, Some(text), &level), Truth::True);
+        assert_eq!(on_row(three, &graphics, Some(text), &level), Truth::False);
+        assert_eq!(
+            on_row(three, &graphics, Some(tags::UNFORMATTED_TEXT_VALUE), &level),
+            Truth::False
+        );
+
+        // Read strictly: attributes named with their tags, two at least, the sentence alone.
+        for condition in [
+            "Either one or both of Text Object Sequence (0070,0008) are required.",
+            "Either one or both of Text Object Sequence (0070,0008) or Graphic Object Sequence \
+             (0070,0008) are required.",
+            "Either one or both of Text Object Sequence (0070,0008) or Graphic Objects (0070,0009) \
+             are required.",
+            "Either one or both of Text Object Sequence (0070,0008) or Graphic Object Sequence \
+             (0070,0009) are required if X (0070,0024) is Y.",
+            "Either one or both of Text Object Sequence (0070,0008) or Graphic Object Sequence \
+             (0070,0009) are required. Required if X (0070,0024) is Y.",
+            "Either one or both of the text or the graphic are required.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+        }
+    }
+
+    #[test]
+    fn mutually_exclusive_is_not_required_where_the_other_is_present() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.10-11, the rows of Unformatted Text Value and Concept Name Code Sequence.
+        let condition = "Mutually exclusive with Concept Name Code Sequence (0040,A043).";
+        let (row, other) = (
+            tags::UNFORMATTED_TEXT_VALUE,
+            tags::CONCEPT_NAME_CODE_SEQUENCE,
+        );
+        let level = [row, other];
+        let present = with_sequences(&[other]);
+        assert_eq!(on_row(condition, &present, Some(row), &level), Truth::False);
+        assert_eq!(evaluate(condition, &present), Truth::False);
+        // The other absent: the text states no requirement.
+        let none = Dataset::new();
+        assert_eq!(on_row(condition, &none, Some(row), &level), Truth::Unknown);
+        // The other of no level known: unknown.
+        assert_eq!(
+            on_row(condition, &present, Some(row), &[row]),
+            Truth::Unknown
+        );
+
+        for condition in [
+            "Mutually exclusive with Concept Name Code Sequence (0040,A043) and the text.",
+            "Mutually exclusive with Unformatted Text Value (0040,A043).",
+            "Mutually exclusive with the code.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+        }
+    }
+
+    #[test]
+    fn may_be_present_if_alone_requires_nothing() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.29.3-1, 3D Implant Template Group Member Matching Point (0078,0050).
+        let condition = "May be present if Number of Surfaces (0066,0001) is present in the \
+                         Instance referenced in the Implant Template Group Members Sequence \
+                         (0078,002A) Item.";
+        assert_eq!(evaluate(condition, &Dataset::new()), Truth::False);
+        let surfaces = dataset(&[(tags::NUMBER_OF_SURFACES, Vr::Ul, &[1, 0, 0, 0])]);
+        assert_eq!(evaluate(condition, &surfaces), Truth::False);
+        // With another sentence, or without the words: not read.
+        for condition in [
+            "May be present if X (0066,0001) is present. Required if Y (0078,002A) is present.",
+            "May be present if.",
+            "May be present if A (0066,0001) is present, and shall be present if B (0078,002A) \
+             is present.",
+            "May be present if A (0066,0001) is present; Required if B (0078,002A) is present.",
+            "May be present if A (0066,0001) is present and must be if B (0078,002A) is.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+        }
+    }
+
+    #[test]
+    fn the_other_conditions_of_other_words_stay_unknown() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Tables C.8-50 and F.3-3.
+        for condition in [
+            "If required by treatment delivery device, shall be present for first Item of Control \
+             Point Sequence (300A,0111). If required by treatment delivery device and if Table \
+             Top Pitch Angle changes during Beam, shall be present in all subsequent Items of \
+             Control Point Sequence (300A,0111). See Section C.8.8.14.12 and Section \
+             C.8.8.14.13.",
+            "When the Directory Record does not reference any SOP Instance this Attribute shall \
+             not be present.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+            assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
         }
     }
 }

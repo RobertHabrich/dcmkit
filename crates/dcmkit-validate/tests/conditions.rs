@@ -752,3 +752,48 @@ fn a_condition_on_the_number_of_items_of_a_sequence_is_read_in_the_item() {
         "the sequence has an item"
     );
 }
+
+/// A Grayscale Softcopy Presentation State with one graphic annotation, with a Text Object
+/// Sequence (0070,0008) of one unformatted text if `text`, and otherwise neither a text nor a
+/// graphic object.
+fn annotated(text: bool) -> Dataset<'static> {
+    let mut annotation = Dataset::new();
+    set(&mut annotation, tags::GRAPHIC_LAYER, "LAYER");
+    if text {
+        let mut object = Dataset::new();
+        set(&mut object, tags::UNFORMATTED_TEXT_VALUE, "Text");
+        annotation.insert(DataElement::sequence(
+            tags::TEXT_OBJECT_SEQUENCE,
+            vec![object],
+        ));
+    }
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE,
+    );
+    dataset.insert(DataElement::sequence(
+        tags::GRAPHIC_ANNOTATION_SEQUENCE,
+        vec![annotation],
+    ));
+    dataset
+}
+
+#[test]
+fn a_graphic_annotation_needs_a_text_or_a_graphic_object() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.10-5: in an item of Graphic Annotation Sequence (0070,0001), Text Object
+    // Sequence (0070,0008) and Graphic Object Sequence (0070,0009) are Type 1C, "Either one or
+    // both of Text Object Sequence (0070,0008) or Graphic Object Sequence (0070,0009) are
+    // required."
+    let (text, graphic) = ("(0070,0001)[0]/(0070,0008)", "(0070,0001)[0]/(0070,0009)");
+    let neither = validate(&annotated(false));
+    assert_eq!(rules_at(&neither, text), [Rule::TypeOneAbsent]);
+    assert_eq!(rules_at(&neither, graphic), [Rule::TypeOneAbsent]);
+
+    // A text object: the graphic object is not required.
+    let one = validate(&annotated(true));
+    assert_eq!(rules_at(&one, text), Vec::<Rule>::new());
+    assert_eq!(rules_at(&one, graphic), Vec::<Rule>::new());
+}

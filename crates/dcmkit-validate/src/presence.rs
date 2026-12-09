@@ -184,6 +184,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                         named: &|name| only_named(name, listed.keys().copied()),
                         item: None,
                         frame: None,
+                        row: None,
                     };
                     match truth(condition, &context) {
                         (Truth::True, _) => required_by = Some(condition),
@@ -478,7 +479,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
                         ..scope
                     };
                     if let Some(condition) = inclusion.condition {
-                        match self.truth(condition, dataset, scope.level) {
+                        match self.truth(condition, dataset, scope.level, None) {
                             (Truth::True, _) => {}
                             (Truth::False, true) => inner.optional = true,
                             (Truth::False, false) => continue,
@@ -500,12 +501,14 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// the top level), and whether it says that what it is about may be present otherwise
     /// ([`truth`]). An attribute it tests is read on `dataset` when it is one of the level's: of
     /// the item's rows, or at the top level of a module of the IOD; otherwise at the top level of
-    /// the data set when it is at the top level of a module of the IOD.
+    /// the data set when it is at the top level of a module of the IOD. `row` is the tag of the
+    /// attribute whose condition it is, `None` for an inclusion's.
     fn truth(
         &mut self,
         condition: &str,
         dataset: &Dataset<'_>,
         level: Option<&'static [Entry]>,
+        row: Option<Tag>,
     ) -> (Truth, bool) {
         let listed = self.listed;
         let is_top_level = |tag| listed.contains_key(&tag);
@@ -545,6 +548,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             },
             item,
             frame,
+            row,
         };
         truth(condition, &context)
     }
@@ -578,7 +582,10 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             attribute.condition,
         ) {
             (None, true, _) if self.yields_to_palette_module(tag) => Truth::False,
-            (None, true, Some(condition)) => self.truth(condition, dataset, scope.level).0,
+            (None, true, Some(condition)) => {
+                self.truth(condition, dataset, scope.level, Some(attribute.tag))
+                    .0
+            }
             _ => Truth::Unknown,
         };
         let rule = match (attribute.kind, element) {
@@ -1195,6 +1202,7 @@ mod tests {
             named: &|name| only_named(name, listed.keys().copied().filter(|_| known)),
             item: None,
             frame: None,
+            row: None,
         };
         truth(condition, &context)
     }
