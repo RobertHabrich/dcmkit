@@ -19,9 +19,13 @@ its manifest live outside the repository and never enter it.
    files the manifest does not list. It never rewrites an existing entry. Note the files it
    reports as "not drafted" (transfer syntax the harness cannot name): they need a hand-written
    entry.
-2. **Run.** `cargo xtask corpus test --dir <folder> --report`. Failures of reviewed entries are
-   changes since the last review (the library or the file changed): treat them as entries to
-   review again, not as noise.
+2. **Run.** `cargo xtask corpus test --dir <folder>` for the verdict, and `--report` beside it for
+   what each check saw per file. `--report` alone does not hold the checks to the expectations
+   (README, "A local collection"), so its "corpus OK" hides failures, a draft's included (a
+   de-identification refusal, say): the run without it is the
+   one that says what fails. Failures of reviewed entries are changes since the last review (the
+   library or the file changed): treat them as entries to review again, not as noise. Failures
+   of drafts are part of their review.
 3. **Review each entry** with `reviewed = false` (and each one that now fails). A draft records
    what the library does today, which may be the bug. For every `expect.*` the draft carries:
    - Read what the file actually contains (`dcmdump`-style output from the library's own tools,
