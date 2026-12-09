@@ -85,14 +85,15 @@ impl Scope {
                         items.push(attribute.items);
                     }
                 }
-                Entry::Include(inclusion) => {
+                Entry::Include(inclusion) if !including.contains(&inclusion.table) => {
                     let included = inclusion.table;
-                    if !including.contains(&included) {
-                        including.push(included);
-                        self.add(included.entries, including);
-                        including.pop();
-                    }
+                    including.push(included);
+                    self.add(included.entries, including);
+                    including.pop();
                 }
+                // An inclusion being expanded; the rows that name no single attribute
+                // (`Entry::Any`, `Entry::Select`) add no attribute to the scope.
+                _ => {}
             }
         }
     }

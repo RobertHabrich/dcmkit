@@ -489,6 +489,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a> {
                     self.entries(table.entries, dataset, inner, included);
                     included.pop();
                 }
+                // The rows that name no single attribute (`Entry::Any`, `Entry::Select`) are not
+                // checked.
+                _ => {}
             }
         }
     }
@@ -930,12 +933,13 @@ fn level_tags(rows: &'static [Entry]) -> HashSet<Tag> {
                 Entry::Attribute(attribute) => {
                     tags.insert(attribute.tag);
                 }
-                Entry::Include(inclusion) => {
-                    if !seen.contains(&inclusion.table) {
-                        seen.push(inclusion.table);
-                        walk(inclusion.table.entries, seen, tags);
-                    }
+                Entry::Include(inclusion) if !seen.contains(&inclusion.table) => {
+                    seen.push(inclusion.table);
+                    walk(inclusion.table.entries, seen, tags);
                 }
+                // An inclusion met before; the rows that name no single attribute
+                // (`Entry::Any`, `Entry::Select`) name no tag of the level.
+                _ => {}
             }
         }
     }

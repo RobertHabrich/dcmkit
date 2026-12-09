@@ -4639,6 +4639,8 @@ mod tests {
                         }
                         walk(attribute.items, seen, out);
                     }
+                    // The rows that name no single attribute have no condition.
+                    _ => {}
                 }
             }
         }

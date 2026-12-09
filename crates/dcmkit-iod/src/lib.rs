@@ -24,6 +24,17 @@
 //!   C.18.2-1 … if and only if Value Type (0040,A040) is NUM.", PS3.3 Table C.17-5);
 //! - the attributes of a sequence's items nest in [`Attribute::items`] (the `>` of the
 //!   standard's tables, PS3.3 §5.2);
+//! - a row that stands for any number of attributes of a kind is an [`Entry::Any`]: any
+//!   attribute (">>Any Attributes", PS3.3 Table C.38.2-1), of some VRs, of the top-level data
+//!   set, private attributes, those of a referenced SOP Instance, of the modules of an
+//!   Information Entity or of a module, see [`AnyOf`]; with its type;
+//! - a row whose attributes are those of a macro the value of another attribute selects is an
+//!   [`Entry::Select`]: ">Include Record Selection Keys" (PS3.3 Table F.3-3), the keys of each
+//!   type of Directory Record, Tables F.5-1 to F.5-49, each a [`Macro`], chosen by Directory
+//!   Record Type (0004,1430);
+//! - the subheading rows of a table, which name a group of its rows and no attribute, are not
+//!   represented: "BASIC CODED ENTRY ATTRIBUTES" (PS3.3 Tables 8.8-1 and 8.8-1a) and "ENHANCED
+//!   ENCODING MODE" (Table 8.8-1);
 //! - the Enumerated Values and Defined Terms a row gives its attribute are
 //!   [`Attribute::values`], each list a [`ValueSet`] (PS3.5 §6.3);
 //! - [`Module::flatten`] (and [`Macro::flatten`], [`flatten`]) walks the attributes with the
@@ -79,7 +90,7 @@ mod generated;
 
 use std::fmt;
 
-use dcmkit_core::Tag;
+use dcmkit_core::{Tag, Vr};
 
 /// A composite Information Object Definition: one table of PS3.3 Annex A (or Annex F, the Basic
 /// Directory IOD), e.g. "CT Image IOD", §A.3, Table A.3-1.
@@ -260,11 +271,143 @@ impl Eq for Macro {}
 
 /// One row of a module's or macro's attribute table.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Entry {
     /// An attribute.
     Attribute(Attribute),
     /// "Include Table …": the attributes of a macro, at this row's nesting level (PS3.3 §5.4).
     Include(Inclusion),
+    /// A row that stands for no single attribute but for any number of attributes of a kind,
+    /// at this row's nesting level: ">>Any Attributes" (PS3.3 Table C.38.2-1), "Include any
+    /// Private Attributes that contain Raw Data information." (Table C.19-1), ….
+    Any(AnyAttributes),
+    /// A row whose attributes depend on the value of another attribute: the macro that the
+    /// value selects, at this row's nesting level. ">Include Record Selection Keys" (PS3.3 Table
+    /// F.3-3): the keys of the type of Directory Record that Directory Record Type (0004,1430)
+    /// says (§F.5).
+    Select(Selection),
+}
+
+/// A row of an attribute table that stands for any number of attributes of a kind rather than
+/// for one attribute ([`Entry::Any`]), e.g. ">>Any DA, DT, or TM Attributes | 2 | Key Attribute
+/// Values for matching. Multiple Attributes may be present." (PS3.3 Table C.38.2-1).
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AnyAttributes {
+    /// The type the row gives the attributes it stands for (PS3.5 §7.4). The rows that have no
+    /// Type cell ("Optionally, all other Attributes …", Table C.36.23-1; "Include any Private
+    /// Attributes …", Table C.19-1) are [`AttributeType::Three`]: they say the attributes may
+    /// be present, and do not require any.
+    pub kind: AttributeType,
+    /// What attributes the row stands for.
+    pub of: AnyOf,
+    /// The row's text as the standard words it, without the `>` of its nesting: its first
+    /// cell, then, after a line break (`'\n'`), its description cell where it has one, e.g.
+    /// `"Any UI Key Attribute\nKey Attribute Value for matching."` (Table C.38.2-1).
+    pub description: &'static str,
+}
+
+/// What attributes an [`AnyAttributes`] row stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AnyOf {
+    /// Any attribute: ">>Any Attributes" (PS3.3 Table C.38.2-1, the Key Attributes of the
+    /// Empty Value and the General Matching Sequences).
+    Any,
+    /// Any attribute whose VR is one of these: ">>Any DA, DT, or TM Attributes" (DA, DT, TM)
+    /// and ">>Any UI Key Attribute" (UI) of PS3.3 Table C.38.2-1.
+    Vr(&'static [Vr]),
+    /// Any attribute of the top-level data set, with its earlier value: ">>Any Attribute from
+    /// the top level Data Set that was modified or removed." (PS3.3 Table C.12.1.1.9-1, the
+    /// items of the Modified Attributes Sequence (0400,0550)). It may be a sequence, with its
+    /// items.
+    TopLevelDataset,
+    /// Private attributes (PS3.5 §7.8): "Include any Private Attributes that contain Raw Data
+    /// information." (PS3.3 Table C.19-1, §C.19.1.1).
+    Private,
+    /// The attributes at the row's level of the SOP Instance that this sequence attribute
+    /// references, at the same place in its nesting: "Optionally, all other Attributes at
+    /// Instance level that are part of the RT Radiation SOP Instance referenced in Referenced RT
+    /// Instance Sequence (300A,0631) …", and the same row at RT Control Point level in the
+    /// items of the RT Radiation Salvage Record Control Point Sequence (PS3.3 Table C.36.23-1,
+    /// §C.36.23.1.1).
+    ReferencedInstance(Tag),
+    /// Any attribute of the modules of this Information Entity, its name as the standard writes
+    /// it (`"Patient"`, `"SR Document"`, `"Waveform Presentation State"`): the last row of most
+    /// key tables of a Directory Record (PS3.3 §F.5, e.g. "Any other Attribute of the Patient IE
+    /// Modules", Table F.5-1), the "other" meaning besides the keys the table lists before it.
+    /// Tables F.5-25 and F.5-26 word it "Any Attribute of the SR Document IE Modules", the same
+    /// row.
+    IeModules(&'static str),
+    /// Any attribute of the module of this PS3.3 section but those excepted: "Any other
+    /// Attribute of the Section C.24.2 except Encapsulated Document (0042,0011)" (PS3.3 Table
+    /// F.5-32, the Encapsulated Document Module), besides the keys the table lists before it.
+    #[non_exhaustive]
+    Module {
+        /// The module's PS3.3 section, e.g. `"C.24.2"`.
+        section: &'static str,
+        /// The attributes of the module the row excepts.
+        except: &'static [Tag],
+    },
+}
+
+/// A row of an attribute table whose attributes are those of a macro that the value of another
+/// attribute selects ([`Entry::Select`]): ">Include Record Selection Keys" (PS3.3 Table F.3-3),
+/// the keys of the Directory Record's type (§F.5).
+///
+/// # Examples
+/// ```
+/// use dcmkit_dictionary::tags;
+/// use dcmkit_iod::{Entry, module_by_section};
+///
+/// let directory = module_by_section("F.3.2.2").expect("the Directory Information Module");
+/// let Some(Entry::Attribute(records)) = directory
+///     .entries
+///     .iter()
+///     .find(|e| matches!(e, Entry::Attribute(a) if a.tag == tags::DIRECTORY_RECORD_SEQUENCE))
+/// else {
+///     panic!("the Directory Record Sequence");
+/// };
+/// let Some(Entry::Select(keys)) = records.items.iter().find(|e| matches!(e, Entry::Select(_)))
+/// else {
+///     panic!("the Record Selection Keys");
+/// };
+/// assert_eq!(keys.by, tags::DIRECTORY_RECORD_TYPE);
+/// assert_eq!(keys.case("PATIENT").map(|m| m.table), Some("F.5-1"));
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Selection {
+    /// The attribute whose value selects the macro, at the row's nesting level, e.g. Directory
+    /// Record Type (0004,1430).
+    pub by: Tag,
+    /// Each value the standard gives a macro for, with that macro, in the standard's order.
+    /// A value no case lists (a retired type of Directory Record, `"PRIVATE"`) selects none.
+    pub cases: &'static [SelectionCase],
+}
+
+impl Selection {
+    /// The macro the value `value` of [`by`](Self::by) selects, if any. `value` is compared
+    /// exactly: strip the padding of a stored value first.
+    #[must_use]
+    pub fn case(&self, value: &str) -> Option<&'static Macro> {
+        self.cases
+            .iter()
+            .find(|case| case.value == value)
+            .map(|case| case.table)
+    }
+}
+
+/// One case of a [`Selection`]: a value and the macro it selects, e.g. `"PATIENT"` and the
+/// Patient Keys, Table F.5-1 (PS3.3 §F.5.1).
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SelectionCase {
+    /// The value, as the standard writes it, e.g. `"PATIENT"`.
+    pub value: &'static str,
+    /// The macro: the table the value's section lists the attributes in, e.g. "Patient Keys",
+    /// Table F.5-1.
+    pub table: &'static Macro,
 }
 
 /// The inclusion of a macro in a module's or macro's table: a row "Include Table …" (PS3.3 §5.4).
@@ -429,6 +572,11 @@ pub struct FlatAttribute {
 /// A macro that includes itself, directly or through others (the content tree of a Structured
 /// Report, PS3.3 §C.17.3), is expanded once on each path: the inclusion inside its own
 /// expansion is skipped, so the walk ends.
+///
+/// The rows that stand for no single attribute yield nothing: an [`Entry::Any`] row, which
+/// stands for attributes of a kind rather than named ones, and an [`Entry::Select`] row, whose
+/// attributes depend on a value in the data set; walk [`Selection::cases`] for those. The walk
+/// yields what it yields without those rows.
 #[must_use]
 pub fn flatten(entries: &'static [Entry]) -> Flatten {
     Flatten {
@@ -511,6 +659,8 @@ impl Iterator for Flatten {
                         });
                     }
                 }
+                // Neither is one attribute: see `flatten`.
+                Entry::Any(_) | Entry::Select(_) => {}
             }
         }
     }
