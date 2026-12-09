@@ -592,7 +592,7 @@ fn content(vr: Vr, attribute: &JsonValue, side: Side) -> Option<Content> {
             // Rule: an element whose values are all empty (`[null]`) is an element without a
             // value, which is how REQ-OBJ-0013 writes it. On our side only where the rules on
             // text emptied one: we write no `null` alone, but a `null` beside a value the rules
-            // empty, as for `\0\`, is all empty.
+            // empty is all empty.
             if side == Side::Ours && raw.iter().all(JsonValue::is_null) {
                 return None;
             }
@@ -623,14 +623,10 @@ fn normalize(vr: Vr, value: &JsonValue, side: Side) -> Option<JsonValue> {
             if vr.repertoire() != CharacterRepertoire::NotApplicable
                 && (side == Side::Dcmtk || !text.is_empty()) =>
         {
-            let trimmed = trim_text(vr, text);
-            if trimmed.is_empty() {
+            if text.is_empty() {
                 JsonValue::Null
-            } else if matches!(vr, Vr::Ds | Vr::Is) {
-                // Its NULs are trimmed where it is compared, which needs to know of them.
-                JsonValue::String(text.clone())
             } else {
-                JsonValue::String(trimmed.to_owned())
+                value.clone()
             }
         }
         JsonValue::Object(name) if vr == Vr::Pn && (side == Side::Dcmtk || !name.is_empty()) => {
@@ -644,16 +640,6 @@ fn normalize(vr: Vr, value: &JsonValue, side: Side) -> Option<JsonValue> {
                 if side == Side::Ours && text.is_empty() {
                     return None;
                 }
-                // Rule: dcm2json drops the leading spaces of each component, which we keep:
-                // PS3.5 Table 6.2-1 (PN) calls leading and trailing spaces of a component
-                // insignificant; whether the encoder should drop them is #239. Stripped on both
-                // sides, before the trailing `^` are trimmed.
-                let components: Vec<&str> = text
-                    .trim_end_matches('\0')
-                    .split('^')
-                    .map(|component| component.trim_start_matches(' '))
-                    .collect();
-                let text = components.join("^");
                 let text = text.trim_end_matches('^');
                 if !text.is_empty() {
                     groups.insert(group.clone(), JsonValue::String(text.to_owned()));
@@ -667,17 +653,6 @@ fn normalize(vr: Vr, value: &JsonValue, side: Side) -> Option<JsonValue> {
         }
         _ => value.clone(),
     })
-}
-
-/// Rule: trailing NULs of a text value, which the tools trim differently, are not compared (as
-/// in the dump parity); nor the leading spaces of an LO or SH value, which dcm2json drops and we
-/// keep (PS3.5 Table 6.2-1 allows them as padding).
-fn trim_text(vr: Vr, text: &str) -> &str {
-    let text = text.trim_end_matches('\0');
-    match vr {
-        Vr::Lo | Vr::Sh => text.trim_start_matches(' '),
-        _ => text,
-    }
 }
 
 /// Equal contents of the same VR, as far as the rules go.
@@ -705,18 +680,6 @@ fn same_value(vr: Vr, ours: &JsonValue, theirs: &JsonValue, corrections: Correct
             } else {
                 same_number(a, b)
             }
-        }
-        // Rule: a DS or IS we write as a string only for its trailing NULs is the number dcm2json
-        // writes once they are trimmed.
-        (JsonValue::String(a), JsonValue::Number(b)) if matches!(vr, Vr::Ds | Vr::Is) => {
-            a.ends_with('\0')
-                && a.trim_end_matches('\0')
-                    .trim_matches(' ')
-                    .parse::<f64>()
-                    .is_ok_and(|a| a.is_finite() && b.as_f64() == Some(a))
-        }
-        (JsonValue::String(a), JsonValue::String(b)) if matches!(vr, Vr::Ds | Vr::Is) => {
-            a.trim_end_matches('\0') == b.trim_end_matches('\0')
         }
         // Rule: DCMTK's input correction removes spaces from inside a UID. Spaces are not UID
         // characters (PS3.5 §9.1), so only a bad file may need this.
@@ -1005,31 +968,22 @@ mod tests {
     }
 
     #[test]
-    fn person_name_components_lose_leading_spaces_on_both_sides() {
-        // As in gdcm/3E768EB7.dcm (0008,0090).
-        rule(
-            r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^ SSSSSSSS"}]}}"#,
-            r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^SSSSSSSS"}]}}"#,
-            r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^SSSSSSST"}]}}"#,
-        );
-        // Of every component and group, on either side; not the spaces inside a component.
-        rule(
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":" DOE^JOHN","Ideographic":"X^ Y"}]}}"#,
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^ JOHN","Ideographic":"X^Y"}]}}"#,
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^JO HN","Ideographic":"X^Y"}]}}"#,
-        );
-        // A component of spaces alone is empty, and trailing ones go with their delimiters.
-        rule(
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^  "}]}}"#,
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE"}]}}"#,
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^X"}]}}"#,
-        );
-        // A group the rules empty is none; one we write empty is still a difference.
-        rule(
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":" ^ "}]}}"#,
-            r#"{"00100010":{"vr":"PN"}}"#,
-            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"A"}]}}"#,
-        );
+    fn spaces_around_person_name_components_are_differences() {
+        // The encoder drops them (#239), as dcm2json does (gdcm/3E768EB7.dcm (0008,0090)): no
+        // rule normalizes them any more.
+        for (ours, theirs) in [
+            (
+                r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^ SSSSSSSS"}]}}"#,
+                r#"{"00080090":{"vr":"PN","Value":[{"Alphabetic":"BBBBBBBBB^SSSSSSSS"}]}}"#,
+            ),
+            (
+                r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE ^JOHN","Ideographic":"X^ Y"}]}}"#,
+                r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"DOE^JOHN","Ideographic":"X^Y"}]}}"#,
+            ),
+        ] {
+            assert!(cmp(ours, theirs, Corrections::None).is_err(), "{ours}");
+        }
+        // A group we write empty is still a difference.
         assert!(
             cmp(
                 r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"A","Ideographic":""}]}}"#,
@@ -1041,47 +995,33 @@ mod tests {
     }
 
     #[test]
-    fn leading_spaces_are_dropped_for_lo_and_sh_only() {
-        rule(
-            r#"{"00081030":{"vr":"LO","Value":["     1"]},"00200010":{"vr":"SH","Value":[" 2"]}}"#,
-            r#"{"00081030":{"vr":"LO","Value":["1"]},"00200010":{"vr":"SH","Value":["2"]}}"#,
-            r#"{"00081030":{"vr":"LO","Value":["1"]},"00200010":{"vr":"SH","Value":["2 "]}}"#,
-        );
-        assert!(
-            cmp(
-                r#"{"00204000":{"vr":"LT","Value":[" x"]}}"#,
-                r#"{"00204000":{"vr":"LT","Value":["x"]}}"#,
-                Corrections::None
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn trailing_nuls_are_dropped_on_both_sides() {
-        rule(
-            r#"{"00081030":{"vr":"LO","Value":["Rendering\u0000"]},"00080020":{"vr":"DA","Value":["20010101"]}}"#,
-            r#"{"00081030":{"vr":"LO","Value":["Rendering"]},"00080020":{"vr":"DA","Value":["20010101\u0000"]}}"#,
-            r#"{"00081030":{"vr":"LO","Value":["Renderin"]},"00080020":{"vr":"DA","Value":["20010101"]}}"#,
-        );
-        // A DS we write as a string only for its NUL is the number.
-        rule(
-            r#"{"00180050":{"vr":"DS","Value":["10.00\u0000"]}}"#,
-            r#"{"00180050":{"vr":"DS","Value":[10.0]}}"#,
-            r#"{"00180050":{"vr":"DS","Value":[10.5]}}"#,
-        );
-        // Not a string that is no number, nor one we write as a string for another reason.
-        for ours in ["1,5\u{0}", "1.5"] {
-            let ours = serde_json::json!({"00180050": {"vr": "DS", "Value": [ours]}});
-            let theirs = serde_json::json!({"00180050": {"vr": "DS", "Value": [1.5]}});
-            assert!(cmp(&ours.to_string(), &theirs.to_string(), Corrections::None).is_err());
+    fn leading_spaces_and_trailing_nuls_of_text_are_differences() {
+        // The encoder drops the leading spaces of LO and SH and the trailing NULs of text other
+        // than UI (#239), as dcm2json does: no rule normalizes them any more.
+        for (ours, theirs) in [
+            (
+                r#"{"00081030":{"vr":"LO","Value":["     1"]}}"#,
+                r#"{"00081030":{"vr":"LO","Value":["1"]}}"#,
+            ),
+            (
+                r#"{"00200010":{"vr":"SH","Value":[" 2"]}}"#,
+                r#"{"00200010":{"vr":"SH","Value":["2"]}}"#,
+            ),
+            (
+                r#"{"00081030":{"vr":"LO","Value":["Rendering\u0000"]}}"#,
+                r#"{"00081030":{"vr":"LO","Value":["Rendering"]}}"#,
+            ),
+            (
+                r#"{"00180050":{"vr":"DS","Value":["10.00\u0000"]}}"#,
+                r#"{"00180050":{"vr":"DS","Value":[10.0]}}"#,
+            ),
+            (
+                r#"{"00081030":{"vr":"LO","Value":["\u0000"]}}"#,
+                r#"{"00081030":{"vr":"LO"}}"#,
+            ),
+        ] {
+            assert!(cmp(ours, theirs, Corrections::None).is_err(), "{ours}");
         }
-        // A value of NULs alone is empty, and an element of empty values has none.
-        rule(
-            r#"{"00081030":{"vr":"LO","Value":["\u0000"]}}"#,
-            r#"{"00081030":{"vr":"LO"}}"#,
-            r#"{"00081030":{"vr":"LO","Value":["x"]}}"#,
-        );
     }
 
     #[test]
@@ -1163,35 +1103,26 @@ mod tests {
                 "{ours} against {theirs}"
             );
         }
-        // Values our rules on text empty are no value: trailing NULs, LO and SH leading spaces,
-        // PN trailing component delimiters.
-        for ours in [
-            r#"{"00081030":{"vr":"LO","Value":["\u0000"]}}"#,
-            r#"{"00081030":{"vr":"LO","Value":["   "]}}"#,
-        ] {
-            cmp(ours, r#"{"00081030":{"vr":"LO"}}"#, Corrections::None).expect(ours);
-        }
+        // Values our rules on text empty are no value: PN trailing component delimiters.
         cmp(
             r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"^^"}]}}"#,
             r#"{"00100010":{"vr":"PN","Value":[null]}}"#,
             Corrections::None,
         )
         .expect("emptied by a rule");
-        // A `null` beside a value a rule empties, as we write `\0\`, is all empty.
+        // A `null` beside a value a rule empties is all empty.
         rule(
-            r#"{"00081030":{"vr":"LO","Value":["\u0000",null]}}"#,
-            r#"{"00081030":{"vr":"LO"}}"#,
-            r#"{"00081030":{"vr":"LO","Value":[null,"x"]}}"#,
+            r#"{"00100010":{"vr":"PN","Value":[{"Alphabetic":"^^"},null]}}"#,
+            r#"{"00100010":{"vr":"PN"}}"#,
+            r#"{"00100010":{"vr":"PN","Value":[null,{"Alphabetic":"X"}]}}"#,
         );
-        // Not an LT of spaces, which no rule empties.
-        assert!(
-            cmp(
-                r#"{"00104000":{"vr":"LT","Value":["   "]}}"#,
-                r#"{"00104000":{"vr":"LT"}}"#,
-                Corrections::None
-            )
-            .is_err()
-        );
+        // Not text of spaces or NULs, which no rule empties.
+        for ours in [
+            r#"{"00104000":{"vr":"LT","Value":["   "]}}"#,
+            r#"{"00104000":{"vr":"LT","Value":["\u0000"]}}"#,
+        ] {
+            assert!(cmp(ours, r#"{"00104000":{"vr":"LT"}}"#, Corrections::None).is_err());
+        }
     }
 
     #[test]

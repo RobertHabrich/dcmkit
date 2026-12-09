@@ -570,24 +570,14 @@ What is not compared, because the tools write the same fact differently:
   text to UTF-8 and rewrites it as `ISO_IR 192`. Its presence is compared.
 - How a number is written: numbers are compared by value, `10.00` as `10`; FL by its 32-bit
   value, as `dcm2json` writes nine significant digits and we the fewest that give it back.
-- Trailing NULs of a text value, on both sides, as in the dump comparison; a DS or IS we write
-  as a string only because of them is compared, without them, with the number `dcm2json`
-  writes; a value left empty is empty (`null`).
 - An element without a value in `dcm2json`'s JSON, in whichever form: `"Value":[null]` (all
   values `null`), `"Value":[]`, `""`, a PN object without groups, `"InlineBinary":""`, a
   sequence's `"Value":[]`. REQ-OBJ-0013 writes no `Value` then (PS3.18 §F.2.5), and these are
   equivalences for `dcm2json`'s side only: on ours, such a form is a difference, as is an
-  empty PN component group, and only a value or group the rules here empty (trailing NULs, LO
-  and SH leading spaces, PN component leading spaces and trailing `^`) counts as empty; a
-  `null` beside such a value (as for `\0\`) is empty too.
+  empty PN component group, and only a value or group the rules here empty (a PN group of
+  trailing `^` alone) counts as empty; a `null` beside such a value is empty too.
 - Trailing component delimiters `^` of each PN component group, trimmed on both sides:
   `dcm2json` drops them, we keep them (#163, #182). A group left empty is no group.
-- Leading spaces of each PN component (`DOE^ JOHN` as `DOE^JOHN`), stripped on both sides before
-  the trailing `^` are trimmed: `dcm2json` drops them, we keep them. PS3.5 Table 6.2-1 calls
-  leading and trailing spaces of a component insignificant; whether our encoding should drop
-  them is #239.
-- Leading spaces of an LO or SH value, which `dcm2json` drops and we keep (PS3.5 Table 6.2-1
-  allows them as padding).
 - The VR of an element the dictionary gives several ("US or SS", "US or OW", "OB or OW"), which
   each tool resolves otherwise under Implicit VR: in a data set read in Implicit VR (its
   transfer syntax, or the one inferred for a bare data set), and in the items of a UN of
