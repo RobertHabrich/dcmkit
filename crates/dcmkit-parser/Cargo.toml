@@ -21,6 +21,8 @@ thiserror = "2"
 dcmkit-edit-oracle = { path = "../dcmkit-edit-oracle" }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 proptest = "1"
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
 
 [lints]
 workspace = true

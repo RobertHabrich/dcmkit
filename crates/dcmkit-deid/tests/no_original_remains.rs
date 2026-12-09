@@ -185,7 +185,7 @@ const SAFE_SEQUENCE: Tag = Tag::new(0x2001, 0x105F);
 const SAFE_CREATOR: &[u8] = b"Philips Imaging DD 001";
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     // Covers: REQ-DEID-0002
     #[test]

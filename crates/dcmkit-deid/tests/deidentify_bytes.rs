@@ -573,7 +573,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 const UNLISTED_SEQUENCE: Tag = tags::ANATOMIC_REGION_SEQUENCE;
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 2 } else { 48 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(48, 2))]
 
     // Covers: REQ-DEID-0005
     #[test]

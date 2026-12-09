@@ -2507,7 +2507,7 @@ fn a_trail_byte_05_12_under_gb18030_and_gbk_is_kept_and_comes_back() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     #[test]
     fn what_is_encoded_decodes_to_the_same_elements(
@@ -2664,7 +2664,7 @@ fn raw_elements(entries: &[(Tag, Vr)], fields: &[(usize, Vec<u8>)]) -> Vec<DataE
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     #[test]
     fn lossless_gives_back_every_value_field_and_its_vr(
@@ -3046,7 +3046,7 @@ fn decode_any(text: &str, sizes: &[usize]) -> Result<(), TestCaseError> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 512 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(512, 4))]
 
     #[test]
     fn arbitrary_text_never_panics(

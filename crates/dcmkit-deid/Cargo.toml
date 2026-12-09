@@ -19,6 +19,8 @@ thiserror = "2"
 
 [dev-dependencies]
 proptest = "1"
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
 # Tests build values left unread, which carry their byte order.
 dcmkit-encoding = { path = "../dcmkit-encoding" }
 # The oracle of the minimal-change edit, which checks that de-identifying through it changes

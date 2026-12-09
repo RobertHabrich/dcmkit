@@ -652,7 +652,7 @@ fn expected(
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     /// Random trees with random removals and references: where the tree lost an item, every
     /// identifier left points at the Content Item it pointed at before, and an item goes exactly

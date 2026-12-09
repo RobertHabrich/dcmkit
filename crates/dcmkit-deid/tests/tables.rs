@@ -292,7 +292,7 @@ fn options() -> impl Strategy<Value = Vec<ProfileOption>> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     /// `Options` behaves as the set of the options put in it.
     #[test]

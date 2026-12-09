@@ -191,14 +191,10 @@ fn run_one(
 }
 
 fn config() -> ProptestConfig {
-    let cases = if cfg!(miri) {
-        4
-    } else if CORPUS.is_empty() {
-        256
-    } else {
-        1024
-    };
-    ProptestConfig::with_cases(cases)
+    // The default depends on the corpus (more cases where its files give the generators more to
+    // draw from); PROPTEST_CASES raises it, Miri keeps 4.
+    let default_cases = if CORPUS.is_empty() { 256 } else { 1024 };
+    dcmkit_test_support::proptest_config(default_cases, 4)
 }
 
 proptest! {

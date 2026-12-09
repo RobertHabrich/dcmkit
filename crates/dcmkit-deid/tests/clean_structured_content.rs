@@ -1082,9 +1082,7 @@ fn all_text(set: &Dataset<'_>, uids: bool, out: &mut Vec<u8>) {
 }
 
 proptest::proptest! {
-    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(
-        if cfg!(miri) { 4 } else { 256 }
-    ))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     /// The value of a Content Item the table lists survives only where its row keeps it (`K`),
     /// or where `C` keeps a time (Modified Dates moves whole days); every other action removes

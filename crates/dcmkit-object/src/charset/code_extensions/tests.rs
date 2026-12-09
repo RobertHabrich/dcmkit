@@ -768,7 +768,7 @@ fn text_in(value: &'static [u8]) -> impl Strategy<Value = String> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     #[test]
     fn decoding_inverts_encoding(
@@ -836,7 +836,7 @@ fn text_under_single(term: &'static str) -> impl Strategy<Value = String> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
     #[test]
     fn setters_write_no_escape_under_a_single_value(

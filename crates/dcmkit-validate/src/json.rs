@@ -104,7 +104,7 @@ mod tests {
     use proptest::prelude::*;
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 4 } else { 256 }))]
+        #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
 
         /// Any string survives the trip through the writer and a JSON parser.
         #[test]

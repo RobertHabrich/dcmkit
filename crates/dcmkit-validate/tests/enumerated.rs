@@ -494,7 +494,7 @@ fn code() -> impl Strategy<Value = String> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 2 } else { 64 }))]
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 2))]
 
     /// A CS value is an Enumerated Value exactly when it is one of the list, whatever spaces
     /// pad it on either side: Patient's Sex (0010,0040), M, F or O.
