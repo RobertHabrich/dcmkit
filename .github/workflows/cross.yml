@@ -1,4 +1,5 @@
-# The test legs beside Linux x86-64 (#7, #214): Windows, macOS (ARM64) and ARM64 Linux.
+# The test legs beside Linux x86-64 (#7, #214): Windows, macOS on Intel and on ARM64, and ARM64
+# Linux.
 #
 # On the triggers of ci.yml: every PR, every push to `main`, weekly on `main` (a new runner image
 # or tool release changes what runs without a commit), and on demand. The legs run in parallel
@@ -37,11 +38,17 @@ jobs:
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
-      # `macos-latest` sometimes gets no runner from GitHub (macOS arm64 capacity); the job then
-      # fails after 15 minutes and rerun-unacquired.yml re-runs it (#339). The label stays, so
-      # does the required check's name, `test (macos-latest)`.
+      # Two macOS legs (#405):
+      # - `macos-latest` is macOS on ARM64. GitHub's free arm64 runners, every free arm64 label,
+      #   share one pool that is short of capacity, so a job there may get no runner and fail
+      #   after 15 minutes without running a step. It therefore runs, but branch protection does
+      #   not require `test (macos-latest)`. It has no `continue-on-error`: a real failure there
+      #   shows red, and is fixed as any red run is.
+      # - `macos-26-intel` is macOS on x64, a pool of its own, and `test (macos-26-intel)` is the
+      #   required macOS check. It is pinned because no free -latest Intel label exists; Intel
+      #   macOS ends with macOS 26, so this leg is revisited when GitHub retires it.
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04-arm]
+        os: [windows-latest, macos-26-intel, macos-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
