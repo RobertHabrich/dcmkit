@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use dcmkit_core::Vr;
 use dcmkit_object::{DataElement, Dataset, DicomFile, Origin, Value};
 use dcmkit_parser::{
     Edit, EditOptions, PathStep, ReadOptions, TagPath, edit_file_with, read_for_edit,
@@ -30,10 +31,13 @@ impl<M: Mapping> Deidentifier<M> {
     /// depth: a sequence whose items remain as many is gone through item by item, any other
     /// sequence replaced whole. An element replaced keeps its header, the VR read included (PS3.5
     /// §7.1.2), as the edit keeps it: a Patient Identity Removed (0012,0062) read as UN becomes
-    /// `YES` as UN. The edit adjusts every Group Length (gggg,0000) it encloses, a wrong one
-    /// staying as wrong, and creates none; one is removed only with the last element of its group
-    /// in its data set or item, when there is nothing left for it to count (where the in-memory
-    /// path drops the Group Length of every group it changes). Of the File Meta Information, the
+    /// `YES` as UN. A UID replaced (`U`) is the exception: it is written as UI whatever VR it was
+    /// encoded with, as [`deidentify`](Self::deidentify) writes it, its header rewritten under
+    /// Explicit VR (under Implicit VR, the reader reads it as UI already). The edit adjusts every
+    /// Group Length (gggg,0000) it encloses, a wrong one staying as wrong, and creates none; one
+    /// is removed only with the last element of its group in its data set or item, when there is
+    /// nothing left for it to count (where the in-memory path drops the Group Length of every
+    /// group it changes). Of the File Meta Information, the
     /// Group Length (0002,0000) and Transfer Syntax UID (0002,0010) are neither replaced nor
     /// removed: (0002,0000) is adjusted as any Group Length, and (0002,0010) stays as it is.
     ///
@@ -163,10 +167,10 @@ impl<M: Mapping> Deidentifier<M> {
 
 /// Adds to `edits` those that turn `before`, the data set or item at `path` (the File Meta
 /// Information if `meta`), into `after`: each element only in `before` removed, each only in
-/// `after` inserted, each that differs replaced under the VR read, or where both hold as many
-/// items gone through item by item. Group Lengths (gggg,0000) are left to the edit, which adjusts
-/// them, except that one whose group `after` holds nothing of any more, as it held something
-/// before, goes with its group.
+/// `after` inserted, each that differs replaced under the VR read (a UID replaced under UI, as
+/// `after` has it), or where both hold as many items gone through item by item. Group Lengths
+/// (gggg,0000) are left to the edit, which adjusts them, except that one whose group `after`
+/// holds nothing of any more, as it held something before, goes with its group.
 fn changes<'n>(
     before: &Dataset<'_>,
     after: &Dataset<'n>,
@@ -218,8 +222,10 @@ fn changes<'n>(
                 }
                 (old_value, new_value) if old_value == new_value => {}
                 _ => {
-                    // The header stays as read, VR included.
-                    let element = DataElement::new(tag, old.vr, new.value.clone());
+                    // The header stays as read, VR included, but for a UID replaced, which is
+                    // written as UI whatever VR it was encoded with.
+                    let vr = if new.vr == Vr::Ui { Vr::Ui } else { old.vr };
+                    let element = DataElement::new(tag, vr, new.value.clone());
                     edits.push(if meta {
                         Edit::replace_meta(at(), element)
                     } else {

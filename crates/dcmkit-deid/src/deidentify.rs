@@ -125,7 +125,11 @@ pub enum DeidError {
 ///   do. A Referenced Content Item Identifier (0040,DB73) is kept too, whatever its VR (such as
 ///   UN): it is a position in a content tree, not the patient's, and the Clean Structured Content
 ///   Option repairs it (below). An attribute the table lists keeps its own row there.
-/// - `U` replaces each UID with [`Mapping::uid`]'s.
+/// - `U` replaces each UID with [`Mapping::uid`]'s, and writes the element as UI, the VR PS3.6
+///   gives every attribute that action applies to, whatever VR the input encoded it with (such
+///   as CS, LO or UN): the value is read as UI's is, its values split at backslashes, each without
+///   the spaces and NULLs around it, which no UID holds (PS3.5 §9.1), so that a UID maps alike
+///   under any VR.
 /// - `C` on a date (DA, DT) that the Retain Longitudinal Temporal Information With Modified
 ///   Dates Option gave it moves it by [`Mapping::date_shift`] of the patient; a time (TM) that
 ///   option gave it stays, since the shift is whole days; a DT without a day, or a value that is
@@ -802,21 +806,17 @@ impl<M: Mapping> Run<'_, M> {
         Ok(())
     }
 
-    /// `U`: every UID of the value replaced by the mapping's.
+    /// `U`: every UID of the value replaced by the mapping's, the element written as UI whatever
+    /// VR it was encoded with (PS3.6 gives UI to every attribute of action `U`).
     fn uid(&mut self, dataset: &mut Dataset<'_>, tag: Tag) -> Result<(), DeidError> {
         let Some(element) = dataset.get(tag) else {
             return Ok(());
         };
-        let vr = element.vr;
         let bytes = element
             .value_bytes()
             .ok_or(DeidError::Deferred { tag })?
             .to_vec();
-        let originals: Vec<&[u8]> = if vr == Vr::Ui {
-            split_values(vr, &bytes).unwrap_or_default()
-        } else {
-            vec![trim_ui(&bytes)]
-        };
+        let originals = uid_values(&bytes);
         let mut uids = Vec::with_capacity(originals.len());
         for original in originals {
             if original.is_empty() {
@@ -829,7 +829,7 @@ impl<M: Mapping> Run<'_, M> {
                 .map_err(|source| DeidError::Mapping { tag, source })?;
             uids.push(uid.as_str().to_owned());
         }
-        set_text(dataset, tag, vr, &uids)
+        set_text(dataset, tag, Vr::Ui, &uids)
     }
 
     /// `C`: where With Modified Dates gave it, a date shifted and a time kept; anything else
@@ -1004,6 +1004,33 @@ fn trim_leading_spaces(bytes: &[u8]) -> &[u8] {
 /// A UID's bytes without the padding (NULL, and leniently spaces), whatever the element's VR.
 fn trim_ui(bytes: &[u8]) -> &[u8] {
     trim_padding(Vr::Ui, bytes).unwrap_or(bytes)
+}
+
+/// The UIDs of the value field `bytes`, whatever VR it was encoded with: read as a UI value is,
+/// split at backslashes (PS3.5 §6.4), and each without the spaces and NULLs around it, the
+/// padding of UI (NULL), of a string VR such as CS or LO (SPACE, leading ones insignificant too),
+/// or of whatever UN held (PS3.5 Table 6.2-1). No UID holds either (PS3.5 §9.1), so two distinct
+/// UIDs never read alike. Empty if every value is empty.
+fn uid_values(bytes: &[u8]) -> Vec<&[u8]> {
+    let padding = |b: &u8| *b == b' ' || *b == 0;
+    let values: Vec<&[u8]> = bytes
+        .split(|&b| b == b'\\')
+        .map(|value| {
+            let start = value
+                .iter()
+                .position(|b| !padding(b))
+                .unwrap_or(value.len());
+            let end = value
+                .iter()
+                .rposition(|b| !padding(b))
+                .map_or(start, |i| i + 1);
+            value.get(start..end).unwrap_or_default()
+        })
+        .collect();
+    if values.iter().all(|value| value.is_empty()) {
+        return Vec::new();
+    }
+    values
 }
 
 /// The value of a Private Creator element as `safe_private_tag` compares it: its leading and
