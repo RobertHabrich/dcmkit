@@ -145,7 +145,8 @@ const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEnd
 /// [`FileMeta`] holds the group as read, from its first element: a wrong Group Length as it is, a
 /// missing one not added. (An intact group's Group Length, which only says where it ends, is not
 /// in it.) A group that the input ends inside, or whose elements do not read in the encoding
-/// found, is an error. With [`ReadOptions::strict`] so is every damaged one: the error is the one
+/// found, is an error: the one the edit reports for it, also as the fatal diagnostic of a
+/// recovering read. With [`ReadOptions::strict`] so is every damaged one: the error is the one
 /// the group meets when read as long as its Group Length says, or
 /// [`ParseError::MissingGroupLength`] without one.
 ///
@@ -487,8 +488,10 @@ fn recognize<'a, S: Source<'a>>(source: &mut S, allow_raw: bool) -> Result<Forma
 /// The File Meta Information ends where [`meta::locate`] finds its end, as the minimal-change edit
 /// finds it. A damaged one — its Group Length (0002,0000) wrong or missing, the group in
 /// Implicit VR — is read up to there with a conformance warning, or with
-/// [`ReadOptions::strict`] a diagnostic of a recovering read. A strict read that does not recover,
-/// and every read of one whose end cannot be found, read it as long as its Group Length says
+/// [`ReadOptions::strict`] a diagnostic of a recovering read. One whose end cannot be found fails
+/// with the error [`meta::locate`] gives, as the edit does, in a lenient read and in a recovering
+/// one (there as the fatal diagnostic). A strict read that does not recover, and input too short
+/// for a first element header, read the group as long as its Group Length says
 /// ([`read_declared_meta`]), and fail as that fails.
 fn read_part10<'a, S: Source<'a>>(
     source: &mut S,
@@ -509,6 +512,19 @@ fn read_part10<'a, S: Source<'a>>(
             let at = error.offset();
             let stop = Stop::new(error, TagPath::default(), at, Stream::input(source.end()));
             Err(Stopped::new(FileMeta::new(Dataset::new()), stop))
+        }
+        // A group whose end cannot be found fails as the edit does (REQ-PARSE-0017): with the
+        // error that names what cannot be read, which reading it as long as its Group Length
+        // says (without knowing its encoding) would not. What that reading gets of it is kept
+        // for a recovering read.
+        Some(Err(error)) => {
+            let input = Stream::input(source.end());
+            let (partial, path) = match read_declared_meta(source, decoder) {
+                Err(stopped) => (stopped.partial, stopped.stop.diagnostic.path),
+                Ok(_) => (FileMeta::new(Dataset::new()), TagPath::default()),
+            };
+            let at = error.offset();
+            Err(Stopped::new(partial, Stop::new(error, path, at, input)))
         }
         _ => read_declared_meta(source, decoder),
     };

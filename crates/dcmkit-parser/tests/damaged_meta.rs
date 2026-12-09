@@ -417,20 +417,31 @@ fn a_group_cut_short_is_no_damaged_group() {
 fn a_group_in_implicit_vr_cut_short_is_refused_too() {
     // Covers: REQ-PARSE-0017, REQ-PARSE-0012
     // Its Group Length right, its value where it is in Explicit VR: the group says it goes on.
-    // Its end not found, the reader reads it as long as its Group Length says, in Explicit VR,
-    // and fails as a strict read does at its first element; the edit names the cut.
+    // Its end not found, a strict read reads it as long as its Group Length says, in Explicit VR,
+    // and fails at its first element; a lenient read and a recovering one fail as the edit does,
+    // naming the cut.
     let bytes = file(Damage::Implicit);
     let cut_short = &bytes[..dataset_start(Damage::Implicit) - 16]; // before (0002,0012)
     let unreadable = ParseError::Decode {
         offset: META_START,
         source: DecodeError::UnknownVr([4, 0]),
     };
-    assert_eq!(read_file(cut_short).err(), Some(unreadable.clone()));
+    let cut = ParseError::Decode {
+        offset: META_START + 12,
+        source: DecodeError::UnexpectedEof,
+    };
+    let strict = ReadOptions::new().with_strict(true);
+    assert_eq!(read_file_with(cut_short, strict).err(), Some(unreadable));
+    assert_eq!(read_file(cut_short).err(), Some(cut.clone()));
     let read = read_file_recovering(cut_short, ReadOptions::new()).expect("DICOM");
     let [diagnostic] = &read.diagnostics[..] else {
         panic!("{:?}", read.diagnostics)
     };
-    assert_eq!(diagnostic.code, unreadable.code());
+    assert_eq!(diagnostic.code, cut.code());
+    assert_eq!(
+        diagnostic.offset,
+        u64::try_from(cut_short.len()).expect("fits")
+    );
     assert!(read.file.warnings.is_empty());
     let refused = read_for_edit(cut_short, &ReadOptions::new(), &EditOptions::new()).err();
     assert_eq!(
@@ -439,6 +450,30 @@ fn a_group_in_implicit_vr_cut_short_is_refused_too() {
             offset: META_START + 12,
             source: DecodeError::UnexpectedEof,
         }))
+    );
+}
+
+#[test]
+fn an_element_of_the_group_running_past_the_input_fails_as_the_edit_does() {
+    // Covers: REQ-PARSE-0017, REQ-PARSE-0012
+    // The Implementation Class UID, the group's last element, says it goes on past the input.
+    let bytes = file(Damage::Missing);
+    let cut_short = &bytes[..bytes.len() - 8]; // the data set gone, and the last value cut
+    let cut_short = &cut_short[..dataset_start(Damage::Missing) - 4];
+    let refused =
+        read_for_edit(cut_short, &ReadOptions::new(), &EditOptions::new()).expect_err("refused");
+    let EditError::Read(error) = refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!(read_file(cut_short).err(), Some(error.clone()));
+    let read = read_file_recovering(cut_short, ReadOptions::new()).expect("DICOM");
+    let [diagnostic] = &read.diagnostics[..] else {
+        panic!("{:?}", read.diagnostics)
+    };
+    assert_eq!(diagnostic.code, error.code());
+    assert_eq!(
+        diagnostic.offset,
+        u64::try_from(cut_short.len()).expect("fits")
     );
 }
 
