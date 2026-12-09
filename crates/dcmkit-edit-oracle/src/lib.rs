@@ -39,7 +39,7 @@ use dcmkit_parser::{
 
 mod changes;
 
-pub use changes::{Change, ChangeKind, changes, given_transfer_syntax};
+pub use changes::{Change, ChangeKind, VrChanges, changes, changes_with, given_transfer_syntax};
 
 /// Where the File Meta Information starts, and where its Group Length's value is.
 const META_START: usize = 132;

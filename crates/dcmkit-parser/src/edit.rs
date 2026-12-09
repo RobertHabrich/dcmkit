@@ -101,10 +101,15 @@ impl<'a> Edit<'a> {
     /// data set.
     ///
     /// The element's header stays as it is — tag, VR and the width of its length field — and only
-    /// its length and value are written anew, so `element.vr` must be the VR the element was read
+    /// its length and value are written anew, where `element.vr` is the VR the element was read
     /// with (for Implicit VR, the one the reader assigns, [`implicit_vr`]). A value equal to the
     /// one read leaves the element's bytes as they are; any other is encoded as the writer
-    /// encodes it, padded to even length (PS3.5 §6.2, §7.1). A sequence can be replaced by
+    /// encodes it, padded to even length (PS3.5 §6.2, §7.1). Under Explicit VR, a plain value
+    /// may come with another VR: the element is then written anew whole, its header included,
+    /// with the length field of that VR (PS3.5 §7.1.2), such as a UID read as CS rewritten as
+    /// UI. Under Implicit VR, whose header holds no VR, another VR is refused with
+    /// [`EditError::VrMismatch`], as it is for a sequence or encapsulated Pixel Data, and for a
+    /// replacement of VR SQ, whose value is items, not bytes. A sequence can be replaced by
     /// another (an empty one, say), and encapsulated Pixel Data by other fragments; the length
     /// form of the element is kept.
     ///
@@ -196,7 +201,9 @@ pub enum EditError {
         tag: Tag,
     },
 
-    /// The replacement's VR is not the one the element was read with, which the header keeps.
+    /// The replacement's VR is not the one the element was read with, and the header cannot
+    /// take another: under Implicit VR, for a sequence or encapsulated Pixel Data, or for a
+    /// replacement of VR SQ holding bytes.
     #[error("{path} was read with VR {read}, the replacement has VR {given}")]
     VrMismatch {
         /// The edit's path.
@@ -1631,7 +1638,8 @@ fn group_length_field(
 }
 
 /// The patch that replaces `node` of `set` with `element`, or `None` if `element` holds the value
-/// read. The header stays; its length field and the value are written anew.
+/// read. The header stays; its length field and the value are written anew. Under Explicit VR, a
+/// plain value of another VR is written as a new element whole, header included.
 fn replacement(
     bytes: &[u8],
     set: &Set,
@@ -1640,11 +1648,7 @@ fn replacement(
     path: &TagPath,
 ) -> Result<Option<Patch>, EditError> {
     if element.vr != node.vr {
-        return Err(EditError::VrMismatch {
-            path: path.clone(),
-            read: node.vr,
-            given: element.vr,
-        });
+        return rewritten(set, node, element, path).map(Some);
     }
     let transfer_syntax = set.transfer_syntax;
     let kind_mismatch = || EditError::ValueKindMismatch { path: path.clone() };
@@ -1718,6 +1722,50 @@ fn replacement(
         part: Part::Dataset,
         path: path.clone(),
     }))
+}
+
+/// The patch that replaces `node` of `set` with `element`, a plain value of another VR: the
+/// element written anew whole, its header included, as the VR is in it (PS3.5 §7.1.2).
+/// Refused with [`EditError::VrMismatch`] under Implicit VR, whose header holds no VR, as the
+/// element would read back with the VR the reader assigns (PS3.5 §7.1.3); for anything but a
+/// plain value; and for VR SQ, whose value is items (PS3.5 §7.5), not bytes.
+fn rewritten(
+    set: &Set,
+    node: &Node,
+    element: &DataElement<'_>,
+    path: &TagPath,
+) -> Result<Patch, EditError> {
+    let transfer_syntax = set.transfer_syntax;
+    let mismatch = || EditError::VrMismatch {
+        path: path.clone(),
+        read: node.vr,
+        given: element.vr,
+    };
+    let (Content::Value, Value::Bytes(value), true, false) = (
+        &node.content,
+        &element.value,
+        transfer_syntax.is_explicit_vr(),
+        element.vr == Vr::Sq,
+    ) else {
+        return Err(mismatch());
+    };
+    let end = node.end.unwrap_or(node.value_start);
+    let mut encoded = Vec::new();
+    encode_element(
+        &RawElement::new(element.tag, element.vr, value.as_ref()),
+        transfer_syntax,
+        &mut encoded,
+    )
+    .map_err(|source| encode_error(source, path))?;
+    Ok(Patch {
+        at: node.start,
+        len: end - node.start,
+        bytes: encoded,
+        inserted: None,
+        depth: 0,
+        part: Part::Dataset,
+        path: path.clone(),
+    })
 }
 
 /// Encodes a new `element` whole in `transfer_syntax`, as the writer would.

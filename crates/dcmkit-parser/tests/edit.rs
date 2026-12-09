@@ -270,6 +270,161 @@ fn a_replacement_changes_only_its_element_and_the_lengths_enclosing_it() {
 }
 
 #[test]
+fn under_explicit_vr_a_replacement_of_another_vr_rewrites_the_header() {
+    // Covers: REQ-PARSE-0014
+    for enc in [LE, BE] {
+        let ts = if enc.order == ByteOrder::LittleEndian {
+            EXPLICIT
+        } else {
+            BIG_ENDIAN
+        };
+        let elements = |study: Vec<u8>, frame: Vec<u8>| {
+            let rest = [study, frame, enc.element(tags::LATERALITY, Vr::Cs, b"L ")].concat();
+            [enc.group_length(0x0020, len(&rest)), rest].concat()
+        };
+        // UIDs encoded with VRs that are not theirs: UN (long length form) and CS (short).
+        let dataset = elements(
+            enc.element(tags::STUDY_INSTANCE_UID, Vr::Un, b"1.2.3\0"),
+            enc.element(tags::FRAME_OF_REFERENCE_UID, Vr::Cs, b"1.2.34"),
+        );
+        let (file, start) = part10(
+            ts,
+            &[enc.element(tags::PATIENT_ID, Vr::Lo, b"ID"), dataset].concat(),
+        );
+        let edits = [
+            Edit::replace(
+                at(tags::STUDY_INSTANCE_UID),
+                bytes(tags::STUDY_INSTANCE_UID, Vr::Ui, b"9.8.7.6\0"),
+            ),
+            // Odd: padded with NULL, as UI is (PS3.5 §6.2).
+            Edit::replace(
+                at(tags::FRAME_OF_REFERENCE_UID),
+                bytes(tags::FRAME_OF_REFERENCE_UID, Vr::Ui, b"5.4.3"),
+            ),
+        ];
+        let edited = edit(&file, &edits).expect("edits");
+        let expected = elements(
+            enc.element(tags::STUDY_INSTANCE_UID, Vr::Ui, b"9.8.7.6\0"),
+            enc.element(tags::FRAME_OF_REFERENCE_UID, Vr::Ui, b"5.4.3\0"),
+        );
+        assert_eq!(&edited[..start], &file[..start], "{ts:?}");
+        assert_eq!(
+            &edited[start..],
+            &[enc.element(tags::PATIENT_ID, Vr::Lo, b"ID"), expected].concat()[..],
+            "{ts:?}: the headers rewritten, the group length adjusted, the rest kept"
+        );
+        let read = read_file(&edited).expect("reads");
+        for tag in [tags::STUDY_INSTANCE_UID, tags::FRAME_OF_REFERENCE_UID] {
+            assert_eq!(read.dataset.get(tag).expect("present").vr, Vr::Ui, "{ts:?}");
+        }
+    }
+}
+
+#[test]
+fn a_replacement_of_another_vr_in_items_adjusts_the_lengths_enclosing_it() {
+    // Covers: REQ-PARSE-0014
+    // In items of a defined-length and of an undefined-length sequence, deflated too: the
+    // lengths enclosing them adjusted as for any replacement.
+    let in_items = |first: Vec<u8>, second: Vec<u8>, third: Vec<u8>| {
+        let defined = LE.sequence(
+            tags::REFERENCED_IMAGE_SEQUENCE,
+            Vr::Sq,
+            true,
+            &[LE.item(true, &first), LE.item(false, &second)],
+        );
+        let undefined = LE.sequence(
+            tags::SOURCE_IMAGE_SEQUENCE,
+            Vr::Sq,
+            false,
+            &[LE.item(true, &third)],
+        );
+        let rest = [defined, undefined].concat();
+        [
+            LE.group_length(0x0008, len(&rest)),
+            rest,
+            LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+        ]
+        .concat()
+    };
+    let uid = |vr: Vr, value: &[u8]| LE.element(tags::REFERENCED_SOP_INSTANCE_UID, vr, value);
+    let dataset = in_items(
+        uid(Vr::Cs, b"1.2.34"),
+        uid(Vr::Lo, b"5.6.78"),
+        uid(Vr::Un, b"9.87"),
+    );
+    let in_item = |sequence: Tag, index: usize| {
+        path(&[
+            PathStep::Tag(sequence),
+            PathStep::Item(index),
+            PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+        ])
+    };
+    let ui = |value: &[u8]| bytes(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, value);
+    let edits = [
+        Edit::replace(
+            in_item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+            ui(b"1.2.3.4\0"),
+        ),
+        // Odd: padded with NULL.
+        Edit::replace(in_item(tags::REFERENCED_IMAGE_SEQUENCE, 1), ui(b"5.6")),
+        Edit::replace(
+            in_item(tags::SOURCE_IMAGE_SEQUENCE, 0),
+            ui(b"9.8.7.6.5.4\0"),
+        ),
+    ];
+    let expected = in_items(
+        uid(Vr::Ui, b"1.2.3.4\0"),
+        uid(Vr::Ui, b"5.6\0"),
+        uid(Vr::Ui, b"9.8.7.6.5.4\0"),
+    );
+    for ts in [EXPLICIT, DEFLATED] {
+        let (file, start) = part10(ts, &dataset);
+        let edited = edit(&file, &edits).unwrap_or_else(|e| panic!("{ts:?}: {e}"));
+        assert_eq!(&edited[..start], &file[..start], "{ts:?}");
+        let data = if ts == DEFLATED {
+            inflate(&edited[start..], usize::MAX).expect("inflates")
+        } else {
+            edited[start..].to_vec()
+        };
+        assert_eq!(data, expected, "{ts:?}");
+        read_file(&edited).expect("reads");
+    }
+}
+
+#[test]
+fn a_replacement_of_another_vr_in_the_meta_or_too_long_for_its_length_field() {
+    // Covers: REQ-PARSE-0014
+    // A value the short length field of the new VR cannot hold.
+    let long = vec![b'A'; 70_000];
+    let (file, _) = part10(EXPLICIT, &LE.element(tags::PATIENT_COMMENTS, Vr::Un, &long));
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                at(tags::PATIENT_COMMENTS),
+                bytes(tags::PATIENT_COMMENTS, Vr::Lo, &long)
+            )]
+        ),
+        Err(EditError::ValueTooLong {
+            path: at(tags::PATIENT_COMMENTS)
+        })
+    );
+
+    // In the File Meta Information, whose Group Length is adjusted.
+    let name = |vr: Vr, value: &[u8]| LE.element(tags::IMPLEMENTATION_VERSION_NAME, vr, value);
+    let data = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
+    let (file, start) = part10_with(EXPLICIT, &name(Vr::Lo, b"OLD "), &data);
+    let edits = [Edit::replace_meta(
+        at(tags::IMPLEMENTATION_VERSION_NAME),
+        bytes(tags::IMPLEMENTATION_VERSION_NAME, Vr::Sh, b"NEWER "),
+    )];
+    let edited = edit(&file, &edits).expect("edits");
+    let (expected, expected_start) = part10_with(EXPLICIT, &name(Vr::Sh, b"NEWER "), &data);
+    assert_eq!(edited, expected);
+    assert_eq!(expected_start, start + 2);
+}
+
+#[test]
 fn removal_and_insertion_keep_tag_order_and_adjust_group_lengths() {
     // Covers: REQ-PARSE-0014
     let dataset = [
@@ -943,13 +1098,18 @@ fn edits_of_what_is_not_there_or_not_reachable_are_refused() {
 }
 
 #[test]
-fn values_the_element_cannot_take_are_refused() {
+fn another_vr_is_refused_where_the_header_cannot_take_it() {
     // Covers: REQ-PARSE-0014
     let (file, _) = refusals();
     let name = at(tags::PATIENT_NAME);
+    // Implicit VR has no VR in the header to rewrite: the reader would assign PN again.
+    let (implicit, _) = part10(
+        IMPLICIT,
+        &IM.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN"),
+    );
     assert_eq!(
         edit(
-            &file,
+            &implicit,
             &[Edit::replace(
                 name.clone(),
                 bytes(tags::PATIENT_NAME, Vr::Lo, b"X ")
@@ -961,6 +1121,42 @@ fn values_the_element_cannot_take_are_refused() {
             given: Vr::Lo
         })
     );
+    // Nor is a plain value given VR SQ, whose value is items, not bytes.
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                name.clone(),
+                bytes(tags::PATIENT_NAME, Vr::Sq, b"garbage!")
+            )]
+        ),
+        Err(EditError::VrMismatch {
+            path: name.clone(),
+            read: Vr::Pn,
+            given: Vr::Sq
+        })
+    );
+    // Nor is the VR of anything but a plain value changed.
+    assert_eq!(
+        edit(
+            &file,
+            &[Edit::replace(
+                name.clone(),
+                DataElement::new(tags::PATIENT_NAME, Vr::Sq, Value::Sequence(vec![]))
+            )]
+        ),
+        Err(EditError::VrMismatch {
+            path: name.clone(),
+            read: Vr::Pn,
+            given: Vr::Sq
+        })
+    );
+}
+
+#[test]
+fn values_the_element_cannot_take_are_refused() {
+    // Covers: REQ-PARSE-0014
+    let (file, _) = refusals();
     assert_eq!(
         edit(
             &file,
