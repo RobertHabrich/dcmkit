@@ -148,7 +148,7 @@ const PALETTE_DATA: [Tag; 3] = [
 
 /// Collects the findings about attribute and module presence in `dataset` against `iod`, until
 /// `found` is full.
-pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collector) {
+pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collector<'_>) {
     // How many modules of the IOD list each attribute at their top level.
     let mut listed: HashMap<Tag, usize> = HashMap::new();
     for row in iod.modules {
@@ -266,7 +266,7 @@ struct EmptySequence {
 
 impl EmptySequences {
     /// Reports the sequences all of whose rows met are Type 3 (PS3.5 §7.4.5).
-    fn report(self, found: &mut Collector) {
+    fn report(self, found: &mut Collector<'_>) {
         for sequence in self.list {
             if found.is_truncated() {
                 return;
@@ -314,7 +314,7 @@ fn outside(
     dataset: &Dataset<'_>,
     iod: &'static Iod,
     listed: &HashMap<Tag, usize>,
-    found: &mut Collector,
+    found: &mut Collector<'_>,
 ) {
     for element in dataset {
         if found.is_truncated() {
@@ -405,8 +405,8 @@ fn modules_listing(tag: Tag) -> &'static [&'static Module] {
 }
 
 /// The walk of one module's table over a data set, whose elements borrow for `'d`.
-struct Walk<'f, 'd, 'a> {
-    found: &'f mut Collector,
+struct Walk<'f, 'd, 'a, 'c> {
+    found: &'f mut Collector<'c>,
     module: &'static Module,
     /// The condition of the Conditional module, when the module is walked because its condition
     /// holds although the data set does not hold it.
@@ -443,7 +443,7 @@ struct Pending<'d, 'a> {
     path: Vec<PathStep>,
 }
 
-impl<'d, 'a> Walk<'_, 'd, 'a> {
+impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// Checks `dataset`, the item that `self.items` leads to, against `entries`, the rows of
     /// `scope`; `included` holds the macros being expanded at this level, whose inclusion inside
     /// themselves is skipped.

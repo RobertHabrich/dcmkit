@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use dcmkit_core::Tag;
+use dcmkit_dictionary::PrivateDictionary;
 use dcmkit_iod::Module;
 
 use crate::finding::{Finding, Rule, TagPath};
@@ -20,8 +21,10 @@ pub(crate) type AttributeKey = (Option<u32>, Tag);
 /// at most [`ValidateOptions::max_findings`] times the depth of the walk. What de-duplication
 /// needs is kept compact: an attribute is keyed by the item it is in, interned once as its parent
 /// item and its place in it, and its tag.
-pub(crate) struct Collector {
+pub(crate) struct Collector<'a> {
     max_findings: usize,
+    /// The private dictionary the VR and VM of private elements are checked against.
+    private_dictionary: Option<&'a dyn PrivateDictionary>,
     list: Vec<Finding>,
     /// The index in `list` of the finding about each attribute.
     by_attribute: HashMap<AttributeKey, usize>,
@@ -32,17 +35,23 @@ pub(crate) struct Collector {
     truncated: bool,
 }
 
-impl Collector {
+impl<'a> Collector<'a> {
     /// An empty collection, bounded as `options` say.
-    pub(crate) fn new(options: ValidateOptions) -> Self {
+    pub(crate) fn new(options: ValidateOptions<'a>) -> Self {
         Self {
             max_findings: options.max_findings,
+            private_dictionary: options.private_dictionary,
             list: Vec::new(),
             by_attribute: HashMap::new(),
             items: HashMap::new(),
             by_value: HashSet::new(),
             truncated: false,
         }
+    }
+
+    /// The private dictionary to check private elements against, if one was given.
+    pub(crate) const fn private_dictionary(&self) -> Option<&'a dyn PrivateDictionary> {
+        self.private_dictionary
     }
 
     /// Whether the bound was reached: nothing more is collected, and the validation stops.

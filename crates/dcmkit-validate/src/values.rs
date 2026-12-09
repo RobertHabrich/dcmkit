@@ -65,7 +65,7 @@ const SHOWN: usize = 64;
 
 /// Collects the findings about value formats in `dataset`, nested items included, until `found`
 /// is full.
-pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector) {
+pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     let mut walk = Walk {
         found,
         path: Vec::new(),
@@ -74,13 +74,13 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector) {
 }
 
 /// The walk over a data set's tree of items.
-struct Walk<'f> {
-    found: &'f mut Collector,
+struct Walk<'f, 'c> {
+    found: &'f mut Collector<'c>,
     /// The items the walk is in, outermost first.
     path: Vec<PathStep>,
 }
 
-impl Walk<'_> {
+impl Walk<'_, '_> {
     /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
     fn dataset(&mut self, dataset: &Dataset<'_>) {
         let charset = dataset.character_set();

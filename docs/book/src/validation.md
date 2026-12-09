@@ -232,8 +232,11 @@ items included, against the data dictionary of PS3.6, whatever the IOD lists:
 
 A Group Length (gggg,0000) is checked as UL and a Private Creator (gggg,0010-00FF) as LO, each
 with one value; UN is a `V0201` for a Private Creator and in the File Meta Information, where
-PS3.5 §6.2.2 forbids it. Other private data elements, and standard tags the dictionary does not
-know, are not checked. The values of text are counted under the Specific Character Set in effect,
+PS3.5 §6.2.2 forbids it. Other private data elements are checked only with a private dictionary
+(`ValidateOptions::with_private_dictionary`), resolved through the Private Creator of their
+block in the same data set or item, and then as standard ones; without it, or where it does not
+know an element, they are not checked, nor are standard tags the dictionary does not know. The
+values of text are counted under the Specific Character Set in effect,
 so that a backslash byte inside a two-byte character of ISO 2022 or GB18030 is no delimiter; an
 empty value has no VM to check, that being the business of the presence rules. In a data set read
 in Implicit VR there is no encoded VR to compare: the parser gives each element its dictionary VR.
