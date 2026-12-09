@@ -82,9 +82,11 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
     branch and PR, before anything else merges.
 - **Every PR runs all of CI**, in parallel, with nothing behind a label (#214): the static checks,
   the tests with coverage and the conformance corpus with DCMTK parity and interop
-  (`.github/workflows/ci.yml`), and the tests on Windows, macOS and ARM64 Linux (`cross.yml`).
-  A PR touching the fuzz targets also gets a short fuzz run (`hardening.yml`). A `cross.yml` job
-  that GitHub could not give a runner is re-run automatically (`rerun-unacquired.yml`, #339).
+  (`.github/workflows/ci.yml`), and the tests on Windows, macOS on Intel and on ARM64, and ARM64
+  Linux (`cross.yml`). The macOS ARM64 leg, `test (macos-latest)`, is not a required check: its
+  pool of free runners sometimes has none to give, and the job then fails without running a step
+  (#405). It still runs everywhere the others do, and a real failure there is fixed as any red
+  run is. A PR touching the fuzz targets also gets a short fuzz run (`hardening.yml`).
 - **Miri** runs monthly, on demand, and after `Cargo.lock` changes on `main`, never on a PR
   (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
@@ -128,8 +130,8 @@ collection"). The repository is public, so what came from those files stays out 
 - **Merge style:** **rebase-only** (squash and merge-commit disabled) with
   **delete-branch-on-merge**. Auto-merge is allowed, and Claude arms it on its PRs (section 2).
 - **Branch protection on `main`:** changes land through a PR; the checks of
-  `.github/workflows/ci.yml` and `cross.yml` are required; linear history, no force pushes or
-  deletions, administrators included.
+  `.github/workflows/ci.yml` and `cross.yml` are required, all but `test (macos-latest)` (#405);
+  linear history, no force pushes or deletions, administrators included.
 - **Security:** secret scanning with push protection, Dependabot alerts, and private
   vulnerability reporting are on.
 - **Actions:** a public repository runs GitHub's standard runners free of charge, Windows, macOS
