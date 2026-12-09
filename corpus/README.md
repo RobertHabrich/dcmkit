@@ -116,8 +116,8 @@ cargo xtask corpus test --dir /other/folder --only parse,validate --jobs 4 --rep
 
 `--dir PATH` names the folder; `--local` takes `$DCMKIT_LOCAL_CORPUS` instead. Either makes the
 run a local one: `$DCMKIT_LOCAL_CORPUS` alone does not, so setting it never changes what a plain
-`cargo xtask corpus test` checks. A local run takes `--parity`, `--report`, `--only`, `--jobs N`
-(how many files are checked at once; default: the machine's parallelism) and a filter as the
+`cargo xtask corpus test` checks. A local run takes `--parity`, `--report`, `--readable`, `--only`,
+`--jobs N` (how many files are checked at once; default: the machine's parallelism) and a filter as the
 public corpus does; `--interop` is for the public corpus only, and `fetch` is not a local command.
 A file is read whole into memory by the worker that checks it, and the checks hold copies of
 it, so `--jobs` bounds the memory a run needs: about `N` times the largest files. A scan appends
@@ -158,6 +158,22 @@ reviewed) and, under `--report`, the per-file lines after it; failures are liste
 problems at the end, and the exit status is non-zero if there are any. A panic of the library on a
 file is reported as that file's failure. The summary's category table is the public one; the
 per-check summaries and the checks of the corpus as a whole are the public run's.
+
+**`--readable`** (local runs only) adds a section **at the very end** of the output, after the
+summary, the entries not yet reviewed and the failures, so that what needs attention is what is
+left on the screen. Per file it gives the id, class and transfer syntax, the manifest's `note`
+(for a file that needs attention), and one labeled line for each check that ran (parse,
+recovering read, edit, de-identification, validate, DICOM JSON, round trip, transcode, and with
+`--parity` the DCMTK comparisons): `ok`, with what the check saw, or `FAILED:` and what differs
+from the manifest's expectation. Long details are put on one line and cut. Files that fail come
+first, then those not yet reviewed, then the files that passed as counts by transfer syntax.
+A check that passes because the manifest records what it saw (a round-trip `skip`) reads
+`ok (as recorded)`. `--report` is unchanged, line for line, and its lines stay for scripts; but it
+compares nothing, so `--readable --report` prints them and then **runs the checks a second time**
+(roughly doubling the run time), comparing, for the readable section, which then lists every file
+that passed with its checks too. The first run decides the exit status, and its "corpus OK" can
+therefore precede `FAILED` blocks that the comparing pass shows. The section is output only: it
+never changes the exit status.
 
 ### Data handling
 
