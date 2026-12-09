@@ -1842,6 +1842,208 @@ fn a_part10_file_is_edited_as_before_whatever_allow_raw_and_the_transfer_syntax_
     }
 }
 
+// ---- The encoding a bare data set infers (REQ-PARSE-0007) ---------------------------------------
+
+/// [`EditError::EncodingChanged`] at `offset`.
+fn changed(offset: u64, was: Option<TransferSyntax>, now: Option<TransferSyntax>) -> EditError {
+    EditError::EncodingChanged { offset, was, now }
+}
+
+/// Study Date, empty, and Patient's Name `DOE `, in Explicit VR Little Endian: only that byte
+/// order reads the name's length as one the input holds, so the encoding infers.
+fn study_and_name() -> Vec<u8> {
+    [
+        LE.element(tags::STUDY_DATE, Vr::Da, b""),
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE "),
+    ]
+    .concat()
+}
+
+/// An element of `tag` with an empty value in Explicit VR Little Endian, its VR CS whatever the
+/// tag: it reads as well byte-swapped.
+fn empty(tag: Tag) -> Vec<u8> {
+    LE.element(tag, Vr::Cs, b"")
+}
+
+#[test]
+fn an_edit_after_which_the_first_elements_infer_no_encoding_is_refused() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    let bare = study_and_name();
+    let name = |value: &[u8]| Edit::replace(at(tags::PATIENT_NAME), pn(value));
+    for given in [None, Some(EXPLICIT)] {
+        // Emptied, the name reads as well byte-swapped: the output infers nothing. Giving the
+        // transfer syntax exempts no first elements that infer one.
+        assert_eq!(
+            edit_bare(&bare, &[name(b"")], given),
+            Err(changed(0, Some(EXPLICIT), None)),
+            "{given:?}"
+        );
+        assert_eq!(
+            edit_bare(&bare, &[Edit::remove(at(tags::PATIENT_NAME))], given),
+            Err(changed(0, Some(EXPLICIT), None)),
+            "{given:?}"
+        );
+        // Another name of a length only Little Endian holds: inferred as before.
+        let edited = edit_bare(&bare, &[name(b"ANON")], given).expect("edits");
+        let read = dcmkit_parser::read_file_with(&edited, raw()).expect("reads");
+        assert_eq!(read.meta.transfer_syntax(), Some(EXPLICIT));
+    }
+    // A Part-10 file declares its transfer syntax: nothing is inferred, nothing refused.
+    let (file, start) = part10(EXPLICIT, &bare);
+    let edited = edit(&file, &[name(b"")]).expect("edits");
+    assert_eq!(&edited[start..], ambiguous());
+}
+
+#[test]
+fn an_insertion_that_pushes_the_telling_element_out_of_the_first_eight_is_refused() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    // Seven empty values, then the name, the eighth element: only it tells the byte order.
+    let bare = [
+        empty(tags::IMAGE_TYPE),
+        empty(tags::INSTANCE_CREATION_DATE),
+        empty(tags::INSTANCE_CREATION_TIME),
+        empty(tags::SOP_CLASS_UID),
+        empty(tags::SOP_INSTANCE_UID),
+        empty(tags::STUDY_DATE),
+        empty(tags::SERIES_DATE),
+        LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE "),
+    ]
+    .concat();
+    let insert = |tag| Edit::insert(TagPath::default(), bytes(tag, Vr::Cs, b""));
+    assert_eq!(
+        edit_bare(&bare, &[insert(tags::SPECIFIC_CHARACTER_SET)], None),
+        Err(changed(0, Some(EXPLICIT), None))
+    );
+    // One inserted after the first eight changes nothing the reader infers from.
+    let edited = edit_bare(&bare, &[insert(tags::PATIENT_ID)], None).expect("edits");
+    assert_eq!(&edited[..bare.len()], &bare[..]);
+}
+
+#[test]
+fn an_edit_after_which_the_first_elements_infer_another_encoding_is_refused() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    // Empty values whose tags ascend among the first eight in Little Endian, which Extended Code
+    // Value breaks byte-swapped, as (0800,0101) after (0800,2000). Series Number, the ninth, goes
+    // back in Little Endian, (0020,0011) after (0020,0100), and on byte-swapped, (2000,1100)
+    // after (2000,0001).
+    let bare = [
+        empty(tags::RECOGNITION_CODE),
+        empty(tags::STUDY_DATE),
+        empty(tags::EXTENDED_CODE_VALUE),
+        empty(tags::PATIENT_NAME),
+        empty(tags::PATIENT_ID),
+        empty(tags::CONTRAST_BOLUS_AGENT),
+        empty(tags::SCANNING_SEQUENCE),
+        empty(tags::TEMPORAL_POSITION_IDENTIFIER),
+        empty(tags::SERIES_NUMBER),
+    ]
+    .concat();
+    let read = dcmkit_parser::read_file_with(&bare, raw()).expect("reads");
+    assert_eq!(read.meta.transfer_syntax(), Some(EXPLICIT));
+    // Without Extended Code Value, Series Number comes among the first eight, which then ascend
+    // byte-swapped only: the output reads as Explicit VR Big Endian.
+    let removal = Edit::remove(at(tags::EXTENDED_CODE_VALUE));
+    let refused = Err(changed(0, Some(EXPLICIT), Some(BIG_ENDIAN)));
+    assert_eq!(
+        edit_bare(&bare, std::slice::from_ref(&removal), None),
+        refused
+    );
+    assert_eq!(
+        edit_bare(&bare, std::slice::from_ref(&removal), Some(EXPLICIT)),
+        refused
+    );
+    let (file, start) = part10(EXPLICIT, &bare);
+    let edited = edit(&file, &[removal]).expect("a Part-10 file infers nothing");
+    let output = &edited[start..];
+    let read = dcmkit_parser::read_file_with(output, raw()).expect("reads");
+    assert_eq!(read.meta.transfer_syntax(), Some(BIG_ENDIAN), "as refused");
+}
+
+#[test]
+fn first_elements_that_infer_nothing_may_come_to_infer_the_transfer_syntax_given_only() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    // (0100,0010), (0100,0008) and Patient ID, empty: descending in either byte order, so they
+    // infer nothing, and are edited in the transfer syntax given.
+    let first = Tag::new(0x0100, 0x0010);
+    let second = Tag::new(0x0100, 0x0008);
+    let bare = [empty(first), empty(second), empty(tags::PATIENT_ID)].concat();
+    assert_eq!(
+        edit_bare(&bare, &[], None),
+        Err(EditError::Read(ParseError::UnrecognizedEncoding {
+            offset: 0
+        }))
+    );
+    // Still none: an empty Patient's Birth Date goes first, and the rest descends as before.
+    let birth_date = Edit::insert(
+        TagPath::default(),
+        bytes(tags::PATIENT_BIRTH_DATE, Vr::Da, b""),
+    );
+    let edited = edit_bare(&bare, &[birth_date], Some(EXPLICIT)).expect("edits");
+    assert_eq!(edited.len(), bare.len() + 8);
+    // Without the second, they ascend byte-swapped, as (0001,1000) and (1000,2000): Explicit VR
+    // Big Endian, not the one given.
+    assert_eq!(
+        edit_bare(&bare, &[Edit::remove(at(second))], Some(EXPLICIT)),
+        Err(changed(0, None, Some(BIG_ENDIAN)))
+    );
+    // Given that one, the output infers it: taken.
+    let given = edit_bare(&ambiguous(), &[], Some(BIG_ENDIAN)).expect("taken");
+    assert_eq!(given, ambiguous());
+    let name = Edit::replace(at(tags::PATIENT_NAME), pn(b"ANON"));
+    let edited = edit_bare(&ambiguous(), &[name], Some(EXPLICIT)).expect("edits");
+    let read = dcmkit_parser::read_file_with(&edited, raw()).expect("reads");
+    assert_eq!(read.meta.transfer_syntax(), Some(EXPLICIT));
+}
+
+#[test]
+fn the_data_set_after_group_0002_naming_no_transfer_syntax_must_infer_as_before() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    let name = Edit::replace(at(tags::PATIENT_NAME), pn(b""));
+    let meta = meta_group(LE, None);
+    let bare = [meta.clone(), study_and_name()].concat();
+    let offset = u64::try_from(meta.len()).expect("fits");
+    // The data set after them infers on its own, and no longer does once the name is empty.
+    assert_eq!(
+        edit_bare(&bare, std::slice::from_ref(&name), None),
+        Err(changed(offset, Some(EXPLICIT), None))
+    );
+    // Given, the data set is in the one given, inferred or not.
+    let edited = edit_bare(&bare, std::slice::from_ref(&name), Some(EXPLICIT)).expect("edits");
+    assert_eq!(&edited[meta.len()..], ambiguous());
+    // Named by the group, it is not inferred either.
+    let meta = meta_group(LE, Some(EXPLICIT));
+    let bare = [meta.clone(), study_and_name()].concat();
+    let edited = edit_bare(&bare, &[name], None).expect("edits");
+    assert_eq!(&edited[meta.len()..], ambiguous());
+}
+
+#[test]
+fn an_edit_that_lays_a_bare_data_set_out_otherwise_is_refused() {
+    // Covers: REQ-PARSE-0014, REQ-PARSE-0007
+    // Led by one group-0002 element and no Group Length: without it, the data set alone.
+    let class = LE.element(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3\0");
+    let bare = [class, study_and_name()].concat();
+    let read = dcmkit_parser::read_file_with(&bare, raw()).expect("reads");
+    assert!(
+        read.meta
+            .elements()
+            .get(tags::MEDIA_STORAGE_SOP_CLASS_UID)
+            .is_some()
+    );
+    let removal = Edit::remove_meta(at(tags::MEDIA_STORAGE_SOP_CLASS_UID));
+    assert_eq!(
+        edit_bare(&bare, &[removal], None),
+        Err(changed(0, Some(EXPLICIT), Some(EXPLICIT)))
+    );
+    // Replaced, it leads still.
+    let replacement = Edit::replace_meta(
+        at(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+        bytes(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4\0"),
+    );
+    let edited = edit_bare(&bare, &[replacement], None).expect("edits");
+    assert_eq!(edited.len(), bare.len() + 2);
+}
+
 // ---- Damaged File Meta Information (REQ-DEID-0005) ----------------------------------------------
 
 /// Media Storage SOP Class UID (0002,0002) holding `uid`, in `enc`.

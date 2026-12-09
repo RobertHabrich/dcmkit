@@ -200,7 +200,11 @@ With `ReadOptions::allow_raw`, a bare data set without the Part-10 header is edi
 its transfer syntax inferred from its first elements as `read_file_with` infers it, or given by
 `EditOptions::with_transfer_syntax`, which then applies wherever no leading Transfer Syntax UID
 names one (needed where the data set reads more than one way, or is deflated). Leading group-0002
-elements, as some such files have, are what `Edit::replace_meta` and its siblings edit.
+elements, as some such files have, are what `Edit::replace_meta` and its siblings edit. Nothing
+in a bare data set declares its encoding, so an edit among its first elements could leave output
+the reader infers another encoding from, or none: such an edit is refused with
+`EditError::EncodingChanged`, whether the transfer syntax is given or not, unless the input's first
+elements inferred none and the output's infer at most the one given.
 
 A deflated data set is edited inflated and compressed again; `edit_file_with` takes
 `EditOptions` with the `DeflateLevel` for that, where `edit_file` uses the default:
