@@ -13,8 +13,8 @@ use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
 use dcmkit_object::{DataElement, Origin, Value};
 use dcmkit_parser::{
-    ErrorCode, ParseError, PathStep, ReadOptions, RecoveredFile, TagPath, Token, TokenError,
-    TokenReader, read_file, read_file_recovering, read_file_with,
+    EncodingPart, ErrorCode, ParseError, PathStep, ReadOptions, RecoveredFile, TagPath, Token,
+    TokenError, TokenReader, read_file, read_file_recovering, read_file_with,
 };
 use proptest::prelude::*;
 
@@ -637,7 +637,10 @@ fn input_that_is_no_dicom_at_all_is_still_an_error() {
     let raw = ReadOptions::new().with_allow_raw(true);
     assert_eq!(
         read_file_recovering(b"%PDF-1.7 not a data set at all", raw),
-        Err(ParseError::UnrecognizedEncoding { offset: 0 })
+        Err(ParseError::UnrecognizedEncoding {
+            offset: 0,
+            part: EncodingPart::Dataset,
+        })
     );
 }
 

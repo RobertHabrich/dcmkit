@@ -8,8 +8,8 @@ use dcmkit_encoding::{
 };
 use dcmkit_object::{ByteRange, DataElement, Dataset, DeferredValue, EncapsulatedPixelData, Value};
 use dcmkit_parser::{
-    Edit, EditError, EditOptions, Limits, ParseError, PathStep, ReadOptions, TagPath, TokenError,
-    edit_file, edit_file_with, read_file,
+    Edit, EditError, EditOptions, EncodingPart, Limits, ParseError, PathStep, ReadOptions, TagPath,
+    TokenError, edit_file, edit_file_with, read_file,
 };
 
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -1538,7 +1538,8 @@ fn a_given_transfer_syntax_edits_a_bare_data_set_that_reads_more_than_one_way() 
     assert_eq!(
         edit_bare(&bare, &[name()], None),
         Err(EditError::Read(ParseError::UnrecognizedEncoding {
-            offset: 0
+            offset: 0,
+            part: EncodingPart::Dataset,
         }))
     );
     let edited = edit_bare(&bare, &[name()], Some(EXPLICIT)).expect("edits");
@@ -1570,7 +1571,8 @@ fn a_bare_deflated_data_set_given_is_inflated_edited_and_deflated_again() {
     assert_eq!(
         edit_bare(&bare, &[rows_edit()], None),
         Err(EditError::Read(ParseError::UnrecognizedEncoding {
-            offset: 0
+            offset: 0,
+            part: EncodingPart::Dataset,
         }))
     );
 
@@ -1605,12 +1607,16 @@ fn input_that_is_no_data_set_is_refused_as_the_reader_refuses_it() {
         assert_eq!(
             edit_bare(input, &edits, None),
             Err(EditError::Read(ParseError::UnrecognizedEncoding {
-                offset: 0
+                offset: 0,
+                part: EncodingPart::Dataset,
             }))
         );
         assert_eq!(
             dcmkit_parser::read_file_with(input, raw()).err(),
-            Some(ParseError::UnrecognizedEncoding { offset: 0 })
+            Some(ParseError::UnrecognizedEncoding {
+                offset: 0,
+                part: EncodingPart::Dataset,
+            })
         );
         // Without allow_raw, as before: no Part-10 file, whatever transfer syntax is given.
         let expected = if short {
@@ -1762,11 +1768,17 @@ fn after_group_0002_naming_no_transfer_syntax_the_data_set_is_inferred_anew_or_g
     let offset = u64::try_from(meta.len()).expect("fits");
     assert_eq!(
         edit_bare(&bare, &[name()], None),
-        Err(EditError::Read(ParseError::UnrecognizedEncoding { offset }))
+        Err(EditError::Read(ParseError::UnrecognizedEncoding {
+            offset,
+            part: EncodingPart::Dataset,
+        }))
     );
     assert_eq!(
         dcmkit_parser::read_file_with(&bare, raw()).err(),
-        Some(ParseError::UnrecognizedEncoding { offset })
+        Some(ParseError::UnrecognizedEncoding {
+            offset,
+            part: EncodingPart::Dataset,
+        })
     );
     let edited = edit_bare(&bare, &[name()], Some(EXPLICIT)).expect("edits");
     assert_eq!(&edited[..meta.len()], &meta[..]);
@@ -1844,9 +1856,24 @@ fn a_part10_file_is_edited_as_before_whatever_allow_raw_and_the_transfer_syntax_
 
 // ---- The encoding a bare data set infers (REQ-PARSE-0007) ---------------------------------------
 
-/// [`EditError::EncodingChanged`] at `offset`.
-fn changed(offset: u64, was: Option<TransferSyntax>, now: Option<TransferSyntax>) -> EditError {
-    EditError::EncodingChanged { offset, was, now }
+/// The leading group-0002 elements of a bare data set, as a refusal names them.
+const META_GROUP: EncodingPart = EncodingPart::MetaGroup;
+/// The data set of a bare data set, as a refusal names it.
+const DATASET: EncodingPart = EncodingPart::Dataset;
+
+/// [`EditError::EncodingChanged`] for the `part` at `offset`.
+fn changed(
+    offset: u64,
+    part: EncodingPart,
+    was: Option<TransferSyntax>,
+    now: Option<TransferSyntax>,
+) -> EditError {
+    EditError::EncodingChanged {
+        offset,
+        part,
+        was,
+        now,
+    }
 }
 
 /// Study Date, empty, and Patient's Name `DOE `, in Explicit VR Little Endian: only that byte
@@ -1875,12 +1902,12 @@ fn an_edit_after_which_the_first_elements_infer_no_encoding_is_refused() {
         // transfer syntax exempts no first elements that infer one.
         assert_eq!(
             edit_bare(&bare, &[name(b"")], given),
-            Err(changed(0, Some(EXPLICIT), None)),
+            Err(changed(0, DATASET, Some(EXPLICIT), None)),
             "{given:?}"
         );
         assert_eq!(
             edit_bare(&bare, &[Edit::remove(at(tags::PATIENT_NAME))], given),
-            Err(changed(0, Some(EXPLICIT), None)),
+            Err(changed(0, DATASET, Some(EXPLICIT), None)),
             "{given:?}"
         );
         // Another name of a length only Little Endian holds: inferred as before.
@@ -1912,7 +1939,7 @@ fn an_insertion_that_pushes_the_telling_element_out_of_the_first_eight_is_refuse
     let insert = |tag| Edit::insert(TagPath::default(), bytes(tag, Vr::Cs, b""));
     assert_eq!(
         edit_bare(&bare, &[insert(tags::SPECIFIC_CHARACTER_SET)], None),
-        Err(changed(0, Some(EXPLICIT), None))
+        Err(changed(0, DATASET, Some(EXPLICIT), None))
     );
     // One inserted after the first eight changes nothing the reader infers from.
     let edited = edit_bare(&bare, &[insert(tags::PATIENT_ID)], None).expect("edits");
@@ -1943,7 +1970,7 @@ fn an_edit_after_which_the_first_elements_infer_another_encoding_is_refused() {
     // Without Extended Code Value, Series Number comes among the first eight, which then ascend
     // byte-swapped only: the output reads as Explicit VR Big Endian.
     let removal = Edit::remove(at(tags::EXTENDED_CODE_VALUE));
-    let refused = Err(changed(0, Some(EXPLICIT), Some(BIG_ENDIAN)));
+    let refused = Err(changed(0, DATASET, Some(EXPLICIT), Some(BIG_ENDIAN)));
     assert_eq!(
         edit_bare(&bare, std::slice::from_ref(&removal), None),
         refused
@@ -1970,7 +1997,8 @@ fn first_elements_that_infer_nothing_may_come_to_infer_the_transfer_syntax_given
     assert_eq!(
         edit_bare(&bare, &[], None),
         Err(EditError::Read(ParseError::UnrecognizedEncoding {
-            offset: 0
+            offset: 0,
+            part: EncodingPart::Dataset,
         }))
     );
     // Still none: an empty Patient's Birth Date goes first, and the rest descends as before.
@@ -1984,7 +2012,7 @@ fn first_elements_that_infer_nothing_may_come_to_infer_the_transfer_syntax_given
     // Big Endian, not the one given.
     assert_eq!(
         edit_bare(&bare, &[Edit::remove(at(second))], Some(EXPLICIT)),
-        Err(changed(0, None, Some(BIG_ENDIAN)))
+        Err(changed(0, DATASET, None, Some(BIG_ENDIAN)))
     );
     // Given that one, the output infers it: taken.
     let given = edit_bare(&ambiguous(), &[], Some(BIG_ENDIAN)).expect("taken");
@@ -2005,7 +2033,7 @@ fn the_data_set_after_group_0002_naming_no_transfer_syntax_must_infer_as_before(
     // The data set after them infers on its own, and no longer does once the name is empty.
     assert_eq!(
         edit_bare(&bare, std::slice::from_ref(&name), None),
-        Err(changed(offset, Some(EXPLICIT), None))
+        Err(changed(offset, DATASET, Some(EXPLICIT), None))
     );
     // Given, the data set is in the one given, inferred or not.
     let edited = edit_bare(&bare, std::slice::from_ref(&name), Some(EXPLICIT)).expect("edits");
@@ -2015,6 +2043,67 @@ fn the_data_set_after_group_0002_naming_no_transfer_syntax_must_infer_as_before(
     let bare = [meta.clone(), study_and_name()].concat();
     let edited = edit_bare(&bare, &[name], None).expect("edits");
     assert_eq!(&edited[meta.len()..], ambiguous());
+}
+
+#[test]
+fn a_refusal_names_the_part_whose_encoding_does_not_infer() {
+    // Covers: REQ-PARSE-0007, REQ-PARSE-0014
+    // A leading Media Storage SOP Class UID cut short: group 0002 leads, its end is not found,
+    // and its first element reads in no encoding, its value running past the end of the input.
+    let class = LE.element(tags::MEDIA_STORAGE_SOP_CLASS_UID, Vr::Ui, b"1.2.3.4\0");
+    let cut_group = class[..class.len() - 4].to_vec();
+    // Text: no group 0002 leads, and the data set at offset 0 reads in no encoding.
+    let text = b"Patient: DOE^JOHN\nStudy: CT chest\n".repeat(8);
+    // Group 0002 naming no transfer syntax, then a data set that reads more than one way.
+    let meta = meta_group(LE, None);
+    let after_group = [meta.clone(), ambiguous()].concat();
+    let end = u64::try_from(meta.len()).expect("fits");
+    for (name, input, offset, part) in [
+        ("cut group", &cut_group, 0, EncodingPart::MetaGroup),
+        ("text", &text, 0, EncodingPart::Dataset),
+        ("after group", &after_group, end, EncodingPart::Dataset),
+    ] {
+        let unrecognized = ParseError::UnrecognizedEncoding { offset, part };
+        assert_eq!(
+            dcmkit_parser::read_file_with(input, raw()).err(),
+            Some(unrecognized.clone()),
+            "{name}"
+        );
+        assert_eq!(
+            edit_bare(input, &[], None),
+            Err(EditError::Read(unrecognized.clone())),
+            "{name}"
+        );
+        let message = unrecognized.to_string();
+        let named = match part {
+            EncodingPart::MetaGroup => "leading group 0002",
+            _ => "data set",
+        };
+        assert!(
+            message.contains(&format!("the {named} at byte offset {offset}")),
+            "{message}"
+        );
+    }
+    // Input not recognizably DICOM leaves a recovering read nothing to recover: refused alike.
+    assert_eq!(
+        dcmkit_parser::read_file_recovering(&cut_group, raw()).map(drop),
+        Err(ParseError::UnrecognizedEncoding {
+            offset: 0,
+            part: EncodingPart::MetaGroup,
+        })
+    );
+
+    // An edit that changes what a part infers names the part as well.
+    let error = changed(0, META_GROUP, Some(EXPLICIT), None).to_string();
+    assert!(
+        error.contains("leading group 0002 at byte offset 0"),
+        "{error}"
+    );
+    let error = changed(end, DATASET, Some(EXPLICIT), None).to_string();
+    assert!(
+        error.contains(&format!("data set at byte offset {end}")),
+        "{error}"
+    );
 }
 
 #[test]
@@ -2033,7 +2122,7 @@ fn an_edit_that_lays_a_bare_data_set_out_otherwise_is_refused() {
     let removal = Edit::remove_meta(at(tags::MEDIA_STORAGE_SOP_CLASS_UID));
     assert_eq!(
         edit_bare(&bare, &[removal], None),
-        Err(changed(0, Some(EXPLICIT), Some(EXPLICIT)))
+        Err(changed(0, META_GROUP, Some(EXPLICIT), Some(EXPLICIT)))
     );
     // Replaced, it leads still.
     let replacement = Edit::replace_meta(

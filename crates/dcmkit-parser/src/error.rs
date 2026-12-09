@@ -159,13 +159,18 @@ pub enum ParseError {
     /// Input without the Part-10 header, read as a bare data set on request, whose first
     /// elements do not read as a data set in exactly one of Implicit VR Little Endian, Explicit
     /// VR Little Endian and Explicit VR Big Endian: it is no data set, or not recognizably one.
+    /// `part` names the part whose first elements those are: the leading group-0002 elements, at
+    /// offset 0, or the data set, at offset 0 where no such elements lead it and else where they
+    /// end.
     #[error(
-        "no Part-10 header, and the input at byte offset {offset} does not read as a data set \
-         in any one encoding"
+        "no Part-10 header, and the {part} at byte offset {offset}: its first elements do not \
+         read as a data set in any one encoding"
     )]
     UnrecognizedEncoding {
-        /// Where the unrecognized data set starts: 0, or the end of a leading File Meta group.
+        /// Where the unrecognized part starts: 0, or the end of leading group-0002 elements.
         offset: u64,
+        /// The part whose encoding does not infer.
+        part: EncodingPart,
     },
 
     /// The File Meta Information Group Length (0002,0000) was absent or malformed, in a strict
@@ -254,7 +259,7 @@ impl ParseError {
         match self {
             Self::Truncated { offset }
             | Self::MissingMagic { offset }
-            | Self::UnrecognizedEncoding { offset }
+            | Self::UnrecognizedEncoding { offset, .. }
             | Self::MissingGroupLength { offset }
             | Self::UnsupportedTransferSyntax { offset, .. }
             | Self::UnexpectedToken { offset }
@@ -264,6 +269,36 @@ impl ParseError {
             Self::NonConformant(warning) => warning.offset,
             Self::Token(error) => error.offset(),
         }
+    }
+}
+
+/// Which part of a bare data set (REQ-PARSE-0007) an encoding is inferred for, as named by an
+/// error that it does not infer ([`ParseError::UnrecognizedEncoding`]) or that an edit changes it
+/// ([`EditError::EncodingChanged`](crate::EditError::EncodingChanged)).
+///
+/// Nothing declares the encoding of input without the Part-10 header: it is inferred from the
+/// first elements of each part whose encoding is not named (PS3.5 §7). Leading group-0002
+/// elements, as some such files have, are its File Meta Information (PS3.10 §7.1); where their
+/// end is not found as a Part-10 file's is, their encoding is inferred from them. The data set
+/// after them is inferred from its own first elements where they name no transfer syntax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum EncodingPart {
+    /// The group-0002 elements that lead a bare data set at offset 0: its File Meta Information
+    /// (PS3.10 §7.1).
+    MetaGroup,
+    /// The data set (PS3.5 §7): at offset 0 where no group-0002 elements lead it, else where they
+    /// end.
+    Dataset,
+}
+
+impl std::fmt::Display for EncodingPart {
+    /// The part in prose: "leading group 0002" or "data set".
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::MetaGroup => "leading group 0002",
+            Self::Dataset => "data set",
+        })
     }
 }
 

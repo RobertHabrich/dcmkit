@@ -92,7 +92,7 @@ mod writer;
 
 pub use diagnostic::{Diagnostic, ErrorCode, PathStep, RecoveredFile, TagPath};
 pub use edit::{Edit, EditError, EditOptions, EditView, edit_file, edit_file_with, read_for_edit};
-pub use error::{ParseError, TokenError, WriteError};
+pub use error::{EncodingPart, ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };
@@ -200,7 +200,9 @@ pub fn read_file(bytes: &[u8]) -> Result<DicomFile<'_>, ParseError> {
 /// # Errors
 /// Those of [`read_file`], and, for a bare data set,
 /// [`ParseError::UnrecognizedEncoding`] if its first elements do not read as a data set in
-/// exactly one of the three encodings — as garbage does not in any — and, with
+/// exactly one of the three encodings — as garbage does not in any — naming the part
+/// ([`EncodingPart`]): the leading group 0002 whose end is not found, or the data set, at offset 0
+/// or after that group where it names no transfer syntax; and, with
 /// [`ReadOptions::strict`], [`ParseError::NonConformant`] for a damaged leading File Meta group.
 ///
 /// # Examples
@@ -365,7 +367,7 @@ fn read_source<'a, S: Source<'a>>(
 /// [`read_file_with`], [`ParseError::Truncated`] or [`ParseError::MissingMagic`] for input
 /// without the File Preamble and `DICM` magic, or, with [`ReadOptions::allow_raw`],
 /// [`ParseError::UnrecognizedEncoding`] at offset 0 for one whose first elements do not read as
-/// a data set.
+/// a data set, naming the part they belong to ([`EncodingPart`]).
 ///
 /// # Examples
 /// ```
@@ -454,7 +456,8 @@ fn recognize<'a, S: Source<'a>>(source: &mut S, allow_raw: bool) -> Result<Forma
     if whole_head && let Some((preamble, b"DICM")) = head.split_first_chunk::<PREAMBLE_LEN>() {
         Ok(Format::Part10(*preamble))
     } else if allow_raw {
-        let located = if meta::led_by_meta_group(source, 0)? {
+        let led = meta::led_by_meta_group(source, 0)?;
+        let located = if led {
             match meta::locate(source, 0) {
                 Ok(extent) => Some(extent),
                 // A failure of the source says nothing about the input.
@@ -465,11 +468,17 @@ fn recognize<'a, S: Source<'a>>(source: &mut S, allow_raw: bool) -> Result<Forma
             None
         };
         source.seek_to(0).map_err(|error| io_error(0, &error))?;
+        // The first elements inferred are the leading group 0002's where it leads the input.
+        let part = if led {
+            EncodingPart::MetaGroup
+        } else {
+            EncodingPart::Dataset
+        };
         match located {
             Some(extent) => Ok(Format::RawMeta(extent)),
             None => raw::infer(source)?
                 .map(Format::Raw)
-                .ok_or(ParseError::UnrecognizedEncoding { offset: 0 }),
+                .ok_or(ParseError::UnrecognizedEncoding { offset: 0, part }),
         }
     } else if !whole_head {
         Err(ParseError::Truncated {
