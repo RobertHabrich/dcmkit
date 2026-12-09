@@ -123,6 +123,13 @@ pub(super) fn report(
     for (number, (key, group)) in ordered.iter().enumerate() {
         write_group(&mut text, number + 1, key, group, every);
     }
+    if ordered.iter().any(|(key, _)| !key.reviewed) {
+        let _ = writeln!(
+            text,
+            "\nfinish the drafts of a group once reviewed: cargo xtask corpus review --dir PATH \
+             --select GLOB --note TEXT [--class good|bad]"
+        );
+    }
     text
 }
 

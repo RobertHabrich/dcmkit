@@ -12,7 +12,8 @@
 //!   the manifest holds: a second scan finds nothing to add.
 //! - `test --unreviewed` checks the drafts alone; `--groups` (`--groups-all`) groups the drafts
 //!   (every entry) checked by top folder, class, transfer syntax and `expect`, with the
-//!   validation findings of each group.
+//!   validation findings of each group; `review --select GLOB --note TEXT` finishes the drafts
+//!   the glob selects, writing the note (and `--class`) and removing `reviewed = false`.
 //!
 //! The collection, its manifest, and what they hold stay out of the repository: see
 //! `corpus/README.md`, "A local collection".
@@ -38,6 +39,9 @@ use crate::{
 };
 
 mod groups;
+mod review;
+
+pub use review::review;
 
 /// The environment variable that names the collection's folder when `--local` is given.
 pub const ENV: &str = "DCMKIT_LOCAL_CORPUS";
@@ -409,7 +413,8 @@ fn write_conclusion(
             "{} entries not yet reviewed (reviewed = false): their expectations record what the \
              library did when they were scanned, not what the standard says; review each against \
              PS3.x, set `class`, write a `note`, file genuine faults and link them with \
-             `issue = N`, then remove the key (`--unreviewed --groups` groups them)",
+             `issue = N`, then remove the key (`--unreviewed --groups` groups them, `corpus \
+             review --select GLOB` finishes a group)",
             run.unreviewed.len()
         )?;
         let shown = if report { run.unreviewed.len() } else { 10 };
@@ -655,7 +660,8 @@ pub fn scan(dir: &Path, cli: &Cli, checks: &Checks) -> ExitCode {
                 println!(
                     "review each against PS3.x, then remove `reviewed = false`: `cargo xtask \
                      corpus test --local --unreviewed --groups` groups the entries not yet \
-                     reviewed"
+                     reviewed, and `cargo xtask corpus review --local --select GLOB --note TEXT` \
+                     finishes a group"
                 );
             }
             ExitCode::SUCCESS
@@ -770,11 +776,18 @@ fn scan_dir_with(
     // this finds a fault of the drafts.
     Manifest::parse(&text, true)
         .map_err(|e| format!("the drafts make an invalid manifest: {e}"))?;
+    replace_manifest(dir, &text)?;
+    Ok(scanned)
+}
+
+/// Replaces the manifest of `dir` with `text` in one step: written beside it, then renamed over
+/// it, so that a reader sees the old manifest or the new one, never a part.
+fn replace_manifest(dir: &Path, text: &str) -> Result<(), String> {
+    let manifest_path = dir.join(MANIFEST);
     let temporary = dir.join(format!("{MANIFEST}.tmp"));
     std::fs::write(&temporary, text)
         .and_then(|()| std::fs::rename(&temporary, &manifest_path))
-        .map_err(|e| format!("cannot write {}: {e}", manifest_path.display()))?;
-    Ok(scanned)
+        .map_err(|e| format!("cannot write {}: {e}", manifest_path.display()))
 }
 
 /// `value` as a TOML basic string.
@@ -1602,6 +1615,7 @@ mod tests {
             findings.iter().all(|line| line.contains(" (")),
             "each with where: {findings:?}"
         );
+        assert!(drafts.contains("cargo xtask corpus review"), "{drafts}");
         assert!(!drafts.contains("a.dcm") && !drafts.contains("notes.txt"));
 
         // Every entry checked: the reviewed ones after the drafts, each in a group of its own.
@@ -1672,6 +1686,250 @@ mod tests {
         let groups = out.find("=== groups:").expect("groups");
         let readable = out.find("=== readable report").expect("readable");
         assert!(verdict < groups && groups < readable, "{out}");
+    }
+
+    fn asked<'a>(select: &'a str, note: &'a str) -> super::review::Asked<'a> {
+        super::review::Asked {
+            select,
+            note,
+            class: None,
+            force: false,
+        }
+    }
+
+    #[test]
+    fn review_finishes_the_drafts_a_glob_selects_and_nothing_else() {
+        let (folder, before) = half_reviewed("review");
+        let note = "a \"quoted\" note, a \\ backslash,\nand a second line";
+        let reviewed = super::review::review_dir(
+            &folder.0,
+            &super::review::Asked {
+                class: Some(crate::manifest::Class::Bad),
+                ..asked("sub/**", note)
+            },
+        )
+        .expect("reviews");
+        assert_eq!(reviewed.finished, ["sub/b.noextension", "sub/d.dcm"]);
+        assert_eq!(reviewed.reviewed_matched, 0);
+        let after = folder.manifest();
+        let manifest = Manifest::parse(&after, true).expect("valid");
+        let old = Manifest::parse(&before, true).expect("valid");
+        for (new, old) in manifest.files.iter().zip(&old.files) {
+            assert_eq!((&new.path, &new.sha256), (&old.path, &old.sha256));
+            if new.path.starts_with("sub/") {
+                assert!(new.reviewed, "{}", new.id);
+                assert_eq!(new.note.as_deref(), Some(note));
+                assert_eq!(new.class, crate::manifest::Class::Bad);
+            } else {
+                assert_eq!(format!("{new:?}"), format!("{old:?}"));
+            }
+        }
+        // Text edits only: the lines gone are the drafts' marks and classes, the lines new
+        // their notes and classes; nothing else of the text moves.
+        let gone: Vec<&str> = before.lines().filter(|l| !after.contains(*l)).collect();
+        assert!(
+            gone.iter()
+                .all(|l| *l == "reviewed = false" || *l == "class = \"good\""),
+            "{gone:?}"
+        );
+        assert!(!after.contains("reviewed = false"), "{after}");
+        assert!(!folder.0.join("manifest.toml.tmp").exists());
+
+        // Nothing left to finish: a clear failure, nothing written.
+        let err = super::review::review_dir(&folder.0, &asked("sub/**", "again")).unwrap_err();
+        assert!(
+            err.contains("matches no entry not yet reviewed")
+                && err.contains("it matches 2 reviewed one(s)"),
+            "{err}"
+        );
+        let err = super::review::review_dir(&folder.0, &asked("nothing/*", "x")).unwrap_err();
+        assert!(err.contains("matches no entry"), "{err}");
+        assert_eq!(folder.manifest(), after);
+    }
+
+    #[test]
+    fn review_refuses_a_noted_draft_unless_forced_and_leaves_reviewed_entries_alone() {
+        let (folder, _) = half_reviewed("review-force");
+        // One draft has a note already, and a reviewed entry matches as well.
+        let text = folder
+            .manifest()
+            .replacen(
+                "id = \"sub/d.dcm\"",
+                "id = \"sub/d.dcm\"\nnote = 'first look'",
+                1,
+            )
+            .replacen("id = \"a.dcm\"", "id = \"a.dcm\"\nnote = \"kept\"", 1);
+        std::fs::write(folder.0.join(MANIFEST), &text).expect("written");
+        let err = super::review::review_dir(&folder.0, &asked("**/*d*", "group note")).unwrap_err();
+        assert!(
+            err.contains("1 selected entry has a note already") && err.contains("sub/d.dcm"),
+            "{err}"
+        );
+        assert_eq!(folder.manifest(), text, "nothing written");
+
+        let forced = super::review::review_dir(
+            &folder.0,
+            &super::review::Asked {
+                force: true,
+                ..asked("**/*d*", "group note")
+            },
+        )
+        .expect("reviews");
+        // a.dcm matches by its name too, but is reviewed: untouched.
+        assert_eq!(forced.finished, ["sub/d.dcm"]);
+        assert_eq!(forced.reviewed_matched, 1);
+        let after = folder.manifest();
+        let manifest = Manifest::parse(&after, true).expect("valid");
+        let by_id = |id: &str| manifest.files.iter().find(|e| e.id == id).expect("listed");
+        assert_eq!(by_id("sub/d.dcm").note.as_deref(), Some("group note"));
+        assert!(by_id("sub/d.dcm").reviewed);
+        assert_eq!(by_id("a.dcm").note.as_deref(), Some("kept"));
+        assert!(!by_id("sub/b.noextension").reviewed, "not selected");
+        assert!(!after.contains("first look"));
+    }
+
+    #[test]
+    fn review_refuses_what_would_make_an_invalid_manifest() {
+        let folder = collection("review-invalid");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let text = folder.manifest();
+        // A good file that does not read needs an issue: the class cannot be set alone.
+        let err = super::review::review_dir(
+            &folder.0,
+            &super::review::Asked {
+                class: Some(crate::manifest::Class::Good),
+                ..asked("notes.txt", "x")
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("would make an invalid manifest"), "{err}");
+        let err = super::review::review_dir(&folder.0, &asked("*", " ")).unwrap_err();
+        assert!(err.contains("--note is empty"), "{err}");
+        // A comment on the draft mark's line goes with the line.
+        let commented = text.replacen("reviewed = false\n", "", 1).replacen(
+            "expect = {",
+            "reviewed = false # still to do\nexpect = {",
+            1,
+        );
+        std::fs::write(folder.0.join(MANIFEST), &commented).expect("written");
+        super::review::review_dir(&folder.0, &asked("a.dcm", "x")).expect("a comment is fine");
+        assert_eq!(
+            folder.manifest(),
+            text.replacen("reviewed = false\n", "", 1).replacen(
+                "expect = {",
+                "note = \"x\"\nexpect = {",
+                1,
+            )
+        );
+    }
+
+    #[test]
+    fn review_leaves_a_draft_mark_inside_an_inline_table_to_a_person() {
+        let folder = Folder::new("review-inline");
+        let hash = "a".repeat(64);
+        let text = format!(
+            "schema = 6\nfile = [\n  {{ id = \"x\", path = \"x\", sha256 = \"{hash}\", class = \"bad\", \
+             reviewed = false, expect = {{ parse = {{ error = \"MissingMagic\" }} }} }},\n]\n"
+        );
+        Manifest::parse(&text, true).expect("valid");
+        std::fs::write(folder.0.join(MANIFEST), &text).expect("written");
+        let err = super::review::review_dir(&folder.0, &asked("x", "a note")).unwrap_err();
+        assert!(
+            err.contains("x: its `reviewed = false` is not a line of its own"),
+            "{err}"
+        );
+        assert_eq!(folder.manifest(), text, "nothing written");
+    }
+
+    #[test]
+    fn review_keeps_the_line_endings_of_a_crlf_manifest() {
+        let (folder, lf) = half_reviewed("review-crlf");
+        // One draft with a note already, one without: both edits, on CRLF lines.
+        let lf = lf.replacen(
+            "id = \"sub/d.dcm\"",
+            "id = \"sub/d.dcm\"\nnote = \"old\"",
+            1,
+        );
+        let crlf = lf.replace('\n', "\r\n");
+        std::fs::write(folder.0.join(MANIFEST), &crlf).expect("written");
+        let reviewed = super::review::review_dir(
+            &folder.0,
+            &super::review::Asked {
+                class: Some(crate::manifest::Class::Bad),
+                force: true,
+                ..asked("sub/*", "group note")
+            },
+        )
+        .expect("reviews");
+        assert_eq!(reviewed.finished, ["sub/b.noextension", "sub/d.dcm"]);
+        let after = folder.manifest();
+        assert!(!after.contains("reviewed = false"), "{after}");
+        assert_eq!(
+            after.matches('\n').count(),
+            after.matches("\r\n").count(),
+            "every line ends in CRLF: {after:?}"
+        );
+        // Two draft marks gone, one replaced by the note: one line fewer.
+        assert_eq!(after.lines().count(), crlf.lines().count() - 1);
+        let before = Manifest::parse(&crlf, true).expect("valid");
+        let manifest = Manifest::parse(&after, true).expect("valid");
+        for (new, old) in manifest.files.iter().zip(&before.files) {
+            if new.path.starts_with("sub/") {
+                assert!(new.reviewed && new.class == crate::manifest::Class::Bad);
+                assert_eq!(new.note.as_deref(), Some("group note"));
+                assert_eq!(
+                    format!("{:?}", (&new.path, &new.sha256, &new.expect)),
+                    format!("{:?}", (&old.path, &old.sha256, &old.expect))
+                );
+            } else {
+                assert_eq!(format!("{new:?}"), format!("{old:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn review_takes_only_its_own_options() {
+        let parsed = cli(&[
+            "review", "--dir", "x", "--select", "a/**", "--note", "n", "--class", "bad", "--force",
+        ]);
+        assert_eq!(parsed.select.as_deref(), Some("a/**"));
+        assert_eq!(parsed.note.as_deref(), Some("n"));
+        assert_eq!(parsed.class, Some(crate::manifest::Class::Bad));
+        assert!(parsed.flag("--force") && crate::local_misuse(&parsed).is_none());
+        for (args, expected) in [
+            (
+                &["review", "--dir", "x", "--note", "n"][..],
+                "needs --select",
+            ),
+            (
+                &[
+                    "review", "--dir", "x", "--select", "a", "--note", "n", "--report",
+                ],
+                "review takes no --report",
+            ),
+            (
+                &["review", "--dir", "x", "--select", "a", "--note", "n", "a"],
+                "not a filter",
+            ),
+            (
+                &["test", "--dir", "x", "--note", "n"],
+                "test takes no --note",
+            ),
+            (&["scan", "--dir", "x", "--force"], "scan takes no --force"),
+        ] {
+            let problem = crate::local_misuse(&cli(args)).unwrap_or_default();
+            assert!(problem.contains(expected), "{args:?}: {problem}");
+        }
+        for option in [&["--select", "a"][..], &["--note", "n"], &["--force"]] {
+            let args: Vec<&str> = ["test"].iter().chain(option).copied().collect();
+            let problem = crate::public_misuse(&cli(&args)).unwrap_or_default();
+            assert!(problem.contains("is for a local collection"), "{args:?}");
+        }
+        let args: Vec<String> = ["review", "--class", "ugly"]
+            .iter()
+            .map(|a| (*a).to_owned())
+            .collect();
+        assert!(Cli::parse(&args).is_err());
     }
 
     #[test]
