@@ -107,8 +107,18 @@
 //! before the list distributes the test each way instead: "Required if either Exposure Time
 //! (0018,1150) or X-Ray Tube Current (0018,1151) are not present" (Exposure (0018,1152), Table
 //! C.8-27) is "X is not present or Y is not present", the one missing being derived from the
-//! others. A list of values of VR AT ends where its tags do: "Frame Increment Pointer
-//! (0028,0009) is Frame Time (0018,1063) or Frame Time Vector (0018,1065)".
+//! others. A test of a number compared as not equal (`is non-zero`, `is not zero`, `has a
+//! non-zero value`, `is present and has a non-zero value`), of a value in negated words (`is not
+//! zero length`) or of a sequence absent or without items (`is not present or has zero Items`)
+//! that subjects joined by "or" share is not read, but after "either" (any of them): the test
+//! read does not keep its words, and "X or Y is non-zero" is any of them while "X or Y is not
+//! zero" may be none, as "X or Y is not present" is; `is non-zero length` and `has a Value` are
+//! read as any of them. PS3.3 has
+//! no such text (in 2026c, each condition that uses these tests has one subject), so leaving
+//! them unread costs nothing, and a text that has one changes the counts of the texts read.
+//!
+//! A list of values of VR AT ends where its tags do: "Frame Increment Pointer (0028,0009) is
+//! Frame Time (0018,1063) or Frame Time Vector (0018,1065)".
 //!
 //! The clauses are joined all by "and" or all by "or"; or, where both join them, those with a
 //! comma all one way and those without all the other way, the comma joining loosest: "A is
@@ -147,7 +157,9 @@
 //!   Graphic Filled (0070,0024) are not present", "ECG or Graphic Filled (0070,0024) are not
 //!   present" may be "neither is present" ([Clauses](#clauses)), so that Graphic Filled absent
 //!   does not make the whole true. That test is then not read where it is negated and the word
-//!   is "or", whatever its verb ("X or Y is not present" is singular in PS3.3 Table 10-3c).
+//!   is "or", whatever its verb ("X or Y is not present" is singular in PS3.3 Table 10-3c), nor
+//!   where it is one whose sharing after "or" is not read (`is not zero` and its kin, `is not
+//!   zero length`, `is not present or has zero Items`, see [Clauses](#clauses)).
 //!   Other tests the hidden subjects share as the clauses are joined: "… or ECG or X is Y" is
 //!   "… or ECG is Y or X is Y", and "… and ECG and X are not present" is "… and ECG is not
 //!   present and X is not present", which the clause read decides alike. A plural test ("are")
@@ -332,12 +344,18 @@ const WHOLE_TESTS: &[(&str, Test<'static>)] = &[
     (" are not present", Test::Absent),
     (" is absent", Test::Absent),
     (" are absent", Test::Absent),
-    (" has a Value", Test::HasValue),
-    (" is present and has a Value", Test::HasValue),
-    (" is present with a Value", Test::HasValue),
-    (" is non-zero length", Test::HasValue),
-    (" is not zero length", Test::HasValue),
-    (" is non-null", Test::HasValue),
+    (" has a Value", Test::HasValue { negated: false }),
+    (
+        " is present and has a Value",
+        Test::HasValue { negated: false },
+    ),
+    (
+        " is present with a Value",
+        Test::HasValue { negated: false },
+    ),
+    (" is non-zero length", Test::HasValue { negated: false }),
+    (" is not zero length", Test::HasValue { negated: true }),
+    (" is non-null", Test::HasValue { negated: false }),
     (" is empty", Test::NoValue),
     (
         " has more than one Item",
@@ -756,8 +774,10 @@ enum Test<'c> {
     Present,
     /// It is absent.
     Absent,
-    /// It is present with a value.
-    HasValue,
+    /// It is present with a value; `negated`: in negated words (`is not zero length`), which test
+    /// the same, but which a list of subjects joined by "or" may share otherwise
+    /// ([`undecided_after_or`]).
+    HasValue { negated: bool },
     /// It is present without a value.
     NoValue,
     /// Its value is one of `values` (`negated`: none of them); `absent` is the truth when the
@@ -907,7 +927,7 @@ impl Test<'_> {
         match self {
             Self::Present => element.is_some().into(),
             Self::Absent => element.is_none().into(),
-            Self::HasValue => element.map_or(Truth::False, has_value),
+            Self::HasValue { .. } => element.map_or(Truth::False, has_value),
             Self::NoValue => element.map_or(Truth::Unknown, |element| !has_value(element)),
             Self::Values {
                 values,
@@ -1149,12 +1169,14 @@ fn parts(text: &str) -> Option<Vec<(Option<Joint>, Part<'_>)>> {
                 Part::Clause(_, ref shared) => {
                     // Subjects hidden in the clause not read may share this test. A negated test
                     // after "or" they share otherwise than the clauses are joined ("X or Y is not
-                    // present" is "neither X nor Y is present"): not read. A plural verb says a
-                    // list of subjects shares it, which may start in the clause not read: kept
-                    // unread as a precaution; no PS3.3 text uses it.
+                    // present" is "neither X nor Y is present"), and a test whose sharing after
+                    // "or" is not read may be one: not read. A plural verb says a list of
+                    // subjects shares it, which may start in the clause not read: kept unread as
+                    // a precaution; no PS3.3 text uses it.
                     if let Some(kinds) = sharing.take()
                         && (segment.split(' ').any(|word| word == "are")
-                            || (kinds.contains(&Kind::Or) && negative(shared)))
+                            || (kinds.contains(&Kind::Or)
+                                && (negative(shared) || undecided_after_or(shared))))
                     {
                         return None;
                     }
@@ -1285,6 +1307,9 @@ fn expression(text: &str) -> Option<Expression<'_>> {
                         Kind::Or if negative(&shared) && !pending_either => {
                             Expression::All(clauses)
                         }
+                        // "X or Y is non-zero" is any of them, "X or Y is not zero" may be none:
+                        // the test does not keep its words. "either" is any of them.
+                        Kind::Or if undecided_after_or(&shared) && !pending_either => return None,
                         Kind::Or => Expression::Any(clauses),
                         Kind::List => return None,
                     };
@@ -1304,6 +1329,31 @@ fn expression(text: &str) -> Option<Expression<'_>> {
 /// its kin, and `is not <values>` and its kin.
 fn negative(test: &Test<'_>) -> bool {
     matches!(test, Test::Absent | Test::Values { negated: true, .. })
+}
+
+/// Whether `test` is one whose sharing by a list of subjects joined by "or" without "either" is
+/// not read ([Clauses](self#clauses)): a number compared as not equal (`is non-zero`, `is not
+/// zero`, `has a non-zero value`, `is present and has a non-zero value`), a value in negated
+/// words (`is not zero length`), and a sequence absent or without items (`is not present or has
+/// zero Items`). Their words may be negated or not, and the number test does not keep them: "X
+/// or Y is non-zero" is any of them, but "X or Y is not zero" may be none of them, as "X or Y is
+/// not present" is ([`negative`]); "X or Y is not zero length" likewise. Any comparison as not
+/// equal matches, not only with zero: a form of another number that may come is then left
+/// unread, which is the safe way, never a misreading made a known value. `is non-zero length`
+/// and `has a Value` are positive and read as any of them. No PS3.3 text shares these tests
+/// after "or" (each of the texts with them has one subject), so a text that does is not read
+/// until one is looked at; the texts read are counted.
+fn undecided_after_or(test: &Test<'_>) -> bool {
+    matches!(
+        test,
+        Test::Compare { op: Op::Ne, .. }
+            | Test::HasValue { negated: true }
+            | Test::Items {
+                op: Op::Eq,
+                number: 0,
+                absent: Truth::True,
+            }
+    )
 }
 
 /// `expressions` joined by `kind`.
@@ -2958,6 +3008,84 @@ mod tests {
         }
     }
 
+    #[test]
+    fn subjects_joined_by_or_that_share_a_test_of_a_number_or_of_items_are_not_read() {
+        // Covers: REQ-VAL-0003
+        // "X or Y is non-zero" is any of them, "X or Y is not zero" may be none of them, and the
+        // test read does not keep its words: not read.
+        let one = dataset(&[
+            (tags::FRAME_TIME, Vr::Ds, b"0 "),
+            (tags::FRAME_DELAY, Vr::Ds, b"5 "),
+        ]);
+        let mut empty = Dataset::new();
+        empty.insert(DataElement::sequence(
+            tags::STOWRS_STORAGE_SEQUENCE,
+            Vec::new(),
+        ));
+        for condition in [
+            "Required if Frame Time (0018,1063) or Frame Delay (0018,1066) is non-zero.",
+            "Required if Frame Time (0018,1063) or Frame Delay (0018,1066) is not zero.",
+            "Required if Frame Time (0018,1063) or Frame Delay (0018,1066) has a non-zero value.",
+            "Required if Frame Time (0018,1063) or Frame Delay (0018,1066) is present and has a \
+             non-zero value.",
+            "Required if STOW-RS Storage Sequence (0040,4072) or XDS Storage Sequence (0040,4074) \
+             is not present or has zero Items.",
+            "Required if Frame Time (0018,1063) or Frame Delay (0018,1066) is not zero length.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+            assert_eq!(evaluate(condition, &one), Truth::Unknown, "{condition}");
+            assert_eq!(evaluate(condition, &empty), Truth::Unknown, "{condition}");
+        }
+        // "either" distributes each way: any of them.
+        let either = "Required if either Frame Time (0018,1063) or Frame Delay (0018,1066) is not \
+                      zero.";
+        assert!(matches!(
+            read(either).map(|condition| condition.expression),
+            Some(Expression::Any(_))
+        ));
+        assert_eq!(evaluate(either, &one), Truth::True);
+        let zeros = dataset(&[
+            (tags::FRAME_TIME, Vr::Ds, b"0 "),
+            (tags::FRAME_DELAY, Vr::Ds, b"0 "),
+        ]);
+        assert_eq!(evaluate(either, &zeros), Truth::False);
+        let items = "Required if either STOW-RS Storage Sequence (0040,4072) or XDS Storage \
+                     Sequence (0040,4074) is not present or has zero Items.";
+        assert_eq!(evaluate(items, &Dataset::new()), Truth::True);
+        // "and" shares them as the clauses are joined: each of them.
+        let and = "Required if Frame Time (0018,1063) and Frame Delay (0018,1066) is non-zero.";
+        assert!(matches!(
+            read(and).map(|condition| condition.expression),
+            Some(Expression::All(_))
+        ));
+        assert_eq!(evaluate(and, &one), Truth::False);
+        let both = dataset(&[
+            (tags::FRAME_TIME, Vr::Ds, b"3 "),
+            (tags::FRAME_DELAY, Vr::Ds, b"5 "),
+        ]);
+        assert_eq!(evaluate(and, &both), Truth::True);
+        let length = "Required if either Frame Time (0018,1063) or Frame Delay (0018,1066) is not \
+                      zero length.";
+        assert!(matches!(
+            read(length).map(|condition| condition.expression),
+            Some(Expression::Any(_))
+        ));
+        assert_eq!(evaluate(length, &one), Truth::True);
+        assert_eq!(evaluate(length, &Dataset::new()), Truth::False);
+        // `is non-zero length` and `has a Value` are positive: any of them.
+        for positive in [
+            "Required if Frame Time (0018,1063) or Frame Delay (0018,1066) is non-zero length.",
+            "Required if Frame Time (0018,1063) or Frame Delay (0018,1066) has a Value.",
+        ] {
+            assert_eq!(evaluate(positive, &one), Truth::True, "{positive}");
+            assert_eq!(
+                evaluate(positive, &Dataset::new()),
+                Truth::False,
+                "{positive}"
+            );
+        }
+    }
+
     proptest::proptest! {
         /// Subjects joined by "or" that share "is not present" are the negation of the same
         /// subjects sharing "is present", whatever is present and whatever the verb's number;
@@ -3221,6 +3349,17 @@ mod tests {
              present.",
             "Required if the image is derived or ECG or Graphic Filled (0070,0024) is not N.",
             "Required if the image is derived or ECG or Graphic Filled (0070,0024) is absent.",
+            // Tests whose sharing after "or" is not read (#396).
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is non-zero.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is not zero.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) has a non-zero \
+             value.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is present and \
+             has a non-zero value.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is not present \
+             or has zero Items.",
+            "Required if the image is derived or ECG or Graphic Filled (0070,0024) is not zero \
+             length.",
             // With subjects read between.
             "Required if the image is derived or ECG or Graphic Filled (0070,0024) or Shadow \
              Style (0070,0244) are not present.",
@@ -4386,7 +4525,7 @@ mod tests {
             (_, Test::Items { .. }) => "item count",
             (_, Test::Present) => "present",
             (_, Test::Absent) => "absent",
-            (_, Test::HasValue | Test::NoValue) => "has a value",
+            (_, Test::HasValue { .. } | Test::NoValue) => "has a value",
             (_, Test::Compare { .. }) => "number",
             (_, Test::Codes(_)) => "contains an item",
             (_, Test::Values { values, .. })
