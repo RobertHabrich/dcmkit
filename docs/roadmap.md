@@ -22,12 +22,13 @@ into range.
 
 | Milestone | State |
 |---|---|
-| 0.1 — Read anything uncompressed | done: exit criteria hold on `main`; GitHub milestone closed 2026-11-04 |
-| 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09 |
+| 0.1 — Read anything uncompressed | done: exit criteria hold on `main`; GitHub milestone closed 2026-11-04, tagged `v0.1.0` |
+| 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09, tagged `v0.2.0` |
 | 0.3 — Validate and de-identify | in progress: every requirement implemented and both exit checks run in the corpus (validation categories, de-identification); open refinements and decisions remain |
 | 0.4 – 1.0 | not started; 0.4 decomposed into issues, 0.5 – 1.0 epics and draft requirements |
 
-Neither 0.1 nor 0.2 is tagged `vX.Y.0` yet, as the cadence above asks.
+Tags: `v0.1.0` and `v0.2.0` mark the commits that completed them. The crates' own version is
+still 0.0.0; nothing is published to crates.io yet.
 
 Requirements: 64 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
 ones), and 19 draft (network, services and DICOMDIR writing, 0.4 – 0.5). The library reads and
