@@ -94,8 +94,21 @@
 //! so that "is MANUAL or PDR" stays one list of values. Clauses whose subjects share one test are
 //! distributed: "X and Y are not present" is "X is not present and Y is not present", "X or Y is
 //! present" is "X is present or Y is present"; the joints between the subjects of such a list
-//! must all be "and" or all be "or". A list of values of VR AT ends where its tags do: "Frame
-//! Increment Pointer (0028,0009) is Frame Time (0018,1063) or Frame Time Vector (0018,1065)".
+//! must all be "and" or all be "or". A negated test (`is not present` and its kin, `is not
+//! <values>` and its kin) that subjects joined by "or" share negates their disjunction, whether
+//! its verb is singular or plural: "X or Y is not present" is "neither X nor Y is present", "X
+//! is not present and Y is not present". PS3.3 writes so the alternatives none of which is
+//! there: "Required if … Image Laterality (0020,0062) or Frame Laterality (0020,9072) or
+//! Measurement Laterality (0024,0113) are not present" (Laterality (0020,0060), Table C.7-5a,
+//! whose note has the three as the more comprehensive mechanisms), and "Required if STOW-RS
+//! Storage Sequence (0040,4072) or XDS Storage Sequence (0040,4074) is not present" (DICOM
+//! Storage Sequence (0040,4071), Table 10-3c, beside "Required if DICOM Storage Sequence
+//! (0040,4071) and XDS Storage Sequence (0040,4074) are not present" of the others). "either"
+//! before the list distributes the test each way instead: "Required if either Exposure Time
+//! (0018,1150) or X-Ray Tube Current (0018,1151) are not present" (Exposure (0018,1152), Table
+//! C.8-27) is "X is not present or Y is not present", the one missing being derived from the
+//! others. A list of values of VR AT ends where its tags do: "Frame Increment Pointer
+//! (0028,0009) is Frame Time (0018,1063) or Frame Time Vector (0018,1065)".
 //!
 //! The clauses are joined all by "and" or all by "or"; or, where both join them, those with a
 //! comma all one way and those without all the other way, the comma joining loosest: "A is
@@ -1091,8 +1104,8 @@ struct Joint {
 
 /// A part of the text between joints.
 enum Part<'c> {
-    /// A subject that shares the test of the next part.
-    Subject(Subject<'c>),
+    /// A subject that shares the test of the next part, and whether "either" is before it.
+    Subject(Subject<'c>, bool),
     /// A clause.
     Clause(Subject<'c>, Test<'c>),
     /// A clause not read ([Clauses not read](self#clauses-not-read)), and whether it names a tag.
@@ -1112,9 +1125,13 @@ fn parts(text: &str) -> Option<Vec<(Option<Joint>, Part<'_>)>> {
         let joint = number
             .checked_sub(1)
             .and_then(|before| joints.get(before).copied());
-        let segment = segment.strip_prefix("either ").unwrap_or(segment);
+        let either = segment.strip_prefix("either ");
+        let segment = either.unwrap_or(segment);
         let part = if let Some(part) = part(segment, previous) {
-            part
+            match part {
+                Part::Subject(subject, _) => Part::Subject(subject, either.is_some()),
+                part => part,
+            }
         } else {
             hidden.extend(unread(segment)?);
             Part::Unread {
@@ -1122,7 +1139,7 @@ fn parts(text: &str) -> Option<Vec<(Option<Joint>, Part<'_>)>> {
             }
         };
         previous = match &part {
-            Part::Subject(subject) | Part::Clause(subject, _) => Some(*subject),
+            Part::Subject(subject, _) | Part::Clause(subject, _) => Some(*subject),
             // The subject of a clause not read is not known: no value of it follows.
             Part::Unread { .. } => None,
         };
@@ -1166,6 +1183,8 @@ fn expression(text: &str) -> Option<Expression<'_>> {
     let mut groups: Vec<(Option<Joint>, Expression<'_>)> = Vec::new();
     let mut pending: Vec<Subject<'_>> = Vec::new();
     let mut pending_joint: Option<Joint> = None;
+    // Whether "either" is before the first of the pending subjects.
+    let mut pending_either = false;
     let mut kind: Option<Kind> = None;
     // Whether the part before was a clause not read that names a tag, of which a subject may be
     // a value.
@@ -1196,8 +1215,8 @@ fn expression(text: &str) -> Option<Expression<'_>> {
                 }
                 groups.push((pending_joint, Expression::Unread));
             }
-            Part::Subject(_) if unread_tag_before => return None,
-            Part::Subject(subject) => {
+            Part::Subject(..) if unread_tag_before => return None,
+            Part::Subject(subject, either) => {
                 // A tag that ends a list of values of VR AT.
                 if pending.is_empty()
                     && let Some((_, Expression::Clause(_, Test::Values { values, .. }))) =
@@ -1213,6 +1232,9 @@ fn expression(text: &str) -> Option<Expression<'_>> {
                     values.push(Literal::Tag(tag));
                     continue;
                 }
+                if pending.is_empty() {
+                    pending_either = either;
+                }
                 pending.push(subject);
             }
             Part::Clause(subject, shared) => {
@@ -1226,6 +1248,11 @@ fn expression(text: &str) -> Option<Expression<'_>> {
                         .collect();
                     let group = match kind.take()? {
                         Kind::And => Expression::All(clauses),
+                        // "X or Y is not present" is "neither X nor Y is present"; "either X or
+                        // Y is not present", one of them is not.
+                        Kind::Or if negative(&shared) && !pending_either => {
+                            Expression::All(clauses)
+                        }
                         Kind::Or => Expression::Any(clauses),
                         Kind::List => return None,
                     };
@@ -1238,6 +1265,13 @@ fn expression(text: &str) -> Option<Expression<'_>> {
         return None;
     }
     join(groups)
+}
+
+/// Whether `test` is a negated one, which a list of subjects joined by "or" without "either"
+/// shares as the negation of their disjunction ([Clauses](self#clauses)): `is not present` and
+/// its kin, and `is not <values>` and its kin.
+fn negative(test: &Test<'_>) -> bool {
+    matches!(test, Test::Absent | Test::Values { negated: true, .. })
 }
 
 /// `expressions` joined by `kind`.
@@ -1509,7 +1543,7 @@ fn part<'c>(segment: &'c str, previous: Option<Subject<'c>>) -> Option<Part<'c>>
     };
     let (subject, rest) = this_item(subject, rest)?;
     if rest.is_empty() {
-        return Some(Part::Subject(subject));
+        return Some(Part::Subject(subject, false));
     }
     let (test, any) = test(rest)?;
     let subject = match (subject, any) {
@@ -2811,6 +2845,121 @@ mod tests {
         let range = dataset(&[(tags::TEMPORAL_RANGE_TYPE, Vr::Cs, b"POINT ")]);
         assert_eq!(evaluate(temporal, &range), Truth::True);
         assert_eq!(evaluate(temporal, &Dataset::new()), Truth::False);
+    }
+
+    #[test]
+    fn subjects_joined_by_or_share_a_negated_test_as_none_of_them() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.7-5a, Laterality (0020,0060): none of the three alternatives is there.
+        let laterality = "Required if the body part examined is a paired structure and Image \
+                          Laterality (0020,0062) or Frame Laterality (0020,9072) or Measurement \
+                          Laterality (0024,0113) are not present.";
+        assert_eq!(evaluate(laterality, &Dataset::new()), Truth::Unknown);
+        for tag in [
+            tags::IMAGE_LATERALITY,
+            tags::FRAME_LATERALITY,
+            tags::MEASUREMENT_LATERALITY,
+        ] {
+            let one = dataset(&[(tag, Vr::Cs, b"L ")]);
+            assert_eq!(evaluate(laterality, &one), Truth::False, "{tag}");
+        }
+        // PS3.3 Table 10-3c, DICOM Storage Sequence (0040,4071), with a singular verb.
+        let storage = "Required if STOW-RS Storage Sequence (0040,4072) or XDS Storage Sequence \
+                       (0040,4074) is not present. May be present otherwise.";
+        assert_eq!(evaluate(storage, &Dataset::new()), Truth::True);
+        for tag in [tags::STOWRS_STORAGE_SEQUENCE, tags::XDS_STORAGE_SEQUENCE] {
+            let mut one = Dataset::new();
+            one.insert(DataElement::sequence(tag, Vec::new()));
+            assert_eq!(evaluate(storage, &one), Truth::False, "{tag}");
+        }
+        // A plural verb, and a negated test of values.
+        let plain = "Required if Exposure Time (0018,1150) or X-Ray Tube Current (0018,1151) are \
+                     not present.";
+        let time = dataset(&[(tags::EXPOSURE_TIME, Vr::Is, b"10")]);
+        assert_eq!(evaluate(plain, &Dataset::new()), Truth::True);
+        assert_eq!(evaluate(plain, &time), Truth::False);
+        let not_values = "Required if Graphic Filled (0070,0024) or Shadow Style (0070,0244) is \
+                          not Y.";
+        let filled = dataset(&[
+            (tags::GRAPHIC_FILLED, Vr::Cs, b"Y "),
+            (tags::SHADOW_STYLE, Vr::Cs, b"N "),
+        ]);
+        assert_eq!(evaluate(not_values, &filled), Truth::False);
+        let neither = dataset(&[
+            (tags::GRAPHIC_FILLED, Vr::Cs, b"N "),
+            (tags::SHADOW_STYLE, Vr::Cs, b"N "),
+        ]);
+        assert_eq!(evaluate(not_values, &neither), Truth::True);
+        // "either" distributes each way: one of them is not present (PS3.3, Exposure in mAs
+        // (0018,9332), singular and plural; Exposure (0018,1152), Table C.8-27, is in
+        // subjects_share_the_test_after_them).
+        for either in [
+            "Required if either Exposure Time in ms (0018,9328) or X-Ray Tube Current in mA \
+             (0018,9330) are not present. May be present otherwise.",
+            "Required if either Exposure Time in ms (0018,9328) or X-Ray Tube Current in mA \
+             (0018,9330) is not present. May be present otherwise.",
+        ] {
+            let ms = dataset(&[(tags::EXPOSURE_TIME_INMS, Vr::Fd, &10_f64.to_le_bytes())]);
+            assert_eq!(evaluate(either, &ms), Truth::True, "{either}");
+            let mut both = ms.clone();
+            both.insert(DataElement::bytes(
+                tags::X_RAY_TUBE_CURRENT_INM_A,
+                Vr::Fd,
+                2_f64.to_le_bytes().to_vec(),
+            ));
+            assert_eq!(evaluate(either, &both), Truth::False, "{either}");
+        }
+        // A positive test is unchanged, with or without "either".
+        for present in [
+            "Required if Image Position (Patient) (0020,0032) or Image Orientation (Patient) \
+             (0020,0037) are present.",
+            "Required if either Image Position (Patient) (0020,0032) or Image Orientation \
+             (Patient) (0020,0037) is present.",
+        ] {
+            let one = dataset(&[(tags::IMAGE_POSITION_PATIENT, Vr::Ds, b"0\\0\\0 ")]);
+            assert_eq!(evaluate(present, &one), Truth::True, "{present}");
+            assert_eq!(
+                evaluate(present, &Dataset::new()),
+                Truth::False,
+                "{present}"
+            );
+        }
+    }
+
+    proptest::proptest! {
+        /// Subjects joined by "or" that share "is not present" are the negation of the same
+        /// subjects sharing "is present", whatever is present and whatever the verb's number;
+        /// with "either", the test distributes each way.
+        #[test]
+        fn or_not_present_is_the_negation_of_or_present(
+            present in proptest::collection::vec(proptest::bool::ANY, 3),
+            plural in proptest::bool::ANY,
+        ) {
+            // Covers: REQ-VAL-0003
+            let subjects = "Image Laterality (0020,0062) or Frame Laterality (0020,9072) or \
+                            Measurement Laterality (0024,0113)";
+            let verb = if plural { "are" } else { "is" };
+            let positive = format!("Required if {subjects} {verb} present.");
+            let negative = format!("Required if {subjects} {verb} not present.");
+            let either = format!("Required if either {subjects} {verb} not present.");
+            let lateralities = [
+                tags::IMAGE_LATERALITY,
+                tags::FRAME_LATERALITY,
+                tags::MEASUREMENT_LATERALITY,
+            ];
+            let elements: Vec<(Tag, Vr, &[u8])> = lateralities
+                .iter()
+                .zip(&present)
+                .filter(|&(_, &present)| present)
+                .map(|(&tag, _)| (tag, Vr::Cs, &b"R "[..]))
+                .collect();
+            let data = dataset(&elements);
+            proptest::prop_assert_eq!(evaluate(&negative, &data), !evaluate(&positive, &data));
+            proptest::prop_assert_eq!(
+                evaluate(&either, &data),
+                Truth::from(present.iter().any(|&present| !present))
+            );
+        }
     }
 
     #[test]
@@ -4191,8 +4340,8 @@ mod tests {
             (("attribute", "item count"), 4),
             (("attribute", "this item"), 2),
             (("attribute", "module"), 1),
-            (("attribute", "and"), 117),
-            (("attribute", "or"), 27),
+            (("attribute", "and"), 118),
+            (("attribute", "or"), 26),
             (("attribute", "partly and"), 19),
             (("attribute", "partly or"), 28),
             (("attribute", "unknown"), 471),
