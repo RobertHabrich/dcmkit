@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Read as _;
+use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -29,7 +30,8 @@ use crate::check::{self, Outcome};
 use crate::interop::Sink;
 use crate::manifest::{Class, Entry, Expect, Manifest, ParseExpect, ReadMode, SCHEMA};
 use crate::{
-    Checks, Cli, State, Tally, TestOptions, check_entry, fetch, json_trip, roundtrip, validate,
+    Checks, Cli, State, Step, Tally, TestOptions, check_entry, fetch, json_trip, roundtrip,
+    validate,
 };
 
 /// The environment variable that names the collection's folder when `--local` is given.
@@ -138,6 +140,10 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 struct FileResult {
     problems: Vec<String>,
     lines: Vec<String>,
+    /// What each check made of the file, for `--readable`.
+    trace: Vec<Step>,
+    /// Of the file, where it read.
+    transfer_syntax: Option<String>,
     /// Absent where the file could not be checked: unreadable, or changed.
     tally: Option<Tally>,
 }
@@ -146,6 +152,8 @@ fn check_one(dir: &Path, entry: &Entry, options: &TestOptions, checks: &Checks) 
     let unchecked = |problem: String| FileResult {
         problems: vec![problem],
         lines: Vec::new(),
+        trace: Vec::new(),
+        transfer_syntax: None,
         tally: None,
     };
     let path = dir.join(&entry.path);
@@ -161,7 +169,10 @@ fn check_one(dir: &Path, entry: &Entry, options: &TestOptions, checks: &Checks) 
             entry.sha256
         ));
     }
-    let mut state = State::default();
+    let mut state = State {
+        record: true,
+        ..State::default()
+    };
     let mut lines = Vec::new();
     let problems = guarded(|| {
         check_entry(
@@ -169,9 +180,13 @@ fn check_one(dir: &Path, entry: &Entry, options: &TestOptions, checks: &Checks) 
         )
     })
     .unwrap_or_else(|panic| vec![panic]);
+    let trace = std::mem::take(&mut state.trace);
+    let transfer_syntax = state.transfer_syntax.take();
     FileResult {
         problems,
         lines,
+        trace,
+        transfer_syntax,
         tally: Some(state.into_tally()),
     }
 }
@@ -183,6 +198,22 @@ struct Run {
     unreviewed: Vec<String>,
     /// The report's lines, under `--report`, in the manifest's order.
     lines: Vec<String>,
+    /// Every entry checked, in the manifest's order, for `--readable`.
+    details: Vec<Detail>,
+}
+
+/// What a run found of one file, as the readable report shows it.
+struct Detail {
+    id: String,
+    class: Class,
+    reviewed: bool,
+    /// The manifest's `note`.
+    note: Option<String>,
+    transfer_syntax: Option<String>,
+    /// All the problems of the file, which the checks' steps divide, or alone where it could not
+    /// be checked (unreadable, changed).
+    problems: Vec<String>,
+    steps: Vec<Step>,
 }
 
 /// Checks the entries of `manifest` that the command line selects, in parallel.
@@ -202,6 +233,7 @@ fn run(
         checked: entries.len(),
         failures: Vec::new(),
         lines: Vec::new(),
+        details: Vec::new(),
         unreviewed: entries
             .iter()
             .filter(|entry| !entry.reviewed)
@@ -210,6 +242,15 @@ fn run(
     };
     for (entry, result) in entries.iter().zip(results) {
         run.lines.extend(result.lines);
+        run.details.push(Detail {
+            id: entry.id.clone(),
+            class: entry.class,
+            reviewed: entry.reviewed,
+            note: entry.note.clone(),
+            transfer_syntax: result.transfer_syntax,
+            problems: result.problems.clone(),
+            steps: result.trace,
+        });
         if let Some(files) = result.tally {
             tally.merge(files);
         }
@@ -249,41 +290,228 @@ per file:"
         }
         println!();
     }
+    // `--report` does not compare with the manifest, so what `--readable` shows of a report run
+    // comes from a second, comparing pass.
+    let second = (cli.flag("--readable") && options.report)
+        .then(|| self::run(dir, &manifest, cli, &options.comparing(), checks).0);
+    let readable = cli.flag("--readable").then(|| Readable {
+        details: &second.as_ref().unwrap_or(&run).details,
+        all: options.report,
+    });
+    conclude(
+        &run,
+        readable,
+        options.report,
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    )
+}
+
+/// What the readable report lists.
+struct Readable<'a> {
+    details: &'a [Detail],
+    /// Every file with its checks, not only counts of those that passed (`--readable --report`).
+    all: bool,
+}
+
+/// The end of a run: the entries not yet reviewed, the failures and the verdict, and last the
+/// readable report, so that it is what is left on the screen.
+fn conclude(
+    run: &Run,
+    readable: Option<Readable<'_>>,
+    report: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> ExitCode {
+    // Nothing to do where a stream is gone: the verdict is the exit status.
+    let _ = write_conclusion(run, readable, report, out, err);
+    if run.failures.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn write_conclusion(
+    run: &Run,
+    readable: Option<Readable<'_>>,
+    report: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> std::io::Result<()> {
     if !run.unreviewed.is_empty() {
-        println!(
+        writeln!(
+            out,
             "{} entries not yet reviewed (reviewed = false): their expectations record what the \
              library did when they were scanned, not what the standard says; review each against \
              PS3.x, set `class`, write a `note`, file genuine faults and link them with \
              `issue = N`, then remove the key",
             run.unreviewed.len()
-        );
-        let shown = if options.report {
-            run.unreviewed.len()
-        } else {
-            10
-        };
+        )?;
+        let shown = if report { run.unreviewed.len() } else { 10 };
         for id in run.unreviewed.iter().take(shown) {
-            println!("  {id}");
+            writeln!(out, "  {id}")?;
         }
         if run.unreviewed.len() > shown {
-            println!(
+            writeln!(
+                out,
                 "  ... {} more (--report lists them all)",
                 run.unreviewed.len() - shown
-            );
+            )?;
         }
     }
     if run.failures.is_empty() {
-        println!("corpus OK: {} file(s)", run.checked);
-        ExitCode::SUCCESS
+        writeln!(out, "corpus OK: {} file(s)", run.checked)?;
     } else {
-        eprintln!("\ncorpus failures ({}):", run.failures.len());
+        writeln!(err, "\ncorpus failures ({}):", run.failures.len())?;
         for (id, problems) in &run.failures {
-            eprintln!("  {id}");
+            writeln!(err, "  {id}")?;
             for problem in problems {
-                eprintln!("    - {problem}");
+                writeln!(err, "    - {problem}")?;
             }
         }
-        ExitCode::FAILURE
+    }
+    if let Some(readable) = readable {
+        // Both streams are flushed first, so that the section is last wherever they go.
+        err.flush()?;
+        out.flush()?;
+        write!(out, "{}", readable_report(readable.details, readable.all))?;
+        out.flush()?;
+    }
+    Ok(())
+}
+
+/// How many characters of one problem the readable report shows.
+const PROBLEM_WIDTH: usize = 240;
+
+/// `text` on one line, cut to `limit` characters.
+fn short(text: &str, limit: usize) -> String {
+    let line = text
+        .split('\n')
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join(" | ");
+    if line.chars().count() <= limit {
+        return line;
+    }
+    let mut cut: String = line.chars().take(limit).collect();
+    cut.push_str("...");
+    cut
+}
+
+/// The files of a run, those that need attention first: failures, then those not yet reviewed
+/// (labeled checks for each), then those that passed, as counts by transfer syntax, or each with
+/// its checks where `all`.
+fn readable_report(details: &[Detail], all: bool) -> String {
+    let failed: Vec<&Detail> = details.iter().filter(|d| !d.problems.is_empty()).collect();
+    let unreviewed: Vec<&Detail> = details
+        .iter()
+        .filter(|d| d.problems.is_empty() && !d.reviewed)
+        .collect();
+    let passed: Vec<&Detail> = details
+        .iter()
+        .filter(|d| d.problems.is_empty() && d.reviewed)
+        .collect();
+    let mut text = format!(
+        "\n=== readable report: {} file(s): {} failed, {} not yet reviewed, {} passed ===\n",
+        details.len(),
+        failed.len(),
+        unreviewed.len(),
+        passed.len()
+    );
+    for (label, group) in [("FAILED", &failed), ("NOT YET REVIEWED", &unreviewed)] {
+        for detail in group {
+            file_block(&mut text, label, detail);
+        }
+    }
+    if all {
+        for detail in &passed {
+            file_block(&mut text, "PASSED", detail);
+        }
+    } else if !passed.is_empty() {
+        let mut by_syntax: BTreeMap<&str, usize> = BTreeMap::new();
+        for detail in &passed {
+            *by_syntax
+                .entry(detail.transfer_syntax.as_deref().unwrap_or("not read"))
+                .or_default() += 1;
+        }
+        let _ = writeln!(
+            text,
+            "\nPASSED: {} file(s), every check as the manifest expects (--report lists them):",
+            passed.len()
+        );
+        for (syntax, count) in by_syntax {
+            let _ = writeln!(text, "  {count:>6}  {syntax}");
+        }
+    }
+    text
+}
+
+/// One file: its id, class and transfer syntax, the note, then a line for each check.
+fn file_block(text: &mut String, label: &str, detail: &Detail) {
+    let class = match detail.class {
+        Class::Good => "good",
+        Class::Bad => "bad",
+    };
+    let _ = writeln!(
+        text,
+        "\n{label}  {}\n  class {class}, transfer syntax {}",
+        detail.id,
+        detail
+            .transfer_syntax
+            .as_deref()
+            .unwrap_or("none (not read)")
+    );
+    if let Some(note) = detail.note.as_deref().filter(|_| label != "PASSED") {
+        let _ = writeln!(text, "  note: {}", short(note, PROBLEM_WIDTH));
+    }
+    if detail.steps.is_empty() {
+        // Not checked: unreadable or changed.
+        for problem in &detail.problems {
+            let _ = writeln!(text, "  {:<18} {}", "file", short(problem, PROBLEM_WIDTH));
+        }
+    }
+    for step in &detail.steps {
+        match step.problems.as_slice() {
+            [] => {
+                let ok = if step.recorded {
+                    "ok (as recorded)"
+                } else {
+                    "ok"
+                };
+                let _ = match &step.detail {
+                    Some(detail) => writeln!(
+                        text,
+                        "  {:<18} {ok}: {}",
+                        step.check,
+                        short(detail, PROBLEM_WIDTH)
+                    ),
+                    None => writeln!(text, "  {:<18} {ok}", step.check),
+                };
+            }
+            problems => {
+                for (index, problem) in problems.iter().enumerate() {
+                    let label = if index == 0 { step.check } else { "" };
+                    let _ = writeln!(
+                        text,
+                        "  {label:<18} FAILED: {}",
+                        short(problem, PROBLEM_WIDTH)
+                    );
+                }
+            }
+        }
+    }
+    // Problems no step claims (a panic, say) are not lost.
+    let claimed: usize = detail.steps.iter().map(|s| s.problems.len()).sum();
+    if !detail.steps.is_empty() {
+        for problem in detail.problems.iter().skip(claimed) {
+            let _ = writeln!(
+                text,
+                "  {:<18} FAILED: {}",
+                "other",
+                short(problem, PROBLEM_WIDTH)
+            );
+        }
     }
 }
 
@@ -849,6 +1077,146 @@ mod tests {
                 .any(|(id, p)| id == "notes.txt" && p[0].contains("cannot read")),
             "{:?}",
             run.failures
+        );
+    }
+
+    /// A collection with one failing file, one not yet reviewed and two that pass.
+    fn mixed(name: &str) -> (Folder, super::Run) {
+        let folder = collection(name);
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let wrong = folder
+            .manifest()
+            .replacen("error = \"", "error = \"Bogus", 1);
+        let mut manifest = Manifest::parse(&wrong, true).expect("valid");
+        for entry in &mut manifest.files {
+            if entry.path != "sub/b.noextension" {
+                entry.reviewed = true;
+            }
+            if entry.path == "notes.txt" {
+                entry.note = Some("a note\nover two lines".to_owned());
+            }
+        }
+        let (run, _) = run_again(&folder.0, &manifest);
+        (folder, run)
+    }
+
+    /// What `conclude` writes, the two streams into one, in the order written.
+    fn concluded(run: &super::Run, readable: Option<super::Readable<'_>>) -> String {
+        struct Both<'a>(&'a std::cell::RefCell<Vec<u8>>);
+        impl std::io::Write for Both<'_> {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.borrow_mut().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let buffer = std::cell::RefCell::new(Vec::new());
+        super::conclude(run, readable, false, &mut Both(&buffer), &mut Both(&buffer));
+        String::from_utf8(buffer.into_inner()).expect("text")
+    }
+
+    #[test]
+    fn the_readable_report_ends_the_run_with_failures_first_and_labeled_checks() {
+        let (_folder, run) = mixed("readable");
+        let text = concluded(
+            &run,
+            Some(super::Readable {
+                details: &run.details,
+                all: false,
+            }),
+        );
+        let at = |needle: &str| {
+            text.find(needle)
+                .unwrap_or_else(|| panic!("{needle:?} in {text}"))
+        };
+        // After the failures, which come after the not-yet-reviewed list.
+        assert!(at("not yet reviewed (reviewed = false)") < at("corpus failures (1)"));
+        assert!(at("corpus failures (1)") < at("=== readable report: 4 file(s)"));
+        let failed = at("FAILED  notes.txt");
+        let unreviewed = at("NOT YET REVIEWED  sub/b.noextension");
+        let passed = at("PASSED: 2 file(s)");
+        assert!(at("=== readable report") < failed && failed < unreviewed && unreviewed < passed);
+        // Labeled checks, with what was expected, for the failing file.
+        let block = &text[failed..unreviewed];
+        assert!(
+            block.contains("FAILED: parse: expected error Bogus"),
+            "{block}"
+        );
+        assert!(block.contains("validate"), "{block}");
+        // And for the one to review.
+        let block = &text[unreviewed..passed];
+        assert!(
+            block.contains("class good, transfer syntax ExplicitVRLittleEndian"),
+            "{block}"
+        );
+        assert!(block.contains("parse") && block.contains("ok: reads, 0 conformance warnings"));
+        assert!(
+            block.contains("round trip") && block.contains("DICOM JSON"),
+            "{block}"
+        );
+        // Passed files are counts by transfer syntax, not blocks.
+        assert!(text[passed..].contains("ExplicitVRLittleEndian"), "{text}");
+        assert!(!text.contains("PASSED  a.dcm"));
+        // Without the option, the output is the same but for the appended section.
+        let plain = concluded(&run, None);
+        assert!(!plain.contains("readable report"));
+        assert_eq!(
+            text.strip_prefix(plain.as_str())
+                .map(|rest| rest.starts_with("\n=== readable report")),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn the_readable_report_lists_every_file_when_asked_and_shortens_what_is_long() {
+        let (_folder, run) = mixed("readable-all");
+        let text = super::readable_report(&run.details, true);
+        assert!(text.contains("PASSED  a.dcm"), "{text}");
+        assert!(text.contains("note: a note | over two lines"), "{text}");
+        assert!(text.contains("PASSED  c.raw"), "{text}");
+        assert!(text.contains("FAILED  notes.txt"), "{text}");
+        assert!(!text.contains("every check as the manifest expects"));
+        let long = super::short(&"é\nx".repeat(400), 20);
+        assert_eq!(long.chars().count(), 23, "{long}");
+        assert!(long.ends_with("..."));
+    }
+
+    #[test]
+    fn a_state_that_does_not_record_keeps_no_steps() {
+        let folder = collection("no-trace");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let manifest = Manifest::parse(&folder.manifest(), true).expect("valid");
+        let entry = &manifest.files[0];
+        let path = folder.0.join(&entry.path);
+        let bytes = std::fs::read(&path).expect("read");
+        let mut state = crate::State::default();
+        crate::check_entry(
+            entry,
+            &path,
+            &bytes,
+            &options(),
+            &checks(),
+            &mut state,
+            None,
+            &mut Vec::new(),
+        );
+        assert!(state.trace.is_empty());
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_checked_is_shown_with_its_reason() {
+        let folder = collection("readable-changed");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let manifest = Manifest::parse(&folder.manifest(), true).expect("valid");
+        folder.write("a.dcm", &part10("Doe^Other"));
+        let (run, _) = run_again(&folder.0, &manifest);
+        let text = super::readable_report(&run.details, false);
+        assert!(text.contains("FAILED  a.dcm"), "{text}");
+        assert!(
+            text.contains("file  ") && text.contains("not the one listed"),
+            "{text}"
         );
     }
 
