@@ -12,8 +12,10 @@
 //! - **Macros** — every table an "Include Table …" row references (PS3.3 §5.4), read the same
 //!   way; a module's table that is also included is generated once.
 //! - **Attributes** — tag, type 1/1C/2/2C/3 (PS3.5 §7.4), the condition of a 1C/2C attribute
-//!   (from the first sentence of its description that starts "Required", "Shall be present", …),
-//!   and the nesting of a sequence's items from the `>` prefixes (PS3.3 §5.2).
+//!   (from the first sentence of its description that starts "Required", "Shall be present", …,
+//!   or, where there is none, from the first of the other wordings of
+//!   [`OTHER_CONDITION_STARTS`]), and the nesting of a sequence's items from the `>` prefixes
+//!   (PS3.3 §5.2).
 //! - **Inclusions** — the table an "Include Table …" row references, with the condition the
 //!   inclusion is under, if any: the words from `if` on after the table reference in the row's
 //!   first cell ("if and only if Value Type (0040,A040) is NUM.", Table C.17-5), else the
@@ -90,6 +92,34 @@ const CONDITION_STARTS: &[&str] = &[
     "Shall be present",
     "Shall not be present",
     "Shall only be present",
+];
+/// How the condition of a type 1C or 2C attribute starts where its description words it
+/// otherwise than [`CONDITION_STARTS`] has it, which are looked for first: the start of the
+/// sentence, and the words that sentence holds, one of them (none: the start alone).
+/// - "Either one or both of Text Object Sequence (0070,0008) or Graphic Object Sequence
+///   (0070,0009) are required." (PS3.3 Table C.10-5);
+/// - "Mutually exclusive with Concept Name Code Sequence (0040,A043)." (Table C.10-11);
+/// - "May be present if Number of Surfaces (0066,0001) is present in the Instance referenced
+///   …" (Table C.29.3-1), a condition that states no requirement;
+/// - "If required by treatment delivery device, shall be present for first Item of Control
+///   Point Sequence (300A,0111). …" (Tables C.8-50, C.8-57);
+/// - "When the Directory Record does not reference any SOP Instance this Attribute shall not be
+///   present." (Table F.3-3).
+const OTHER_CONDITION_STARTS: &[(&str, &[&str])] = &[
+    ("Either one or both of ", &[" are required", " is required"]),
+    ("Mutually exclusive with ", &[]),
+    ("May be present if ", &[]),
+    (
+        "If required by ",
+        &["shall be present", "shall not be present"],
+    ),
+    (
+        "When ",
+        &[
+            "this Attribute shall be present",
+            "this Attribute shall not be present",
+        ],
+    ),
 ];
 /// How the condition of an inclusion starts in the row's description (PS3.3 §5.4): as one of an
 /// attribute does ("Required if Graphic Filled (0070,0024) equals Y.", Table C.10-5), or
@@ -475,7 +505,6 @@ enum Kind {
     ValuesSectionUnreferenced,
     UsageWithoutCondition,
     ConditionNotFound,
-    ConditionUnfinished,
     IncludeTypeSpecialized,
     IncludeConditionInlined,
     PlacementUnread,
@@ -565,9 +594,6 @@ impl Kind {
             Kind::ConditionNotFound => {
                 "Type 1C or 2C attributes whose condition was not found in the description: kept, \
                  condition None"
-            }
-            Kind::ConditionUnfinished => {
-                "Conditions that do not end with a full stop, and may be cut off: kept as read"
             }
             Kind::IncludeTypeSpecialized => {
                 "Attribute types specialized in an inclusion's description (\"in this Module, \
@@ -1574,10 +1600,6 @@ impl<'a, 'input> Generator<'a, 'input> {
             (Some(row), Some(description)) => Some(format!("{row} {description}")),
             (row, description) => row.or(description),
         };
-        if let Some(c) = condition.as_ref().filter(|c| !c.ends_with('.')) {
-            let name = texts.first().map(String::as_str).unwrap_or_default();
-            self.find(Kind::ConditionUnfinished, place, format!("{name} | {c}"));
-        }
         if texts
             .get(1..)
             .unwrap_or_default()
@@ -1610,13 +1632,8 @@ impl<'a, 'input> Generator<'a, 'input> {
         };
         let condition = if kind.ends_with('C') {
             let condition = self.condition(cells[3]);
-            match &condition {
-                None => self.find(Kind::ConditionNotFound, place, row_text),
-                Some(c) if !c.ends_with('.') => {
-                    let what = format!("{} | {c}", texts[0]);
-                    self.find(Kind::ConditionUnfinished, place, what);
-                }
-                Some(_) => {}
+            if condition.is_none() {
+                self.find(Kind::ConditionNotFound, place, row_text);
             }
             condition
         } else {
@@ -1864,20 +1881,43 @@ impl<'a, 'input> Generator<'a, 'input> {
     /// - each paragraph that starts one of [`CONDITION_STARTS`] or [`CONDITION_CONTINUATIONS`]
     ///   ("May be present otherwise.").
     ///
+    /// A description with no sentence of [`CONDITION_STARTS`] may word its condition otherwise: it
+    /// is then read in the same way from the first sentence of [`OTHER_CONDITION_STARTS`]
+    /// ([`find_other_condition_start`]).
+    ///
     /// A colon right before a list of Defined Terms or Enumerated Values (a `variablelist`)
     /// introduces those, not more of the condition ("Required if … is 3D_RENDERING:", Table
     /// C.23.3-1): the condition ends there, with a full stop.
     fn condition(&self, description: Node<'_, '_>) -> Option<String> {
         self.condition_from(description, CONDITION_STARTS)
+            .or_else(|| {
+                self.condition_found(description, find_other_condition_start, CONDITION_STARTS)
+            })
     }
 
     /// The condition in `description` as [`Generator::condition`] reads it, the sentence it
     /// starts with being one of `starts`.
     fn condition_from(&self, description: Node<'_, '_>, starts: &[&str]) -> Option<String> {
+        self.condition_found(
+            description,
+            |text| find_condition_start(text, starts),
+            starts,
+        )
+    }
+
+    /// The condition in `description` as [`Generator::condition`] reads it, from the first
+    /// paragraph where `find` finds its start, with the paragraphs after it that start one of
+    /// `starts` or [`CONDITION_CONTINUATIONS`].
+    fn condition_found(
+        &self,
+        description: Node<'_, '_>,
+        find: impl Fn(&str) -> Option<usize>,
+        starts: &[&str],
+    ) -> Option<String> {
         let blocks: Vec<Node<'_, '_>> = description.children().filter(Node::is_element).collect();
         let (index, start) = blocks.iter().enumerate().find_map(|(i, b)| {
             b.has_tag_name("para")
-                .then(|| find_condition_start(&self.text(*b), starts).map(|s| (i, s)))
+                .then(|| find(&self.text(*b)).map(|s| (i, s)))
                 .flatten()
         })?;
         let mut condition = self.text(blocks[index])[start..].to_owned();
@@ -2614,7 +2654,7 @@ fn includes(items: &[Item]) -> Vec<String> {
 
 /// Whether a condition stops mid-sentence: at a colon or comma, or after a word that needs more
 /// ("is", "if", "and", …). One that merely lacks its full stop ("… is PDR. See Section
-/// C.8.8.22.1") is complete; [`Kind::ConditionUnfinished`] lists it.
+/// C.8.8.22.1", Table C.8-58) is complete: a condition runs to the end of its paragraph.
 fn is_unfinished(condition: &str) -> bool {
     const OPEN_WORDS: &[&str] = &["is", "are", "if", "and", "or", "of", "equals", "the", "to"];
     condition.ends_with([':', ',', ';'])
@@ -2807,6 +2847,24 @@ fn find_condition_start(paragraph: &str, starts: &[&str]) -> Option<usize> {
                 .filter(|&i| i == 0 || paragraph[..i].ends_with(". "))
         })
         .min()
+}
+
+/// Where a condition worded otherwise ([`OTHER_CONDITION_STARTS`]) starts in a paragraph: at the
+/// start of a sentence that starts one of those forms and, up to its full stop, holds one of the
+/// form's words.
+fn find_other_condition_start(paragraph: &str) -> Option<usize> {
+    let mut starts = std::iter::once(0).chain(paragraph.match_indices(". ").map(|(i, _)| i + 2));
+    starts.find(|&i| {
+        let sentence = paragraph.get(i..).unwrap_or_default();
+        let sentence = sentence
+            .find(". ")
+            .and_then(|end| sentence.get(..end))
+            .unwrap_or(sentence);
+        OTHER_CONDITION_STARTS.iter().any(|(start, words)| {
+            sentence.starts_with(start)
+                && (words.is_empty() || words.iter().any(|w| sentence.contains(w)))
+        })
+    })
 }
 
 fn olink_label(doc: &str, ptr: &str) -> String {
@@ -3169,11 +3227,11 @@ mod tests {
 
     use super::{
         AnyItem, AnyRow, CONDITION_STARTS, Generator, INCLUDE_CONDITION_STARTS, Item, Kind,
-        ListTitle, Table, TermForm, UsageInfo, ValueList, any_row, find_condition_start, find_tags,
-        grid, ident, include_condition, includes, is_conditional_lead, is_functional_group_include,
-        is_include, is_plain_term, lead_position, list_scope, merge_lists, olink_label,
-        parse_integer_term, parse_list_title, parse_real_term, placement, quote, section_names,
-        selected_by, specializes_type,
+        ListTitle, Table, TermForm, UsageInfo, ValueList, any_row, find_condition_start,
+        find_other_condition_start, find_tags, grid, ident, include_condition, includes,
+        is_conditional_lead, is_functional_group_include, is_include, is_plain_term, lead_position,
+        list_scope, merge_lists, olink_label, parse_integer_term, parse_list_title,
+        parse_real_term, placement, quote, section_names, selected_by, specializes_type,
     };
 
     /// An unconditional inclusion of the table `id`.
@@ -3757,9 +3815,95 @@ mod tests {
             generator.condition(doc.root_element()).as_deref(),
             Some("Required if A is present. Required if B is present. May be present otherwise.")
         );
-        let none =
-            Document::parse("<td><para>Mutually exclusive with X.</para></td>").expect("XML");
+        let none = Document::parse("<td><para>Mutually exclusive in words of no form.</para></td>")
+            .expect("XML");
         assert_eq!(generator.condition(none.root_element()), None);
+    }
+
+    /// A condition worded otherwise than "Required …" or "Shall … be present …" is read from the
+    /// sentence of its form (PS3.3 Tables C.8-50, C.10-5, C.10-11, C.29.3-1, F.3-3).
+    #[test]
+    fn extracts_conditions_worded_otherwise() {
+        let cases = [
+            (
+                "<td><para>Sequence that describes a text annotation.</para>\
+                 <para>One or more Items shall be included in this Sequence.</para>\
+                 <para>Either one or both of A (0070,0008) or B (0070,0009) are required.</para>\
+                 </td>",
+                "Either one or both of A (0070,0008) or B (0070,0009) are required.",
+            ),
+            (
+                "<td><para>Text Observation Value (annotation).</para>\
+                 <para>Mutually exclusive with B (0040,A043).</para></td>",
+                "Mutually exclusive with B (0040,A043).",
+            ),
+            (
+                "<td><para>3D inter-component Matching Point. May be present if A (0066,0001) is \
+                 present in the Instance referenced.</para><para>See Section C.29.3.1.1.1</para>\
+                 </td>",
+                "May be present if A (0066,0001) is present in the Instance referenced.",
+            ),
+            (
+                "<td><para>Table Top Pitch Angle, i.e., the rotation (degrees). If required by \
+                 treatment delivery device, shall be present for first Item of C (300A,0111). \
+                 See Section C.8.8.14.12.</para></td>",
+                "If required by treatment delivery device, shall be present for first Item of C \
+                 (300A,0111). See Section C.8.8.14.12.",
+            ),
+            (
+                "<td><para>A File ID.</para><note><para>A note.</para></note>\
+                 <para>All referenced Files shall be within the File-set. When the Directory \
+                 Record does not reference any SOP Instance this Attribute shall not be \
+                 present.</para></td>",
+                "When the Directory Record does not reference any SOP Instance this Attribute \
+                 shall not be present.",
+            ),
+        ];
+        for (xml, expected) in cases {
+            let doc = Document::parse(xml).expect("XML");
+            let generator = Generator::new(&doc);
+            assert_eq!(
+                generator.condition(doc.root_element()).as_deref(),
+                Some(expected),
+                "{xml}"
+            );
+        }
+    }
+
+    /// A form worded otherwise is read only where its sentence holds the form's words, only for
+    /// an attribute, and never in place of a condition of [`CONDITION_STARTS`].
+    #[test]
+    fn conditions_worded_otherwise_need_their_words_and_yield_to_the_usual_ones() {
+        for paragraph in [
+            "When viewing the table along the X-axis, the direction.",
+            "If required by the device, the angle.",
+            "Either one or both of A or B may be sent.",
+            "The Value. When the plan is X shall be the Y.",
+            "When X is Y, Z (0008,0016) shall be present.",
+        ] {
+            assert_eq!(find_other_condition_start(paragraph), None, "{paragraph}");
+        }
+        assert_eq!(
+            find_other_condition_start("The rest. When X is Y this Attribute shall be present."),
+            Some(10)
+        );
+
+        let xml = "<td><para>Mutually exclusive with B (0040,A043).</para>\
+                   <para>Required if C (0040,A040) is CODE.</para></td>";
+        let doc = Document::parse(xml).expect("XML");
+        let generator = Generator::new(&doc);
+        assert_eq!(
+            generator.condition(doc.root_element()).as_deref(),
+            Some("Required if C (0040,A040) is CODE.")
+        );
+        // An inclusion's condition does not start so.
+        let xml = "<td><para>Mutually exclusive with B (0040,A043).</para></td>";
+        let doc = Document::parse(xml).expect("XML");
+        let generator = Generator::new(&doc);
+        assert_eq!(
+            generator.condition_from(doc.root_element(), INCLUDE_CONDITION_STARTS),
+            None
+        );
     }
 
     /// An unfinished condition goes on into the list or paragraph after it (Tables C.7-11a,
