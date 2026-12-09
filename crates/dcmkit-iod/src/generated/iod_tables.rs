@@ -6,7 +6,7 @@ use dcmkit_dictionary::{tags, uids};
 
 use crate::AttributeType::{One, OneC, Three, Two, TwoC};
 use crate::ValueKind::{Defined, Enumerated};
-use crate::{Attribute, Entry, Inclusion, Iod, Macro, Module, ModuleUse, Usage, ValueSet};
+use crate::{Attribute, Entry, FunctionalGroupUse, Inclusion, Iod, Macro, Module, ModuleUse, Placement, Usage, ValueSet};
 
 // Table 10-1 "Person Identification Macro Attributes" (Section 10.1).
 static ENTRIES_10_1: [Entry; 9] = [
@@ -4328,6 +4328,31 @@ static ENTRIES_C_36_2_4_1_1: [Entry; 3] = [
 ];
 static MACRO_C_36_2_4_1_1: Macro = Macro { name: "RT Projection Imaging Request Geometry Macro", section: "C.36.2.4.1", table: "C.36.2.4.1-1", entries: &ENTRIES_C_36_2_4_1_1 };
 
+// Table C.36.2.4.10-1 "RT Image Frame Radiation Acquisition Parameters Macro Attributes" (Section C.36.2.4.10).
+static ENTRIES_C_36_2_4_10_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RT_IMAGE_FRAME_RADIATION_ACQUISITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RT_IMAGE_FRAMEK_V_RADIATION_ACQUISITION_SEQUENCE, kind: OneC, condition: Some("Required if RT Image Frame MV Radiation Acquisition Sequence (3002,010B) is not present."), values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_C_36_2_4_6_1, condition: None }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::RT_IMAGE_FRAME_MV_RADIATION_ACQUISITION_SEQUENCE, kind: OneC, condition: Some("Required if RT Image Frame kV Radiation Acquisition Sequence (3002,010A) is not present."), values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_C_36_2_4_7_1, condition: None }),
+        ] }),
+    ] }),
+];
+static MACRO_C_36_2_4_10_1: Macro = Macro { name: "RT Image Frame Radiation Acquisition Parameters Macro", section: "C.36.2.4.10", table: "C.36.2.4.10-1", entries: &ENTRIES_C_36_2_4_10_1 };
+
+// Table C.36.2.4.11-1 "RT Image Frame Context Macro Attributes" (Section C.36.2.4.11).
+static ENTRIES_C_36_2_4_11_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RT_IMAGE_FRAME_CONTEXT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RT_IMAGE_SCOPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_C_36_2_3_3_1, condition: None }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::RT_RADIATION_SET_DELIVERY_NUMBER, kind: OneC, condition: Some("Required if the Frame is related to a specific Fraction."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CLINICAL_FRACTION_NUMBER, kind: OneC, condition: Some("Required if the Frame is related to a specific Fraction."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_36_2_4_11_1: Macro = Macro { name: "RT Image Frame Context Macro", section: "C.36.2.4.11", table: "C.36.2.4.11-1", entries: &ENTRIES_C_36_2_4_11_1 };
+
 // Table C.36.2.4.12-1 "RT Equipment Mapping and Plan Reference Macro Attributes" (Section C.36.2.4.12).
 static ENTRIES_C_36_2_4_12_1: [Entry; 6] = [
     Entry::Attribute(Attribute { tag: tags::EQUIPMENT_FRAME_OF_REFERENCE_UID, kind: OneC, condition: Some("Required if either Imaging Equipment to Treatment Delivery Device Relationship Sequence (300A,07A1) or Patient to Equipment Relationship Sequence (300A,07A0) is present."), items: &[], values: &[] }),
@@ -4466,6 +4491,24 @@ static ENTRIES_C_36_2_4_7_1: [Entry; 6] = [
     ] }),
 ];
 static MACRO_C_36_2_4_7_1: Macro = Macro { name: "MV Radiation Image Acquisition Parameters Macro", section: "C.36.2.4.7", table: "C.36.2.4.7-1", entries: &ENTRIES_C_36_2_4_7_1 };
+
+// Table C.36.2.4.8-1 "RT Image Frame General Content Macro Attributes" (Section C.36.2.4.8).
+static ENTRIES_C_36_2_4_8_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RT_IMAGE_FRAME_GENERAL_CONTENT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: Some(3), terms: &["PLANNED", "TREATMENT", "SIMULATION"] }, ValueSet { kind: Defined, position: Some(4), terms: &["IMAGE", "PORTFILM", "DOSE", "FLUENCE"] }, ValueSet { kind: Defined, position: Some(5), terms: &["PREDICTED", "ACQUIRED", "REF_MATCHING"] }] }),
+        Entry::Attribute(Attribute { tag: tags::REFERENCED_TREATMENT_POSITION_INDEX, kind: OneC, condition: Some("Required if the Treatment Position Sequence (300A,063F) is present and the current Frame was acquired at a position specified in an Item of this Sequence."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::START_CUMULATIVE_METERSET, kind: TwoC, condition: Some("Required if the image was acquired while therapeutic radiation was applied. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_36_2_4_8_1: Macro = Macro { name: "RT Image Frame General Content Macro", section: "C.36.2.4.8", table: "C.36.2.4.8-1", entries: &ENTRIES_C_36_2_4_8_1 };
+
+// Table C.36.2.4.9-1 "RT Image Frame Imaging Device Position Macro Attributes" (Section C.36.2.4.9).
+static ENTRIES_C_36_2_4_9_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RT_IMAGE_FRAME_IMAGING_DEVICE_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_C_36_2_4_2_1, condition: None }),
+    ] }),
+];
+static MACRO_C_36_2_4_9_1: Macro = Macro { name: "RT Image Frame Imaging Device Position Macro", section: "C.36.2.4.9", table: "C.36.2.4.9-1", entries: &ENTRIES_C_36_2_4_9_1 };
 
 // Table C.36.2.5.1-1 "RT Dose Calculation Model Macro Attributes" (Section C.36.2.5.1).
 static ENTRIES_C_36_2_5_1_1: [Entry; 4] = [
@@ -6027,6 +6070,17 @@ static ENTRIES_C_7_11_1_1: [Entry; 3] = [
     Entry::Attribute(Attribute { tag: tags::PYRAMID_DESCRIPTION, kind: Three, condition: None, items: &[], values: &[] }),
 ];
 
+// Table C.7.16-13 "Contrast/Bolus Usage Macro Attributes" (Section C.7.6.16.2.12).
+static ENTRIES_C_7_16_13: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CONTRAST_BOLUS_USAGE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::CONTRAST_BOLUS_AGENT_NUMBER, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CONTRAST_BOLUS_AGENT_ADMINISTERED, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::CONTRAST_BOLUS_AGENT_DETECTED, kind: Two, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::CONTRAST_BOLUS_AGENT_PHASE, kind: TwoC, condition: Some("Required if Contrast/Bolus Administration Route Sequence (0018,0014) for the Contrast/Bolus Agent Number (0018,9337) defined in the Contrast/Bolus Agent Sequence (0018,0012) is (47625008, SCT, \"Intravenous route\") or (47625008, SCT, \"Intravenous route\"); may be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["PRE_CONTRAST", "POST_CONTRAST", "IMMEDIATE", "DYNAMIC", "STEADY_STATE", "DELAYED", "ARTERIAL", "CAPILLARY", "VENOUS", "PORTAL_VENOUS"] }] }),
+    ] }),
+];
+static MACRO_C_7_16_13: Macro = Macro { name: "Contrast/Bolus Usage Macro", section: "C.7.6.16.2.12", table: "C.7.16-13", entries: &ENTRIES_C_7_16_13 };
+
 // Table C.7.6.14-1 "Acquisition Context Module Attributes" (Section C.7.6.14).
 static ENTRIES_C_7_6_14_1: [Entry; 2] = [
     Entry::Attribute(Attribute { tag: tags::ACQUISITION_CONTEXT_SEQUENCE, kind: Two, condition: None, values: &[], items: &[
@@ -6061,6 +6115,45 @@ static ENTRIES_C_7_6_16_1: [Entry; 14] = [
     Entry::Attribute(Attribute { tag: tags::ENCAPSULATED_PIXEL_DATA_VALUE_TOTAL_LENGTH, kind: Three, condition: None, items: &[], values: &[] }),
 ];
 
+// Table C.7.6.16-10 "Pixel Value Transformation Macro Attributes" (Section C.7.6.16.2.9).
+static ENTRIES_C_7_6_16_10: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PIXEL_VALUE_TRANSFORMATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RESCALE_INTERCEPT, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RESCALE_SLOPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RESCALE_TYPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["US"] }, ValueSet { kind: Defined, position: None, terms: &["OD", "HU", "US", "MGML", "Z_EFF", "ED", "EDW", "HU_MOD", "PCT"] }] }),
+    ] }),
+];
+static MACRO_C_7_6_16_10: Macro = Macro { name: "Pixel Value Transformation Macro", section: "C.7.6.16.2.9", table: "C.7.6.16-10", entries: &ENTRIES_C_7_6_16_10 };
+
+// Table C.7.6.16-10b "Identity Pixel Value Transformation Macro Attributes" (Section C.7.6.16.2.9b).
+static ENTRIES_C_7_6_16_10B: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PIXEL_VALUE_TRANSFORMATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RESCALE_INTERCEPT, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["0"] }] }),
+        Entry::Attribute(Attribute { tag: tags::RESCALE_SLOPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["1"] }] }),
+        Entry::Attribute(Attribute { tag: tags::RESCALE_TYPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["US"] }, ValueSet { kind: Defined, position: None, terms: &["OD", "HU", "US", "MGML", "Z_EFF", "ED", "EDW", "HU_MOD", "PCT"] }] }),
+    ] }),
+];
+static MACRO_C_7_6_16_10B: Macro = Macro { name: "Identity Pixel Value Transformation Macro", section: "C.7.6.16.2.9b", table: "C.7.6.16-10b", entries: &ENTRIES_C_7_6_16_10B };
+
+// Table C.7.6.16-11 "Frame VOI LUT Macro Attributes" (Section C.7.6.16.2.10).
+static ENTRIES_C_7_6_16_11: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_VOILUT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::WINDOW_CENTER, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::WINDOW_WIDTH, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::WINDOW_CENTER_WIDTH_EXPLANATION, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VOILUT_FUNCTION, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["LINEAR", "LINEAR_EXACT", "SIGMOID"] }] }),
+    ] }),
+];
+static MACRO_C_7_6_16_11: Macro = Macro { name: "Frame VOI LUT Macro", section: "C.7.6.16.2.10", table: "C.7.6.16-11", entries: &ENTRIES_C_7_6_16_11 };
+
+// Table C.7.6.16-11b "Frame VOI LUT with LUT Macro Attributes" (Section C.7.6.16.2.10b).
+static ENTRIES_C_7_6_16_11B: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_VOILUT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_C_11_2B, condition: None }),
+    ] }),
+];
+static MACRO_C_7_6_16_11B: Macro = Macro { name: "Frame VOI LUT with LUT Macro", section: "C.7.6.16.2.10b", table: "C.7.6.16-11b", entries: &ENTRIES_C_7_6_16_11B };
+
 // Table C.7.6.16-12 "Real World Value Mapping Macro Attributes" (Section C.7.6.16.2.11).
 static ENTRIES_C_7_6_16_12: [Entry; 1] = [
     Entry::Attribute(Attribute { tag: tags::REAL_WORLD_VALUE_MAPPING_SEQUENCE, kind: One, condition: None, values: &[], items: &[
@@ -6088,6 +6181,276 @@ static ENTRIES_C_7_6_16_12B: [Entry; 11] = [
     ] }),
 ];
 static MACRO_C_7_6_16_12B: Macro = Macro { name: "Real World Value Mapping Item Macro", section: "C.7.6.16.2.11", table: "C.7.6.16-12b", entries: &ENTRIES_C_7_6_16_12B };
+
+// Table C.7.6.16-14 "Pixel Intensity Relationship LUT Macro Attributes" (Section C.7.6.16.2.13).
+static ENTRIES_C_7_6_16_14: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PIXEL_INTENSITY_RELATIONSHIP_LUT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::LUT_DESCRIPTOR, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::LUT_DATA, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::LUT_FUNCTION, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["TO_LOG", "TO_LINEAR"] }] }),
+    ] }),
+];
+static MACRO_C_7_6_16_14: Macro = Macro { name: "Pixel Intensity Relationship LUT Macro", section: "C.7.6.16.2.13", table: "C.7.6.16-14", entries: &ENTRIES_C_7_6_16_14 };
+
+// Table C.7.6.16-15 "Frame Pixel Shift Macro Attributes" (Section C.7.6.16.2.14).
+static ENTRIES_C_7_6_16_15: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_PIXEL_SHIFT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::SUBTRACTION_ITEM_ID, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::MASK_SUB_PIXEL_SHIFT, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_15: Macro = Macro { name: "Frame Pixel Shift Macro", section: "C.7.6.16.2.14", table: "C.7.6.16-15", entries: &ENTRIES_C_7_6_16_15 };
+
+// Table C.7.6.16-16 "Patient Orientation in Frame Macro Attributes" (Section C.7.6.16.2.15).
+static ENTRIES_C_7_6_16_16: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PATIENT_ORIENTATION_IN_FRAME_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::PATIENT_ORIENTATION, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_16: Macro = Macro { name: "Patient Orientation in Frame Macro", section: "C.7.6.16.2.15", table: "C.7.6.16-16", entries: &ENTRIES_C_7_6_16_16 };
+
+// Table C.7.6.16-17 "Frame Display Shutter Macro Attributes" (Section C.7.6.16.2.16).
+static ENTRIES_C_7_6_16_17: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_DISPLAY_SHUTTER_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_C_7_17A, condition: None }),
+    ] }),
+];
+static MACRO_C_7_6_16_17: Macro = Macro { name: "Frame Display Shutter Macro", section: "C.7.6.16.2.16", table: "C.7.6.16-17", entries: &ENTRIES_C_7_6_16_17 };
+
+// Table C.7.6.16-18 "Respiratory Synchronization Macro Attributes" (Section C.7.6.16.2.17).
+static ENTRIES_C_7_6_16_18: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RESPIRATORY_SYNCHRONIZATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RESPIRATORY_INTERVAL_TIME, kind: OneC, condition: Some("Required if Respiratory Motion Compensation Technique (0018,9170) equals other than NONE or REALTIME and Respiratory Trigger Type (0020,9250) is absent or has a Value of TIME or BOTH."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::NOMINAL_PERCENTAGE_OF_RESPIRATORY_PHASE, kind: OneC, condition: Some("Required if used as a dimension index, may be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::NOMINAL_RESPIRATORY_TRIGGER_DELAY_TIME, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ACTUAL_RESPIRATORY_TRIGGER_DELAY_TIME, kind: OneC, condition: Some("Required if Respiratory Trigger Type (0020,9250) is TIME or BOTH."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::STARTING_RESPIRATORY_AMPLITUDE, kind: OneC, condition: Some("Required if Respiratory Trigger Type (0020,9250) is AMPLITUDE or BOTH."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::STARTING_RESPIRATORY_PHASE, kind: OneC, condition: Some("Required if Starting Respiratory Amplitude (0020,9246) is present."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["INSPIRATION", "MAXIMUM", "EXPIRATION", "MINIMUM"] }] }),
+        Entry::Attribute(Attribute { tag: tags::ENDING_RESPIRATORY_AMPLITUDE, kind: OneC, condition: Some("Required if Respiratory Trigger Type (0020,9250) is AMPLITUDE or BOTH."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ENDING_RESPIRATORY_PHASE, kind: OneC, condition: Some("Required if Ending Respiratory Amplitude (0020,9248) is present."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["INSPIRATION", "MAXIMUM", "EXPIRATION", "MINIMUM"] }] }),
+    ] }),
+];
+static MACRO_C_7_6_16_18: Macro = Macro { name: "Respiratory Synchronization Macro", section: "C.7.6.16.2.17", table: "C.7.6.16-18", entries: &ENTRIES_C_7_6_16_18 };
+
+// Table C.7.6.16-19 "Irradiation Event Identification Macro Attributes" (Section C.7.6.16.2.18).
+static ENTRIES_C_7_6_16_19: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::IRRADIATION_EVENT_IDENTIFICATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::IRRADIATION_EVENT_UID, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_19: Macro = Macro { name: "Irradiation Event Identification Macro", section: "C.7.6.16.2.18", table: "C.7.6.16-19", entries: &ENTRIES_C_7_6_16_19 };
+
+// Table C.7.6.16-2 "Pixel Measures Macro Attributes" (Section C.7.6.16.2.1).
+static ENTRIES_C_7_6_16_2: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PIXEL_MEASURES_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::PIXEL_SPACING, kind: OneC, condition: Some("Required if: Volumetric Properties (0008,9206) is other than DISTORTED or SAMPLED, and Image Type (0008,0008) Value 3 is not LABEL or OVERVIEW, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.66.4\" (Segmentation Storage SOP Class) and Frame of Reference UID (0020,0052) is present, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.4\" (Ophthalmic Tomography Image Storage) and Ophthalmic Volumetric Properties Flag (0022,1622) is YES, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.8\" (Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Storage SOP Class), or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.481.23\" (Enhanced RT Image Storage), or SOP Class UID (0008,0016) is\"1.2.840.10008.5.1.4.1.1.481.24\" (Enhanced Continuous RT Image Storage). May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SLICE_THICKNESS, kind: OneC, condition: Some("Required if: Volumetric Properties (0008,9206) is VOLUME or SAMPLED, and Image Type (0008,0008) Value 3 is not LABEL or OVERVIEW, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.66.4\" (Segmentation Storage SOP Class) and Frame of Reference UID (0020,0052) is present, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.4\" (Ophthalmic Tomography Image Storage) and Ophthalmic Volumetric Properties Flag (0022,1622) is YES, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.8\" (Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Storage SOP Class). May be present otherwise, if SOP Class UID (0008,0016) is not \"1.2.840.10008.5.1.4.1.1.481.23\" (Enhanced RT Image Storage), and SOP Class UID (0008,0016) is not \"1.2.840.10008.5.1.4.1.1.481.24\" (Enhanced Continuous RT Image Storage)."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SPACING_BETWEEN_SLICES, kind: OneC, condition: Some("Required if Dimension Organization Type (0020,9311) is TILED_FULL and Total Pixel Matrix Focal Planes (0048,0303) is greater than 1. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2: Macro = Macro { name: "Pixel Measures Macro", section: "C.7.6.16.2.1", table: "C.7.6.16-2", entries: &ENTRIES_C_7_6_16_2 };
+
+// Table C.7.6.16-3 "Frame Content Macro Attributes" (Section C.7.6.16.2.2).
+static ENTRIES_C_7_6_16_3: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_CONTENT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_ACQUISITION_NUMBER, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FRAME_REFERENCE_DATE_TIME, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL, and Dimension Organization Type (0020,9311) is not TILED_FULL, and the SOP Class UID (0008,0016) is not: \"1.2.840.10008.5.1.4.1.1.2.2 (Legacy Converted Enhanced CT Image Storage)\", or \"1.2.840.10008.5.1.4.1.1.4.4\" (Legacy Converted Enhanced MR Image Storage), or \"1.2.840.10008.5.1.4.1.1.128.1\" (Legacy Converted Enhanced PET Image Storage), or \"1.2.840.10008.5.1.4.1.1.77.1.6\" (VL Whole Slide Microscopy Image Storage). May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FRAME_ACQUISITION_DATE_TIME, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL, and Dimension Organization Type (0020,9311) is not TILED_FULL, and the SOP Class UID (0008,0016) is not: \"1.2.840.10008.5.1.4.1.1.2.2\" (Legacy Converted Enhanced CT Image Storage), or \"1.2.840.10008.5.1.4.1.1.4.4\" (Legacy Converted Enhanced MR Image Storage), or \"1.2.840.10008.5.1.4.1.1.128.1\" (Legacy Converted Enhanced PET Image Storage), or \"1.2.840.10008.5.1.4.1.1.77.1.6\" (VL Whole Slide Microscopy Image Storage); or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.6.3\" (Photoacoustic Image Storage). May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FRAME_ACQUISITION_DURATION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL, and Dimension Organization Type (0020,9311) is not TILED_FULL, and the SOP Class UID (0008,0016) is not: \"1.2.840.10008.5.1.4.1.1.2.2 (Legacy Converted Enhanced CT Image Storage)\", or \"1.2.840.10008.5.1.4.1.1.4.4\" (Legacy Converted Enhanced MR Image Storage), or \"1.2.840.10008.5.1.4.1.1.128.1\" (Legacy Converted Enhanced PET Image Storage), or \"1.2.840.10008.5.1.4.1.1.77.1.6\" (VL Whole Slide Microscopy Image Storage). May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CARDIAC_CYCLE_POSITION, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["END_SYSTOLE", "END_DIASTOLE", "UNDETERMINED"] }] }),
+        Entry::Attribute(Attribute { tag: tags::RESPIRATORY_CYCLE_POSITION, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["START _RESPIR", "END_RESPIR", "UNDETERMINED"] }] }),
+        Entry::Attribute(Attribute { tag: tags::DIMENSION_INDEX_VALUES, kind: OneC, condition: Some("Required if the Value of Dimension Index Sequence (0020,9222) exists."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TEMPORAL_POSITION_INDEX, kind: OneC, condition: Some("Required if the Value of SOP Class UID (0008,0016) equals \"1.2.840.10008.5.1.4.1.1.130\" (Enhanced PET Image Storage) or Functional MR Sequence (0018,9621) is present. May be present otherwise. See Section C.7.6.16.2.2.6 and Section C.7.6.16.2.2.8."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::STACK_ID, kind: OneC, condition: Some("Required if the Value of SOP Class UID (0008,0016) equals \"1.2.840.10008.5.1.4.1.1.130\" (Enhanced PET Image Storage) or Functional MR Sequence (0018,9621) is present. May be present otherwise. See Section C.7.6.16.2.2.7 and Section C.7.6.16.2.2.8."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::IN_STACK_POSITION_NUMBER, kind: OneC, condition: Some("Required if Stack ID (0020,9056) or Functional MR Sequence (0018,9621) is present."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FRAME_COMMENTS, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FRAME_LABEL, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_3: Macro = Macro { name: "Frame Content Macro", section: "C.7.6.16.2.2", table: "C.7.6.16-3", entries: &ENTRIES_C_7_6_16_3 };
+
+// Table C.7.6.16-4 "Plane Position (Patient) Macro Attributes" (Section C.7.6.16.2.3).
+static ENTRIES_C_7_6_16_4: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PLANE_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::IMAGE_POSITION_PATIENT, kind: OneC, condition: Some("Required if: Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Volumetric Properties (0008,9206) of this Frame is other than DISTORTED, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.66.4\" (Segmentation Storage) and Frame of Reference UID (0020,0052) is present, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.4\" (Ophthalmic Tomography Image Storage) and Ophthalmic Volumetric Properties Flag (0022,1622) is YES, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.8\" (Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Storage). May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_4: Macro = Macro { name: "Plane Position (Patient) Macro", section: "C.7.6.16.2.3", table: "C.7.6.16-4", entries: &ENTRIES_C_7_6_16_4 };
+
+// Table C.7.6.16-5 "Plane Orientation (Patient) Macro Attributes" (Section C.7.6.16.2.4).
+static ENTRIES_C_7_6_16_5: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PLANE_ORIENTATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::IMAGE_ORIENTATION_PATIENT, kind: OneC, condition: Some("Required if: Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Volumetric Properties (0008,9206) of this Frame is other than DISTORTED, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.66.4\" (Segmentation Storage) and Frame of Reference UID (0020,0052) is present, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.4\" (Ophthalmic Tomography Image Storage) and Ophthalmic Volumetric Properties Flag (0022,1622) is YES, or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.77.1.5.8\" (Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Storage), or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.481.23\" (Enhanced RT Image Storage), or SOP Class UID (0008,0016) is \"1.2.840.10008.5.1.4.1.1.481.24\" (Enhanced Continuous RT Image Storage). May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_5: Macro = Macro { name: "Plane Orientation (Patient) Macro", section: "C.7.6.16.2.4", table: "C.7.6.16-5", entries: &ENTRIES_C_7_6_16_5 };
+
+// Table C.7.6.16-6 "Referenced Image Macro Attributes" (Section C.7.6.16.2.5).
+static ENTRIES_C_7_6_16_6: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::REFERENCED_IMAGE_SEQUENCE, kind: Two, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_10_3, condition: None }),
+        Entry::Attribute(Attribute { tag: tags::PURPOSE_OF_REFERENCE_CODE_SEQUENCE, kind: OneC, condition: Some("Required if SOP Class UID (0008,0016) is not \"1.2.840.10008.5.1.4.1.1.2.2\" (Legacy Converted Enhanced CT Image Storage) and not \"1.2.840.10008.5.1.4.1.1.4.4\" (Legacy Converted Enhanced MR Image Storage) and not \"1.2.840.10008.5.1.4.1.1.128.1\" (Legacy Converted Enhanced PET Image Storage), may be present otherwise."), values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+        ] }),
+    ] }),
+];
+static MACRO_C_7_6_16_6: Macro = Macro { name: "Referenced Image Macro", section: "C.7.6.16.2.5", table: "C.7.6.16-6", entries: &ENTRIES_C_7_6_16_6 };
+
+// Table C.7.6.16-7 "Derivation Image Macro Attributes" (Section C.7.6.16.2.6).
+static ENTRIES_C_7_6_16_7: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::DERIVATION_IMAGE_SEQUENCE, kind: Two, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DERIVATION_DESCRIPTION, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DERIVATION_CODE_SEQUENCE, kind: OneC, condition: Some("Required if SOP Class UID (0008,0016) is not \"1.2.840.10008.5.1.4.1.1.2.2\" (Legacy Converted Enhanced CT Image Storage) and not \"1.2.840.10008.5.1.4.1.1.4.4\" (Legacy Converted Enhanced MR Image Storage) and not \"1.2.840.10008.5.1.4.1.1.128.1\" (Legacy Converted Enhanced PET Image Storage), may be present otherwise."), values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::SOURCE_IMAGE_SEQUENCE, kind: Two, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_10_3, condition: None }),
+            Entry::Attribute(Attribute { tag: tags::PURPOSE_OF_REFERENCE_CODE_SEQUENCE, kind: OneC, condition: Some("Required if SOP Class UID (0008,0016) is not \"1.2.840.10008.5.1.4.1.1.2.2\" (Legacy Converted Enhanced CT Image Storage) and not \"1.2.840.10008.5.1.4.1.1.4.4\" (Legacy Converted Enhanced MR Image Storage) and not \"1.2.840.10008.5.1.4.1.1.128.1\" (Legacy Converted Enhanced PET Image Storage), may be present otherwise."), values: &[], items: &[
+                Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+            ] }),
+            Entry::Attribute(Attribute { tag: tags::SPATIAL_LOCATIONS_PRESERVED, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO", "REORIENTED_ONLY"] }] }),
+            Entry::Attribute(Attribute { tag: tags::PATIENT_ORIENTATION, kind: OneC, condition: Some("Required if the Value of Spatial Locations Preserved (0028,135A) is REORIENTED_ONLY."), items: &[], values: &[] }),
+        ] }),
+    ] }),
+];
+static MACRO_C_7_6_16_7: Macro = Macro { name: "Derivation Image Macro", section: "C.7.6.16.2.6", table: "C.7.6.16-7", entries: &ENTRIES_C_7_6_16_7 };
+
+// Table C.7.6.16-8 "Cardiac Synchronization Macro Attributes" (Section C.7.6.16.2.7).
+static ENTRIES_C_7_6_16_8: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CARDIAC_SYNCHRONIZATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::NOMINAL_PERCENTAGE_OF_CARDIAC_PHASE, kind: OneC, condition: Some("Required if used as a dimension index, may be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::NOMINAL_CARDIAC_TRIGGER_DELAY_TIME, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ACTUAL_CARDIAC_TRIGGER_DELAY_TIME, kind: OneC, condition: Some("Required if Intervals Acquired (0018,1083) is present and has a Value of 1. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::NOMINAL_CARDIAC_TRIGGER_TIME_PRIOR_TO_R_PEAK, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ACTUAL_CARDIAC_TRIGGER_TIME_PRIOR_TO_R_PEAK, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::INTERVALS_ACQUIRED, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::INTERVALS_REJECTED, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::HEART_RATE, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RR_INTERVAL_TIME_NOMINAL, kind: OneC, condition: Some("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE or REALTIME. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::LOW_RR_VALUE, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::HIGH_RR_VALUE, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_8: Macro = Macro { name: "Cardiac Synchronization Macro", section: "C.7.6.16.2.7", table: "C.7.6.16-8", entries: &ENTRIES_C_7_6_16_8 };
+
+// Table C.7.6.16-9 "Frame Anatomy Macro Attributes" (Section C.7.6.16.2.8).
+static ENTRIES_C_7_6_16_9: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_ANATOMY_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_LATERALITY, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["R", "L", "U", "B"] }] }),
+        Entry::Include(Inclusion { table: &MACRO_10_5, condition: None }),
+    ] }),
+];
+static MACRO_C_7_6_16_9: Macro = Macro { name: "Frame Anatomy Macro", section: "C.7.6.16.2.8", table: "C.7.6.16-9", entries: &ENTRIES_C_7_6_16_9 };
+
+// Table C.7.6.16.2-20 "Radiopharmaceutical Usage Macro Attributes" (Section C.7.6.16.2.19).
+static ENTRIES_C_7_6_16_2_20: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RADIOPHARMACEUTICAL_USAGE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RADIOPHARMACEUTICAL_AGENT_NUMBER, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_20: Macro = Macro { name: "Radiopharmaceutical Usage Macro", section: "C.7.6.16.2.19", table: "C.7.6.16.2-20", entries: &ENTRIES_C_7_6_16_2_20 };
+
+// Table C.7.6.16.2-21 "Patient Physiological State Macro Attributes" (Section C.7.6.16.2.20).
+static ENTRIES_C_7_6_16_2_21: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PATIENT_PHYSIOLOGICAL_STATE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::PATIENT_PHYSIOLOGICAL_STATE_CODE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+        ] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_21: Macro = Macro { name: "Patient Physiological State Macro", section: "C.7.6.16.2.20", table: "C.7.6.16.2-21", entries: &ENTRIES_C_7_6_16_2_21 };
+
+// Table C.7.6.16.2.21-1 "Plane Position (Volume) Macro Attributes" (Section C.7.6.16.2.21).
+static ENTRIES_C_7_6_16_2_21_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PLANE_POSITION_VOLUME_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::IMAGE_POSITION_VOLUME, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_21_1: Macro = Macro { name: "Plane Position (Volume) Macro", section: "C.7.6.16.2.21", table: "C.7.6.16.2.21-1", entries: &ENTRIES_C_7_6_16_2_21_1 };
+
+// Table C.7.6.16.2.22-1 "Plane Orientation (Volume) Macro Attributes" (Section C.7.6.16.2.22).
+static ENTRIES_C_7_6_16_2_22_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PLANE_ORIENTATION_VOLUME_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::IMAGE_ORIENTATION_VOLUME, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_22_1: Macro = Macro { name: "Plane Orientation (Volume) Macro", section: "C.7.6.16.2.22", table: "C.7.6.16.2.22-1", entries: &ENTRIES_C_7_6_16_2_22_1 };
+
+// Table C.7.6.16.2.23-1 "Temporal Position Macro Attributes" (Section C.7.6.16.2.23).
+static ENTRIES_C_7_6_16_2_23_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::TEMPORAL_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TEMPORAL_POSITION_TIME_OFFSET, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_23_1: Macro = Macro { name: "Temporal Position Macro", section: "C.7.6.16.2.23", table: "C.7.6.16.2.23-1", entries: &ENTRIES_C_7_6_16_2_23_1 };
+
+// Table C.7.6.16.2.24-1 "Image Data Type Macro Attributes" (Section C.7.6.16.2.24).
+static ENTRIES_C_7_6_16_2_24_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::IMAGE_DATA_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DATA_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ALIASED_DATA_TYPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::ZERO_VELOCITY_PIXEL_VALUE, kind: OneC, condition: Some("Required if Data Type (0018,9808) is TISSUE_VELOCITY, FLOW_VELOCITY or DIRECTION_POWER. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_24_1: Macro = Macro { name: "Image Data Type Macro", section: "C.7.6.16.2.24", table: "C.7.6.16.2.24-1", entries: &ENTRIES_C_7_6_16_2_24_1 };
+
+// Table C.7.6.16.2.25.1-1 "Unassigned Shared Converted Attributes Macro Attributes" (Section C.7.6.16.2.25.1).
+static ENTRIES_C_7_6_16_2_25_1_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::UNASSIGNED_SHARED_CONVERTED_ATTRIBUTES_SEQUENCE, kind: OneC, condition: Some("Required if any unassigned shared Attributes are present."), items: &[], values: &[] }),
+];
+static MACRO_C_7_6_16_2_25_1_1: Macro = Macro { name: "Unassigned Shared Converted Attributes Macro", section: "C.7.6.16.2.25.1", table: "C.7.6.16.2.25.1-1", entries: &ENTRIES_C_7_6_16_2_25_1_1 };
+
+// Table C.7.6.16.2.25.2-1 "Unassigned Per-Frame Converted Attributes Macro Attributes" (Section C.7.6.16.2.25.2).
+static ENTRIES_C_7_6_16_2_25_2_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::UNASSIGNED_PER_FRAME_CONVERTED_ATTRIBUTES_SEQUENCE, kind: OneC, condition: Some("Required if any unassigned per-frame Attributes are present for this Frame."), items: &[], values: &[] }),
+];
+static MACRO_C_7_6_16_2_25_2_1: Macro = Macro { name: "Unassigned Per-Frame Converted Attributes Macro", section: "C.7.6.16.2.25.2", table: "C.7.6.16.2.25.2-1", entries: &ENTRIES_C_7_6_16_2_25_2_1 };
+
+// Table C.7.6.16.2.25.3-1 "Image Frame Conversion Source Macro Attributes" (Section C.7.6.16.2.25.3).
+static ENTRIES_C_7_6_16_2_25_3_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CONVERSION_SOURCE_ATTRIBUTES_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_10_3, condition: None }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_25_3_1: Macro = Macro { name: "Image Frame Conversion Source Macro", section: "C.7.6.16.2.25.3", table: "C.7.6.16.2.25.3-1", entries: &ENTRIES_C_7_6_16_2_25_3_1 };
+
+// Table C.7.6.16.2.26-1 "Stored Value Color Range Macro Attributes" (Section C.7.6.16.2.26).
+static ENTRIES_C_7_6_16_2_26_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::STORED_VALUE_COLOR_RANGE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::MINIMUM_STORED_VALUE_MAPPED, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::MAXIMUM_STORED_VALUE_MAPPED, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_26_1: Macro = Macro { name: "Stored Value Color Range Macro", section: "C.7.6.16.2.26", table: "C.7.6.16.2.26-1", entries: &ENTRIES_C_7_6_16_2_26_1 };
+
+// Table C.7.6.16.2.27-1 "Frame Usefulness Functional Group Macro Attributes" (Section C.7.6.16.2.27).
+static ENTRIES_C_7_6_16_2_27_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_USEFULNESS_GROUP_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::INCLUDES_INFORMATION, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::INCLUDES_IMAGING_SUBJECT, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_27_1: Macro = Macro { name: "Frame Usefulness Functional Group Macro", section: "C.7.6.16.2.27", table: "C.7.6.16.2.27-1", entries: &ENTRIES_C_7_6_16_2_27_1 };
+
+// Table C.7.6.16.2.28-1 "Camera Position Functional Group Macro Attributes" (Section C.7.6.16.2.28).
+static ENTRIES_C_7_6_16_2_28_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CAMERA_POSITION_GROUP_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RENDER_PROJECTION, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["PERSPECTIVE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::VIEWPOINT_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VIEWPOINT_LOOK_AT_POINT, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VIEWPOINT_UP_DIRECTION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RENDER_FIELD_OF_VIEW, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_28_1: Macro = Macro { name: "Camera Position Functional Group Macro", section: "C.7.6.16.2.28", table: "C.7.6.16.2.28-1", entries: &ENTRIES_C_7_6_16_2_28_1 };
+
+// Table C.7.6.16.2.29-1 "Time of Frame Functional Group Macro Attributes" (Section C.7.6.16.2.29).
+static ENTRIES_C_7_6_16_2_29_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::TIME_OF_FRAME_GROUP_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_ORIGIN_TIMESTAMP, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_7_6_16_2_29_1: Macro = Macro { name: "Time of Frame Functional Group Macro", section: "C.7.6.16.2.29", table: "C.7.6.16.2.29-1", entries: &ENTRIES_C_7_6_16_2_29_1 };
 
 // Table C.7.6.17-1 "Multi-frame Dimension Module Attributes" (Section C.7.6.17).
 static ENTRIES_C_7_6_17_1: [Entry; 3] = [
@@ -6354,6 +6717,50 @@ static ENTRIES_C_8_10: [Entry; 3] = [
     ] }),
 ];
 
+// Table C.8-100 "MR Velocity Encoding Macro Attributes" (Section C.8.13.5.13).
+static ENTRIES_C_8_100: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_VELOCITY_ENCODING_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::VELOCITY_ENCODING_DIRECTION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VELOCITY_ENCODING_MINIMUM_VALUE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VELOCITY_ENCODING_MAXIMUM_VALUE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_100: Macro = Macro { name: "MR Velocity Encoding Macro", section: "C.8.13.5.13", table: "C.8-100", entries: &ENTRIES_C_8_100 };
+
+// Table C.8-100b "MR Arterial Spin Labeling Macro Attributes" (Section C.8.13.5.14).
+static ENTRIES_C_8_100B: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_ARTERIAL_SPIN_LABELING_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::ASL_TECHNIQUE_DESCRIPTION, kind: Two, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ASL_CONTEXT, kind: OneC, condition: Some("Required if Frame Type (0008,9007) is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["LABEL", "CONTROL", "M_ZERO_SCAN"] }] }),
+        Entry::Attribute(Attribute { tag: tags::ASL_SLAB_SEQUENCE, kind: OneC, condition: Some("Required if ASL Context (0018,9257) is CONTROL or LABEL. May be present otherwise."), values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::ASL_SLAB_NUMBER, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Include(Inclusion { table: &MACRO_10_7, condition: None }),
+            Entry::Attribute(Attribute { tag: tags::ASL_SLAB_THICKNESS, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::ASL_SLAB_ORIENTATION, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::ASL_MID_SLAB_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::ASL_PULSE_TRAIN_DURATION, kind: One, condition: None, items: &[], values: &[] }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::ASL_CRUSHER_FLAG, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::ASL_CRUSHER_FLOW_LIMIT, kind: OneC, condition: Some("Required if ASL Crusher Flag (0018,9259) is YES."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ASL_CRUSHER_DESCRIPTION, kind: OneC, condition: Some("Required if ASL Crusher Flag (0018,9259) is YES."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ASL_BOLUS_CUTOFF_FLAG, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::ASL_BOLUS_CUTOFF_TIMING_SEQUENCE, kind: OneC, condition: Some("Required if ASL Bolus Cut-off Flag (0018,925C) is YES."), values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::ASL_BOLUS_CUTOFF_DELAY_TIME, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::ASL_BOLUS_CUTOFF_TECHNIQUE, kind: Two, condition: None, items: &[], values: &[] }),
+        ] }),
+    ] }),
+];
+static MACRO_C_8_100B: Macro = Macro { name: "MR Arterial Spin Labeling Macro", section: "C.8.13.5.14", table: "C.8-100b", entries: &ENTRIES_C_8_100B };
+
+// Table C.8-100c "Functional MR Macro Attributes" (Section C.8.13.5.15).
+static ENTRIES_C_8_100C: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FUNCTIONAL_MR_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::SETTLING_PHASE_FRAME, kind: OneC, condition: Some("Required if Functional Settling Phase Frames Present (0018,9622) is YES."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::FUNCTIONAL_SYNC_PULSE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_100C: Macro = Macro { name: "Functional MR Macro", section: "C.8.13.5.15", table: "C.8-100c", entries: &ENTRIES_C_8_100C };
+
 // Table C.8-101 "MR Series Module Attributes" (Section C.8.13.6).
 static ENTRIES_C_8_101: [Entry; 2] = [
     Entry::Attribute(Attribute { tag: tags::MODALITY, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["MR"] }, ValueSet { kind: Defined, position: None, terms: &["ANN", "AR", "ASMT", "AU", "BDUS", "BI", "BMD", "CFM", "CR", "CT", "CTPROTOCOL", "DMS", "DG", "DOC", "DX", "ECG", "EEG", "EMG", "EOG", "EPS", "ES", "FID", "GM", "HC", "HD", "IO", "IOL", "IVOCT", "IVUS", "KER", "KO", "LEN", "LS", "MG", "MR", "M3D", "NM", "OAM", "OCT", "OP", "OPM", "OPT", "OPTBSV", "OPTENF", "OPV", "OSS", "OT", "PA", "PLAN", "POS", "PR", "PT", "PX", "REG", "RESP", "RF", "RG", "RTDOSE", "RTIMAGE", "RTINTENT", "RTPLAN", "RTRAD", "RTRECORD", "RTSEGANN", "RTSTRUCT", "RWV", "SEG", "SM", "SMR", "SR", "SRF", "STAIN", "TEXTUREMAP", "TG", "US", "VA", "XA", "XAPROTOCOL", "XC", "AS", "CD", "CF", "CP", "CS", "DD", "DF", "DM", "DS", "EC", "FA", "FS", "LP", "MA", "MS", "OPR", "ST", "VF"] }] }),
@@ -6413,6 +6820,28 @@ static ENTRIES_C_8_103: [Entry; 14] = [
     Entry::Attribute(Attribute { tag: tags::NUMBER_OF_K_SPACE_TRAJECTORIES, kind: OneC, condition: Some("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), items: &[], values: &[] }),
     Entry::Attribute(Attribute { tag: tags::ECHO_PEAK_POSITION, kind: Three, condition: None, items: &[], values: &[] }),
 ];
+
+// Table C.8-104 "MR Spectroscopy Frame Type Macro Attributes" (Section C.8.14.3.1).
+static ENTRIES_C_8_104: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_SPECTROSCOPY_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Include(Inclusion { table: &MACRO_C_8_107, condition: None }),
+    ] }),
+];
+static MACRO_C_8_104: Macro = Macro { name: "MR Spectroscopy Frame Type Macro", section: "C.8.14.3.1", table: "C.8-104", entries: &ENTRIES_C_8_104 };
+
+// Table C.8-105 "MR Spectroscopy FOV/Geometry Macro Attributes" (Section C.8.14.3.2).
+static ENTRIES_C_8_105: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_SPECTROSCOPY_FOV_GEOMETRY_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::SPECTROSCOPY_ACQUISITION_DATA_COLUMNS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SPECTROSCOPY_ACQUISITION_PHASE_ROWS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SPECTROSCOPY_ACQUISITION_PHASE_COLUMNS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SPECTROSCOPY_ACQUISITION_OUT_OF_PLANE_PHASE_STEPS, kind: OneC, condition: Some("Required if MR Spectroscopy Acquisition Type (0018,9200) equals PLANE and Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PERCENT_SAMPLING, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PERCENT_PHASE_FIELD_OF_VIEW, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_105: Macro = Macro { name: "MR Spectroscopy FOV/Geometry Macro", section: "C.8.14.3.2", table: "C.8-105", entries: &ENTRIES_C_8_105 };
 
 // Table C.8-106 "MR Spectroscopy Data Module Attributes" (Section C.8.14.4).
 static ENTRIES_C_8_106: [Entry; 9] = [
@@ -6502,6 +6931,26 @@ static ENTRIES_C_8_114: [Entry; 23] = [
     Entry::Include(Inclusion { table: &MACRO_C_36_2_4_12_1, condition: None }),
 ];
 
+// Table C.8-117 "CT Image Frame Type Macro Attributes" (Section C.8.15.3.1).
+static ENTRIES_C_8_117: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CT_IMAGE_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Include(Inclusion { table: &MACRO_C_8_131, condition: None }),
+    ] }),
+];
+static MACRO_C_8_117: Macro = Macro { name: "CT Image Frame Type Macro", section: "C.8.15.3.1", table: "C.8-117", entries: &ENTRIES_C_8_117 };
+
+// Table C.8-118 "CT Acquisition Type Macro Attributes" (Section C.8.15.3.2).
+static ENTRIES_C_8_118: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CT_ACQUISITION_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::ACQUISITION_TYPE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["SEQUENCED", "SPIRAL", "CONSTANT_ANGLE", "STATIONARY", "FREE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::TUBE_ANGLE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Acquisition Type (0018,9302) is CONSTANT_ANGLE. May be present otherwise if Frame Type (0008,9007) Value 1 of this Frame is DERIVED and Acquisition Type (0018,9302) is CONSTANT_ANGLE."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CONSTANT_VOLUME_FLAG, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::FLUOROSCOPY_FLAG, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+    ] }),
+];
+static MACRO_C_8_118: Macro = Macro { name: "CT Acquisition Type Macro", section: "C.8.15.3.2", table: "C.8-118", entries: &ENTRIES_C_8_118 };
+
 // Table C.8-119 "CT Acquisition Details Macro Attributes" (Section C.8.15.3.3).
 static ENTRIES_C_8_119: [Entry; 1] = [
     Entry::Attribute(Attribute { tag: tags::CT_ACQUISITION_DETAILS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
@@ -6534,6 +6983,26 @@ static ENTRIES_C_8_12: [Entry; 2] = [
     Entry::Attribute(Attribute { tag: tags::TYPE_OF_DETECTOR_MOTION, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["STEP AND SHOOT", "CONTINUOUS", "ACQ DURING STEP"] }] }),
 ];
 
+// Table C.8-120 "CT Table Dynamics Macro Attributes" (Section C.8.15.3.4).
+static ENTRIES_C_8_120: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CT_TABLE_DYNAMICS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TABLE_SPEED, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Acquisition Type (0018,9302) is SPIRAL or CONSTANT_ANGLE. May be present otherwise if Frame Type (0008,9007) Value 1 of this Frame is DERIVED and Acquisition Type (0018,9302) is SPIRAL or CONSTANT_ANGLE."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_FEED_PER_ROTATION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Acquisition Type (0018,9302) is SPIRAL. May be present otherwise if Frame Type (0008,9007) Value 1 of this Frame is DERIVED and Acquisition Type (0018,9302) is SPIRAL."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SPIRAL_PITCH_FACTOR, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Acquisition Type (0018,9302) is SPIRAL. May be present otherwise if Frame Type (0008,9007) Value 1 of this Frame is DERIVED and Acquisition Type (0018,9302) is SPIRAL."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_120: Macro = Macro { name: "CT Table Dynamics Macro", section: "C.8.15.3.4", table: "C.8-120", entries: &ENTRIES_C_8_120 };
+
+// Table C.8-121 "CT Position Macro Attributes" (Section C.8.15.3.5).
+static ENTRIES_C_8_121: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CT_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TABLE_POSITION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DATA_COLLECTION_CENTER_PATIENT, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_TARGET_CENTER_PATIENT, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_121: Macro = Macro { name: "CT Position Macro", section: "C.8.15.3.5", table: "C.8-121", entries: &ENTRIES_C_8_121 };
+
 // Table C.8-122 "CT Geometry Macro Attributes" (Section C.8.15.3.6).
 static ENTRIES_C_8_122: [Entry; 1] = [
     Entry::Attribute(Attribute { tag: tags::CT_GEOMETRY_SEQUENCE, kind: One, condition: None, values: &[], items: &[
@@ -6543,6 +7012,21 @@ static ENTRIES_C_8_122: [Entry; 1] = [
     ] }),
 ];
 static MACRO_C_8_122: Macro = Macro { name: "CT Geometry Macro", section: "C.8.15.3.6", table: "C.8-122", entries: &ENTRIES_C_8_122 };
+
+// Table C.8-123 "CT Reconstruction Macro Attributes" (Section C.8.15.3.7).
+static ENTRIES_C_8_123: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CT_RECONSTRUCTION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_ALGORITHM, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["FILTER_BACK_PROJ", "ITERATIVE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::CONVOLUTION_KERNEL, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CONVOLUTION_KERNEL_GROUP, kind: OneC, condition: Some("Required if Convolution Kernel (0018,1210) is present. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["BRAIN", "SOFT_TISSUE", "LUNG", "BONE", "CONSTANT_ANGLE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_DIAMETER, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Reconstruction Field of View (0018,9317) is not present. Otherwise may be present if Frame Type (0008,9007) Value 1 of this Frame is DERIVED and Reconstruction Field of View (0018,9317) is not present."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_FIELD_OF_VIEW, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Reconstruction Diameter (0018,1100) is not present. Otherwise may be present if Frame Type (0008,9007) Value 1 of this Frame is DERIVED and Reconstruction Diameter (0018,1100) is not present."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_PIXEL_SPACING, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_ANGLE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::IMAGE_FILTER, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_123: Macro = Macro { name: "CT Reconstruction Macro", section: "C.8.15.3.7", table: "C.8-123", entries: &ENTRIES_C_8_123 };
 
 // Table C.8-124 "CT Exposure Macro Attributes" (Section C.8.15.3.8).
 static ENTRIES_C_8_124: [Entry; 1] = [
@@ -6579,6 +7063,31 @@ static ENTRIES_C_8_125: [Entry; 1] = [
     ] }),
 ];
 static MACRO_C_8_125: Macro = Macro { name: "CT X-Ray Details Macro", section: "C.8.15.3.9", table: "C.8-125", entries: &ENTRIES_C_8_125 };
+
+// Table C.8-126 "CT Pixel Value Transformation Macro Attributes" (Section C.8.15.3.10).
+static ENTRIES_C_8_126: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PIXEL_VALUE_TRANSFORMATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RESCALE_INTERCEPT, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RESCALE_SLOPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RESCALE_TYPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["OD", "HU", "US", "MGML", "Z_EFF", "ED", "EDW", "HU_MOD", "PCT"] }] }),
+    ] }),
+];
+static MACRO_C_8_126: Macro = Macro { name: "CT Pixel Value Transformation Macro", section: "C.8.15.3.10", table: "C.8-126", entries: &ENTRIES_C_8_126 };
+
+// Table C.8-126b "CT Additional X-Ray Source Macro Attributes" (Section C.8.15.3.11).
+static ENTRIES_C_8_126B: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CT_ADDITIONAL_X_RAY_SOURCE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::KVP, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::X_RAY_TUBE_CURRENT_INM_A, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DATA_COLLECTION_DIAMETER, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FOCAL_SPOTS, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FILTER_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FILTER_MATERIAL, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_INM_AS, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ENERGY_WEIGHTING_FACTOR, kind: OneC, condition: Some("Required if Required if Frame Type (0008,9007) Value 4 of this Frame is ENERGY_PROP_WT. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_126B: Macro = Macro { name: "CT Additional X-Ray Source Macro", section: "C.8.15.3.11", table: "C.8-126b", entries: &ENTRIES_C_8_126B };
 
 // Table C.8-13 "NM Multi-Gated Acquisition Module Attributes" (Section C.8.4.13).
 static ENTRIES_C_8_13: [Entry; 5] = [
@@ -9039,6 +9548,38 @@ static ENTRIES_C_8_87: [Entry; 19] = [
     Entry::Attribute(Attribute { tag: tags::NUMBER_OF_K_SPACE_TRAJECTORIES, kind: OneC, condition: Some("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), items: &[], values: &[] }),
 ];
 
+// Table C.8-88 "MR Image Frame Type Macro Attributes" (Section C.8.13.5.1).
+static ENTRIES_C_8_88: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_IMAGE_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Include(Inclusion { table: &MACRO_C_8_131, condition: None }),
+        Entry::Include(Inclusion { table: &MACRO_C_8_84, condition: None }),
+    ] }),
+];
+static MACRO_C_8_88: Macro = Macro { name: "MR Image Frame Type Macro", section: "C.8.13.5.1", table: "C.8-88", entries: &ENTRIES_C_8_88 };
+
+// Table C.8-89 "MR Timing and Related Parameters Macro Attributes" (Section C.8.13.5.2).
+static ENTRIES_C_8_89: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_TIMING_AND_RELATED_PARAMETERS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::REPETITION_TIME, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FLIP_ANGLE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ECHO_TRAIN_LENGTH, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RF_ECHO_TRAIN_LENGTH, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::GRADIENT_ECHO_TRAIN_LENGTH, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SPECIFIC_ABSORPTION_RATE_SEQUENCE, kind: OneC, condition: Some("Required if the system is capable of calculating Specific Absorption Rate (0018,9181)."), values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::SPECIFIC_ABSORPTION_RATE_DEFINITION, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["IEC_WHOLE_BODY", "IEC_PARTIAL_BODY", "IEC_HEAD", "IEC_LOCAL"] }] }),
+            Entry::Attribute(Attribute { tag: tags::SPECIFIC_ABSORPTION_RATE_VALUE, kind: One, condition: None, items: &[], values: &[] }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::GRADIENT_OUTPUT_TYPE, kind: OneC, condition: Some("Required if the system is capable of calculating Gradient Output (0018,9182)."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["DB_DT", "ELECTRIC_FIELD", "PER_NERVE_STIM"] }] }),
+        Entry::Attribute(Attribute { tag: tags::GRADIENT_OUTPUT, kind: OneC, condition: Some("Required if the system is capable of calculating Gradient Output (0018,9182)."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::OPERATING_MODE_SEQUENCE, kind: OneC, condition: Some("Required if required by law or regulations. May be present otherwise."), values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::OPERATING_MODE_TYPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["STATIC FIELD", "RF", "GRADIENT"] }] }),
+            Entry::Attribute(Attribute { tag: tags::OPERATING_MODE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["IEC_NORMAL", "IEC_FIRST_LEVEL", "IEC_SECOND_LEVEL"] }] }),
+        ] }),
+    ] }),
+];
+static MACRO_C_8_89: Macro = Macro { name: "MR Timing and Related Parameters Macro", section: "C.8.13.5.2", table: "C.8-89", entries: &ENTRIES_C_8_89 };
+
 // Table C.8-9 "NM Image Module Attributes" (Section C.8.4.9).
 static ENTRIES_C_8_9: [Entry; 18] = [
     Entry::Attribute(Attribute { tag: tags::IMAGE_TYPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: Some(3), terms: &["STATIC", "DYNAMIC", "GATED", "WHOLE BODY", "TOMO", "GATED TOMO", "RECON TOMO", "RECON GATED TOMO"] }, ValueSet { kind: Enumerated, position: Some(4), terms: &["EMISSION", "TRANSMISSION"] }] }),
@@ -9062,6 +9603,147 @@ static ENTRIES_C_8_9: [Entry; 18] = [
     ] }),
     Entry::Attribute(Attribute { tag: tags::SCAN_PROGRESSION_DIRECTION, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["FEET_TO_HEAD", "HEAD_TO_FEET"] }] }),
 ];
+
+// Table C.8-90 "MR FOV/Geometry Macro Attributes" (Section C.8.13.5.3).
+static ENTRIES_C_8_90: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MRFOV_GEOMETRY_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::IN_PLANE_PHASE_ENCODING_DIRECTION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["COLUMN", "ROW", "OTHER"] }] }),
+        Entry::Attribute(Attribute { tag: tags::MR_ACQUISITION_FREQUENCY_ENCODING_STEPS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::MR_ACQUISITION_PHASE_ENCODING_STEPS_IN_PLANE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::MR_ACQUISITION_PHASE_ENCODING_STEPS_OUT_OF_PLANE, kind: OneC, condition: Some("Required if MR Acquisition Type (0018,0023) equals 3D and Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PERCENT_SAMPLING, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PERCENT_PHASE_FIELD_OF_VIEW, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_90: Macro = Macro { name: "MR FOV/Geometry Macro", section: "C.8.13.5.3", table: "C.8-90", entries: &ENTRIES_C_8_90 };
+
+// Table C.8-91 "MR Echo Macro Attributes" (Section C.8.13.5.4).
+static ENTRIES_C_8_91: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_ECHO_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::EFFECTIVE_ECHO_TIME, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_91: Macro = Macro { name: "MR Echo Macro", section: "C.8.13.5.4", table: "C.8-91", entries: &ENTRIES_C_8_91 };
+
+// Table C.8-92 "MR Modifier Macro Attributes" (Section C.8.13.5.5).
+static ENTRIES_C_8_92: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_MODIFIER_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::INVERSION_RECOVERY, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::INVERSION_TIMES, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Inversion Recovery (0018,9009) equals YES. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Inversion Recovery (0018,9009) equals YES."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FLOW_COMPENSATION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["ACCELERATION", "VELOCITY", "OTHER", "NONE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::FLOW_COMPENSATION_DIRECTION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Flow Compensation (0018,9010) equals other than NONE. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Flow Compensation (0018,9010) equals other than NONE."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["PHASE", "FREQUENCY", "SLICE_SELECT", "SLICE_AND_FREQ", "SLICE_FREQ_PHASE", "PHASE_AND_FREQ", "SLICE_AND_PHASE", "OTHER"] }] }),
+        Entry::Attribute(Attribute { tag: tags::SPOILING, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Echo Pulse Sequence (0018,9008) equals GRADIENT or BOTH. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Echo Pulse Sequence (0018,9008) equals GRADIENT or BOTH."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["RF", "GRADIENT", "RF_AND_GRADIENT", "NONE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::T2_PREPARATION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::SPECTRALLY_SELECTED_EXCITATION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["WATER", "FAT", "NONE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::SPATIAL_PRESATURATION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["SLAB", "NONE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::PARTIAL_FOURIER, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::PARTIAL_FOURIER_DIRECTION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Partial Fourier (0018,9081) equals YES. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Partial Fourier (0018,9081) equals YES."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["PHASE", "FREQUENCY", "SLICE_SELECT", "COMBINATION"] }] }),
+        Entry::Attribute(Attribute { tag: tags::PARALLEL_ACQUISITION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::PARALLEL_ACQUISITION_TECHNIQUE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Parallel Acquisition (0018,9077) equals YES. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Parallel Acquisition (0018,9077) equals YES."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["PILS", "SENSE", "SMASH", "OTHER"] }] }),
+        Entry::Attribute(Attribute { tag: tags::PARALLEL_REDUCTION_FACTOR_IN_PLANE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Parallel Acquisition (0018,9077) equals YES. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Parallel Acquisition (0018,9077) equals YES."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PARALLEL_REDUCTION_FACTOR_OUT_OF_PLANE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Parallel Acquisition (0018,9077) equals YES. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Parallel Acquisition (0018,9077) equals YES."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PARALLEL_REDUCTION_FACTOR_SECOND_IN_PLANE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Parallel Acquisition (0018,9077) equals YES. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Parallel Acquisition (0018,9077) equals YES."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_92: Macro = Macro { name: "MR Modifier Macro", section: "C.8.13.5.5", table: "C.8-92", entries: &ENTRIES_C_8_92 };
+
+// Table C.8-93 "MR Imaging Modifier Macro Attributes" (Section C.8.13.5.6).
+static ENTRIES_C_8_93: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_IMAGING_MODIFIER_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::MAGNETIZATION_TRANSFER, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["ON_RESONANCE", "OFF_RESONANCE", "NONE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::BLOOD_SIGNAL_NULLING, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::TAGGING, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["GRID", "LINE", "NONE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::TAG_SPACING_FIRST_DIMENSION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Tagging (0018,9028) is GRID or LINE. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Tagging (0018,9028) is GRID or LINE."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TAG_SPACING_SECOND_DIMENSION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Tagging (0018,9028) is GRID. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Tagging (0018,9028) is GRID."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TAG_ANGLE_FIRST_AXIS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Tagging (0018,9028) is GRID or LINE. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Tagging (0018,9028) is GRID or LINE."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TAG_ANGLE_SECOND_AXIS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Tagging (0018,9028) is GRID. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Tagging (0018,9028) is GRID."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TAG_THICKNESS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Tagging (0018,9028) is GRID or LINE. Otherwise may be present if Frame Type (0008,9007) Value 1 is DERIVED and Tagging (0018,9028) is GRID or LINE."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TAGGING_DELAY, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TRANSMITTER_FREQUENCY, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PIXEL_BANDWIDTH, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_93: Macro = Macro { name: "MR Imaging Modifier Macro", section: "C.8.13.5.6", table: "C.8-93", entries: &ENTRIES_C_8_93 };
+
+// Table C.8-94 "MR Receive Coil Macro Attributes" (Section C.8.13.5.7).
+static ENTRIES_C_8_94: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_RECEIVE_COIL_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RECEIVE_COIL_NAME, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECEIVE_COIL_MANUFACTURER_NAME, kind: TwoC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECEIVE_COIL_TYPE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["BODY", "VOLUME", "SURFACE", "MULTICOIL"] }] }),
+        Entry::Attribute(Attribute { tag: tags::QUADRATURE_RECEIVE_COIL, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::MULTI_COIL_DEFINITION_SEQUENCE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL and Receive Coil Type (0018,9043) equals MULTICOIL. May be present otherwise only if Receive Coil Type (0018,9043) equals MULTICOIL."), values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::MULTI_COIL_ELEMENT_NAME, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::MULTI_COIL_ELEMENT_USED, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::MULTI_COIL_CONFIGURATION, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_94: Macro = Macro { name: "MR Receive Coil Macro", section: "C.8.13.5.7", table: "C.8-94", entries: &ENTRIES_C_8_94 };
+
+// Table C.8-95 "MR Transmit Coil Macro Attributes" (Section C.8.13.5.8).
+static ENTRIES_C_8_95: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_TRANSMIT_COIL_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TRANSMIT_COIL_NAME, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TRANSMIT_COIL_MANUFACTURER_NAME, kind: TwoC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TRANSMIT_COIL_TYPE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["BODY", "VOLUME", "SURFACE"] }] }),
+    ] }),
+];
+static MACRO_C_8_95: Macro = Macro { name: "MR Transmit Coil Macro", section: "C.8.13.5.8", table: "C.8-95", entries: &ENTRIES_C_8_95 };
+
+// Table C.8-96 "MR Diffusion Macro Attributes" (Section C.8.13.5.9).
+static ENTRIES_C_8_96: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_DIFFUSION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_VALUE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DIFFUSION_DIRECTIONALITY, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["DIRECTIONAL", "BMATRIX", "ISOTROPIC", "NONE"] }] }),
+        Entry::Attribute(Attribute { tag: tags::DIFFUSION_GRADIENT_DIRECTION_SEQUENCE, kind: OneC, condition: Some("Required if Diffusion Directionality (0018,9075) equals DIRECTIONAL May be present if Diffusion Directionality (0018,9075) equals BMATRIX."), values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::DIFFUSION_GRADIENT_ORIENTATION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_MATRIX_SEQUENCE, kind: OneC, condition: Some("Required if Diffusion Directionality (0018,9075) equals BMATRIX."), values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_VALUE_XX, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_VALUE_XY, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_VALUE_XZ, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_VALUE_YY, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_VALUE_YZ, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::DIFFUSION_B_VALUE_ZZ, kind: One, condition: None, items: &[], values: &[] }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::DIFFUSION_ANISOTROPY_TYPE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 4 equals DIFFUSION_ANISO."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["FRACTIONAL", "RELATIVE", "VOLUME_RATIO"] }] }),
+    ] }),
+];
+static MACRO_C_8_96: Macro = Macro { name: "MR Diffusion Macro", section: "C.8.13.5.9", table: "C.8-96", entries: &ENTRIES_C_8_96 };
+
+// Table C.8-97 "MR Averages Macro Attributes" (Section C.8.13.5.10).
+static ENTRIES_C_8_97: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_AVERAGES_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::NUMBER_OF_AVERAGES, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_97: Macro = Macro { name: "MR Averages Macro", section: "C.8.13.5.10", table: "C.8-97", entries: &ENTRIES_C_8_97 };
+
+// Table C.8-98 "MR Spatial Saturation Macro Attributes" (Section C.8.13.5.11).
+static ENTRIES_C_8_98: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_SPATIAL_SATURATION_SEQUENCE, kind: Two, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::SLAB_THICKNESS, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SLAB_ORIENTATION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::MID_SLAB_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_98: Macro = Macro { name: "MR Spatial Saturation Macro", section: "C.8.13.5.11", table: "C.8-98", entries: &ENTRIES_C_8_98 };
+
+// Table C.8-99 "MR Metabolite Map Macro Attributes" (Section C.8.13.5.12).
+static ENTRIES_C_8_99: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::MR_METABOLITE_MAP_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::METABOLITE_MAP_DESCRIPTION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::METABOLITE_MAP_CODE_SEQUENCE, kind: Three, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::CHEMICAL_SHIFT_SEQUENCE, kind: Three, condition: None, values: &[], items: &[
+            Entry::Attribute(Attribute { tag: tags::CHEMICAL_SHIFT_MINIMUM_INTEGRATION_LIMIT_INPPM, kind: One, condition: None, items: &[], values: &[] }),
+            Entry::Attribute(Attribute { tag: tags::CHEMICAL_SHIFT_MAXIMUM_INTEGRATION_LIMIT_INPPM, kind: One, condition: None, items: &[], values: &[] }),
+        ] }),
+    ] }),
+];
+static MACRO_C_8_99: Macro = Macro { name: "MR Metabolite Map Macro", section: "C.8.13.5.12", table: "C.8-99", entries: &ENTRIES_C_8_99 };
 
 // Table C.8.12.10-1 "VL Photographic Equipment Module Attributes" (Section C.8.12.10).
 static ENTRIES_C_8_12_10_1: [Entry; 5] = [
@@ -9293,11 +9975,47 @@ static ENTRIES_C_8_12_5_1: [Entry; 2] = [
     ] }),
 ];
 
+// Table C.8.12.6.1-1 "Plane Position (Slide) Macro Attributes" (Section C.8.12.6.1).
+static ENTRIES_C_8_12_6_1_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PLANE_POSITION_SLIDE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::COLUMN_POSITION_IN_TOTAL_IMAGE_PIXEL_MATRIX, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ROW_POSITION_IN_TOTAL_IMAGE_PIXEL_MATRIX, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::X_OFFSET_IN_SLIDE_COORDINATE_SYSTEM, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::Y_OFFSET_IN_SLIDE_COORDINATE_SYSTEM, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::Z_OFFSET_IN_SLIDE_COORDINATE_SYSTEM, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_12_6_1_1: Macro = Macro { name: "Plane Position (Slide) Macro", section: "C.8.12.6.1", table: "C.8.12.6.1-1", entries: &ENTRIES_C_8_12_6_1_1 };
+
+// Table C.8.12.6.2-1 "Optical Path Identification Macro Attributes" (Section C.8.12.6.2).
+static ENTRIES_C_8_12_6_2_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::OPTICAL_PATH_IDENTIFICATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::OPTICAL_PATH_IDENTIFIER, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_12_6_2_1: Macro = Macro { name: "Optical Path Identification Macro", section: "C.8.12.6.2", table: "C.8.12.6.2-1", entries: &ENTRIES_C_8_12_6_2_1 };
+
+// Table C.8.12.6.3-1 "Specimen Reference Macro Attributes" (Section C.8.12.6.3).
+static ENTRIES_C_8_12_6_3_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::SPECIMEN_REFERENCE_SEQUENCE, kind: Two, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::SPECIMEN_UID, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_12_6_3_1: Macro = Macro { name: "Specimen Reference Macro", section: "C.8.12.6.3", table: "C.8.12.6.3-1", entries: &ENTRIES_C_8_12_6_3_1 };
+
 // Table C.8.12.8-1 "Slide Label Module Attributes" (Section C.8.12.8).
 static ENTRIES_C_8_12_8_1: [Entry; 2] = [
     Entry::Attribute(Attribute { tag: tags::BARCODE_VALUE, kind: Two, condition: None, items: &[], values: &[] }),
     Entry::Attribute(Attribute { tag: tags::LABEL_TEXT, kind: Two, condition: None, items: &[], values: &[] }),
 ];
+
+// Table C.8.12.9-1 "Whole Slide Microscopy Image Frame Type Macro Attributes" (Section C.8.12.9).
+static ENTRIES_C_8_12_9_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::WHOLE_SLIDE_MICROSCOPY_IMAGE_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_12_9_1: Macro = Macro { name: "Whole Slide Microscopy Image Frame Type Macro", section: "C.8.12.9", table: "C.8.12.9-1", entries: &ENTRIES_C_8_12_9_1 };
 
 // Table C.8.15.3.12-1 "Multi-energy CT Characteristics Macro Attributes" (Section C.8.15.3.12).
 static ENTRIES_C_8_15_3_12_1: [Entry; 1] = [
@@ -9334,6 +10052,25 @@ static ENTRIES_C_8_15_3_13_1: [Entry; 1] = [
 ];
 static MACRO_C_8_15_3_13_1: Macro = Macro { name: "Multi-energy CT Processing Macro", section: "C.8.15.3.13", table: "C.8.15.3.13-1", entries: &ENTRIES_C_8_15_3_13_1 };
 
+// Table C.8.15.3.14-1 "RT Cone-Beam Imaging Macro Attributes" (Section C.8.15.3.14).
+static ENTRIES_C_8_15_3_14_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RT_CONE_BEAM_IMAGING_GEOMETRY_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_C_36_2_4_5_2, condition: None }),
+    ] }),
+];
+static MACRO_C_8_15_3_14_1: Macro = Macro { name: "RT Cone-Beam Imaging Macro", section: "C.8.15.3.14", table: "C.8.15.3.14-1", entries: &ENTRIES_C_8_15_3_14_1 };
+
+// Table C.8.15.3.15-1 "Metal Artifact Reduction Macro Attributes" (Section C.8.15.3.15).
+static ENTRIES_C_8_15_3_15_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::METAL_ARTIFACT_REDUCTION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::METAL_ARTIFACT_REDUCTION_APPLIED, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::METAL_ARTIFACT_REDUCTION_ALGORITHM_IDENTIFICATION_SEQUENCE, kind: Three, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_10_19, condition: None }),
+        ] }),
+    ] }),
+];
+static MACRO_C_8_15_3_15_1: Macro = Macro { name: "Metal Artifact Reduction Macro", section: "C.8.15.3.15", table: "C.8.15.3.15-1", entries: &ENTRIES_C_8_15_3_15_1 };
+
 // Table C.8.15.4-1 "Enhanced Multi-energy CT Acquisition Module Attributes" (Section C.8.15.4).
 static ENTRIES_C_8_15_4_1: [Entry; 3] = [
     Entry::Include(Inclusion { table: &MACRO_C_8_2_2_2, condition: None }),
@@ -9345,6 +10082,20 @@ static ENTRIES_C_8_15_4_1: [Entry; 3] = [
 static ENTRIES_C_8_17_1_1: [Entry; 1] = [
     Entry::Attribute(Attribute { tag: tags::MODALITY, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["OP"] }] }),
 ];
+
+// Table C.8.17.10-1 "Ophthalmic Frame Location Macro Attributes" (Section C.8.17.10.1).
+static ENTRIES_C_8_17_10_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::OPHTHALMIC_FRAME_LOCATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_10_3, condition: None }),
+        Entry::Attribute(Attribute { tag: tags::PURPOSE_OF_REFERENCE_CODE_SEQUENCE, kind: Three, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::REFERENCE_COORDINATES, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DEPTH_OF_TRANSVERSE_IMAGE, kind: TwoC, condition: Some("Required if Ophthalmic Image Orientation (0022,0039) is TRANSVERSE."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::OPHTHALMIC_IMAGE_ORIENTATION, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["LINEAR", "NONLINEAR", "TRANSVERSE"] }] }),
+    ] }),
+];
+static MACRO_C_8_17_10_1: Macro = Macro { name: "Ophthalmic Frame Location Macro", section: "C.8.17.10.1", table: "C.8.17.10-1", entries: &ENTRIES_C_8_17_10_1 };
 
 // Table C.8.17.11-1 "Wide Field Ophthalmic Photography Stereographic Projection Module Attributes" (Section C.8.17.11).
 static ENTRIES_C_8_17_11_1: [Entry; 7] = [
@@ -9808,6 +10559,173 @@ static ENTRIES_C_8_19_5_1: [Entry; 3] = [
     Entry::Attribute(Attribute { tag: tags::POSITION_OF_ISOCENTER_PROJECTION, kind: OneC, condition: Some("Required if Isocenter Reference System Sequence (0018,9462) is present."), items: &[], values: &[] }),
 ];
 
+// Table C.8.19.6-1 "X-Ray Frame Characteristics Macro Attributes" (Section C.8.19.6.1).
+static ENTRIES_C_8_19_6_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::XAXRF_FRAME_CHARACTERISTICS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DERIVATION_DESCRIPTION, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DERIVATION_CODE_SEQUENCE, kind: Three, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+        ] }),
+        Entry::Attribute(Attribute { tag: tags::ACQUISITION_DEVICE_PROCESSING_DESCRIPTION, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ACQUISITION_DEVICE_PROCESSING_CODE, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_1: Macro = Macro { name: "X-Ray Frame Characteristics Macro", section: "C.8.19.6.1", table: "C.8.19.6-1", entries: &ENTRIES_C_8_19_6_1 };
+
+// Table C.8.19.6-10 "X-Ray Positioner Macro Attributes" (Section C.8.19.6.10).
+static ENTRIES_C_8_19_6_10: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::POSITIONER_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_PRIMARY_ANGLE, kind: OneC, condition: Some("Required if Positioner Type (0018,1508) equals CARM."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_SECONDARY_ANGLE, kind: OneC, condition: Some("Required if Positioner Type (0018,1508) equals CARM."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::COLUMN_ANGULATION_PATIENT, kind: OneC, condition: Some("Required if Positioner Type (0018,1508) equals COLUMN."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_10: Macro = Macro { name: "X-Ray Positioner Macro", section: "C.8.19.6.10", table: "C.8.19.6-10", entries: &ENTRIES_C_8_19_6_10 };
+
+// Table C.8.19.6-11 "X-Ray Table Position Macro Attributes" (Section C.8.19.6.11).
+static ENTRIES_C_8_19_6_11: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::TABLE_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TABLE_TOP_VERTICAL_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_TOP_LONGITUDINAL_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_TOP_LATERAL_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_HORIZONTAL_ROTATION_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_HEAD_TILT_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_CRADLE_TILT_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_11: Macro = Macro { name: "X-Ray Table Position Macro", section: "C.8.19.6.11", table: "C.8.19.6-11", entries: &ENTRIES_C_8_19_6_11 };
+
+// Table C.8.19.6-12 "X-Ray Collimator Macro Attributes" (Section C.8.19.6.12).
+static ENTRIES_C_8_19_6_12: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::COLLIMATOR_SHAPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::COLLIMATOR_SHAPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["RECTANGULAR", "CIRCULAR", "POLYGONAL"] }] }),
+        Entry::Attribute(Attribute { tag: tags::COLLIMATOR_LEFT_VERTICAL_EDGE, kind: OneC, condition: Some("Required if Collimator Shape (0018,1700) is RECTANGULAR. Location of the left edge of the rectangular collimator expressed as effective pixel column. See Section C.8.7.3.1.1 and Section C.8.19.6.12.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::COLLIMATOR_RIGHT_VERTICAL_EDGE, kind: OneC, condition: Some("Required if Collimator Shape (0018,1700) is RECTANGULAR. Location of the right edge of the rectangular collimator expressed as effective pixel column. See Section C.8.7.3.1.1 and Section C.8.19.6.12.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::COLLIMATOR_UPPER_HORIZONTAL_EDGE, kind: OneC, condition: Some("Required if Collimator Shape (0018,1700) is RECTANGULAR. Location of the upper edge of the rectangular collimator expressed as effective pixel row. See Section C.8.7.3.1.1 and Section C.8.19.6.12.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::COLLIMATOR_LOWER_HORIZONTAL_EDGE, kind: OneC, condition: Some("Required if Collimator Shape (0018,1700) is RECTANGULAR. Location of the lower edge of the rectangular collimator expressed as effective pixel row. See Section C.8.7.3.1.1 and Section C.8.19.6.12.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CENTER_OF_CIRCULAR_COLLIMATOR, kind: OneC, condition: Some("Required if Collimator Shape (0018,1700) is CIRCULAR. Location of the center of the circular collimator expressed as effective pixel row and column. See Section C.8.7.3.1.1 and Section C.8.19.6.12.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RADIUS_OF_CIRCULAR_COLLIMATOR, kind: OneC, condition: Some("Required if Collimator Shape (0018,1700) is CIRCULAR. Radius of the circular collimator expressed as effective number of pixels along the row direction. See Section C.8.7.3.1.1 and Section C.8.19.6.12.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VERTICES_OF_THE_POLYGONAL_COLLIMATOR, kind: OneC, condition: Some("Required if Collimator Shape (0018,1700) is POLYGONAL."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_12: Macro = Macro { name: "X-Ray Collimator Macro", section: "C.8.19.6.12", table: "C.8.19.6-12", entries: &ENTRIES_C_8_19_6_12 };
+
+// Table C.8.19.6-13 "X-Ray Isocenter Reference System Macro Attributes" (Section C.8.19.6.13).
+static ENTRIES_C_8_19_6_13: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::ISOCENTER_REFERENCE_SYSTEM_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_ISOCENTER_PRIMARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_ISOCENTER_SECONDARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_ISOCENTER_DETECTOR_ROTATION_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_X_POSITION_TO_ISOCENTER, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_Y_POSITION_TO_ISOCENTER, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_Z_POSITION_TO_ISOCENTER, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_HORIZONTAL_ROTATION_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_HEAD_TILT_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_CRADLE_TILT_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_13: Macro = Macro { name: "X-Ray Isocenter Reference System Macro", section: "C.8.19.6.13", table: "C.8.19.6-13", entries: &ENTRIES_C_8_19_6_13 };
+
+// Table C.8.19.6-14 "X-Ray Geometry Macro Attributes" (Section C.8.19.6.14).
+static ENTRIES_C_8_19_6_14: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::X_RAY_GEOMETRY_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DISTANCE_SOURCE_TO_ISOCENTER, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DISTANCE_SOURCE_TO_DETECTOR, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_14: Macro = Macro { name: "X-Ray Geometry Macro", section: "C.8.19.6.14", table: "C.8.19.6-14", entries: &ENTRIES_C_8_19_6_14 };
+
+// Table C.8.19.6-2 "X-Ray Field of View Macro Attributes" (Section C.8.19.6.2).
+static ENTRIES_C_8_19_6_2: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FIELD_OF_VIEW_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FIELD_OF_VIEW_SHAPE, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["RECTANGLE", "ROUND", "HEXAGONAL"] }] }),
+        Entry::Attribute(Attribute { tag: tags::FIELD_OF_VIEW_DIMENSIONS_IN_FLOAT, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FIELD_OF_VIEW_ORIGIN, kind: OneC, condition: Some("Required if X-Ray Receptor Type (0018,9420) is present and equals DIGITAL_DETECTOR. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::FIELD_OF_VIEW_ROTATION, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["270", "180", "90", "0"] }] }),
+        Entry::Attribute(Attribute { tag: tags::FIELD_OF_VIEW_HORIZONTAL_FLIP, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["NO", "YES"] }] }),
+        Entry::Attribute(Attribute { tag: tags::FIELD_OF_VIEW_DESCRIPTION, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_2: Macro = Macro { name: "X-Ray Field of View Macro", section: "C.8.19.6.2", table: "C.8.19.6-2", entries: &ENTRIES_C_8_19_6_2 };
+
+// Table C.8.19.6-3 "X-Ray Exposure Control Sensing Regions Macro Attributes" (Section C.8.19.6.3).
+static ENTRIES_C_8_19_6_3: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::EXPOSURE_CONTROL_SENSING_REGIONS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_CONTROL_SENSING_REGION_SHAPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["RECTANGULAR", "CIRCULAR", "POLYGONAL"] }] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_CONTROL_SENSING_REGION_LEFT_VERTICAL_EDGE, kind: OneC, condition: Some("Required if Exposure Control Sensing Region Shape (0018,9435) is RECTANGULAR. Location of the left edge of the rectangular Exposure Control Sensing Region expressed as effective pixel column. See Section C.8.19.6.3.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_CONTROL_SENSING_REGION_RIGHT_VERTICAL_EDGE, kind: OneC, condition: Some("Required if Exposure Control Sensing Region Shape (0018,9435) is RECTANGULAR. Location of the right edge of the rectangular Exposure Control Sensing Region expressed as effective pixel column. See Section C.8.19.6.3.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_CONTROL_SENSING_REGION_UPPER_HORIZONTAL_EDGE, kind: OneC, condition: Some("Required if Exposure Control Sensing Region Shape (0018,9435) is RECTANGULAR. Location of the upper edge of the rectangular Exposure Control Sensing Region expressed as effective pixel row. See Section C.8.19.6.3.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_CONTROL_SENSING_REGION_LOWER_HORIZONTAL_EDGE, kind: OneC, condition: Some("Required if Exposure Control Sensing Region Shape (0018,9435) is RECTANGULAR. Location of the lower edge of the rectangular Exposure Control Sensing Region expressed as effective pixel row. See Section C.8.19.6.3.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CENTER_OF_CIRCULAR_EXPOSURE_CONTROL_SENSING_REGION, kind: OneC, condition: Some("Required if Exposure Control Sensing Region Shape (0018,9435) is CIRCULAR. Location of the center of the circular Exposure Control Sensing Region expressed as effective pixel row and column. See Section C.8.19.6.3.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RADIUS_OF_CIRCULAR_EXPOSURE_CONTROL_SENSING_REGION, kind: OneC, condition: Some("Required if Exposure Control Sensing Region Shape (0018,9435) is CIRCULAR. Radius of the circular Exposure Control Sensing Region expressed as effective number of pixels along the row direction. See Section C.8.19.6.3.1."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VERTICES_OF_THE_POLYGONAL_EXPOSURE_CONTROL_SENSING_REGION, kind: OneC, condition: Some("Required if Exposure Control Sensing Region Shape (0018,9435) is POLYGONAL."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_3: Macro = Macro { name: "X-Ray Exposure Control Sensing Regions Macro", section: "C.8.19.6.3", table: "C.8.19.6-3", entries: &ENTRIES_C_8_19_6_3 };
+
+// Table C.8.19.6-4 "X-Ray Frame Pixel Data Properties Macro Attributes" (Section C.8.19.6.4).
+static ENTRIES_C_8_19_6_4: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_PIXEL_DATA_PROPERTIES_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PIXEL_INTENSITY_RELATIONSHIP, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["LIN", "LOG", "OTHER"] }] }),
+        Entry::Attribute(Attribute { tag: tags::PIXEL_INTENSITY_RELATIONSHIP_SIGN, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["+1", "-1"] }] }),
+        Entry::Attribute(Attribute { tag: tags::IMAGER_PIXEL_SPACING, kind: OneC, condition: Some("Required if Image Type (0008,0008) Value 1 equals ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PIXEL_DATA_AREA_ORIGIN_RELATIVE_TO_FOV, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::PIXEL_DATA_AREA_ROTATION_ANGLE_RELATIVE_TO_FOV, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::GEOMETRICAL_PROPERTIES, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["UNIFORM", "NON_UNIFORM"] }] }),
+        Entry::Attribute(Attribute { tag: tags::GEOMETRIC_MAXIMUM_DISTORTION, kind: TwoC, condition: Some("Required if Geometrical Properties (0028,9444) equals NON_UNIFORM."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::IMAGE_PROCESSING_APPLIED, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["DIGITAL_SUBTR", "HIGH_PASS_FILTER", "LOW_PASS_FILTER", "MULTI_BAND_FLTR", "FRAME_AVERAGING", "NONE"] }] }),
+    ] }),
+];
+static MACRO_C_8_19_6_4: Macro = Macro { name: "X-Ray Frame Pixel Data Properties Macro", section: "C.8.19.6.4", table: "C.8.19.6-4", entries: &ENTRIES_C_8_19_6_4 };
+
+// Table C.8.19.6-5 "X-Ray Frame Detector Parameters Macro Attributes" (Section C.8.19.6.5).
+static ENTRIES_C_8_19_6_5: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_DETECTOR_PARAMETERS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_ACTIVE_TIME, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_ACTIVATION_OFFSET_FROM_EXPOSURE, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_5: Macro = Macro { name: "X-Ray Frame Detector Parameters Macro", section: "C.8.19.6.5", table: "C.8.19.6-5", entries: &ENTRIES_C_8_19_6_5 };
+
+// Table C.8.19.6-6 "X-Ray Calibration Device Usage Macro Attributes" (Section C.8.19.6.6).
+static ENTRIES_C_8_19_6_6: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CALIBRATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::CALIBRATION_IMAGE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+    ] }),
+];
+static MACRO_C_8_19_6_6: Macro = Macro { name: "X-Ray Calibration Device Usage Macro", section: "C.8.19.6.6", table: "C.8.19.6-6", entries: &ENTRIES_C_8_19_6_6 };
+
+// Table C.8.19.6-7 "X-Ray Object Thickness Macro Attributes" (Section C.8.19.6.7).
+static ENTRIES_C_8_19_6_7: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::OBJECT_THICKNESS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::CALCULATED_ANATOMY_THICKNESS, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_7: Macro = Macro { name: "X-Ray Object Thickness Macro", section: "C.8.19.6.7", table: "C.8.19.6-7", entries: &ENTRIES_C_8_19_6_7 };
+
+// Table C.8.19.6-8 "X-Ray Frame Acquisition Macro Attributes" (Section C.8.19.6.8).
+static ENTRIES_C_8_19_6_8: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::FRAME_ACQUISITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::KVP, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::X_RAY_TUBE_CURRENT_INM_A, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_TIME_INMS, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_INM_AS, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_8: Macro = Macro { name: "X-Ray Frame Acquisition Macro", section: "C.8.19.6.8", table: "C.8.19.6-8", entries: &ENTRIES_C_8_19_6_8 };
+
+// Table C.8.19.6-9 "X-Ray Projection Pixel Calibration Macro Attributes" (Section C.8.19.6.9).
+static ENTRIES_C_8_19_6_9: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PROJECTION_PIXEL_CALIBRATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DISTANCE_OBJECT_TO_TABLE_TOP, kind: Two, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::OBJECT_PIXEL_SPACING_IN_CENTER_OF_BEAM, kind: OneC, condition: Some("Required if Distance Object to Table Top (0018,9403) is not empty."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TABLE_HEIGHT, kind: OneC, condition: Some("Required if Image Type (0008,0008) Value 1 is ORIGINAL, may be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::BEAM_ANGLE, kind: OneC, condition: Some("Required if Image Type (0008,0008) Value 1 is ORIGINAL, may be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_19_6_9: Macro = Macro { name: "X-Ray Projection Pixel Calibration Macro", section: "C.8.19.6.9", table: "C.8.19.6-9", entries: &ENTRIES_C_8_19_6_9 };
+
 // Table C.8.19.7-1 "XA/XRF Multi-frame Presentation Module Attributes" (Section C.8.19.7).
 static ENTRIES_C_8_19_7_1: [Entry; 2] = [
     Entry::Attribute(Attribute { tag: tags::PREFERRED_PLAYBACK_SEQUENCING, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["0", "1"] }] }),
@@ -9920,6 +10838,14 @@ static ENTRIES_C_8_20_2: [Entry; 16] = [
         Entry::Attribute(Attribute { tag: tags::RECOMMENDED_DISPLAY_CIE_LAB_VALUE, kind: Three, condition: None, items: &[], values: &[] }),
     ] }),
 ];
+
+// Table C.8.20-3 "Segmentation Macro Attributes" (Section C.8.20.3.1).
+static ENTRIES_C_8_20_3: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::SEGMENT_IDENTIFICATION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::REFERENCED_SEGMENT_NUMBER, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_20_3: Macro = Macro { name: "Segmentation Macro", section: "C.8.20.3.1", table: "C.8.20-3", entries: &ENTRIES_C_8_20_3 };
 
 // Table C.8.20-4 "Segment Description Macro Attributes" (Section C.8.20.4.1).
 static ENTRIES_C_8_20_4: [Entry; 11] = [
@@ -10190,6 +11116,28 @@ static ENTRIES_C_8_21_4_1: [Entry; 1] = [
     ] }),
 ];
 
+// Table C.8.21.5.1-1 "X-Ray 3D Frame Type Macro Attributes" (Section C.8.21.5.1).
+static ENTRIES_C_8_21_5_1_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::X_RAY3D_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Include(Inclusion { table: &MACRO_C_8_131, condition: None }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_INDEX, kind: OneC, condition: Some("Required if the X-Ray 3D Reconstruction Sequence (0018,9530) is present."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_21_5_1_1: Macro = Macro { name: "X-Ray 3D Frame Type Macro", section: "C.8.21.5.1", table: "C.8.21.5.1-1", entries: &ENTRIES_C_8_21_5_1_1 };
+
+// Table C.8.21.5.2-1 "Breast Biopsy Target Macro Attributes" (Section C.8.21.5.2).
+static ENTRIES_C_8_21_5_2_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::BIOPSY_TARGET_SEQUENCE, kind: OneC, condition: Some("Required if one or more biopsy targets are present for this Frame."), values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TARGET_UID, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::LOCALIZING_CURSOR_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::CALCULATED_TARGET_POSITION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DISPLAYED_Z_VALUE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::TARGET_LABEL, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_21_5_2_1: Macro = Macro { name: "Breast Biopsy Target Macro", section: "C.8.21.5.2", table: "C.8.21.5.2-1", entries: &ENTRIES_C_8_21_5_2_1 };
+
 // Table C.8.21.6-1 "Breast View Module Attributes" (Section C.8.21.6).
 static ENTRIES_C_8_21_6_1: [Entry; 5] = [
     Entry::Attribute(Attribute { tag: tags::IMAGE_TYPE, kind: One, condition: None, items: &[], values: &[] }),
@@ -10220,6 +11168,79 @@ static ENTRIES_C_8_22_1: [Entry; 3] = [
         ] }),
     ] }),
 ];
+
+// Table C.8.22-10 "PET Frame Type Macro Attributes" (Section C.8.22.5.1).
+static ENTRIES_C_8_22_10: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PET_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Include(Inclusion { table: &MACRO_C_8_131, condition: None }),
+    ] }),
+];
+static MACRO_C_8_22_10: Macro = Macro { name: "PET Frame Type Macro", section: "C.8.22.5.1", table: "C.8.22-10", entries: &ENTRIES_C_8_22_10 };
+
+// Table C.8.22-11 "PET Frame Acquisition Macro Attributes" (Section C.8.22.5.2).
+static ENTRIES_C_8_22_11: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PET_FRAME_ACQUISITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TABLE_HEIGHT, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::GANTRY_DETECTOR_TILT, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::GANTRY_DETECTOR_SLEW, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DATA_COLLECTION_DIAMETER, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_22_11: Macro = Macro { name: "PET Frame Acquisition Macro", section: "C.8.22.5.2", table: "C.8.22-11", entries: &ENTRIES_C_8_22_11 };
+
+// Table C.8.22-12 "PET Detector Motion Details Macro Attributes" (Section C.8.22.5.3).
+static ENTRIES_C_8_22_12: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PET_DETECTOR_MOTION_DETAILS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::ROTATION_DIRECTION, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["CW", "CC"] }] }),
+        Entry::Attribute(Attribute { tag: tags::REVOLUTION_TIME, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_22_12: Macro = Macro { name: "PET Detector Motion Details Macro", section: "C.8.22.5.3", table: "C.8.22-12", entries: &ENTRIES_C_8_22_12 };
+
+// Table C.8.22-14 "PET Position Macro Attributes" (Section C.8.22.5.4).
+static ENTRIES_C_8_22_14: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PET_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TABLE_POSITION, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DATA_COLLECTION_CENTER_PATIENT, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 equals ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_TARGET_CENTER_PATIENT, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 equals ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_22_14: Macro = Macro { name: "PET Position Macro", section: "C.8.22.5.4", table: "C.8.22-14", entries: &ENTRIES_C_8_22_14 };
+
+// Table C.8.22-15 "PET Frame Correction Factors Macro Attributes" (Section C.8.22.5.5).
+static ENTRIES_C_8_22_15: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PET_FRAME_CORRECTION_FACTORS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::PRIMARY_PROMPTS_COUNTS_ACCUMULATED, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SLICE_SENSITIVITY_FACTOR, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DECAY_FACTOR, kind: OneC, condition: Some("Required if Decay Corrected (0018,9758) equals YES."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SCATTER_FRACTION_FACTOR, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DEAD_TIME_FACTOR, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 is ORIGINAL. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_22_15: Macro = Macro { name: "PET Frame Correction Factors Macro", section: "C.8.22.5.5", table: "C.8.22-15", entries: &ENTRIES_C_8_22_15 };
+
+// Table C.8.22-17 "PET Reconstruction Macro Attributes" (Section C.8.22.5.6).
+static ENTRIES_C_8_22_17: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PET_RECONSTRUCTION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_TYPE, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 equals ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["2D", "3D", "3D_REBINNED"] }] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_ALGORITHM, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 of this Frame is ORIGINAL. May be present otherwise."), items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["FILTER_BACK_PROJ", "REPROJECTION", "RAMLA", "MLEM"] }] }),
+        Entry::Attribute(Attribute { tag: tags::ITERATIVE_RECONSTRUCTION_METHOD, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["YES", "NO"] }] }),
+        Entry::Attribute(Attribute { tag: tags::NUMBER_OF_ITERATIONS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 equals ORIGINAL and Iterative Reconstruction Method (0018,9769) equals YES. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::NUMBER_OF_SUBSETS, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 equals ORIGINAL and Iterative Reconstruction Method (0018,9769) equals YES. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_DIAMETER, kind: OneC, condition: Some("Required if Frame Type (0008,9007) Value 1 equals ORIGINAL and Reconstruction Field of View (0018,9317) is not present. Otherwise may be present if Frame Type (0008,9007) Value 1 equals DERIVED and Reconstruction Field of View (0018,9317) is not present."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_FIELD_OF_VIEW, kind: OneC, condition: Some("Required if Image Type (0008,9007) Value 1 equals ORIGINAL and Reconstruction Diameter (0018,1100) is not present. Otherwise may be present if Frame Type (0008,9007) Value 1 equals DERIVED and Reconstruction Diameter (0018,1100) is not present."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_22_17: Macro = Macro { name: "PET Reconstruction Macro", section: "C.8.22.5.6", table: "C.8.22-17", entries: &ENTRIES_C_8_22_17 };
+
+// Table C.8.22-18 "PET Table Dynamics Macro Attributes" (Section C.8.22.5.7).
+static ENTRIES_C_8_22_18: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PET_TABLE_DYNAMICS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::TABLE_SPEED, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_22_18: Macro = Macro { name: "PET Table Dynamics Macro", section: "C.8.22.5.7", table: "C.8.22-18", entries: &ENTRIES_C_8_22_18 };
 
 // Table C.8.22-19 "Enhanced PET Corrections Module Attributes" (Section C.8.22.6).
 static ENTRIES_C_8_22_19: [Entry; 17] = [
@@ -10474,6 +11495,16 @@ static ENTRIES_C_8_24_5_1: [Entry; 1] = [
         Entry::Attribute(Attribute { tag: tags::EXCLUSION_DURATION, kind: One, condition: None, items: &[], values: &[] }),
     ] }),
 ];
+
+// Table C.8.24.6.1-1 "US Image Description Macro Attributes" (Section C.8.24.6.1).
+static ENTRIES_C_8_24_6_1_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::US_IMAGE_DESCRIPTION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VOLUMETRIC_PROPERTIES, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::VOLUME_BASED_CALCULATION_TECHNIQUE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_24_6_1_1: Macro = Macro { name: "US Image Description Macro", section: "C.8.24.6.1", table: "C.8.24.6.1-1", entries: &ENTRIES_C_8_24_6_1_1 };
 
 // Table C.8.25.1-1 "Lensometry Measurements Series Module Attributes" (Section C.8.25.1).
 static ENTRIES_C_8_25_1_1: [Entry; 2] = [
@@ -11322,6 +12353,33 @@ static ENTRIES_C_8_27_5_1: [Entry; 7] = [
     ] }),
 ];
 
+// Table C.8.27.6.1-1 "Intravascular OCT Frame Type Macro Attributes" (Section C.8.27.6.1).
+static ENTRIES_C_8_27_6_1_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::INTRAVASCULAR_OCT_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_27_6_1_1: Macro = Macro { name: "Intravascular OCT Frame Type Macro", section: "C.8.27.6.1", table: "C.8.27.6.1-1", entries: &ENTRIES_C_8_27_6_1_1 };
+
+// Table C.8.27.6.2-1 "Intravascular Frame Content Macro Attributes" (Section C.8.27.6.2).
+static ENTRIES_C_8_27_6_2_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::INTRAVASCULAR_FRAME_CONTENT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::INTRAVASCULAR_LONGITUDINAL_DISTANCE, kind: OneC, condition: Some("Required if Intravascular Acquisition (0018,3100) equals MEASURED."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SEAM_LINE_LOCATION, kind: TwoC, condition: Some("Required if Presentation Intent Type (0008,0068) equals FOR PRESENTATION."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_27_6_2_1: Macro = Macro { name: "Intravascular Frame Content Macro", section: "C.8.27.6.2", table: "C.8.27.6.2-1", entries: &ENTRIES_C_8_27_6_2_1 };
+
+// Table C.8.27.6.3-1 "Intravascular OCT Frame Content Macro Attributes" (Section C.8.27.6.3).
+static ENTRIES_C_8_27_6_3_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::INTRAVASCULAR_OCT_FRAME_CONTENT_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::OCTZ_OFFSET_CORRECTION, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::SEAM_LINE_INDEX, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::NUMBER_OF_PADDED_A_LINES, kind: OneC, condition: Some("Required if the FOR PROCESSING image contains padded A-lines."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_27_6_3_1: Macro = Macro { name: "Intravascular OCT Frame Content Macro", section: "C.8.27.6.3", table: "C.8.27.6.3-1", entries: &ENTRIES_C_8_27_6_3_1 };
+
 // Table C.8.28.1-1 "Ophthalmic Thickness Map Series Module Attributes" (Section C.8.28.1).
 static ENTRIES_C_8_28_1_1: [Entry; 2] = [
     Entry::Attribute(Attribute { tag: tags::MODALITY, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["OPM"] }, ValueSet { kind: Defined, position: None, terms: &["ANN", "AR", "ASMT", "AU", "BDUS", "BI", "BMD", "CFM", "CR", "CT", "CTPROTOCOL", "DMS", "DG", "DOC", "DX", "ECG", "EEG", "EMG", "EOG", "EPS", "ES", "FID", "GM", "HC", "HD", "IO", "IOL", "IVOCT", "IVUS", "KER", "KO", "LEN", "LS", "MG", "MR", "M3D", "NM", "OAM", "OCT", "OP", "OPM", "OPT", "OPTBSV", "OPTENF", "OPV", "OSS", "OT", "PA", "PLAN", "POS", "PR", "PT", "PX", "REG", "RESP", "RF", "RG", "RTDOSE", "RTIMAGE", "RTINTENT", "RTPLAN", "RTRAD", "RTRECORD", "RTSEGANN", "RTSTRUCT", "RWV", "SEG", "SM", "SMR", "SR", "SRF", "STAIN", "TEXTUREMAP", "TG", "US", "VA", "XA", "XAPROTOCOL", "XC", "AS", "CD", "CF", "CP", "CS", "DD", "DF", "DM", "DS", "EC", "FA", "FS", "LP", "MA", "MS", "OPR", "ST", "VF"] }] }),
@@ -11578,6 +12636,89 @@ static ENTRIES_C_8_31_1: [Entry; 38] = [
     Entry::Attribute(Attribute { tag: tags::PRESENTATION_LUT_SHAPE, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["IDENTITY", "INVERSE"] }] }),
 ];
 
+// Table C.8.31.2-1 "Breast X-Ray Positioner Macro Attributes" (Section C.8.31.2).
+static ENTRIES_C_8_31_2_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::POSITIONER_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_PRIMARY_ANGLE, kind: OneC, condition: Some("Required if X-Ray source can be moved in the coronal anatomical plane. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_PRIMARY_ANGLE_DIRECTION, kind: OneC, condition: Some("Required if Positioner Primary Angle (0018,1510) is present."), items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["CW", "CC"] }] }),
+        Entry::Attribute(Attribute { tag: tags::POSITIONER_SECONDARY_ANGLE, kind: OneC, condition: Some("Required if the X-Ray source can be moved in the sagittal anatomical plane. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_31_2_1: Macro = Macro { name: "Breast X-Ray Positioner Macro", section: "C.8.31.2", table: "C.8.31.2-1", entries: &ENTRIES_C_8_31_2_1 };
+
+// Table C.8.31.3-1 "Breast X-Ray Detector Macro Attributes" (Section C.8.31.3).
+static ENTRIES_C_8_31_3_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::DETECTOR_POSITION_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_PRIMARY_ANGLE, kind: OneC, condition: Some("Required if the detector can be moved in the row direction. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_SECONDARY_ANGLE, kind: OneC, condition: Some("Required if the detector can be moved in the column direction. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_31_3_1: Macro = Macro { name: "Breast X-Ray Detector Macro", section: "C.8.31.3", table: "C.8.31.3-1", entries: &ENTRIES_C_8_31_3_1 };
+
+// Table C.8.31.4-1 "Breast X-Ray Geometry Macro Attributes" (Section C.8.31.4).
+static ENTRIES_C_8_31_4_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::X_RAY_GEOMETRY_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::DISTANCE_SOURCE_TO_DETECTOR, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DISTANCE_SOURCE_TO_PATIENT, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DISTANCE_SOURCE_TO_ISOCENTER, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DISTANCE_SOURCE_TO_ENTRANCE, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ESTIMATED_RADIOGRAPHIC_MAGNIFICATION_FACTOR, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_31_4_1: Macro = Macro { name: "Breast X-Ray Geometry Macro", section: "C.8.31.4", table: "C.8.31.4-1", entries: &ENTRIES_C_8_31_4_1 };
+
+// Table C.8.31.5-1 "Breast X-Ray Acquisition Dose Macro Attributes" (Section C.8.31.5).
+static ENTRIES_C_8_31_5_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::X_RAY_ACQUISITION_DOSE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_TIME_INMS, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXPOSURE_INM_AS, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::RELATIVE_X_RAY_EXPOSURE, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::HALF_VALUE_LAYER, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ORGAN_DOSE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ENTRANCE_DOSE_INM_GY, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::ENTRANCE_DOSE_DERIVATION, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["IAK", "ESAK", "ESDBS", "ESDNOBS"] }] }),
+    ] }),
+];
+static MACRO_C_8_31_5_1: Macro = Macro { name: "Breast X-Ray Acquisition Dose Macro", section: "C.8.31.5", table: "C.8.31.5-1", entries: &ENTRIES_C_8_31_5_1 };
+
+// Table C.8.31.6-1 "Breast X-Ray Isocenter Reference System Macro Attributes" (Section C.8.31.6).
+static ENTRIES_C_8_31_6_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::ISOCENTER_REFERENCE_SYSTEM_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::X_RAY_SOURCE_ISOCENTER_PRIMARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::X_RAY_SOURCE_ISOCENTER_SECONDARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::BREAST_SUPPORT_ISOCENTER_PRIMARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::BREAST_SUPPORT_ISOCENTER_SECONDARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::BREAST_SUPPORT_X_POSITION_TO_ISOCENTER, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::BREAST_SUPPORT_Y_POSITION_TO_ISOCENTER, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::BREAST_SUPPORT_Z_POSITION_TO_ISOCENTER, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_ISOCENTER_PRIMARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_ISOCENTER_SECONDARY_ANGLE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_X_POSITION_TO_ISOCENTER, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_Y_POSITION_TO_ISOCENTER, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_Z_POSITION_TO_ISOCENTER, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_ACTIVE_AREA_TLHC_POSITION, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::DETECTOR_ACTIVE_AREA_ORIENTATION, kind: OneC, condition: Some("Required if Presentation Intent Type (0008,0068) = FOR PROCESSING. May be present otherwise."), items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_31_6_1: Macro = Macro { name: "Breast X-Ray Isocenter Reference System Macro", section: "C.8.31.6", table: "C.8.31.6-1", entries: &ENTRIES_C_8_31_6_1 };
+
+// Table C.8.31.7-1 "X-Ray Grid Macro Attributes" (Section C.8.31.7).
+static ENTRIES_C_8_31_7_1: [Entry; 2] = [
+    Entry::Attribute(Attribute { tag: tags::X_RAY_GRID_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::GRID, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["FIXED", "FOCUSED", "RECIPROCATING", "PARALLEL", "CROSSED", "NONE"] }] }),
+    ] }),
+    Entry::Include(Inclusion { table: &MACRO_C_8_36B, condition: None }),
+];
+static MACRO_C_8_31_7_1: Macro = Macro { name: "X-Ray Grid Macro", section: "C.8.31.7", table: "C.8.31.7-1", entries: &ENTRIES_C_8_31_7_1 };
+
+// Table C.8.31.8-1 "X-Ray Filter Macro Attributes" (Section C.8.31.8).
+static ENTRIES_C_8_31_8_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::X_RAY_FILTER_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_C_8_35A, condition: None }),
+    ] }),
+];
+static MACRO_C_8_31_8_1: Macro = Macro { name: "X-Ray Filter Macro", section: "C.8.31.8", table: "C.8.31.8-1", entries: &ENTRIES_C_8_31_8_1 };
+
 // Table C.8.33-1 "Tractography Results Series Module Attributes" (Section C.8.33.1).
 static ENTRIES_C_8_33_1: [Entry; 3] = [
     Entry::Attribute(Attribute { tag: tags::MODALITY, kind: One, condition: None, items: &[], values: &[ValueSet { kind: Enumerated, position: None, terms: &["MR"] }, ValueSet { kind: Defined, position: None, terms: &["ANN", "AR", "ASMT", "AU", "BDUS", "BI", "BMD", "CFM", "CR", "CT", "CTPROTOCOL", "DMS", "DG", "DOC", "DX", "ECG", "EEG", "EMG", "EOG", "EPS", "ES", "FID", "GM", "HC", "HD", "IO", "IOL", "IVOCT", "IVUS", "KER", "KO", "LEN", "LS", "MG", "MR", "M3D", "NM", "OAM", "OCT", "OP", "OPM", "OPT", "OPTBSV", "OPTENF", "OPV", "OSS", "OT", "PA", "PLAN", "POS", "PR", "PT", "PX", "REG", "RESP", "RF", "RG", "RTDOSE", "RTIMAGE", "RTINTENT", "RTPLAN", "RTRAD", "RTRECORD", "RTSEGANN", "RTSTRUCT", "RWV", "SEG", "SM", "SMR", "SR", "SRF", "STAIN", "TEXTUREMAP", "TG", "US", "VA", "XA", "XAPROTOCOL", "XC", "AS", "CD", "CF", "CP", "CS", "DD", "DF", "DM", "DS", "EC", "FA", "FS", "LP", "MA", "MS", "OPR", "ST", "VF"] }] }),
@@ -11735,6 +12876,44 @@ static ENTRIES_C_8_34_4_1: [Entry; 1] = [
     ] }),
 ];
 
+// Table C.8.34.5.1-1 "Photoacoustic Excitation Characteristics Macro Attributes" (Section C.8.34.5.1).
+static ENTRIES_C_8_34_5_1_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PHOTOACOUSTIC_EXCITATION_CHARACTERISTICS_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::EXCITATION_WAVELENGTH, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXCITATION_SPECTRAL_WIDTH, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXCITATION_ENERGY, kind: Three, condition: None, items: &[], values: &[] }),
+        Entry::Attribute(Attribute { tag: tags::EXCITATION_PULSE_DURATION, kind: Three, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_34_5_1_1: Macro = Macro { name: "Photoacoustic Excitation Characteristics Macro", section: "C.8.34.5.1", table: "C.8.34.5.1-1", entries: &ENTRIES_C_8_34_5_1_1 };
+
+// Table C.8.34.5.2-1 "Photoacoustic Image Frame Type Macro Attributes" (Section C.8.34.5.2).
+static ENTRIES_C_8_34_5_2_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PHOTOACOUSTIC_IMAGE_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+        Entry::Include(Inclusion { table: &MACRO_C_8_131, condition: None }),
+    ] }),
+];
+static MACRO_C_8_34_5_2_1: Macro = Macro { name: "Photoacoustic Image Frame Type Macro", section: "C.8.34.5.2", table: "C.8.34.5.2-1", entries: &ENTRIES_C_8_34_5_2_1 };
+
+// Table C.8.34.5.3-1 "Photoacoustic Image Data Type Macro Attributes" (Section C.8.34.5.3).
+static ENTRIES_C_8_34_5_3_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::IMAGE_DATA_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::IMAGE_DATA_TYPE_CODE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+            Entry::Include(Inclusion { table: &MACRO_8_8_1, condition: None }),
+        ] }),
+    ] }),
+];
+static MACRO_C_8_34_5_3_1: Macro = Macro { name: "Photoacoustic Image Data Type Macro", section: "C.8.34.5.3", table: "C.8.34.5.3-1", entries: &ENTRIES_C_8_34_5_3_1 };
+
+// Table C.8.34.5.4-1 "Photoacoustic Reconstruction Algorithm Macro Attributes" (Section C.8.34.5.4).
+static ENTRIES_C_8_34_5_4_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::RECONSTRUCTION_ALGORITHM_SEQUENCE, kind: Three, condition: None, values: &[], items: &[
+        Entry::Include(Inclusion { table: &MACRO_10_19, condition: None }),
+    ] }),
+];
+static MACRO_C_8_34_5_4_1: Macro = Macro { name: "Photoacoustic Reconstruction Algorithm Macro", section: "C.8.34.5.4", table: "C.8.34.5.4-1", entries: &ENTRIES_C_8_34_5_4_1 };
+
 // Table C.8.35.1-1 "Confocal Microscopy Image Module Attributes" (Section C.8.35.1).
 static ENTRIES_C_8_35_1_1: [Entry; 11] = [
     Entry::Attribute(Attribute { tag: tags::IMAGE_TYPE, kind: One, condition: None, items: &[], values: &[] }),
@@ -11767,6 +12946,14 @@ static ENTRIES_C_8_35_3_1: [Entry; 6] = [
     Entry::Attribute(Attribute { tag: tags::TRACKING_ID, kind: OneC, condition: Some("Required if Tracking UID (0062,0021) is present."), items: &[], values: &[] }),
     Entry::Attribute(Attribute { tag: tags::TRACKING_UID, kind: OneC, condition: Some("Required if Tracking ID (0062,0020) is present."), items: &[], values: &[] }),
 ];
+
+// Table C.8.35.4.1-1 "Confocal Microscopy Image Frame Type Macro Attributes" (Section C.8.35.4.1).
+static ENTRIES_C_8_35_4_1_1: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::CONFOCAL_MICROSCOPY_IMAGE_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_C_8_35_4_1_1: Macro = Macro { name: "Confocal Microscopy Image Frame Type Macro", section: "C.8.35.4.1", table: "C.8.35.4.1-1", entries: &ENTRIES_C_8_35_4_1_1 };
 
 // Table C.8.8.24-1 "RT Ion Tolerance Tables Module Attributes" (Section C.8.8.24).
 static ENTRIES_C_8_8_24_1: [Entry; 1] = [
@@ -12490,6 +13677,588 @@ static ENTRIES_PS3_3_C_8_32_2: [Entry; 18] = [
     Entry::Attribute(Attribute { tag: tags::PALETTE_COLOR_LOOKUP_TABLE_UID, kind: OneC, condition: Some("Required if Pixel Presentation (0008,9205) equals COLOR_RANGE and the Section C.7.9 is not present."), items: &[], values: &[] }),
     Entry::Attribute(Attribute { tag: tags::ICC_PROFILE, kind: OneC, condition: Some("Required if Pixel Presentation (0008,9205) has a Value of COLOR_RANGE."), items: &[], values: &[] }),
     Entry::Attribute(Attribute { tag: tags::COLOR_SPACE, kind: Three, condition: None, items: &[], values: &[ValueSet { kind: Defined, position: None, terms: &["SRGB", "ADOBERGB", "ROMMRGB", "DISPLAYP3"] }] }),
+];
+
+// Table C.8.32-3 "Parametric Map Frame Type Macro Attributes" (Section C.8.32.3.1).
+static ENTRIES_PS3_3_C_8_32_3: [Entry; 1] = [
+    Entry::Attribute(Attribute { tag: tags::PARAMETRIC_MAP_FRAME_TYPE_SEQUENCE, kind: One, condition: None, values: &[], items: &[
+        Entry::Attribute(Attribute { tag: tags::FRAME_TYPE, kind: One, condition: None, items: &[], values: &[] }),
+    ] }),
+];
+static MACRO_PS3_3_C_8_32_3: Macro = Macro { name: "Parametric Map Frame Type Macro", section: "C.8.32.3.1", table: "C.8.32-3", entries: &ENTRIES_PS3_3_C_8_32_3 };
+
+// Table A.32.10-2 "Real-Time Video Photographic Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_32_10_2: [FunctionalGroupUse; 4] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_29_1, usage: Usage::Mandatory, note: Some("shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_27_1, usage: Usage::UserOption, note: Some("shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_28_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.32.8-2 "VL Whole Slide Microscopy Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_32_8_2: [FunctionalGroupUse; 9] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: Some("Shall be used as a Shared Functional Group."), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::UserOption, note: Some("Shall not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: Some("May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_1_1, usage: Usage::Conditional("Required if Dimension Organization Type (0020,9311) is not TILED_FULL; may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_2_1, usage: Usage::Conditional("Required if Dimension Organization Type (0020,9311) is not TILED_FULL; may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_3_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_9_1, usage: Usage::Mandatory, note: Some("Shall be used as a Shared Functional Group."), placement: Placement::Shared },
+];
+
+// Table A.32.9-2 "Real-Time Video Endoscopic Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_32_9_2: [FunctionalGroupUse; 4] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_29_1, usage: Usage::Mandatory, note: Some("shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_27_1, usage: Usage::UserOption, note: Some("shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_28_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.34.11-2 "Real-Time Audio Waveform Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_34_11_2: [FunctionalGroupUse; 1] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_29_1, usage: Usage::Mandatory, note: Some("shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+];
+
+// Table A.36-2 "Enhanced MR Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_36_2: [FunctionalGroupUse; 29] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if the image or Frame has been planned on another image or Frame. May be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10, usage: Usage::Conditional("Required if Photometric Interpretation (0028,0004) is MONOCHROME2."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::UserOption, note: Some("May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: Some("May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if Contrast/Bolus Agent Sequence (0018,0012) is used."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::Conditional("Required if Respiratory Motion Compensation Technique (0018,9170) equals other than NONE, REALTIME or BREATH_HOLD and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_88, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_89, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_90, usage: Usage::Conditional("Required if Geometry of k-Space Traversal (0018,9032) equals RECTILINEAR and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_91, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_92, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_93, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_94, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_95, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_96, usage: Usage::Conditional("Required if Acquisition Contrast (0008,9209) in any MR Image Frame Type Functional Group in the SOP Instance equals DIFFUSION and Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_97, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_98, usage: Usage::Conditional("Required if Spatial Pre-saturation (0018,9027) equals SLAB for any Frame in the SOP Instance and Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_99, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 3 equals METABOLITE_MAP. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_100, usage: Usage::Conditional("Required if Phase Contrast (0018,9014) equals YES and Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_100B, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 3 is ASL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_100C, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.36-4 "MR Spectroscopy Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_36_4: [FunctionalGroupUse; 22] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if the image or Frame has been planned on another image or Frame. May be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if Contrast/Bolus Agent Sequence (0018,0012) is used."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::Conditional("Required if Respiratory Motion Compensation Technique (0018,9170) equals other than NONE, REALTIME or BREATH_HOLD and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_104, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_89, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_105, usage: Usage::Conditional("Required if Geometry of k-Space Traversal (0018,9032) equals RECTILINEAR and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_91, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_92, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_94, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_95, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_96, usage: Usage::Conditional("Required if Acquisition Contrast (0008,9209) in any MR Image Frame Type Functional Group in the SOP Instance equals DIFFUSION and Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_97, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_98, usage: Usage::Conditional("Required if Spatial Pre-saturation (0018,9027) equals SLAB for any Frame in the SOP Instance and Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_100, usage: Usage::Conditional("Required if Phase Contrast (0018,9014) equals YES and Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.38-2 "Enhanced CT Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_38_2: [FunctionalGroupUse; 29] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if the image or Frame has been planned on another image or Frame, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::Conditional("Required if Multi-energy CT Acquisition (0018,9361) is YES. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if Contrast/Bolus Agent Sequence (0018,0012) is used."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::Conditional("Required if Respiratory Motion Compensation Technique (0018,9170) equals other than NONE, REALTIME or BREATH_HOLD and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_19, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_117, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_118, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_119, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_120, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_121, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED, may be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_122, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_123, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED and Acquisition Type (0018,9302) is other than CONSTANT_ANGLE, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_124, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_125, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_126, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_126B, usage: Usage::Conditional("Required if the image is reconstructed from a system with multiple X-Ray sources and Multi-energy CT Acquisition (0018,9361) is NO or is absent."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_15_3_13_1, usage: Usage::Conditional("Required if the image pixel data contains the results of Multi-energy material processing."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_15_3_12_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_15_3_15_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_15_3_14_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.47-2 "Enhanced XA Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_47_2: [FunctionalGroupUse; 27] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Section C.7.6.4b is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_14, usage: Usage::Conditional("Required if Pixel Intensity Relationship (0028,1040) equals LOG. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_15, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_16, usage: Usage::Conditional("Required if C-arm Positioner Tabletop Relationship (0018,9474) is present and equals YES. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_17, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_19, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_2, usage: Usage::Conditional("Required if Isocenter Reference System Sequence (0018,9462) is present. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_3, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_5, usage: Usage::Conditional("Required if X-Ray Receptor Type (0018,9420) is present and equals DIGITAL_DETECTOR."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_7, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_9, usage: Usage::Conditional("Required if C-arm Positioner Tabletop Relationship (0018,9474) is present and equals YES."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_10, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL and C-arm Positioner Tabletop Relationship (0018,9474) is present and equals YES. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_11, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL and C-arm Positioner Tabletop Relationship (0018,9474) is present and equals YES. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_12, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_13, usage: Usage::UserOption, note: Some("May not be used if C-arm Positioner Tabletop Relationship (0018,9474) is not present or equals NO."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_14, usage: Usage::Conditional("Required if Projection Pixel Calibration Sequence (0018,9401) is present. May be present otherwise."), note: None, placement: Placement::Any },
+];
+
+// Table A.48-2 "Enhanced XRF Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_48_2: [FunctionalGroupUse; 25] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Section C.7.6.4b is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_14, usage: Usage::Conditional("Required if Pixel Intensity Relationship (0028,1040) equals LOG. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_15, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_16, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_17, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_19, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_2, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_3, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_5, usage: Usage::Conditional("Required if X-Ray Receptor Type (0018,9420) is present and equals DIGITAL_DETECTOR."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_7, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_10, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_11, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_14, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.51-2 "Segmentation Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_51_2: [FunctionalGroupUse; 7] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Conditional("Required if Derivation Image Functional Group (Section C.7.6.16.2.6) is not present and the Frame of Reference is defined in the patient-relative Reference Coordinate System. May be present otherwise if the Frame of Reference is defined in the patient-relative Reference Coordinate System. See Section A.51.5.1"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if Derivation Image Functional Group (Section C.7.6.16.2.6) is not present and the Frame of Reference is defined in the patient-relative Reference Coordinate System. May be present otherwise if the Frame of Reference is defined in the patient-relative Reference Coordinate System. See Section A.51.5.1"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if Derivation Image Functional Group (Section C.7.6.16.2.6) is not present and the Frame of Reference is defined in the patient-relative Reference Coordinate System. May be present otherwise if the Frame of Reference is defined in the patient-relative Reference Coordinate System. See Section A.51.5.1"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_1_1, usage: Usage::Conditional("Required if Derivation Image Functional Group (Section C.7.6.16.2.6) is not present and the Frame of Reference is defined in the Slide Coordinate System and Dimension Organization Type (0020,9311) is not TILED_FULL. May be present otherwise if the Frame of Reference is defined in the Slide Coordinate System. See Section A.51.5.1."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if Pixel Measures (Section C.7.6.16.2.1) or either Plane Position (Patient) (Section C.7.6.16.2.3) or Plane Orientation (Patient) (Section C.7.6.16.2.4) (if the Frame of Reference is defined in the patient-relative Reference Coordinate System), or Plane Position (Slide) (Section C.8.12.6.1) (if the Frame of Reference is defined in the Slide Coordinate System) Functional Groups are not present. May be present otherwise. See Section A.51.5.1"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Conditional("Required if not empty. Shall not be used as a Shared Functional Group."), note: None, placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_8_20_3, usage: Usage::Conditional("Required if Dimension Organization Type (0020,9311) is not TILED_FULL and Segmentation Type (0062,0001) is not LABELMAP."), note: None, placement: Placement::Any },
+];
+
+// Table A.52.4.3-1 "Ophthalmic Tomography Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_52_4_3_1: [FunctionalGroupUse; 11] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if no Ophthalmic Photography Reference Image is available or if Ophthalmic Volumetric Properties Flag (0022,1622) is YES; May be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if no Ophthalmic Photography Reference Image is available or if Ophthalmic Volumetric Properties Flag (0022,1622) is YES; May be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if Ophthalmic Photography Reference Image is available."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11B, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if Contrast/Bolus Agent Sequence (0018,0012) is used. May not be used as a Shared Functional Group"), note: None, placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_8_17_10_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.53-2 "X-Ray 3D Angiographic Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_53_2: [FunctionalGroupUse; 14] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals DERIVED."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Section C.7.6.4b is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_21_5_1_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+];
+
+// Table A.54-2 "X-Ray 3D Craniofacial Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_54_2: [FunctionalGroupUse; 12] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals DERIVED."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Section C.7.6.4b is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_21_5_1_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+];
+
+// Table A.55-2 "Breast Tomosynthesis Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_55_2: [FunctionalGroupUse; 13] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals DERIVED."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10B, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11B, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Section C.7.6.4b is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_21_5_1_1, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_8_21_5_2_1, usage: Usage::UserOption, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+];
+
+// Table A.56-2 "Enhanced PET Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_56_2: [FunctionalGroupUse; 21] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if the image or Frame has been planned on another image or Frame, may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::Conditional("Required if Respiratory Motion Compensation Technique (0018,9170) equals other than NONE. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_20, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_21, usage: Usage::Conditional("Required for cardiac rest and stress images."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_10, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_11, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_12, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL and Type of Detector Motion (0054,0202) is not equal to STATIONARY."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_14, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_15, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_17, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_18, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 equals ORIGINAL and Table Motion (0018,1134) is equal to DYNAMIC."), note: None, placement: Placement::Any },
+];
+
+// Table A.59-2 "Enhanced US Volume Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_59_2: [FunctionalGroupUse; 18] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if Ultrasound Acquisition Geometry (0020,9307) has a Value of PATIENT. May be present otherwise. See Section A.59.4.1.2."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if Ultrasound Acquisition Geometry (0020,9307) has a Value of PATIENT. May be present otherwise. See Section A.59.4.1.2."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization is used"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Section C.7.6.4b is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_16, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_17, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::Conditional("Required if Respiratory Synchronization is used"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_21_1, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group. See Section A.59.4.1.2."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_22_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group. See Section A.59.4.1.2."), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::Conditional("Required if Frames are temporally related and not temporally referenced to a Cardiac or Respiratory event"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_24_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_24_6_1_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+];
+
+// Table A.66.4.3-1 "Intravascular Optical Coherence Tomography Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_66_4_3_1: [FunctionalGroupUse; 10] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Conditional("Required if Presentation Intent Type (0008,0068) is FOR PRESENTATION."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_14, usage: Usage::Conditional("Required if Pixel Intensity Relationship (0028,1040) equals LOG. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_27_6_1_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_27_6_2_1, usage: Usage::Conditional("Required if Intravascular Acquisition (0018,3100) equals MEASURED or Presentation Intent Type (0008,0068) equals FOR PRESENTATION."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_27_6_3_1, usage: Usage::Conditional("Required if Presentation Intent Type (0008,0068) equals FOR PROCESSING."), note: None, placement: Placement::Any },
+];
+
+// Table A.70-2 "Legacy Converted Enhanced CT Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_70_2: [FunctionalGroupUse; 18] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if Referenced Image Sequence (0008,1140) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if Source Image Sequence (0008,2112) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Conditional("Required if Body Part Examined (0018,0015) is present and contains a Value defined in PS3.16 Chapter L, or Anatomic Region Sequence (0008,2218) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_19, usage: Usage::Conditional("Required if Irradiation Event UID (0008,3010) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_117, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_126, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_1_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_2_1, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_3_1, usage: Usage::Conditional("Required if created by conversion from a DICOM source; may not be used as a Shared Functional Group"), note: None, placement: Placement::PerFrame },
+];
+
+// Table A.71-2 "Legacy Converted Enhanced MR Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_71_2: [FunctionalGroupUse; 18] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if Referenced Image Sequence (0008,1140) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if Source Image Sequence (0008,2112) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Conditional("Required if Body Part Examined (0018,0015) is present and contains a Value defined in PS3.16 Chapter L, or Anatomic Region Sequence (0008,2218) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_88, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_1_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_2_1, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_3_1, usage: Usage::Conditional("Required if created by conversion from a DICOM source; may not be used as a Shared Functional Group"), note: None, placement: Placement::PerFrame },
+];
+
+// Table A.72-2 "Legacy Converted Enhanced PET Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_72_2: [FunctionalGroupUse; 18] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if Referenced Image Sequence (0008,1140) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if Source Image Sequence (0008,2112) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Conditional("Required if Body Part Examined (0018,0015) is present and contains a Value defined in PS3.16 Chapter L, or Anatomic Region Sequence (0008,2218) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_19, usage: Usage::Conditional("Required if Irradiation Event UID (0008,3010) was present in any of the Classic Images that were converted."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_22_10, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_1_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_2_1, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_3_1, usage: Usage::Conditional("Required if created by conversion from a DICOM source; may not be used as a Shared Functional Group"), note: None, placement: Placement::PerFrame },
+];
+
+// Table A.74-2 "Breast Projection X-Ray Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_74_2: [FunctionalGroupUse; 23] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the Image Type (0008,0008) Value 1 equals DERIVED or Value 1 is ORIGINAL and Presentation Intent Type equals FOR PRESENTATION. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10B, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11B, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Section C.7.6.4b is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_17, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_19, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_5, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_19_6_12, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_31_2_1, usage: Usage::Conditional("Required if X-Ray Source moves relative to the Patient. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_31_3_1, usage: Usage::Conditional("Required if X-Ray Detector plane is not normal to the X-Ray beam vector. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_31_4_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_31_5_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_31_6_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_31_7_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_31_8_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.8-3b "Multi-frame Grayscale Byte Secondary Capture Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_8_3B: [FunctionalGroupUse; 3] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Conditional("Required if Plane Position (Patient) or Plane Orientation (Patient) Macros Present"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if Pixel Measures or Plane Orientation (Patient) Macros Present"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if Pixel Measures or Plane Position (Patient) Macros Present"), note: None, placement: Placement::Any },
+];
+
+// Table A.8-4b "Multi-frame Grayscale Word Secondary Capture Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_8_4B: [FunctionalGroupUse; 3] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Conditional("Required if Plane Position (Patient) or Plane Orientation (Patient) Macros Present"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if Pixel Measures or Plane Orientation (Patient) Macros Present"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if Pixel Measures or Plane Position (Patient) Macros Present"), note: None, placement: Placement::Any },
+];
+
+// Table A.8-5b "Multi-frame True Color Secondary Capture Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_8_5B: [FunctionalGroupUse; 3] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Conditional("Required if Plane Position (Patient) or Plane Orientation (Patient) Macros Present"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if Pixel Measures or Plane Orientation (Patient) Macros Present"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if Pixel Measures or Plane Position (Patient) Macros Present"), note: None, placement: Placement::Any },
+];
+
+// Table A.84.3.2-1 "Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_84_3_2_1: [FunctionalGroupUse; 9] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group (see Section A.84.3.2.1.1 for specialization)."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11B, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.86.1.15-2 "Enhanced RT Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_86_1_15_2: [FunctionalGroupUse; 16] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: Some("Shall be used as a Shared Functional Group."), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::Conditional("Required if Respiratory Motion Compensation Technique (0018,9170) equals other than NONE, REALTIME or BREATH_HOLD and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if Contrast/Bolus Agent Sequence (0018,0012) is used."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_8_1, usage: Usage::Mandatory, note: Some("The units for Start Cumulative Meterset (3002,0106) are specified by Radiation Dosimeter Unit Sequence (300A,0658) in the Enhanced RT Image Module C.36.27."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_9_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_10_1, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_11_1, usage: Usage::Conditional("Required if the SOP Instance was created for the purpose of controlling the treatment position of the patient."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_2_21_1, usage: Usage::Conditional("Required if all Frames or the current Frame were acquired using a Beam Limiting Device."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.86.1.16-2 "Enhanced Continuous RT Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_86_1_16_2: [FunctionalGroupUse; 16] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: Some("Shall be used as a Shared Functional Group."), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::Conditional("Required if Cardiac Synchronization Technique (0018,9037) equals other than NONE and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::Conditional("Required if Respiratory Motion Compensation Technique (0018,9170) equals other than NONE, REALTIME or BREATH_HOLD and if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if Contrast/Bolus Agent Sequence (0018,0012) is used."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_8_1, usage: Usage::Mandatory, note: Some("The units for Start Cumulative Meterset (3002,0106) are specified by Radiation Dosimeter Unit Sequence (300A,0658) in the Enhanced RT Image Module C.36.27."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_9_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_10_1, usage: Usage::Conditional("Required if Image Type (0008,0008) Value 1 is ORIGINAL. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_4_11_1, usage: Usage::Conditional("Required if the SOP Instance was created for the purpose of controlling the treatment position of the patient."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_36_2_2_21_1, usage: Usage::Conditional("Required if all Frames or the current Frame was acquired using a Beam Limiting Device."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: None, placement: Placement::Any },
+];
+
+// Table A.89.4-1 "Photoacoustic Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_89_4_1: [FunctionalGroupUse; 18] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if Ultrasound Acquisition Geometry (0020,9307) has a Value of PATIENT. May be present otherwise. See Section A.59.4.1.2."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if Ultrasound Acquisition Geometry (0020,9307) has a Value of PATIENT. May be present otherwise. See Section A.59.4.1.2."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11, usage: Usage::UserOption, note: Some("May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: Some("May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::Conditional("Required if the Enhanced Contrast/Bolus Module is present."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_16, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_17, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_21_1, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group. See Section A.59.4.1.2."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_22_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group. See Section A.59.4.1.2."), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_23_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_34_5_1_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_34_5_2_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_8_34_5_3_1, usage: Usage::Mandatory, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_8_34_5_4_1, usage: Usage::UserOption, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+];
+
+// Table A.90.1.5-1 "Confocal Microscopy Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_90_1_5_1: [FunctionalGroupUse; 9] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: Some("Shall be used as a shared functional group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_2_1, usage: Usage::Conditional("Required if Dimension Organization Type (0020,9311) is not TILED_FULL; may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if the image or Frame has been planned on another image or Frame. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::UserOption, note: Some("Shall not be used as a shared functional group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: Some("May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_1_1, usage: Usage::Conditional("Required if the Frame of Reference is defined in the Slide Coordinate System."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_35_4_1_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+];
+
+// Table A.90.2.5-1 "Confocal Microscopy Tiled Pyramidal Image Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_90_2_5_1: [FunctionalGroupUse; 10] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: Some("Shall be used as a shared functional group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_2_1, usage: Usage::Conditional("Required if Dimension Organization Type (0020,9311) is not TILED_FULL; may be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_3_1, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::Conditional("Required if the image or Frame has been planned on another image or Frame. May be present otherwise."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::UserOption, note: Some("Shall not be used as a shared functional group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::UserOption, note: Some("May be used only if Photometric Interpretation (0028,0004) is MONOCHROME2."), placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_1_1, usage: Usage::Conditional("Required if the Frame of Reference is defined in the Slide Coordinate System."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_35_4_1_1, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+];
+
+// Table A.91-2 "Height Map Segmentation Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_91_2: [FunctionalGroupUse; 8] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("May not be used as a Shared Functional Group."), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if Value of Rows is greater than 1, may be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if Value of Rows is greater than 1, may be present otherwise"), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_20_3, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+];
+
+// Table A.75-2 "Parametric Map Functional Group Macros".
+static FUNCTIONAL_GROUPS_A_75_2: [FunctionalGroupUse; 18] = [
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_4, usage: Usage::Conditional("Required if the Frame of Reference is defined in the patient-relative Reference Coordinate System."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_5, usage: Usage::Conditional("Required if the Frame of Reference is defined in the patient-relative Reference Coordinate System."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_8_12_6_1_1, usage: Usage::Conditional("Required if the Frame of Reference is defined in the Slide Coordinate System and Dimension Organization Type (0020,9311) is not TILED_FULL. May be present otherwise if the Frame of Reference is defined in the Slide Coordinate System."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_6, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_7, usage: Usage::Conditional("Required if the image or Frame has been derived from another SOP Instance."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_3, usage: Usage::Mandatory, note: Some("Shall not be used as a Shared Functional Group"), placement: Placement::PerFrame },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_8, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_9, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_10B, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_11B, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_12, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_16_13, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_18, usage: Usage::UserOption, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_26_1, usage: Usage::Conditional("Required if Pixel Presentation (0008,9205) in the Parametric Map Image Module equals COLOR_RANGE."), note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_PS3_3_C_8_32_3, usage: Usage::Mandatory, note: None, placement: Placement::Any },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_1_1, usage: Usage::UserOption, note: Some("May not be used as a Per-Frame Functional Group"), placement: Placement::Shared },
+    FunctionalGroupUse { table: &MACRO_C_7_6_16_2_25_2_1, usage: Usage::UserOption, note: Some("May not be used as a Shared Functional Group"), placement: Placement::PerFrame },
 ];
 
 static MODULE_C_10_10: Module = Module { name: "Waveform Annotation Module", section: "C.10.10", entries: &ENTRIES_C_10_11 };
@@ -13266,7 +15035,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.3-1
     Iod { name: "CT Image IOD", section: "A.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13295,7 +15064,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.4-1
     Iod { name: "MR Image IOD", section: "A.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13321,7 +15090,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.5-1
     Iod { name: "Nuclear Medicine Image IOD", section: "A.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13359,7 +15128,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.6-1
     Iod { name: "Ultrasound Image IOD", section: "A.6", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13387,7 +15156,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.7-1
     Iod { name: "Ultrasound Multi-frame Image IOD", section: "A.7", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13420,7 +15189,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.8-1
     Iod { name: "Secondary Capture Image IOD", section: "A.8.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13449,7 +15218,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.8-2
     Iod { name: "Multi-frame Single Bit Secondary Capture Image IOD", section: "A.8.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13477,7 +15246,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.8-3
     Iod { name: "Multi-frame Grayscale Byte Secondary Capture Image IOD", section: "A.8.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13510,7 +15279,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_8_3B },
     // Table A.8-4
     Iod { name: "Multi-frame Grayscale Word Secondary Capture Image IOD", section: "A.8.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13543,7 +15312,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_8_4B },
     // Table A.8-5
     Iod { name: "Multi-frame True Color Secondary Capture Image IOD", section: "A.8.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13576,7 +15345,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_8_5B },
     // Table A.14-1
     Iod { name: "X-Ray Angiographic Image IOD", section: "A.14", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13614,7 +15383,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.16-1
     Iod { name: "X-Ray Radiofluoroscopic Image IOD", section: "A.16", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13653,7 +15422,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.17.3-1
     Iod { name: "RT Image IOD", section: "A.17", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13680,7 +15449,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.18.3-1
     Iod { name: "RT Dose IOD", section: "A.18", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13701,7 +15470,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Dose", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Dose", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Dose", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.19.3-1
     Iod { name: "RT Structure Set IOD", section: "A.19", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13720,7 +15489,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Structure Set", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Structure Set", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Structure Set", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.20.3-1
     Iod { name: "RT Plan IOD", section: "A.20", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13743,7 +15512,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Plan", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.21.3-1
     Iod { name: "Positron Emission Tomography Image IOD", section: "A.21", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13773,7 +15542,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.26-1
     Iod { name: "Digital X-Ray Image IOD", section: "A.26", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13811,7 +15580,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: Some("See Section A.26.5") },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.27-1
     Iod { name: "Digital Mammography X-Ray Image IOD", section: "A.27", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13851,7 +15620,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.28-1
     Iod { name: "Digital Intra-Oral X-Ray Image IOD", section: "A.28", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13891,7 +15660,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.29.3-1
     Iod { name: "RT Beams Treatment Record IOD", section: "A.29", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13913,7 +15682,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.30.3-1
     Iod { name: "RT Brachy Treatment Record IOD", section: "A.30", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13934,7 +15703,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.31.3-1
     Iod { name: "RT Treatment Summary Record IOD", section: "A.31", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13950,7 +15719,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.1-1
     Iod { name: "VL Endoscopic Image IOD", section: "A.32.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13973,7 +15742,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.1-2
     Iod { name: "VL Microscopic Image IOD", section: "A.32.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -13997,7 +15766,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: Some("Shall not be present if the Optical Path Module is present.") },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.1-3
     Iod { name: "VL Slide-Coordinates Microscopic Image IOD", section: "A.32.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14023,7 +15792,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: Some("Shall not be present if the Optical Path Module is present.") },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.4-1
     Iod { name: "VL Photographic Image IOD", section: "A.32.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14049,7 +15818,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.5-1
     Iod { name: "Video Endoscopic Image IOD", section: "A.32.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14074,7 +15843,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.6-1
     Iod { name: "Video Microscopic Image IOD", section: "A.32.6", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14099,7 +15868,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.7-1
     Iod { name: "Video Photographic Image IOD", section: "A.32.7", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14125,7 +15894,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.32.8-1
     Iod { name: "VL Whole Slide Microscopy Image IOD", section: "A.32.8", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14155,7 +15924,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_32_8_2 },
     // Table A.32.9-1
     Iod { name: "Real-Time Video Endoscopic Image IOD", section: "A.32.9", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14182,7 +15951,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_28, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_27, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_32_9_2 },
     // Table A.32.10-1
     Iod { name: "Real-Time Video Photographic Image IOD", section: "A.32.10", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14209,7 +15978,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_28, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_27, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_32_10_2 },
     // Table A.32.11-1
     Iod { name: "Dermoscopic Photography Image IOD", section: "A.32.11", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14233,7 +16002,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.1-1
     Iod { name: "Grayscale Softcopy Presentation State IOD", section: "A.33.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14264,7 +16033,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_6, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.2-1
     Iod { name: "Color Softcopy Presentation State IOD", section: "A.33.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14291,7 +16060,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_15, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.3-1
     Iod { name: "Pseudo-Color Softcopy Presentation State IOD", section: "A.33.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14323,7 +16092,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_15, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.4-1
     Iod { name: "Blending Softcopy Presentation State IOD", section: "A.33.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14346,7 +16115,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_15, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.5.1-1
     Iod { name: "Basic Structured Display IOD", section: "A.33.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14365,7 +16134,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.6-1
     Iod { name: "XA/XRF Grayscale Softcopy Presentation State IOD", section: "A.33.6", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14395,7 +16164,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_6, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.7-1
     Iod { name: "Advanced Blending Presentation State IOD", section: "A.33.7", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14421,7 +16190,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.33.8-1
     Iod { name: "Variable Modality LUT Softcopy Presentation State IOD", section: "A.33.8", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14453,7 +16222,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_15, usage: Usage::Conditional("Required if the Palette Color Lookup Table Module is present"), note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.2-1
     Iod { name: "Basic Voice Audio Waveform IOD", section: "A.34.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14470,7 +16239,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.3-1
     Iod { name: "12-Lead ECG IOD", section: "A.34.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14487,7 +16256,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.4-1
     Iod { name: "General ECG IOD", section: "A.34.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14504,7 +16273,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.5-1
     Iod { name: "Ambulatory ECG IOD", section: "A.34.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14521,7 +16290,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.6-1
     Iod { name: "Hemodynamic Waveform IOD", section: "A.34.6", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14538,7 +16307,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.7-1
     Iod { name: "Basic Cardiac Electrophysiology Waveform IOD", section: "A.34.7", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14555,7 +16324,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.8-1
     Iod { name: "Arterial Pulse Waveform IOD", section: "A.34.8", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14573,7 +16342,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.9-1
     Iod { name: "Respiratory Waveform IOD", section: "A.34.9", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14591,7 +16360,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.10-1
     Iod { name: "General Audio Waveform IOD", section: "A.34.10", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14609,7 +16378,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.11-1
     Iod { name: "Real-Time Audio Waveform IOD", section: "A.34.11", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14627,7 +16396,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_27, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_34_11_2 },
     // Table A.34.12-1
     Iod { name: "Routine Scalp Electroencephalogram IOD", section: "A.34.12", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14645,7 +16414,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present"), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.13-1
     Iod { name: "Electromyogram IOD", section: "A.34.13", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14663,7 +16432,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present"), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.14-1
     Iod { name: "Electrooculogram IOD", section: "A.34.14", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14681,7 +16450,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present"), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.15-1
     Iod { name: "Sleep Electroencephalogram IOD", section: "A.34.15", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14699,7 +16468,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present"), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.16-1
     Iod { name: "Multi-channel Respiratory Waveform IOD", section: "A.34.16", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14717,7 +16486,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present"), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.17-1
     Iod { name: "Body Position Waveform IOD", section: "A.34.17", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14735,7 +16504,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present"), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.34.18-1
     Iod { name: "General 32-bit ECG IOD", section: "A.34.18", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14753,7 +16522,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_10_10, usage: Usage::Conditional("Required if annotation is present."), note: None },
         ModuleUse { ie: "Waveform", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.1-1
     Iod { name: "Basic Text SR IOD", section: "A.35.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14767,7 +16536,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.2-1
     Iod { name: "Enhanced SR IOD", section: "A.35.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14782,7 +16551,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.3-1
     Iod { name: "Comprehensive SR IOD", section: "A.35.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14797,7 +16566,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.4-1
     Iod { name: "Key Object Selection Document IOD", section: "A.35.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14811,7 +16580,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_6_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.5-1
     Iod { name: "Mammography CAD SR IOD", section: "A.35.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14825,7 +16594,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.6-1
     Iod { name: "Chest CAD SR IOD", section: "A.35.6", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14840,7 +16609,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.7-1
     Iod { name: "Procedure Log IOD", section: "A.35.7", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14854,7 +16623,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.8-1
     Iod { name: "X-Ray Radiation Dose SR IOD", section: "A.35.8", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14870,7 +16639,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.9-1
     Iod { name: "Spectacle Prescription Report IOD", section: "A.35.9", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14885,7 +16654,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.10-1
     Iod { name: "Colon CAD SR IOD", section: "A.35.10", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14900,7 +16669,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.11-1
     Iod { name: "Macular Grid Thickness and Volume Report IOD", section: "A.35.11", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14915,7 +16684,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.12-1
     Iod { name: "Implantation Plan SR Document IOD", section: "A.35.12", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14930,7 +16699,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.13-1
     Iod { name: "Comprehensive 3D SR IOD", section: "A.35.13", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14945,7 +16714,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.14-1
     Iod { name: "Radiopharmaceutical Radiation Dose SR IOD", section: "A.35.14", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14961,7 +16730,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.15-1
     Iod { name: "Extensible SR IOD", section: "A.35.15", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14977,7 +16746,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.16-1
     Iod { name: "Acquisition Context SR IOD", section: "A.35.16", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -14993,7 +16762,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.17-1
     Iod { name: "Simplified Adult Echo SR IOD", section: "A.35.17", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15010,7 +16779,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_5, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.18-1
     Iod { name: "Patient Radiation Dose SR IOD", section: "A.35.18", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15026,7 +16795,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.19-1
     Iod { name: "Planned Imaging Agent Administration SR IOD", section: "A.35.19", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15041,7 +16810,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.20-1
     Iod { name: "Performed Imaging Agent Administration SR IOD", section: "A.35.20", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15057,7 +16826,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.21-1
     Iod { name: "Rendition Selection Document IOD", section: "A.35.21", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15073,7 +16842,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_6_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.22-1
     Iod { name: "Enhanced X-Ray Radiation Dose SR IOD", section: "A.35.22", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15089,7 +16858,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.35.23-1
     Iod { name: "Waveform Annotation SR IOD", section: "A.35.23", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15105,7 +16874,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_17_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "SR Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.36-1
     Iod { name: "Enhanced MR Image IOD", section: "A.36.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15138,7 +16907,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_36_2 },
     // Table A.36-3
     Iod { name: "MR Spectroscopy IOD", section: "A.36.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15168,7 +16937,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "MR Spectroscopy", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "MR Spectroscopy", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "MR Spectroscopy", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_36_4 },
     // Table A.36-5
     Iod { name: "Enhanced MR Color Image IOD", section: "A.36.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15200,7 +16969,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_36_2 },
     // Table A.37-1
     Iod { name: "Raw Data IOD", section: "A.37", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15217,7 +16986,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Raw Data", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Raw Data", module: &MODULE_C_19_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Raw Data", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.38-1
     Iod { name: "Enhanced CT Image IOD", section: "A.38.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15249,7 +17018,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_38_2 },
     // Table A.39.1-1
     Iod { name: "Spatial Registration IOD", section: "A.39.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15266,7 +17035,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Spatial Registration", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Spatial Registration", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Spatial Registration", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.39.2-1
     Iod { name: "Deformable Spatial Registration IOD", section: "A.39.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15284,7 +17053,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Spatial Registration", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Spatial Registration", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Spatial Registration", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.40-1
     Iod { name: "Spatial Fiducials IOD", section: "A.40", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15300,7 +17069,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Spatial Fiducials", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Spatial Fiducials", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Spatial Fiducials", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.41-1
     Iod { name: "Ophthalmic Photography 8 Bit Image IOD", section: "A.41", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15330,7 +17099,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.42-1
     Iod { name: "Ophthalmic Photography 16 Bit Image IOD", section: "A.42", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15360,7 +17129,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.43-1
     Iod { name: "Stereometric Relationship IOD", section: "A.43", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15375,14 +17144,14 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Stereometric Relationship", module: &MODULE_C_8_18_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Stereometric Relationship", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Stereometric Relationship", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.44.3-1
     Iod { name: "Hanging Protocol IOD", section: "A.44", modules: &[
         ModuleUse { ie: "Hanging Protocol", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Hanging Protocol", module: &MODULE_C_23_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Hanging Protocol", module: &MODULE_C_23_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Hanging Protocol", module: &MODULE_C_23_3, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.45.1-1
     Iod { name: "Encapsulated PDF IOD", section: "A.45.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15396,7 +17165,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Equipment", module: &MODULE_C_8_6_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_24_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.45.2-1
     Iod { name: "Encapsulated CDA IOD", section: "A.45.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15410,7 +17179,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Equipment", module: &MODULE_C_8_6_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_24_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.46-1
     Iod { name: "Real World Value Mapping IOD", section: "A.46", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15425,7 +17194,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Real World Value Mapping", module: &MODULE_C_25_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Real World Value Mapping", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Real World Value Mapping", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.47-1
     Iod { name: "Enhanced XA Image IOD", section: "A.47", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15461,7 +17230,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_47_2 },
     // Table A.48-1
     Iod { name: "Enhanced XRF Image IOD", section: "A.48", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15498,7 +17267,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_48_2 },
     // Table A.49-1
     Iod { name: "RT Ion Plan IOD", section: "A.49", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15520,7 +17289,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Plan", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.50-1
     Iod { name: "RT Ion Beams Treatment Record IOD", section: "A.50", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15542,7 +17311,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Treatment Record", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.51-1
     Iod { name: "Segmentation IOD", section: "A.51", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15571,7 +17340,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::Conditional("Required if Photometric Interpretation (0028,0004) has a Value of PALETTE COLOR."), note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_51_2 },
     // Table A.52.3-1
     Iod { name: "Ophthalmic Tomography Image IOD", section: "A.52", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15599,7 +17368,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_52_4_3_1 },
     // Table A.53-1
     Iod { name: "X-Ray 3D Angiographic Image IOD", section: "A.53", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15633,7 +17402,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_53_2 },
     // Table A.54-1
     Iod { name: "X-Ray 3D Craniofacial Image IOD", section: "A.54", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15664,7 +17433,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_54_2 },
     // Table A.55-1
     Iod { name: "Breast Tomosynthesis Image IOD", section: "A.55", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15696,7 +17465,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_55_2 },
     // Table A.56-1
     Iod { name: "Enhanced PET Image IOD", section: "A.56", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15727,7 +17496,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_56_2 },
     // Table A.57-1
     Iod { name: "Surface Segmentation IOD", section: "A.57", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15746,14 +17515,14 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Surface", module: &MODULE_C_12_2, usage: Usage::Conditional("Required if the surface has been derived from another SOP Instance"), note: None },
         ModuleUse { ie: "Surface", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Surface", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.58.3-1
     Iod { name: "Color Palette IOD", section: "A.58", modules: &[
         ModuleUse { ie: "Color Palette", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Color Palette", module: &MODULE_C_28_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Color Palette", module: &MODULE_C_7_9, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Color Palette", module: &MODULE_C_11_15, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.59-1
     Iod { name: "Enhanced US Volume IOD", section: "A.59", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15789,7 +17558,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_59_2 },
     // Table A.60.1-1
     Iod { name: "Lensometry Measurements IOD", section: "A.60.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15805,7 +17574,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_7, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_8, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.60.2-1
     Iod { name: "Autorefraction Measurements IOD", section: "A.60.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15821,7 +17590,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_7, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_9, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.60.3-1
     Iod { name: "Keratometry Measurements IOD", section: "A.60.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15837,7 +17606,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_7, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_10, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.60.4-1
     Iod { name: "Subjective Refraction Measurements IOD", section: "A.60.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15853,7 +17622,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_7, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_11, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.60.5-1
     Iod { name: "Visual Acuity Measurements IOD", section: "A.60.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15869,7 +17638,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_7, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_12, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.60.6-1
     Iod { name: "Ophthalmic Axial Measurements IOD", section: "A.60.6", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15885,7 +17654,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_7, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.60.7-1
     Iod { name: "Intraocular Lens Calculations IOD", section: "A.60.7", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15901,7 +17670,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_16, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_25_7, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.61-1
     Iod { name: "Generic Implant Template IOD", section: "A.61", modules: &[
         ModuleUse { ie: "Implant Template", module: &MODULE_C_29_1_1, usage: Usage::Mandatory, note: None },
@@ -15911,17 +17680,17 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Implant Template", module: &MODULE_C_29_1_5, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Implant Template", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Surface Mesh", module: &MODULE_C_27_1, usage: Usage::Conditional("Required if Section C.29.1.3 is present."), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.62-1
     Iod { name: "Implant Assembly Template IOD", section: "A.62", modules: &[
         ModuleUse { ie: "Implant Assembly", module: &MODULE_C_29_2_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Implant Assembly", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.63-1
     Iod { name: "Implant Template Group IOD", section: "A.63", modules: &[
         ModuleUse { ie: "Implant Template Group", module: &MODULE_C_29_3, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Implant Template Group", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.64.3-1
     Iod { name: "RT Beams Delivery Instruction IOD", section: "A.64", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15936,7 +17705,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Plan", module: &MODULE_C_12_2, usage: Usage::Conditional("Required if not conveyed by a Unified Procedure Step. May be present otherwise."), note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.65.3-1
     Iod { name: "Ophthalmic Visual Field Static Perimetry Measurements IOD", section: "A.65", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15955,7 +17724,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_26_5, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_8_26_6, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Measurements", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.66.3-1
     Iod { name: "Intravascular Optical Coherence Tomography Image IOD", section: "A.66", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -15985,7 +17754,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_66_4_3_1 },
     // Table A.67.3-1
     Iod { name: "Ophthalmic Thickness Map IOD", section: "A.67", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16010,7 +17779,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.68-1
     Iod { name: "Surface Scan Mesh IOD", section: "A.68", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16029,7 +17798,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Surface", module: &MODULE_C_8_29_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Surface", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Surface", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.69-1
     Iod { name: "Surface Scan Point Cloud IOD", section: "A.69", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16048,7 +17817,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Surface", module: &MODULE_C_8_29_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Surface", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Surface", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.70-1
     Iod { name: "Legacy Converted Enhanced CT Image IOD", section: "A.70", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16078,7 +17847,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_70_2 },
     // Table A.71-1
     Iod { name: "Legacy Converted Enhanced MR Image IOD", section: "A.71", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16109,7 +17878,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_71_2 },
     // Table A.72-1
     Iod { name: "Legacy Converted Enhanced PET Image IOD", section: "A.72", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16137,7 +17906,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_72_2 },
     // Table A.73.3-1
     Iod { name: "Corneal Topography Map IOD", section: "A.73", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16162,7 +17931,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_7_6_14, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.74-1
     Iod { name: "Breast Projection X-Ray Image IOD", section: "A.74", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16192,7 +17961,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_74_2 },
     // Table A.75-1
     Iod { name: "Parametric Map IOD", section: "A.75", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16228,7 +17997,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Conditional("Required if Referenced Image Functional Group (Section C.7.6.16.2.5) or Derivation Image Functional Group (Section C.7.6.16.2.6) is present."), note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_75_2 },
     // Table A.76-1
     Iod { name: "Wide Field Ophthalmic Photography Stereographic Projection Image IOD", section: "A.76", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16261,7 +18030,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.77-1
     Iod { name: "Wide Field Ophthalmic Photography 3D Coordinates Image IOD", section: "A.77", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16294,7 +18063,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.78-1
     Iod { name: "Tractography Results IOD", section: "A.78", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16312,7 +18081,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Tractography Results", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Tractography Results", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Tractography Results", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.79.3-1
     Iod { name: "RT Brachy Application Setup Delivery Instruction IOD", section: "A.79", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16328,7 +18097,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Plan", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.80.1-1
     Iod { name: "Planar MPR Volumetric Presentation State IOD", section: "A.80.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16355,7 +18124,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_29, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.80.2.3-1
     Iod { name: "Volume Rendering Volumetric Presentation State IOD", section: "A.80.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16383,7 +18152,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Presentation State", module: &MODULE_C_11_29, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Presentation State", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.81.3-1
     Iod { name: "Content Assessment Results IOD", section: "A.81", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16398,7 +18167,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Content Assessment Results", module: &MODULE_C_33_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Content Assessment Results", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Content Assessment Results", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.82.1.3-1
     Iod { name: "CT Performed Procedure Protocol IOD", section: "A.82.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16421,7 +18190,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_12, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.82.2.3-1
     Iod { name: "CT Defined Procedure Protocol IOD", section: "A.82.2", modules: &[
         ModuleUse { ie: "Equipment", module: &MODULE_C_7_5_1, usage: Usage::Mandatory, note: None },
@@ -16436,14 +18205,14 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_11, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_13, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.82.3.1.3-1
     Iod { name: "Protocol Approval IOD", section: "A.82.3.1", modules: &[
         ModuleUse { ie: "Equipment", module: &MODULE_C_7_5_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Equipment", module: &MODULE_C_7_5_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Approval", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Approval", module: &MODULE_C_34_15, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.82.4.3-1
     Iod { name: "XA Performed Procedure Protocol IOD", section: "A.82.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16466,7 +18235,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_18, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_14, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.82.5.3-1
     Iod { name: "XA Defined Procedure Protocol IOD", section: "A.82.5", modules: &[
         ModuleUse { ie: "Equipment", module: &MODULE_C_7_5_1, usage: Usage::Mandatory, note: None },
@@ -16481,7 +18250,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_11, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_34_13, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Procedure Protocol", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.83-1
     Iod { name: "Ophthalmic Optical Coherence Tomography En Face Image IOD", section: "A.83", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16505,7 +18274,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.84-1
     Iod { name: "Ophthalmic Optical Coherence Tomography B-scan Volume Analysis IOD", section: "A.84", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16526,7 +18295,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_84_3_2_1 },
     // Table A.85.1-1
     Iod { name: "Encapsulated STL IOD", section: "A.85.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16544,7 +18313,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_2, usage: Usage::Conditional("Required if other Instances are referenced"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.85.2-1
     Iod { name: "Encapsulated OBJ IOD", section: "A.85.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16562,7 +18331,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_2, usage: Usage::Conditional("Required if other Instances are referenced"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.85.3-1
     Iod { name: "Encapsulated MTL IOD", section: "A.85.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16579,7 +18348,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_11_15, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Encapsulated Document", module: &MODULE_C_12_2, usage: Usage::Conditional("Required if other Instances are referenced"), note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.2-1
     Iod { name: "RT Physician Intent IOD", section: "A.86.1.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16599,7 +18368,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Physician Intent", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Physician Intent", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Physician Intent", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.3-1
     Iod { name: "RT Segment Annotation IOD", section: "A.86.1.3", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16618,7 +18387,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Segment Annotation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Segment Annotation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Segment Annotation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.4-1
     Iod { name: "RT Radiation Set IOD", section: "A.86.1.4", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16638,7 +18407,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Radiation Set", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation Set", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation Set", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.5-1
     Iod { name: "C-Arm Photon-Electron Radiation IOD", section: "A.86.1.5", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16660,7 +18429,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.6-1
     Iod { name: "Tomotherapeutic Radiation IOD", section: "A.86.1.6", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16682,7 +18451,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.7-1
     Iod { name: "Robotic-Arm Radiation IOD", section: "A.86.1.7", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16704,7 +18473,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.8-1
     Iod { name: "RT Radiation Record Set IOD", section: "A.86.1.8", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16723,7 +18492,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.9-1
     Iod { name: "RT Radiation Salvage Record IOD", section: "A.86.1.9", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16744,7 +18513,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.10.3-1
     Iod { name: "C-Arm Photon-Electron Radiation Record IOD", section: "A.86.1.10", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16767,7 +18536,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.11-1
     Iod { name: "Tomotherapeutic Radiation Record IOD", section: "A.86.1.11", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16790,7 +18559,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.12-1
     Iod { name: "Robotic-Arm Radiation Record IOD", section: "A.86.1.12", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16813,7 +18582,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Delivered Radiation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.13-1
     Iod { name: "RT Radiation Set Delivery Instruction IOD", section: "A.86.1.13", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16831,7 +18600,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Plan", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.14-1
     Iod { name: "RT Treatment Preparation IOD", section: "A.86.1.14", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16849,7 +18618,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "RT Treatment Preparation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Treatment Preparation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "RT Treatment Preparation", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.86.1.15-1
     Iod { name: "Enhanced RT Image IOD", section: "A.86.1.15", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16878,7 +18647,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_86_1_15_2 },
     // Table A.86.1.16-1
     Iod { name: "Enhanced Continuous RT Image IOD", section: "A.86.1.16", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16905,7 +18674,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_86_1_16_2 },
     // Table A.86.1.17-1
     Iod { name: "RT Patient Position Acquisition Instruction IOD", section: "A.86.1.17", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16924,7 +18693,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Plan", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Plan", module: &MODULE_C_36_4, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.87-1
     Iod { name: "Microscopy Bulk Simple Annotations IOD", section: "A.87", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16943,13 +18712,13 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Annotation", module: &MODULE_C_7_6_22, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Annotation", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Annotation", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.88.3-1
     Iod { name: "Inventory IOD", section: "A.88", modules: &[
         ModuleUse { ie: "Equipment", module: &MODULE_C_7_5_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Inventory", module: &MODULE_C_38_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Inventory", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.89.3-1
     Iod { name: "Photoacoustic Image IOD", section: "A.89", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -16983,7 +18752,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_89_4_1 },
     // Table A.90.1.3-1
     Iod { name: "Confocal Microscopy Image IOD", section: "A.90.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -17011,7 +18780,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_90_1_5_1 },
     // Table A.90.2.3-1
     Iod { name: "Confocal Microscopy Tiled Pyramidal Image IOD", section: "A.90.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -17042,7 +18811,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_90_2_5_1 },
     // Table A.91-1
     Iod { name: "Height Map Segmentation IOD", section: "A.91", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -17066,7 +18835,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Image", module: &MODULE_C_12_2, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_3, usage: Usage::Conditional("Required if the SOP Instance was created in response to a Frame-Level retrieve request"), note: None },
         ModuleUse { ie: "Image", module: &MODULE_C_12_4, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &FUNCTIONAL_GROUPS_A_91_2 },
     // Table A.92.1-1
     Iod { name: "Waveform Presentation State IOD", section: "A.92.1", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -17088,7 +18857,7 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform Presentation State", module: &MODULE_C_39_5, usage: Usage::UserOption, note: None },
         ModuleUse { ie: "Waveform Presentation State", module: &MODULE_C_39_6, usage: Usage::Conditional("Required if Montage Activation Module is present."), note: None },
         ModuleUse { ie: "Waveform Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table A.92.2-1
     Iod { name: "Waveform Acquisition Presentation State IOD", section: "A.92.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -17110,12 +18879,12 @@ pub(crate) static IODS: [Iod; 175] = [
         ModuleUse { ie: "Waveform Presentation State", module: &MODULE_C_39_5, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform Presentation State", module: &MODULE_C_39_6, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Waveform Presentation State", module: &MODULE_C_12_1, usage: Usage::Mandatory, note: None },
-    ] },
+    ], functional_groups: &[] },
     // Table F.3-1
     Iod { name: "Basic Directory IOD", section: "F.3", modules: &[
         ModuleUse { ie: "File-set Identification", module: &MODULE_F_3_2_1, usage: Usage::Mandatory, note: None },
         ModuleUse { ie: "Directory Information", module: &MODULE_F_3_2_2, usage: Usage::UserOption, note: None },
-    ] },
+    ], functional_groups: &[] },
 ];
 
 /// PS3.4 Tables B.5-1, GG.3-1 and I.4-1: SOP Class UID → index into [`IODS`], sorted by UID.

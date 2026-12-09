@@ -28,16 +28,21 @@
 //!   [`Attribute::values`], each list a [`ValueSet`] (PS3.5 §6.3);
 //! - [`Module::flatten`] (and [`Macro::flatten`], [`flatten`]) walks the attributes with the
 //!   inclusions expanded, each with its nesting depth and the condition of the conditional
-//!   inclusion it came through.
+//!   inclusion it came through;
+//! - an enhanced multi-frame IOD also has its functional group macros,
+//!   [`Iod::functional_groups`]: each [`FunctionalGroupUse`] a [`Macro`] with its [`Usage`] and
+//!   its [`Placement`] in the Shared or the per-frame Functional Groups Sequence (PS3.3
+//!   §C.7.6.16). The rows "Include … Functional Group Macros" of the modules that hold
+//!   those sequences stand for that list, and are not in [`Module::entries`].
 //!
-//! Conditions, of modules, inclusions and attributes, and the notes of Mandatory and User Option
-//! module usages ([`ModuleUse::note`]) are the standard's text; evaluating them is not part of
-//! this crate.
+//! Conditions, of modules, functional groups, inclusions and attributes, and the notes of
+//! Mandatory and User Option usages ([`ModuleUse::note`], [`FunctionalGroupUse::note`]) are the
+//! standard's text; evaluating them is not part of this crate.
 //!
 //! # Examples
 //! ```
 //! use dcmkit_dictionary::{tags, uids};
-//! use dcmkit_iod::{AttributeType, Usage, iod_for_sop_class};
+//! use dcmkit_iod::{AttributeType, Placement, Usage, iod_for_sop_class};
 //!
 //! let ct = iod_for_sop_class(uids::CT_IMAGE_STORAGE).expect("a storage SOP Class");
 //! assert_eq!((ct.name, ct.section), ("CT Image IOD", "A.3"));
@@ -57,6 +62,17 @@
 //!     .expect("Patient's Name");
 //! assert_eq!(name.attribute.kind, AttributeType::Two);
 //! assert_eq!(name.depth, 0);
+//!
+//! // An enhanced multi-frame IOD's functional group macros (PS3.3 Table A.38-2).
+//! let enhanced_ct = iod_for_sop_class(uids::ENHANCED_CT_IMAGE_STORAGE).expect("an IOD");
+//! let frame_content = enhanced_ct
+//!     .functional_groups
+//!     .iter()
+//!     .find(|g| g.table.name == "Frame Content Macro")
+//!     .expect("the Frame Content Macro");
+//! assert_eq!(frame_content.usage, Usage::Mandatory);
+//! assert_eq!(frame_content.placement, Placement::PerFrame);
+//! assert!(ct.functional_groups.is_empty());
 //! ```
 
 mod generated;
@@ -76,6 +92,72 @@ pub struct Iod {
     pub section: &'static str,
     /// The rows of the IOD's module table, in the standard's order.
     pub modules: &'static [ModuleUse],
+    /// The rows of the IOD's Functional Group Macros table, in the standard's order (e.g. Table
+    /// A.38-2 of the Enhanced CT Image IOD): the macros the IOD's functional group sequences hold
+    /// (PS3.3 §C.7.6.16, §A.1.3). Empty for an IOD without functional groups.
+    ///
+    /// An IOD has them when it uses one of the modules that carry functional groups: the
+    /// Multi-frame Functional Groups Module (§C.7.6.16), the Current Frame Functional Groups
+    /// Module (§C.7.6.27), the Real-Time Acquisition Module (§C.7.6.28) or the Sparse Multi-frame
+    /// Functional Groups Module (§C.7.6.29). The rows "Include … Functional Group Macros" in
+    /// the items of those modules' functional group sequences stand for this list:
+    /// they are not in [`Module::entries`]. See [`FunctionalGroupUse`].
+    ///
+    /// An IOD whose section only refers to another IOD's table has that table's list: the
+    /// Enhanced MR Color Image IOD (§A.36.4) the Enhanced MR Image IOD's (Table A.36-2).
+    pub functional_groups: &'static [FunctionalGroupUse],
+}
+
+/// One row of an IOD's Functional Group Macros table (PS3.3 §C.7.6.16, §A.1.3), e.g. "Pixel
+/// Measures | C.7.6.16.2.1 | M" of Table A.38-2 (Enhanced CT Image IOD): a functional group
+/// macro, its usage in the IOD, and the functional group sequences it may be in.
+///
+/// The functional group sequences are the Shared Functional Groups Sequence (5200,9229), whose
+/// one item holds the macros that apply to every frame, and a frame-level sequence, with an item
+/// per frame or per selected frame: the Per-Frame Functional Groups Sequence (5200,9230) of the
+/// Multi-frame Functional Groups Module (§C.7.6.16), the Current Frame Functional Groups
+/// Sequence (0006,0001) of the Current Frame Functional Groups Module (§C.7.6.27), the Selected
+/// Frame Functional Groups Sequence (3002,0101) of the Sparse Multi-frame Functional Groups
+/// Module (§C.7.6.29). The Real-Time Acquisition Module (§C.7.6.28) holds the Shared Functional
+/// Groups Sequence. A macro is in the shared item or in the frame-level items, not both
+/// (§C.7.6.16.1.1); its [`placement`](Self::placement) may restrict it to one of them.
+///
+/// The macro is a [`Macro`] like those modules include: the attribute table of the section the
+/// row references, whose first row is the macro's functional group sequence attribute, e.g.
+/// Pixel Measures Sequence (0028,9110) of Table C.7.6.16-2.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FunctionalGroupUse {
+    /// The functional group macro, e.g. the Pixel Measures Macro, Table C.7.6.16-2.
+    pub table: &'static Macro,
+    /// Whether the macro is mandatory, conditional, or a user option in this IOD (PS3.3
+    /// §A.1.3). The condition of [`Usage::Conditional`] is the standard's text after the `C`,
+    /// a sentence on the macro's placement included ("Required if not empty. Shall not be used
+    /// as a Shared Functional Group.", Table A.51-2).
+    pub usage: Usage,
+    /// For a Mandatory or User Option macro, the text the usage cell has after the `M` or `U`,
+    /// as the standard words it, e.g. `"May not be used as a Shared Functional Group."` (Table
+    /// A.38-2); `None` when it has none, and for a Conditional macro, as
+    /// [`ModuleUse::note`].
+    pub note: Option<&'static str>,
+    /// Which functional group sequence the macro may be in, from the usage's text.
+    pub placement: Placement,
+}
+
+/// Which functional group sequence a functional group macro may be in, in an IOD (PS3.3
+/// §C.7.6.16; see [`FunctionalGroupUse`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    /// Either the Shared Functional Groups Sequence (5200,9229) or the frame-level sequence,
+    /// not both (§C.7.6.16.1.1): the usage says nothing of where the macro goes.
+    Any,
+    /// Only the Shared Functional Groups Sequence: "May not be used as a Per-Frame Functional
+    /// Group", "Shall be used as a Shared Functional Group".
+    Shared,
+    /// Only the frame-level sequence (Per-Frame (5200,9230), Current Frame (0006,0001) or
+    /// Selected Frame (3002,0101) Functional Groups Sequence): "May not be used as a Shared
+    /// Functional Group", "Shall not be used as a Shared Functional Group".
+    PerFrame,
 }
 
 /// One row of an IOD's module table: a module, the Information Entity it belongs to, and its
@@ -96,15 +178,15 @@ pub struct ModuleUse {
     pub note: Option<&'static str>,
 }
 
-/// The usage of a module in an IOD (PS3.3 §A.1.3).
+/// The usage of a module or functional group macro in an IOD (PS3.3 §A.1.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Usage {
-    /// `M`: the module shall be supported.
+    /// `M`: the module or macro shall be supported.
     Mandatory,
-    /// `C`: the module shall be supported under the condition, which is the standard's text after
-    /// the `C`, e.g. `"Required if contrast media was used in this image."`.
+    /// `C`: the module or macro shall be supported under the condition, which is the standard's
+    /// text after the `C`, e.g. `"Required if contrast media was used in this image."`.
     Conditional(&'static str),
-    /// `U`: the module may be supported.
+    /// `U`: the module or macro may be supported.
     UserOption,
 }
 
