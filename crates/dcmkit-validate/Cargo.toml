@@ -11,6 +11,8 @@ description = "Validation of DICOM data sets against the IOD of their SOP Class 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
 dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+# The transfer syntax a data set was encoded in, which tells whether a VR of UN is the encoder's.
+dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
 dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 
@@ -20,8 +22,6 @@ proptest = "1"
 dcmkit-test-support = { path = "../dcmkit-test-support" }
 # Tests parse the JSON form of a report; the library writes JSON itself.
 serde_json = "1"
-# Tests build values left unread, which carry their byte order.
-dcmkit-encoding = { path = "../dcmkit-encoding" }
 # The corpus test validates every file of the conformance corpus cache, which it reads first.
 dcmkit-parser = { path = "../dcmkit-parser" }
 

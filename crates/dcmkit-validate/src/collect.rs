@@ -25,6 +25,8 @@ pub(crate) struct Collector<'a> {
     max_findings: usize,
     /// The private dictionary the VR and VM of private elements are checked against.
     private_dictionary: Option<&'a dyn PrivateDictionary>,
+    /// Whether the data set is known to be encoded with explicit VRs.
+    explicit_vr: bool,
     list: Vec<Finding>,
     /// The index in `list` of the finding about each attribute.
     by_attribute: HashMap<AttributeKey, usize>,
@@ -41,6 +43,7 @@ impl<'a> Collector<'a> {
         Self {
             max_findings: options.max_findings,
             private_dictionary: options.private_dictionary,
+            explicit_vr: options.is_explicit_vr(),
             list: Vec::new(),
             by_attribute: HashMap::new(),
             items: HashMap::new(),
@@ -52,6 +55,12 @@ impl<'a> Collector<'a> {
     /// The private dictionary to check private elements against, if one was given.
     pub(crate) const fn private_dictionary(&self) -> Option<&'a dyn PrivateDictionary> {
         self.private_dictionary
+    }
+
+    /// Whether the options say the data set was encoded in an explicit-VR transfer syntax
+    /// (PS3.5 §7.1.2), so that a VR of UN is the encoder's and not the parser's.
+    pub(crate) const fn is_explicit_vr(&self) -> bool {
+        self.explicit_vr
     }
 
     /// Whether the bound was reached: nothing more is collected, and the validation stops.

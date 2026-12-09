@@ -62,10 +62,12 @@
 //! validator, by its own policy, treats every retired element so. A Group Length is checked as
 //! UL (PS3.5 §7.2) and a Private Creator as LO (PS3.5 §7.8.1), each VM 1; other private data
 //! elements, unless `ValidateOptions::with_private_dictionary` gives a private dictionary (then
-//! each is checked as a standard one against the entry its creator has for it), and standard tags
-//! the dictionary does not know, are not checked. Values are counted under the Specific
-//! Character Set in effect, so that a backslash byte inside a multi-byte character is no
-//! delimiter.
+//! each is checked as a standard one against the entry its creator has for it, except that one
+//! encoded as UN is reported only when the transfer syntax is known to be explicit VR, from
+//! `ValidateOptions::transfer_syntax` or the File Meta Information: under Implicit VR every
+//! private element reads as UN), and standard tags the dictionary does not know, are not
+//! checked. Values are counted under the Specific Character Set in effect, so that a backslash
+//! byte inside a multi-byte character is no delimiter.
 //!
 //! The value of every data element, nested items included, against the format of the VR it is
 //! encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD lists and whether an
@@ -179,7 +181,8 @@ pub fn validate(dataset: &Dataset<'_>) -> Report {
     validate_with(dataset, &ValidateOptions::default())
 }
 
-/// [`validate`], with `options`.
+/// [`validate`], with `options`. The data set's transfer syntax is the one `options` give, if
+/// any: a data set holds none of its own.
 #[must_use]
 pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Report {
     let found = Collector::new(*options);
@@ -233,10 +236,18 @@ pub fn validate_file(file: &DicomFile<'_>) -> Report {
 }
 
 /// [`validate_file`], with `options`.
+///
+/// When `options` leave the [transfer syntax](ValidateOptions::transfer_syntax) `None`, it is
+/// the one the Transfer Syntax UID (0002,0010) of the File Meta Information names, if that is
+/// one the library knows; a transfer syntax the options set wins over it.
 #[must_use]
 pub fn validate_file_with(file: &DicomFile<'_>, options: &ValidateOptions<'_>) -> Report {
     let dataset = &file.dataset;
-    let mut found = Collector::new(*options);
+    let mut options = *options;
+    if options.transfer_syntax.is_none() {
+        options.transfer_syntax = file.meta.transfer_syntax();
+    }
+    let mut found = Collector::new(options);
     let media = read_uid(file.meta.elements(), tags::MEDIA_STORAGE_SOP_CLASS_UID);
     match read_uid(dataset, tags::SOP_CLASS_UID) {
         Ok(uid) => {
@@ -272,7 +283,8 @@ pub fn validate_against(dataset: &Dataset<'_>, iod: &'static Iod) -> Report {
     validate_against_with(dataset, iod, &ValidateOptions::default())
 }
 
-/// [`validate_against`], with `options`.
+/// [`validate_against`], with `options`. The data set's transfer syntax is the one `options`
+/// give, if any.
 #[must_use]
 pub fn validate_against_with(
     dataset: &Dataset<'_>,
