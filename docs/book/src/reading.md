@@ -43,7 +43,55 @@ Deflated Explicit VR Little Endian are read, and so are the encapsulated (compre
 syntaxes of PS3.5 Annex A.4, whose Pixel Data stays compressed. The others are refused with
 `ParseError::UnsupportedTransferSyntax`: JPIP referenced (Annex A.6, pixel data fetched from a
 provider), real-time video (PS3.22, not a file encoding), and the retired MIME, XML and Papyrus 3
-encodings.
+encodings. One private transfer syntax is read too, GE's, described next.
+
+## GE's private transfer syntax
+
+Some GE scanners write files in a transfer syntax of their own, 1.2.840.113619.5.2, which no part
+of the standard defines. The data set is Implicit VR Little Endian, except that the value of
+Pixel Data (7FE0,0010) is big-endian 16-bit words, whatever VR it is held as: only the pixels
+are big endian. It is
+`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`, and its UID, which is not
+in PS3.6 and so not a `uids` constant, is
+`dcmkit::encoding::PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA`.
+
+It needs nothing from the caller. Reading swaps the Pixel Data value to little endian, like every
+other value in memory, deferred values included; writing, `transcode` and `edit_file` swap it
+back (a trailing odd byte stays as it is). A Pixel Data inside an undefined-length sequence of
+unknown VR is the one exception: its items are Implicit VR Little Endian (PS3.5 §6.2.2), so
+it is not swapped.
+
+```rust
+# use dcmkit::dictionary::uids;
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::{PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax};
+use dcmkit::parser::read_file;
+
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+// Two pixels, 1 and 2, as little-endian words in memory.
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![1, 0, 2, 0]));
+# let file = DicomFile::new(FileMeta::default(), dataset);
+let ge = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
+# let bytes = write_file(&file, ge, WriteOptions::new())?;
+// On the wire they are big endian: the file ends with them swapped.
+assert!(bytes.ends_with(&[0, 1, 0, 2]));
+
+let file = read_file(&bytes)?;
+assert_eq!(file.meta.transfer_syntax(), Some(ge));
+assert_eq!(
+    file.meta.transfer_syntax_uid(),
+    Some(PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA)
+);
+let pixels = file.dataset.get(tags::PIXEL_DATA).ok_or("missing")?;
+assert_eq!(pixels.as_u16s()?.to_vec(), [1, 2]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Lenient and strict
 
@@ -86,7 +134,8 @@ assert!(matches!(read_file_with(&bytes, strict), Err(ParseError::NonConformant(_
 `read_file_with` takes `ReadOptions`. Besides `strict`, `with_allow_raw(true)` also reads a bare
 data set without the Part-10 header, an ACR-NEMA file for instance: its encoding is inferred
 from its first elements and recorded in `file.origin` (`Origin::Raw`), and input that does not
-read as a data set in exactly one encoding is refused, never guessed at.
+read as a data set in exactly one encoding is refused, never guessed at. A bare data set led by
+group 0002 is read in the transfer syntax that group declares, as described next.
 
 ## A damaged File Meta Information
 
@@ -129,6 +178,45 @@ A File Meta Information without a Transfer Syntax UID (0002,0010), or with an em
 the encoding of the data set unknown: such a file is refused with
 `ParseError::UnsupportedTransferSyntax`, unless `ReadOptions::with_transfer_syntax` gives the
 transfer syntax to read it in. The File Meta Information stays as read.
+
+A bare data set that starts with a File Meta Information, without the preamble and `DICM`, gets
+the same treatment under `with_allow_raw(true)`: the end of its leading group 0002 is found as
+for a Part-10 file (the Group Length, else the first element of another group), the data set is
+read in the transfer syntax the group declares, and the same warnings report a damaged group (as
+diagnostics `P0304`–`P0306` in a strict recovering read). A strict read that does not recover refuses a
+damaged group with `ParseError::NonConformant`, where a Part-10 file gets the error its group
+meets. `edit_file_with` finds the group's end the same
+way.
+
+```rust
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
+# let dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let part10 = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+// The file without its preamble and `DICM`, with a Group Length two bytes too small.
+let mut bare = part10[132..].to_vec();
+let length = u32::from_le_bytes(bare[8..12].try_into()?);
+bare[8..12].copy_from_slice(&(length - 2).to_le_bytes());
+
+use dcmkit::encoding::WarningKind;
+use dcmkit::parser::{ParseError, ReadOptions, read_file_with};
+
+let raw = ReadOptions::new().with_allow_raw(true);
+let file = read_file_with(&bare, raw)?;
+assert_eq!(file.meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrLittleEndian));
+assert!(matches!(file.warnings[0].kind, WarningKind::FileMetaGroupLengthMismatch { .. }));
+assert!(matches!(
+    read_file_with(&bare, raw.with_strict(true)),
+    Err(ParseError::NonConformant(_))
+));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## The recovering read
 
