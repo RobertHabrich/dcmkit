@@ -287,20 +287,33 @@ fn person_names_are_objects_of_their_non_empty_component_groups() {
         ]})
     );
 
-    // Without the trailing spaces of each group, insignificant in a component (PS3.5
-    // Table 6.2-1, PN) as at the end of the value; leading and inner spaces as written.
+    // Without the leading and trailing spaces of each component, insignificant there (PS3.5
+    // Table 6.2-1, PN) as at the end of the value; the spaces inside a component as written,
+    // and the delimiters too.
     for (field, expected) in [
         ("A =", json!([{"Alphabetic": "A"}])),
         ("A= =", json!([{"Alphabetic": "A"}])),
         ("A =B ", json!([{"Alphabetic": "A", "Ideographic": "B"}])),
         (
             "A ^B =C",
-            json!([{"Alphabetic": "A ^B", "Ideographic": "C"}]),
+            json!([{"Alphabetic": "A^B", "Ideographic": "C"}]),
         ),
-        (" A = B", json!([{"Alphabetic": " A", "Ideographic": " B"}])),
+        (" A = B", json!([{"Alphabetic": "A", "Ideographic": "B"}])),
+        (
+            " DOE ^ JOHN = YAMADA ^TARO",
+            json!([{"Alphabetic": "DOE^JOHN", "Ideographic": "YAMADA^TARO"}]),
+        ),
+        (
+            "DE LA CRUZ ^ MARIA  JOSE",
+            json!([{"Alphabetic": "DE LA CRUZ^MARIA  JOSE"}]),
+        ),
+        ("A ^ ", json!([{"Alphabetic": "A^"}])),
+        (" ^ A", json!([{"Alphabetic": "^A"}])),
+        ("A ^ ^ B ^", json!([{"Alphabetic": "A^^B^"}])),
         ("  =  =C", json!([{"Phonetic": "C"}])),
         (" = \\DOE", json!([null, {"Alphabetic": "DOE"}])),
         ("DOE\\ =", json!([{"Alphabetic": "DOE"}, null])),
+        (" ^ = ^ \\ X", json!([null, {"Alphabetic": "X"}])),
     ] {
         let pn = element(tags::PATIENT_NAME, Vr::Pn, field);
         assert_eq!(
@@ -330,6 +343,12 @@ fn person_names_are_objects_of_their_non_empty_component_groups() {
             Vr::Pn,
             Reason::TooManyGroups { index: 0 }
         )
+    );
+    // Beyond the second `=`, `=` is text of a phonetic component: the spaces beside it are
+    // inside that component, and stay; those around the `^` go.
+    assert_eq!(
+        attribute(element(tags::PATIENT_NAME, Vr::Pn, *b"A=B= C = D ^ E ")),
+        json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C = D^E"}]})
     );
 }
 
@@ -1021,12 +1040,81 @@ fn undecodable_text_is_inline_binary_or_strictly_an_error() {
     assert!(Json::dataset(&set).strict().to_json().is_ok());
 }
 
+/// Checks that the PN field `field` of Patient's Name (0010,0010) is `default` by default, and
+/// written whole as `InlineBinary` under PN with [`Json::lossless`], strictly too, coming back
+/// byte for byte.
+fn lossless_keeps_name(field: &[u8], default: &JsonValue) {
+    let tag = tags::PATIENT_NAME;
+    assert_eq!(
+        &attribute(element(tag, Vr::Pn, field)),
+        default,
+        "{field:?}"
+    );
+    assert_eq!(
+        lossless_attribute(element(tag, Vr::Pn, field)),
+        json!({"vr": "PN", "InlineBinary": base64(field)}),
+        "{field:?}"
+    );
+    // Strictly too: a trailing empty group, or spaces, are conformant.
+    let text = Json::dataset(&dataset([element(tag, Vr::Pn, field)]))
+        .strict()
+        .lossless()
+        .to_json()
+        .expect("conformant");
+    assert!(text.contains("\"InlineBinary\""), "{text}");
+    // And back byte for byte.
+    let back = JsonDecoder::new().dataset(&text).expect("decodes");
+    assert_eq!(
+        back.get(tag).and_then(DataElement::value_bytes),
+        Some(field),
+        "{text}"
+    );
+}
+
+#[test]
+fn lossless_keeps_the_spaces_around_person_name_components() {
+    // Covers: REQ-OBJ-0013, REQ-OBJ-0015
+    // The `Value` form drops the leading and trailing spaces of every component, insignificant
+    // (PS3.5 Table 6.2-1, PN): lossless writes such a field as InlineBinary under PN, but for
+    // the spaces at the end of a value, which are padding.
+    for (field, default) in [
+        (
+            &b" DOE ^ JOHN = YAMADA ^TARO"[..],
+            json!({"vr": "PN", "Value": [{"Alphabetic": "DOE^JOHN", "Ideographic": "YAMADA^TARO"}]}),
+        ),
+        (
+            b"A ^B= C",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A^B", "Ideographic": "C"}]}),
+        ),
+        (b" A", json!({"vr": "PN", "Value": [{"Alphabetic": "A"}]})),
+        (
+            b"A^ B",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A^B"}]}),
+        ),
+        (
+            b"DOE\\X ^Y",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "DOE"}, {"Alphabetic": "X^Y"}]}),
+        ),
+        (
+            b"A=B= C",
+            json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Ideographic": "B", "Phonetic": "C"}]}),
+        ),
+    ] {
+        lossless_keeps_name(field, &default);
+    }
+    // The padding at the end of a value is not kept.
+    assert_eq!(
+        lossless_attribute(element(tags::PATIENT_NAME, Vr::Pn, *b"DOE^J \\X^ ")),
+        json!({"vr": "PN", "Value": [{"Alphabetic": "DOE^J"}, {"Alphabetic": "X^"}]})
+    );
+}
+
 #[test]
 fn lossless_keeps_person_names_the_value_form_loses_bytes_of() {
     // Covers: REQ-OBJ-0013
-    // The `Value` form drops trailing empty component groups (PS3.5 §6.2) and the trailing
-    // spaces of a group (PS3.5 Table 6.2-1): lossless writes such a field as InlineBinary under
-    // PN; by default it keeps the `Value` form (or none at all).
+    // The `Value` form drops trailing empty component groups (PS3.5 §6.2) and the leading and
+    // trailing spaces of a component (PS3.5 Table 6.2-1): lossless writes such a field as
+    // InlineBinary under PN; by default it keeps the `Value` form (or none at all).
     let tag = tags::PATIENT_NAME;
     for (field, default) in [
         (&b"="[..], json!({"vr": "PN"})),
@@ -1085,26 +1173,7 @@ fn lossless_keeps_person_names_the_value_form_loses_bytes_of() {
             json!({"vr": "PN", "Value": [{"Alphabetic": "A", "Ideographic": "B"}]}),
         ),
     ] {
-        assert_eq!(attribute(element(tag, Vr::Pn, field)), default, "{field:?}");
-        assert_eq!(
-            lossless_attribute(element(tag, Vr::Pn, field)),
-            json!({"vr": "PN", "InlineBinary": base64(field)}),
-            "{field:?}"
-        );
-        // Strictly too: a trailing empty group, or spaces, are conformant.
-        let text = Json::dataset(&dataset([element(tag, Vr::Pn, field)]))
-            .strict()
-            .lossless()
-            .to_json()
-            .expect("conformant");
-        assert!(text.contains("\"InlineBinary\""), "{text}");
-        // And back byte for byte.
-        let back = JsonDecoder::new().dataset(&text).expect("decodes");
-        assert_eq!(
-            back.get(tag).and_then(DataElement::value_bytes),
-            Some(field),
-            "{text}"
-        );
+        lossless_keeps_name(field, &default);
     }
     // Inside a sequence item.
     let item = dataset([element(tag, Vr::Pn, *b"DOE^J=")]);
@@ -1139,15 +1208,15 @@ fn lossless_keeps_person_names_the_value_form_loses_bytes_of() {
 #[test]
 fn lossless_keeps_the_value_form_of_names_it_gives_back() {
     // Covers: REQ-OBJ-0013
-    // Names without a trailing empty group, spaces before a group delimiter, or a group of
-    // component delimiters only keep the `Value` form, lossless too: leading and inner spaces
-    // are written as they are, and beyond the second delimiter `=` is text of the phonetic group.
+    // Names without a trailing empty group, spaces around a component, or a group of component
+    // delimiters only keep the `Value` form, lossless too: inner spaces are written as they
+    // are, and beyond the second delimiter `=` is text of the phonetic group.
     let tag = tags::PATIENT_NAME;
     for (field, expected) in [
         (&b"DOE^JOHN"[..], json!([{"Alphabetic": "DOE^JOHN"}])),
         (
-            b"A ^B= C",
-            json!([{"Alphabetic": "A ^B", "Ideographic": " C"}]),
+            b"DE LA CRUZ^MARIA=B",
+            json!([{"Alphabetic": "DE LA CRUZ^MARIA", "Ideographic": "B"}]),
         ),
         (
             b"A=B=C =D",
@@ -1533,9 +1602,11 @@ fn write_to_streams_the_same_text_and_reports_io_errors() {
 }
 
 #[test]
-fn ae_and_cs_lose_their_leading_spaces_and_other_text_keeps_them() {
+fn ae_cs_lo_and_sh_lose_their_leading_spaces_and_other_text_keeps_them() {
     // Covers: REQ-OBJ-0013
-    // PS3.5 Table 6.2-1: leading spaces are insignificant in AE and CS.
+    // PS3.5 Table 6.2-1: leading spaces are not significant in AE and CS, and LO and SH "may be
+    // padded with leading and/or trailing spaces". Padding is not kept, so lossless drops them
+    // too.
     assert_eq!(
         attribute(element(
             tags::IMAGE_TYPE,
@@ -1548,11 +1619,202 @@ fn ae_and_cs_lose_their_leading_spaces_and_other_text_keeps_them() {
         attribute(element(tags::RETRIEVE_AE_TITLE, Vr::Ae, *b"  STORESCP")),
         json!({"vr": "AE", "Value": ["STORESCP"]})
     );
-    for vr in [Vr::Lo, Vr::Sh, Vr::Lt, Vr::St, Vr::Ut, Vr::Uc] {
+    for (vr, tag) in [(Vr::Lo, tags::STUDY_DESCRIPTION), (Vr::Sh, tags::STUDY_ID)] {
+        for field in [&b"           CISTERN3"[..], b" CISTERN3 "] {
+            let expected = json!({"vr": vr.code(), "Value": ["CISTERN3"]});
+            assert_eq!(attribute(element(tag, vr, field)), expected, "{vr:?}");
+            assert_eq!(
+                lossless_attribute(element(tag, vr, field)),
+                expected,
+                "{vr:?}"
+            );
+            let strict = Json::dataset(&dataset([element(tag, vr, field)]))
+                .strict()
+                .to_json()
+                .expect("conformant");
+            assert_eq!(
+                serde_json::from_str::<JsonValue>(&strict).ok(),
+                Some(json!({key(tag): expected}))
+            );
+        }
+        // Per value; a value of spaces only is empty, and a field of those has no value.
+        assert_eq!(
+            attribute(element(tag, vr, *b" A\\  \\ B")),
+            json!({"vr": vr.code(), "Value": ["A", null, "B"]})
+        );
+        assert_eq!(
+            attribute(element(tag, vr, *b"  \\ ")),
+            json!({"vr": vr.code()})
+        );
+        // Inner spaces stay.
+        assert_eq!(
+            attribute(element(tag, vr, *b"  A  B ")),
+            json!({"vr": vr.code(), "Value": ["A  B"]})
+        );
+    }
+    // Under ISO 2022 code extensions, spaces after a leading escape sequence lead the value too.
+    let set = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"\\ISO 2022 IR 100"),
+        element(tags::STUDY_DESCRIPTION, Vr::Lo, *b" \x1B-A  M\xFCller"),
+    ]);
+    assert_eq!(parsed(&set)["00081030"]["Value"], json!(["Müller"]));
+    for vr in [Vr::Lt, Vr::St, Vr::Ut, Vr::Uc] {
         assert_eq!(
             attribute(element(Tag::new(0x0011, 0x1010), vr, *b"  x")),
             json!({"vr": vr.code(), "Value": ["  x"]}),
             "{vr:?}"
+        );
+    }
+}
+
+#[test]
+fn trailing_nuls_of_text_other_than_ui_are_dropped_and_lossless_keeps_them() {
+    // Covers: REQ-OBJ-0013, REQ-OBJ-0015
+    // PS3.5 §6.2 pads only UI with NUL; leniently, a NUL that ends a value of another VR, and
+    // the spaces around it, are padding too, per value: by default and strictly. Lossless
+    // writes such a field as InlineBinary under its own VR, and it comes back byte for byte.
+    let cases: [(Tag, Vr, &[u8], JsonValue); 11] = [
+        (tags::SLICE_THICKNESS, Vr::Ds, b"10.00\0", json!([10.00])),
+        (tags::SLICE_THICKNESS, Vr::Ds, b" 1\0\\2 \0", json!([1, 2])),
+        (tags::INSTANCE_NUMBER, Vr::Is, b"7\0", json!([7])),
+        (tags::INSTITUTION_NAME, Vr::Lo, b"ACME\0", json!(["ACME"])),
+        (tags::INSTITUTION_NAME, Vr::Lo, b"ACME \0", json!(["ACME"])),
+        (
+            tags::INSTITUTION_NAME,
+            Vr::Lo,
+            b"ACME\0 \0 ",
+            json!(["ACME"]),
+        ),
+        (
+            tags::STUDY_DESCRIPTION,
+            Vr::Lo,
+            b"A\0\\B\0",
+            json!(["A", "B"]),
+        ),
+        (
+            tags::STUDY_DESCRIPTION,
+            Vr::Lo,
+            b"A\0\\\0\\B",
+            json!(["A", null, "B"]),
+        ),
+        (tags::IMAGE_COMMENTS, Vr::Lt, b"TEXT\0", json!(["TEXT"])),
+        (
+            tags::STUDY_DATE,
+            Vr::Da,
+            b"20010101\0 ",
+            json!(["20010101"]),
+        ),
+        (
+            tags::PATIENT_NAME,
+            Vr::Pn,
+            b"DOE^JOHN\0",
+            json!([{"Alphabetic": "DOE^JOHN"}]),
+        ),
+    ];
+    for (tag, vr, field, values) in cases {
+        let expected = json!({"vr": vr.code(), "Value": values});
+        assert_eq!(attribute(element(tag, vr, field)), expected, "{field:?}");
+        let set = dataset([element(tag, vr, field)]);
+        let strict = Json::dataset(&set).strict().to_json().expect("strict too");
+        assert_eq!(
+            serde_json::from_str::<JsonValue>(&strict).ok(),
+            Some(json!({key(tag): expected})),
+            "{field:?}"
+        );
+        let inline = json!({"vr": vr.code(), "InlineBinary": base64(field)});
+        assert_eq!(
+            lossless_attribute(element(tag, vr, field)),
+            inline,
+            "{field:?}"
+        );
+        for json in [
+            Json::dataset(&set).lossless(),
+            Json::dataset(&set).strict().lossless(),
+        ] {
+            let text = json.to_json().expect("lossless");
+            assert!(text.contains("\"InlineBinary\""), "{text}");
+            let back = JsonDecoder::new().dataset(&text).expect("decodes");
+            assert_eq!(back, set, "{text}");
+        }
+    }
+    // A value of NULs only is empty, and a field of those has no value; lossless keeps it.
+    let nuls = element(tags::INSTITUTION_NAME, Vr::Lo, *b"\0\0");
+    assert_eq!(attribute(nuls.clone()), json!({"vr": "LO"}));
+    assert_eq!(
+        lossless_attribute(nuls),
+        json!({"vr": "LO", "InlineBinary": base64(b"\0\0")})
+    );
+    // A NUL that does not end a value is text, in every mode.
+    let inner = || element(tags::PATIENT_ID, Vr::Lo, *b"X\0Y ");
+    let expected = json!({"vr": "LO", "Value": ["X\u{0}Y"]});
+    assert_eq!(attribute(inner()), expected);
+    assert_eq!(lossless_attribute(inner()), expected);
+    // UI pads with NUL at the end of its field only (PS3.5 §6.2): elsewhere a NUL is a
+    // character, as before.
+    assert_eq!(
+        attribute(element(tags::SOP_INSTANCE_UID, Vr::Ui, *b"1.2\0\\1.3\0")),
+        json!({"vr": "UI", "Value": ["1.2\u{0}", "1.3"]})
+    );
+    assert_eq!(
+        lossless_attribute(element(tags::SOP_INSTANCE_UID, Vr::Ui, *b"1.2.3\0")),
+        json!({"vr": "UI", "Value": ["1.2.3"]})
+    );
+    // Under ISO 2022 code extensions, a NUL before a trailing escape sequence ends the value.
+    let set = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"\\ISO 2022 IR 100"),
+        element(tags::STUDY_DESCRIPTION, Vr::Lo, *b"\x1B-AM\xFCller\0\x1B(B"),
+    ]);
+    assert_eq!(parsed(&set)["00081030"]["Value"], json!(["Müller"]));
+    let text = Json::dataset(&set).lossless().to_json().expect("lenient");
+    let object: JsonValue = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(object["00081030"]["vr"], json!("LO"));
+    assert!(object["00081030"].get("InlineBinary").is_some(), "{text}");
+    assert_eq!(JsonDecoder::new().dataset(&text).expect("decodes"), set);
+}
+
+#[test]
+fn strict_and_lossless_still_fail_on_a_field_with_a_trailing_nul() {
+    // Covers: REQ-OBJ-0013
+    // Strict mode takes precedence: a field lossless writes whole for its NUL still fails on
+    // what strict mode refuses in it, for the same reason as without lossless.
+    for (tag, vr, field) in [
+        (tags::INSTITUTION_NAME, Vr::Lo, &b"\xFF\0"[..]),
+        (tags::SLICE_THICKNESS, Vr::Ds, b"abc\0"),
+        (tags::INSTANCE_NUMBER, Vr::Is, b"1.5\0"),
+        (tags::PATIENT_NAME, Vr::Pn, b"A=B=C=D\0"),
+        (tags::INSTITUTION_NAME, Vr::Lo, b"A\0\\\xFF\0"),
+    ] {
+        let strict = strict_error(element(tag, vr, field));
+        assert_eq!(
+            strict_lossless_error(element(tag, vr, field)),
+            strict,
+            "{field:?}"
+        );
+    }
+    let set = dataset([
+        element(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, *b"\\ISO 2022 IR 87"),
+        element(
+            tags::STUDY_DESCRIPTION,
+            Vr::Lo,
+            *b"\x1B-AM\xFCller \0\x1B(B",
+        ),
+    ]);
+    for json in [
+        Json::dataset(&set).strict(),
+        Json::dataset(&set).strict().lossless(),
+    ] {
+        assert!(
+            matches!(
+                json.to_json(),
+                Err(JsonError::Value {
+                    reason: Reason::UndeclaredCharacterSet {
+                        index: 0,
+                        offset: 0
+                    },
+                    ..
+                })
+            ),
+            "{json:?}"
         );
     }
 }

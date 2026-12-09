@@ -1963,11 +1963,12 @@ fn the_example_of_f_4_decodes() {
 // --- Round trip ---------------------------------------------------------------------------
 
 /// The values of a string VR's field in a data set of `charset` as the model carries them:
-/// split, padding removed, AE and CS without leading spaces, DS and IS numbers by their digits,
-/// PN without empty groups at the end; no values at all if all are empty. The values of the VRs
-/// that use the Specific Character Set are compared as their text where it decodes, without
-/// escape sequences, which are not characters (PS3.5 §6.2): a value of escape sequences alone
-/// is empty, and the spaces before trailing ones are padding.
+/// split, padding removed (trailing NULs and the spaces around them too, but for UI), AE, CS,
+/// LO and SH without leading spaces, DS and IS numbers by their digits, PN without the spaces
+/// around its components and without empty groups at the end; no values at all if all are
+/// empty. The values of the VRs that use the Specific Character Set are compared as their text
+/// where it decodes, without escape sequences, which are not characters (PS3.5 §6.2): a value
+/// of escape sequences alone is empty, and the spaces before trailing ones are padding.
 fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u8>> {
     let charset = if vr.uses_specific_character_set() {
         charset
@@ -1980,15 +1981,19 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
         .into_iter()
         .map(|value| {
             let text = match charset.decode(value) {
-                Ok(text) if vr.uses_specific_character_set() => {
-                    Some(text.trim_end_matches(' ').as_bytes().to_vec())
-                }
+                Ok(text) if vr.uses_specific_character_set() => Some(text.into_owned()),
                 _ => None,
             };
-            let value = text.as_deref().unwrap_or(value);
+            let mut value = text.as_deref().map_or(value, str::as_bytes);
+            // Trailing NULs, and the spaces around them, are padding but in UI, per value.
+            while vr != Vr::Ui
+                && let [rest @ .., b' ' | 0] = value
+            {
+                value = rest;
+            }
             let name: Vec<u8>;
             let value = match vr {
-                Vr::Ae | Vr::Cs => {
+                Vr::Ae | Vr::Cs | Vr::Lo | Vr::Sh => {
                     let start = value.iter().position(|&b| b != b' ').unwrap_or(value.len());
                     &value[start..]
                 }
@@ -2006,17 +2011,31 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
                 // apart, so a field of such values only is one without values (PS3.18 §F.2.5).
                 // Only the two delimiters of the three groups go: beyond them, `=` is text the
                 // `Phonetic` group carries (`===` is `{"Phonetic":"="}`). The trailing spaces of
-                // each group are insignificant (PS3.5 Table 6.2-1, PN): `A =B` is `A=B`, and
-                // ` =` the empty value. A group of component delimiters `^` (and spaces) only
-                // is empty (PS3.5 §7.4.1): `^=B` is `=B`, and `^` the empty value.
+                // each component are insignificant (PS3.5 Table 6.2-1, PN): `A =B` is `A=B`,
+                // ` A ^ B` is `A^B`, and ` =` the empty value. A group of component delimiters
+                // `^` (and spaces) only is empty (PS3.5 §7.4.1): `^=B` is `=B`, and `^` the
+                // empty value.
                 Vr::Pn => {
-                    let groups: Vec<&[u8]> = value
+                    let groups: Vec<Vec<u8>> = value
                         .splitn(3, |&b| b == b'=')
                         .map(|group| {
-                            let end = group.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
-                            let group = &group[..end];
-                            if group.iter().all(|&b| b == b'^' || b == b' ') {
-                                &group[..0]
+                            let group = group
+                                .split(|&b| b == b'^')
+                                .map(|component| {
+                                    let start = component
+                                        .iter()
+                                        .position(|&b| b != b' ')
+                                        .unwrap_or(component.len());
+                                    let end = component
+                                        .iter()
+                                        .rposition(|&b| b != b' ')
+                                        .map_or(start, |i| i + 1);
+                                    &component[start..end]
+                                })
+                                .collect::<Vec<_>>()
+                                .join(&b'^');
+                            if group.iter().all(|&b| b == b'^') {
+                                Vec::new()
                             } else {
                                 group
                             }
@@ -2054,25 +2073,48 @@ fn text_values(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Vec<Vec<u
 }
 
 /// Whether the `Value` form loses bytes of a value of the PN field `bytes` in a data set of
-/// `charset`, decoded and its padding trimmed: a component group that ends with a space before
-/// one of the first two `=` (PS3.5 Table 6.2-1, PN), an empty last group after one of them
-/// (PS3.5 §6.2), or a group of component delimiters `^` (and spaces) only (PS3.5 §7.4.1), which
-/// lossless keeps; beyond them `=` is phonetic text. `None` if a value does not decode under
-/// `charset`. Written apart from the encoder's check, to test it.
+/// `charset`, decoded and its padding trimmed: a trailing NUL ([`drops_nul`]), a component
+/// with a leading or trailing space (PS3.5 Table 6.2-1, PN), an empty last group after one of
+/// the first two `=` (PS3.5 §6.2), or a group of component delimiters `^` (and spaces) only
+/// (PS3.5 §7.4.1), which lossless keeps; beyond them `=` is phonetic text. `None` if a value
+/// does not decode under `charset`. Written apart from the encoder's check, to test it.
 fn name_loses_bytes(bytes: &[u8], charset: SpecificCharacterSet) -> Option<bool> {
-    let mut loses = false;
+    let mut loses = drops_nul(Vr::Pn, bytes, charset)?;
     for value in charset.split_values(Vr::Pn, bytes).unwrap_or_default() {
         let text = charset.decode(value).ok()?;
-        let groups: Vec<&str> = text.trim_end_matches(' ').splitn(3, '=').collect();
+        let groups: Vec<&str> = text.trim_end_matches([' ', '\0']).splitn(3, '=').collect();
         if let [before @ .., last] = &groups[..] {
-            loses |= before.iter().any(|group| group.ends_with(' '))
-                || (!before.is_empty() && last.is_empty())
+            loses |= groups.iter().any(|group| {
+                group
+                    .split('^')
+                    .any(|component| component.starts_with(' ') || component.ends_with(' '))
+            }) || (!before.is_empty() && last.is_empty())
                 || groups.iter().any(|group| {
                     group.contains('^') && group.chars().all(|c| c == '^' || c == ' ')
                 });
         }
     }
     Some(loses)
+}
+
+/// Whether a value of the field `bytes` of the string VR `vr` in a data set of `charset` ends
+/// with a NUL, its spaces aside, which the `Value` form drops but in UI and lossless keeps.
+/// `None` if a value does not decode. Written apart from the encoder's check, to test it.
+fn drops_nul(vr: Vr, bytes: &[u8], charset: SpecificCharacterSet) -> Option<bool> {
+    if vr == Vr::Ui {
+        return Some(false);
+    }
+    let charset = if vr.uses_specific_character_set() {
+        charset
+    } else {
+        SpecificCharacterSet::Default
+    };
+    let mut drops = false;
+    for value in charset.split_values(vr, bytes).unwrap_or_default() {
+        let text = charset.decode(value).ok()?;
+        drops |= text.trim_end_matches(' ').ends_with('\0');
+    }
+    Some(drops)
 }
 
 /// Whether two value fields of `vr` in a data set of `charset` hold the same values as the model
@@ -2718,10 +2760,16 @@ proptest! {
                         same_field(element.vr, x, y, original.character_set()),
                         "{} {:?} {:?}: {}", element.tag, x, y, text
                     );
-                    // Lossless writes whole a name the `Value` form loses bytes of.
+                    // Lossless writes whole a name the `Value` form loses bytes of, and any text
+                    // with a NUL it drops.
                     prop_assert!(
                         element.vr != Vr::Pn
                             || name_loses_bytes(x, original.character_set()) != Some(true),
+                        "{} {:?}: {}", element.tag, x, text
+                    );
+                    prop_assert!(
+                        element.vr.repertoire() == CharacterRepertoire::NotApplicable
+                            || drops_nul(element.vr, x, original.character_set()) != Some(true),
                         "{} {:?}: {}", element.tag, x, text
                     );
                 }

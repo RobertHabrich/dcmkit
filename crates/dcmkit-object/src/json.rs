@@ -35,8 +35,8 @@
 //! `Value` can carry, are written as `UN` with their value field as
 //! `InlineBinary` (PS3.18 §F.2.2, §F.2.7) and come back as such, their bytes kept but not their
 //! VR; [`Json::lossless`] keeps the VR as well, departing from §F.2.2, and empty trailing PN
-//! component groups and the spaces before a group delimiter too (see
-//! [Values the model cannot carry](Json#values-the-model-cannot-carry)).
+//! component groups, the spaces around PN components and the NULs that end text values too
+//! (see [Values the model cannot carry](Json#values-the-model-cannot-carry)).
 //! The exception is a sequence item encoded on its own: the Specific Character Set it inherited
 //! from its enclosing data set is not part of the JSON, so its text is encoded in the default
 //! repertoire when decoded, and text beyond it fails with [`Malformed::Unencodable`].
@@ -255,8 +255,14 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///
 /// # Values
 /// - **Strings** (AE, AS, CS, DA, DT, LO, LT, SH, ST, TM, UC, UI, UR, UT): one JSON string per
-///   value, with its padding removed (§F.2), and for AE and CS also the leading spaces, which
-///   are insignificant there (PS3.5 Table 6.2-1). The multi-valued VRs are split on the backslash,
+///   value, with its padding removed (§F.2), and for AE, CS, LO and SH also the leading spaces,
+///   which PS3.5 Table 6.2-1 makes insignificant there (LO and SH "may be padded with leading
+///   and/or trailing spaces"). A NUL that ends a value of a VR other than UI goes too, with the spaces
+///   around it (`10.00\0` of a DS is the number `10.00`, `ACME \0` of an LO is `"ACME"`): PS3.5
+///   §6.2 pads only UI with NUL, so this is a lenient reading, of a value at a time, as DCMTK,
+///   pydicom and dcm4che read such text; a NUL anywhere else is text (`"X\u0000Y"`). Strict
+///   mode drops it too: it is not a value the model cannot carry. Only
+///   [`lossless`](Self::lossless) mode keeps it. The multi-valued VRs are split on the backslash,
 ///   the byte `05/12` whatever the character set makes of it (§F.2.4) — but under ISO 2022 code
 ///   extensions not a 05/12 inside a two-byte character (PS3.5 §6.1.2.3); LT, ST, UR and UT are
 ///   single-valued. Text is decoded under the data set's Specific Character Set for the VRs it
@@ -270,10 +276,15 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 ///   decode, or does not encode back in the declared character sets, is not written as text:
 ///   see [below](#values-the-model-cannot-carry).
 /// - **Person names** (PN): one object per value with the non-empty component groups as the
-///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written but for its
-///   trailing spaces, which PS3.5 Table 6.2-1 (PN, §6.2) considers insignificant, as at the end
-///   of the value: `A =B` is `{"Alphabetic":"A","Ideographic":"B"}`, and `A ^B` keeps its space.
-///   Those spaces are lost, `A =B` decodes as `A=B`, except in [`lossless`](Self::lossless)
+///   strings `Alphabetic`, `Ideographic` and `Phonetic` (§F.2.2), each as written but for the
+///   leading and trailing spaces of each of its components, which PS3.5 Table 6.2-1 (PN)
+///   considers insignificant, as at the end of the value: ` DOE ^ JOHN = YAMADA ^TARO` is
+///   `{"Alphabetic":"DOE^JOHN","Ideographic":"YAMADA^TARO"}`; spaces inside a component stay
+///   (`DE LA CRUZ`), and so do the delimiters (`A ^` is `A^`). A NUL that ends the value goes
+///   as for the strings. Beyond the second `=`, the phonetic group of a value of more than
+///   three groups ([`Reason::TooManyGroups`]) holds the further `=` as text of a component, so
+///   the spaces beside them stay (`A=B=C = D` has the `Phonetic` `C = D`). Those spaces are
+///   lost, ` DOE ^JOHN` decodes as `DOE^JOHN`, except in [`lossless`](Self::lossless)
 ///   mode, which writes such a field whole. A group of component delimiters alone (`^`, `^^`,
 ///   with spaces or not) is empty too, since "the presence of component ("^") or component
 ///   group ("=") delimiters alone is not sufficient to satisfy non-empty requirements"
@@ -339,9 +350,10 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 /// both.
 ///
 /// With [`lossless`](Self::lossless), the same elements keep their own VR,
-/// `{"vr":"LO","InlineBinary":"…"}`, and so does a PN field with a value that ends with an empty
-/// component group, has a group that ends with spaces before a `=`, or has a group of
-/// component delimiters `^` only; [`JsonDecoder`] reads them back byte for byte. That departs from §F.2.2,
+/// `{"vr":"LO","InlineBinary":"…"}`, and so does a text field with a value that ends with a NUL
+/// (but UI), and a PN field with a value that ends with an empty component group, has a
+/// component with leading or trailing spaces (other than at the end of the value), or has a
+/// group of component delimiters `^` only; [`JsonDecoder`] reads them back byte for byte. That departs from §F.2.2,
 /// which allows `InlineBinary` only for OB, OD, OF, OL, OV, OW and UN. Strict mode, which takes
 /// precedence, fails on the reasons above with or without it, and on every escape sequence of
 /// a set (0008,0005) does not declare.
@@ -439,17 +451,21 @@ impl<'a> Json<'a> {
     /// one of whose values, its padding trimmed, ends with an empty component group after one
     /// of its first two delimiters `=` (PS3.5 §6.2.1): the trailing empty groups that the
     /// `Value` form leaves out, `=`, `==` and `=\=` included, which by default have no `Value`
-    /// at all. So is one with a group that ends with spaces before one of those delimiters
-    /// (`A =B`): the `Value` form leaves out the trailing spaces of a group, which PS3.5
-    /// Table 6.2-1 (PN) considers insignificant. So is one with a group of component
-    /// delimiters `^` (and spaces) only (`^`, `^=B`, `A=^`): the `Value` form leaves such a
-    /// group out as empty (PS3.5 §7.4.1), and by default a value of such groups only is an
-    /// empty value. Beyond the second delimiter, `=` is text of the phonetic group, which the
-    /// `Value` form keeps (`A=B=C=`).
+    /// at all. So is one with a component with leading or trailing spaces (` DOE^JOHN`,
+    /// `DOE ^JOHN`, `A =B`), but for those at the end of the value: the `Value` form leaves
+    /// them out, which PS3.5 Table 6.2-1 (PN) considers insignificant. So is one with a group
+    /// of component delimiters `^` (and spaces) only (`^`, `^=B`, `A=^`): the `Value` form
+    /// leaves such a group out as empty (PS3.5 §7.4.1), and by default a value of such groups
+    /// only is an empty value. Beyond the second delimiter, `=` is text of the phonetic group,
+    /// which the `Value` form keeps (`A=B=C=`), with the spaces beside it.
+    ///
+    /// So is a field of any string VR but UI with a value that ends with a NUL, its spaces
+    /// aside (`ACME\0`, `10.00\0 `, `A\0\B`): by default the NUL goes as padding, which PS3.5
+    /// §6.2 makes it for UI only, so lossless keeps it, under the element's own VR.
     ///
     /// Padding is not kept: the trailing spaces at the end of each value, and the leading
-    /// spaces AE and CS drop, are gone as by default. Lossless keeps every value's characters,
-    /// not its padding.
+    /// spaces AE, CS, LO and SH drop (PS3.5 Table 6.2-1), are gone as by default. Lossless keeps
+    /// every value's characters, not its padding.
     ///
     /// **This departs from PS3.18 §F.2.2**, which allows `InlineBinary` for OB, OD, OF, OL, OV,
     /// OW and UN only: a consumer that follows it to the letter rejects these attributes.
@@ -631,6 +647,15 @@ impl<W: io::Write> fmt::Write for IoAdapter<W> {
             self.error = Some(error);
             fmt::Error
         })
+    }
+}
+
+/// A `fmt::Write` that discards what it is given.
+struct Discard;
+
+impl fmt::Write for Discard {
+    fn write_str(&mut self, _: &str) -> fmt::Result {
+        Ok(())
     }
 }
 
@@ -825,10 +850,11 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
     /// its character set or does not encode back in it, a binary field that is not a whole
     /// number of values — goes as
     /// `InlineBinary`: under `UN`, which §F.2.2 allows it for, or in lossless mode under its own
-    /// VR. Strictly, those fail where the values are written, as before. In lossless mode, a PN
-    /// field the `Value` form loses bytes of — a value that ends with an empty component group,
-    /// that has a group that ends with spaces before a `=`, or a group of `^` only — goes under
-    /// PN too.
+    /// VR. Strictly, those fail where the values are written, as before. In lossless mode, a
+    /// text field with a value that ends with a NUL ([`drops_nul`]) goes under its own VR too,
+    /// and so does a PN field the `Value` form loses bytes of — a value that ends with an empty
+    /// component group, that has a component with leading or trailing spaces, or a group of
+    /// `^` only.
     fn raw_form(
         &self,
         element: &DataElement<'_>,
@@ -839,16 +865,43 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         if !self.strict && !carries(vr, bytes, charset) {
             return Ok(Some(if self.lossless { vr } else { Vr::Un }));
         }
+        if self.lossless && is_text(vr) && drops_nuls(vr, bytes, charset) {
+            // Strict mode takes precedence: the values must pass what writing them checks.
+            if self.strict {
+                self.check_values(element, bytes, charset)?;
+            }
+            return Ok(Some(vr));
+        }
         if self.lossless && vr == Vr::Pn && self.groups_lose_bytes(element, bytes, charset)? {
             return Ok(Some(Vr::Pn));
         }
         Ok(None)
     }
 
+    /// Checks the values of the non-empty field `bytes` of `element` as strict mode checks them
+    /// when it writes them, writing nothing: for a field written as `InlineBinary` in lossless
+    /// mode that strict mode must still fail on.
+    fn check_values(
+        &self,
+        element: &DataElement<'_>,
+        bytes: &[u8],
+        charset: Charset,
+    ) -> Result<(), Stop> {
+        let mut discard = Discard;
+        let mut dry = Encoder {
+            out: &mut discard,
+            strict: true,
+            lossless: false,
+            bulk_data: None,
+            path: self.path.clone(),
+        };
+        dry.values(element, element.vr, bytes, charset)
+    }
+
     /// Whether the `Value` form loses bytes of one of the values of the PN field `bytes`: one
     /// that, its padding trimmed, ends with an empty component group after a delimiter `=`
-    /// (PS3.5 §6.2.1), which it drops, that has a group ending with spaces before a
-    /// delimiter, whose trailing spaces it drops, or that has a group of component delimiters
+    /// (PS3.5 §6.2.1), which it drops, that has a component with leading or trailing spaces,
+    /// which it drops (PS3.5 Table 6.2-1), or that has a group of component delimiters
     /// `^` (and spaces) only, which it drops as an empty group (PS3.5 §7.4.1; `^`, `^=B`,
     /// `A=^`) ([`name_groups`]). Only the first two `=` are
     /// delimiters: beyond them `=` is text of the phonetic group, which it keeps (`===`,
@@ -872,15 +925,16 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             if name_groups(text)[2].contains('=') {
                 self.nonconformant(element, Reason::TooManyGroups { index })?;
             }
-            // Split as `name_groups` splits it: a group a delimiter follows loses its trailing
-            // spaces, an empty last group (after one of the first two delimiters) is left out
-            // with its delimiter, and a group of `^` (and spaces) only is left out with its
-            // delimiters. A `=` beyond those is text of the phonetic group, written as it is.
+            // Split as `name_groups` splits it: a component loses its leading and trailing
+            // spaces (those at the end of the value aside, which are padding), an empty last
+            // group (after one of the first two delimiters) is left out with its delimiter, and
+            // a group of `^` (and spaces) only is left out with its delimiters. A `=` beyond
+            // those is text of the phonetic group, written as it is.
             let mut groups = text.splitn(3, '=').peekable();
             let mut first = true;
             while let Some(group) = groups.next() {
                 let last = groups.peek().is_none();
-                if (!last && group.ends_with(' '))
+                if matches!(trimmed_components(group), Cow::Owned(_))
                     || (last && !first && group.is_empty())
                     || (group.contains('^') && delimiters_only(group))
                 {
@@ -1052,7 +1106,7 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             if index > 0 {
                 self.out.write_char(',')?;
             }
-            let value = without_leading_spaces(vr, value);
+            let value = without_padding(vr, value);
             if value.is_empty() {
                 self.out.write_str("null")?;
                 continue;
@@ -1087,7 +1141,7 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
         charset: Charset,
     ) -> Result<bool, Stop> {
         for (index, &value) in values.iter().enumerate() {
-            let value = without_leading_spaces(vr, value);
+            let value = without_padding(vr, value);
             if value.is_empty() {
                 continue;
             }
@@ -1206,7 +1260,7 @@ impl<W: fmt::Write> Encoder<'_, '_, W> {
             }
             first = false;
             write!(self.out, "\"{name}\":")?;
-            write_string(self.out, group)?;
+            write_string(self.out, &group)?;
         }
         self.out.write_char('}')?;
         Ok(())
@@ -1399,14 +1453,64 @@ fn carries(vr: Vr, bytes: &[u8], charset: Charset) -> bool {
         })
 }
 
+/// Whether a value of the field `bytes` of the character-string VR `vr`, in a data set of
+/// `charset`, ends with a NUL that the `Value` form drops ([`drops_nul`]).
+fn drops_nuls(vr: Vr, bytes: &[u8], charset: Charset) -> bool {
+    if !trailing_nuls_pad(vr) || !bytes.contains(&0) {
+        return false;
+    }
+    let charset = if vr.uses_specific_character_set() {
+        charset
+    } else {
+        Charset::known(SpecificCharacterSet::Default)
+    };
+    charset
+        .set
+        .split_values(vr, bytes)
+        .unwrap_or_default()
+        .into_iter()
+        .any(|value| drops_nul(vr, value, charset))
+}
+
 /// A slice of exactly `N` bytes as an array.
 fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], fmt::Error> {
     bytes.try_into().map_err(|_| fmt::Error)
 }
 
-/// The value `value` of `vr`, for AE and CS without the leading spaces that are insignificant
-/// there too (PS3.5 Table 6.2-1).
-fn without_leading_spaces(vr: Vr, mut value: &[u8]) -> &[u8] {
+/// Whether the leading spaces of a value of `vr` are padding (PS3.5 Table 6.2-1): in AE and CS
+/// leading and trailing spaces are "non-significant" and "not significant", and LO and SH are
+/// each "a character string that may be padded with leading and/or trailing spaces". (DS and IS
+/// allow them too, and drop them where they are written as numbers.)
+const fn leading_spaces_pad(vr: Vr) -> bool {
+    matches!(vr, Vr::Ae | Vr::Cs | Vr::Lo | Vr::Sh)
+}
+
+/// Whether trailing NULs of a value of the character-string VR `vr` are dropped as padding: of
+/// every VR but UI, which pads with a NUL at the end of its field only (PS3.5 §6.2), and whose
+/// values are not split by this rule.
+///
+/// PS3.5 §6.2 pads only UI with NUL, so a NUL at the end of a value of another VR is not
+/// conformant padding. It is common, though, written by implementations that end text C-style,
+/// and other toolkits drop it: the encoding reads it leniently as padding, so that `10.00\0` of
+/// a DS is the number it means. It is dropped per value, with the spaces around it (`A \0 ` is
+/// `A`, and `A\0\B\0` is `A` and `B`), as pydicom 3.0 reads it; DCMTK 3.7.0's `dcm2json` drops
+/// only those at the end of the field (`A\0` and `B`). A NUL anywhere else is text.
+/// [`Json::lossless`] keeps such NULs.
+const fn trailing_nuls_pad(vr: Vr) -> bool {
+    !matches!(vr, Vr::Ui)
+}
+
+/// The value `value` of `vr`, as split from its field, without the padding the split leaves:
+/// the trailing NULs and the spaces around them ([`trailing_nuls_pad`]), and the leading spaces
+/// of AE and CS, which are in the default repertoire. The leading spaces of LO and SH go once
+/// the value is decoded ([`characters`]), so that the byte offsets of what decoding reports
+/// stay those of the value as stored.
+fn without_padding(vr: Vr, mut value: &[u8]) -> &[u8] {
+    if trailing_nuls_pad(vr) {
+        while let [rest @ .., b' ' | 0] = value {
+            value = rest;
+        }
+    }
     if matches!(vr, Vr::Ae | Vr::Cs) {
         while let [b' ', rest @ ..] = value {
             value = rest;
@@ -1415,14 +1519,41 @@ fn without_leading_spaces(vr: Vr, mut value: &[u8]) -> &[u8] {
     value
 }
 
-/// The characters of the decoded value `text` of `vr`, without the trailing spaces that pad it
-/// (PS3.5 §6.2). Its bytes come with their padding trimmed, but under ISO 2022 code extensions
-/// escape sequences may follow the spaces: they are not characters (PS3.5 §6.2, "Escape
-/// Sequences used for Code Extension shall not be included in the count of characters"), so
-/// the spaces before them end the value as well. A value of escape sequences alone has none.
+/// Whether the value `value` of `vr`, as split from its field, ends with a NUL that
+/// [`without_padding`] drops, its spaces aside: one a lossless encoding must keep. A value with
+/// escape sequences is decoded under `charset` to tell (one that does not decode is not this
+/// case: its field does not go as `Value`).
+fn drops_nul(vr: Vr, value: &[u8], charset: Charset) -> bool {
+    if !trailing_nuls_pad(vr) {
+        return false;
+    }
+    if !value.contains(&ESC) {
+        let mut value = value;
+        while let [rest @ .., b' '] = value {
+            value = rest;
+        }
+        return value.last() == Some(&0);
+    }
+    value_set(value, charset)
+        .decode(value)
+        .is_ok_and(|text| text.trim_end_matches(' ').ends_with('\0'))
+}
+
+/// The characters of the decoded value `text` of `vr`, without the padding that its bytes may
+/// still hold ([`without_padding`]). Its bytes come with their padding trimmed, but under ISO
+/// 2022 code extensions escape sequences may follow the padding or come before the leading
+/// spaces: they are not characters (PS3.5 §6.2, "Escape Sequences used for Code Extension
+/// shall not be included in the count of characters"), so the spaces (and NULs) before
+/// trailing ones end the value as well, and the spaces after leading ones start it. A value of
+/// escape sequences alone has none.
 fn characters(vr: Vr, text: &str) -> &str {
-    if vr.uses_specific_character_set() {
-        text.trim_end_matches(' ')
+    let text = if trailing_nuls_pad(vr) {
+        text.trim_end_matches([' ', '\0'])
+    } else {
+        text
+    };
+    if leading_spaces_pad(vr) {
+        text.trim_start_matches(' ')
     } else {
         text
     }
@@ -1431,23 +1562,43 @@ fn characters(vr: Vr, text: &str) -> &str {
 /// A PN value's alphabetic, ideographic and phonetic component groups (PS3.5 §6.2.1), each
 /// empty if absent; the phonetic one keeps any further `=` delimiters.
 ///
-/// Each group comes without its trailing spaces: PS3.5 Table 6.2-1 (PN) allows leading and
-/// trailing spaces in a component and "considers them insignificant", and the spaces before a
-/// `=` are no different from the padding at the end of the value, which the `Value` form
-/// drops. A group of spaces only is then empty. Leading spaces, and spaces inside a group
-/// (`A ^B`), are kept as written.
+/// Each component of each group comes without its leading and trailing spaces
+/// ([`trimmed_components`]): PS3.5 Table 6.2-1 (PN) allows them in a component and "considers
+/// them insignificant" (` DOE ^ JOHN ` is `DOE^JOHN`). A group of spaces only is then empty.
+/// Spaces inside a component (`DE LA CRUZ`) are kept as written.
 ///
 /// A group of component delimiters `^` (and spaces) only is empty as well ([`delimiters_only`]):
 /// its components are all null, and "the presence of component ("^") or component group ("=")
 /// delimiters alone is not sufficient to satisfy non-empty requirements" (PS3.5 §7.4.1), so
 /// it has none of the "non-empty name components" the model encodes (PS3.18 §F.2.2). A group
 /// with text keeps its delimiters as written (`A^`, `^A`).
-fn name_groups(text: &str) -> [&str; 3] {
+fn name_groups(text: &str) -> [Cow<'_, str>; 3] {
     let mut groups = text.splitn(3, '=');
     [(); 3].map(|()| {
-        let group = groups.next().unwrap_or_default().trim_end_matches(' ');
-        if delimiters_only(group) { "" } else { group }
+        let group = trimmed_components(groups.next().unwrap_or_default());
+        if delimiters_only(&group) {
+            Cow::Borrowed("")
+        } else {
+            group
+        }
     })
+}
+
+/// The PN component group `group` with the leading and trailing spaces of each of its
+/// components, between the delimiters `^`, removed; the delimiters stay. In the phonetic group
+/// of a value of more than three groups, a further `=` is text of a component (as the `Value`
+/// form writes it, [`Reason::TooManyGroups`]), so the spaces beside it are not trimmed
+/// (`C = D` stays).
+fn trimmed_components(group: &str) -> Cow<'_, str> {
+    let padded = |component: &str| component.starts_with(' ') || component.ends_with(' ');
+    if !group.split('^').any(padded) {
+        return Cow::Borrowed(group);
+    }
+    let components: Vec<&str> = group
+        .split('^')
+        .map(|component| component.trim_matches(' '))
+        .collect();
+    Cow::Owned(components.join("^"))
 }
 
 /// Whether the PN component group `group` holds component delimiters `^` and spaces only, so
