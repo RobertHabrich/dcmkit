@@ -105,9 +105,24 @@ Each report ends with a short status table: slot, issue, session link, model, st
 needs you / PR open / merged), PR link. Then list the next ready issues, so the owner sees what
 comes next.
 
+## 6. Merge heartbeat
+A session's note arrives only when its turn ends, and that is when it opens the PR. The merge
+comes later and sends nobody an event, so nothing wakes you and nothing wakes the session for
+its step 7. This heartbeat closes that gap, and it is the one allowed poll.
+- Before you end a turn, if any PR of a linked session is open (or merged and its session has not
+  yet reported step 7), have one wake-up scheduled: `CronCreate` with `recurring: false`, about
+  15 to 20 minutes ahead, on a minute that is not :00 or :30, and a prompt that says: "/orchestrate
+  heartbeat: run step 1 and step 5 only, start nothing new unless a slot is free." Keep its job id
+  and `CronDelete` it when you schedule the next one, so at most one is pending.
+- At a heartbeat wake, run step 1 and step 5. A merged PR whose session has not reported step 7:
+  `SendMessage` it to run step 7, then archive it once it reports. Fill free slots (step 2).
+  Reschedule per the rule above. Say nothing to the owner when nothing changed.
+- Schedule none when nothing is in flight. Jobs are session-only: they are gone when this
+  session ends, and the owner's next message starts you from step 1 again.
+
 ## Rules
-- Never poll. Notes from sessions and the owner's messages wake you. CI is the sessions' job
-  (Auto-fix).
+- Never poll CI: that is the sessions' job (Auto-fix). Notes from sessions and the owner's
+  messages wake you, with one exception: the **merge heartbeat** (step 6).
 - Never merge, push, approve, or answer a session's question yourself.
 - Don't start more than `N`, and don't start an issue another session (linked or not) already
   holds. A branch or open PR naming the issue means it is taken.
