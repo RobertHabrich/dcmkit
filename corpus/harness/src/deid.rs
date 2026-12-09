@@ -31,12 +31,16 @@
 //!   UID, or of VR UN, of 4 bytes or more without its padding — is a value the edit wrote, nor is
 //!   left among the other values of the output (every one of a character-string VR, UI or UN, at
 //!   any depth, File Meta Information included) unless an attribute the de-identification kept
-//!   held it too; the De-identification Method (0012,0063) and its Code Sequence (0012,0064),
-//!   which a de-identification appends to, aside. A value the edit wrote is compared whole, since
-//!   a short original can turn up among the digits of a new UID or dummy by chance; values of the
-//!   binary VRs, such as Pixel Data, are not searched, for the same reason. A sequence the oracle
-//!   finds replaced whole because items of it were removed (Content Items under `X`) is compared
-//!   item by item instead ([`refine`]): what its kept items kept is kept;
+//!   held it too; the attributes in which a de-identification records itself ([`RECORDED`]:
+//!   Patient Identity Removed (0012,0062), the De-identification Method (0012,0063) and its Code
+//!   Sequence (0012,0064), which it appends to, and Longitudinal Temporal Information Modified
+//!   (0028,0303)) aside, whose values the standard fixes, so that an original that was one of
+//!   them, such as a Patient's Name `REMOVED` from an earlier de-identification, is no leak. A
+//!   value the edit wrote is compared whole, since a short original can turn up among the digits
+//!   of a new UID or dummy by chance; values of the binary VRs, such as Pixel Data, are not
+//!   searched, for the same reason. A sequence the oracle finds replaced whole because items of it
+//!   were removed (Content Items under `X`) is compared item by item instead ([`refine`]):
+//!   what its kept items kept is kept;
 //! - over the whole corpus, each UID replaced (at the same path in input and output) maps to one
 //!   replacement, and no two to the same: relationships between instances, such as a Study
 //!   Instance UID or a Referenced SOP Instance UID, survive.
@@ -1269,10 +1273,30 @@ fn find<'s, 'a>(set: &'s Dataset<'a>, steps: &[PathStep]) -> Option<&'s DataElem
     }
 }
 
+/// The top-level attributes in which a de-identification records itself, with values the
+/// standard defines rather than values of the input. Their values are no leak, original or new,
+/// so the search leaves them out: [`refine`] counts none gone or written, and [`left_text`] does
+/// not search them.
+const RECORDED: &[Tag] = &[
+    // `YES` (PS3.15 §E.1.1).
+    tags::PATIENT_IDENTITY_REMOVED,
+    // Appended to, the earlier values kept on purpose, the profile and options named by CID 7050
+    // (PS3.15 §E.1.1).
+    tags::DEIDENTIFICATION_METHOD,
+    tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE,
+    // `REMOVED`, `MODIFIED` or `UNMODIFIED` (PS3.15 §E.2, §E.3.6).
+    tags::LONGITUDINAL_TEMPORAL_INFORMATION_MODIFIED,
+];
+
+/// Whether `steps` lead to one of the attributes in [`RECORDED`], or into one.
+fn recorded(steps: &[PathStep]) -> bool {
+    matches!(steps.first(), Some(PathStep::Tag(tag)) if RECORDED.contains(tag))
+}
+
 /// The elements `found` names (in the File Meta Information if `meta`), as paths: those removed
 /// or replaced, in `input` (`gone`), and those replaced or inserted, in `output` (`written`).
-/// The De-identification Method (0012,0063) and its Code Sequence (0012,0064) are not gone:
-/// they are appended to, their earlier values kept on purpose (PS3.15 §E.1.1).
+/// The attributes in which the de-identification records itself ([`RECORDED`]) are neither:
+/// their values are defined by the standard, not the input's.
 ///
 /// A sequence the oracle finds replaced as a whole because it holds fewer items than it did,
 /// some removed, is compared item by item instead, the items left paired with their originals by
@@ -1308,13 +1332,8 @@ fn refine(
             },
         }
     }
-    gone.retain(|path| {
-        !matches!(
-            path.steps().first(),
-            Some(PathStep::Tag(tag)) if *tag == tags::DEIDENTIFICATION_METHOD
-                || *tag == tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE
-        )
-    });
+    gone.retain(|path| !recorded(path.steps()));
+    written.retain(|path| !recorded(path.steps()));
     (gone, written)
 }
 
@@ -1381,8 +1400,10 @@ fn diff_elements(
 }
 
 /// What is wrong with `output`: an original value of an element `found` removed or replaced in
-/// `input` (the File Meta Information if `meta`), as [`refine`] finds them, that is left among
-/// its values, where no element kept in `input` holds it.
+/// `input` (the File Meta Information if `meta`), as [`refine`] finds them, that is a value the
+/// edit wrote, or is left among its values where no element kept in `input` holds it. The values
+/// in which the de-identification records itself ([`RECORDED`]) are neither: an original
+/// `REMOVED`, say, is not left in Longitudinal Temporal Information Modified (0028,0303).
 fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'_>) -> Vec<String> {
     let (gone, written) = refine(found, meta, input, output);
     let mut originals = Vec::new();
@@ -1463,17 +1484,15 @@ fn kept_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, gone: &[TagPath], out:
 
 /// The values of `set`, at `path`, the search looks at: every one but those the edit wrote, in
 /// `written`, which are new — dummies and UIDs, among whose digits a short original can turn up
-/// by chance, each compared whole with the originals instead — and the De-identification Method
-/// (0012,0063) and its Code Sequence (0012,0064), which name the profile.
+/// by chance, each compared whole with the originals instead — and those in which the
+/// de-identification records itself ([`RECORDED`]), whether written or kept from an earlier one.
 fn left_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, written: &[TagPath], out: &mut Vec<u8>) {
     for element in set {
-        if path.is_empty()
-            && (element.tag == tags::DEIDENTIFICATION_METHOD
-                || element.tag == tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE)
-        {
+        path.push(PathStep::Tag(element.tag));
+        if recorded(path) {
+            path.pop();
             continue;
         }
-        path.push(PathStep::Tag(element.tag));
         let new = written
             .iter()
             .any(|written| path.starts_with(written.steps()));
@@ -1783,6 +1802,76 @@ mod tests {
             problems[0].contains("(0040,A730)[0].(0040,A124)"),
             "{problems:?}"
         );
+    }
+
+    /// An original that is one of the values in which a de-identification records itself, such as
+    /// a Patient's Name `REMOVED` from an earlier one, is no leak, whether the edit wrote the
+    /// record or the input held it; the same name left in an attribute the edit did not touch is.
+    #[test]
+    fn an_original_the_record_holds_is_not_left() {
+        let changed = |tag| Change {
+            path: TagPath::new(vec![PathStep::Tag(tag)]),
+            meta: false,
+            kind: ChangeKind::Replaced,
+        };
+        let inserted = |tag| Change {
+            kind: ChangeKind::Inserted,
+            ..changed(tag)
+        };
+        for name in ["REMOVED", "MODIFIED", "UNMODIFIED"] {
+            let mut input = Dataset::new();
+            input.set_str(tags::PATIENT_NAME, name).unwrap();
+            input.set_str(tags::PATIENT_SEX, "O").unwrap();
+            let mut output = Dataset::new();
+            output.set_str(tags::PATIENT_NAME, "").unwrap();
+            output.set_str(tags::PATIENT_SEX, "O").unwrap();
+            output
+                .set_str(tags::PATIENT_IDENTITY_REMOVED, "YES")
+                .unwrap();
+            output
+                .set_str(tags::LONGITUDINAL_TEMPORAL_INFORMATION_MODIFIED, name)
+                .unwrap();
+            // The record written by the edit: compared whole with the originals.
+            let written = [
+                changed(tags::PATIENT_NAME),
+                inserted(tags::PATIENT_IDENTITY_REMOVED),
+                inserted(tags::LONGITUDINAL_TEMPORAL_INFORMATION_MODIFIED),
+            ];
+            assert_eq!(
+                remains(&written, false, &input, &output),
+                Vec::<String>::new(),
+                "{name}"
+            );
+            // The record not written, as if kept: searched among the values left.
+            let kept = [changed(tags::PATIENT_NAME)];
+            assert_eq!(
+                remains(&kept, false, &input, &output),
+                Vec::<String>::new(),
+                "{name}"
+            );
+            let mut leaked = output.clone();
+            leaked.set_str(tags::PATIENT_COMMENTS, name).unwrap();
+            for found in [&written[..], &kept[..]] {
+                let problems = remains(found, false, &input, &leaked);
+                assert_eq!(problems.len(), 1, "{name}: {problems:?}");
+                assert!(problems[0].contains("(0010,0010)"), "{problems:?}");
+            }
+            // Only the top-level record is left out: the word in a Longitudinal Temporal
+            // Information Modified inside an item the input does not hold is left.
+            let mut nested = Dataset::new();
+            nested
+                .set_str(tags::LONGITUDINAL_TEMPORAL_INFORMATION_MODIFIED, name)
+                .unwrap();
+            let mut leaked = output.clone();
+            leaked
+                .set_sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![nested])
+                .unwrap();
+            for found in [&written[..], &kept[..]] {
+                let problems = remains(found, false, &input, &leaked);
+                assert_eq!(problems.len(), 1, "{name}: {problems:?}");
+                assert!(problems[0].contains("(0010,0010)"), "{problems:?}");
+            }
+        }
     }
 
     /// The E.1-1 check pairs the items of a sequence that grew, such as the De-identification
