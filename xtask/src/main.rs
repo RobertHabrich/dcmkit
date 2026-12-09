@@ -13,10 +13,11 @@
 //!   for tags that have a generated `dcmkit_dictionary::tags` constant.
 //! - `lint-uids` — likewise for `"1.2.840.10008.…"` string literals of UIDs that have a generated
 //!   `dcmkit_dictionary::uids` constant.
-//! - `corpus <fetch | test …>` — the conformance corpus harness (`corpus/README.md`). It lives in
+//! - `corpus <fetch | test | scan …>` — the conformance corpus harness (`corpus/README.md`). It lives in
 //!   its own crate, `corpus-harness`, because it links the library crates, which `codegen`
 //!   must be able to regenerate even when they do not compile; this only runs it, and for
-//!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`).
+//!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`);
+//!   `--dir`/`--local` run it on a local collection of files (`corpus/README.md`).
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs in `fuzz/seeds/` (`fuzz/README.md`), with
 //!   the `fuzz_seeds` example of `dcmkit-parser`, which links the library for the same reason.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).

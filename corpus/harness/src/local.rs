@@ -1,0 +1,1053 @@
+//! A local collection of real-world files, outside the repository (#358): the same checks, the
+//! same manifest schema and the same report as the public corpus, on a folder the owner collects
+//! files into. Run by hand, never by CI.
+//!
+//! - `test --dir PATH` (or `--local`, for `$DCMKIT_LOCAL_CORPUS`) reads `PATH/manifest.toml`, whose
+//!   `path`s are relative to `PATH` and which has no sources, and checks every file it lists, in
+//!   parallel. A file whose SHA-256 is no longer the listed one is reported as changed, not
+//!   checked. Entries not yet reviewed (`reviewed = false`) are listed apart from pass and fail.
+//! - `scan --dir PATH` finds the files the manifest does not list, whatever their extension and
+//!   whether or not they are Part-10 files, and appends a draft entry for each new content,
+//!   `reviewed = false`, recording what the library does with it today. It never rewrites what
+//!   the manifest holds: a second scan finds nothing to add.
+//!
+//! The collection, its manifest, and what they hold stay out of the repository: see
+//! `corpus/README.md`, "A local collection".
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::io::Read as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+use sha2::{Digest, Sha256};
+
+use crate::check::{self, Outcome};
+use crate::interop::Sink;
+use crate::manifest::{Class, Entry, Expect, Manifest, ParseExpect, ReadMode, SCHEMA};
+use crate::{
+    Checks, Cli, State, Tally, TestOptions, check_entry, fetch, json_trip, roundtrip, validate,
+};
+
+/// The environment variable that names the collection's folder when `--local` is given.
+pub const ENV: &str = "DCMKIT_LOCAL_CORPUS";
+
+/// The manifest's name, at the folder's root.
+pub const MANIFEST: &str = "manifest.toml";
+
+/// The collection's folder: `--dir`, else `$DCMKIT_LOCAL_CORPUS`.
+pub fn dir(cli: &Cli) -> Result<PathBuf, String> {
+    let dir = match &cli.dir {
+        Some(dir) => dir.clone(),
+        None => std::env::var_os(ENV).map(PathBuf::from).ok_or_else(|| {
+            format!("a local collection needs `--dir PATH`, or ${ENV} with `--local`")
+        })?,
+    };
+    if dir.is_dir() {
+        Ok(dir)
+    } else {
+        Err(format!("{} is not a folder", dir.display()))
+    }
+}
+
+/// How many files are checked at once: `--jobs`, else the machine's parallelism.
+fn jobs(cli: &Cli) -> usize {
+    cli.jobs
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get))
+}
+
+/// Maps `f` over `items` on up to `jobs` threads, and returns the results in the order of
+/// `items`, one for each: an item no worker did (a thread that would not start, a poisoned lock)
+/// is done on the calling thread. A panic of `f` is the caller's to catch.
+fn par_map<T: Sync, R: Send>(items: &[T], jobs: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    par_map_limited(items, jobs, usize::MAX, f)
+}
+
+/// [`par_map`] where at most `spawnable` threads start, to test what happens when one cannot.
+fn par_map_limited<T: Sync, R: Send>(
+    items: &[T],
+    jobs: usize,
+    spawnable: usize,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<Option<R>>> = Mutex::new(items.iter().map(|_| None).collect());
+    let workers = jobs.clamp(1, items.len().max(1));
+    std::thread::scope(|scope| {
+        for started in 0..workers {
+            if started >= spawnable {
+                break;
+            }
+            // Reading is recursive; the main thread's stack is not the measure of a worker's.
+            let worker = std::thread::Builder::new()
+                .stack_size(64 * 1024 * 1024)
+                .spawn_scoped(scope, || {
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else { break };
+                        let result = f(item);
+                        let mut results = results.lock().unwrap_or_else(PoisonError::into_inner);
+                        results[index] = Some(result);
+                    }
+                });
+            if worker.is_err() {
+                break;
+            }
+        }
+    });
+    let slots = results.into_inner().unwrap_or_else(PoisonError::into_inner);
+    // Whatever no worker did, here: never a short result.
+    slots
+        .into_iter()
+        .zip(items)
+        .map(|(slot, item)| slot.unwrap_or_else(|| f(item)))
+        .collect()
+}
+
+/// `f`, with a panic turned into a message.
+fn guarded<R>(f: impl FnOnce() -> R) -> Result<R, String> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|panic| {
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("a panic");
+        format!("panicked: {message}")
+    })
+}
+
+/// SHA-256 of the file at `path`, read in pieces.
+fn sha256_file(path: &Path) -> std::io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hash.update(&buffer[..read]);
+    }
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// What checking one entry came to.
+struct FileResult {
+    problems: Vec<String>,
+    lines: Vec<String>,
+    /// Absent where the file could not be checked: unreadable, or changed.
+    tally: Option<Tally>,
+}
+
+fn check_one(dir: &Path, entry: &Entry, options: &TestOptions, checks: &Checks) -> FileResult {
+    let unchecked = |problem: String| FileResult {
+        problems: vec![problem],
+        lines: Vec::new(),
+        tally: None,
+    };
+    let path = dir.join(&entry.path);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) => return unchecked(format!("cannot read the file: {e}")),
+    };
+    let actual = fetch::sha256_hex(&bytes);
+    if actual != entry.sha256 {
+        return unchecked(format!(
+            "the file is not the one listed (sha256 {actual}, the manifest has {}): replaced \
+             or changed; not checked",
+            entry.sha256
+        ));
+    }
+    let mut state = State::default();
+    let mut lines = Vec::new();
+    let problems = guarded(|| {
+        check_entry(
+            entry, &path, &bytes, options, checks, &mut state, None, &mut lines,
+        )
+    })
+    .unwrap_or_else(|panic| vec![panic]);
+    FileResult {
+        problems,
+        lines,
+        tally: Some(state.into_tally()),
+    }
+}
+
+/// What a run on a local collection came to.
+struct Run {
+    checked: usize,
+    failures: Vec<(String, Vec<String>)>,
+    unreviewed: Vec<String>,
+    /// The report's lines, under `--report`, in the manifest's order.
+    lines: Vec<String>,
+}
+
+/// Checks the entries of `manifest` that the command line selects, in parallel.
+fn run(
+    dir: &Path,
+    manifest: &Manifest,
+    cli: &Cli,
+    options: &TestOptions,
+    checks: &Checks,
+) -> (Run, Tally) {
+    let entries: Vec<&Entry> = manifest.files.iter().filter(|e| cli.wanted(e)).collect();
+    let results = par_map(&entries, jobs(cli), |entry| {
+        check_one(dir, entry, options, checks)
+    });
+    let mut tally = Tally::default();
+    let mut run = Run {
+        checked: entries.len(),
+        failures: Vec::new(),
+        lines: Vec::new(),
+        unreviewed: entries
+            .iter()
+            .filter(|entry| !entry.reviewed)
+            .map(|entry| entry.id.clone())
+            .collect(),
+    };
+    for (entry, result) in entries.iter().zip(results) {
+        run.lines.extend(result.lines);
+        if let Some(files) = result.tally {
+            tally.merge(files);
+        }
+        if !result.problems.is_empty() {
+            run.failures.push((entry.id.clone(), result.problems));
+        }
+    }
+    (run, tally)
+}
+
+/// `test` on a local collection.
+pub fn test(dir: &Path, cli: &Cli, options: &TestOptions, checks: &Checks) -> ExitCode {
+    let manifest = match Manifest::load_local(&dir.join(MANIFEST)) {
+        Ok(manifest) => manifest,
+        Err(e) => {
+            eprintln!("{e}\nrun `cargo xtask corpus scan` to start one");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (run, tally) = run(dir, &manifest, cli, options, checks);
+    // The summary first; the detail of each file only on request (--report).
+    println!(
+        "local collection: {} of {} entries checked, {} failed, {} not yet reviewed",
+        run.checked,
+        manifest.files.len(),
+        run.failures.len(),
+        run.unreviewed.len()
+    );
+    tally.print(run.checked);
+    if !run.lines.is_empty() {
+        println!(
+            "
+per file:"
+        );
+        for line in &run.lines {
+            println!("{line}");
+        }
+        println!();
+    }
+    if !run.unreviewed.is_empty() {
+        println!(
+            "{} entries not yet reviewed (reviewed = false): their expectations record what the \
+             library did when they were scanned, not what the standard says; review each against \
+             PS3.x, set `class`, write a `note`, file genuine faults and link them with \
+             `issue = N`, then remove the key",
+            run.unreviewed.len()
+        );
+        let shown = if options.report {
+            run.unreviewed.len()
+        } else {
+            10
+        };
+        for id in run.unreviewed.iter().take(shown) {
+            println!("  {id}");
+        }
+        if run.unreviewed.len() > shown {
+            println!(
+                "  ... {} more (--report lists them all)",
+                run.unreviewed.len() - shown
+            );
+        }
+    }
+    if run.failures.is_empty() {
+        println!("corpus OK: {} file(s)", run.checked);
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("\ncorpus failures ({}):", run.failures.len());
+        for (id, problems) in &run.failures {
+            eprintln!("  {id}");
+            for problem in problems {
+                eprintln!("    - {problem}");
+            }
+        }
+        ExitCode::FAILURE
+    }
+}
+
+/// What a scan found.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Scanned {
+    /// The ids of the entries appended.
+    added: Vec<String>,
+    /// Files whose content is listed already, or came earlier in this scan: the file, and the
+    /// path that holds that content.
+    duplicates: Vec<(String, String)>,
+    /// Files no draft could be made of, and why.
+    skipped: Vec<(String, String)>,
+}
+
+/// The files under `dir`, as paths relative to it with `/`, sorted, but for the manifest at the
+/// root. Links are not followed. Anything unreadable or not UTF-8 goes into `skipped`.
+fn walk(dir: &Path, relative: &str, files: &mut Vec<String>, skipped: &mut Vec<(String, String)>) {
+    let listing = match std::fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(e) => {
+            skipped.push((relative.to_owned(), format!("cannot list the folder: {e}")));
+            return;
+        }
+    };
+    let mut names: Vec<_> = listing.filter_map(Result::ok).collect();
+    names.sort_by_key(std::fs::DirEntry::file_name);
+    for item in names {
+        let Some(name) = item.file_name().to_str().map(str::to_owned) else {
+            skipped.push((
+                format!("{relative}<name not UTF-8>"),
+                "the name is not UTF-8".to_owned(),
+            ));
+            continue;
+        };
+        let rel = format!("{relative}{name}");
+        match item.file_type() {
+            Ok(kind) if kind.is_dir() => {
+                walk(&item.path(), &format!("{rel}/"), files, skipped);
+            }
+            Ok(kind) if kind.is_file() && rel != MANIFEST => files.push(rel),
+            Ok(kind) if kind.is_symlink() => {
+                skipped.push((rel, "a link, which a scan does not follow".to_owned()));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `scan`: appends a draft entry for each file of `dir` the manifest does not list.
+pub fn scan(dir: &Path, cli: &Cli, checks: &Checks) -> ExitCode {
+    match scan_dir(dir, jobs(cli), checks) {
+        Ok(scanned) => {
+            for (file, twin) in &scanned.duplicates {
+                println!("duplicate: {file} has the content of {twin}; not added");
+            }
+            for (file, why) in &scanned.skipped {
+                println!("not drafted: {file}: {why}");
+            }
+            println!(
+                "scan: {} draft(s) appended to {MANIFEST} (reviewed = false), {} duplicate(s), {} \
+                 not drafted",
+                scanned.added.len(),
+                scanned.duplicates.len(),
+                scanned.skipped.len()
+            );
+            if !scanned.added.is_empty() {
+                println!(
+                    "review each against PS3.x, then remove `reviewed = false`: `cargo xtask \
+                     corpus test --local` lists the entries not yet reviewed"
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// A path as the manifest spells it: `/` between components.
+fn normalized(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
+/// The manifest at `path` as text and parsed, or an empty one where there is none.
+fn read_manifest(path: &Path) -> Result<(String, Manifest), String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => format!("schema = {SCHEMA}\n"),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    let manifest = Manifest::parse(&text, true).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((text, manifest))
+}
+
+/// The paths a manifest lists, and its contents by SHA-256 with the path that holds each.
+fn listed(manifest: &Manifest) -> (BTreeSet<String>, BTreeMap<String, String>) {
+    let paths = manifest.files.iter().map(|e| normalized(&e.path)).collect();
+    let content = manifest
+        .files
+        .iter()
+        .map(|e| (e.sha256.clone(), normalized(&e.path)))
+        .collect();
+    (paths, content)
+}
+
+fn scan_dir(dir: &Path, jobs: usize, checks: &Checks) -> Result<Scanned, String> {
+    scan_dir_with(dir, jobs, checks, || {})
+}
+
+/// [`scan_dir`], calling `before_write` once the drafts are made and before the manifest is read
+/// again to be appended to.
+fn scan_dir_with(
+    dir: &Path,
+    jobs: usize,
+    checks: &Checks,
+    before_write: impl FnOnce(),
+) -> Result<Scanned, String> {
+    let manifest_path = dir.join(MANIFEST);
+    let (_, manifest) = read_manifest(&manifest_path)?;
+    let mut scanned = Scanned::default();
+    let mut files = Vec::new();
+    walk(dir, "", &mut files, &mut scanned.skipped);
+
+    let (paths, mut content) = listed(&manifest);
+    let unlisted: Vec<String> = files.into_iter().filter(|f| !paths.contains(f)).collect();
+    let hashes = par_map(&unlisted, jobs, |file| sha256_file(&dir.join(file)));
+    let mut new = Vec::new();
+    for (file, hash) in unlisted.into_iter().zip(hashes) {
+        match hash {
+            Err(e) => scanned
+                .skipped
+                .push((file, format!("cannot read the file: {e}"))),
+            Ok(hash) => match content.get(&hash) {
+                Some(twin) => scanned.duplicates.push((file, twin.clone())),
+                None => {
+                    content.insert(hash.clone(), file.clone());
+                    new.push((file, hash));
+                }
+            },
+        }
+    }
+
+    let drafts = par_map(&new, jobs, |(file, hash)| {
+        guarded(|| draft(dir, file, hash, checks)).and_then(|drafted| drafted)
+    });
+    before_write();
+    // The manifest may have been edited meanwhile (a review takes a while): append to what it
+    // holds now, after the same checks against it, and replace it in one step.
+    let (mut text, current) = read_manifest(&manifest_path)?;
+    let (paths, mut content) = listed(&current);
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for ((file, hash), drafted) in new.into_iter().zip(drafts) {
+        if paths.contains(&file) {
+            scanned
+                .skipped
+                .push((file, "listed in the manifest meanwhile".to_owned()));
+            continue;
+        }
+        if let Some(twin) = content.get(&hash) {
+            scanned.duplicates.push((file, twin.clone()));
+            continue;
+        }
+        match drafted {
+            Ok(toml) => {
+                text.push('\n');
+                text.push_str(&toml);
+                content.insert(hash, file.clone());
+                scanned.added.push(file);
+            }
+            Err(why) => scanned.skipped.push((file, why)),
+        }
+    }
+    if scanned.added.is_empty() {
+        return Ok(scanned);
+    }
+    // What is written must be a manifest the test reads: the existing entries are untouched, so
+    // this finds a fault of the drafts.
+    Manifest::parse(&text, true)
+        .map_err(|e| format!("the drafts make an invalid manifest: {e}"))?;
+    let temporary = dir.join(format!("{MANIFEST}.tmp"));
+    std::fs::write(&temporary, text)
+        .and_then(|()| std::fs::rename(&temporary, &manifest_path))
+        .map_err(|e| format!("cannot write {}: {e}", manifest_path.display()))?;
+    Ok(scanned)
+}
+
+/// `value` as a TOML basic string.
+fn quoted(value: &str) -> String {
+    toml::Value::String(value.to_owned()).to_string()
+}
+
+/// A draft entry for the file `file` of `dir`, whose SHA-256 is `sha256`: what the library does
+/// with it now, as expectations. Where a check is not selected, its key is left out.
+fn draft(dir: &Path, file: &str, sha256: &str, checks: &Checks) -> Result<String, String> {
+    let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("cannot read the file: {e}"))?;
+    // A file that is no Part-10 file may be a bare data set.
+    let mut read = ReadMode::Part10;
+    let mut outcome = check::read(&bytes, read);
+    if matches!(outcome, Outcome::Failed(..)) {
+        let raw = check::read(&bytes, ReadMode::Raw);
+        if matches!(raw, Outcome::Parsed(_)) {
+            outcome = raw;
+            read = ReadMode::Raw;
+        }
+    }
+    let mut text = String::new();
+    let _ = writeln!(text, "[[file]]");
+    let _ = writeln!(text, "id = {}", quoted(file));
+    let _ = writeln!(text, "path = {}", quoted(file));
+    let _ = writeln!(text, "sha256 = {}", quoted(sha256));
+    let mut expect = Vec::new();
+    match &outcome {
+        Outcome::Failed(name, _) => {
+            let _ = writeln!(text, "class = \"bad\"");
+            expect.push(format!("parse = {{ error = {} }}", quoted(name)));
+        }
+        Outcome::Parsed(parsed) => {
+            let keyword = check::transfer_syntax_keyword(parsed).ok_or(
+                "reads, but under a transfer syntax the harness cannot name: write its entry by \
+                 hand",
+            )?;
+            let good = read == ReadMode::Part10 && parsed.warnings.is_empty();
+            let _ = writeln!(text, "class = \"{}\"", if good { "good" } else { "bad" });
+            if read == ReadMode::Raw {
+                let _ = writeln!(text, "read = \"raw\"");
+            }
+            let _ = writeln!(text, "transfer_syntax = {}", quoted(keyword));
+            expect.push("parse = \"ok\"".to_owned());
+            if read == ReadMode::Part10 && checks.has("roundtrip") {
+                let entry = scratch_entry(file, sha256);
+                let mut sink = Sink::new(None, &entry);
+                expect.push(match roundtrip::run(&bytes, parsed, &mut sink) {
+                    roundtrip::Outcome::Exact => "roundtrip = \"exact\"".to_owned(),
+                    _ => "roundtrip = { skip = \"draft: writing it back does not reproduce the \
+                          file\" }"
+                        .to_owned(),
+                });
+            }
+            if checks.has("json") {
+                let findings = json_trip::run(&parsed.dataset);
+                match findings.outcome() {
+                    json_trip::Outcome::Exact => {}
+                    json_trip::Outcome::Lossy => expect.push(format!(
+                        "json = {{ lossy = {} }}",
+                        quoted(&format!("draft: {}", findings.exempt.join("; ")))
+                    )),
+                    json_trip::Outcome::Skip => expect.push(format!(
+                        "json = {{ skip = {} }}",
+                        quoted(&format!(
+                            "draft: decoding fails: {}",
+                            findings.failed_on_exempt.as_deref().unwrap_or_default()
+                        ))
+                    )),
+                }
+            }
+        }
+    }
+    if checks.has("validate")
+        && let validate::Outcome::Validated(rules, _) = validate::run(&bytes)
+        && !rules.is_empty()
+    {
+        let rules: Vec<String> = rules.iter().map(|rule| quoted(rule)).collect();
+        expect.push(format!("validate = [{}]", rules.join(", ")));
+    }
+    let _ = writeln!(text, "reviewed = false");
+    let _ = writeln!(text, "expect = {{ {} }}", expect.join(", "));
+    Ok(text)
+}
+
+/// An entry that holds only what a sink asks of one.
+fn scratch_entry(id: &str, sha256: &str) -> Entry {
+    Entry {
+        id: id.to_owned(),
+        source: String::new(),
+        path: id.to_owned(),
+        sha256: sha256.to_owned(),
+        class: Class::Bad,
+        read: ReadMode::Part10,
+        transfer_syntax: None,
+        features: Vec::new(),
+        note: None,
+        expect: Expect {
+            parse: ParseExpect::Error {
+                error: String::new(),
+                issue: None,
+            },
+            dump: None,
+            roundtrip: None,
+            json: None,
+            dcm2json: None,
+            validate: None,
+            validate_false: None,
+        },
+        reviewed: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use dcmkit_core::Vr;
+    use dcmkit_dictionary::{tags, uids};
+    use dcmkit_encoding::TransferSyntax;
+    use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+    use dcmkit_parser::{WriteOptions, write_file};
+
+    use super::{MANIFEST, Scanned, run, scan_dir};
+    use crate::manifest::Manifest;
+    use crate::{Checks, Cli, TestOptions};
+
+    /// A folder under the system's temporary one, removed when dropped.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("dcmkit-local-corpus-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("a temporary folder");
+            Folder(path)
+        }
+
+        fn write(&self, name: &str, bytes: &[u8]) {
+            let path = self.0.join(name);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+            std::fs::write(path, bytes).expect("a file");
+        }
+
+        fn manifest(&self) -> String {
+            std::fs::read_to_string(self.0.join(MANIFEST)).unwrap_or_default()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn instance(patient: &str) -> Dataset<'static> {
+        let mut set = Dataset::new();
+        set.set_uid(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)
+            .expect("uid");
+        set.set_uid(tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.2.1125.358.1")
+            .expect("uid");
+        set.set_str(tags::PATIENT_NAME, patient).expect("name");
+        set.set_str(tags::MODALITY, "CT").expect("modality");
+        set.insert(DataElement::bytes(
+            tags::ROWS,
+            Vr::Us,
+            2u16.to_le_bytes().to_vec(),
+        ));
+        set
+    }
+
+    fn part10(patient: &str) -> Vec<u8> {
+        let file = DicomFile::new(FileMeta::new(Dataset::new()), instance(patient));
+        write_file(
+            &file,
+            TransferSyntax::ExplicitVrLittleEndian,
+            WriteOptions::new(),
+        )
+        .expect("a file")
+    }
+
+    /// The same data set, without File Meta Information: a bare data set.
+    fn bare(patient: &str) -> Vec<u8> {
+        let bytes = part10(patient);
+        let file = dcmkit_parser::read_file(&bytes).expect("reads");
+        let mut out = Vec::new();
+        dcmkit_parser::encode_dataset(
+            &file.dataset,
+            TransferSyntax::ExplicitVrLittleEndian,
+            dcmkit_encoding::EncodeOptions::new(),
+            &mut out,
+        )
+        .expect("encodes");
+        out
+    }
+
+    fn options() -> TestOptions {
+        TestOptions {
+            parity: false,
+            report: false,
+            dcmdump: String::new(),
+            dcm2json: String::new(),
+            dcmkit: PathBuf::new(),
+            interop: None,
+        }
+    }
+
+    /// Every check that needs no other program.
+    fn checks() -> Checks {
+        Checks::parse(Some(
+            "parse,recover,edit,deid,json,roundtrip,transcode,validate",
+        ))
+        .expect("checks")
+    }
+
+    fn cli(args: &[&str]) -> Cli {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        Cli::parse(&args).expect("arguments")
+    }
+
+    /// A folder with new, duplicate and non-Part-10 files, in a subfolder as well.
+    fn collection(name: &str) -> Folder {
+        let folder = Folder::new(name);
+        folder.write("a.dcm", &part10("Doe^A"));
+        folder.write("sub/b.noextension", &part10("Doe^B"));
+        folder.write("sub/copy-of-a", &part10("Doe^A"));
+        folder.write("c.raw", &bare("Doe^C"));
+        folder.write("notes.txt", b"this is not a DICOM file at all");
+        folder
+    }
+
+    fn files(manifest: &Manifest) -> Vec<(&str, bool)> {
+        manifest
+            .files
+            .iter()
+            .map(|e| (e.path.as_str(), e.reviewed))
+            .collect()
+    }
+
+    #[test]
+    fn scan_drafts_new_files_once_and_a_second_scan_is_a_no_op() {
+        let folder = collection("scan");
+        let scanned = scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        assert_eq!(
+            scanned.added,
+            ["a.dcm", "c.raw", "notes.txt", "sub/b.noextension"]
+        );
+        assert_eq!(
+            scanned.duplicates,
+            [("sub/copy-of-a".to_owned(), "a.dcm".to_owned())]
+        );
+        let text = folder.manifest();
+        let manifest = Manifest::parse(&text, true).expect("a valid local manifest");
+        assert_eq!(
+            files(&manifest),
+            [
+                ("a.dcm", false),
+                ("c.raw", false),
+                ("notes.txt", false),
+                ("sub/b.noextension", false)
+            ]
+        );
+        let by_path = |path: &str| {
+            manifest
+                .files
+                .iter()
+                .find(|e| e.path == path)
+                .expect("listed")
+        };
+        assert_eq!(by_path("c.raw").read, crate::manifest::ReadMode::Raw);
+        assert_eq!(by_path("notes.txt").class, crate::manifest::Class::Bad);
+        assert!(text.contains("reviewed = false"));
+
+        let again = scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        assert!(again.added.is_empty(), "{again:?}");
+        assert_eq!(again.duplicates.len(), 1);
+        assert_eq!(folder.manifest(), text, "the manifest is not touched");
+    }
+
+    #[test]
+    fn scan_appends_and_never_rewrites_a_reviewed_entry() {
+        let folder = collection("append");
+        scan_dir(&folder.0, 1, &Checks::parse(None).expect("all")).expect("scans");
+        // Review one entry by hand, and add a file.
+        let reviewed =
+            folder
+                .manifest()
+                .replacen("reviewed = false", "note = \"checked by hand\"", 1);
+        std::fs::write(folder.0.join(MANIFEST), &reviewed).expect("written");
+        folder.write("later.dcm", &part10("Doe^Later"));
+        let scanned = scan_dir(&folder.0, 1, &Checks::parse(None).expect("all")).expect("scans");
+        assert_eq!(scanned.added, ["later.dcm"]);
+        let text = folder.manifest();
+        assert!(text.starts_with(&reviewed), "only appended to");
+        assert!(text.contains("checked by hand"));
+    }
+
+    #[test]
+    fn a_draft_manifest_passes_and_lists_the_entries_not_yet_reviewed() {
+        let folder = collection("pass");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let manifest = Manifest::parse(&folder.manifest(), true).expect("valid");
+        let (run, tally) = run(
+            &folder.0,
+            &manifest,
+            &cli(&["test", "--local"]),
+            &options(),
+            &checks(),
+        );
+        assert_eq!(run.failures, Vec::<(String, Vec<String>)>::new());
+        assert_eq!(run.checked, 4);
+        assert_eq!(run.unreviewed.len(), 4, "listed apart from pass and fail");
+        drop(tally);
+
+        // Reviewed: no longer listed.
+        let reviewed = folder.manifest().replace("reviewed = false\n", "");
+        let manifest = Manifest::parse(&reviewed, true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        assert!(run.unreviewed.is_empty());
+        assert!(run.failures.is_empty());
+    }
+
+    fn run_again(dir: &Path, manifest: &Manifest) -> (super::Run, crate::Tally) {
+        run(
+            dir,
+            manifest,
+            &cli(&["test", "--local"]),
+            &options(),
+            &checks(),
+        )
+    }
+
+    #[test]
+    fn a_changed_file_and_an_unmet_expectation_fail() {
+        let folder = collection("fail");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let text = folder.manifest();
+
+        // A file replaced by another.
+        folder.write("a.dcm", &part10("Doe^Other"));
+        let manifest = Manifest::parse(&text, true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        assert_eq!(run.failures.len(), 1, "{:?}", run.failures);
+        assert_eq!(run.failures[0].0, "a.dcm");
+        assert!(
+            run.failures[0].1[0].contains("not the one listed"),
+            "{:?}",
+            run.failures
+        );
+        folder.write("a.dcm", &part10("Doe^A"));
+
+        // An expectation the file does not meet.
+        let wrong = text.replacen("error = \"", "error = \"Bogus", 1);
+        assert_ne!(wrong, text, "the junk file fails to read");
+        let manifest = Manifest::parse(&wrong, true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        assert_eq!(run.failures.len(), 1, "{:?}", run.failures);
+        assert_eq!(run.failures[0].0, "notes.txt");
+        assert!(
+            run.failures[0]
+                .1
+                .iter()
+                .any(|p| p.contains("parse: expected error Bogus"))
+        );
+
+        // A file that is gone.
+        std::fs::remove_file(folder.0.join("notes.txt")).expect("removed");
+        let manifest = Manifest::parse(&text, true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        assert!(
+            run.failures
+                .iter()
+                .any(|(id, p)| id == "notes.txt" && p[0].contains("cannot read")),
+            "{:?}",
+            run.failures
+        );
+    }
+
+    #[test]
+    fn only_limits_the_run_to_the_checks_named() {
+        let folder = collection("only");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        // A validation expectation the first entry does not meet: a rule it has, left out.
+        let text = folder.manifest();
+        let wrong = text.replacen(
+            "validate = [\"V0101\", \"V0103\"]",
+            "validate = [\"V0101\"]",
+            1,
+        );
+        assert_ne!(wrong, text, "the draft lists rules to drop");
+        let manifest = Manifest::parse(&wrong, true).expect("valid");
+        let only = |names: &str| {
+            let checks = Checks::parse(Some(names)).expect("checks");
+            run(
+                &folder.0,
+                &manifest,
+                &cli(&["test", "--local"]),
+                &options(),
+                &checks,
+            )
+            .0
+        };
+        assert!(only("parse").failures.is_empty());
+        assert!(only("parse,json,roundtrip").failures.is_empty());
+        let failed = only("validate").failures;
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert!(failed[0].1[0].contains("validation"), "{failed:?}");
+        // A filter selects files, as in the public corpus.
+        let (run, _) = run(
+            &folder.0,
+            &manifest,
+            &cli(&["test", "--local", "c.raw"]),
+            &options(),
+            &Checks::parse(None).expect("all"),
+        );
+        assert_eq!(run.checked, 1);
+    }
+
+    #[test]
+    fn a_local_manifest_has_no_sources_and_stays_in_its_folder() {
+        let entry = |path: &str| {
+            format!(
+                "schema = 6\n[[file]]\nid = \"x\"\npath = {path}\nsha256 = \"{}\"\nclass = \"bad\"\n\
+                 expect = {{ parse = {{ error = \"MissingMagic\" }} }}\n",
+                "a".repeat(64)
+            )
+        };
+        assert!(Manifest::parse(&entry("\"x\""), true).is_ok());
+        for path in ["\"../x\"", "\"/x\"", "\"a/../x\"", "\"\""] {
+            let err = Manifest::parse(&entry(path), true).unwrap_err();
+            assert!(err.contains("path must be relative"), "{path}: {err}");
+        }
+        let with_source = format!(
+            "{}[sources.s]\nurl = \"u\"\nterms = \"t\"\n",
+            "schema = 6\n"
+        );
+        assert!(Manifest::parse(&with_source, true).is_err());
+        // The public manifest takes no draft.
+        let draft = entry("\"x\"").replace("class", "reviewed = false\nclass");
+        assert!(Manifest::parse(&draft, false).is_err());
+        assert!(Manifest::parse(&draft, true).is_ok());
+    }
+
+    #[test]
+    fn a_scan_of_an_empty_folder_writes_nothing() {
+        let folder = Folder::new("empty");
+        let scanned = scan_dir(&folder.0, 1, &Checks::parse(None).expect("all")).expect("scans");
+        assert_eq!(scanned, Scanned::default());
+        assert!(!folder.0.join(MANIFEST).exists());
+    }
+
+    #[test]
+    fn scan_keeps_an_edit_made_while_it_runs() {
+        let folder = collection("race");
+        let all = Checks::parse(None).expect("all");
+        let scanned = super::scan_dir_with(&folder.0, 2, &all, || {
+            // A review of the manifest, begun after the scan read it.
+            let path = folder.0.join(MANIFEST);
+            std::fs::write(&path, "schema = 6\n# edited meanwhile\n").expect("written");
+        })
+        .expect("scans");
+        assert_eq!(scanned.added.len(), 4);
+        let text = folder.manifest();
+        assert!(
+            text.starts_with("schema = 6\n# edited meanwhile\n"),
+            "{text}"
+        );
+        assert!(!folder.0.join("manifest.toml.tmp").exists());
+        let again = scan_dir(&folder.0, 2, &all).expect("scans");
+        assert!(again.added.is_empty());
+    }
+
+    #[test]
+    fn scan_against_a_manifest_that_gained_the_content_adds_it_once() {
+        let folder = collection("race2");
+        let all = Checks::parse(None).expect("all");
+        // The entry of a.dcm, written under another path while the scan runs.
+        let first = Folder::new("race2-first");
+        first.write("a.dcm", &part10("Doe^A"));
+        scan_dir(&first.0, 1, &all).expect("scans");
+        let hand_written = first.manifest().replace("a.dcm", "elsewhere.dcm");
+        let scanned = super::scan_dir_with(&folder.0, 2, &all, || {
+            std::fs::write(folder.0.join(MANIFEST), &hand_written).expect("written");
+        })
+        .expect("scans");
+        assert!(!scanned.added.contains(&"a.dcm".to_owned()), "{scanned:?}");
+        assert!(
+            scanned
+                .duplicates
+                .iter()
+                .any(|(f, twin)| f == "a.dcm" && twin == "elsewhere.dcm"),
+            "{scanned:?}"
+        );
+        Manifest::parse(&folder.manifest(), true).expect("valid");
+    }
+
+    #[test]
+    fn scan_with_only_drafts_just_those_checks() {
+        let folder = collection("scan-only");
+        scan_dir(&folder.0, 2, &Checks::parse(Some("parse")).expect("parse")).expect("scans");
+        let text = folder.manifest();
+        assert!(text.contains("parse = \"ok\""));
+        for key in ["roundtrip", "json", "validate = ["] {
+            assert!(!text.contains(key), "{key} in {text}");
+        }
+        Manifest::parse(&text, true).expect("valid");
+    }
+
+    #[test]
+    fn only_and_report_print_the_lines_of_the_checks_run() {
+        let folder = collection("only-report");
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+        let manifest = Manifest::parse(&folder.manifest(), true).expect("valid");
+        let reporting = TestOptions {
+            report: true,
+            ..options()
+        };
+        let checks = Checks::parse(Some("parse,validate")).expect("checks");
+        let (run, _) = run(
+            &folder.0,
+            &manifest,
+            &cli(&["test", "--local"]),
+            &reporting,
+            &checks,
+        );
+        assert!(run.failures.is_empty(), "{:?}", run.failures);
+        let count = |prefix: &str| run.lines.iter().filter(|l| l.starts_with(prefix)).count();
+        assert_eq!(
+            (count("REPORT"), count("VALIDATE"), count("TRANSCODE")),
+            (4, 4, 0)
+        );
+
+        // The same through the file function, as the public run calls it.
+        let entry = &manifest.files[0];
+        let mut state = crate::State::default();
+        let mut lines = Vec::new();
+        let path = folder.0.join(&entry.path);
+        let bytes = std::fs::read(&path).expect("read");
+        let problems = crate::check_entry(
+            entry,
+            &path,
+            &bytes,
+            &options(),
+            &Checks::parse(Some("transcode")).expect("checks"),
+            &mut state,
+            None,
+            &mut lines,
+        );
+        assert!(
+            problems.is_empty() && lines.is_empty(),
+            "{problems:?} {lines:?}"
+        );
+    }
+
+    #[test]
+    fn par_map_never_loses_a_result() {
+        let items: Vec<usize> = (0..50).collect();
+        let doubled: Vec<usize> = items.iter().map(|n| n * 2).collect();
+        // No thread can start, or only some: the rest is done on the calling thread.
+        for spawnable in [0, 1, 3, usize::MAX] {
+            assert_eq!(
+                super::par_map_limited(&items, 4, spawnable, |n| n * 2),
+                doubled
+            );
+        }
+    }
+
+    #[test]
+    fn par_map_keeps_the_order() {
+        let items: Vec<usize> = (0..200).collect();
+        assert_eq!(
+            super::par_map(&items, 8, |n| n * 2),
+            items.iter().map(|n| n * 2).collect::<Vec<_>>()
+        );
+        assert!(super::par_map(&Vec::<usize>::new(), 4, |n| *n).is_empty());
+    }
+}

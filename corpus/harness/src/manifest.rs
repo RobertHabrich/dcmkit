@@ -12,8 +12,10 @@ pub const SCHEMA: u32 = 6;
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub schema: u32,
+    /// Absent from a local manifest, whose files are paths in its own folder.
+    #[serde(default)]
     pub sources: BTreeMap<String, Source>,
-    #[serde(rename = "file")]
+    #[serde(rename = "file", default)]
     pub files: Vec<Entry>,
 }
 
@@ -51,6 +53,8 @@ pub struct Archive {
 pub struct Entry {
     /// Unique and stable: `<source>/<path>` by convention. Used in every report.
     pub id: String,
+    /// Empty in a local manifest.
+    #[serde(default)]
     pub source: String,
     /// Within the source, or a member of its archive. A path ending in `.zst` is
     /// zstd-compressed upstream and is unpacked on fetch.
@@ -70,6 +74,14 @@ pub struct Entry {
     #[allow(dead_code)]
     pub note: Option<String>,
     pub expect: Expect,
+    /// Local manifests only: `false` for a draft `scan` wrote, which records what the library
+    /// does and has not been checked against the standard. Absent: reviewed.
+    #[serde(default = "reviewed_by_default")]
+    pub reviewed: bool,
+}
+
+fn reviewed_by_default() -> bool {
+    true
 }
 
 /// `read = "part10" | "raw"`.
@@ -202,26 +214,48 @@ pub enum ExactMarker {
 impl Manifest {
     /// Reads and validates the manifest at `path`.
     pub fn load(path: &Path) -> Result<Self, String> {
+        Self::load_as(path, false)
+    }
+
+    /// Reads and validates the manifest of a local collection at `path`: no sources, every
+    /// `path` relative to the folder (`local`).
+    pub fn load_local(path: &Path) -> Result<Self, String> {
+        Self::load_as(path, true)
+    }
+
+    fn load_as(path: &Path, local: bool) -> Result<Self, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let manifest: Manifest =
-            toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        let problems = manifest.problems();
+        Self::parse(&text, local).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Parses and validates manifest `text`.
+    pub fn parse(text: &str, local: bool) -> Result<Self, String> {
+        let manifest: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
+        let problems = manifest.problems(local);
         if problems.is_empty() {
             Ok(manifest)
         } else {
             Err(format!(
-                "{}: {} problem(s):\n  - {}",
-                path.display(),
+                "{} problem(s):
+  - {}",
                 problems.len(),
-                problems.join("\n  - ")
+                problems.join(
+                    "
+  - "
+                )
             ))
         }
     }
 
     /// Everything wrong with the manifest beyond what the schema types catch.
-    fn problems(&self) -> Vec<String> {
+    fn problems(&self, local: bool) -> Vec<String> {
         let mut problems = Vec::new();
+        if local && !self.sources.is_empty() {
+            problems.push(
+                "a local manifest has no sources: each path is relative to its folder".to_owned(),
+            );
+        }
         if self.schema != SCHEMA {
             problems.push(format!(
                 "schema {} is not the {SCHEMA} this harness reads",
@@ -254,8 +288,24 @@ impl Manifest {
             if !ids.insert(id.as_str()) {
                 problems.push(format!("{id}: duplicate id"));
             }
-            if !self.sources.contains_key(&entry.source) {
-                problems.push(format!("{id}: unknown source {}", entry.source));
+            if local {
+                if !entry.source.is_empty() {
+                    problems.push(format!("{id}: a local entry has no source"));
+                }
+                if !is_relative_path(&entry.path) {
+                    problems.push(format!(
+                        "{id}: path must be relative to the folder, without `..`"
+                    ));
+                }
+            } else {
+                if !self.sources.contains_key(&entry.source) {
+                    problems.push(format!("{id}: unknown source {}", entry.source));
+                }
+                if !entry.reviewed {
+                    problems.push(format!(
+                        "{id}: reviewed = false is for a local collection's manifest"
+                    ));
+                }
             }
             if !is_sha256(&entry.sha256) {
                 problems.push(format!("{id}: sha256 is not 64 lowercase hex"));
@@ -383,6 +433,15 @@ fn parse_rule(text: &str) -> Option<dcmkit_validate::Rule> {
     dcmkit_validate::Rule::from_number(digits.parse().ok()?)
 }
 
+/// Whether `path` stays inside the folder it is relative to.
+fn is_relative_path(path: &str) -> bool {
+    use std::path::Component;
+    !path.is_empty()
+        && Path::new(path)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+}
+
 pub fn is_sha256(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -399,7 +458,7 @@ mod tests {
 
     fn parse(text: &str) -> Result<Manifest, String> {
         let manifest: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
-        let problems = manifest.problems();
+        let problems = manifest.problems(false);
         if problems.is_empty() {
             Ok(manifest)
         } else {

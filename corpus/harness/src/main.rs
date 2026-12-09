@@ -40,8 +40,13 @@
 //! Every run also lists the files whose wrong data-set Group Length comes back corrected, which
 //! a transcoding trip cannot reproduce byte for byte.
 //!
-//! FILTER selects the files whose id contains it, or that list it among their features.
+//! FILTER selects the files whose id contains it, or that list it among their features. `--only`
+//! limits the run to the checks it names (`CHECKS`).
+//!
+//! - `test --dir PATH` (or `--local`, for `$DCMKIT_LOCAL_CORPUS`) and `scan --dir PATH` run the
+//!   same checks on a local collection of files outside the repository (`local`), by hand only.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -54,6 +59,7 @@ mod fetch;
 mod interop;
 mod json_parity;
 mod json_trip;
+mod local;
 mod manifest;
 mod parity;
 mod raw_dump;
@@ -63,11 +69,196 @@ mod transcode;
 mod validate;
 
 use check::Outcome;
-use manifest::{Class, DumpExpect, Entry, JsonExpect, Manifest, ReadMode, RoundTripExpect};
+use manifest::{
+    Class, DumpExpect, Entry, JsonExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect,
+};
+
+const USAGE: &str = "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] \
+    [--report] [--only CHECKS] [FILTER] | test (--dir PATH | --local) [--parity] [--report] \
+    [--only CHECKS] [--jobs N] [FILTER] | scan (--dir PATH | --local) [--only CHECKS] [--jobs N]>";
+
+/// The command line, after the command.
+pub struct Cli {
+    command: Option<String>,
+    flags: BTreeSet<String>,
+    /// `--dir PATH`: the local collection to run on.
+    dir: Option<PathBuf>,
+    /// `--only a,b`: the checks to run.
+    only: Option<String>,
+    /// `--jobs N`: how many files are checked at once in a local collection.
+    jobs: Option<usize>,
+    /// The first argument that is no option: files whose id contains it, or that list it among
+    /// their features.
+    filter: Option<String>,
+}
+
+impl Cli {
+    fn parse(args: &[String]) -> Result<Self, String> {
+        let mut cli = Cli {
+            command: args.first().cloned(),
+            flags: BTreeSet::new(),
+            dir: None,
+            only: None,
+            jobs: None,
+            filter: None,
+        };
+        let mut rest = args.iter().skip(1);
+        while let Some(arg) = rest.next() {
+            match arg.as_str() {
+                "--dir" => {
+                    let value = rest.next().ok_or("--dir needs a path")?;
+                    cli.dir = Some(PathBuf::from(value));
+                }
+                "--only" => cli.only = Some(rest.next().ok_or("--only needs a list")?.clone()),
+                "--jobs" => {
+                    cli.jobs = Some(
+                        rest.next()
+                            .and_then(|jobs| jobs.parse::<usize>().ok())
+                            .filter(|jobs| *jobs > 0)
+                            .ok_or("--jobs needs a positive number")?,
+                    );
+                }
+                "--parity" | "--interop" | "--report" | "--local" => {
+                    cli.flags.insert(arg.clone());
+                }
+                other if other.starts_with("--") => return Err(format!("unknown option {other}")),
+                _ if cli.filter.is_none() => cli.filter = Some(arg.clone()),
+                _ => return Err(format!("unexpected argument {arg}")),
+            }
+        }
+        Ok(cli)
+    }
+
+    fn flag(&self, name: &str) -> bool {
+        self.flags.contains(name)
+    }
+
+    /// Whether the files are of a local collection: `--dir PATH`, or `--local` for the folder
+    /// `$DCMKIT_LOCAL_CORPUS` names.
+    fn is_local(&self) -> bool {
+        self.dir.is_some() || self.flag("--local")
+    }
+
+    fn wanted(&self, entry: &Entry) -> bool {
+        self.filter
+            .as_ref()
+            .is_none_or(|f| entry.id.contains(f.as_str()) || entry.features.contains(f))
+    }
+}
+
+/// The checks `--only` selects among.
+pub const CHECKS: [&str; 10] = [
+    "parse",
+    "recover",
+    "edit",
+    "deid",
+    "json",
+    "roundtrip",
+    "transcode",
+    "validate",
+    "dump",
+    "dcm2json",
+];
+
+/// Which checks a run makes: all, or those `--only` names.
+#[derive(Clone)]
+pub struct Checks(Option<BTreeSet<&'static str>>);
+
+impl Checks {
+    /// Parses `--only`'s comma-separated list.
+    fn parse(only: Option<&str>) -> Result<Self, String> {
+        let Some(only) = only else {
+            return Ok(Checks(None));
+        };
+        let mut chosen = BTreeSet::new();
+        for name in only.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            match CHECKS.iter().find(|check| **check == name) {
+                Some(check) => {
+                    chosen.insert(*check);
+                }
+                None => {
+                    return Err(format!(
+                        "--only: unknown check {name:?}; the checks are {}",
+                        CHECKS.join(", ")
+                    ));
+                }
+            }
+        }
+        if chosen.is_empty() {
+            return Err(format!(
+                "--only names no check; the checks are {}",
+                CHECKS.join(", ")
+            ));
+        }
+        Ok(Checks(Some(chosen)))
+    }
+
+    /// Whether the run makes `check`.
+    pub fn has(&self, check: &str) -> bool {
+        self.0.as_ref().is_none_or(|chosen| chosen.contains(check))
+    }
+
+    /// Whether every check runs, so that the run's findings about the whole corpus mean something.
+    fn is_all(&self) -> bool {
+        self.0.is_none()
+    }
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let cli = match Cli::parse(&args) {
+        Ok(cli) => cli,
+        Err(e) => {
+            eprintln!("{e}\n{USAGE}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let checks = match Checks::parse(cli.only.as_deref()) {
+        Ok(checks) => checks,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let root = workspace_root();
+    let options = TestOptions {
+        parity: cli.flag("--parity"),
+        report: cli.flag("--report"),
+        dcmdump: std::env::var("DCMTK_DCMDUMP").unwrap_or_else(|_| "dcmdump".into()),
+        dcm2json: json_parity::program(),
+        dcmkit: raw_dump::program(),
+        interop: None,
+    };
+
+    // A local collection has its own manifest, in its own folder.
+    if cli.is_local() || cli.command.as_deref() == Some("scan") {
+        return match local::dir(&cli) {
+            Ok(dir) => match cli.command.as_deref() {
+                Some("test") if !cli.flag("--interop") => {
+                    local::test(&dir, &cli, &options, &checks)
+                }
+                Some("scan") => {
+                    if let Some(flag) = ["--parity", "--interop", "--report"]
+                        .into_iter()
+                        .find(|flag| cli.flag(flag))
+                    {
+                        eprintln!("scan takes no {flag}\n{USAGE}");
+                        return ExitCode::FAILURE;
+                    }
+                    local::scan(&dir, &cli, &checks)
+                }
+                _ => {
+                    eprintln!("a local collection takes `test` (no --interop) and `scan`\n{USAGE}");
+                    ExitCode::FAILURE
+                }
+            },
+            Err(e) => {
+                eprintln!("{e}\n{USAGE}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     let manifest = match Manifest::load(&root.join("corpus").join("manifest.toml")) {
         Ok(manifest) => manifest,
         Err(e) => {
@@ -78,15 +269,8 @@ fn main() -> ExitCode {
     let dir = std::env::var_os("CORPUS_DIR")
         .map_or_else(|| root.join("target").join("corpus"), PathBuf::from);
 
-    let filter = args.iter().skip(1).find(|a| !a.starts_with("--")).cloned();
-    let wanted = |entry: &Entry| {
-        filter
-            .as_ref()
-            .is_none_or(|f| entry.id.contains(f.as_str()) || entry.features.contains(f))
-    };
-
-    match args.first().map(String::as_str) {
-        Some("fetch") => match fetch::run(&manifest, &dir, wanted) {
+    match cli.command.as_deref() {
+        Some("fetch") => match fetch::run(&manifest, &dir, |entry| cli.wanted(entry)) {
             Ok(fetched) => {
                 println!("corpus: {fetched} file(s) fetched into {}", dir.display());
                 ExitCode::SUCCESS
@@ -100,7 +284,7 @@ fn main() -> ExitCode {
             }
         },
         Some("test") => {
-            let interop = args.iter().any(|a| a == "--interop").then(|| Interop {
+            let interop = cli.flag("--interop").then(|| Interop {
                 // Absolute: the readers run in it, and in the corpus cache.
                 dir: interop::absolute(
                     &std::env::var_os("INTEROP_DIR")
@@ -108,21 +292,17 @@ fn main() -> ExitCode {
                 ),
                 tools: interop::Tools::from_env(&root),
             });
-            let options = TestOptions {
-                parity: args.iter().any(|a| a == "--parity"),
-                report: args.iter().any(|a| a == "--report"),
-                dcmdump: std::env::var("DCMTK_DCMDUMP").unwrap_or_else(|_| "dcmdump".into()),
-                dcm2json: json_parity::program(),
-                dcmkit: raw_dump::program(),
-                interop,
-            };
-            test(&manifest, &dir, wanted, &options)
+            let options = TestOptions { interop, ..options };
+            test(
+                &manifest,
+                &dir,
+                |entry| cli.wanted(entry),
+                &options,
+                &checks,
+            )
         }
         _ => {
-            eprintln!(
-                "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] [--report] \
-                 [FILTER]>"
-            );
+            eprintln!("{USAGE}");
             ExitCode::FAILURE
         }
     }
@@ -137,14 +317,15 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-struct TestOptions {
-    parity: bool,
-    report: bool,
+/// What a run is asked to do beyond the checks it makes.
+pub struct TestOptions {
+    pub parity: bool,
+    pub report: bool,
     dcmdump: String,
     /// DCMTK's `dcm2json`, for the DICOM JSON Model's parity.
     dcm2json: String,
     /// The `dcmkit` binary, for `dump --raw`.
-    dcmkit: PathBuf,
+    pub dcmkit: PathBuf,
     /// Where to keep the files written, and what reads them, under `--interop`.
     interop: Option<Interop>,
 }
@@ -154,25 +335,186 @@ struct Interop {
     tools: interop::Tools,
 }
 
+/// Everything the checks count over the files of a run.
+pub struct State {
+    tally: Tally,
+    transcoded: TranscodeTally,
+    json: JsonTally,
+    edits: edit::Tally,
+    deidentified: deid::Run,
+    structured: deid::Run,
+    validated: validate::Run,
+    decoded: DecodedTally,
+    dcm2json: Dcm2jsonTally,
+    raw: raw_dump::Tally,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            tally: Tally::default(),
+            transcoded: TranscodeTally::default(),
+            json: JsonTally::default(),
+            edits: edit::Tally::default(),
+            deidentified: deid::Run::default(),
+            structured: deid::Run::clean_structured_content(),
+            validated: validate::Run::default(),
+            decoded: DecodedTally::default(),
+            dcm2json: Dcm2jsonTally::default(),
+            raw: raw_dump::Tally::default(),
+        }
+    }
+}
+
+impl State {
+    /// The counts of files by category.
+    pub fn into_tally(self) -> Tally {
+        self.tally
+    }
+}
+
+/// Runs the checks `checks` selects on one file, `bytes`, whose entry says what it must do and
+/// which is at `path`. Counts into `state`; returns the problems, and puts the report's lines
+/// for the file, under `--report`, into `lines`.
+#[allow(clippy::too_many_arguments)]
+pub fn check_entry(
+    entry: &Entry,
+    path: &Path,
+    bytes: &[u8],
+    options: &TestOptions,
+    checks: &Checks,
+    state: &mut State,
+    outputs: Option<&mut interop::Outputs>,
+    lines: &mut Vec<String>,
+) -> Vec<String> {
+    let outcome = check::read(bytes, entry.read);
+    let mut problems = if options.report || !checks.has("parse") {
+        Vec::new()
+    } else {
+        check::check(entry, bytes, &outcome)
+    };
+    if let Outcome::Parsed(file) = &outcome
+        && !options.report
+        && checks.has("recover")
+        && entry.class == Class::Good
+        && entry.read == ReadMode::Part10
+    {
+        problems.extend(recover::check(bytes, file, &entry.sha256));
+    }
+    if !options.report {
+        if checks.has("edit") {
+            let findings = edit::check(bytes, &entry.sha256);
+            state.edits.count(&findings);
+            problems.extend(findings.problems);
+        }
+        // A file of a local collection that is known not to read is no input for the
+        // de-identification, which refuses it (the public corpus lists its refusals instead).
+        let unread =
+            entry.source.is_empty() && matches!(entry.expect.parse, ParseExpect::Error { .. });
+        if checks.has("deid") && !unread {
+            let raw = entry.read == ReadMode::Raw;
+            problems.extend(state.deidentified.check(&entry.id, bytes, raw));
+            problems.extend(state.structured.check(&entry.id, bytes, raw));
+        }
+    }
+    if checks.has("validate") {
+        let validation = validate::run(bytes);
+        if options.report {
+            lines.push(format!(
+                "VALIDATE\t{}\t{}",
+                entry.id,
+                validation.describe(entry)
+            ));
+        } else {
+            problems.extend(state.validated.check(entry, &validation));
+        }
+    }
+    let json_findings = match &outcome {
+        Outcome::Parsed(file) if checks.has("json") => Some(json_trip::run(&file.dataset)),
+        _ => None,
+    };
+    if let Some(findings) = &json_findings
+        && !options.report
+    {
+        state.json.count(entry, findings);
+        problems.extend(findings.problems.iter().cloned());
+        problems.extend(json_expectation(entry, findings));
+    }
+
+    let mut sink = interop::Sink::new(outputs, entry);
+    let roundtrip = if checks.has("roundtrip") {
+        round_trip(entry, &outcome, bytes, options, &mut problems, &mut sink)
+    } else {
+        None
+    };
+    if checks.has("transcode")
+        && let Some(findings) = transcode_trips(entry, &outcome, bytes, &mut sink)
+    {
+        if options.report {
+            lines.push(format!("TRANSCODE\t{}\t{}", entry.id, findings.describe()));
+        } else {
+            problems.extend(
+                findings
+                    .problems
+                    .iter()
+                    .map(|problem| format!("transcode: {problem}")),
+            );
+        }
+        state.transcoded.count(entry, &findings);
+    }
+    if let Outcome::Parsed(file) = &outcome {
+        problems.extend(interop::dcmkit_conv(entry, file, &mut sink));
+        if !options.report && checks.has("dump") {
+            let finding = raw_dump::check(&options.dcmkit, path, file);
+            state.raw.count(&entry.id, &finding);
+            problems.extend(
+                finding
+                    .problem
+                    .map(|problem| format!("dcmkit dump --raw: {problem}")),
+            );
+        }
+    }
+    let dump = if options.parity && checks.has("dump") {
+        dump_parity(entry, &outcome, path, options, &mut problems)
+    } else {
+        None
+    };
+    if let Some(found) = dump.as_ref().and_then(|dump| dump.decoded.as_ref()) {
+        state.decoded.count(&entry.id, found);
+    }
+    let json_parity = if options.parity && checks.has("dcm2json") {
+        dcm2json_parity(entry, &outcome, bytes, path, options, &mut problems)
+    } else {
+        None
+    };
+    if let Some(found) = &json_parity {
+        state.dcm2json.count(entry, found);
+    }
+    if options.report {
+        lines.push(report(
+            entry,
+            &outcome,
+            roundtrip.as_ref(),
+            dump.as_ref(),
+            json_findings.as_ref(),
+            json_parity.as_ref(),
+        ));
+    }
+    state.tally.count(entry, &outcome, problems.is_empty());
+    problems
+}
+
 fn test(
     manifest: &Manifest,
     dir: &Path,
     wanted: impl Fn(&Entry) -> bool,
     options: &TestOptions,
+    checks: &Checks,
 ) -> ExitCode {
     let entries: Vec<&Entry> = manifest.files.iter().filter(|e| wanted(e)).collect();
 
     let mut failures: Vec<(String, Vec<String>)> = Vec::new();
-    let mut tally = Tally::default();
-    let mut transcoded = TranscodeTally::default();
-    let mut json = JsonTally::default();
-    let mut edits = edit::Tally::default();
-    let mut deidentified = deid::Run::default();
-    let mut structured = deid::Run::clean_structured_content();
-    let mut validated = validate::Run::default();
-    let mut decoded = DecodedTally::default();
-    let mut dcm2json = Dcm2jsonTally::default();
-    let mut raw = raw_dump::Tally::default();
+    let mut state = State::default();
     let mut outputs = match &options.interop {
         Some(interop) => match interop::Outputs::new(&interop.dir) {
             Ok(outputs) => Some(outputs),
@@ -195,142 +537,79 @@ fn test(
                 continue;
             }
         };
-        let outcome = check::read(&bytes, entry.read);
-        let mut problems = if options.report {
-            Vec::new()
-        } else {
-            check::check(entry, &bytes, &outcome)
-        };
-        if let Outcome::Parsed(file) = &outcome
-            && !options.report
-            && entry.class == Class::Good
-            && entry.read == ReadMode::Part10
-        {
-            problems.extend(recover::check(&bytes, file, &entry.sha256));
+        let mut lines = Vec::new();
+        let problems = check_entry(
+            entry,
+            &path,
+            &bytes,
+            options,
+            checks,
+            &mut state,
+            outputs.as_mut(),
+            &mut lines,
+        );
+        for line in lines {
+            println!("{line}");
         }
-        if !options.report {
-            let findings = edit::check(&bytes, &entry.sha256);
-            edits.count(&findings);
-            problems.extend(findings.problems);
-            let raw = entry.read == ReadMode::Raw;
-            problems.extend(deidentified.check(&entry.id, &bytes, raw));
-            problems.extend(structured.check(&entry.id, &bytes, raw));
-        }
-        let validation = validate::run(&bytes);
-        if options.report {
-            println!("VALIDATE\t{}\t{}", entry.id, validation.describe(entry));
-        } else {
-            problems.extend(validated.check(entry, &validation));
-        }
-        let json_findings = match &outcome {
-            Outcome::Parsed(file) => Some(json_trip::run(&file.dataset)),
-            Outcome::Failed(..) => None,
-        };
-        if let Some(findings) = &json_findings
-            && !options.report
-        {
-            json.count(entry, findings);
-            problems.extend(findings.problems.iter().cloned());
-            problems.extend(json_expectation(entry, findings));
-        }
-
-        let mut sink = interop::Sink::new(outputs.as_mut(), entry);
-        let roundtrip = round_trip(entry, &outcome, &bytes, options, &mut problems, &mut sink);
-        if let Some(findings) = transcode_trips(entry, &outcome, &bytes, &mut sink) {
-            if options.report {
-                println!("TRANSCODE\t{}\t{}", entry.id, findings.describe());
-            } else {
-                problems.extend(
-                    findings
-                        .problems
-                        .iter()
-                        .map(|problem| format!("transcode: {problem}")),
-                );
-            }
-            transcoded.count(entry, &findings);
-        }
-        if let Outcome::Parsed(file) = &outcome {
-            problems.extend(interop::dcmkit_conv(entry, file, &mut sink));
-            if !options.report {
-                let finding = raw_dump::check(&options.dcmkit, &path, file);
-                raw.count(&entry.id, &finding);
-                problems.extend(
-                    finding
-                        .problem
-                        .map(|problem| format!("dcmkit dump --raw: {problem}")),
-                );
-            }
-        }
-        let dump = if options.parity {
-            dump_parity(entry, &outcome, &path, options, &mut problems)
-        } else {
-            None
-        };
-        if let Some(found) = dump.as_ref().and_then(|dump| dump.decoded.as_ref()) {
-            decoded.count(&entry.id, found);
-        }
-        let json_parity = if options.parity {
-            dcm2json_parity(entry, &outcome, &bytes, &path, options, &mut problems)
-        } else {
-            None
-        };
-        if let Some(found) = &json_parity {
-            dcm2json.count(entry, found);
-        }
-        if options.report {
-            report(
-                entry,
-                &outcome,
-                roundtrip.as_ref(),
-                dump.as_ref(),
-                json_findings.as_ref(),
-                json_parity.as_ref(),
-            );
-        }
-        tally.count(entry, &outcome, problems.is_empty());
         if !problems.is_empty() {
             failures.push((entry.id.clone(), problems));
         }
     }
 
-    tally.print(entries.len());
-    transcoded.print();
+    state.tally.print(entries.len());
+    if checks.has("transcode") {
+        state.transcoded.print();
+    }
     if !options.report {
-        json.print();
-        edits.print();
-        deidentified.print();
-        structured.print();
-        validated.print();
-        raw.print();
+        if checks.has("json") {
+            state.json.print();
+        }
+        if checks.has("edit") {
+            state.edits.print();
+        }
+        if checks.has("deid") {
+            state.deidentified.print();
+            state.structured.print();
+        }
+        if checks.has("validate") {
+            state.validated.print();
+        }
+        if checks.has("dump") {
+            state.raw.print();
+        }
     }
-    if options.parity {
-        decoded.print();
-        dcm2json.print();
+    if options.parity && checks.has("dump") {
+        state.decoded.print();
     }
-    let whole = entries.len() == manifest.files.len();
+    if options.parity && checks.has("dcm2json") {
+        state.dcm2json.print();
+    }
+    // What the run found about the corpus as a whole means something only if it ran every check
+    // on every file.
+    let whole = entries.len() == manifest.files.len() && checks.is_all();
     if whole && !options.report {
-        let vacuous = edits.vacuous();
+        let vacuous = state.edits.vacuous();
         if !vacuous.is_empty() {
             failures.push(("edit check".into(), vacuous));
         }
-        let mut vacuous = deidentified.vacuous();
-        vacuous.extend(structured.vacuous());
+        let mut vacuous = state.deidentified.vacuous();
+        vacuous.extend(state.structured.vacuous());
         if !vacuous.is_empty() {
             failures.push(("de-identification".into(), vacuous));
         }
-        let vacuous = validated.vacuous();
+        let vacuous = state.validated.vacuous();
         if !vacuous.is_empty() {
             failures.push(("validation".into(), vacuous));
         }
-        let vacuous = raw.vacuous();
+        let vacuous = state.raw.vacuous();
         if !vacuous.is_empty() {
             failures.push(("dcmkit dump --raw".into(), vacuous));
         }
-        let stale = decoded.stale();
+        let stale = state.decoded.stale();
         if options.parity && !stale.is_empty() {
             failures.push(("decoded dump parity".into(), stale));
         }
-        let stale = dcm2json.stale();
+        let stale = state.dcm2json.stale();
         if options.parity && !stale.is_empty() {
             failures.push(("dcm2json parity".into(), stale));
         }
@@ -662,7 +941,7 @@ fn report(
     dump: Option<&Dump>,
     json: Option<&json_trip::Findings>,
     dcm2json: Option<&json_parity::Outcome>,
-) {
+) -> String {
     let transfer_syntax = match outcome {
         Outcome::Parsed(file) => check::transfer_syntax_keyword(file).unwrap_or("?"),
         Outcome::Failed(_, message) => message,
@@ -679,11 +958,11 @@ fn report(
         || "-".to_owned(),
         |outcome| outcome.describe().replace('\n', " | "),
     );
-    println!(
+    format!(
         "REPORT\t{}\t{}\t{transfer_syntax}\t{dump}\t{roundtrip}\t{warnings}\t{json}\t{dcm2json}",
         entry.id,
         outcome.describe()
-    );
+    )
 }
 
 /// What the transcoding trips came to, over all files.
@@ -762,11 +1041,20 @@ impl JsonTally {
 
 /// Counts by the categories ADR 0001 §5 derives from the transfer syntax.
 #[derive(Default)]
-struct Tally {
+pub struct Tally {
     rows: std::collections::BTreeMap<String, (usize, usize)>,
 }
 
 impl Tally {
+    /// Adds the counts of `other`.
+    pub fn merge(&mut self, other: Tally) {
+        for (category, (files, passed)) in other.rows {
+            let row = self.rows.entry(category).or_default();
+            row.0 += files;
+            row.1 += passed;
+        }
+    }
+
     fn count(&mut self, entry: &Entry, outcome: &Outcome<'_>, passed: bool) {
         let category = match (entry.class, outcome) {
             (Class::Bad, _) => "known-bad".to_owned(),
@@ -783,7 +1071,7 @@ impl Tally {
         row.1 += usize::from(passed);
     }
 
-    fn print(&self, total: usize) {
+    pub fn print(&self, total: usize) {
         println!("{:<44} {:>6} {:>6}", "category", "files", "as expected");
         for (category, (files, passed)) in &self.rows {
             let name = match category.strip_prefix("encapsulated ") {
@@ -801,10 +1089,61 @@ impl Tally {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dcm2jsonTally, DecodedTally};
+    use super::{Checks, Cli, Dcm2jsonTally, DecodedTally};
     use crate::json_parity::{self, Outcome, UNDECLARED_CHARACTER_SET};
     use crate::manifest::{Class, Dcm2jsonExpect, Entry, Expect, ParseExpect, ReadMode};
     use crate::parity::{Decoded, UNDEFINED_BYTES, UNSUPPORTED_CHARACTER_SET};
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn options_take_their_values_and_leave_the_filter_alone() {
+        let cli = Cli::parse(&args(&[
+            "test",
+            "--dir",
+            "x",
+            "--only",
+            "parse,json",
+            "--jobs",
+            "3",
+            "--report",
+            "wg04",
+        ]))
+        .expect("parses");
+        assert_eq!(cli.dir, Some("x".into()));
+        assert_eq!(cli.only.as_deref(), Some("parse,json"));
+        assert_eq!((cli.jobs, cli.filter.as_deref()), (Some(3), Some("wg04")));
+        assert!(cli.is_local() && cli.flag("--report") && !cli.flag("--parity"));
+        let public = Cli::parse(&args(&["test", "--parity", "charset"])).expect("parses");
+        assert!(
+            !public.is_local(),
+            "the variable alone does not make a run local"
+        );
+        for bad in [
+            &["test", "--dir"][..],
+            &["test", "--jobs", "0"],
+            &["test", "--onyl", "parse"],
+            &["test", "a", "b"],
+        ] {
+            assert!(Cli::parse(&args(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_names_known_checks() {
+        let all = Checks::parse(None).expect("all");
+        assert!(super::CHECKS.iter().all(|check| all.has(check)) && all.is_all());
+        let some = Checks::parse(Some("parse, edit")).expect("two");
+        assert!(some.has("parse") && some.has("edit") && !some.has("json") && !some.is_all());
+        for check in super::CHECKS {
+            assert!(Checks::parse(Some(check)).is_ok(), "{check}");
+        }
+        let err = Checks::parse(Some("parse,nope")).err().expect("unknown");
+        assert!(err.contains("nope") && err.contains("dcm2json"), "{err}");
+        assert!(Checks::parse(Some(",")).is_err());
+    }
 
     fn entry(id: &str, skip: bool) -> Entry {
         Entry {
@@ -832,6 +1171,7 @@ mod tests {
                 validate: None,
                 validate_false: None,
             },
+            reviewed: true,
         }
     }
 
