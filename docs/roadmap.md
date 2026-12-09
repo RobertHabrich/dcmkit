@@ -18,12 +18,22 @@ following three (through MVP) have one epic issue each plus `draft` requirements
 load-bearing behaviors; everything after MVP is narrative only and is decomposed when it comes
 into range.
 
-## Where we are (0.0)
+## Where we are (2026-12-09)
 
-Landed: workspace, CI, and the requirement→test traceability gate; a vertical slice that reads
-Part-10 **Explicit VR Little Endian** files end-to-end (`dcmkit-core`, `dcmkit-encoding`,
-`dcmkit-object`, `dcmkit-parser`, `tools/dcmkit-cli`) with defined lengths only, owned values, no
-dictionary, no sequences, no typed values, and no writer. Eight traced requirements.
+| Milestone | State |
+|---|---|
+| 0.1 — Read anything uncompressed | done: exit criteria hold on `main`; GitHub milestone closed 2026-11-04 |
+| 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09 |
+| 0.3 — Validate and de-identify | in progress: every requirement implemented and both exit checks run in the corpus (validation categories, de-identification); open refinements and decisions remain |
+| 0.4 – 1.0 | not started; 0.4 decomposed into issues, 0.5 – 1.0 epics and draft requirements |
+
+Neither 0.1 nor 0.2 is tagged `vX.Y.0` yet, as the cadence above asks.
+
+Requirements: 64 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
+ones), and 19 draft (network, services and DICOMDIR writing, 0.4 – 0.5). The library reads and
+writes every uncompressed transfer syntax, edits values in place, encodes and decodes the DICOM
+JSON Model, models DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by
+the Basic Profile of PS3.15; one `dcmkit` CLI offers `dump`, `conv` and `validate`.
 
 ## Definitions
 
@@ -80,7 +90,7 @@ to any user of the library: no application-specific hook or API.
 ## Milestones
 
 ### 0.1 — Read anything uncompressed
-[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/1)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/1) · **Status: done** (closed 2026-11-04)
 
 **Theme:** a parser that handles real-world uncompressed files correctly, fast, and without panics.
 
@@ -114,7 +124,7 @@ to any user of the library: no application-specific hook or API.
 - Coverage gate active and ratcheted at least once.
 
 ### 0.2 — Write and round-trip
-[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/2)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/2) · **Status: done** (closed 2026-12-09)
 
 **Theme:** the library is a producer as well as a consumer; round-trips are byte-exact.
 
@@ -128,7 +138,8 @@ to any user of the library: no application-specific hook or API.
 - `Dataset` mutation/builder API with typed setters (`REQ-OBJ-0011`); UID generation
   (`REQ-CORE-0004`); ISO 2022 multi-character-set support (`REQ-OBJ-0008`).
 - `dcmkit conv` CLI (`REQ-TOOL-0003`).
-- Docs: mdBook skeleton with the read/write guide; docs CI stage + Pages (#6).
+- Docs: mdBook guide with the read/write chapters, built in CI and published to GitHub Pages
+  with the API docs (#216); deploying the WASM tools there (#6) moved to 0.7.
 - DICOM JSON Model decoding (`REQ-OBJ-0015`); DICOMDIR directory model (`REQ-OBJ-0014`);
   minimal-change value edit (`REQ-PARSE-0014`).
 
@@ -141,7 +152,10 @@ to any user of the library: no application-specific hook or API.
   for inputs with non-conformant encodings (property-tested).
 
 ### 0.3 — Validate and de-identify
-[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/3)
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/3) · **Status: in progress**
+
+All its requirements are implemented and the corpus run checks both exit criteria; the open
+issues are refinements and decisions.
 
 **Theme:** the file-side verification tool, and de-identification that keeps test data intact.
 
