@@ -53,6 +53,19 @@ cargo build --workspace
 cargo test --workspace --all-features
 ```
 
+The property tests (`proptest`) run a fixed number of cases per property, which keeps the CI run
+time. `PROPTEST_CASES` raises it for a soak run, for every property test of the workspace at once
+(they take their configuration from `dcmkit-test-support`, an unpublished dev-only crate):
+
+```bash
+# 5000 cases per property instead of the 48 to 1024 the tests default to.
+PROPTEST_CASES=5000 cargo test --workspace --all-features
+PROPTEST_CASES=20000 cargo test -p dcmkit-object -- json
+```
+
+Under Miri the tests' own small counts always apply and the variable is ignored
+(`.github/workflows/hardening.yml` sets it to 4 for the same reason).
+
 ## Checks (what CI enforces)
 
 ```bash
