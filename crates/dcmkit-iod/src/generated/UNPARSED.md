@@ -129,36 +129,7 @@ spelled out, cut at 140 characters.
 | Section C.32.1.2 | Measurement Equipment Type \| Enumerated Values for Measurement Equipment Type (0028,7014): |
 | Section C.32.2.1 | Display Function Type \| Enumerated Values for Display Function Type (0028,7019): |
 
-## Kept, simplified (51)
-
-### Type 1C or 2C attributes whose condition was not found in the description: kept, condition None (15)
-
-| Where | What |
-|---|---|
-| Table C.8-50 | >>Table Top Pitch Angle \| (300A,0140) \| 1C \| Table Top Pitch Angle, i.e., the rotation of the IEC TABLE TOP coordinate system about the X-ax… |
-| Table C.8-50 | >>Table Top Pitch Rotation Direction \| (300A,0142) \| 1C \| Direction of Table Top Pitch Rotation when viewing the table along the positive X-… |
-| Table C.8-50 | >>Table Top Roll Angle \| (300A,0144) \| 1C \| Table Top Roll Angle, i.e., the rotation of the IEC TABLE TOP coordinate system about the IEC Y-… |
-| Table C.8-50 | >>Table Top Roll Rotation Direction \| (300A,0146) \| 1C \| Direction of Table Top Roll Rotation when viewing the table along the positive Y-ax… |
-| Table C.8-57 | >>Table Top Pitch Angle \| (300A,0140) \| 1C \| Table Top Pitch Angle, i.e., the rotation of the IEC TABLE TOP coordinate system about the X-ax… |
-| Table C.8-57 | >>Table Top Pitch Rotation Direction \| (300A,0142) \| 1C \| Direction of Table Top Pitch Rotation when viewing the table along the positive X-… |
-| Table C.8-57 | >>Table Top Roll Angle \| (300A,0144) \| 1C \| Table Top Roll Angle, i.e., the rotation of the IEC TABLE TOP coordinate system about the IEC Y-… |
-| Table C.8-57 | >>Table Top Roll Rotation Direction \| (300A,0146) \| 1C \| Direction of Table Top Roll Rotation when viewing the table along the positive Y-ax… |
-| Table C.10-5 | >Text Object Sequence \| (0070,0008) \| 1C \| Sequence that describes a text annotation. One or more Items shall be included in this Sequence. … |
-| Table C.10-5 | >Graphic Object Sequence \| (0070,0009) \| 1C \| Sequence that describes a graphic annotation. One or more Items shall be included in this Sequ… |
-| Table C.10-11 | >Unformatted Text Value \| (0070,0006) \| 1C \| Text Observation Value (annotation). Mutually exclusive with Concept Name Code Sequence (0040,A… |
-| Table C.10-11 | >Concept Name Code Sequence \| (0040,A043) \| 1C \| Code representing the fully specified name of the NUMERIC measurement or CODED concept. Onl… |
-| Table C.29.3-1 | >3D Implant Template Group Member Matching Point \| (0078,0050) \| 1C \| 3D inter-component Matching Point. May be present if Number of Surface… |
-| Table C.29.3-1 | >Implant Template Group Member Matching 2D Coordinates Sequence \| (0078,0070) \| 1C \| One or more Items shall be included in this Sequence. M… |
-| Table F.3-3 | >Referenced File ID \| (0004,1500) \| 1C \| A multi-valued Attribute that represents the ordered components of the File ID containing a "refere… |
-
-### Conditions that do not end with a full stop, and may be cut off: kept as read (4)
-
-| Where | What |
-|---|---|
-| Table C.8-58 | >>Specified Pulse Repetition Interval \| Required if Brachy Treatment Type (300A,0202) is PDR. See Section C.8.8.22.1 |
-| Table C.8.12.4-1 | Number of Focal Planes \| Required if Extended Depth of Field (0048,0012) Value is YES |
-| Table C.8.8.25-1 | >>Isocenter to Compensator Tray Distance \| Required if Compensator Mounting Position (300A,02E1) is not DOUBLE_SIDED. See Section C.8.8.25.4… |
-| Table C.8.25.14-5 | >Selected Total Ophthalmic Axial Length Sequence \| Required if the Value of Ophthalmic Axial Length Measurements Type (0022,1010) is present… |
+## Kept, simplified (32)
 
 ### Attribute types specialized in an inclusion's description ("in this Module, Attribute … is Type 1C", "specialized to be Type …", "shall be Type 3"): kept as the macro's type (13)
 

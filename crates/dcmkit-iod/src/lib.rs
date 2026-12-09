@@ -440,9 +440,10 @@ pub struct Attribute {
     /// The attribute's type: whether it is required, and whether it may be empty.
     pub kind: AttributeType,
     /// For type 1C and 2C, the condition under which the attribute is required, as the standard
-    /// words it in the attribute's description, e.g. `"Required if … is present."`. `None` for
-    /// the other types, and for the few conditional attributes whose condition the generator
-    /// could not find (listed in `UNPARSED.md`).
+    /// words it in the attribute's description, e.g. `"Required if … is present."`, or in other
+    /// words: `"Either one or both of … are required."`, `"Mutually exclusive with …"`, `"May be
+    /// present if …"`. `None` for the other types, and for a conditional attribute whose
+    /// condition the generator could not find (listed in `UNPARSED.md`; none in PS3.3 2026c).
     pub condition: Option<&'static str>,
     /// For a sequence, the rows that describe its items (the rows of the table with one more `>`
     /// than this one); empty otherwise.

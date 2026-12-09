@@ -226,13 +226,13 @@ fn every_module_of_every_iod_is_found_by_its_section() {
 }
 
 /// Every attribute of every module, through every inclusion, is well formed: a sequence by the
-/// dictionary wherever it has item rows, a condition on most conditional ones, and depths that
+/// dictionary wherever it has item rows, a condition on every conditional one, and depths that
 /// grow by at most one level at a time.
 #[test]
 fn every_module_flattens_to_well_formed_attributes() {
     // Covers: REQ-VAL-0001
     let mut seen = HashSet::new();
-    let (mut attributes, mut conditional, mut with_condition) = (0, 0, 0);
+    let mut attributes = 0;
     for module in iods().iter().flat_map(|iod| iod.modules).map(|m| m.module) {
         if !seen.insert(module.section) {
             continue;
@@ -259,8 +259,14 @@ fn every_module_flattens_to_well_formed_attributes() {
                 );
             }
             if attribute.kind.is_conditional() {
-                conditional += 1;
-                with_condition += usize::from(attribute.condition.is_some());
+                // Every 1C and 2C attribute of PS3.3 2026c has its condition: UNPARSED.md lists
+                // none whose condition the generator could not find.
+                assert!(
+                    attribute.condition.is_some(),
+                    "{}: {} has no condition",
+                    module.name,
+                    attribute.tag
+                );
             } else {
                 assert_eq!(
                     attribute.condition, None,
@@ -271,11 +277,6 @@ fn every_module_flattens_to_well_formed_attributes() {
         }
     }
     assert!(attributes > 10_000, "{attributes} attributes");
-    // UNPARSED.md lists the few conditions the generator could not find.
-    assert!(
-        with_condition * 100 >= conditional * 98,
-        "{with_condition} of {conditional}"
-    );
 }
 
 /// The content tree of a Structured Report includes itself (PS3.3 §C.17.3): flattening expands
