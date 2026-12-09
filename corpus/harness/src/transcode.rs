@@ -140,11 +140,10 @@ fn trip(
     }
     right_group_lengths(target, &there).map_err(|why| format!("there: {why}"))?;
 
-    let drops_vrs = source != TransferSyntax::ImplicitVrLittleEndian
-        && target == TransferSyntax::ImplicitVrLittleEndian;
+    let drops_vrs = source.is_explicit_vr() && !target.is_explicit_vr();
     let vrs = if drops_vrs {
         Vrs::LostToImplicit
-    } else if source == TransferSyntax::ImplicitVrLittleEndian {
+    } else if !source.is_explicit_vr() {
         Vrs::FromImplicit
     } else {
         Vrs::Same
