@@ -207,6 +207,16 @@ required, and one of the four is not required where the other three are absent. 
 Related General SOP Class UID in File (0004,151A) is not required of a record that references
 nothing; of one that does, it depends on the referenced file, and stays an unverified condition.
 
+In an RT Plan, Table Top Pitch Angle (300A,0140), Table Top Pitch Rotation Direction (300A,0142),
+Table Top Roll Angle (300A,0144) and Table Top Roll Rotation Direction (300A,0146) are required
+"if required by treatment delivery device" at the first control point of a beam, and at the others
+if they change during the beam (PS3.3 Table C.8-50). The device is not in the data set, but the
+beam's Control Point Sequence (300A,0111) is: an attribute present at one of its control points
+states that the device requires it, so it is required at the first; present at a subsequent one,
+it changes during the beam, and is required at every control point (PS3.3 §C.8.8.14.5). Absent
+from every subsequent control point, it is not required there; absent from all of them, it stays
+an unverified condition at the first.
+
 Macro inclusions read the same forms: "if and only if Value Type (0040,A040) is CODE." in the
 Document Content Macro of a Structured Report (PS3.3 Table C.17-5), the by-value inclusion of that
 macro in a content item (Table C.17-6), and "Required if Graphic Filled (0070,0024) equals Y."
