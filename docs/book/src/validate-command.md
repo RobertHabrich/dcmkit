@@ -109,20 +109,27 @@ dcmkit validate: private dictionary vendor.dic: line 12: unknown VR "QQ"
 A file may describe its own private data elements: the SOP Common Module has the Private Data
 Element Characteristics Sequence (0008,0300) for that (PS3.3 §C.12.1.1.7), an item per block,
 named by its group and Private Creator, with a definition per element of its VR, VM, keyword and
-name. The command reads it, and checks the private data elements it describes, at any depth of
-the data set, as those of a `--private-dictionary` file are. Where both describe an element, the
-`--private-dictionary` entry wins, as a whole. Private Data Element (0008,0308) is read as the
+name, and, for a sequence, its number of items. The command reads it, and checks the private
+data elements it describes, at any depth of the data set, as those of a `--private-dictionary`
+file are, and the number of items of a private sequence against its definition's Private Data
+Element Number of Items (0008,030B) (PS3.3 §C.12.1.1.7.2), as `V0207`, an error. Where both
+describe an element, the `--private-dictionary` entry wins, as a whole, and the number of items,
+which a `.dic` file does not give, is not checked. Private Data Element (0008,0308) is read as the
 element's offset within its block, the low byte of its tag. A definition the standard does not
 allow, such as one with an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or
-one that gives an element defined before another VR, VM or keyword, is reported as `V0206`, an
-error, at the attribute in error, and is not used:
+one that gives an element defined before another VR, VM, number of items or keyword, is
+reported as `V0206`, an error, at the attribute in error, and is not used; a Private Data Element
+Number of Items (0008,030B) that is wrong (absent for a sequence, of a form §C.12.1.1.7.2 does
+not give, or present for another VR) is reported as `V0206` too, and the definition used without
+it:
 
 ```text
   V0206 error (0008,0300)[0]/(0008,0310)[1]/(0008,030A): Private Data Element Value Representation (0008,030A) "QQ" is no VR: the definition is not used
 ```
 
 `--no-in-band-private-dictionary` turns this off: the file's (0008,0300) then describes nothing,
-and its definitions are not checked by `V0206` (the other rules check the sequence as any other).
+and its definitions are not checked by `V0206`, nor private sequences by `V0207` (the other rules
+check the sequence as any other).
 
 ## Files that cannot be read
 
