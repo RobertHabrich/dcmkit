@@ -200,6 +200,13 @@ attribute or module is reported with severity `Info`, as an unverified condition
 the attribute conditions and a third of the module conditions of the tables are of a form the
 validator reads; most others are prose ("Required if contrast media was used in this image.").
 
+A few texts are read as a whole. In a DICOMDIR, a Directory Record "references a SOP Instance"
+(PS3.3 Table F.3-3) when any of Referenced File ID (0004,1500) and Referenced SOP Class, SOP
+Instance and Transfer Syntax UID in File (0004,1510-1512) is present: each of the others is then
+required, and one of the four is not required where the other three are absent. Referenced
+Related General SOP Class UID in File (0004,151A) is not required of a record that references
+nothing; of one that does, it depends on the referenced file, and stays an unverified condition.
+
 Macro inclusions read the same forms: "if and only if Value Type (0040,A040) is CODE." in the
 Document Content Macro of a Structured Report (PS3.3 Table C.17-5), the by-value inclusion of that
 macro in a content item (Table C.17-6), and "Required if Graphic Filled (0070,0024) equals Y."

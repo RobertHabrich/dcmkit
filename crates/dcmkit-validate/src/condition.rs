@@ -295,9 +295,8 @@
 //!   the attribute is never required, and the condition never holds.
 //!
 //! The other conditions of other words stay unknown: "If required by treatment delivery device,
-//! shall be present for first Item of …" (Tables C.8-50, C.8-57), on the device, and "When the
-//! Directory Record does not reference any SOP Instance this Attribute shall not be present."
-//! (Table F.3-3), which says when the attribute is absent but not when it is required.
+//! shall be present for first Item of …" (Tables C.8-50, C.8-57), on the device. That of
+//! Referenced File ID (0004,1500) in Table F.3-3 is read by its text, below.
 //!
 //! # The conditions read by their text
 //! - The by-value condition of the Document Relationship Macro (PS3.3 Table C.17-6), "if the
@@ -310,6 +309,27 @@
 //!   encoded as metadata and compressed bulk pixel data. May be present otherwise.", holds by
 //!   **policy of this validator**: a data set validated here is a whole one, never the metadata
 //!   of a STOW-RS Request whose compressed bulk pixel data is apart (PS3.18 §10.5).
+//! - The conditions of the Directory Information Module on whether "the Directory Record
+//!   references a SOP Instance" (PS3.3 Table F.3-3, items of the Directory Record Sequence
+//!   (0004,1220)). A record references one when any of the attributes that say which it is,
+//!   Referenced File ID (0004,1500), Referenced SOP Class UID in File (0004,1510), Referenced SOP
+//!   Instance UID in File (0004,1511) and Referenced Transfer Syntax UID in File (0004,1512), is
+//!   present in its item, other than the attribute whose condition is evaluated
+//!   ([`Context::row`]):
+//!   - "Required if the Directory Record references a SOP Instance." (1510, 1511, 1512) and
+//!     "When the Directory Record does not reference any SOP Instance this Attribute shall not
+//!     be present." (1500), which as a Type 1C condition reads the same: on the row of one of the
+//!     four, the attribute is required when any of the three others is present, and not when
+//!     they are all absent;
+//!   - "Required if the Directory Record references a SOP Instance that encodes the Related
+//!     General SOP Class UID (0008,001A)." (Referenced Related General SOP Class UID in File
+//!     (0004,151A)): not required when the four are all absent; otherwise unknown, as what the
+//!     referenced instance encodes is in its file, not in the record.
+//!
+//!   As for "Either one or both of …" ([Conditions of other words](#conditions-of-other-words)),
+//!   an attribute of no level known makes it unknown ([Levels](#levels)), and so does a row not
+//!   known, or another row than the four for the first two texts and than (0004,151A) for the
+//!   last.
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
@@ -326,6 +346,30 @@ const BY_VALUE: &str = "if the Target Content Item is included by-value in the S
 const NOT_STOW_RS_METADATA: &str = "Required if the IOD is not being transferred in a STOW-RS \
                                     Request and is not encoded as metadata and compressed bulk \
                                     pixel data. May be present otherwise.";
+
+/// The conditions of Referenced SOP Class UID in File (0004,1510), Referenced SOP Instance UID in
+/// File (0004,1511) and Referenced Transfer Syntax UID in File (0004,1512) in PS3.3 Table F.3-3,
+/// as the tables have it.
+const REFERENCES_INSTANCE: &str = "Required if the Directory Record references a SOP Instance.";
+
+/// The condition of Referenced File ID (0004,1500) in PS3.3 Table F.3-3, as the tables have it.
+const REFERENCES_NO_INSTANCE: &str = "When the Directory Record does not reference any SOP \
+                                      Instance this Attribute shall not be present.";
+
+/// The condition of Referenced Related General SOP Class UID in File (0004,151A) in PS3.3 Table
+/// F.3-3, as the tables have it.
+const REFERENCES_RELATED_INSTANCE: &str = "Required if the Directory Record references a SOP \
+                                           Instance that encodes the Related General SOP Class \
+                                           UID (0008,001A).";
+
+/// The attributes of a Directory Record that say which SOP Instance it references (PS3.3 Table
+/// F.3-3): a record references one when any of them is present.
+const REFERENCE: [Tag; 4] = [
+    tags::REFERENCED_FILE_ID,
+    tags::REFERENCED_SOP_CLASS_UID_IN_FILE,
+    tags::REFERENCED_SOP_INSTANCE_UID_IN_FILE,
+    tags::REFERENCED_TRANSFER_SYNTAX_UID_IN_FILE,
+];
 
 /// How a condition may start.
 const LEADS: &[&str] = &[
@@ -747,6 +791,14 @@ enum Expression<'c> {
     /// "Mutually exclusive with <attribute>": does not hold when that attribute is present, and
     /// is unknown otherwise.
     ExclusiveWith(Tag),
+    /// "the Directory Record references a SOP Instance" ([The conditions read by their
+    /// text](self#the-conditions-read-by-their-text)), on the row of one of the attributes of
+    /// [`REFERENCE`]: one of the others is present.
+    ReferencesInstance,
+    /// "the Directory Record references a SOP Instance that encodes the Related General SOP
+    /// Class UID", on the row of Referenced Related General SOP Class UID in File (0004,151A):
+    /// false when no attribute of [`REFERENCE`] is present, and unknown otherwise.
+    ReferencesRelatedInstance,
     /// One clause.
     Clause(Subject<'c>, Test<'c>),
     /// A clause not read ([Clauses not read](self#clauses-not-read)): unknown.
@@ -906,6 +958,11 @@ impl Expression<'_> {
                 Truth::False => Truth::False,
                 Truth::True | Truth::Unknown => Truth::Unknown,
             },
+            Self::ReferencesInstance => match context.row {
+                Some(row) if REFERENCE.contains(&row) => references_instance(context, row),
+                _ => Truth::Unknown,
+            },
+            Self::ReferencesRelatedInstance => references_related_instance(context),
             Self::Unread => Truth::Unknown,
             Self::Item(of, place) => match context.item {
                 Some(item) if of.is_none_or(|sequence| sequence == item.sequence) => {
@@ -988,6 +1045,34 @@ fn absent_at_level(context: &Context<'_, '_>, tag: Tag) -> Truth {
         .map_or(Truth::Unknown, |level| {
             Test::Absent.evaluate(level, tag, Index::One)
         })
+}
+
+/// Whether the Directory Record of the item of the condition references a SOP Instance (PS3.3
+/// Table F.3-3): whether an attribute of [`REFERENCE`] other than `row`, the attribute whose
+/// condition it is, is present at the level of the condition; unknown where none is present and
+/// the level of one is not known.
+fn references_instance(context: &Context<'_, '_>, row: Tag) -> Truth {
+    REFERENCE
+        .iter()
+        .filter(|&&tag| tag != row)
+        .fold(Truth::False, |truth, &tag| {
+            truth.or(!absent_at_level(context, tag))
+        })
+}
+
+/// Whether the Directory Record of the item of the condition references a SOP Instance that
+/// encodes the Related General SOP Class UID (0008,001A), on the row of Referenced Related General
+/// SOP Class UID in File (0004,151A) (PS3.3 Table F.3-3): false where it references none, and
+/// otherwise unknown, as what the instance encodes is in its file. On another row, unknown.
+fn references_related_instance(context: &Context<'_, '_>) -> Truth {
+    let row = tags::REFERENCED_RELATED_GENERAL_SOP_CLASS_UID_IN_FILE;
+    if context.row != Some(row) {
+        return Truth::Unknown;
+    }
+    match references_instance(context, row) {
+        Truth::False => Truth::False,
+        Truth::True | Truth::Unknown => Truth::Unknown,
+    }
 }
 
 impl Test<'_> {
@@ -1088,6 +1173,18 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
             return Some(Condition {
                 expression: Expression::Always,
                 may_be_present_otherwise: true,
+            });
+        }
+        REFERENCES_INSTANCE | REFERENCES_NO_INSTANCE => {
+            return Some(Condition {
+                expression: Expression::ReferencesInstance,
+                may_be_present_otherwise: false,
+            });
+        }
+        REFERENCES_RELATED_INSTANCE => {
+            return Some(Condition {
+                expression: Expression::ReferencesRelatedInstance,
+                may_be_present_otherwise: false,
             });
         }
         _ => {}
@@ -4841,6 +4938,8 @@ mod tests {
                 | Expression::Never
                 | Expression::OneOrBoth(_)
                 | Expression::ExclusiveWith(_)
+                | Expression::ReferencesInstance
+                | Expression::ReferencesRelatedInstance
                 | Expression::Clause(..)
                 | Expression::Item(..) => false,
             }
@@ -4849,6 +4948,13 @@ mod tests {
         let conditions = table_conditions();
         assert!(conditions.contains(&("inclusion", BY_VALUE)));
         assert!(conditions.contains(&("inclusion", NOT_STOW_RS_METADATA)));
+        for text in [
+            REFERENCES_INSTANCE,
+            REFERENCES_NO_INSTANCE,
+            REFERENCES_RELATED_INSTANCE,
+        ] {
+            assert!(conditions.contains(&("attribute", text)), "{text}");
+        }
 
         let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
         for &(kind, condition) in &conditions {
@@ -4859,6 +4965,8 @@ mod tests {
                 Some(Expression::Never) => "never",
                 Some(Expression::OneOrBoth(_)) => "one or both",
                 Some(Expression::ExclusiveWith(_)) => "mutually exclusive",
+                Some(Expression::ReferencesInstance) => "references an instance",
+                Some(Expression::ReferencesRelatedInstance) => "references a related instance",
                 Some(Expression::Item(..)) => "item place",
                 Some(Expression::Clause(subject, test)) => clause(&subject, &test),
                 Some(expression @ Expression::All(_)) if partial(&expression) => "partly and",
@@ -4893,7 +5001,9 @@ mod tests {
             (("attribute", "one or both"), 1),
             (("attribute", "mutually exclusive"), 2),
             (("attribute", "never"), 2),
-            (("attribute", "unknown"), 480),
+            (("attribute", "references an instance"), 2),
+            (("attribute", "references a related instance"), 1),
+            (("attribute", "unknown"), 477),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -5432,18 +5542,154 @@ mod tests {
     #[test]
     fn the_other_conditions_of_other_words_stay_unknown() {
         // Covers: REQ-VAL-0003
-        // PS3.3 Tables C.8-50 and F.3-3.
-        for condition in [
-            "If required by treatment delivery device, shall be present for first Item of Control \
-             Point Sequence (300A,0111). If required by treatment delivery device and if Table \
-             Top Pitch Angle changes during Beam, shall be present in all subsequent Items of \
-             Control Point Sequence (300A,0111). See Section C.8.8.14.12 and Section \
-             C.8.8.14.13.",
-            "When the Directory Record does not reference any SOP Instance this Attribute shall \
-             not be present.",
+        // PS3.3 Table C.8-50.
+        let condition = "If required by treatment delivery device, shall be present for first \
+                         Item of Control Point Sequence (300A,0111). If required by treatment \
+                         delivery device and if Table Top Pitch Angle changes during Beam, shall \
+                         be present in all subsequent Items of Control Point Sequence \
+                         (300A,0111). See Section C.8.8.14.12 and Section C.8.8.14.13.";
+        assert_eq!(read(condition), None, "{condition}");
+        assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+    }
+
+    /// A Directory Record item with the attributes `present` of [`REFERENCE`], each with a value.
+    fn record(present: &[Tag]) -> Dataset<'static> {
+        dataset(
+            &present
+                .iter()
+                .map(|&tag| -> (Tag, Vr, &[u8]) {
+                    if tag == tags::REFERENCED_FILE_ID {
+                        (tag, Vr::Cs, b"DIR\\IM1 ")
+                    } else {
+                        (tag, Vr::Ui, b"1.2.3\0")
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn a_reference_attribute_of_a_directory_record_is_required_when_another_is_present() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table F.3-3: Referenced File ID and Referenced SOP Class, SOP Instance and
+        // Transfer Syntax UID in File.
+        let level = [
+            REFERENCE.as_slice(),
+            &[tags::REFERENCED_RELATED_GENERAL_SOP_CLASS_UID_IN_FILE],
+        ]
+        .concat();
+        for (condition, rows) in [
+            (REFERENCES_NO_INSTANCE, &REFERENCE[..1]),
+            (REFERENCES_INSTANCE, &REFERENCE[1..]),
         ] {
-            assert_eq!(read(condition), None, "{condition}");
-            assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+            for &row in rows {
+                // None present: the record references no instance.
+                assert_eq!(
+                    on_row(condition, &record(&[]), Some(row), &level),
+                    Truth::False,
+                    "{row}"
+                );
+                // The row's own attribute alone is no reference.
+                assert_eq!(
+                    on_row(condition, &record(&[row]), Some(row), &level),
+                    Truth::False,
+                    "{row}"
+                );
+                // Each other one present: it references one.
+                for &other in REFERENCE.iter().filter(|&&tag| tag != row) {
+                    assert_eq!(
+                        on_row(condition, &record(&[other]), Some(row), &level),
+                        Truth::True,
+                        "{row} {other}"
+                    );
+                }
+                assert_eq!(
+                    on_row(condition, &record(&REFERENCE), Some(row), &level),
+                    Truth::True,
+                    "{row}"
+                );
+                // Others absent, of no level known: unknown; one present decides.
+                assert_eq!(
+                    on_row(condition, &record(&[]), Some(row), &[row]),
+                    Truth::Unknown,
+                    "{row}"
+                );
+                let other = REFERENCE.iter().copied().find(|&tag| tag != row);
+                let known = [row, other.unwrap_or(row)];
+                assert_eq!(
+                    on_row(condition, &record(&known), Some(row), &known),
+                    Truth::True,
+                    "{row}"
+                );
+            }
+            // A row not of the four, or no row: unknown.
+            for row in [
+                Some(tags::REFERENCED_RELATED_GENERAL_SOP_CLASS_UID_IN_FILE),
+                Some(tags::DIRECTORY_RECORD_TYPE),
+                None,
+            ] {
+                assert_eq!(
+                    on_row(condition, &record(&[]), row, &level),
+                    Truth::Unknown,
+                    "{row:?}"
+                );
+            }
+            assert_eq!(evaluate(condition, &record(&REFERENCE)), Truth::Unknown);
+        }
+    }
+
+    #[test]
+    fn a_related_general_sop_class_is_not_required_of_a_record_that_references_nothing() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table F.3-3, Referenced Related General SOP Class UID in File.
+        let condition = REFERENCES_RELATED_INSTANCE;
+        let row = tags::REFERENCED_RELATED_GENERAL_SOP_CLASS_UID_IN_FILE;
+        let level = [REFERENCE.as_slice(), &[row]].concat();
+        assert_eq!(
+            on_row(condition, &record(&[]), Some(row), &level),
+            Truth::False
+        );
+        // A reference: whether the instance encodes (0008,001A) is in its file.
+        for other in REFERENCE {
+            assert_eq!(
+                on_row(condition, &record(&[other]), Some(row), &level),
+                Truth::Unknown,
+                "{other}"
+            );
+        }
+        // Of no level known, on another row or none: unknown.
+        assert_eq!(
+            on_row(condition, &record(&[]), Some(row), &[row]),
+            Truth::Unknown
+        );
+        for row in [Some(tags::REFERENCED_FILE_ID), None] {
+            assert_eq!(
+                on_row(condition, &record(&[]), row, &level),
+                Truth::Unknown,
+                "{row:?}"
+            );
+        }
+        assert_eq!(evaluate(condition, &record(&[])), Truth::Unknown);
+    }
+
+    #[test]
+    fn the_directory_record_conditions_are_read_word_for_word() {
+        // Covers: REQ-VAL-0003
+        for condition in [
+            "Required if the Directory Record references a SOP Instance",
+            "Required if the Directory Record references an Instance.",
+            "When the Directory Record does not reference any SOP Instance this Attribute may \
+             be present.",
+            "Required if the Directory Record references a SOP Instance that encodes Image Type \
+             (0008,0008).",
+        ] {
+            assert!(
+                read(condition).is_none_or(|read| !matches!(
+                    read.expression,
+                    Expression::ReferencesInstance | Expression::ReferencesRelatedInstance
+                )),
+                "{condition}"
+            );
         }
     }
 }
