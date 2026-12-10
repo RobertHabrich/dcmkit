@@ -246,6 +246,7 @@ items included, against the data dictionary of PS3.6, whatever the IOD lists:
 | `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US |
 | `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows; its value is not checked further |
 | `V0205` | `Warning` | the VR or the VM of a retired element differs from the dictionary's; it takes the place of `V0201` and `V0202` for them. PS3.6 §6 gives the VR and VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that to every retired element is a policy of the validator, not the standard's |
+| `V0206` | `Error` | a definition of the data set's Private Data Element Characteristics Sequence (0008,0300) that the standard does not allow (PS3.3 §C.12.1.1.7): a group that is not private, an element number above FF, an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or a second definition of the same element that differs from the first in its VR, VM or keyword (one that differs in its name alone is no conflict, the first kept). It is not used |
 
 A Group Length (gggg,0000) is checked as UL and a Private Creator (gggg,0010-00FF) as LO, each
 with one value; UN is a `V0201` for a Private Creator and in the File Meta Information, where
@@ -255,7 +256,14 @@ block in the same data set or item, and then as standard ones; without it, or wh
 know an element, they are not checked, nor are standard tags the dictionary does not know. A
 private dictionary is any implementation of `dcmkit::dictionary::PrivateDictionary`;
 `DicPrivateDictionary` reads one from text in DCMTK's dictionary format (`.dic`), which
-[`dcmkit validate --private-dictionary`](validate-command.md#private-dictionaries) takes. The
+[`dcmkit validate --private-dictionary`](validate-command.md#private-dictionaries) takes. A data
+set may also describe its private data elements itself, in the Private Data Element
+Characteristics Sequence (0008,0300) of the SOP Common Module (PS3.3 §C.12.1.1.7): the validator
+reads its top-level one as a private dictionary, `dcmkit::object::InBandPrivateDictionary`, and
+checks with it the private data elements at any depth, unless
+`ValidateOptions::with_in_band_private_dictionary(false)` turns that off. A given private
+dictionary wins: the data set's own is looked up only for an element the given one has no entry
+for. The
 values of text are counted under the Specific Character Set in effect,
 so that a backslash byte inside a two-byte character of ISO 2022 or GB18030 is no delimiter; an
 empty value has no VM to check, that being the business of the presence rules. In a data set read

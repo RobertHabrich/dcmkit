@@ -194,6 +194,20 @@ pub enum Rule {
     /// editions, which may not follow them. That this validator extends the leniency to every
     /// retired entry is its policy, not the standard's.
     RetiredMismatch = 205,
+    /// A definition of the Private Data Element Characteristics Sequence (0008,0300) that the
+    /// standard does not allow (PS3.3 §C.12.1.1.7), and which so is not used to check the
+    /// private data elements it describes
+    /// ([`in_band_private_dictionary`](crate::ValidateOptions::in_band_private_dictionary)):
+    /// a Private Group Reference (0008,0301) that is no group of private data elements, a Private
+    /// Data Element (0008,0308) above FF, a Private Data Element Value Representation (0008,030A)
+    /// that is no VR, a Private Data Element Value Multiplicity (0008,0309) of no form
+    /// §C.12.1.1.7.1 gives (more than three values, a single 0, a stride of 0, a maximum below the
+    /// minimum, or other than 1 for a sequence), or a second definition of the same creator,
+    /// group and element that differs from the first in its VR, VM or keyword (a name differing
+    /// alone keeps the first). A definition with a Type 1 attribute
+    /// absent or empty is not used either, but is not reported here: the presence rules report
+    /// that. See [`dcmkit_object::PrivateDefinitionError`].
+    UnusablePrivateDefinition = 206,
 
     /// A value is longer than its VR allows (PS3.5 §6.2, Table 6.2-1): in bytes, AE 16, AS 4,
     /// CS 16, DA 8, DS 16, DT 26, IS 12, TM 14, UI 64; in characters, decoded under the
@@ -263,6 +277,7 @@ impl Rule {
         Self::LengthNotMultiple,
         Self::KnownTagAsUn,
         Self::RetiredMismatch,
+        Self::UnusablePrivateDefinition,
         Self::ValueTooLong,
         Self::InvalidCharacter,
         Self::MalformedValue,
@@ -308,6 +323,7 @@ impl Rule {
             Self::VmMismatch => "PS3.5 §6.4",
             Self::KnownTagAsUn => "PS3.5 §6.2.2",
             Self::RetiredMismatch => "PS3.6 §6",
+            Self::UnusablePrivateDefinition => "PS3.3 §C.12.1.1.7",
             Self::InvalidCharacter => "PS3.5 §6.2, §6.1.2",
             Self::MalformedValue => "PS3.5 §6.2, §9.1",
             Self::ValueNotChecked => "PS3.5 §6.1.2",
@@ -337,6 +353,7 @@ impl Rule {
             Self::LengthNotMultiple => Severity::Error,
             Self::KnownTagAsUn => Severity::Info,
             Self::RetiredMismatch => Severity::Warning,
+            Self::UnusablePrivateDefinition => Severity::Error,
             Self::ValueTooLong => Severity::Error,
             Self::InvalidCharacter => Severity::Error,
             Self::MalformedValue => Severity::Error,
@@ -608,6 +625,7 @@ mod tests {
             (Rule::LengthNotMultiple, 203),
             (Rule::KnownTagAsUn, 204),
             (Rule::RetiredMismatch, 205),
+            (Rule::UnusablePrivateDefinition, 206),
             (Rule::ValueTooLong, 301),
             (Rule::InvalidCharacter, 302),
             (Rule::MalformedValue, 303),

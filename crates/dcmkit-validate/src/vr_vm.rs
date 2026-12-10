@@ -10,8 +10,15 @@
 //!
 //! Any other private data element, and a standard tag the dictionary does not know, is not
 //! checked: there is nothing to check it against, unless a [private
-//! dictionary](crate::ValidateOptions::with_private_dictionary) is given. A dictionary entry
-//! without a VR (or without a VM) has that half skipped.
+//! dictionary](crate::ValidateOptions::with_private_dictionary) is given or the data set
+//! describes its private data elements itself, in a Private Data Element Characteristics
+//! Sequence (0008,0300) at its top level (PS3.3 §C.12.1.1.7), which is read as an
+//! [`InBandPrivateDictionary`] unless
+//! [`in_band_private_dictionary`](crate::ValidateOptions::in_band_private_dictionary) is off. The
+//! given dictionary wins: an element is looked up in the data set's own only where the given one
+//! has no entry, and a whole entry comes from one of them. The definitions of (0008,0300) the
+//! standard does not allow are reported first, as [`Rule::UnusablePrivateDefinition`], and not
+//! used. A dictionary entry without a VR (or without a VM) has that half skipped.
 //!
 //! With a private dictionary, a private data element `(gggg,xxyy)` in a reservable block (PS3.5
 //! §7.8.1) is looked up by the value of the Private Creator `(gggg,00xx)` of the same data set or
@@ -62,7 +69,8 @@
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{Entry, PrivateDictionary, Vm};
 use dcmkit_object::{
-    DataElement, Dataset, SpecificCharacterSet, Value, split_values, trim_padding,
+    DataElement, Dataset, InBandPrivateDictionary, SpecificCharacterSet, Value, split_values,
+    trim_padding,
 };
 
 use crate::collect::Collector;
@@ -142,11 +150,17 @@ fn expected(tag: Tag) -> Option<Expected<'static>> {
     })
 }
 
-/// What the private data element `tag` of `dataset` is checked against, by `dictionary`: `None`
-/// where `tag` is no private data element in a reservable block, its Private Creator is absent
-/// or unreadable, or the dictionary does not know it.
+/// The source of an entry of the data set's own Private Data Element Characteristics Sequence,
+/// for the messages.
+const IN_BAND: &str = "the Private Data Element Characteristics Sequence (0008,0300)";
+
+/// What the private data element `tag` of `dataset` is checked against, by `given`, the private
+/// dictionary the options give, or where it has no entry for it, by `in_band`, the data set's
+/// own: `None` where `tag` is no private data element in a reservable block, its Private
+/// Creator is absent or unreadable, or neither dictionary knows it.
 fn private_expected<'e>(
-    dictionary: &'e dyn PrivateDictionary,
+    given: Option<&'e dyn PrivateDictionary>,
+    in_band: Option<&'e InBandPrivateDictionary>,
     dataset: &Dataset<'_>,
     tag: Tag,
 ) -> Option<Expected<'e>> {
@@ -159,7 +173,11 @@ fn private_expected<'e>(
     if creator.is_empty() || creator.contains('\\') {
         return None;
     }
-    let entry = dictionary.get_tag(creator, tag)?;
+    // A whole entry from one dictionary: the given one wins.
+    let (entry, source) = match given.and_then(|given| given.get_tag(creator, tag)) {
+        Some(entry) => (entry, "the private dictionary"),
+        None => (in_band?.get_tag(creator, tag)?, IN_BAND),
+    };
     Some(Expected {
         name: if entry.name.is_empty() {
             entry.keyword
@@ -168,7 +186,7 @@ fn private_expected<'e>(
         },
         vrs: entry.vrs,
         vm: entry.vm,
-        source: "the private dictionary",
+        source,
         un_allowed: true,
         retired: false,
         private: true,
@@ -178,8 +196,28 @@ fn private_expected<'e>(
 /// Collects the findings about VRs and VMs in `dataset`, nested items included, until `found`
 /// is full.
 pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
+    let in_band = found
+        .in_band_private_dictionary()
+        .then(|| InBandPrivateDictionary::from_dataset(dataset));
+    if let Some(in_band) = &in_band {
+        for problem in in_band.problems() {
+            let (items, tag) = problem.path();
+            let path: TagPath = items
+                .into_iter()
+                .map(|(sequence, index)| PathStep::item(sequence, index))
+                .chain(std::iter::once(PathStep::element(tag)))
+                .collect();
+            let message = format!("{}: the definition is not used", problem.error);
+            found.push(Finding::new(Rule::UnusablePrivateDefinition, path, message));
+            if found.is_truncated() {
+                return;
+            }
+        }
+    }
+    let in_band = in_band.as_ref().filter(|in_band| !in_band.is_empty());
     let mut walk = Walk {
         private: found.private_dictionary(),
+        in_band,
         explicit_vr: found.is_explicit_vr(),
         found,
         path: Vec::new(),
@@ -188,10 +226,13 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
 }
 
 /// The walk over a data set's tree of items.
-struct Walk<'f, 'c> {
+struct Walk<'f, 'c, 'i> {
     found: &'f mut Collector<'c>,
     /// The private dictionary to check private elements against, if any.
     private: Option<&'c dyn PrivateDictionary>,
+    /// The data set's own private dictionary, from its (0008,0300), if it is read and not empty:
+    /// looked up where `private` has no entry.
+    in_band: Option<&'i InBandPrivateDictionary>,
     /// Whether the data set is known to be encoded with explicit VRs: a private element encoded
     /// as UN is then checked.
     explicit_vr: bool,
@@ -199,7 +240,7 @@ struct Walk<'f, 'c> {
     path: Vec<PathStep>,
 }
 
-impl Walk<'_, '_> {
+impl Walk<'_, '_, '_> {
     /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
     fn dataset(&mut self, dataset: &Dataset<'_>) {
         let charset = dataset.character_set();
@@ -243,8 +284,10 @@ impl Walk<'_, '_> {
         charset: SpecificCharacterSet,
     ) {
         let expected = expected(element.tag).or_else(|| {
-            let dictionary = self.private?;
-            private_expected(dictionary, dataset, element.tag)
+            if self.private.is_none() && self.in_band.is_none() {
+                return None;
+            }
+            private_expected(self.private, self.in_band, dataset, element.tag)
         });
         let Some(expected) = expected else {
             return;
