@@ -8,12 +8,15 @@
 //!
 //! The text comes from a [`Source`]: [`Slice`], a `&str` held whole, from which strings and numbers
 //! are borrowed, or [`Stream`], an [`io::Read`] read through a buffer of a fixed size, from which
-//! they are copied, one at a time. Both are read by the same code, so that they fail alike; the
-//! line and column of an error are counted as the text is read.
+//! they are copied, one at a time. Both are read by the same code, so that they fail alike, but
+//! for the text of a string, which each source scans its own way ([`Source::plain`]); the line and
+//! column of an error are counted as the text is read. A string or number the decoder does not
+//! keep, such as a key, is [lent](Reader::string_in) to it rather than copied out of a [`Slice`].
 //!
 //! Input is untrusted: every defect is a [`SyntaxError`] at a line and column, never a panic. The
 //! bytes are checked to be UTF-8 as they are read (RFC 8259 §8.1; RFC 3629 §4), which those of a
-//! [`Slice`] always are, and those of a [`Stream`] need not be.
+//! [`Slice`] always are, and those of a [`Stream`] need not be: the text of a string once, as it
+//! is scanned, and the rest a character at a time, where it is not ASCII.
 
 use std::borrow::Cow;
 use std::io::{self, Read};
@@ -45,15 +48,12 @@ const fn error_at(at: Position, reason: SyntaxError) -> DecodeError {
 
 /// Where the bytes of the text come from.
 ///
-/// Besides reading on, a source keeps two kinds of text it has read: a *token*, the text of one
-/// string or number, and a *capture*, a whole value, which it can [replay](Self::replay) — read
-/// again, before going on where it was.
+/// Besides reading on, a source scans the text of strings, and keeps two kinds of text it has
+/// read: a *token*, the text of a number, and a *capture*, a whole value, which it can
+/// [replay](Self::replay) — read again, before going on where it was.
 pub(super) trait Source<'t> {
     /// A captured value, to replay.
     type Captured;
-
-    /// Whether the bytes are known to be UTF-8, as those of a `&str` are, and need no check.
-    const VALIDATED: bool;
 
     /// The unread bytes at hand, reading more if none are; empty only at the end of the text (or
     /// of the replayed value).
@@ -66,12 +66,25 @@ pub(super) trait Source<'t> {
     /// before anything is read.
     fn starts_with(&mut self, prefix: &[u8]) -> Result<bool, DecodeError>;
 
+    /// Reads the text of a string up to its closing quote or its next escape, which it returns
+    /// and leaves unread, handing the text to `sink` in pieces of whole characters and moving
+    /// `at` past them. It fails at a control character, which must be escaped (RFC 8259 §7), at
+    /// bytes that are not UTF-8, and at the end of the text.
+    fn plain(&mut self, at: &mut Position, sink: &mut impl FnMut(&str)) -> Result<u8, DecodeError>;
+
+    /// What [`plain`](Self::plain) reads, as one piece borrowed from the text, if the source
+    /// holds it whole; `None`, having read nothing, if it does not.
+    fn lend_plain(&mut self, at: &mut Position) -> Result<Option<(&'t str, u8)>, DecodeError>;
+
     /// Starts a token at the current position.
     fn begin_token(&mut self);
 
-    /// The text consumed since [`begin_token`](Self::begin_token), or `None` if it is not UTF-8,
-    /// which the reader checks it is.
+    /// The text consumed since [`begin_token`](Self::begin_token), or `None` if it is not UTF-8.
     fn end_token(&mut self) -> Option<Cow<'t, str>>;
+
+    /// What `f` makes of the text consumed since [`begin_token`](Self::begin_token), lent for
+    /// the call, or `None` if it is not UTF-8.
+    fn end_token_with<R>(&mut self, f: impl FnOnce(&str) -> R) -> Option<R>;
 
     /// Starts a capture at the current position.
     fn begin_capture(&mut self);
@@ -113,8 +126,6 @@ impl<'t> Slice<'t> {
 impl<'t> Source<'t> for Slice<'t> {
     type Captured = usize;
 
-    const VALIDATED: bool = true;
-
     fn fill(&mut self) -> Result<&[u8], DecodeError> {
         Ok(self.text.as_bytes().get(self.pos..).unwrap_or_default())
     }
@@ -127,12 +138,39 @@ impl<'t> Source<'t> for Slice<'t> {
         Ok(self.fill()?.starts_with(prefix))
     }
 
+    fn plain(&mut self, at: &mut Position, sink: &mut impl FnMut(&str)) -> Result<u8, DecodeError> {
+        let (run, stop) = self
+            .lend_plain(at)?
+            .ok_or_else(|| error_at(*at, SyntaxError::InvalidUtf8))?;
+        sink(run);
+        Ok(stop)
+    }
+
+    fn lend_plain(&mut self, at: &mut Position) -> Result<Option<(&'t str, u8)>, DecodeError> {
+        // UTF-8 already: the run ends at the first quote, reverse solidus or control character,
+        // which are ASCII, and so on a character boundary.
+        let rest = self.text.get(self.pos..).unwrap_or_default();
+        let end = stop_at(rest.as_bytes());
+        let run = rest.get(..end.unwrap_or(rest.len())).unwrap_or_default();
+        at.column += characters(run);
+        self.pos += run.len();
+        match end.and_then(|end| rest.as_bytes().get(end)) {
+            Some(&stop @ (b'"' | b'\\')) => Ok(Some((run, stop))),
+            Some(_) => Err(error_at(*at, SyntaxError::ControlCharacter)),
+            None => Err(error_at(*at, SyntaxError::UnexpectedEnd)),
+        }
+    }
+
     fn begin_token(&mut self) {
         self.token = self.pos;
     }
 
     fn end_token(&mut self) -> Option<Cow<'t, str>> {
         self.text.get(self.token..self.pos).map(Cow::Borrowed)
+    }
+
+    fn end_token_with<R>(&mut self, f: impl FnOnce(&str) -> R) -> Option<R> {
+        self.text.get(self.token..self.pos).map(f)
     }
 
     fn begin_capture(&mut self) {
@@ -275,8 +313,6 @@ impl<'a> Stream<'a> {
 impl<'t> Source<'t> for Stream<'_> {
     type Captured = Replay;
 
-    const VALIDATED: bool = false;
-
     fn fill(&mut self) -> Result<&[u8], DecodeError> {
         if self.replays.is_empty() {
             if self.start == self.end && !self.eof {
@@ -310,6 +346,77 @@ impl<'t> Source<'t> for Stream<'_> {
             .is_some_and(|unread| unread.starts_with(prefix)))
     }
 
+    fn plain(&mut self, at: &mut Position, sink: &mut impl FnMut(&str)) -> Result<u8, DecodeError> {
+        // A character the bytes at hand end within, completed from the next ones.
+        let mut carried = Carried::default();
+        loop {
+            let chunk = self.fill()?;
+            if carried.utf8.pending() {
+                // The column only moves past a character once it is complete, so `at` is where
+                // an incomplete one starts.
+                let Some(&byte) = chunk.first() else {
+                    return Err(error_at(*at, SyntaxError::InvalidUtf8));
+                };
+                self.consume(1);
+                match carried.push(byte) {
+                    Step::Char => {
+                        let text = carried.text();
+                        sink(text.ok_or_else(|| error_at(*at, SyntaxError::InvalidUtf8))?);
+                        at.column += 1;
+                        carried = Carried::default();
+                    }
+                    Step::More => {}
+                    Step::Invalid => return Err(error_at(*at, SyntaxError::InvalidUtf8)),
+                }
+                continue;
+            }
+            if chunk.is_empty() {
+                return Err(error_at(*at, SyntaxError::UnexpectedEnd));
+            }
+            // A quote, a reverse solidus or a control character is never a byte of a character
+            // of more than one, so the run before the first is checked whole.
+            let end = stop_at(chunk);
+            let stop = end.and_then(|end| chunk.get(end)).copied();
+            let run = chunk.get(..end.unwrap_or(chunk.len())).unwrap_or_default();
+            let (valid, rest) = match std::str::from_utf8(run) {
+                Ok(text) => (text, None),
+                Err(error) => {
+                    let (valid, rest) = run.split_at(error.valid_up_to());
+                    // A character cut short by the end of the bytes at hand, not by a stop,
+                    // is carried to the next fill, which may complete it.
+                    let cut = error.error_len().is_none() && stop.is_none();
+                    let text = std::str::from_utf8(valid).unwrap_or_default();
+                    (text, Some(cut.then_some(rest)))
+                }
+            };
+            at.column += characters(valid);
+            sink(valid);
+            let n = valid.len();
+            match rest {
+                Some(Some(rest)) => {
+                    for &byte in rest {
+                        carried.push(byte);
+                    }
+                    let n = run.len();
+                    self.consume(n);
+                    continue;
+                }
+                Some(None) => return Err(error_at(*at, SyntaxError::InvalidUtf8)),
+                None => {}
+            }
+            self.consume(n);
+            match stop {
+                Some(byte @ (b'"' | b'\\')) => return Ok(byte),
+                Some(_) => return Err(error_at(*at, SyntaxError::ControlCharacter)),
+                None => {}
+            }
+        }
+    }
+
+    fn lend_plain(&mut self, _at: &mut Position) -> Result<Option<(&'t str, u8)>, DecodeError> {
+        Ok(None)
+    }
+
     fn begin_token(&mut self) {
         self.token = Some(self.mark());
     }
@@ -317,6 +424,19 @@ impl<'t> Source<'t> for Stream<'_> {
     fn end_token(&mut self) -> Option<Cow<'t, str>> {
         let mark = self.token.take()?;
         String::from_utf8(self.marked(mark)).ok().map(Cow::Owned)
+    }
+
+    fn end_token_with<R>(&mut self, f: impl FnOnce(&str) -> R) -> Option<R> {
+        let mark = self.token.take()?;
+        if mark.spilled.is_empty() && mark.depth == self.replays.len() {
+            // All of it is at hand, and lent rather than copied.
+            let bytes = match self.replays.last() {
+                Some(top) => top.bytes.get(mark.start..top.pos),
+                None => self.buffer.get(mark.start..self.start),
+            };
+            return std::str::from_utf8(bytes.unwrap_or_default()).ok().map(f);
+        }
+        std::str::from_utf8(&self.marked(mark)).ok().map(f)
     }
 
     fn begin_capture(&mut self) {
@@ -414,6 +534,51 @@ impl Utf8 {
     }
 }
 
+/// A character of a string read a byte at a time, as the end of the bytes at hand splits it.
+#[derive(Default)]
+struct Carried {
+    utf8: Utf8,
+    bytes: [u8; 4],
+    length: usize,
+}
+
+impl Carried {
+    /// Takes the next byte of the character.
+    fn push(&mut self, byte: u8) -> Step {
+        if let Some(slot) = self.bytes.get_mut(self.length) {
+            *slot = byte;
+            self.length += 1;
+        }
+        self.utf8.step(byte)
+    }
+
+    /// The character, once [`push`](Self::push) has said it is complete.
+    fn text(&self) -> Option<&str> {
+        std::str::from_utf8(self.bytes.get(..self.length)?).ok()
+    }
+}
+
+/// Whether `byte` ends the plain text of a string: a quote, a reverse solidus, or a control
+/// character, which must be escaped (RFC 8259 §7).
+const fn is_stop(byte: u8) -> bool {
+    byte == b'"' || byte == b'\\' || byte < 0x20
+}
+
+/// The offset of the first byte of `bytes` that [ends the plain text](is_stop) of a string.
+fn stop_at(bytes: &[u8]) -> Option<usize> {
+    bytes.iter().position(|&byte| is_stop(byte))
+}
+
+/// The number of characters of `text`, by which the column moves past it.
+fn characters(text: &str) -> usize {
+    // Most often all of them ASCII, which is quicker to check than to count.
+    if text.is_ascii() {
+        text.len()
+    } else {
+        text.chars().count()
+    }
+}
+
 /// The reading of JSON text from a [`Source`].
 pub(super) struct Reader<S> {
     source: S,
@@ -421,6 +586,8 @@ pub(super) struct Reader<S> {
     at: Position,
     /// Where to go back to after each replay, innermost last.
     resume: Vec<Position>,
+    /// The text of the last string [lent](Self::string_in) that was not lent from the source.
+    scratch: String,
 }
 
 impl<'t, S: Source<'t>> Reader<S> {
@@ -436,6 +603,7 @@ impl<'t, S: Source<'t>> Reader<S> {
             source,
             at,
             resume: Vec::new(),
+            scratch: String::new(),
         })
     }
 
@@ -553,13 +721,15 @@ impl<'t, S: Source<'t>> Reader<S> {
         Ok(self.at)
     }
 
-    /// Reads up to the value of the next member of an object, returning its name and the place
-    /// of the name's opening quote, or reads the closing `}` and returns `None`. `first` is `true`
-    /// before the first member, and is cleared.
-    pub(super) fn next_key(
+    /// Reads up to the value of the next member of an object, returning what `name` makes of its
+    /// name, [lent](Self::string_in) for the call, and the place of the name's opening quote, or
+    /// reads the closing `}` and returns `None`. `first` is `true` before the first member, and
+    /// is cleared.
+    pub(super) fn next_key<R>(
         &mut self,
         first: &mut bool,
-    ) -> Result<Option<(Cow<'t, str>, Position)>, DecodeError> {
+        name: impl FnOnce(&str) -> R,
+    ) -> Result<Option<(R, Position)>, DecodeError> {
         self.skip_whitespace()?;
         match self.byte()? {
             Some(b'}') => {
@@ -576,7 +746,7 @@ impl<'t, S: Source<'t>> Reader<S> {
             return Err(self.unexpected());
         }
         let at = self.at;
-        let key = self.string()?;
+        let key = self.string_in(name)?;
         self.expect(b':')?;
         Ok(Some((key, at)))
     }
@@ -606,110 +776,79 @@ impl<'t, S: Source<'t>> Reader<S> {
     /// Reads a string (RFC 8259 §7), borrowed from a [`Slice`] unless it has escapes.
     pub(super) fn string(&mut self) -> Result<Cow<'t, str>, DecodeError> {
         self.expect(b'"')?;
-        let start = self.at;
-        let not_utf8 = || error_at(start, SyntaxError::InvalidUtf8);
-        self.source.begin_token();
-        let stop = self.plain(&mut |_| {})?;
-        let run = self.source.end_token().ok_or_else(not_utf8)?;
-        if stop == b'"' {
-            self.bump();
-            return Ok(run);
-        }
-        let mut text = run.into_owned().into_bytes();
-        loop {
-            let c = self.escape()?;
-            text.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
-            if self.plain(&mut |run| text.extend_from_slice(run))? == b'"' {
+        let mut text = String::new();
+        if let Some((run, stop)) = self.source.lend_plain(&mut self.at)? {
+            if stop == b'"' {
                 self.bump();
-                return String::from_utf8(text)
-                    .map(Cow::Owned)
-                    .map_err(|_| not_utf8());
+                return Ok(Cow::Borrowed(run));
+            }
+            text.push_str(run);
+        } else if self.plain_into(&mut text)? == b'"' {
+            self.bump();
+            return Ok(Cow::Owned(text));
+        }
+        self.escaped(&mut text)?;
+        Ok(Cow::Owned(text))
+    }
+
+    /// Reads a string (RFC 8259 §7) as [`string`](Self::string) does, and returns what `f` makes
+    /// of it, lent for the call: a string not to keep, such as a key, is not copied out of a
+    /// [`Slice`], and only into a buffer the reader keeps out of a [`Stream`].
+    pub(super) fn string_in<R>(&mut self, f: impl FnOnce(&str) -> R) -> Result<R, DecodeError> {
+        self.expect(b'"')?;
+        let mut text = std::mem::take(&mut self.scratch);
+        text.clear();
+        if let Some((run, stop)) = self.source.lend_plain(&mut self.at)? {
+            if stop == b'"' {
+                self.bump();
+                self.scratch = text;
+                return Ok(f(run));
+            }
+            text.push_str(run);
+            self.escaped(&mut text)?;
+        } else if self.plain_into(&mut text)? == b'"' {
+            self.bump();
+        } else {
+            self.escaped(&mut text)?;
+        }
+        let made = f(&text);
+        self.scratch = text;
+        Ok(made)
+    }
+
+    /// Reads the text of a string up to its closing quote or next escape, which it returns and
+    /// leaves unread, appending it to `text`.
+    fn plain_into(&mut self, text: &mut String) -> Result<u8, DecodeError> {
+        self.source
+            .plain(&mut self.at, &mut |piece| text.push_str(piece))
+    }
+
+    /// Reads the rest of a string from an escape, which comes next, appending its text to
+    /// `text`, escapes decoded, and reads its closing quote.
+    fn escaped(&mut self, text: &mut String) -> Result<(), DecodeError> {
+        loop {
+            text.push(self.escape()?);
+            if self.plain_into(text)? == b'"' {
+                self.bump();
+                return Ok(());
             }
         }
     }
 
     /// Reads a string (RFC 8259 §7) without holding it: `sink` gets its text, escapes decoded,
-    /// in pieces as they are read, which need not end on a character boundary.
+    /// in pieces as they are read.
     pub(super) fn string_with(&mut self, sink: &mut impl FnMut(&[u8])) -> Result<(), DecodeError> {
         self.expect(b'"')?;
-        while self.plain(sink)? == b'\\' {
+        while self
+            .source
+            .plain(&mut self.at, &mut |piece| sink(piece.as_bytes()))?
+            == b'\\'
+        {
             let c = self.escape()?;
             sink(c.encode_utf8(&mut [0; 4]).as_bytes());
         }
         self.bump();
         Ok(())
-    }
-
-    /// Reads the text of a string up to its closing quote or its next escape, which it returns
-    /// and leaves unread, handing the text to `sink` in pieces. It fails at a control character,
-    /// which must be escaped (§7), at bytes that are not UTF-8, and at the end of the text.
-    fn plain(&mut self, sink: &mut impl FnMut(&[u8])) -> Result<u8, DecodeError> {
-        let mut utf8 = Utf8::default();
-        loop {
-            let chunk = self.source.fill()?;
-            if chunk.is_empty() {
-                // The column only moves past a character once it is complete, so `at` is where
-                // an incomplete one starts.
-                let reason = if utf8.pending() {
-                    SyntaxError::InvalidUtf8
-                } else {
-                    SyntaxError::UnexpectedEnd
-                };
-                return Err(error_at(self.at, reason));
-            }
-            if S::VALIDATED {
-                // UTF-8 already: the run ends at the first quote, reverse solidus or control
-                // character, and only its characters are counted.
-                let end = chunk
-                    .iter()
-                    .position(|&byte| matches!(byte, b'"' | b'\\' | 0x00..=0x1F));
-                let run = chunk.get(..end.unwrap_or(chunk.len())).unwrap_or_default();
-                let n = run.len();
-                self.at.column += if run.is_ascii() {
-                    n
-                } else {
-                    run.iter().filter(|&&byte| byte & 0xC0 != 0x80).count()
-                };
-                let stop = end.and_then(|end| chunk.get(end)).copied();
-                sink(run);
-                self.source.consume(n);
-                match stop {
-                    Some(byte @ (b'"' | b'\\')) => return Ok(byte),
-                    Some(_) => return Err(error_at(self.at, SyntaxError::ControlCharacter)),
-                    None => continue,
-                }
-            }
-            let mut n = 0;
-            let mut stop = None;
-            for &byte in chunk {
-                if !utf8.pending() {
-                    if byte == b'"' || byte == b'\\' {
-                        stop = Some(Ok(byte));
-                        break;
-                    }
-                    if byte < 0x20 {
-                        stop = Some(Err(SyntaxError::ControlCharacter));
-                        break;
-                    }
-                }
-                match utf8.step(byte) {
-                    Step::Char => self.at.column += 1,
-                    Step::More => {}
-                    Step::Invalid => {
-                        stop = Some(Err(SyntaxError::InvalidUtf8));
-                        break;
-                    }
-                }
-                n += 1;
-            }
-            sink(chunk.get(..n).unwrap_or_default());
-            self.source.consume(n);
-            match stop {
-                Some(Ok(byte)) => return Ok(byte),
-                Some(Err(reason)) => return Err(error_at(self.at, reason)),
-                None => {}
-            }
-        }
     }
 
     /// Reads one escape sequence, the reverse solidus included, and returns its character; a
@@ -772,6 +911,23 @@ impl<'t, S: Source<'t>> Reader<S> {
 
     /// Reads a number (RFC 8259 §6) and returns its lexeme, unconverted.
     pub(super) fn number(&mut self) -> Result<Cow<'t, str>, DecodeError> {
+        let start = self.lexeme()?;
+        self.source
+            .end_token()
+            .ok_or(error_at(start, SyntaxError::InvalidNumber))
+    }
+
+    /// Reads a number (RFC 8259 §6) and returns what `f` makes of its lexeme, lent for the
+    /// call.
+    pub(super) fn number_in<R>(&mut self, f: impl FnOnce(&str) -> R) -> Result<R, DecodeError> {
+        let start = self.lexeme()?;
+        self.source
+            .end_token_with(f)
+            .ok_or(error_at(start, SyntaxError::InvalidNumber))
+    }
+
+    /// Reads the lexeme of a number as the source's token, and returns where it starts.
+    fn lexeme(&mut self) -> Result<Position, DecodeError> {
         self.skip_whitespace()?;
         let start = self.at;
         let invalid = || error_at(start, SyntaxError::InvalidNumber);
@@ -801,7 +957,7 @@ impl<'t, S: Source<'t>> Reader<S> {
             }
             self.digits()?;
         }
-        self.source.end_token().ok_or_else(invalid)
+        Ok(start)
     }
 
     fn digits(&mut self) -> Result<(), DecodeError> {
@@ -860,7 +1016,7 @@ impl<'t, S: Source<'t>> Reader<S> {
                     self.string_with(&mut |_| {})?;
                 }
                 JsonKind::Number => {
-                    self.number()?;
+                    self.number_in(|_| ())?;
                 }
                 JsonKind::Boolean | JsonKind::Null => {
                     self.literal()?;
@@ -872,7 +1028,7 @@ impl<'t, S: Source<'t>> Reader<S> {
                     return Ok(());
                 };
                 let more = if *object {
-                    self.next_key(first)?.is_some()
+                    self.next_key(first, |_| ())?.is_some()
                 } else {
                     self.next_item(first)?
                 };
