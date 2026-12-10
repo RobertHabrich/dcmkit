@@ -1858,6 +1858,8 @@ pub const CURRENT_AMPLITUDE_ACROSS_COIL: Tag = Tag::new(0x0014, 0x600E);
 pub const CURRENT_CONFIGURATION_ID: Tag = Tag::new(0x0028, 0x7002);
 /// `(3008,0022)` Current Fraction Number — IS, VM 1.
 pub const CURRENT_FRACTION_NUMBER: Tag = Tag::new(0x3008, 0x0022);
+/// `(0006,0001)` Current Frame Functional Groups Sequence — SQ, VM 1.
+pub const CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE: Tag = Tag::new(0x0006, 0x0001);
 /// `(0040,A307)` Current Observer (Trial) — PN, VM 1. Retired.
 pub const CURRENT_OBSERVER_TRIAL: Tag = Tag::new(0x0040, 0xA307);
 /// `(0038,0300)` Current Patient Location — LO, VM 1.
@@ -10611,7 +10613,7 @@ pub const Z_OFFSET_IN_SLIDE_COORDINATE_SYSTEM: Tag = Tag::new(0x0040, 0x074A);
 
 /// Every constant above, in the same (name) order, for consistency tests.
 #[cfg(test)]
-pub(crate) static ALL: [(&str, Tag); 5301] = [
+pub(crate) static ALL: [(&str, Tag); 5302] = [
     ("AbortFlag", ABORT_FLAG),
     ("AbortReason", ABORT_REASON),
     ("AbsoluteChannelDisplayScale", ABSOLUTE_CHANNEL_DISPLAY_SCALE),
@@ -11538,6 +11540,7 @@ pub(crate) static ALL: [(&str, Tag); 5301] = [
     ("CurrentAmplitudeAcrossCoil", CURRENT_AMPLITUDE_ACROSS_COIL),
     ("CurrentConfigurationID", CURRENT_CONFIGURATION_ID),
     ("CurrentFractionNumber", CURRENT_FRACTION_NUMBER),
+    ("CurrentFrameFunctionalGroupsSequence", CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE),
     ("CurrentObserverTrial", CURRENT_OBSERVER_TRIAL),
     ("CurrentPatientLocation", CURRENT_PATIENT_LOCATION),
     ("CurrentRequestedProcedureEvidenceSequence", CURRENT_REQUESTED_PROCEDURE_EVIDENCE_SEQUENCE),

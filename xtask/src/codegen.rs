@@ -3,8 +3,8 @@
 //! Input: the single edition directory under `standard/` (e.g. `standard/2026c/part06.xml`).
 //! Output, under `crates/dcmkit-dictionary/src/generated/`:
 //! - `data_elements.rs` / `tags.rs` — PS3.6 Tables 6-1 (data elements), 7-1 (File Meta
-//!   Information elements) and 8-1 (directory structuring elements), and one `Tag` constant per
-//!   keyword.
+//!   Information elements), 8-1 (directory structuring elements) and 9-1 (Dynamic RTP Payload
+//!   elements), and one `Tag` constant per keyword.
 //! - `uid_registry.rs` / `uids.rs` — PS3.6 Table A-1 (UID values), and one `&str` constant per
 //!   keyword.
 //!
@@ -39,7 +39,7 @@ use roxmltree::{Document, Node};
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 /// The DocBook tables to extract, in order. All share the column layout
 /// `Tag | Name | Keyword | VR | VM | [note]`.
-const ELEMENT_TABLES: &[&str] = &["table_6-1", "table_7-1", "table_8-1"];
+const ELEMENT_TABLES: &[&str] = &["table_6-1", "table_7-1", "table_8-1", "table_9-1"];
 /// PS3.6 Annex A, Table A-1: `UID Value | UID Name | UID Keyword | UID Type | Part`.
 const UID_TABLE: &str = "table_A-1";
 
@@ -555,7 +555,7 @@ fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
          /// The edition of the DICOM standard the tables were generated from, e.g. `\"{edition}\"`.\n\
          pub const EDITION: &str = \"{edition}\";\n\
          \n\
-         /// PS3.6 Tables 6-1, 7-1 and 8-1 — literal tags, sorted by tag.\n\
+         /// PS3.6 Tables 6-1, 7-1, 8-1 and 9-1 — literal tags, sorted by tag.\n\
          pub(crate) static DATA_ELEMENTS: [Entry; {}] = [",
         literal.len()
     );
