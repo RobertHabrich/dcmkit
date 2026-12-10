@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 use std::io;
+use std::iter::FusedIterator;
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
@@ -305,11 +306,12 @@ type ResolverError = Box<dyn Error + Send + Sync>;
 /// The resolver of [`JsonDecoder::bulk_data`].
 type Resolver<'r> = dyn Fn(&[(Tag, usize)], Tag, Vr, &str) -> Result<Vec<u8>, ResolverError> + 'r;
 
-/// Why [`JsonDecoder::dataset`], [`JsonDecoder::datasets`], [`JsonDecoder::read_dataset`] or
-/// [`JsonDecoder::read_datasets`] failed.
+/// Why [`JsonDecoder::dataset`], [`JsonDecoder::datasets`], [`JsonDecoder::read_dataset`],
+/// [`JsonDecoder::read_datasets`] or [`JsonDecoder::read_results`] failed.
 ///
-/// The messages name the result the problem is in, for [`datasets`](JsonDecoder::datasets) and
-/// [`read_datasets`](JsonDecoder::read_datasets), and the item, as
+/// The messages name the result the problem is in, for [`datasets`](JsonDecoder::datasets),
+/// [`read_datasets`](JsonDecoder::read_datasets) and [`read_results`](JsonDecoder::read_results),
+/// and the item, as
 /// [`JsonError`](super::JsonError)'s do, and end with the place in the text:
 /// `$[2] > (0008,1140)[0] > (0008,1155): … at line 1, column 63`.
 ///
@@ -345,8 +347,8 @@ pub enum DecodeError {
     )]
     Invalid {
         /// The zero-based index of the data set the problem is in, among the results of
-        /// [`datasets`](JsonDecoder::datasets) or [`read_datasets`](JsonDecoder::read_datasets);
-        /// `None` for [`dataset`](JsonDecoder::dataset) and
+        /// [`datasets`](JsonDecoder::datasets), [`read_datasets`](JsonDecoder::read_datasets) or
+        /// [`read_results`](JsonDecoder::read_results); `None` for [`dataset`](JsonDecoder::dataset) and
         /// [`read_dataset`](JsonDecoder::read_dataset), and for a problem of the array itself.
         result: Option<usize>,
         /// The item the problem is in: the enclosing `(sequence tag, item index)` steps, with
@@ -409,7 +411,8 @@ pub enum DecodeError {
     },
 
     /// Reading the text failed: the error of the [`io::Read`] given to
-    /// [`JsonDecoder::read_dataset`] or [`JsonDecoder::read_datasets`].
+    /// [`JsonDecoder::read_dataset`], [`JsonDecoder::read_datasets`] or
+    /// [`JsonDecoder::read_results`].
     #[error("cannot read the JSON text: {0}")]
     Io(#[from] io::Error),
 }
@@ -446,7 +449,8 @@ impl fmt::Display for ResultPrefix {
 /// the array of them that a search returns (§F.2.1). Both decode text held whole, which strings
 /// are borrowed from while the data sets are built; [`read_dataset`](Self::read_dataset) and
 /// [`read_datasets`](Self::read_datasets) decode the same from an [`io::Read`], with a buffer of a
-/// fixed size, and do not hold the text whole.
+/// fixed size, and do not hold the text whole; [`read_results`](Self::read_results) decodes the
+/// results of the array one at a time, and does not hold them all.
 ///
 /// # Values
 /// Each attribute becomes the data element of its tag and `vr`, with the value field its values
@@ -705,7 +709,8 @@ impl<'r> JsonDecoder<'r> {
 
     /// Decodes the JSON array of objects `reader` reads into the data sets they represent, in
     /// order (§F.2.1), as [`datasets`](Self::datasets) does, and with the same errors; it reads
-    /// as [`read_dataset`](Self::read_dataset) does. The data sets are held whole.
+    /// as [`read_dataset`](Self::read_dataset) does. The data sets are held whole: to hold one
+    /// at a time, take them from [`read_results`](Self::read_results), which this collects.
     ///
     /// # Examples
     /// ```
@@ -720,13 +725,165 @@ impl<'r> JsonDecoder<'r> {
         &self,
         mut reader: R,
     ) -> Result<Vec<Dataset<'static>>, DecodeError> {
-        self.decode_datasets(Stream::new(&mut reader as &mut dyn io::Read))
+        self.read_results(&mut reader as &mut dyn io::Read)
+            .collect()
+    }
+
+    /// The data sets of the JSON array of objects `reader` reads, the multiple results of a
+    /// search (PS3.18 §F.2.1), decoded one at a time as the iterator is advanced: each item is
+    /// the next result, or the error that ends the reading. It reads as
+    /// [`read_dataset`](Self::read_dataset) does, and holds the data set of one result at a
+    /// time, so that a large search response is decoded without holding all its results; nothing
+    /// is read before the first call to [`next`](Iterator::next). Collected, the results are those
+    /// of [`read_datasets`](Self::read_datasets) and [`datasets`](Self::datasets), and the first
+    /// error is theirs; text held whole is read with `text.as_bytes()`.
+    ///
+    /// The first call reads the opening `[`, and fails if the text is no array: with
+    /// [`Malformed::WrongType`] if it is JSON, or with [`DecodeError::Syntax`] if it is not, in
+    /// no result (`result` is `None`), as for the array's other problems.
+    /// A problem of the model in a result, or of its `BulkDataURI`, names it in `result`, from 0.
+    /// The closing `]` ends the iteration once nothing but whitespace is found to follow it; else
+    /// the error of the text that follows is the last item. An error is the last item: the
+    /// reading stops there, and the iterator returns `None` from then on, without trying to read
+    /// the results after a bad one.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_object::json::{DecodeError, JsonDecoder, Malformed};
+    ///
+    /// let text = br#"[{"0020000D":{"vr":"UI","Value":["1.2.3"]}},{"0020000D":{"vr":"UI","Value":["1.2.4"]}}]"#;
+    /// let mut uids = Vec::new();
+    /// for result in JsonDecoder::new().read_results(&text[..]) {
+    ///     let set = result?;
+    ///     uids.push(set.get(tags::STUDY_INSTANCE_UID).ok_or("missing")?.strings()?.concat());
+    /// }
+    /// assert_eq!(uids, ["1.2.3", "1.2.4"]);
+    ///
+    /// // The second result is not the model, a US value out of range: the reading stops there.
+    /// let text = br#"[{},{"00280010":{"vr":"US","Value":[70000]}},{}]"#;
+    /// let mut results = JsonDecoder::new().read_results(&text[..]);
+    /// assert!(results.next().ok_or("no result")?.is_ok());
+    /// assert!(matches!(
+    ///     results.next(),
+    ///     Some(Err(DecodeError::Invalid {
+    ///         result: Some(1),
+    ///         reason: Malformed::OutOfRange { index: 0 },
+    ///         ..
+    ///     }))
+    /// ));
+    /// assert!(results.next().is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn read_results<R: io::Read>(&self, reader: R) -> ReadResults<'r, R> {
+        ReadResults(Results::new(Stream::new(reader), self.bulk_data))
     }
 
     fn decode_datasets<'t, S: Source<'t>>(
         &self,
         source: S,
     ) -> Result<Vec<Dataset<'static>>, DecodeError> {
+        Results::new(source, self.bulk_data).collect()
+    }
+}
+
+/// The data sets of the results of a search (PS3.18 §F.2.1), decoded from an [`io::Read`] one at
+/// a time: what [`JsonDecoder::read_results`] returns.
+///
+/// Each item is the next result's data set, or the error that ends the reading, after which
+/// there are no more.
+#[must_use = "iterators are lazy and do nothing unless consumed"]
+pub struct ReadResults<'r, R>(Results<'r, Stream<R>>);
+
+impl<R: io::Read> Iterator for ReadResults<'_, R> {
+    type Item = Result<Dataset<'static>, DecodeError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next()
+    }
+}
+
+impl<R: io::Read> FusedIterator for ReadResults<'_, R> {}
+
+impl<R> fmt::Debug for ReadResults<'_, R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReadResults")
+            .field("bulk_data", &self.0.bulk_data.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The reading of the results of a search, an array of data sets (§F.2.1), from any source: one
+/// data set per call to [`next`](Iterator::next), until the end of the array or an error.
+struct Results<'r, S> {
+    bulk_data: Option<&'r Resolver<'r>>,
+    state: ResultsState<'r, S>,
+}
+
+/// Where the reading of [`Results`] is.
+enum ResultsState<'r, S> {
+    /// Nothing is read.
+    Start(S),
+    /// Within the array: `first` is `true` before its first value, and `index` is the index of
+    /// the next result.
+    Array {
+        decoding: Decoding<'r, S>,
+        first: bool,
+        index: usize,
+    },
+    /// At the end of the array, or after an error.
+    Done,
+}
+
+impl<'t, 'r, S: Source<'t>> Results<'r, S> {
+    const fn new(source: S, bulk_data: Option<&'r Resolver<'r>>) -> Self {
+        Self {
+            bulk_data,
+            state: ResultsState::Start(source),
+        }
+    }
+
+    /// Reads the next result: its data set, or `None` at the end of the array, with nothing but
+    /// whitespace after it. The state is [`Done`](ResultsState::Done) unless a data set is
+    /// returned, so that nothing is read after the end or an error.
+    fn read_next(&mut self) -> Result<Option<Dataset<'static>>, DecodeError> {
+        let (mut decoding, mut first, index) =
+            match std::mem::replace(&mut self.state, ResultsState::Done) {
+                ResultsState::Done => return Ok(None),
+                ResultsState::Start(source) => (self.open(source)?, true, 0),
+                ResultsState::Array {
+                    decoding,
+                    first,
+                    index,
+                } => (decoding, first, index),
+            };
+        if !decoding.reader.next_item(&mut first)? {
+            decoding.reader.finish()?;
+            return Ok(None);
+        }
+        let set = decoding
+            .expect_object("$", Some(index))
+            .and_then(|()| decoding.dataset())
+            .and_then(|elements| {
+                finish(
+                    elements,
+                    Charset::known(SpecificCharacterSet::Default),
+                    &mut Vec::new(),
+                )
+            })
+            .map_err(|error| error.in_result(index))?;
+        // A long string of this result is not held across the next ones.
+        decoding.reader.bound_scratch();
+        self.state = ResultsState::Array {
+            decoding,
+            first,
+            index: index.saturating_add(1),
+        };
+        Ok(Some(set))
+    }
+
+    /// Starts reading `source`, and reads the `[` that opens the array.
+    fn open(&self, source: S) -> Result<Decoding<'r, S>, DecodeError> {
         let mut decoding = Decoding::new(Reader::new(source)?, self.bulk_data);
         let found = decoding.reader.peek()?;
         if found != JsonKind::Array {
@@ -734,25 +891,15 @@ impl<'r> JsonDecoder<'r> {
             return Err(decoding.invalid(at, None, wrong_type("$", None, "an array", found)));
         }
         decoding.reader.begin_array()?;
-        let mut sets = Vec::new();
-        let mut first = true;
-        while decoding.reader.next_item(&mut first)? {
-            let index = sets.len();
-            let set = decoding
-                .expect_object("$", Some(index))
-                .and_then(|()| decoding.dataset())
-                .and_then(|elements| {
-                    finish(
-                        elements,
-                        Charset::known(SpecificCharacterSet::Default),
-                        &mut Vec::new(),
-                    )
-                })
-                .map_err(|error| error.in_result(index))?;
-            sets.push(set);
-        }
-        decoding.reader.finish()?;
-        Ok(sets)
+        Ok(decoding)
+    }
+}
+
+impl<'t, S: Source<'t>> Iterator for Results<'_, S> {
+    type Item = Result<Dataset<'static>, DecodeError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.read_next().transpose()
     }
 }
 
@@ -1846,3 +1993,6 @@ mod stream_tests;
 
 #[cfg(test)]
 mod position_tests;
+
+#[cfg(test)]
+mod results_tests;

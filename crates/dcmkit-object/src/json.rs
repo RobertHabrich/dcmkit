@@ -25,21 +25,22 @@
 //! ```
 //!
 //! Unlike the listing, this is a stable format, defined by the standard, and [`JsonDecoder`]
-//! decodes it back into a data set: one object with [`dataset`](JsonDecoder::dataset), the array
-//! of results a search returns with [`datasets`](JsonDecoder::datasets) (§F.2.1). Decoding is
-//! strict about the model — a text that departs from §F.2 fails with a [`DecodeError`] — and
-//! the inverse of the encoding: what [`Json`] writes, non-conformant values included, decodes to
-//! the same elements. Text that does not decode in its character set, or that decodes only
-//! through an escape sequence of a set Specific Character Set (0008,0005) does not declare and
-//! does not encode back in the declared ones, and binary values of partial length, which no
-//! `Value` can carry, are written as `UN` with their value field as
-//! `InlineBinary` (PS3.18 §F.2.2, §F.2.7) and come back as such, their bytes kept but not their
-//! VR; [`Json::lossless`] keeps the VR as well, departing from §F.2.2, and empty trailing PN
-//! component groups, the spaces around PN components and the NULs that end text values too
-//! (see [Values the model cannot carry](Json#values-the-model-cannot-carry)).
-//! The exception is a sequence item encoded on its own: the Specific Character Set it inherited
-//! from its enclosing data set is not part of the JSON, so its text is encoded in the default
-//! repertoire when decoded, and text beyond it fails with [`Malformed::Unencodable`].
+//! decodes it back into a data set: one object with [`dataset`](JsonDecoder::dataset), the array of
+//! results a search returns with [`datasets`](JsonDecoder::datasets) (§F.2.1), or one result at a
+//! time from an [`io::Read`] with [`read_results`](JsonDecoder::read_results).
+//! Decoding is strict about the model — a text that departs from §F.2 fails with a [`DecodeError`]
+//! — and the inverse of the encoding: what [`Json`] writes, non-conformant values included, decodes
+//! to the same elements. Text that does not decode in its character set, or that decodes only
+//! through an escape sequence of a set Specific Character Set (0008,0005) does not declare and does
+//! not encode back in the declared ones, and binary values of partial length, which no `Value` can
+//! carry, are written as `UN` with their value field as `InlineBinary` (PS3.18 §F.2.2, §F.2.7) and
+//! come back as such, their bytes kept but not their VR; [`Json::lossless`] keeps the VR as well,
+//! departing from §F.2.2, and empty trailing PN component groups, the spaces around PN components
+//! and the NULs that end text values too (see [Values the model cannot
+//! carry](Json#values-the-model-cannot-carry)). The exception is a sequence item encoded on its
+//! own: the Specific Character Set it inherited from its enclosing data set is not part of the
+//! JSON, so its text is encoded in the default repertoire when decoded, and text beyond it fails
+//! with [`Malformed::Unencodable`].
 //!
 //! ```
 //! # use dcmkit_core::Vr;
@@ -71,7 +72,7 @@ use crate::text::TextError;
 mod decode;
 mod reader;
 
-pub use decode::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
+pub use decode::{DecodeError, JsonDecoder, JsonKind, Malformed, ReadResults, SyntaxError};
 
 /// Why an element could not be encoded as the DICOM JSON Model in [strict](Json::strict) mode:
 /// its value does not conform to its VR in a way the JSON type of PS3.18 Table F.2.3-1 cannot

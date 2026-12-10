@@ -1118,6 +1118,15 @@ impl<'t, S: Source<'t>> Reader<S> {
         self.source.end_replay();
     }
 
+    /// Bounds what the buffer of lent strings keeps between values to [`BUFFER_SIZE`] bytes, so
+    /// that a long string once read is not held for the rest of the reading.
+    pub(super) fn bound_scratch(&mut self) {
+        if self.scratch.capacity() > BUFFER_SIZE {
+            self.scratch.clear();
+            self.scratch.shrink_to(BUFFER_SIZE);
+        }
+    }
+
     /// Checks that nothing but whitespace follows the top-level value (RFC 8259 §2).
     pub(super) fn finish(&mut self) -> Result<(), DecodeError> {
         self.skip_whitespace()?;
