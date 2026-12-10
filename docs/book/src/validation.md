@@ -216,7 +216,10 @@ beam's Control Point Sequence (300A,0111) is: an attribute present at one of its
 states that the device requires it, so it is required at the first; present at a subsequent one,
 it changes during the beam, and is required at every control point (PS3.3 §C.8.8.14.5). Absent
 from every subsequent control point, it is not required there; absent from all of them, it stays
-an unverified condition at the first.
+an unverified condition at the first. An RT Beams Treatment Record's delivered control points, the
+Control Point Delivery Sequence (3008,0040) of a delivered beam, read the same (PS3.3 Table
+C.8-57, whose texts name the sequence without its tag, and §C.8.8.21.1); each table's text is read
+only in the sequence that table puts it in.
 
 Macro inclusions read the same forms: "if and only if Value Type (0040,A040) is CODE." in the
 Document Content Macro of a Structured Report (PS3.3 Table C.17-5), the by-value inclusion of that
