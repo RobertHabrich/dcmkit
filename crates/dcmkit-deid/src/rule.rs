@@ -12,6 +12,18 @@ pub enum Target {
     /// whose `value & mask == tag.as_u32()`, with [`Tag::as_u32`] the 32-bit value. `tag` has
     /// the placeholder digits zero and `mask` a zero nibble for each, as
     /// [`dcmkit_dictionary::Entry::tag_mask`] has them.
+    ///
+    /// Every even group the mask admits matches, wider on purpose than the dictionary
+    /// ([`dcmkit_dictionary::get`]), which bounds a repeating group to the groups xx00 to xx1E
+    /// (PS3.5 §7.6). A tag such as `(6020,3000)` or `(50FE,0005)` is no standard attribute; a
+    /// writer that puts one in a data set most likely means overlay or curve data by it, which
+    /// can hold identifying marks. Since de-identification keeps an attribute Table E.1-1 does
+    /// not list, matching only the bounded groups would keep it as it is; matching it here
+    /// removes it, or cleans it under the Clean Graphics Option, the safe side. PS3.15 §E.1.1:
+    /// "If non-pixel data graphics or overlays contain identification, the de-identifier is
+    /// required to remove them, or clean them if the Clean Graphics Option is supported", and its
+    /// Note 1: "It is the responsibility of the de-identifier to ensure that all identifying
+    /// information is removed."
     Masked {
         /// The tag with the placeholder digits zero, e.g. `(6000,3000)`.
         tag: Tag,
@@ -25,7 +37,8 @@ pub enum Target {
 
 impl Target {
     /// Whether `tag` is one of the attributes this target names. A private tag never matches a
-    /// repeating group, as in the dictionary ([`dcmkit_dictionary::get`]).
+    /// repeating group, as in the dictionary ([`dcmkit_dictionary::get`]); an even group past
+    /// xx1E does, unlike in the dictionary ([`Target::Masked`]).
     ///
     /// # Examples
     /// ```
@@ -36,6 +49,7 @@ impl Target {
     /// let overlay = Target::Masked { tag: tags::OVERLAY_DATA, mask: 0xFF00_FFFF };
     /// assert!(overlay.matches(Tag::new(0x6002, 0x3000)));
     /// assert!(!overlay.matches(Tag::new(0x6003, 0x3000)), "odd: a private tag");
+    /// assert!(overlay.matches(Tag::new(0x6020, 0x3000)), "past 601E: matched on purpose");
     /// assert!(Target::Private.matches(Tag::new(0x0009, 0x1001)));
     /// ```
     #[must_use]

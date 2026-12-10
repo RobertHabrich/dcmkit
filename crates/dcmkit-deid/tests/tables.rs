@@ -141,6 +141,25 @@ fn repeating_groups() {
 
 // Covers: REQ-DEID-0001
 #[test]
+fn repeating_groups_past_the_range_are_matched_on_purpose() {
+    // The dictionary bounds the repeating groups to xx00..=xx1E (PS3.5 §7.6); de-identification
+    // matches every even group the mask admits, so that a non-standard overlay or curve element
+    // is removed rather than kept as an attribute the table does not list (`Target::Masked`).
+    assert!(dcmkit_dictionary::get(Tag::new(0x6020, 0x3000)).is_none());
+    assert!(dcmkit_dictionary::get(Tag::new(0x50FE, 0x0005)).is_none());
+    let overlay = rule(tags::OVERLAY_DATA);
+    for tag in [Tag::new(0x6020, 0x3000), Tag::new(0x60FE, 0x3000)] {
+        assert!(std::ptr::eq(rule(tag), overlay), "{tag}");
+        assert_eq!(rule(tag).basic, Action::Remove);
+    }
+    assert_eq!(rule(Tag::new(0x6020, 0x4000)).name, "Overlay Comments");
+    let curve = rule(tags::CURVE_DATA);
+    assert!(std::ptr::eq(rule(Tag::new(0x50FE, 0x0005)), curve));
+    assert_eq!(curve.basic, Action::Remove);
+}
+
+// Covers: REQ-DEID-0001
+#[test]
 fn tags_the_table_does_not_list() {
     for tag in [
         tags::PIXEL_DATA,

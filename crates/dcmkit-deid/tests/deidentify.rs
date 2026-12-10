@@ -210,6 +210,23 @@ fn k_keeps_a_sequence_and_de_identifies_its_items() {
     );
 }
 
+// Covers: REQ-DEID-0001, REQ-DEID-0002
+#[test]
+fn an_overlay_or_curve_past_the_repeating_group_range_is_removed() {
+    // No standard attributes (PS3.5 §7.6 ends the groups at xx1E), but matched by the Overlay
+    // Data and Curve Data rows on purpose (`Target::Masked`): removed, not kept as unlisted.
+    let overlay = Tag::new(0x6020, 0x3000);
+    let curve = Tag::new(0x50FE, 0x0005);
+    for options in [&[][..], &[ProfileOption::CleanGraphics]] {
+        let mut set = instance(uids::CT_IMAGE_STORAGE);
+        set.insert(DataElement::bytes(overlay, Vr::Ow, vec![0xFF; 8]));
+        set.insert(DataElement::bytes(curve, Vr::Ob, b"JOHN DOE".to_vec()));
+        run(&mut set, options);
+        assert!(set.get(overlay).is_none(), "{options:?}");
+        assert!(set.get(curve).is_none(), "{options:?}");
+    }
+}
+
 // Covers: REQ-DEID-0002
 #[test]
 fn c_cleans_through_the_mapping_or_falls_back_to_the_basic_profile() {
