@@ -1,7 +1,7 @@
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{PrivateDictionary, Vm, tags};
 
-use super::{InBandPrivateDictionary, PrivateDefinitionError, multiplicity};
+use super::{InBandPrivateDictionary, ItemCount, PrivateDefinitionError, item_count, multiplicity};
 use crate::{DataElement, Dataset};
 
 /// A definition of offset `element`, of VR `vr` and the VM values `vm`, keyword `Kw{element}`.
@@ -27,6 +27,19 @@ fn definition(element: u16, vr: &str, vm: &[u32]) -> Dataset<'static> {
         Vr::Uc,
         format!("Name {element:02X} ").into_bytes(),
     ));
+    item
+}
+
+/// A definition of offset `element` of VR SQ, VM 1, with the Private Data Element Number of Items
+/// (0008,030B) `items`, if any.
+fn sequence(element: u16, items: Option<&[u32]>) -> Dataset<'static> {
+    let mut item = definition(element, "SQ", &[1]);
+    if let Some(items) = items {
+        item.insert(
+            DataElement::from_numbers(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS, Vr::Ul, items)
+                .unwrap(),
+        );
+    }
     item
 }
 
@@ -70,7 +83,7 @@ fn reads_the_definitions_of_each_block() {
                 definition(0x02, "DS ", &[1, 3]),
             ],
         ),
-        block(0x0019, b"OTHER", vec![definition(0x01, "SQ", &[1])]),
+        block(0x0019, b"OTHER", vec![sequence(0x01, Some(&[1, 0]))]),
     ]);
     assert!(
         dictionary.problems().is_empty(),
@@ -92,6 +105,15 @@ fn reads_the_definitions_of_each_block() {
     assert_eq!(range.vm, Some(Vm::range(1, 3)));
     let sequence = dictionary.get("OTHER", 0x0019, 0x01).expect("defined");
     assert_eq!(sequence.vrs, [Vr::Sq]);
+    assert_eq!(
+        dictionary.item_count("OTHER", Tag::new(0x0019, 0x1001)),
+        Some(ItemCount { min: 1, max: None })
+    );
+    assert_eq!(
+        dictionary.item_count("ACME 1.0", Tag::new(0x0009, 0x1001)),
+        None,
+        "no sequence"
+    );
 
     assert!(
         dictionary.get("ACME 1.0", 0x0019, 0x01).is_none(),
@@ -399,7 +421,8 @@ fn identical_definitions_are_one_and_differing_ones_none() {
     assert_eq!(
         problem.error.to_string(),
         "element 02 in group 0009 of the block's Private Creator Reference (0008,0302) is \
-         defined with another VR, VM or keyword in (0008,0300)[0]/(0008,0310)[2]"
+         defined with another VR, VM, number of items or keyword in \
+         (0008,0300)[0]/(0008,0310)[2]"
     );
     assert!(dictionary.get("ACME", 0x0009, 0x01).is_some(), "identical");
     assert!(
@@ -542,6 +565,338 @@ fn names_are_decoded_under_the_items_character_set() {
     );
 }
 
+#[test]
+fn the_number_of_items_forms_of_the_standard() {
+    // Covers: REQ-VAL-0004
+    // PS3.3 §C.12.1.1.7.2: one value, exactly that many; two, the minimum and the maximum, 0 for
+    // no bound.
+    for (values, count) in [
+        (&[3][..], ItemCount::exact(3)),
+        (&[0], ItemCount::exact(0)),
+        (
+            &[1, 3],
+            ItemCount {
+                min: 1,
+                max: Some(3),
+            },
+        ),
+        (&[2, 2], ItemCount::exact(2)),
+        (&[1, 0], ItemCount { min: 1, max: None }),
+        (&[0, 0], ItemCount { min: 0, max: None }),
+    ] {
+        assert_eq!(item_count(values), Ok(count), "{values:?}");
+    }
+    for (values, error) in [
+        (
+            &[3, 1][..],
+            PrivateDefinitionError::ItemCountMaxBelowMin { min: 3, max: 1 },
+        ),
+        (
+            &[1, 2, 1],
+            PrivateDefinitionError::ItemCountValueCount { count: 3 },
+        ),
+    ] {
+        assert_eq!(item_count(values), Err(error), "{values:?}");
+    }
+}
+
+#[test]
+fn an_item_count_contains_the_counts_it_allows() {
+    // Covers: REQ-VAL-0004
+    let exact = ItemCount::exact(2);
+    assert!(!exact.contains(1) && exact.contains(2) && !exact.contains(3));
+    let empty = ItemCount::exact(0);
+    assert!(empty.contains(0) && !empty.contains(1));
+    let range = ItemCount {
+        min: 1,
+        max: Some(3),
+    };
+    assert!(!range.contains(0) && range.contains(1) && range.contains(3) && !range.contains(4));
+    let open = ItemCount { min: 2, max: None };
+    assert!(!open.contains(1) && open.contains(2) && open.contains(usize::MAX));
+    assert_eq!(exact.to_string(), "2");
+    assert_eq!(range.to_string(), "1-3");
+    assert_eq!(open.to_string(), "2-n");
+}
+
+#[test]
+fn the_number_of_items_of_each_sequence_is_read() {
+    // Covers: REQ-VAL-0004
+    let dictionary = read(vec![block(
+        0x0009,
+        b"ACME",
+        vec![
+            sequence(0x01, Some(&[2])),
+            sequence(0x02, Some(&[1, 3])),
+            sequence(0x03, Some(&[0, 0])),
+            sequence(0x04, Some(&[0])),
+        ],
+    )]);
+    assert!(
+        dictionary.problems().is_empty(),
+        "{:?}",
+        dictionary.problems()
+    );
+    let count = |offset: u16| dictionary.item_count("ACME", Tag::new(0x0009, 0x1000 | offset));
+    assert_eq!(count(0x01), Some(ItemCount::exact(2)));
+    assert_eq!(
+        count(0x02),
+        Some(ItemCount {
+            min: 1,
+            max: Some(3)
+        })
+    );
+    assert_eq!(count(0x03), Some(ItemCount { min: 0, max: None }));
+    assert_eq!(count(0x04), Some(ItemCount::exact(0)));
+    assert_eq!(count(0x05), None, "undefined");
+    assert_eq!(
+        dictionary.item_count("ACME", Tag::new(0x0009, 0x0010)),
+        None,
+        "a Private Creator"
+    );
+    assert_eq!(
+        dictionary.item_count("ACME", Tag::new(0x0011, 0x1001)),
+        None,
+        "another group"
+    );
+}
+
+#[test]
+fn a_bad_number_of_items_is_a_problem_that_keeps_the_definition() {
+    // Covers: REQ-VAL-0004
+    use PrivateDefinitionError as E;
+    let mut empty = sequence(0x02, None);
+    empty.insert(DataElement::bytes(
+        tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS,
+        Vr::Ul,
+        Vec::new(),
+    ));
+    let mut counted = definition(0x05, "US", &[1]);
+    counted.insert(
+        DataElement::from_numbers(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS, Vr::Ul, &[1_u32])
+            .unwrap(),
+    );
+    // Not readable as UL: no number of items, and no problem here.
+    let mut other_vr = sequence(0x06, None);
+    other_vr.insert(DataElement::bytes(
+        tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS,
+        Vr::Us,
+        &[1, 0][..],
+    ));
+    let mut short = sequence(0x07, None);
+    short.insert(DataElement::bytes(
+        tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS,
+        Vr::Ul,
+        &[1, 0][..],
+    ));
+    let dictionary = read(vec![block(
+        0x0009,
+        b"ACME",
+        vec![
+            sequence(0x01, None),
+            empty,
+            sequence(0x03, Some(&[3, 1])),
+            sequence(0x04, Some(&[1, 2, 1])),
+            counted,
+            other_vr,
+            short,
+        ],
+    )]);
+    let found: Vec<_> = dictionary
+        .problems()
+        .iter()
+        .map(|problem| (problem.definition_item, problem.error.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (Some(0), E::MissingItemCount),
+            (Some(1), E::MissingItemCount),
+            (Some(2), E::ItemCountMaxBelowMin { min: 3, max: 1 }),
+            (Some(3), E::ItemCountValueCount { count: 3 }),
+            (Some(4), E::ItemCountNotSequence { vr: Vr::Us }),
+        ]
+    );
+    for problem in dictionary.problems() {
+        assert!(!problem.error.drops_definition(), "{problem:?}");
+        assert_eq!(problem.tag(), tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS);
+    }
+    assert_eq!(
+        dictionary.problems()[0].path(),
+        (
+            vec![
+                (tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 0),
+                (tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, 0),
+            ],
+            tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS
+        )
+    );
+    assert_eq!(
+        dictionary.problems()[0].error.to_string(),
+        "Private Data Element Number of Items (0008,030B) is absent or empty, which PS3.3 Table \
+         C.12-1 requires of a sequence"
+    );
+    // Every definition is in use, with its VR and VM, and none with a number of items.
+    assert_eq!(dictionary.len(), 7);
+    for offset in 1..=7_u16 {
+        let tag = Tag::new(0x0009, 0x1000 | offset);
+        assert!(dictionary.get_tag("ACME", tag).is_some(), "{tag}");
+        assert_eq!(dictionary.item_count("ACME", tag), None, "{tag}");
+    }
+    assert!(E::ZeroVm.drops_definition());
+}
+
+#[test]
+fn definitions_differing_in_their_number_of_items_conflict() {
+    // Covers: REQ-VAL-0004
+    let dictionary = read(vec![block(
+        0x0009,
+        b"ACME",
+        vec![
+            sequence(0x01, Some(&[1])),
+            sequence(0x01, Some(&[1, 2])),
+            // The same count in another form: one definition.
+            sequence(0x02, Some(&[2])),
+            sequence(0x02, Some(&[2, 2])),
+            // One that states none takes the other's count, in either order.
+            sequence(0x03, None),
+            sequence(0x03, Some(&[1, 0])),
+            sequence(0x04, Some(&[3])),
+            sequence(0x04, None),
+        ],
+    )]);
+    let found: Vec<_> = dictionary
+        .problems()
+        .iter()
+        .map(|problem| (problem.definition_item, problem.error.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                Some(1),
+                PrivateDefinitionError::Conflicting {
+                    group: 0x0009,
+                    offset: 0x01,
+                    earlier: (0, 0),
+                }
+            ),
+            (Some(4), PrivateDefinitionError::MissingItemCount),
+            (Some(7), PrivateDefinitionError::MissingItemCount),
+        ]
+    );
+    let count = |offset: u16| dictionary.item_count("ACME", Tag::new(0x0009, 0x1000 | offset));
+    assert!(
+        dictionary.get("ACME", 0x0009, 0x01).is_none(),
+        "conflicting"
+    );
+    assert_eq!(count(0x01), None);
+    assert_eq!(count(0x02), Some(ItemCount::exact(2)));
+    assert_eq!(count(0x03), Some(ItemCount { min: 1, max: None }));
+    assert_eq!(count(0x04), Some(ItemCount::exact(3)));
+}
+
+#[test]
+fn a_conflict_of_the_number_of_items_names_the_definition_it_came_from() {
+    // Covers: REQ-VAL-0004
+    // The first states none, the second gives 2, the third 3: the third conflicts with the second.
+    let dictionary = read(vec![block(
+        0x0009,
+        b"ACME",
+        vec![
+            sequence(0x01, None),
+            sequence(0x01, Some(&[2])),
+            sequence(0x01, Some(&[3])),
+            // Differing in more than the count: the first is named.
+            sequence(0x02, None),
+            sequence(0x02, Some(&[2])),
+            definition(0x02, "LO", &[1]),
+        ],
+    )]);
+    let conflicts: Vec<_> = dictionary
+        .problems()
+        .iter()
+        .filter_map(|problem| match problem.error {
+            PrivateDefinitionError::Conflicting {
+                offset, earlier, ..
+            } => Some((problem.definition_item, offset, earlier)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        conflicts,
+        [(Some(2), 0x01, (0, 1)), (Some(5), 0x02, (0, 3))],
+        "{:?}",
+        dictionary.problems()
+    );
+    assert!(dictionary.is_empty());
+}
+
+#[test]
+fn an_item_count_problem_and_a_conflict_are_two_problems_of_one_item() {
+    // Covers: REQ-VAL-0004
+    // At most two problems per item: one of its number of items, one of anything else.
+    let dictionary = read(vec![block(
+        0x0009,
+        b"ACME",
+        vec![definition(0x01, "US", &[1]), sequence(0x01, None)],
+    )]);
+    let found: Vec<_> = dictionary
+        .problems()
+        .iter()
+        .map(|problem| (problem.definition_item, problem.error.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (Some(1), PrivateDefinitionError::MissingItemCount),
+            (
+                Some(1),
+                PrivateDefinitionError::Conflicting {
+                    group: 0x0009,
+                    offset: 0x01,
+                    earlier: (0, 0),
+                }
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_number_of_items_of_un_is_present_for_a_vr_other_than_sq() {
+    // Covers: REQ-VAL-0004
+    // Table C.12-1: required if the VR is SQ; for UN, read as written, it shall not be included.
+    let mut item = definition(0x01, "UN", &[1]);
+    item.insert(
+        DataElement::from_numbers(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS, Vr::Ul, &[1_u32])
+            .unwrap(),
+    );
+    let dictionary = read(vec![block(0x0009, b"ACME", vec![item])]);
+    assert_eq!(
+        dictionary
+            .problems()
+            .iter()
+            .map(|problem| problem.error.clone())
+            .collect::<Vec<_>>(),
+        [PrivateDefinitionError::ItemCountNotSequence { vr: Vr::Un }]
+    );
+    assert!(dictionary.get("ACME", 0x0009, 0x01).is_some());
+    assert_eq!(
+        dictionary.item_count("ACME", Tag::new(0x0009, 0x1001)),
+        None
+    );
+}
+
+#[test]
+fn an_item_count_with_its_maximum_below_its_minimum_contains_nothing() {
+    // Covers: REQ-VAL-0004
+    let inverted = ItemCount {
+        min: 3,
+        max: Some(1),
+    };
+    assert!((0..6).all(|count| !inverted.contains(count)));
+}
+
 proptest::proptest! {
     #![proptest_config(dcmkit_test_support::proptest_config(256, 8))]
 
@@ -591,5 +946,22 @@ proptest::proptest! {
         if let Ok((stated, vm)) = multiplicity(&values) {
             proptest::prop_assert_eq!(stated.0, vm.min());
         }
+    }
+
+    #[test]
+    fn a_number_of_items_allows_exactly_the_counts_it_states(
+        values in proptest::collection::vec(0u32..8, 1..4),
+        count in 0usize..12,
+    ) {
+        // Covers: REQ-VAL-0004
+        let found = item_count(&values);
+        // PS3.3 §C.12.1.1.7.2: n alone; min and max, 0 for no bound.
+        let expected = match *values.as_slice() {
+            [n] => Some(count == n as usize),
+            [min, 0] => Some(count >= min as usize),
+            [min, max] if max >= min => Some((min as usize..=max as usize).contains(&count)),
+            _ => None,
+        };
+        proptest::prop_assert_eq!(found.ok().map(|items| items.contains(count)), expected);
     }
 }
