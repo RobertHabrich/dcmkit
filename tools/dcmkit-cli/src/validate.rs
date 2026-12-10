@@ -39,6 +39,7 @@
 //! and VM are then checked against it (`ValidateOptions::in_band_private_dictionary`, on by
 //! default), an entry of the `--private-dictionary` files winning over the file's own for the
 //! same element, and a definition the standard does not allow is reported (`V0206`) and not used.
+//! The number of items of a private sequence is checked against its definition there (`V0207`).
 //! `--no-in-band-private-dictionary` turns this off.
 //!
 //! A file that cannot be read is reported, on stderr as `<path>: error: <message>` with the text
@@ -82,8 +83,9 @@ prints one JSON array of an object per file.
                      do not read the description a file gives of its private data
                      elements, its Private Data Element Characteristics Sequence
                      (0008,0300); by default their VR and VM are checked against it, an
-                     entry of --private-dictionary winning, and its definitions that the
-                     standard does not allow are reported as V0206
+                     entry of --private-dictionary winning, its definitions that the
+                     standard does not allow are reported as V0206, and the number of
+                     items of a private sequence is checked against it as V0207
   -h, --help         print this help
 
 Exit status: 0 when every file was read and no finding is an error, 1 when a finding is an

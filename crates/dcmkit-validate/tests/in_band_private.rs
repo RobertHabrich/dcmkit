@@ -328,3 +328,237 @@ fn a_private_un_described_in_band_is_skipped_unless_explicit_vr() {
         [Rule::KnownTagAsUn]
     );
 }
+
+/// A definition of offset `element` of VR SQ, VM 1, with the Private Data Element Number of Items
+/// (0008,030B) `items`, if any.
+fn sequence_definition(element: u16, items: Option<&[u32]>) -> Dataset<'static> {
+    let mut item = definition(element, "SQ", &[1]);
+    if let Some(items) = items {
+        item.set_u32s(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS, items)
+            .unwrap();
+    }
+    item
+}
+
+/// A private sequence `(0009,10xx)` of `count` empty items.
+fn private_sequence(element: u16, count: usize) -> DataElement<'static> {
+    DataElement::sequence(
+        Tag::new(0x0009, 0x1000 | element),
+        vec![Dataset::new(); count],
+    )
+}
+
+/// The rules of `found`.
+fn rules(found: &[Finding]) -> Vec<Rule> {
+    found.iter().map(|finding| finding.rule).collect()
+}
+
+#[test]
+fn a_private_sequence_has_the_number_of_items_its_definition_gives() {
+    // Covers: REQ-VAL-0004
+    let definitions = || {
+        vec![
+            sequence_definition(0x01, Some(&[2])),
+            sequence_definition(0x02, Some(&[1, 3])),
+            sequence_definition(0x03, Some(&[1, 0])),
+        ]
+    };
+    let with = |counts: [usize; 3]| {
+        let mut data = dataset(definitions(), &[]);
+        for (element, count) in (1..).zip(counts) {
+            data.insert(private_sequence(element, count));
+        }
+        vr_vm(&data, &ValidateOptions::new())
+    };
+    // Within: exactly 2; 1 to 3; 1 or more.
+    for counts in [[2, 1, 1], [2, 3, 1], [2, 2, 40]] {
+        let found = with(counts);
+        assert!(found.is_empty(), "{counts:?}: {found:#?}");
+    }
+    // Too few, too many.
+    let found = with([1, 4, 0]);
+    assert_eq!(rules(&found), [Rule::ItemCountMismatch; 3], "{found:#?}");
+    for finding in &found {
+        assert_eq!(finding.rule.to_string(), "V0207");
+        assert_eq!(finding.severity, Severity::Error);
+        assert_eq!(finding.clause, "PS3.3 §C.12.1.1.7.2");
+    }
+    assert_eq!(found[0].path, TagPath::element(Tag::new(0x0009, 0x1001)));
+    assert_eq!(
+        found[0].message,
+        "Acme In-Band Thing (0009,1001) has 1 item; the Private Data Element Characteristics \
+         Sequence (0008,0300) gives a Private Data Element Number of Items (0008,030B) of 2"
+    );
+    assert!(
+        found[1].message.contains("has 4 items") && found[1].message.ends_with("of 1-3"),
+        "{}",
+        found[1].message
+    );
+    assert!(
+        found[2].message.contains("has 0 items") && found[2].message.ends_with("of 1-n"),
+        "{}",
+        found[2].message
+    );
+    assert_eq!(found[2].path, TagPath::element(Tag::new(0x0009, 0x1003)));
+    let found = with([3, 0, 0]);
+    assert_eq!(rules(&found), [Rule::ItemCountMismatch; 3], "{found:#?}");
+}
+
+#[test]
+fn the_number_of_items_is_checked_in_nested_items() {
+    // Covers: REQ-VAL-0004
+    let mut data = dataset(vec![sequence_definition(0x01, Some(&[1]))], &[]);
+    let mut item = Dataset::new();
+    item.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x0042),
+        Vr::Lo,
+        &b"ACME 1.0 "[..],
+    ));
+    item.insert(DataElement::sequence(
+        Tag::new(0x0009, 0x4201),
+        vec![Dataset::new(), Dataset::new()],
+    ));
+    data.insert(DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![item],
+    ));
+    let found = vr_vm(&data, &ValidateOptions::new());
+    assert_eq!(rules(&found), [Rule::ItemCountMismatch], "{found:#?}");
+    assert_eq!(
+        found[0].path,
+        TagPath::new(vec![
+            PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+            PathStep::element(Tag::new(0x0009, 0x4201)),
+        ])
+    );
+}
+
+/// A given dictionary that says offset 0x01 of `"ACME 1.0"` in 0009 is SQ.
+struct GivenSequence;
+
+impl PrivateDictionary for GivenSequence {
+    fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
+        (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(PrivateEntry {
+            keyword: "",
+            name: "Acme Given Sequence",
+            vrs: &[Vr::Sq],
+            vm: Some(Vm::fixed(1)),
+        })
+    }
+}
+
+#[test]
+fn the_number_of_items_is_not_checked_where_it_does_not_apply() {
+    // Covers: REQ-VAL-0004
+    // Off: neither the definitions' problems nor the count.
+    let mut data = dataset(
+        vec![
+            sequence_definition(0x01, Some(&[2])),
+            sequence_definition(0x02, None),
+        ],
+        &[],
+    );
+    data.insert(private_sequence(0x01, 1));
+    let off = ValidateOptions::new().with_in_band_private_dictionary(false);
+    assert!(vr_vm(&data, &off).is_empty());
+    assert_eq!(
+        rules(&vr_vm(&data, &ValidateOptions::new())),
+        [Rule::UnusablePrivateDefinition, Rule::ItemCountMismatch]
+    );
+
+    // A given dictionary's entry wins whole, and states no number of items.
+    let given = ValidateOptions::new().with_private_dictionary(&GivenSequence);
+    assert_eq!(
+        rules(&vr_vm(&data, &given)),
+        [Rule::UnusablePrivateDefinition],
+        "the count of (0009,1001) is not the given entry's"
+    );
+
+    // Encoded with another VR: a VR mismatch, the count not checked.
+    let mut other = dataset(vec![sequence_definition(0x01, Some(&[2]))], &[]);
+    other.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x1001),
+        Vr::Lo,
+        &b"x "[..],
+    ));
+    assert_eq!(
+        rules(&vr_vm(&other, &ValidateOptions::new())),
+        [Rule::VrMismatch]
+    );
+
+    // A definition whose count is wrong is used for its VR, without a count.
+    let mut bad = dataset(vec![sequence_definition(0x01, Some(&[3, 1]))], &[]);
+    bad.insert(private_sequence(0x01, 7));
+    bad.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x1002),
+        Vr::Lo,
+        &b"x "[..],
+    ));
+    assert_eq!(
+        rules(&vr_vm(&bad, &ValidateOptions::new())),
+        [Rule::UnusablePrivateDefinition]
+    );
+}
+
+#[test]
+fn a_wrong_number_of_items_definition_is_reported_and_the_rest_used() {
+    // Covers: REQ-VAL-0004
+    let mut counted = definition(0x04, "LO", &[1]);
+    counted
+        .set_u32s(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS, &[1])
+        .unwrap();
+    let data = dataset(
+        vec![
+            sequence_definition(0x01, None),
+            sequence_definition(0x02, Some(&[1, 2, 3])),
+            sequence_definition(0x03, Some(&[5, 4])),
+            counted,
+        ],
+        // The VR of each is still checked.
+        &[(0x1001, Vr::Lo, b"x "), (0x1004, Vr::Sh, b"x ")],
+    );
+    let found = vr_vm(&data, &ValidateOptions::new());
+    assert_eq!(
+        rules(&found),
+        [
+            Rule::UnusablePrivateDefinition,
+            Rule::UnusablePrivateDefinition,
+            Rule::UnusablePrivateDefinition,
+            Rule::UnusablePrivateDefinition,
+            // Three values of (0008,030B), VM 1-2 in PS3.6, are also a V0202 of their own.
+            Rule::VmMismatch,
+            Rule::VrMismatch,
+            Rule::VrMismatch,
+        ],
+        "{found:#?}"
+    );
+    assert_eq!(
+        found[4].path.to_string(),
+        "(0008,0300)[0]/(0008,0310)[1]/(0008,030B)"
+    );
+    for (index, finding) in found[..4].iter().enumerate() {
+        assert_eq!(
+            finding.path,
+            TagPath::new(vec![
+                PathStep::item(tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 0),
+                PathStep::item(tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, index),
+                PathStep::element(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS),
+            ])
+        );
+        assert!(
+            finding
+                .message
+                .ends_with(": the definition is used without a number of items"),
+            "{}",
+            finding.message
+        );
+    }
+    assert_eq!(
+        found[0].message,
+        "Private Data Element Number of Items (0008,030B) is absent or empty, which PS3.3 Table \
+         C.12-1 requires of a sequence: the definition is used without a number of items"
+    );
+    assert!(found[1].message.contains("has 3 values, not one or two"));
+    assert!(found[2].message.contains("maximum 4 below its minimum 5"));
+    assert!(found[3].message.contains("definition of VR LO, not SQ"));
+}

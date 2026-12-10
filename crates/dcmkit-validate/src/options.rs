@@ -48,6 +48,9 @@ pub struct ValidateOptions<'a> {
     /// (0008,0300), where the SOP Common Module puts it, and apply to private elements at any
     /// depth. A definition the standard does not allow is reported as
     /// [`Rule::UnusablePrivateDefinition`](crate::Rule::UnusablePrivateDefinition) and not used.
+    /// The number of items of a private sequence is checked against the Private Data Element
+    /// Number of Items (0008,030B) of its definition here, as
+    /// [`Rule::ItemCountMismatch`](crate::Rule::ItemCountMismatch); with this off, not at all.
     pub in_band_private_dictionary: bool,
     /// The transfer syntax the data set was encoded in, or `None` (the default) when it is not
     /// known. Only whether it is explicit VR matters: under Implicit VR (PS3.5 §7.1.3) the
