@@ -40,8 +40,13 @@ use crate::{DataElement, Dataset, trim_padding};
 ///   Private Data Element Name (0008,030C) its [`name`](PrivateEntry::name), decoded under the
 ///   Specific Character Set in effect for the item (or, where that fails, read as UTF-8, what is
 ///   not UTF-8 replaced by U+FFFD).
-/// - Private Data Element Number of Items (0008,030B), Description (0008,030E), Encoding
-///   (0008,030F) and Retrieve URI (0040,E010) are not read.
+/// - Private Data Element Number of Items (0008,030B) of a definition of VR SQ is the entry's
+///   [`item_count`](Self::item_count), read as §C.12.1.1.7.2 says: one value `n`, exactly `n`
+///   items (`0` among them: a sequence that is always empty); two, the minimum and the maximum,
+///   `0` for no bound. It is not part of a [`PrivateEntry`]; what is wrong with it leaves the
+///   definition's VR and VM in use, without a number of items (see below).
+/// - Private Data Element Description (0008,030E), Encoding (0008,030F) and Retrieve URI
+///   (0040,E010) are not read.
 ///
 /// The creator is matched as a Private Creator value is read for a lookup: the bytes of its value
 /// with the trailing spaces of its padding removed, as UTF-8 text, case included.
@@ -65,9 +70,22 @@ use crate::{DataElement, Dataset, trim_padding};
 /// Definitions that differ in their name alone are one, the first: §C.12.1.1.7 makes the element
 /// number and the keyword the pair that identifies an element.
 ///
+/// The Private Data Element Number of Items (0008,030B) is a problem too, but one that leaves the
+/// definition in use, with no number of items: absent or empty in a definition of VR SQ, of which
+/// Table C.12-1 requires it ("Required if the Value of Private Data Element Value Representation
+/// (0008,030A) is SQ", Type 1C); of more than two values, or a maximum other than 0 below the
+/// minimum (§C.12.1.1.7.2); present in a definition of another VR, where PS3.5 §7.4.4 says a
+/// Type 1C data element "shall not be included" when its condition is not met, a definition of
+/// VR UN among them (the condition read as it is written: the VR is UN, not SQ). A value that is
+/// not readable as UL is no number of items, silently. Two definitions of the same element that
+/// both state a number of items and differ in it conflict as above, the problem naming the
+/// definition the number of items held came from; one that states none takes the number of items
+/// of another that does.
+///
 /// Only the top-level (0008,0300) is read, where the SOP Common Module puts it. What it holds is
-/// bounded by the input: one entry, and one problem, per item at most, each holding the values of
-/// its own item; a creator is held once per item of (0008,0300), not per definition.
+/// bounded by the input: one entry, and two problems, per item at most (one of its Private Data
+/// Element Number of Items, one of anything else), each holding the values of its own item; a
+/// creator is held once per item of (0008,0300), not per definition.
 ///
 /// # Examples
 /// ```
@@ -98,6 +116,7 @@ use crate::{DataElement, Dataset, trim_padding};
 /// assert_eq!(count.name, "Acme Count");
 /// assert_eq!(count.vrs, [Vr::Us]);
 /// assert_eq!(count.vm, Some(Vm::unbounded(1, 1)));
+/// assert_eq!(dictionary.item_count("ACME 1.0", Tag::new(0x0009, 0x1001)), None, "no sequence");
 /// # Ok::<(), dcmkit_object::SetError>(())
 /// ```
 #[derive(Debug, Clone, Default)]
@@ -120,23 +139,99 @@ struct Definition {
     /// The value multiplicity as the definition states it, `(min, max, stride)` with `max` 0 for
     /// no bound: what two definitions are compared by.
     stated: (u32, u32, u32),
+    /// The number of items, of a sequence whose definition states a usable one.
+    items: Option<ItemCount>,
     /// Where the first definition of this element is: the items of (0008,0300) and (0008,0310).
     at: (usize, usize),
+    /// Where the definition `items` came from, which may be a later one than `at`: the items of
+    /// (0008,0300) and (0008,0310).
+    items_at: (usize, usize),
     /// Whether another definition of the element differs: none of them is used then.
     conflicting: bool,
 }
 
 impl Definition {
-    /// Whether `self` and `other` define the element alike: the same keyword, VR and VM. The
-    /// name does not count (PS3.3 §C.12.1.1.7: the element number and the keyword are the pair
-    /// that identifies an element).
+    /// Whether `self` and `other` define the element alike: the same keyword, VR and VM, and,
+    /// where both state one, the same number of items. The name does not count (PS3.3
+    /// §C.12.1.1.7: the element number and the keyword are the pair that identifies an element).
     fn same(&self, other: &Self) -> bool {
+        self.same_but_items(other) && self.same_items(other)
+    }
+
+    /// Whether `self` and `other` have the same keyword, VR and VM.
+    fn same_but_items(&self, other: &Self) -> bool {
         self.keyword == other.keyword && self.vr == other.vr && self.stated == other.stated
+    }
+
+    /// Whether `self` and `other` state the same number of items, or one of them states none.
+    fn same_items(&self, other: &Self) -> bool {
+        match (self.items, other.items) {
+            (Some(one), Some(other)) => one == other,
+            _ => true,
+        }
+    }
+}
+
+/// The number of items a private sequence allows, as the Private Data Element Number of Items
+/// (0008,030B) of its definition states it (PS3.3 §C.12.1.1.7.2): exactly one number, or a
+/// minimum and a maximum, open-ended or not.
+///
+/// # Examples
+/// ```
+/// use dcmkit_object::ItemCount;
+///
+/// // (0008,030B) of 1\0: one item or more.
+/// let count = ItemCount { min: 1, max: None };
+/// assert!(!count.contains(0));
+/// assert!(count.contains(7));
+/// assert_eq!(count.to_string(), "1-n");
+/// assert_eq!(ItemCount::exact(2).to_string(), "2");
+/// assert_eq!(ItemCount { min: 1, max: Some(3) }.to_string(), "1-3");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ItemCount {
+    /// The fewest items allowed.
+    pub min: u32,
+    /// The most items allowed, `None` for no bound (a maximum of 0 in (0008,030B)). Not below
+    /// [`min`](Self::min) in a count read from a definition; one built with a maximum below the
+    /// minimum [contains](Self::contains) no count.
+    pub max: Option<u32>,
+}
+
+impl ItemCount {
+    /// Exactly `count` items.
+    #[must_use]
+    pub const fn exact(count: u32) -> Self {
+        Self {
+            min: count,
+            max: Some(count),
+        }
+    }
+
+    /// Whether `count` items are allowed: from [`min`](Self::min) to [`max`](Self::max). None
+    /// are when the maximum is below the minimum.
+    #[must_use]
+    pub fn contains(self, count: usize) -> bool {
+        // Compared as u64, which holds every u32 and, on the platforms Rust supports, usize.
+        let count = u64::try_from(count).unwrap_or(u64::MAX);
+        count >= u64::from(self.min) && self.max.is_none_or(|max| count <= u64::from(max))
+    }
+}
+
+impl std::fmt::Display for ItemCount {
+    /// The count as PS3.6 writes a value multiplicity: `2`, `1-3`, `1-n`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.max {
+            Some(max) if max == self.min => write!(f, "{max}"),
+            Some(max) => write!(f, "{}-{max}", self.min),
+            None => write!(f, "{}-n", self.min),
+        }
     }
 }
 
 /// A definition of the Private Data Element Characteristics Sequence (0008,0300) that an
-/// [`InBandPrivateDictionary`] does not use, the standard not allowing it (PS3.3 §C.12.1.1.7).
+/// [`InBandPrivateDictionary`] does not use, the standard not allowing it (PS3.3 §C.12.1.1.7),
+/// or whose number of items it does not use ([`PrivateDefinitionError::drops_definition`]).
 ///
 /// It is located by the item of (0008,0300) and, for a problem of one definition, the item of
 /// its Private Data Element Definition Sequence (0008,0310) it is in, and the
@@ -156,7 +251,8 @@ pub struct PrivateDefinitionProblem {
 impl PrivateDefinitionProblem {
     /// The attribute that has the problem, in the item the problem is located in: Private Group
     /// Reference (0008,0301), Private Data Element (0008,0308), Private Data Element Value
-    /// Multiplicity (0008,0309) or Private Data Element Value Representation (0008,030A).
+    /// Multiplicity (0008,0309), Private Data Element Value Representation (0008,030A) or
+    /// Private Data Element Number of Items (0008,030B).
     #[must_use]
     pub const fn tag(&self) -> Tag {
         self.error.tag()
@@ -250,11 +346,12 @@ pub enum PrivateDefinitionError {
     )]
     SequenceVmNotOne,
     /// Another definition of the same creator, group and offset, earlier in the sequence,
-    /// differs from this one in its VR, VM or keyword: neither is used. The creator is the
-    /// Private Creator Reference (0008,0302) of the item of (0008,0300) the problem is in.
+    /// differs from this one in its VR, VM, keyword or, where both state one, number of items:
+    /// neither is used. The creator is the Private Creator Reference (0008,0302) of the item of
+    /// (0008,0300) the problem is in.
     #[error(
         "element {offset:02X} in group {group:04X} of the block's Private Creator Reference \
-         (0008,0302) is defined with another VR, VM or keyword in \
+         (0008,0302) is defined with another VR, VM, number of items or keyword in \
          (0008,0300)[{}]/(0008,0310)[{}]",
         earlier.0,
         earlier.1
@@ -268,13 +365,75 @@ pub enum PrivateDefinitionError {
         /// and that of its item of (0008,0310).
         earlier: (usize, usize),
     },
+    /// A definition of VR SQ has no Private Data Element Number of Items (0008,030B), or one
+    /// with no value: Table C.12-1 of PS3.3 requires it, Type 1C, "if the Value of Private Data
+    /// Element Value Representation (0008,030A) is SQ". The definition is used, with no number
+    /// of items.
+    #[error(
+        "Private Data Element Number of Items (0008,030B) is absent or empty, which PS3.3 \
+         Table C.12-1 requires of a sequence"
+    )]
+    MissingItemCount,
+    /// The Private Data Element Number of Items (0008,030B) has more than two values (PS3.3
+    /// §C.12.1.1.7.2). The definition is used, with no number of items.
+    #[error(
+        "Private Data Element Number of Items (0008,030B) has {count} values, not one or two \
+         (PS3.3 §C.12.1.1.7.2)"
+    )]
+    ItemCountValueCount {
+        /// The number of values.
+        count: usize,
+    },
+    /// The maximum of Private Data Element Number of Items (0008,030B), not 0, is below its
+    /// minimum (PS3.3 §C.12.1.1.7.2). The definition is used, with no number of items.
+    #[error(
+        "Private Data Element Number of Items (0008,030B) has a maximum {max} below its \
+         minimum {min}"
+    )]
+    ItemCountMaxBelowMin {
+        /// The minimum, the first value.
+        min: u32,
+        /// The maximum, the second value.
+        max: u32,
+    },
+    /// A definition of a VR other than SQ has a Private Data Element Number of Items
+    /// (0008,030B): a Type 1C attribute whose condition, a Value Representation of SQ, is not met
+    /// "shall not be included" (PS3.5 §7.4.4; PS3.3 Table C.12-1). A definition of VR UN is one
+    /// of these, the condition read as it is written. The definition is used, the number of items
+    /// ignored.
+    #[error(
+        "Private Data Element Number of Items (0008,030B) is present in a definition of VR {vr}, \
+         not SQ (PS3.5 §7.4.4)"
+    )]
+    ItemCountNotSequence {
+        /// The definition's Private Data Element Value Representation (0008,030A).
+        vr: Vr,
+    },
 }
 
 impl PrivateDefinitionError {
+    /// Whether the definition is not used at all: `true` but for the problems of its Private
+    /// Data Element Number of Items (0008,030B), which leave its VR and VM in use, without a
+    /// number of items.
+    #[must_use]
+    pub const fn drops_definition(&self) -> bool {
+        !matches!(
+            self,
+            Self::MissingItemCount
+                | Self::ItemCountValueCount { .. }
+                | Self::ItemCountMaxBelowMin { .. }
+                | Self::ItemCountNotSequence { .. }
+        )
+    }
+
     /// The attribute that has the error.
     #[must_use]
     pub const fn tag(&self) -> Tag {
         match self {
+            Self::MissingItemCount
+            | Self::ItemCountValueCount { .. }
+            | Self::ItemCountMaxBelowMin { .. }
+            | Self::ItemCountNotSequence { .. } => tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS,
             Self::NotPrivateGroup { .. } => tags::PRIVATE_GROUP_REFERENCE,
             Self::ElementNumberTooLarge { .. } | Self::Conflicting { .. } => {
                 tags::PRIVATE_DATA_ELEMENT
@@ -376,10 +535,61 @@ fn multiplicity(values: &[u32]) -> Result<((u32, u32, u32), Vm), PrivateDefiniti
     Ok(((min, max, stride), Vm::range(min, max)))
 }
 
+/// The number of items the values of a Private Data Element Number of Items (0008,030B) state
+/// (PS3.3 §C.12.1.1.7.2): one value `n`, exactly `n`; two, the minimum and the maximum, 0 for no
+/// bound.
+///
+/// # Errors
+/// What makes the values no number of items: more than two values, a maximum other than 0 below
+/// the minimum. `values` is not empty.
+fn item_count(values: &[u32]) -> Result<ItemCount, PrivateDefinitionError> {
+    match *values {
+        [count] => Ok(ItemCount::exact(count)),
+        [min, 0] => Ok(ItemCount { min, max: None }),
+        [min, max] if max < min => Err(PrivateDefinitionError::ItemCountMaxBelowMin { min, max }),
+        [min, max] => Ok(ItemCount {
+            min,
+            max: Some(max),
+        }),
+        _ => Err(PrivateDefinitionError::ItemCountValueCount {
+            count: values.len(),
+        }),
+    }
+}
+
+/// The number of items the Private Data Element Number of Items (0008,030B) of `item`, a
+/// definition of VR `vr`, gives, and what is wrong with it: required for SQ (PS3.3 Table C.12-1,
+/// Type 1C), not to be included otherwise (PS3.5 §7.4.4). A value that is not one of UL is no
+/// number of items, and no problem here: the VR/VM checks report it.
+fn items_of(item: &Dataset<'_>, vr: Vr) -> (Option<ItemCount>, Option<PrivateDefinitionError>) {
+    let element = item.get(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS);
+    if vr != Vr::Sq {
+        let problem = element.map(|_| PrivateDefinitionError::ItemCountNotSequence { vr });
+        return (None, problem);
+    }
+    let Some(element) = element.filter(|element| element.value_len() > 0) else {
+        return (None, Some(PrivateDefinitionError::MissingItemCount));
+    };
+    if element.vr != Vr::Ul {
+        return (None, None);
+    }
+    let Ok(values) = element.as_u32s() else {
+        return (None, None);
+    };
+    if values.is_empty() {
+        return (None, Some(PrivateDefinitionError::MissingItemCount));
+    }
+    match item_count(&values) {
+        Ok(count) => (Some(count), None),
+        Err(error) => (None, Some(error)),
+    }
+}
+
 /// What reading one definition gave.
 enum Read {
-    /// A usable definition of the offset.
-    Defined(u8, Definition),
+    /// A usable definition of the offset, and what is wrong with its number of items, which
+    /// leaves it in use.
+    Defined(u8, Definition, Option<PrivateDefinitionError>),
     /// A definition the standard does not allow.
     Problem(PrivateDefinitionError),
     /// An attribute is absent, empty or unreadable.
@@ -439,6 +649,7 @@ fn definition(item: &Dataset<'_>, at: (usize, usize)) -> Read {
     let Some(name) = text(item, tags::PRIVATE_DATA_ELEMENT_NAME, Vr::Uc) else {
         return Read::Skipped;
     };
+    let (items, items_problem) = items_of(item, vr);
     // UN: the VR is not known, and a value of unknown VR cannot be counted.
     let (vr, vm) = if vr == Vr::Un {
         (None, None)
@@ -453,9 +664,12 @@ fn definition(item: &Dataset<'_>, at: (usize, usize)) -> Read {
             vr,
             vm,
             stated,
+            items,
             at,
+            items_at: at,
             conflicting: false,
         },
+        items_problem,
     )
 }
 
@@ -522,7 +736,12 @@ impl InBandPrivateDictionary {
                 error,
             };
             let (offset, new) = match definition(item, at) {
-                Read::Defined(offset, new) => (offset, new),
+                Read::Defined(offset, new, items_problem) => {
+                    if let Some(error) = items_problem {
+                        self.problems.push(problem(error));
+                    }
+                    (offset, new)
+                }
                 Read::Problem(error) => {
                     self.problems.push(problem(error));
                     continue;
@@ -535,9 +754,20 @@ impl InBandPrivateDictionary {
                 }
                 Entry::Occupied(mut occupied) => {
                     let first = occupied.get_mut();
-                    if !first.same(&new) {
+                    if first.same(&new) {
+                        // A number of items the first does not state, another may.
+                        if first.items.is_none() && new.items.is_some() {
+                            first.items = new.items;
+                            first.items_at = new.at;
+                        }
+                    } else {
                         first.conflicting = true;
-                        let earlier = first.at;
+                        // Of a number of items alone: the definition it came from.
+                        let earlier = if first.same_but_items(&new) {
+                            first.items_at
+                        } else {
+                            first.at
+                        };
                         self.problems
                             .push(problem(PrivateDefinitionError::Conflicting {
                                 group,
@@ -554,6 +784,53 @@ impl InBandPrivateDictionary {
     #[must_use]
     pub fn problems(&self) -> &[PrivateDefinitionProblem] {
         &self.problems
+    }
+
+    /// The number of items the private sequence `tag`, as reserved by `creator`, allows: the
+    /// Private Data Element Number of Items (0008,030B) of its definition (PS3.3
+    /// §C.12.1.1.7.2). `None` if `tag` is not a private data element in a reservable block (see
+    /// [`Tag::private_creator`]), the dictionary does not know it, or its definition states no
+    /// usable number of items (of a VR other than SQ, or one of the
+    /// [`problems`](Self::problems)). Looked up as [`get_tag`](PrivateDictionary::get_tag) does.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_core::Tag;
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_object::{Dataset, InBandPrivateDictionary, ItemCount};
+    ///
+    /// // (0009,xx02) of "ACME 1.0": a sequence of one to three items.
+    /// let mut definition = Dataset::new();
+    /// definition.set_u16s(tags::PRIVATE_DATA_ELEMENT, &[0x02])?;
+    /// definition.set_u32s(tags::PRIVATE_DATA_ELEMENT_VALUE_MULTIPLICITY, &[1])?;
+    /// definition.set_str(tags::PRIVATE_DATA_ELEMENT_VALUE_REPRESENTATION, "SQ")?;
+    /// definition.set_u32s(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS, &[1, 3])?;
+    /// definition.set_str(tags::PRIVATE_DATA_ELEMENT_KEYWORD, "AcmeSteps")?;
+    /// definition.set_str(tags::PRIVATE_DATA_ELEMENT_NAME, "Acme Steps")?;
+    ///
+    /// let mut block = Dataset::new();
+    /// block.set_u16s(tags::PRIVATE_GROUP_REFERENCE, &[0x0009])?;
+    /// block.set_str(tags::PRIVATE_CREATOR_REFERENCE, "ACME 1.0")?;
+    /// block.set_sequence(tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, vec![definition])?;
+    ///
+    /// let mut dataset = Dataset::new();
+    /// dataset.set_sequence(tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, vec![block])?;
+    ///
+    /// let dictionary = InBandPrivateDictionary::from_dataset(&dataset);
+    /// let steps = dictionary.item_count("ACME 1.0", Tag::new(0x0009, 0x1002));
+    /// assert_eq!(steps, Some(ItemCount { min: 1, max: Some(3) }));
+    /// assert!(steps.is_some_and(|steps| steps.contains(2) && !steps.contains(4)));
+    /// // Any block the creator is given, but no other creator, group or offset.
+    /// assert!(dictionary.item_count("ACME 1.0", Tag::new(0x0009, 0x4202)).is_some());
+    /// assert!(dictionary.item_count("OTHER", Tag::new(0x0009, 0x1002)).is_none());
+    /// assert!(dictionary.item_count("ACME 1.0", Tag::new(0x0009, 0x1003)).is_none());
+    /// assert!(dictionary.item_count("ACME 1.0", Tag::new(0x0009, 0x0010)).is_none());
+    /// # Ok::<(), dcmkit_object::SetError>(())
+    /// ```
+    #[must_use]
+    pub fn item_count(&self, creator: &str, tag: Tag) -> Option<ItemCount> {
+        let offset = tag.private_element_offset()?;
+        self.creators.get(creator)?.get(&(tag.group, offset))?.items
     }
 
     /// The number of private data elements defined, each creator, group and offset once.

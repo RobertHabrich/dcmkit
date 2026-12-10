@@ -103,6 +103,6 @@ pub use number::{
 };
 pub use person_name::{NameComponents, PersonName};
 pub use private_definitions::{
-    InBandPrivateDictionary, PrivateDefinitionError, PrivateDefinitionProblem,
+    InBandPrivateDictionary, ItemCount, PrivateDefinitionError, PrivateDefinitionProblem,
 };
 pub use text::{TextError, split_values, trim_padding};
