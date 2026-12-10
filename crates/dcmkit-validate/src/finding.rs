@@ -203,11 +203,26 @@ pub enum Rule {
     /// that is no VR, a Private Data Element Value Multiplicity (0008,0309) of no form
     /// §C.12.1.1.7.1 gives (more than three values, a single 0, a stride of 0, a maximum below the
     /// minimum, or other than 1 for a sequence), or a second definition of the same creator,
-    /// group and element that differs from the first in its VR, VM or keyword (a name differing
-    /// alone keeps the first). A definition with a Type 1 attribute
-    /// absent or empty is not used either, but is not reported here: the presence rules report
-    /// that. See [`dcmkit_object::PrivateDefinitionError`].
+    /// group and element that differs from the first in its VR, VM, keyword or, where both state
+    /// one, Private Data Element Number of Items (0008,030B) (a name differing alone keeps the
+    /// first). A definition with a Type 1 attribute absent or empty is not used either, but is
+    /// not reported here: the presence rules report that.
+    ///
+    /// Also a Private Data Element Number of Items (0008,030B) the definition is used without,
+    /// its VR and VM still checked: absent or empty in a definition of VR SQ, which PS3.3 Table
+    /// C.12-1 requires it of (Type 1C); of more than two values, or a maximum other than 0 below
+    /// the minimum (§C.12.1.1.7.2); present in a definition of another VR, where PS3.5 §7.4.4
+    /// says a Type 1C attribute whose condition is not met "shall not be included". See
+    /// [`dcmkit_object::PrivateDefinitionError`].
     UnusablePrivateDefinition = 206,
+    /// A private sequence has a number of items outside the Private Data Element Number of Items
+    /// (0008,030B) that the data set's own definition of it states (PS3.3 §C.12.1.1.7.2): one
+    /// value, exactly that many items; two, the minimum and the maximum, 0 for no bound. Checked
+    /// at any level, for an element encoded as SQ that the [in-band private
+    /// dictionary](crate::ValidateOptions::in_band_private_dictionary) describes; not where the
+    /// [private dictionary](crate::ValidateOptions::private_dictionary) given has an entry for
+    /// it, which wins whole and states no number of items.
+    ItemCountMismatch = 207,
 
     /// A value is longer than its VR allows (PS3.5 §6.2, Table 6.2-1): in bytes, AE 16, AS 4,
     /// CS 16, DA 8, DS 16, DT 26, IS 12, TM 14, UI 64; in characters, decoded under the
@@ -278,6 +293,7 @@ impl Rule {
         Self::KnownTagAsUn,
         Self::RetiredMismatch,
         Self::UnusablePrivateDefinition,
+        Self::ItemCountMismatch,
         Self::ValueTooLong,
         Self::InvalidCharacter,
         Self::MalformedValue,
@@ -324,6 +340,7 @@ impl Rule {
             Self::KnownTagAsUn => "PS3.5 §6.2.2",
             Self::RetiredMismatch => "PS3.6 §6",
             Self::UnusablePrivateDefinition => "PS3.3 §C.12.1.1.7",
+            Self::ItemCountMismatch => "PS3.3 §C.12.1.1.7.2",
             Self::InvalidCharacter => "PS3.5 §6.2, §6.1.2",
             Self::MalformedValue => "PS3.5 §6.2, §9.1",
             Self::ValueNotChecked => "PS3.5 §6.1.2",
@@ -354,6 +371,7 @@ impl Rule {
             Self::KnownTagAsUn => Severity::Info,
             Self::RetiredMismatch => Severity::Warning,
             Self::UnusablePrivateDefinition => Severity::Error,
+            Self::ItemCountMismatch => Severity::Error,
             Self::ValueTooLong => Severity::Error,
             Self::InvalidCharacter => Severity::Error,
             Self::MalformedValue => Severity::Error,
@@ -626,6 +644,7 @@ mod tests {
             (Rule::KnownTagAsUn, 204),
             (Rule::RetiredMismatch, 205),
             (Rule::UnusablePrivateDefinition, 206),
+            (Rule::ItemCountMismatch, 207),
             (Rule::ValueTooLong, 301),
             (Rule::InvalidCharacter, 302),
             (Rule::MalformedValue, 303),

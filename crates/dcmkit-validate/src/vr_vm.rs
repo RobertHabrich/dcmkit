@@ -18,7 +18,9 @@
 //! given dictionary wins: an element is looked up in the data set's own only where the given one
 //! has no entry, and a whole entry comes from one of them. The definitions of (0008,0300) the
 //! standard does not allow are reported first, as [`Rule::UnusablePrivateDefinition`], and not
-//! used. A dictionary entry without a VR (or without a VM) has that half skipped.
+//! used; so is a Private Data Element Number of Items (0008,030B) that is wrong, which leaves the
+//! rest of its definition in use. A dictionary entry without a VR (or without a VM) has that half
+//! skipped.
 //!
 //! With a private dictionary, a private data element `(gggg,xxyy)` in a reservable block (PS3.5
 //! §7.8.1) is looked up by the value of the Private Creator `(gggg,00xx)` of the same data set or
@@ -46,6 +48,10 @@
 //! - [`Rule::VmMismatch`]: the number of values is outside the entry's VM; not checked for an
 //!   element that breaches [`Rule::VrMismatch`], whose values are counted by a VR the VM is not
 //!   for;
+//! - [`Rule::ItemCountMismatch`]: a private element encoded as SQ, described by the data set's
+//!   own (0008,0300) and not by the given dictionary, has a number of items outside the Private
+//!   Data Element Number of Items (0008,030B) of its definition (PS3.3 §C.12.1.1.7.2); not
+//!   checked for an element that breaches [`Rule::VrMismatch`];
 //! - [`Rule::RetiredMismatch`], a warning, in the place of [`Rule::VrMismatch`] and
 //!   [`Rule::VmMismatch`] for an entry PS3.6 marks retired. PS3.6 §6 gives the VR and VM of the
 //!   retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that
@@ -69,8 +75,8 @@
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{Entry, PrivateDictionary, Vm};
 use dcmkit_object::{
-    DataElement, Dataset, InBandPrivateDictionary, SpecificCharacterSet, Value, split_values,
-    trim_padding,
+    DataElement, Dataset, InBandPrivateDictionary, ItemCount, SpecificCharacterSet, Value,
+    split_values, trim_padding,
 };
 
 use crate::collect::Collector;
@@ -100,6 +106,9 @@ struct Expected<'e> {
     /// Whether this is a private data element described by a private dictionary: UN is then
     /// skipped silently unless the transfer syntax is known to be explicit VR.
     private: bool,
+    /// The number of items a sequence allows, from the data set's own (0008,0300) (PS3.3
+    /// §C.12.1.1.7.2), `None` for no check.
+    items: Option<ItemCount>,
 }
 
 /// The Group Length VR, as a slice.
@@ -124,6 +133,7 @@ fn expected(tag: Tag) -> Option<Expected<'static>> {
             un_allowed,
             retired: false,
             private: false,
+            items: None,
         });
     }
     if tag.is_private() {
@@ -137,6 +147,7 @@ fn expected(tag: Tag) -> Option<Expected<'static>> {
             un_allowed: false,
             retired: false,
             private: false,
+            items: None,
         });
     }
     dcmkit_dictionary::get(tag).map(|entry: &'static Entry| Expected {
@@ -147,6 +158,7 @@ fn expected(tag: Tag) -> Option<Expected<'static>> {
         un_allowed,
         retired: entry.retired,
         private: false,
+        items: None,
     })
 }
 
@@ -173,10 +185,14 @@ fn private_expected<'e>(
     if creator.is_empty() || creator.contains('\\') {
         return None;
     }
-    // A whole entry from one dictionary: the given one wins.
-    let (entry, source) = match given.and_then(|given| given.get_tag(creator, tag)) {
-        Some(entry) => (entry, "the private dictionary"),
-        None => (in_band?.get_tag(creator, tag)?, IN_BAND),
+    // A whole entry from one dictionary: the given one wins, and states no number of items.
+    let given = given.and_then(|given| given.get_tag(creator, tag));
+    let (entry, source, items) = if let Some(entry) = given {
+        (entry, "the private dictionary", None)
+    } else {
+        let in_band = in_band?;
+        let entry = in_band.get_tag(creator, tag)?;
+        (entry, IN_BAND, in_band.item_count(creator, tag))
     };
     Some(Expected {
         name: if entry.name.is_empty() {
@@ -190,6 +206,7 @@ fn private_expected<'e>(
         un_allowed: true,
         retired: false,
         private: true,
+        items,
     })
 }
 
@@ -207,7 +224,14 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
                 .map(|(sequence, index)| PathStep::item(sequence, index))
                 .chain(std::iter::once(PathStep::element(tag)))
                 .collect();
-            let message = format!("{}: the definition is not used", problem.error);
+            let message = if problem.error.drops_definition() {
+                format!("{}: the definition is not used", problem.error)
+            } else {
+                format!(
+                    "{}: the definition is used without a number of items",
+                    problem.error
+                )
+            };
             found.push(Finding::new(Rule::UnusablePrivateDefinition, path, message));
             if found.is_truncated() {
                 return;
@@ -355,6 +379,19 @@ impl Walk<'_, '_, '_> {
         // Deferred (#279): VM under a mismatched text VR.
         if vr_mismatch {
             return;
+        }
+        // PS3.3 §C.12.1.1.7.2: the number of items of a private sequence.
+        if let (Some(allowed), Some(items)) = (expected.items, element.items())
+            && !allowed.contains(items.len())
+        {
+            let count = items.len();
+            let noun = if count == 1 { "item" } else { "items" };
+            let message = format!(
+                "{} has {count} {noun}; {source} gives a Private Data Element Number of Items \
+                 (0008,030B) of {allowed}",
+                what()
+            );
+            self.report(Rule::ItemCountMismatch, element.tag, message);
         }
         let Some(vm) = expected.vm else {
             return;
