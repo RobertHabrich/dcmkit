@@ -24,8 +24,8 @@ the same way the dictionary is generated from PS3.6.
 ## REQ-VAL-0004 — VR and VM conformance
 - status: implemented
 - milestone: 0.3
-- reference: PS3.5 §6.2, §6.4; PS3.6 §6
-- statement: The validator shall report an element whose encoded VR differs from the dictionary VR (allowing the alternatives of multi-VR entries) and an element whose value multiplicity is outside the dictionary VM range.
+- reference: PS3.5 §6.2, §6.4; PS3.6 §6; PS3.3 §C.12.1.1.7, §C.12.1.1.7.2
+- statement: The validator shall report an element whose encoded VR differs from the dictionary VR (allowing the alternatives of multi-VR entries) and an element whose value multiplicity is outside the dictionary VM range. For private data elements, the definitions of the data set's Private Data Element Characteristics Sequence (0008,0300) shall count as dictionary entries; a definition the standard does not allow shall be reported, and a private sequence whose number of items is outside its definition's Private Data Element Number of Items (0008,030B) shall be reported.
 
 ## REQ-VAL-0005 — Value format rules per VR
 - status: implemented
