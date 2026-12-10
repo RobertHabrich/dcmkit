@@ -16,7 +16,8 @@
 //!
 //! [`get`] also resolves the repeating groups (PS3.5 §7.6): `(6002,3000)` is Overlay Data like
 //! `(6000,3000)`. Private data elements (PS3.5 §7.8) are not in the standard's dictionary; the
-//! [`PrivateDictionary`] trait is the hook for vendor dictionaries, keyed by private creator.
+//! [`PrivateDictionary`] trait is the hook for vendor dictionaries, keyed by private creator,
+//! and [`DicPrivateDictionary`] one read from text in DCMTK's dictionary format (`.dic`).
 //!
 //! # Examples
 //! ```
@@ -44,12 +45,14 @@
 //! ```
 
 pub mod cid;
+mod dic;
 mod generated;
 mod private;
 pub mod sr;
 mod uid;
 mod vm;
 
+pub use dic::{DicError, DicErrorKind, DicPrivateDictionary, DicTagError};
 pub use generated::EDITION;
 pub use generated::{tags, uids};
 pub use private::{NoPrivateDictionary, PrivateDictionary, PrivateEntry};
@@ -57,7 +60,7 @@ pub use uid::{
     UidEntry, UidType, sop_class, sop_classes, transfer_syntax, transfer_syntaxes, uid,
     uid_by_keyword, uid_entries,
 };
-pub use vm::{Vm, VmMax};
+pub use vm::{ParseVmError, Vm, VmMax};
 
 use dcmkit_core::{Tag, Vr};
 

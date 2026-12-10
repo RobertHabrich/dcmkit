@@ -4,8 +4,9 @@
 //! the *creator* named in the Private Creator element `(gggg,00xx)` and its offset `yy` within
 //! the block that element reserves — the block number `xx` is assigned per data set (PS3.5
 //! §7.8.1). A private dictionary is therefore keyed by `(creator, group, offset)`, and the
-//! library ships none: implement [`PrivateDictionary`] for a vendor's registry and pass it where
-//! a private lookup is offered.
+//! library ships none: implement [`PrivateDictionary`] for a vendor's registry, or read one from
+//! text in DCMTK's dictionary format with [`DicPrivateDictionary`](crate::DicPrivateDictionary),
+//! and pass it where a private lookup is offered.
 
 use dcmkit_core::{Tag, Vr};
 
