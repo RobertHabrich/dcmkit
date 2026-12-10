@@ -121,7 +121,8 @@ list:
 data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC) and
 tags the data dictionary does not know are not, nor are the attributes of sequence items. A
 repeating-group attribute such as Overlay Rows (6002,0010) is in the IOD when a module lists its
-range, (60xx,0010). `V0107` is reported in the data set and in the items of the sequences the
+range, (60xx,0010): the even groups 6000 to 601E (PS3.5 §7.6), so (6020,0010) is a tag the
+dictionary does not know. `V0107` is reported in the data set and in the items of the sequences the
 presence checks walk, when every row that describes the sequence there is Type 3: in the Digital
 X-Ray Image IOD, Anatomic Region Sequence (0008,2218) is Type 3 in the General Image Module but
 Type 2 in the DX Anatomy Imaged Module, which allows it without items.
