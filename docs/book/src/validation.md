@@ -104,8 +104,8 @@ line](validate-command.md).
 
 The presence of attributes by type, in the modules the IOD requires (M) and in the conditional (C)
 and user option (U) modules the data set holds: a Type 1 attribute absent or empty, a Type 2
-attribute absent, a Type 3 sequence present without items. And the attributes the IOD does not
-list:
+attribute absent, a Type 3 sequence present without items, a Type 1C or 2C attribute present
+where its condition does not hold. And the attributes the IOD does not list:
 
 | Rule | Severity | What |
 |------|----------|------|
@@ -116,6 +116,7 @@ list:
 | `V0105` | `Info` | a conditional module is absent and its condition was not evaluated |
 | `V0106` | `Info` | a standard attribute at the top level of the data set is in no module of the IOD: a Standard Extended Attribute, which PS3.4 §B.4.1 allows a Storage SCP to keep; no breach, but worth knowing about. The message names the modules of other composite IODs (PS3.3 Annex A) that list it |
 | `V0107` | `Error` | a sequence is present without items where it is Type 3: "Type 3 Data Elements may also be encoded with zero length and no Value, except for SQ Data Elements, which shall not be present with zero Items" (PS3.5 §7.4.5) |
+| `V0108` | `Error` | a Type 1C or 2C attribute is present where its condition does not hold: "When the specified conditions are not met, Type 1C Data Elements shall not be included in the Data Set unless it is specified that they may be present otherwise" (PS3.5 §7.4.2; §7.4.4 of Type 2C alike) |
 
 `V0106` is reported once per attribute, whatever its type in the modules of other IODs; private
 data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC) and
@@ -201,6 +202,52 @@ attribute or module is reported with severity `Info`, as an unverified condition
 the attribute conditions and a third of the module conditions of the tables are of a form the
 validator reads; most others are prose ("Required if contrast media was used in this image.").
 
+A Type 1C or 2C attribute that is present where its condition does not hold "shall not be
+included" (PS3.5 §7.4.2, §7.4.4), and is a `V0108`: Inversion Time (0018,0082), "Required if
+Scanning Sequence (0018,0020) has Values of IR.", in an MR image of Scanning Sequence SE, the
+standard's own example; or Rescale Intercept (0028,1052), "Required if Modality LUT Sequence
+(0028,3000) is not present. Shall not be present otherwise.", beside a Modality LUT Sequence. Only
+a condition of a form the validator reads, and false, is so reported; one that says the attribute
+"May be present otherwise" never is, nor one that states no ban: "Either one or both of Text
+Object Sequence (0070,0008) or Graphic Object Sequence (0070,0009) are required." allows both,
+and "May be present if …" requires nothing. A condition not read ("Required if the Patient is a
+non-human organism.", or the tables' "Maybe be present otherwise" and "Otherwise may be present
+if …") says nothing, and a present attribute under it is no finding. Nor does a condition on
+the value of an attribute that is present without one: a Type 2 attribute of zero length has a
+value that "is unknown" (PS3.5 §7.4.3), which may be the one the condition names, so a Table
+Vertical Increment (0018,1135), "Required if Table Motion is DYNAMIC.", is no finding beside an
+empty Table Motion (0018,1134), nor an Inversion Time beside an empty Scanning Sequence (itself a
+`V0102`). An attribute that several rows of the IOD's modules describe in the same data set or
+item is reported only when every one of them forbids it there: a Type 1, 2 or 3 row allows it,
+and so does a conditional row whose condition holds, is not known, or allows it otherwise. At the
+top level of the data set, those are the rows of every module of the IOD that lists the
+attribute at its top level, whether the module is otherwise in the data set or not: a policy of
+the validator, as the attribute may be all the instance holds of that module. A Source Image
+Sequence (0008,2112) of an original ophthalmic photograph, which the Ophthalmic Photography Image
+Module requires of derived images only, is so no finding, as the General Reference Module (U)
+lists it as Type 3. A Type 1C attribute so forbidden and empty is a `V0108`, not a `V0102`: it
+should not be there at all. Attributes of a macro included under a condition not known, or that
+may be present otherwise, are checked by their own conditions all the same.
+
+```rust
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::object::Dataset;
+use dcmkit::validate::{Rule, validate};
+
+let mut dataset = Dataset::new();
+dataset.set_str(tags::SOP_CLASS_UID, uids::MR_IMAGE_STORAGE)?;
+dataset.set_str(tags::SCANNING_SEQUENCE, "SE")?;
+dataset.set_str(tags::INVERSION_TIME, "300")?;
+let report = validate(&dataset);
+let inversion = report
+    .findings
+    .iter()
+    .find(|f| f.path.to_string() == "(0018,0082)")
+    .map(|f| f.rule);
+assert_eq!(inversion, Some(Rule::PresentConditionFalse));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 A few texts are read as a whole. In a DICOMDIR, a Directory Record "references a SOP Instance"
 (PS3.3 Table F.3-3) when any of Referenced File ID (0004,1500) and Referenced SOP Class, SOP
 Instance and Transfer Syntax UID in File (0004,1510-1512) is present: each of the others is then
@@ -219,8 +266,11 @@ of a given beam shall be specified explicitly at all control points (including t
 change)", and in the static delivery of the same section "Control Point 1: Cumulative Meterset
 Weight = 1, no other parameters defined" (PS3.3 §C.8.8.14.5): an attribute absent from a later
 control point has not changed, and a value some writers repeat unchanged at every control point
-states no change either. Numbers compare as numbers by their VR (a Gantry Angle of "0" and one of
-"0.0" are the same), character strings without their padding, sequences item by item but for
+states no change either. Such a repeated value is then present where its condition does not hold,
+a `V0108`, as the standard reads; where the first control point (Control Point 0, where the
+condition names it) does not state the attribute, whether it changes is not known, and a later
+one that does is no finding. Numbers compare as numbers by their VR (a Gantry Angle of "0" and
+one of "0.0" are the same), character strings without their padding, sequences item by item but for
 Group Lengths and private elements; where a value cannot be read or compared, and no two that can
 differ, the absent attribute stays an unverified condition. The Ion tables name "Control Point
 Sequence" without a tag: it is the item's own sequence, Ion Control Point Sequence (300A,03A8) or
@@ -274,7 +324,7 @@ items included, against the data dictionary of PS3.6, whatever the IOD lists:
 | `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US |
 | `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows; its value is not checked further |
 | `V0205` | `Warning` | the VR or the VM of a retired element differs from the dictionary's; it takes the place of `V0201` and `V0202` for them. PS3.6 §6 gives the VR and VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that to every retired element is a policy of the validator, not the standard's |
-| `V0206` | `Error` | a definition of the data set's Private Data Element Characteristics Sequence (0008,0300) that the standard does not allow (PS3.3 §C.12.1.1.7): a group that is not private, an element number above FF, an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or a second definition of the same element that differs from the first in its VR, VM, keyword or, where both state one, number of items (one that differs in its name alone is no conflict, the first kept). It is not used. Also a Private Data Element Number of Items (0008,030B) that is wrong: absent or empty for a sequence, which Table C.12-1 requires it of; of more than two values, or a maximum other than 0 below the minimum (§C.12.1.1.7.2); present for another VR, where PS3.5 §7.4.4 says it "shall not be included". The definition is then used without a number of items |
+| `V0206` | `Error` | a definition of the data set's Private Data Element Characteristics Sequence (0008,0300) that the standard does not allow (PS3.3 §C.12.1.1.7): a group that is not private, an element number above FF, an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or a second definition of the same element that differs from the first in its VR, VM, keyword or, where both state one, number of items (one that differs in its name alone is no conflict, the first kept). It is not used. Also a Private Data Element Number of Items (0008,030B) that is wrong: absent or empty for a sequence, which Table C.12-1 requires it of; of more than two values, or a maximum other than 0 below the minimum (§C.12.1.1.7.2). The definition is then used without a number of items. One present in a definition of another VR, whose condition in the SOP Common Module (PS3.3 Table C.12-1) is then false, is a `V0108`, which the presence checks report |
 | `V0207` | `Error` | a private sequence has a number of items outside the Private Data Element Number of Items (0008,030B) of its definition in the data set's (0008,0300) (PS3.3 §C.12.1.1.7.2): one value, exactly that many items; two, the minimum and the maximum, 0 for no bound. Not checked where a given private dictionary describes the element, its entry winning whole |
 
 A Group Length (gggg,0000) is checked as UL and a Private Creator (gggg,0010-00FF) as LO, each

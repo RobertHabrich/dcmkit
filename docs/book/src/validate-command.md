@@ -119,9 +119,10 @@ element's offset within its block, the low byte of its tag. A definition the sta
 allow, such as one with an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or
 one that gives an element defined before another VR, VM, number of items or keyword, is
 reported as `V0206`, an error, at the attribute in error, and is not used; a Private Data Element
-Number of Items (0008,030B) that is wrong (absent for a sequence, of a form §C.12.1.1.7.2 does
-not give, or present for another VR) is reported as `V0206` too, and the definition used without
-it:
+Number of Items (0008,030B) that is wrong (absent for a sequence, or of a form §C.12.1.1.7.2 does
+not give) is reported as `V0206` too, and the definition used without it; present for another
+VR, it is a Type 1C attribute present where its condition does not hold, `V0108`, which the
+presence checks report:
 
 ```text
   V0206 error (0008,0300)[0]/(0008,0310)[1]/(0008,030A): Private Data Element Value Representation (0008,030A) "QQ" is no VR: the definition is not used
