@@ -1,5 +1,6 @@
 //! The `dcmkit validate` command: the text and JSON outputs, the exit status, files that cannot
-//! be read, `--max-findings`, `--private-dictionary`, and usage errors.
+//! be read, `--max-findings`, `--private-dictionary`, `--no-in-band-private-dictionary`, and
+//! usage errors.
 //!
 //! The reports themselves are the library's (`dcmkit_validate`, tested there); these tests check
 //! that the command prints them as it promises.
@@ -422,7 +423,8 @@ fn max_findings_cuts_each_report_short() {
 fn usage_errors_exit_with_status_2() {
     // Covers: REQ-TOOL-0004
     let usage = "usage: dcmkit validate [--format text|json] [--max-findings N]\n                      \
-                 [--private-dictionary FILE]... <file>...";
+                 [--private-dictionary FILE]... [--no-in-band-private-dictionary]\n                      \
+                 <file>...";
     for (args, message) in [
         (&[][..], "dcmkit validate: no file given\n"),
         (&["--format", "json"], "dcmkit validate: no file given\n"),
@@ -489,6 +491,10 @@ fn usage_errors_exit_with_status_2() {
             "dcmkit validate: no file given\n",
         ),
         (
+            &["--no-in-band-private-dictionary=yes", "x.dcm"],
+            "dcmkit validate: unknown option --no-in-band-private-dictionary=yes\n",
+        ),
+        (
             &["--iod", "x.dcm"],
             "dcmkit validate: unknown option --iod\n",
         ),
@@ -514,6 +520,10 @@ fn usage_errors_exit_with_status_2() {
     assert!(stdout.contains("--max-findings N"), "{stdout}");
     assert!(stdout.contains("Exit status"), "{stdout}");
     assert!(stdout.contains("--private-dictionary FILE"), "{stdout}");
+    assert!(
+        stdout.contains("--no-in-band-private-dictionary\n"),
+        "{stdout}"
+    );
 }
 
 /// Writes `text`, a private dictionary in DCMTK's format, to `name` in the tests' scratch
@@ -681,4 +691,115 @@ fn a_private_dictionary_that_cannot_be_read_is_an_error_naming_it() {
         assert!(stderr.starts_with(&message), "{stderr}");
         assert!(!stderr.contains("usage:"), "{stderr}");
     }
+}
+
+/// [`valid_pdf`] with a Private Data Element Characteristics Sequence (0008,0300) that says
+/// (0009,xx01) of `ACME 1.0` is US with VM 1, and holds a definition with an unknown VR; and a
+/// block of group 0009 reserved by `ACME 1.0` in which (0009,1001) is SS.
+fn pdf_describing_its_private_elements() -> Dataset<'static> {
+    let definition = |vr: &str| {
+        let mut item = Dataset::new();
+        item.set_u16s(tags::PRIVATE_DATA_ELEMENT, &[0x01])
+            .expect("a valid value");
+        item.set_u32s(tags::PRIVATE_DATA_ELEMENT_VALUE_MULTIPLICITY, &[1])
+            .expect("a valid value");
+        item.insert(DataElement::bytes(
+            tags::PRIVATE_DATA_ELEMENT_VALUE_REPRESENTATION,
+            Vr::Cs,
+            vr.as_bytes().to_vec(),
+        ));
+        set(&mut item, tags::PRIVATE_DATA_ELEMENT_KEYWORD, "AcmeCount");
+        set(&mut item, tags::PRIVATE_DATA_ELEMENT_NAME, "Acme Count");
+        item
+    };
+    let mut block = Dataset::new();
+    block
+        .set_u16s(tags::PRIVATE_GROUP_REFERENCE, &[0x0009])
+        .expect("a valid value");
+    set(&mut block, tags::PRIVATE_CREATOR_REFERENCE, "ACME 1.0");
+    // Type 1 in the item (PS3.3 Table C.12-1).
+    set(
+        &mut block,
+        tags::BLOCK_IDENTIFYING_INFORMATION_STATUS,
+        "SAFE",
+    );
+    block
+        .set_sequence(
+            tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE,
+            vec![definition("US"), definition("QQ")],
+        )
+        .expect("a sequence");
+    let mut dataset = valid_pdf();
+    dataset
+        .set_sequence(
+            tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE,
+            vec![block],
+        )
+        .expect("a sequence");
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x0010),
+        Vr::Lo,
+        &b"ACME 1.0"[..],
+    ));
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x1001),
+        Vr::Ss,
+        &[1, 0][..],
+    ));
+    dataset
+}
+
+#[test]
+fn a_files_own_private_definitions_are_read_unless_turned_off() {
+    // Covers: REQ-TOOL-0004, REQ-VAL-0004
+    let path = part10(
+        "dcmkit-validate-cli-in-band.dcm",
+        pdf_describing_its_private_elements(),
+    );
+
+    let with = validate(&[path.as_os_str()]);
+    assert_eq!(with.status.code(), Some(1), "{with:?}");
+    let stdout = text(&with.stdout);
+    assert!(
+        stdout.contains("\n  V0206 error (0008,0300)[0]/(0008,0310)[1]/(0008,030A): "),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");
+
+    // A --private-dictionary entry wins over the file's own.
+    let fix = dictionary(
+        "dcmkit-validate-cli-in-band-fix.dic",
+        b"(0009,\"ACME 1.0\",01)\tSS\tAcmeCount\t1\tPrivateTag\n",
+    );
+    let given = validate(&[
+        "--private-dictionary".as_ref(),
+        fix.as_os_str(),
+        path.as_os_str(),
+    ]);
+    let stdout = text(&given.stdout);
+    assert!(!stdout.contains("V0201"), "{stdout}");
+    assert!(stdout.contains("V0206"), "{stdout}");
+
+    let without = validate(&["--no-in-band-private-dictionary".as_ref(), path.as_os_str()]);
+    assert_eq!(without.status.code(), Some(0), "{without:?}");
+    let stdout = text(&without.stdout);
+    assert!(!stdout.contains("V0206"), "{stdout}");
+    assert!(!stdout.contains("(0009,"), "{stdout}");
+
+    // Turned off, a --private-dictionary still applies: ACME says (0009,xx01) is US.
+    let acme = dictionary("dcmkit-validate-cli-in-band-acme.dic", ACME);
+    let only_given = validate(&[
+        "--no-in-band-private-dictionary".as_ref(),
+        "--private-dictionary".as_ref(),
+        acme.as_os_str(),
+        path.as_os_str(),
+    ]);
+    assert_eq!(only_given.status.code(), Some(1), "{only_given:?}");
+    let stdout = text(&only_given.stdout);
+    assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");
+    assert!(
+        stdout.contains("the private dictionary gives US"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("V0206"), "{stdout}");
 }
