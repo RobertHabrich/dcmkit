@@ -1,15 +1,16 @@
 //! `dcmkit validate` — validate DICOM files against the IOD of their SOP Class.
 //!
-//! Usage: `dcmkit validate [--format text|json] [--max-findings N] <file>...`. Each file is read
-//! as `dcmkit dump` reads it: a Part-10 file as such, input without the Part-10 header as a bare
-//! data set whose encoding is inferred, leniently, with the departures from the encoding rules
-//! that reading accepted reported on stderr as warnings, each after the file's path. The file is
-//! then validated by `dcmkit_validate::validate_file_with`: its data set against the IOD its SOP
-//! Class UID (0008,0016) names (PS3.3 Annex A), or, when the data set has none, as a DICOMDIR has
-//! none, the Media Storage SOP Class UID (0002,0002) of its File Meta Information (PS3.10 §7.1),
-//! the two reported (`V0004`) when they differ: the presence of attributes by type (PS3.5 §7.4),
-//! the VR and VM of each data element (PS3.5 §6.2, §6.4), the format of each value (PS3.5 §6.2),
-//! and the Enumerated Values and Defined Terms of the IOD's modules (PS3.5 §6.3; PS3.3 Annex C).
+//! Usage: `dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]...
+//! <file>...`. Each file is read as `dcmkit dump` reads it: a Part-10 file as such, input without
+//! the Part-10 header as a bare data set whose encoding is inferred, leniently, with the
+//! departures from the encoding rules that reading accepted reported on stderr as warnings, each
+//! after the file's path. The file is then validated by `dcmkit_validate::validate_file_with`:
+//! its data set against the IOD its SOP Class UID (0008,0016) names (PS3.3 Annex A), or, when the
+//! data set has none, as a DICOMDIR has none, the Media Storage SOP Class UID (0002,0002) of its
+//! File Meta Information (PS3.10 §7.1), the two reported (`V0004`) when they differ: the presence
+//! of attributes by type (PS3.5 §7.4), the VR and VM of each data element (PS3.5 §6.2, §6.4), the
+//! format of each value (PS3.5 §6.2), and the Enumerated Values and Defined Terms of the IOD's
+//! modules (PS3.5 §6.3; PS3.3 Annex C).
 //!
 //! `--format text`, the default, prints for each file a line with its path and the IOD, one line
 //! per finding (`Finding`'s `Display`), and a line counting the findings by severity, the files
@@ -23,21 +24,32 @@
 //! (`ValidateOptions::with_max_findings`, 10 000 by default); a report cut short ends with a
 //! `V0003` warning.
 //!
+//! `--private-dictionary FILE` reads a private dictionary in DCMTK's dictionary format (`.dic`,
+//! `dcmkit_dictionary::DicPrivateDictionary`), with which the VR and VM of the private data
+//! elements it describes are checked as those of standard ones are
+//! (`ValidateOptions::with_private_dictionary`; PS3.5 §7.8.1). It may be given more than once:
+//! the files are read in the order given into one dictionary, an entry of a later file replacing
+//! that of an earlier one for the same element. A dictionary that cannot be read, or holds a line
+//! in error, is reported with its path (and the line) before any file is validated, with exit
+//! status 2.
+//!
 //! A file that cannot be read is reported, on stderr as `<path>: error: <message>` with the text
 //! format and as its `error` entry with JSON, and the remaining files are validated still.
 //!
 //! Exit status: 0 when every file was read and no finding is an error (warnings and info do not
 //! count), 1 when a finding of a file is an error or a file could not be read, 2 for a usage
-//! error.
+//! error or a private dictionary that cannot be read.
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
+use dcmkit_dictionary::DicPrivateDictionary;
 use dcmkit_parser::ReadOptions;
 use dcmkit_validate::{Report, Severity, ValidateOptions};
 
-const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N] <file>...
+const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N]
+                      [--private-dictionary FILE]... <file>...
 
 Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A), that of the
 File Meta Information when the data set has none, as a DICOMDIR has none, and prints what it
@@ -53,10 +65,15 @@ prints one JSON array of an object per file.
                      {\"file\":…,\"error\":…}
   --max-findings N   report at most N findings per file, N a positive integer (10000 by
                      default); a report cut short ends with a V0003 warning
+  --private-dictionary FILE
+                     check the VR and VM of the private data elements FILE describes, a
+                     private dictionary in DCMTK's dictionary format (.dic); repeatable, the
+                     files read in the order given, an entry of a later one winning
   -h, --help         print this help
 
 Exit status: 0 when every file was read and no finding is an error, 1 when a finding is an
-error or a file could not be read, 2 for a usage error.";
+error or a file could not be read, 2 for a usage error or a private dictionary that cannot be
+read.";
 
 /// What `dcmkit validate` prints.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,8 +87,28 @@ enum Format {
 /// What the command line asks for.
 struct Args {
     format: Format,
+    /// The options but the private dictionary, which is read after the arguments.
     options: ValidateOptions<'static>,
+    /// The private dictionaries to read, in the order given.
+    private_dictionaries: Vec<OsString>,
     paths: Vec<OsString>,
+}
+
+/// The option naming a private dictionary.
+const PRIVATE_DICTIONARY: &str = "--private-dictionary";
+
+/// The path `--private-dictionary` names, given as the next argument (any path, Unicode or not)
+/// or after `=` in this one; empty when it is missing. `None` when `option` is not
+/// `--private-dictionary`.
+fn private_dictionary_path(
+    option: &str,
+    args: &mut impl Iterator<Item = OsString>,
+) -> Option<OsString> {
+    if option == PRIVATE_DICTIONARY {
+        return Some(args.next().unwrap_or_default());
+    }
+    let rest = option.strip_prefix(PRIVATE_DICTIONARY)?.strip_prefix('=')?;
+    Some(rest.into())
 }
 
 /// A usage error: exit status 2 and `message` with the usage after it.
@@ -122,6 +159,7 @@ fn parse_max_findings(value: &str) -> Result<usize, (u8, String)> {
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
     let mut format = Format::Text;
     let mut options = ValidateOptions::new();
+    let mut private_dictionaries = Vec::new();
     let mut paths = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -138,6 +176,11 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             format = parse_format(&name)?;
         } else if let Some(value) = option_value(option, "--max-findings", &mut args) {
             options = options.with_max_findings(parse_max_findings(&value)?);
+        } else if let Some(path) = private_dictionary_path(option, &mut args) {
+            if path.is_empty() {
+                return Err(usage_error(&format!("{PRIVATE_DICTIONARY} needs a file")));
+            }
+            private_dictionaries.push(path);
         } else {
             return Err(usage_error(&format!("unknown option {option}")));
         }
@@ -148,8 +191,34 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     Ok(Args {
         format,
         options,
+        private_dictionaries,
         paths,
     })
+}
+
+/// Reads the private dictionaries at `paths`, in DCMTK's dictionary format, into one, an entry of
+/// a later file replacing that of an earlier one for the same element; `None` when `paths` is
+/// empty. `Err` names the file that could not be read or the line in error.
+fn load_private_dictionaries(paths: &[OsString]) -> Result<Option<DicPrivateDictionary>, String> {
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let mut dictionary = DicPrivateDictionary::new();
+    for path in paths {
+        let shown = path.to_string_lossy();
+        let bytes = std::fs::read(path)
+            .map_err(|err| format!("private dictionary {shown}: cannot read: {err}"))?;
+        let text = String::from_utf8(bytes).map_err(|err| {
+            // The lines up to the first byte that is not UTF-8, that one's included.
+            let valid = err.as_bytes().get(..err.utf8_error().valid_up_to());
+            let line = valid.map_or(1, |valid| valid.split(|&b| b == b'\n').count());
+            format!("private dictionary {shown}: line {line}: not UTF-8 text")
+        })?;
+        dictionary
+            .extend_from_str(&text)
+            .map_err(|err| format!("private dictionary {shown}: {err}"))?;
+    }
+    Ok(Some(dictionary))
 }
 
 /// Reads the file at `path` as `dcmkit dump` does and validates its data set with `options`, its
@@ -240,6 +309,17 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
             return ExitCode::from(status);
         }
     };
+    let dictionary = match load_private_dictionaries(&args.private_dictionaries) {
+        Ok(dictionary) => dictionary,
+        Err(message) => {
+            eprintln!("dcmkit validate: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    let options = match &dictionary {
+        Some(dictionary) => args.options.with_private_dictionary(dictionary),
+        None => args.options,
+    };
 
     let mut failed = false;
     // Whether a report was printed as text, which the next one is separated from.
@@ -251,7 +331,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
     for (index, path) in args.paths.iter().enumerate() {
         let shown = path.to_string_lossy();
-        let result = read_and_validate(path, &shown, args.options);
+        let result = read_and_validate(path, &shown, options);
         failed |= match &result {
             Ok(report) => report.has_errors(),
             Err(_) => true,

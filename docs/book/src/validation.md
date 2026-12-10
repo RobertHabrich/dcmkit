@@ -242,7 +242,10 @@ with one value; UN is a `V0201` for a Private Creator and in the File Meta Infor
 PS3.5 §6.2.2 forbids it. Other private data elements are checked only with a private dictionary
 (`ValidateOptions::with_private_dictionary`), resolved through the Private Creator of their
 block in the same data set or item, and then as standard ones; without it, or where it does not
-know an element, they are not checked, nor are standard tags the dictionary does not know. The
+know an element, they are not checked, nor are standard tags the dictionary does not know. A
+private dictionary is any implementation of `dcmkit::dictionary::PrivateDictionary`;
+`DicPrivateDictionary` reads one from text in DCMTK's dictionary format (`.dic`), which
+[`dcmkit validate --private-dictionary`](validate-command.md#private-dictionaries) takes. The
 values of text are counted under the Specific Character Set in effect,
 so that a backslash byte inside a two-byte character of ISO 2022 or GB18030 is no delimiter; an
 empty value has no VM to check, that being the business of the presence rules. In a data set read
@@ -262,6 +265,27 @@ assert_eq!(
     finding.message,
     "Image Type (0008,0008) has 1 value; the dictionary gives VM 2-n"
 );
+```
+
+With a private dictionary read from DCMTK's format, a private element of another VR than its
+entry gives is found:
+
+```rust
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::DicPrivateDictionary;
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::validate::{Rule, ValidateOptions, validate_with};
+
+let dictionary =
+    DicPrivateDictionary::parse("(0009,\"ACME 1.0\",01)\tUS\tAcmeCount\t1\tPrivateTag\n")?;
+let mut dataset = Dataset::new();
+// The Private Creator of the block (0009,10xx), and (0009,1001) in it.
+dataset.insert(DataElement::bytes(Tag::new(0x0009, 0x0010), Vr::Lo, &b"ACME 1.0"[..]));
+dataset.insert(DataElement::bytes(Tag::new(0x0009, 0x1001), Vr::Ss, &[1u8, 0][..]));
+let options = ValidateOptions::new().with_private_dictionary(&dictionary);
+let report = validate_with(&dataset, &options);
+assert!(report.findings.iter().any(|f| f.rule == Rule::VrMismatch));
+# Ok::<(), dcmkit::dictionary::DicError>(())
 ```
 
 The value of every data element, nested sequence items included, against the format of the VR
