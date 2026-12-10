@@ -110,7 +110,8 @@
 //!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
-//! checked once per overlay.
+//! checked once per overlay. The range is the even groups 6000 to 601E (PS3.5 §7.6,
+//! [`dcmkit_iod::Attribute::matches`]): an element of group 6020 is no overlay's.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -1086,22 +1087,15 @@ fn emptiness(element: &DataElement<'_>) -> Option<&'static str> {
         .then_some("has PN component and component group delimiters (^, =) alone, which is no name")
 }
 
-/// The mask of the repeating group `tag` is the lowest tag of, as the tables give such an
-/// attribute (`(6000,0010)` for Overlay Rows `(60xx,0010)`), or `None` for any other tag.
-fn repeating_mask(tag: Tag) -> Option<u32> {
-    dcmkit_dictionary::get(tag)
-        .filter(|entry| entry.is_repeating() && entry.tag == tag)
-        .map(|entry| entry.tag_mask)
-}
-
-/// Whether `element_tag` is in the repeating group whose lowest tag is `tag`, with `mask`.
-fn in_repeating_group(element_tag: Tag, tag: Tag, mask: u32) -> bool {
-    !element_tag.is_private() && element_tag.as_u32() & mask == tag.as_u32()
+/// Whether `tag` is the lowest tag of a repeating group, as the tables give such an attribute
+/// (`(6000,0010)` for Overlay Rows `(60xx,0010)`).
+fn is_repeating(tag: Tag) -> bool {
+    dcmkit_dictionary::get(tag).is_some_and(|entry| entry.is_repeating() && entry.tag == tag)
 }
 
 /// `tag` moved `delta` groups up if it is the lowest tag of a repeating group, else `tag`.
 fn in_group(tag: Tag, delta: u16) -> Tag {
-    if delta == 0 || repeating_mask(tag).is_none() {
+    if delta == 0 || !is_repeating(tag) {
         return tag;
     }
     tag.group
@@ -1113,13 +1107,10 @@ fn in_group(tag: Tag, delta: u16) -> Tag {
 /// data set holds an element of, e.g. `0` and `2` for overlays in groups 6000 and 6002; `0` alone
 /// for a module without repeating-group attributes, or none of them present.
 fn group_deltas(module: &'static Module, dataset: &Dataset<'_>) -> BTreeSet<u16> {
-    let patterns: Vec<(Tag, u32)> = module
+    let patterns: Vec<&'static Attribute> = module
         .flatten()
-        .filter(|flat| flat.depth == 0)
-        .filter_map(|flat| {
-            let tag = flat.attribute.tag;
-            repeating_mask(tag).map(|mask| (tag, mask))
-        })
+        .filter(|flat| flat.depth == 0 && is_repeating(flat.attribute.tag))
+        .map(|flat| flat.attribute)
         .collect();
     let mut deltas: BTreeSet<u16> = if patterns.is_empty() {
         BTreeSet::new()
@@ -1129,8 +1120,8 @@ fn group_deltas(module: &'static Module, dataset: &Dataset<'_>) -> BTreeSet<u16>
             .filter_map(|element| {
                 patterns
                     .iter()
-                    .find(|&&(tag, mask)| in_repeating_group(element.tag, tag, mask))
-                    .map(|&(tag, _)| element.tag.group.wrapping_sub(tag.group))
+                    .find(|attribute| attribute.matches(element.tag))
+                    .map(|attribute| element.tag.group.wrapping_sub(attribute.tag.group))
             })
             .collect()
     };
@@ -1142,20 +1133,24 @@ fn group_deltas(module: &'static Module, dataset: &Dataset<'_>) -> BTreeSet<u16>
 
 /// The tags of the attributes at the top level of `module`, macro inclusions expanded.
 fn top_level(module: &'static Module) -> impl Iterator<Item = Tag> {
+    top_level_attributes(module).map(|attribute| attribute.tag)
+}
+
+/// The attributes at the top level of `module`, macro inclusions expanded.
+fn top_level_attributes(module: &'static Module) -> impl Iterator<Item = &'static Attribute> {
     module
         .flatten()
         .filter(|flat| flat.depth == 0)
-        .map(|flat| flat.attribute.tag)
+        .map(|flat| flat.attribute)
 }
 
-/// Whether `dataset` holds the attribute `tag`: for a repeating-group attribute, in any group of
-/// its range.
-fn holds(dataset: &Dataset<'_>, tag: Tag) -> bool {
-    match repeating_mask(tag) {
-        Some(mask) => dataset
-            .iter()
-            .any(|element| in_repeating_group(element.tag, tag, mask)),
-        None => dataset.get(tag).is_some(),
+/// Whether `dataset` holds `attribute`: for a repeating-group attribute, in any group of its
+/// range ([`Attribute::matches`]).
+fn holds(dataset: &Dataset<'_>, attribute: &Attribute) -> bool {
+    if is_repeating(attribute.tag) {
+        dataset.iter().any(|element| attribute.matches(element.tag))
+    } else {
+        dataset.get(attribute.tag).is_some()
     }
 }
 
@@ -1167,9 +1162,9 @@ fn is_present(
     listed: &HashMap<Tag, usize>,
     dataset: &Dataset<'_>,
 ) -> bool {
-    top_level(module)
-        .filter(|tag| listed.get(tag) == Some(&1))
-        .any(|tag| holds(dataset, tag))
+    top_level_attributes(module)
+        .filter(|attribute| listed.get(&attribute.tag) == Some(&1))
+        .any(|attribute| holds(dataset, attribute))
 }
 
 #[cfg(test)]

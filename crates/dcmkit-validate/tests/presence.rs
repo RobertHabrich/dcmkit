@@ -626,6 +626,47 @@ fn repeating_groups_are_checked_in_each_group_present() {
 }
 
 #[test]
+fn repeating_groups_end_at_group_601e() {
+    // Covers: REQ-VAL-0003, REQ-DICT-0002
+    // The last overlay group, 601E, is checked as any other.
+    let mut last = ct();
+    last.set_u16s(Tag::new(0x601E, 0x0010), &[512])
+        .expect("Overlay Rows");
+    let report = validate(&last);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| section(f) == Some("C.9.2") && f.path.to_string() == "(601E,3000)"),
+        "{:#?}",
+        report.findings
+    );
+
+    // Overlays are in the even groups 6000 to 601E alone (PS3.5 §7.6): Overlay Rows and Overlay
+    // Data in group 6020 are no overlay's, and leave the Overlay Plane Module absent.
+    let mut past = ct();
+    past.insert(DataElement::bytes(
+        Tag::new(0x6020, 0x0010),
+        Vr::Us,
+        512u16.to_le_bytes().to_vec(),
+    ));
+    past.insert(DataElement::bytes(
+        Tag::new(0x6020, 0x3000),
+        Vr::Ow,
+        vec![0; 2],
+    ));
+    let report = validate(&past);
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|f| section(f) == Some("C.9.2") || f.path.to_string().starts_with("(6020,")),
+        "{:#?}",
+        report.findings
+    );
+}
+
+#[test]
 fn a_recursive_content_tree_is_walked_by_its_items() {
     // Covers: REQ-VAL-0003
     // The content tree of an SR document nests the Document Content Macro in itself (PS3.3
