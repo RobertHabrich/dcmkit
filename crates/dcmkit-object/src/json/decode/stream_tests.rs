@@ -606,6 +606,58 @@ proptest! {
     }
 }
 
+/// The text before a string the decoder does not keep, but reads and drops: a key, a member name,
+/// a VR, a person name's component group, an AT value, an FD value, an SV value.
+const LENT_STRINGS: [&str; 7] = [
+    r#"{""#,
+    r#"{"00100010":{""#,
+    r#"{"00100010":{"vr":""#,
+    r#"{"00100010":{"vr":"PN","Value":[{""#,
+    r#"{"00209165":{"vr":"AT","Value":[""#,
+    r#"{"00081163":{"vr":"FD","Value":[""#,
+    r#"{"00720082":{"vr":"SV","Value":[""#,
+];
+
+proptest! {
+    #![proptest_config(dcmkit_test_support::proptest_config(256, 4))]
+
+    #[test]
+    fn strings_read_and_dropped_are_utf8_or_an_error_at_the_first_byte_that_is_not(
+        place in 0..LENT_STRINGS.len(),
+        escape in any::<bool>(),
+        bytes in string_bytes(),
+        sizes in proptest::collection::vec(1_usize..6, 1..4),
+    ) {
+        // Covers: REQ-OBJ-0015
+        let prefix = LENT_STRINGS[place];
+        let mut text = prefix.as_bytes().to_vec();
+        // An escape first, so that the string is not lent from the text as it is.
+        let escape = if escape { "\\u0041" } else { "" };
+        text.extend_from_slice(escape.as_bytes());
+        text.extend_from_slice(&bytes);
+        text.extend_from_slice(br#""}"#);
+        if let Ok(text) = std::str::from_utf8(&text) {
+            return agree(text, &sizes);
+        }
+        let read = JsonDecoder::new().read_dataset(Chunked::new(&text, &sizes));
+        let valid = std::str::from_utf8(&bytes)
+            .map_or_else(|error| error.valid_up_to(), |_| bytes.len());
+        let valid = std::str::from_utf8(&bytes[..valid]).map_or(0, |text| text.chars().count());
+        let column = prefix.len() + escape.len() + 1 + valid;
+        let found = match &read {
+            Err(DecodeError::Syntax { line, column, reason }) => Some((*line, *column, *reason)),
+            _ => None,
+        };
+        prop_assert_eq!(
+            found,
+            Some((1, column, SyntaxError::InvalidUtf8)),
+            "{:?}: {:?}",
+            text,
+            read
+        );
+    }
+}
+
 /// What `Base64` makes of `text` given in the pieces that end at `cuts`: the length and the
 /// result.
 fn base64_in_pieces(text: &[u8], cuts: &[usize]) -> (usize, Result<Vec<u8>, usize>) {
