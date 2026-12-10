@@ -189,8 +189,9 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-llvm-cov,cargo-nextest
-      # nextest's default targets are those of `--all-targets` here: the workspace has no
-      # benchmarks, and its example no tests. `--all-features` tests the optional features too
+      # nextest's default targets are those of `--all-targets` here but for the benchmarks
+      # (dcmkit-object's `json_decode`), which clippy builds and `cargo bench` measures; the
+      # workspace's example has no tests. `--all-features` tests the optional features too
       # (dcmkit-object's `jiff`), as clippy checks them.
       - run: cargo llvm-cov --no-report nextest --all-features
       - run: cargo test --doc --all-features

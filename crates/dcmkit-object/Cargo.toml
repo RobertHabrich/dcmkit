@@ -28,6 +28,12 @@ proptest = "1"
 dcmkit-test-support = { path = "../dcmkit-test-support" }
 # Tests parse the DICOM JSON Model output; the library writes JSON itself.
 serde_json = "1"
+# The benchmarks (`benches/`), without the plots and the parallel analysis of its defaults.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "json_decode"
+harness = false
 
 [lints]
 workspace = true
