@@ -991,7 +991,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0103", "V0108", "V0304"] }
 
 [[file]]
 id = "pydicom-data/RG1_J2KI.dcm"
@@ -1561,7 +1561,7 @@ path = "J2KI/MR3_J2KI"
 sha256 = "f9c5cee35a52494d060176a1fddb287445a9822e18fb554982dd42afd3044a10"
 class = "good"
 transfer_syntax = "JPEG2000"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/J2KI/MR4_J2KI"
@@ -1705,7 +1705,7 @@ path = "J2KR/MR3_J2KR"
 sha256 = "d0def9effbec263a4b2d301ba907a1d62969dde6757927cc1a0c5f4906c16cfb"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/J2KR/MR4_J2KR"
@@ -1858,7 +1858,7 @@ path = "JLSL/MR3_JLSL"
 sha256 = "481217d8ba42b8eafd7321316ffb8ca3cc60d2b226aa05e68c8169253f848570"
 class = "good"
 transfer_syntax = "JPEGLSLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/JLSL/MR4_JLSL"
@@ -1975,7 +1975,7 @@ path = "JLSN/MR3_JLSN"
 sha256 = "2a4ac9d2dde60831991e565d83738b4a638f0bd4ccfb592ee07904acc9ab96a9"
 class = "good"
 transfer_syntax = "JPEGLSNearLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/JLSN/MR4_JLSN"
@@ -2092,7 +2092,7 @@ path = "JPLL/MR3_JPLL"
 sha256 = "cd00960524708cfb9517f1f4abf65e784c587aadd99ad11cfcdb34d04eb224b5"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/JPLL/MR4_JPLL"
@@ -2182,7 +2182,7 @@ path = "JPLY/MR3_JPLY"
 sha256 = "d259cdeeb7534325143344af1d6da7f215e14862f27aa5251f4b9acd75b8c154"
 class = "good"
 transfer_syntax = "JPEGExtended12Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/JPLY/MR4_JPLY"
@@ -2272,7 +2272,7 @@ path = "REF/MR3_UNC.zst"
 sha256 = "cbf01511482dcef93d749a3a940a48956b236a0ea2a2b6422990422f7f5fae98"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/REF/MR4_UNC"
@@ -2425,7 +2425,7 @@ path = "RLE/MR3_RLE"
 sha256 = "c0fc8a81a8f0fd5b352b457302f915d5bc157cb09ac4f480811d5282b3f7b7aa"
 class = "good"
 transfer_syntax = "RLELossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "wg04/RLE/MR4_RLE"
@@ -2636,7 +2636,7 @@ sha256 = "15ae29fa61caa2db6f05f46a0bee9045bcb3ad56fe97f2a9444cf53fd8b2bcb0"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "Private defined-length SQ written as UN (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "gdcm/BugGDCM2_UndefItemWrongVL.dcm"
@@ -2806,7 +2806,7 @@ path = "DX_GE_FALCON_SNOWY-VOI.dcm"
 sha256 = "ff03a7c36eacedb1d5f3f97fdd5a98cd0f1592d8a13696477679095614db0fde"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0107", "V0301"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0107", "V0108", "V0301"] }
 
 [[file]]
 id = "gdcm/DX_J2K_0Padding.dcm"
@@ -2919,7 +2919,7 @@ path = "FUJI-ffff-MONO1-J2K.dcm"
 sha256 = "5b8c2675765c368c86b13488d2c9e61d7e7a277a80c5be73898fe33d2a959f1b"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108"] }
 
 [[file]]
 id = "gdcm/GE_CT_With_Private_compressed-icon.dcm"
@@ -2937,7 +2937,7 @@ path = "GE_DLX-8-MONO2-Multiframe-Jpeg_Lossless.dcm"
 sha256 = "e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/GE_DLX-8-MONO2-Multiframe.dcm"
@@ -2947,7 +2947,7 @@ sha256 = "4da06d2f41c7bbae906e39b93e4c8665d59d8eeafeb533ee9eb4dd7b94f2896c"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "File Meta Information Version (0002,0001) is 01H 00H instead of 00H 01H (PS3.10 Table 7.1-1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103", "V0108"] }
 
 [[file]]
 id = "gdcm/GE_DLX-8-MONO2-PrivateSyntax.dcm"
@@ -2957,7 +2957,7 @@ sha256 = "f0d94c193a26133fa8c0976c1a1503f87145c2ebe54265d3a3285d801e7ac8bd"
 class = "bad"
 transfer_syntax = "1.2.840.113619.5.2"
 note = "File Meta Information in Implicit VR Little Endian (PS3.10 §7.1), read so with a warning (P0306); its data set in GE's private transfer syntax 1.2.840.113619.5.2 (PS3.5 §10), at times called Implicit VR Big Endian, which it is not: Implicit VR Little Endian with its Pixel Data in big-endian 16-bit words, as DCMTK reads it too."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0101", "V0103", "V0108"] }
 
 [[file]]
 id = "gdcm/GE_GENESIS-16-MONO2-Uncompressed-UnusualVR.dcm"
@@ -2994,7 +2994,7 @@ path = "GE_MR_0025xx1bProtocolDataBlock.dcm"
 sha256 = "102defe51d3147407d923e4d5c93777d6990a0163b420c09341481716491e30a"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "gdcm/GE_MR_0025xx1bProtocolDataBlockXML.dcm"
@@ -3204,7 +3204,7 @@ sha256 = "6ee8b7ddccf6f0c35f67d30de0192b02df8b121251d2b040ca163d1f502e1e28"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-RLE.dcm"
@@ -3214,7 +3214,7 @@ sha256 = "36642fc4111ca75c44342060d65125b4ad7ad679150a2ba397a292831e5d39c8"
 class = "bad"
 transfer_syntax = "RLELossless"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-Uncompressed.dcm"
@@ -3224,7 +3224,7 @@ sha256 = "42713f66177f657926b2587d5fb9c506eade48be8284f4379dc3d5c5638ea022"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-JpegLossless.dcm"
@@ -3234,7 +3234,7 @@ sha256 = "2f8b3822faa88dd60c2ba702514ca7ff23a11574be1286cdabbc9e292671becb"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-JpegLossy.dcm"
@@ -3244,7 +3244,7 @@ sha256 = "85abba26bc85930f7f0853e16e44a8abb3d4d2472248d53db84de366e47d0ab2"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-Uncompressed.dcm"
@@ -3254,7 +3254,7 @@ sha256 = "c89dda036deffbf4af478b465605f9e54ab03406a6831ae5b06306992fc67f8e"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-JpegLossy.dcm"
@@ -3264,7 +3264,7 @@ sha256 = "f82a35573af7d5df350afacd67439925abe647be638054dbe435f402c27598a8"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-RLE.dcm"
@@ -3274,7 +3274,7 @@ sha256 = "5fa35dea02c6e5e9c44836f458dab5cb5aa957e746d7d8f3ef6d97fa5a4059a0"
 class = "bad"
 transfer_syntax = "RLELossless"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-Uncompressed.dcm"
@@ -3284,7 +3284,7 @@ sha256 = "da5f62ca4b2341b3843b1698b579f5ae7bcdefb5a23624ac2e1b1e44125d1b16"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-PAL-RLE.dcm"
@@ -3294,7 +3294,7 @@ sha256 = "b21508a5911676f2f8b180accf7d7d7199e2ab751aab640481474d5c0b4cc0a7"
 class = "bad"
 transfer_syntax = "RLELossless"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201", "V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201", "V0401"] }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-PAL-Uncompressed.dcm"
@@ -3304,7 +3304,7 @@ sha256 = "423b1bc85537c6a72b69fb1403b08dbe148f3f8a0a3c49dd4775b72ed17c7f90"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0201", "V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0108", "V0201", "V0401"] }
 
 [[file]]
 id = "gdcm/LIBIDO-16-ACR_NEMA-Volume.dcm"
@@ -3422,7 +3422,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0103", "V0301", "V0304", "V0401", "V0402"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0103", "V0108", "V0301", "V0304", "V0401", "V0402"] }
 
 [[file]]
 id = "gdcm/MR-MONO2-12-angio-an1.acr"
@@ -3583,7 +3583,7 @@ path = "NM-PAL-16-PixRep1.dcm"
 sha256 = "19cc6337ac8fc0c557ffa544808b43186d4ec566f9d882dd6489ae2abc740bb9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0108", "V0201"] }
 
 [[file]]
 id = "gdcm/NM_Kakadu44_SOTmarkerincons.dcm"
@@ -3633,7 +3633,7 @@ path = "PET-GE-dicomwrite-PixelDataSQUN.dcm"
 sha256 = "57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0201", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0108", "V0201", "V0402"] }
 
 [[file]]
 id = "gdcm/PET-GE-dicomwrite-PixelDataSQUNv2.dcm"
@@ -3832,7 +3832,7 @@ path = "SIEMENS_CSA2.dcm"
 sha256 = "14295b5ce022a94ea716900b0c0e15eb1173f8bcf67a500f246d5e6ba4120fd6"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108", "V0402"] }
 
 [[file]]
 id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1-ULis2Bytes.dcm"
