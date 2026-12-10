@@ -1,0 +1,330 @@
+//! VR and VM of private data elements through the description a data set gives of them, its
+//! Private Data Element Characteristics Sequence (0008,0300) (REQ-VAL-0004; PS3.3 §C.12.1.1.7),
+//! alone and beside a given private dictionary; definitions the standard does not allow (V0206).
+
+use dcmkit_core::{Tag, Vr};
+use dcmkit_dictionary::{PrivateDictionary, PrivateEntry, Vm, tags};
+use dcmkit_encoding::TransferSyntax;
+use dcmkit_object::{DataElement, Dataset};
+use dcmkit_validate::{Finding, PathStep, Rule, Severity, TagPath, ValidateOptions, validate_with};
+
+/// A definition of offset `element`, of VR `vr` and the VM values `vm`.
+fn definition(element: u16, vr: &str, vm: &[u32]) -> Dataset<'static> {
+    let mut item = Dataset::new();
+    item.set_u16s(tags::PRIVATE_DATA_ELEMENT, &[element])
+        .unwrap();
+    item.set_u32s(tags::PRIVATE_DATA_ELEMENT_VALUE_MULTIPLICITY, vm)
+        .unwrap();
+    item.insert(DataElement::bytes(
+        tags::PRIVATE_DATA_ELEMENT_VALUE_REPRESENTATION,
+        Vr::Cs,
+        vr.as_bytes().to_vec(),
+    ));
+    item.set_str(tags::PRIVATE_DATA_ELEMENT_KEYWORD, "AcmeThing")
+        .unwrap();
+    item.set_str(tags::PRIVATE_DATA_ELEMENT_NAME, "Acme In-Band Thing")
+        .unwrap();
+    item
+}
+
+/// A data set whose (0008,0300) describes, for `"ACME 1.0"` in group 0009, `definitions`, and
+/// whose block 0x10 of group 0009 is reserved by it and holds `elements`.
+fn dataset(definitions: Vec<Dataset<'static>>, elements: &[(u16, Vr, &[u8])]) -> Dataset<'static> {
+    let mut block = Dataset::new();
+    block
+        .set_u16s(tags::PRIVATE_GROUP_REFERENCE, &[0x0009])
+        .unwrap();
+    block
+        .set_str(tags::PRIVATE_CREATOR_REFERENCE, "ACME 1.0")
+        .unwrap();
+    block
+        .set_sequence(tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, definitions)
+        .unwrap();
+    let mut dataset = Dataset::new();
+    dataset
+        .set_sequence(
+            tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE,
+            vec![block],
+        )
+        .unwrap();
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x0010),
+        Vr::Lo,
+        &b"ACME 1.0"[..],
+    ));
+    for &(element, vr, value) in elements {
+        dataset.insert(DataElement::bytes(
+            Tag::new(0x0009, element),
+            vr,
+            value.to_vec(),
+        ));
+    }
+    dataset
+}
+
+/// The findings of the V02xx rules.
+fn vr_vm(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Vec<Finding> {
+    validate_with(dataset, options)
+        .findings
+        .into_iter()
+        .filter(|finding| (200..300).contains(&finding.rule.number()))
+        .collect()
+}
+
+/// A given dictionary that says offset 0x01 of `"ACME 1.0"` in 0009 is SS, VM 1.
+struct Given;
+
+impl PrivateDictionary for Given {
+    fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
+        (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(PrivateEntry {
+            keyword: "",
+            name: "Acme Given Thing",
+            vrs: &[Vr::Ss],
+            vm: Some(Vm::fixed(1)),
+        })
+    }
+}
+
+#[test]
+fn the_data_sets_own_definitions_check_its_private_elements() {
+    // Covers: REQ-VAL-0004
+    let data = dataset(
+        vec![
+            definition(0x01, "US", &[1]),
+            definition(0x02, "DS", &[1, 2]),
+        ],
+        &[(0x1001, Vr::Ss, &[0, 0]), (0x1002, Vr::Ds, b"1\\2\\3 ")],
+    );
+    let found = vr_vm(&data, &ValidateOptions::new());
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::VrMismatch);
+    assert_eq!(found[0].path, TagPath::element(Tag::new(0x0009, 0x1001)));
+    assert_eq!(
+        found[0].message,
+        "Acme In-Band Thing (0009,1001) is encoded with VR SS; the Private Data Element \
+         Characteristics Sequence (0008,0300) gives US"
+    );
+    assert_eq!(found[1].rule, Rule::VmMismatch);
+    assert!(
+        found[1].message.contains("gives VM 1-2"),
+        "{}",
+        found[1].message
+    );
+
+    let good = dataset(
+        vec![
+            definition(0x01, "US", &[1]),
+            definition(0x02, "DS", &[1, 2]),
+        ],
+        &[(0x1001, Vr::Us, &[0, 0]), (0x1002, Vr::Ds, b"1\\2 ")],
+    );
+    assert!(vr_vm(&good, &ValidateOptions::new()).is_empty());
+}
+
+#[test]
+fn the_definitions_apply_in_nested_items() {
+    // Covers: REQ-VAL-0004
+    let mut data = dataset(vec![definition(0x01, "US", &[1])], &[]);
+    let mut item = Dataset::new();
+    item.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x0042),
+        Vr::Lo,
+        &b"ACME 1.0 "[..],
+    ));
+    item.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x4201),
+        Vr::Us,
+        &[0, 0, 1, 0][..],
+    ));
+    data.insert(DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![item],
+    ));
+    let found = vr_vm(&data, &ValidateOptions::new());
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::VmMismatch);
+    assert_eq!(
+        found[0].path,
+        TagPath::new(vec![
+            PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+            PathStep::element(Tag::new(0x0009, 0x4201)),
+        ])
+    );
+}
+
+#[test]
+fn a_given_dictionary_wins_and_the_data_set_fills_in() {
+    // Covers: REQ-VAL-0004
+    // The given dictionary says 0x01 is SS, the data set US; 0x02 only the data set knows.
+    let data = dataset(
+        vec![definition(0x01, "US", &[1]), definition(0x02, "US", &[1])],
+        &[(0x1001, Vr::Us, &[0, 0]), (0x1002, Vr::Ss, &[0, 0])],
+    );
+    let found = vr_vm(
+        &data,
+        &ValidateOptions::new().with_private_dictionary(&Given),
+    );
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert_eq!(found[0].path, TagPath::element(Tag::new(0x0009, 0x1001)));
+    assert_eq!(
+        found[0].message,
+        "Acme Given Thing (0009,1001) is encoded with VR US; the private dictionary gives SS"
+    );
+    assert_eq!(found[1].path, TagPath::element(Tag::new(0x0009, 0x1002)));
+    assert!(
+        found[1]
+            .message
+            .contains("Private Data Element Characteristics Sequence"),
+        "{}",
+        found[1].message
+    );
+}
+
+#[test]
+fn a_whole_entry_comes_from_one_dictionary() {
+    // Covers: REQ-VAL-0004
+    // The given entry for 0x01 has VM 1; the data set's says 1-n. Two values: the given VM holds.
+    let data = dataset(
+        vec![definition(0x01, "SS", &[1, 0])],
+        &[(0x1001, Vr::Ss, &[0, 0, 1, 0])],
+    );
+    let found = vr_vm(
+        &data,
+        &ValidateOptions::new().with_private_dictionary(&Given),
+    );
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::VmMismatch);
+    assert!(
+        found[0]
+            .message
+            .contains("the private dictionary gives VM 1")
+    );
+    assert!(
+        vr_vm(&data, &ValidateOptions::new()).is_empty(),
+        "1-n alone"
+    );
+}
+
+#[test]
+fn reading_the_data_sets_definitions_can_be_turned_off() {
+    // Covers: REQ-VAL-0004
+    let data = dataset(
+        vec![definition(0x01, "US", &[1]), definition(0x02, "QQ", &[1])],
+        &[(0x1001, Vr::Ss, &[0, 0])],
+    );
+    let off = ValidateOptions::new().with_in_band_private_dictionary(false);
+    assert!(vr_vm(&data, &off).is_empty());
+    assert!(format!("{off:?}").contains("in_band_private_dictionary: false"));
+    let on = vr_vm(&data, &ValidateOptions::new());
+    assert_eq!(
+        on.iter().map(|f| f.rule).collect::<Vec<_>>(),
+        [Rule::UnusablePrivateDefinition, Rule::VrMismatch]
+    );
+}
+
+#[test]
+fn a_definition_the_standard_does_not_allow_is_reported_and_not_used() {
+    // Covers: REQ-VAL-0004
+    let data = dataset(
+        vec![
+            definition(0x01, "QQ", &[1]),
+            definition(0x02, "US", &[1, 0, 0]),
+            definition(0x03, "US", &[1]),
+            definition(0x03, "SS", &[1]),
+        ],
+        &[
+            (0x1001, Vr::Ss, &[0, 0]),
+            (0x1002, Vr::Ss, &[0, 0]),
+            (0x1003, Vr::Lo, b"x "),
+        ],
+    );
+    let found = vr_vm(&data, &ValidateOptions::new());
+    assert_eq!(found.len(), 3, "{found:#?}");
+    for finding in &found {
+        assert_eq!(finding.rule, Rule::UnusablePrivateDefinition);
+        assert_eq!(finding.rule.to_string(), "V0206");
+        assert_eq!(finding.severity, Severity::Error);
+        assert_eq!(finding.clause, "PS3.3 §C.12.1.1.7");
+    }
+    let at = |item: usize, tag: Tag| {
+        TagPath::new(vec![
+            PathStep::item(tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 0),
+            PathStep::item(tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, item),
+            PathStep::element(tag),
+        ])
+    };
+    assert_eq!(
+        found[0].path,
+        at(0, tags::PRIVATE_DATA_ELEMENT_VALUE_REPRESENTATION)
+    );
+    assert_eq!(
+        found[0].message,
+        "Private Data Element Value Representation (0008,030A) \"QQ\" is no VR: the definition \
+         is not used"
+    );
+    assert_eq!(
+        found[1].path,
+        at(1, tags::PRIVATE_DATA_ELEMENT_VALUE_MULTIPLICITY)
+    );
+    assert_eq!(found[2].path, at(3, tags::PRIVATE_DATA_ELEMENT));
+    assert_eq!(
+        found[2].path.to_string(),
+        "(0008,0300)[0]/(0008,0310)[3]/(0008,0308)"
+    );
+}
+
+#[test]
+fn a_group_that_is_not_private_is_reported_at_the_item() {
+    // Covers: REQ-VAL-0004
+    let mut block = Dataset::new();
+    block
+        .set_u16s(tags::PRIVATE_GROUP_REFERENCE, &[0x0010])
+        .unwrap();
+    block
+        .set_str(tags::PRIVATE_CREATOR_REFERENCE, "ACME 1.0")
+        .unwrap();
+    let mut data = Dataset::new();
+    data.set_sequence(
+        tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE,
+        vec![block],
+    )
+    .unwrap();
+    let found = vr_vm(&data, &ValidateOptions::new());
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::UnusablePrivateDefinition);
+    assert_eq!(found[0].path.to_string(), "(0008,0300)[0]/(0008,0301)");
+}
+
+#[test]
+fn the_problems_count_against_the_bound() {
+    // Covers: REQ-VAL-0004
+    let definitions = (0..10).map(|n| definition(n, "QQ", &[1])).collect();
+    let data = dataset(definitions, &[(0x1001, Vr::Ss, &[0, 0])]);
+    let report = validate_with(&data, &ValidateOptions::new().with_max_findings(4));
+    let rules: Vec<Rule> = report.findings.iter().map(|f| f.rule).collect();
+    assert_eq!(rules.len(), 5, "{rules:?}");
+    assert_eq!(rules.last(), Some(&Rule::Truncated));
+}
+
+#[test]
+fn a_private_un_described_in_band_is_skipped_unless_explicit_vr() {
+    // Covers: REQ-VAL-0004
+    // Under Implicit VR, or a transfer syntax not known, the parser can give a private element no
+    // VR but UN: that says nothing of what the encoder wrote (PS3.5 §7.1.3).
+    let data = dataset(
+        vec![definition(0x01, "US", &[1])],
+        &[(0x1001, Vr::Un, &[0, 0])],
+    );
+    let implicit =
+        ValidateOptions::new().with_transfer_syntax(TransferSyntax::ImplicitVrLittleEndian);
+    assert!(vr_vm(&data, &implicit).is_empty());
+    assert!(vr_vm(&data, &ValidateOptions::new()).is_empty(), "unknown");
+    // Under Explicit VR, UN was written: a known tag encoded as UN, for information.
+    let explicit =
+        ValidateOptions::new().with_transfer_syntax(TransferSyntax::ExplicitVrLittleEndian);
+    let found = vr_vm(&data, &explicit);
+    assert_eq!(
+        found.iter().map(|f| f.rule).collect::<Vec<_>>(),
+        [Rule::KnownTagAsUn]
+    );
+}

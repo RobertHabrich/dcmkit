@@ -18,10 +18,12 @@ use dcmkit_encoding::TransferSyntax;
 /// assert_eq!(ValidateOptions::default().max_findings, 10_000);
 /// ```
 ///
-/// With a [private dictionary](Self::with_private_dictionary), the VR and VM of private data
-/// elements are checked as well. The options borrow it, so they stay `Copy`; for that they are
-/// not `PartialEq` (a dictionary has no equality), and their `Debug` output tells only whether a
-/// dictionary is set.
+/// With a [private dictionary](Self::with_private_dictionary), or the description of its private
+/// data elements a data set carries
+/// ([`in_band_private_dictionary`](Self::in_band_private_dictionary), on by default), the VR and
+/// VM of private data elements are checked as well. The options borrow the dictionary, so they
+/// stay `Copy`; for that they are not `PartialEq` (a dictionary has no equality), and their
+/// `Debug` output tells only whether a dictionary is set.
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct ValidateOptions<'a> {
@@ -36,6 +38,17 @@ pub struct ValidateOptions<'a> {
     /// element is resolved through the Private Creator of its block, in the same data set or
     /// item.
     pub private_dictionary: Option<&'a dyn PrivateDictionary>,
+    /// Whether to check private data elements also against the description the data set gives
+    /// of them, its Private Data Element Characteristics Sequence (0008,0300) (PS3.3
+    /// §C.12.1.1.7), read as a [`dcmkit_object::InBandPrivateDictionary`]. Default: `true`.
+    ///
+    /// The [private dictionary](Self::private_dictionary) given wins: a private element is
+    /// looked up there first, and in the data set's description only if it has no entry for it,
+    /// a whole entry coming from one of the two. The definitions are read from the top-level
+    /// (0008,0300), where the SOP Common Module puts it, and apply to private elements at any
+    /// depth. A definition the standard does not allow is reported as
+    /// [`Rule::UnusablePrivateDefinition`](crate::Rule::UnusablePrivateDefinition) and not used.
+    pub in_band_private_dictionary: bool,
     /// The transfer syntax the data set was encoded in, or `None` (the default) when it is not
     /// known. Only whether it is explicit VR matters: under Implicit VR (PS3.5 §7.1.3) the
     /// parser can give a private data element no VR but UN, which so says nothing of what the
@@ -57,6 +70,7 @@ impl<'a> ValidateOptions<'a> {
         Self {
             max_findings: 10_000,
             private_dictionary: None,
+            in_band_private_dictionary: true,
             transfer_syntax: None,
         }
     }
@@ -79,6 +93,25 @@ impl<'a> ValidateOptions<'a> {
     #[must_use]
     pub const fn with_private_dictionary(mut self, dictionary: &'a dyn PrivateDictionary) -> Self {
         self.private_dictionary = Some(dictionary);
+        self
+    }
+
+    /// The options with [`in_band_private_dictionary`](Self::in_band_private_dictionary) set to
+    /// `read`: whether the data set's own Private Data Element Characteristics Sequence
+    /// (0008,0300) describes its private data elements where the [private
+    /// dictionary](Self::private_dictionary) does not.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_validate::ValidateOptions;
+    ///
+    /// assert!(ValidateOptions::default().in_band_private_dictionary);
+    /// let options = ValidateOptions::new().with_in_band_private_dictionary(false);
+    /// assert!(!options.in_band_private_dictionary);
+    /// ```
+    #[must_use]
+    pub const fn with_in_band_private_dictionary(mut self, read: bool) -> Self {
+        self.in_band_private_dictionary = read;
         self
     }
 
@@ -114,6 +147,10 @@ impl fmt::Debug for ValidateOptions<'_> {
         f.debug_struct("ValidateOptions")
             .field("max_findings", &self.max_findings)
             .field("private_dictionary", &self.private_dictionary.is_some())
+            .field(
+                "in_band_private_dictionary",
+                &self.in_band_private_dictionary,
+            )
             .field("transfer_syntax", &self.transfer_syntax)
             .finish()
     }

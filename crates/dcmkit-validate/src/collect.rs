@@ -25,6 +25,9 @@ pub(crate) struct Collector<'a> {
     max_findings: usize,
     /// The private dictionary the VR and VM of private elements are checked against.
     private_dictionary: Option<&'a dyn PrivateDictionary>,
+    /// Whether to read the data set's Private Data Element Characteristics Sequence (0008,0300)
+    /// as a private dictionary too.
+    in_band_private_dictionary: bool,
     /// Whether the data set is known to be encoded with explicit VRs.
     explicit_vr: bool,
     list: Vec<Finding>,
@@ -43,6 +46,7 @@ impl<'a> Collector<'a> {
         Self {
             max_findings: options.max_findings,
             private_dictionary: options.private_dictionary,
+            in_band_private_dictionary: options.in_band_private_dictionary,
             explicit_vr: options.is_explicit_vr(),
             list: Vec::new(),
             by_attribute: HashMap::new(),
@@ -55,6 +59,12 @@ impl<'a> Collector<'a> {
     /// The private dictionary to check private elements against, if one was given.
     pub(crate) const fn private_dictionary(&self) -> Option<&'a dyn PrivateDictionary> {
         self.private_dictionary
+    }
+
+    /// Whether the options say to read the data set's own Private Data Element Characteristics
+    /// Sequence (0008,0300) as a private dictionary.
+    pub(crate) const fn in_band_private_dictionary(&self) -> bool {
+        self.in_band_private_dictionary
     }
 
     /// Whether the options say the data set was encoded in an explicit-VR transfer syntax

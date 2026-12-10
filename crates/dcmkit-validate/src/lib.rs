@@ -61,13 +61,21 @@
 //! the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only, and this
 //! validator, by its own policy, treats every retired element so. A Group Length is checked as
 //! UL (PS3.5 §7.2) and a Private Creator as LO (PS3.5 §7.8.1), each VM 1; other private data
-//! elements, unless `ValidateOptions::with_private_dictionary` gives a private dictionary (then
-//! each is checked as a standard one against the entry its creator has for it, except that one
-//! encoded as UN is reported only when the transfer syntax is known to be explicit VR, from
-//! `ValidateOptions::transfer_syntax` or the File Meta Information: under Implicit VR every
-//! private element reads as UN), and standard tags the dictionary does not know, are not
-//! checked. Values are counted under the Specific Character Set in effect, so that a backslash
-//! byte inside a multi-byte character is no delimiter.
+//! elements, unless a private dictionary describes them (then each is checked as a standard one
+//! against the entry its creator has for it, except that one encoded as UN is reported only when
+//! the transfer syntax is known to be explicit VR, from `ValidateOptions::transfer_syntax` or the
+//! File Meta Information: under Implicit VR every private element reads as UN), and standard tags
+//! the dictionary does not know, are not checked. Values are counted under the Specific Character
+//! Set in effect, so that a backslash byte inside a multi-byte character is no delimiter.
+//!
+//! A private dictionary is the one `ValidateOptions::with_private_dictionary` gives, or the
+//! description of its private data elements the data set carries, the Private Data Element
+//! Characteristics Sequence (0008,0300) of the SOP Common Module (PS3.3 §C.12.1.1.7), read as a
+//! [`dcmkit_object::InBandPrivateDictionary`] unless
+//! `ValidateOptions::with_in_band_private_dictionary(false)` turns that off. The given dictionary
+//! wins: an element is looked up in the data set's own only where the given one has no entry. A
+//! definition of (0008,0300) the standard does not allow is reported as
+//! [`Rule::UnusablePrivateDefinition`], an error, and not used.
 //!
 //! The value of every data element, nested items included, against the format of the VR it is
 //! encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD lists and whether an
