@@ -84,7 +84,10 @@
 //! [`Rule::UnusablePrivateDefinition`], an error, and not used. The Private Data Element Number
 //! of Items (0008,030B) of a sequence's definition there is checked too, at any depth, against the
 //! number of items of an element encoded as SQ that it describes ([`Rule::ItemCountMismatch`], an
-//! error; PS3.3 §C.12.1.1.7.2); a given dictionary's entry, which wins, states none.
+//! error; PS3.3 §C.12.1.1.7.2); a given dictionary's entry, which wins, states none. One in a
+//! definition of another VR is a Type 1C attribute present where its condition does not hold
+//! (PS3.3 Table C.12-1), which the presence checks report as [`Rule::PresentConditionFalse`]
+//! along the SOP Common Module, so only with an IOD.
 //!
 //! The value of every data element, nested items included, against the format of the VR it is
 //! encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD lists and whether an

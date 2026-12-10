@@ -524,7 +524,6 @@ fn a_wrong_number_of_items_definition_is_reported_and_the_rest_used() {
             Rule::UnusablePrivateDefinition,
             Rule::UnusablePrivateDefinition,
             Rule::UnusablePrivateDefinition,
-            Rule::UnusablePrivateDefinition,
             // Three values of (0008,030B), VM 1-2 in PS3.6, are also a V0202 of their own.
             Rule::VmMismatch,
             Rule::VrMismatch,
@@ -533,10 +532,10 @@ fn a_wrong_number_of_items_definition_is_reported_and_the_rest_used() {
         "{found:#?}"
     );
     assert_eq!(
-        found[4].path.to_string(),
+        found[3].path.to_string(),
         "(0008,0300)[0]/(0008,0310)[1]/(0008,030B)"
     );
-    for (index, finding) in found[..4].iter().enumerate() {
+    for (index, finding) in found[..3].iter().enumerate() {
         assert_eq!(
             finding.path,
             TagPath::new(vec![
@@ -560,5 +559,73 @@ fn a_wrong_number_of_items_definition_is_reported_and_the_rest_used() {
     );
     assert!(found[1].message.contains("has 3 values, not one or two"));
     assert!(found[2].message.contains("maximum 4 below its minimum 5"));
-    assert!(found[3].message.contains("definition of VR LO, not SQ"));
+    // The number of items of the LO definition is no V0206: it is a Type 1C attribute present
+    // where its condition is not met, which the presence rules report along the SOP Common
+    // Module, given an IOD (see the test
+    // `a_number_of_items_of_a_definition_that_is_no_sequence_is_not_allowed`).
+}
+
+#[test]
+fn a_number_of_items_of_a_definition_that_is_no_sequence_is_not_allowed() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.12-1 (SOP Common Module): Private Data Element Number of Items (0008,030B),
+    // Type 1C in the items of Private Data Element Definition Sequence (0008,0310), "Required if
+    // the Value of Private Data Element Value Representation (0008,030A) is SQ."; PS3.5 §7.4.2:
+    // when the condition is not met, it "shall not be included".
+    let mut counted = definition(0x04, "LO", &[1]);
+    counted
+        .set_u32s(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS, &[1])
+        .unwrap();
+    let mut data = dataset(
+        vec![sequence_definition(0x01, Some(&[1])), counted],
+        &[(0x1004, Vr::Lo, b"x ")],
+    );
+    data.set_str(
+        tags::SOP_CLASS_UID,
+        dcmkit_dictionary::uids::SECONDARY_CAPTURE_IMAGE_STORAGE,
+    )
+    .unwrap();
+    let report = validate_with(&data, &ValidateOptions::new());
+    let path = TagPath::new(vec![
+        PathStep::item(tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 0),
+        PathStep::item(tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, 1),
+        PathStep::element(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS),
+    ]);
+    let at: Vec<&Finding> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.path == path)
+        .collect();
+    let [finding] = &at[..] else {
+        panic!("one finding about (0008,030B): {:#?}", report.findings);
+    };
+    assert_eq!(finding.rule, Rule::PresentConditionFalse);
+    assert_eq!(finding.rule.to_string(), "V0108");
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.clause, "PS3.5 §7.4.2, §7.4.4");
+    assert_eq!(
+        finding.message,
+        "Private Data Element Number of Items (0008,030B), Type 1C in the SOP Common Module, is \
+         present, but its condition does not hold: Required if the Value of Private Data Element \
+         Value Representation (0008,030A) is SQ.; a Type 1C attribute whose condition is not met \
+         shall not be included (PS3.5 §7.4.2)"
+    );
+    // The definition is still used: the element it describes is checked as LO.
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.rule == Rule::UnusablePrivateDefinition),
+        "{:#?}",
+        report.findings
+    );
+    // The sequence's own number of items is allowed.
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.rule == Rule::PresentConditionFalse && finding.path != path),
+        "{:#?}",
+        report.findings
+    );
 }

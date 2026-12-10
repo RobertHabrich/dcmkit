@@ -19,8 +19,10 @@
 //! has no entry, and a whole entry comes from one of them. The definitions of (0008,0300) the
 //! standard does not allow are reported first, as [`Rule::UnusablePrivateDefinition`], and not
 //! used; so is a Private Data Element Number of Items (0008,030B) that is wrong, which leaves the
-//! rest of its definition in use. A dictionary entry without a VR (or without a VM) has that half
-//! skipped.
+//! rest of its definition in use, but for one present in a definition of a VR other than SQ,
+//! which is a Type 1C attribute present where its condition is not met: the presence rules
+//! report that, as [`Rule::PresentConditionFalse`]. A dictionary entry without a VR (or without
+//! a VM) has that half skipped.
 //!
 //! With a private dictionary, a private data element `(gggg,xxyy)` in a reservable block (PS3.5
 //! §7.8.1) is looked up by the value of the Private Creator `(gggg,00xx)` of the same data set or
@@ -75,8 +77,8 @@
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{Entry, PrivateDictionary, Vm};
 use dcmkit_object::{
-    DataElement, Dataset, InBandPrivateDictionary, ItemCount, SpecificCharacterSet, Value,
-    split_values, trim_padding,
+    DataElement, Dataset, InBandPrivateDictionary, ItemCount, PrivateDefinitionError,
+    SpecificCharacterSet, Value, split_values, trim_padding,
 };
 
 use crate::collect::Collector;
@@ -218,6 +220,15 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
         .then(|| InBandPrivateDictionary::from_dataset(dataset));
     if let Some(in_band) = &in_band {
         for problem in in_band.problems() {
+            // A number of items in a definition that is no sequence's is a Type 1C attribute
+            // present where its condition is not met: the presence rules report it
+            // (`Rule::PresentConditionFalse`, PS3.5 §7.4.2), along the SOP Common Module.
+            if matches!(
+                problem.error,
+                PrivateDefinitionError::ItemCountNotSequence { .. }
+            ) {
+                continue;
+            }
             let (items, tag) = problem.path();
             let path: TagPath = items
                 .into_iter()
