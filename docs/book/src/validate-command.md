@@ -5,7 +5,8 @@ SOP Class and prints what it finds. It is the library's validation, `dcmkit::val
 the [Validation](validation.md) chapter describes the checks, the rules and their severities.
 
 ```text
-dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]... <file>...
+dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]...
+                [--no-in-band-private-dictionary] <file>...
 ```
 
 ```bash
@@ -74,10 +75,11 @@ and then the `V0003` warning, "report truncated after N findings".
 ## Private dictionaries
 
 Private data elements (PS3.5 §7.8) are not in the standard's dictionary, so their VR and VM are
-not checked by default. `--private-dictionary FILE` reads a private dictionary, and the VR and VM
-of the private data elements it describes are then checked as those of standard ones are, with
-the rules `V0201` to `V0204` (see [Validation](validation.md)). Each element is found through the
-Private Creator that reserves its block (PS3.5 §7.8.1).
+checked only where a private dictionary describes them: one given with `--private-dictionary`, or
+the file's own description of them (below). `--private-dictionary FILE` reads a private
+dictionary, and the VR and VM of the private data elements it describes are then checked as those
+of standard ones are, with the rules `V0201` to `V0204` (see [Validation](validation.md)). Each
+element is found through the Private Creator that reserves its block (PS3.5 §7.8.1).
 
 The file is in DCMTK's data dictionary format, the `.dic` files of that toolkit, an interchange
 format rather than the standard's: a line per element of tab-separated fields Tag, VR, Name, VM
@@ -103,6 +105,24 @@ validated, with exit status 2 and a message naming the file and the line:
 ```text
 dcmkit validate: private dictionary vendor.dic: line 12: unknown VR "QQ"
 ```
+
+A file may describe its own private data elements: the SOP Common Module has the Private Data
+Element Characteristics Sequence (0008,0300) for that (PS3.3 §C.12.1.1.7), an item per block,
+named by its group and Private Creator, with a definition per element of its VR, VM, keyword and
+name. The command reads it, and checks the private data elements it describes, at any depth of
+the data set, as those of a `--private-dictionary` file are. Where both describe an element, the
+`--private-dictionary` entry wins, as a whole. Private Data Element (0008,0308) is read as the
+element's offset within its block, the low byte of its tag. A definition the standard does not
+allow, such as one with an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or
+one that gives an element defined before another VR, VM or keyword, is reported as `V0206`, an
+error, at the attribute in error, and is not used:
+
+```text
+  V0206 error (0008,0300)[0]/(0008,0310)[1]/(0008,030A): Private Data Element Value Representation (0008,030A) "QQ" is no VR: the definition is not used
+```
+
+`--no-in-band-private-dictionary` turns this off: the file's (0008,0300) then describes nothing,
+and its definitions are not checked by `V0206` (the other rules check the sequence as any other).
 
 ## Files that cannot be read
 

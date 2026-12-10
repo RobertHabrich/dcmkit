@@ -1,8 +1,9 @@
 //! `dcmkit validate` — validate DICOM files against the IOD of their SOP Class.
 //!
 //! Usage: `dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]...
-//! <file>...`. Each file is read as `dcmkit dump` reads it: a Part-10 file as such, input without
-//! the Part-10 header as a bare data set whose encoding is inferred, leniently, with the
+//! [--no-in-band-private-dictionary] <file>...`. Each file is read as `dcmkit dump` reads it: a
+//! Part-10 file as such, input without the Part-10 header as a bare data set whose encoding is
+//! inferred, leniently, with the
 //! departures from the encoding rules that reading accepted reported on stderr as warnings, each
 //! after the file's path. The file is then validated by `dcmkit_validate::validate_file_with`:
 //! its data set against the IOD its SOP Class UID (0008,0016) names (PS3.3 Annex A), or, when the
@@ -33,6 +34,13 @@
 //! in error, is reported with its path (and the line) before any file is validated, with exit
 //! status 2.
 //!
+//! A file may describe its own private data elements, in the Private Data Element
+//! Characteristics Sequence (0008,0300) of its SOP Common Module (PS3.3 §C.12.1.1.7); their VR
+//! and VM are then checked against it (`ValidateOptions::in_band_private_dictionary`, on by
+//! default), an entry of the `--private-dictionary` files winning over the file's own for the
+//! same element, and a definition the standard does not allow is reported (`V0206`) and not used.
+//! `--no-in-band-private-dictionary` turns this off.
+//!
 //! A file that cannot be read is reported, on stderr as `<path>: error: <message>` with the text
 //! format and as its `error` entry with JSON, and the remaining files are validated still.
 //!
@@ -49,7 +57,8 @@ use dcmkit_parser::ReadOptions;
 use dcmkit_validate::{Report, Severity, ValidateOptions};
 
 const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N]
-                      [--private-dictionary FILE]... <file>...
+                      [--private-dictionary FILE]... [--no-in-band-private-dictionary]
+                      <file>...
 
 Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A), that of the
 File Meta Information when the data set has none, as a DICOMDIR has none, and prints what it
@@ -69,6 +78,12 @@ prints one JSON array of an object per file.
                      check the VR and VM of the private data elements FILE describes, a
                      private dictionary in DCMTK's dictionary format (.dic); repeatable, the
                      files read in the order given, an entry of a later one winning
+  --no-in-band-private-dictionary
+                     do not read the description a file gives of its private data
+                     elements, its Private Data Element Characteristics Sequence
+                     (0008,0300); by default their VR and VM are checked against it, an
+                     entry of --private-dictionary winning, and its definitions that the
+                     standard does not allow are reported as V0206
   -h, --help         print this help
 
 Exit status: 0 when every file was read and no finding is an error, 1 when a finding is an
@@ -176,6 +191,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             format = parse_format(&name)?;
         } else if let Some(value) = option_value(option, "--max-findings", &mut args) {
             options = options.with_max_findings(parse_max_findings(&value)?);
+        } else if option == "--no-in-band-private-dictionary" {
+            options = options.with_in_band_private_dictionary(false);
         } else if let Some(path) = private_dictionary_path(option, &mut args) {
             if path.is_empty() {
                 return Err(usage_error(&format!("{PRIVATE_DICTIONARY} needs a file")));
