@@ -119,6 +119,26 @@ pub fn repeating_entries() -> &'static [Entry] {
 
 /// Looks up the entry for `tag`: a literal entry, or else the repeating-group entry whose pattern
 /// it matches. Private (odd-group) tags never match a repeating group (PS3.5 §7.6, §7.8).
+///
+/// An entry with the placeholder in its group, such as Overlay Data `(60xx,3000)`, matches only
+/// the even groups whose placeholder byte is `00` to `1E`: "Repeating Groups shall only be
+/// allowed in the even numbered Groups 6000-601E" (PS3.5 §7.6), so `(6020,3000)` is no
+/// dictionary element. The retired entries with the placeholder in their group are bounded
+/// alike: the Curves `(50xx,eeee)`, which PS3.5-2004 §7.6 allowed "in the even Groups
+/// (5000-501E,eeee)" (the pinned edition retired them, PS3.5 §7.6 Note 1), and the Variable Pixel
+/// Data `(7Fxx,eeee)`, given the same range here. An entry with placeholders in its element
+/// alone, such as `(0028,04x0)` or `(1010,xxxx)`, matches every value of them.
+///
+/// # Examples
+/// ```
+/// use dcmkit_core::Tag;
+/// use dcmkit_dictionary::{get, tags};
+///
+/// let overlay = get(tags::OVERLAY_DATA).expect("Overlay Data, (60xx,3000)");
+/// assert_eq!(get(Tag::new(0x601E, 0x3000)), Some(overlay), "the last overlay plane");
+/// assert_eq!(get(Tag::new(0x6020, 0x3000)), None, "past the repeating group");
+/// assert_eq!(get(Tag::new(0x6001, 0x3000)), None, "a private tag");
+/// ```
 #[must_use]
 pub fn get(tag: Tag) -> Option<&'static Entry> {
     let table = entries();
@@ -131,7 +151,25 @@ pub fn get(tag: Tag) -> Option<&'static Entry> {
     let value = tag.as_u32();
     repeating_entries()
         .iter()
-        .find(|e| value & e.tag_mask == e.tag.as_u32())
+        .find(|e| value & e.tag_mask == e.tag.as_u32() && in_group_range(e, tag))
+}
+
+/// The group half of the mask of an entry with the placeholder `xx` in its group, as
+/// `(60xx,3000)` has.
+const GROUP_PLACEHOLDER: u32 = 0xFF00_0000;
+
+/// The last placeholder byte a repeating group may have: groups `6000` to `601E` (PS3.5 §7.6).
+const LAST_REPEATING_GROUP: u16 = 0x1E;
+
+/// Whether `tag`, which matches `entry`'s pattern, is in the range of groups the entry repeats
+/// over: for a placeholder in the group, the even groups with a placeholder byte of `00` to `1E`
+/// (PS3.5 §7.6); for placeholders in the element alone, any.
+fn in_group_range(entry: &Entry, tag: Tag) -> bool {
+    if entry.tag_mask & 0xFFFF_0000 != GROUP_PLACEHOLDER {
+        return true;
+    }
+    let placeholder = tag.group & 0x00FF;
+    placeholder.is_multiple_of(2) && placeholder <= LAST_REPEATING_GROUP
 }
 
 /// Looks up an entry by its keyword, e.g. `"PatientName"`. Case-sensitive.
@@ -148,6 +186,7 @@ pub fn by_keyword(keyword: &str) -> Option<&'static Entry> {
 mod tests {
     use super::{EDITION, Entry, Vm, by_keyword, entries, get, repeating_entries, tags};
     use dcmkit_core::{Tag, Vr};
+    use proptest::prelude::*;
 
     #[test]
     fn looks_up_common_elements() {
@@ -212,7 +251,7 @@ mod tests {
         assert_eq!(overlay.tag_mask, 0xFF00_FFFF);
         assert!(overlay.is_repeating());
         assert_eq!(get(Tag::new(0x6002, 0x3000)), Some(overlay));
-        assert_eq!(get(Tag::new(0x60FE, 0x3000)), Some(overlay), "last plane");
+        assert_eq!(get(Tag::new(0x601E, 0x3000)), Some(overlay), "last plane");
         assert_eq!(
             get(Tag::new(0x6001, 0x3000)),
             None,
@@ -238,6 +277,69 @@ mod tests {
         let pattern = get(Tag::new(0x0028, 0x0410)).unwrap();
         assert_eq!(pattern.keyword, "RowsForNthOrderCoefficients");
         assert!(pattern.is_repeating());
+    }
+
+    #[test]
+    fn group_placeholders_repeat_over_the_even_groups_to_1e() {
+        // Covers: REQ-DICT-0002
+        let overlay = get(tags::OVERLAY_DATA).unwrap();
+        for group in (0x6000..=0x601E).step_by(2) {
+            assert_eq!(get(Tag::new(group, 0x3000)), Some(overlay), "{group:04X}");
+        }
+        for group in [0x5FFE, 0x6001, 0x601F, 0x6020, 0x6022, 0x60FE] {
+            assert_eq!(get(Tag::new(group, 0x3000)), None, "{group:04X}");
+        }
+        // The retired Curves (PS3.5-2004 §7.6) and Variable Pixel Data have the same range.
+        let curve = get(tags::CURVE_DATA).unwrap();
+        assert_eq!(get(Tag::new(0x501E, 0x3000)), Some(curve));
+        assert_eq!(get(Tag::new(0x5020, 0x3000)), None);
+        let variable = get(tags::VARIABLE_PIXEL_DATA).unwrap();
+        assert_eq!(get(Tag::new(0x7F1E, 0x0010)), Some(variable));
+        assert_eq!(get(Tag::new(0x7F20, 0x0010)), None);
+        assert_eq!(
+            get(tags::PIXEL_DATA).map(|e| e.keyword),
+            Some("PixelData"),
+            "(7FE0,0010) is the literal Pixel Data"
+        );
+        // Placeholders in the element alone are not bounded.
+        assert_eq!(
+            get(Tag::new(0x1010, 0xFFFE)).map(|e| e.keyword),
+            Some("ZonalMap")
+        );
+        assert_eq!(
+            get(Tag::new(0x0028, 0x04F0)).map(|e| e.keyword),
+            Some("RowsForNthOrderCoefficients")
+        );
+    }
+
+    /// The entries with the placeholder in their group (`60xx`, `50xx`, `7Fxx`).
+    fn group_placeholder_entries() -> Vec<&'static Entry> {
+        repeating_entries()
+            .iter()
+            .filter(|e| e.tag_mask >> 16 == 0xFF00)
+            .collect()
+    }
+
+    proptest! {
+        #![proptest_config(dcmkit_test_support::proptest_config(256, 8))]
+
+        #[test]
+        fn a_group_placeholder_matches_the_even_bytes_to_1e_alone(
+            index in any::<prop::sample::Index>(),
+            byte in 0u16..=0xFF,
+        ) {
+            // Covers: REQ-DICT-0002
+            let entries = group_placeholder_entries();
+            let entry = entries[index.index(entries.len())];
+            let tag = Tag::new(entry.tag.group | byte, entry.tag.element);
+            let found = get(tag);
+            if byte.is_multiple_of(2) && byte <= 0x1E {
+                prop_assert_eq!(found, Some(entry), "{}", tag);
+            } else {
+                // Nothing but a literal entry, (7FE0,0010) Pixel Data, is found there.
+                prop_assert!(found.is_none_or(|e| !e.is_repeating()), "{}", tag);
+            }
+        }
     }
 
     #[test]
