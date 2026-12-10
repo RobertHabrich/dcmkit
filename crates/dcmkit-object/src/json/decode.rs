@@ -935,18 +935,11 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         first: &mut bool,
         previous: Option<Tag>,
     ) -> Result<Option<(Tag, Position)>, DecodeError> {
-        let Some((key, at)) = self.reader.next_key(first)? else {
+        let tag = |key: &str| parse_tag(key).ok_or_else(|| key.to_owned());
+        let Some((tag, at)) = self.reader.next_key(first, tag)? else {
             return Ok(None);
         };
-        let Some(tag) = parse_tag(&key) else {
-            return Err(self.invalid(
-                at,
-                None,
-                Malformed::BadKey {
-                    key: key.into_owned(),
-                },
-            ));
-        };
+        let tag = tag.map_err(|key| self.invalid(at, None, Malformed::BadKey { key }))?;
         if let Some(previous) = previous {
             if tag == previous {
                 return Err(self.invalid(at, Some(tag), Malformed::DuplicateKey));
@@ -1010,31 +1003,31 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         tag: Tag,
         scan: &mut Scan<'t, S::Captured>,
     ) -> Result<Option<(Member, Vr)>, DecodeError> {
-        while let Some((name, at)) = self.reader.next_key(&mut scan.first)? {
-            let member = match &*name {
-                "vr" => {
+        // The value member a name is, `None` for `vr`, or the name if it is no member.
+        let member = |name: &str| match name {
+            "vr" => Ok(None),
+            "Value" => Ok(Some(Member::Value)),
+            "InlineBinary" => Ok(Some(Member::InlineBinary)),
+            "BulkDataURI" => Ok(Some(Member::BulkDataUri)),
+            _ => Err(name.to_owned()),
+        };
+        while let Some((name, at)) = self.reader.next_key(&mut scan.first, member)? {
+            let member = match name {
+                Ok(None) => {
                     if scan.vr.is_some() {
-                        return Err(self.duplicate_member(at, tag, &name));
+                        return Err(self.duplicate_member(at, tag, "vr"));
                     }
                     scan.vr = Some(self.vr(tag)?);
                     continue;
                 }
-                "Value" => Member::Value,
-                "InlineBinary" => Member::InlineBinary,
-                "BulkDataURI" => Member::BulkDataUri,
-                _ => {
-                    return Err(self.invalid(
-                        at,
-                        Some(tag),
-                        Malformed::UnknownMember {
-                            name: name.into_owned(),
-                        },
-                    ));
+                Ok(Some(member)) => member,
+                Err(name) => {
+                    return Err(self.invalid(at, Some(tag), Malformed::UnknownMember { name }));
                 }
             };
             match &scan.value {
                 Some((seen, _)) if *seen == member => {
-                    return Err(self.duplicate_member(at, tag, &name));
+                    return Err(self.duplicate_member(at, tag, member.name()));
                 }
                 Some(_) => return Err(self.invalid(at, Some(tag), Malformed::ConflictingValues)),
                 None => {}
@@ -1051,19 +1044,15 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
     /// The `vr` of attribute `tag`, which comes next.
     fn vr(&mut self, tag: Tag) -> Result<Vr, DecodeError> {
         let at = self.expect(tag, "vr", None, JsonKind::String)?;
-        let code = self.reader.string()?;
-        <[u8; 2]>::try_from(code.as_bytes())
-            .ok()
-            .and_then(Vr::from_code)
-            .ok_or_else(|| {
-                self.invalid(
-                    at,
-                    Some(tag),
-                    Malformed::UnknownVr {
-                        vr: code.into_owned(),
-                    },
-                )
-            })
+        let vr = |code: &str| {
+            <[u8; 2]>::try_from(code.as_bytes())
+                .ok()
+                .and_then(Vr::from_code)
+                .ok_or_else(|| code.to_owned())
+        };
+        self.reader
+            .string_in(vr)?
+            .map_err(|vr| self.invalid(at, Some(tag), Malformed::UnknownVr { vr }))
     }
 
     fn duplicate_member(&self, at: Position, tag: Tag, name: &str) -> DecodeError {
@@ -1260,8 +1249,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
             }
             Vr::At => self.binary_values(|decoding, index, at, out| {
                 decoding.expect(tag, "Value", Some(index), JsonKind::String)?;
-                let text = decoding.reader.string()?;
-                let parsed = parse_tag(&text).ok_or_else(|| {
+                let parsed = decoding.reader.string_in(parse_tag)?.ok_or_else(|| {
                     decoding.invalid(at, Some(tag), Malformed::BadAttributeTag { index })
                 })?;
                 out.extend_from_slice(&parsed.group.to_le_bytes());
@@ -1381,26 +1369,25 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
         self.reader.begin_object()?;
         let mut groups: [Option<Cow<'t, str>>; 3] = [None, None, None];
         let mut first = true;
-        while let Some((name, key)) = self.reader.next_key(&mut first)? {
-            let Some(group) = GROUPS.iter().position(|known| *known == name) else {
-                return Err(self.invalid(
+        let group = |name: &str| {
+            GROUPS
+                .iter()
+                .position(|known| *known == name)
+                .ok_or_else(|| name.to_owned())
+        };
+        while let Some((group, key)) = self.reader.next_key(&mut first, group)? {
+            let group = group.map_err(|name| {
+                self.invalid(
                     key,
                     Some(tag),
-                    Malformed::UnknownPersonNameGroup {
-                        index,
-                        name: name.into_owned(),
-                    },
-                ));
-            };
+                    Malformed::UnknownPersonNameGroup { index, name },
+                )
+            })?;
+            let name = GROUPS.get(group).copied().unwrap_or_default();
             if groups.get(group).is_some_and(Option::is_some) {
-                return Err(self.duplicate_member(key, tag, &name));
+                return Err(self.duplicate_member(key, tag, name));
             }
-            let place = self.expect(
-                tag,
-                GROUPS.get(group).copied().unwrap_or_default(),
-                Some(index),
-                JsonKind::String,
-            )?;
+            let place = self.expect(tag, name, Some(index), JsonKind::String)?;
             let text = self.reader.string()?;
             // Only the last group may hold more: what the encoder writes for more than three.
             if group < 2 && text.contains('=') {
@@ -1454,9 +1441,9 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
     ) -> Result<Option<PendingValue<'t>>, DecodeError> {
         self.binary_values(|decoding, index, at, out| {
             let found = decoding.reader.peek()?;
-            let text = match found {
-                JsonKind::Number => decoding.reader.number()?,
-                JsonKind::String if strings => decoding.reader.string()?,
+            let value = match found {
+                JsonKind::Number => decoding.reader.number_in(parse_integer)?,
+                JsonKind::String if strings => decoding.reader.string_in(parse_integer)?,
                 found => {
                     let expected = if strings {
                         "a number or a string"
@@ -1470,7 +1457,7 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                     ));
                 }
             };
-            let value = parse_integer(&text).map_err(|reason| {
+            let value = value.map_err(|reason| {
                 decoding.invalid(
                     at,
                     Some(tag),
@@ -1505,22 +1492,23 @@ impl<'t, 'r, S: Source<'t>> Decoding<'r, S> {
                     ),
                 )
             };
-            let number;
-            let float = match decoding.reader.peek()? {
-                JsonKind::Number => {
-                    number = decoding.reader.number()?;
-                    Float::Number(&number)
+            let written = match decoding.reader.peek()? {
+                JsonKind::Number => decoding
+                    .reader
+                    .number_in(|number| write(Float::Number(number), out))?,
+                JsonKind::String => {
+                    let float = decoding.reader.string_in(|text| match text {
+                        "NaN" => Some(Float::NaN),
+                        "Infinity" => Some(Float::Infinity),
+                        "-Infinity" => Some(Float::NegativeInfinity),
+                        _ => None,
+                    })?;
+                    let float = float.ok_or_else(|| wrong(decoding, JsonKind::String))?;
+                    write(float, out)
                 }
-                JsonKind::String => match &*decoding.reader.string()? {
-                    "NaN" => Float::NaN,
-                    "Infinity" => Float::Infinity,
-                    "-Infinity" => Float::NegativeInfinity,
-                    _ => return Err(wrong(decoding, JsonKind::String)),
-                },
                 found => return Err(wrong(decoding, found)),
             };
-            write(float, out)
-                .ok_or_else(|| decoding.invalid(at, Some(tag), Malformed::OutOfRange { index }))
+            written.ok_or_else(|| decoding.invalid(at, Some(tag), Malformed::OutOfRange { index }))
         })
     }
 }
