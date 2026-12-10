@@ -708,6 +708,65 @@ fn a_condition_for_the_first_item_of_a_sequence_is_read_at_the_item() {
     );
 }
 
+/// An RT Plan whose one beam has a control point sequence of `points` items, with Table Top Pitch
+/// Angle (300A,0140) in those at `pitch`.
+fn pitched_plan(points: usize, pitch: &[usize]) -> Report {
+    let items = (0..points)
+        .map(|index| {
+            let mut item = Dataset::new();
+            if pitch.contains(&index) {
+                item.insert(DataElement::bytes(
+                    tags::TABLE_TOP_PITCH_ANGLE,
+                    Vr::Fl,
+                    0.0_f32.to_le_bytes().to_vec(),
+                ));
+            }
+            item
+        })
+        .collect();
+    let mut beam = Dataset::new();
+    beam.insert(DataElement::sequence(tags::CONTROL_POINT_SEQUENCE, items));
+    let mut dataset = Dataset::new();
+    set(&mut dataset, tags::SOP_CLASS_UID, uids::RT_PLAN_STORAGE);
+    dataset.insert(DataElement::sequence(tags::BEAM_SEQUENCE, vec![beam]));
+    validate(&dataset)
+}
+
+#[test]
+fn a_table_top_angle_is_required_where_the_beams_control_points_state_it() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-50 (RT Beams Module): Table Top Pitch Angle (300A,0140) in the items of
+    // Control Point Sequence (300A,0111), Type 1C, "If required by treatment delivery device,
+    // shall be present for first Item of Control Point Sequence (300A,0111). If required by
+    // treatment delivery device and if Table Top Pitch Angle changes during Beam, shall be
+    // present in all subsequent Items of Control Point Sequence (300A,0111). …"; §C.8.8.14.5.
+    let path = |index: usize| format!("(300A,00B0)[0]/(300A,0111)[{index}]/(300A,0140)");
+    let none = Vec::<Rule>::new();
+
+    // At the first and the last control point: the beam changes it, and the middle one lacks it.
+    let changed = pitched_plan(3, &[0, 2]);
+    assert_eq!(rules_at(&changed, &path(0)), none);
+    assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeOneAbsent]);
+    assert_eq!(rules_at(&changed, &path(2)), none);
+
+    // At the first control point alone: the device requires it, and it does not change.
+    let constant = pitched_plan(3, &[0]);
+    for index in 0..3 {
+        assert_eq!(rules_at(&constant, &path(index)), none, "{index}");
+    }
+
+    // At a subsequent control point alone: the device requires it, and the beam changes it.
+    let late = pitched_plan(3, &[2]);
+    assert_eq!(rules_at(&late, &path(0)), [Rule::TypeOneAbsent]);
+    assert_eq!(rules_at(&late, &path(1)), [Rule::TypeOneAbsent]);
+
+    // Nowhere: whether the device requires it is not in the data set.
+    let absent = pitched_plan(3, &[]);
+    assert_eq!(rules_at(&absent, &path(0)), [Rule::UnverifiedCondition]);
+    assert_eq!(rules_at(&absent, &path(1)), none);
+    assert_eq!(rules_at(&absent, &path(2)), none);
+}
+
 /// An RT Radiation Salvage Record with one tolerance violation, whose Treatment Tolerance Violation
 /// Attribute Sequence has `attributes` items, if any.
 fn violation(attributes: Option<usize>) -> Report {

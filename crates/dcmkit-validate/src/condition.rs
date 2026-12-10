@@ -294,9 +294,9 @@
 //!   "shall", "must" or "required" in its words (Table C.29.3-1): it states no requirement, so
 //!   the attribute is never required, and the condition never holds.
 //!
-//! The other conditions of other words stay unknown: "If required by treatment delivery device,
-//! shall be present for first Item of …" (Tables C.8-50, C.8-57), on the device. That of
-//! Referenced File ID (0004,1500) in Table F.3-3 is read by its text, below.
+//! Those of Table Top Pitch and Roll in Tables C.8-50 and C.8-57, "If required by treatment
+//! delivery device, shall be present for first Item of …", and that of Referenced File ID
+//! (0004,1500) in Table F.3-3 are read by their text, below.
 //!
 //! # The conditions read by their text
 //! - The by-value condition of the Document Relationship Macro (PS3.3 Table C.17-6), "if the
@@ -330,6 +330,36 @@
 //!   an attribute of no level known makes it unknown ([Levels](#levels)), and so does a row not
 //!   known, or another row than the four for the first two texts and than (0004,151A) for the
 //!   last.
+//! - The conditions of Table Top Pitch Angle (300A,0140), Table Top Pitch Rotation Direction
+//!   (300A,0142), Table Top Roll Angle (300A,0144) and Table Top Roll Rotation Direction
+//!   (300A,0146) on the treatment delivery device (PS3.3 Table C.8-50, RT Beams Module, and Table
+//!   C.8-57, RT Beams Session Record Module), each word for word as the tables have it: "If
+//!   required by treatment delivery device, shall be present for first Item of Control Point
+//!   Sequence (300A,0111). If required by treatment delivery device and if `<Name>` changes
+//!   during Beam, shall be present in all subsequent Items of Control Point Sequence (300A,0111).
+//!   See …", `<Name>` being the name of the row's attribute (Table C.8-57 names the sequence without
+//!   its tag). The device is not in the data set, but the beam's control points say what the
+//!   file states of it. A Type 1C element whose condition does not hold "shall not be included"
+//!   unless the text says that it may be present otherwise (PS3.5 §7.4.2), which these do not:
+//!   the attribute present in an item of the beam's Control Point Sequence is the file's
+//!   statement that the condition holds there. And "All parameters that change at any control
+//!   point of a given beam shall be specified explicitly at all control points (including those
+//!   preceding the change)" (PS3.3 §C.8.8.14.5), whose static delivery has at Control Point 1 "no
+//!   other parameters defined": a change during the beam is the beam's, and an attribute absent
+//!   from every subsequent item states none. On the row of the attribute the text names
+//!   ([`Context::row`]), absent from an item of Control Point Sequence (300A,0111):
+//!   - the first item: required when the attribute is present in another item of the sequence,
+//!     the device requiring it; otherwise unknown, the device not being in the data set;
+//!   - a subsequent item: required when the attribute is present in another subsequent item, the
+//!     beam changing it; otherwise not required, no change being stated.
+//!
+//!   In an item of another sequence (the Control Point Delivery Sequence (3008,0040) of Table
+//!   C.8-57, whose text names the Control Point Sequence, by the data dictionary's name
+//!   (300A,0111), as in [Items and frames](#items-and-frames)), outside an item, on another row
+//!   or where the row is not known, it is unknown.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
@@ -369,6 +399,72 @@ const REFERENCE: [Tag; 4] = [
     tags::REFERENCED_SOP_CLASS_UID_IN_FILE,
     tags::REFERENCED_SOP_INSTANCE_UID_IN_FILE,
     tags::REFERENCED_TRANSFER_SYNTAX_UID_IN_FILE,
+];
+
+/// The conditions on the treatment delivery device of Table Top Pitch Angle (300A,0140), Table Top
+/// Pitch Rotation Direction (300A,0142), Table Top Roll Angle (300A,0144) and Table Top Roll
+/// Rotation Direction (300A,0146) in PS3.3 Tables C.8-50 and C.8-57, as the tables have them, each
+/// with the attribute it names ([The conditions read by their
+/// text](self#the-conditions-read-by-their-text)).
+const DEVICE_CONTROL_POINTS: [(Tag, &str); 8] = [
+    // Table C.8-50, RT Beams Module.
+    (
+        tags::TABLE_TOP_PITCH_ANGLE,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence (300A,0111). If required by treatment delivery device and if Table Top \
+         Pitch Angle changes during Beam, shall be present in all subsequent Items of Control \
+         Point Sequence (300A,0111). See Section C.8.8.14.12 and Section C.8.8.14.13.",
+    ),
+    (
+        tags::TABLE_TOP_PITCH_ROTATION_DIRECTION,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence (300A,0111). If required by treatment delivery device and if Table Top \
+         Pitch Rotation Direction changes during Beam, shall be present in all subsequent Items \
+         of Control Point Sequence (300A,0111). See Section C.8.8.14.8 and Section C.8.8.14.12.",
+    ),
+    (
+        tags::TABLE_TOP_ROLL_ANGLE,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence (300A,0111). If required by treatment delivery device and if Table Top \
+         Roll Angle changes during Beam, shall be present in all subsequent Items of Control \
+         Point Sequence (300A,0111). See Section C.8.8.14.12 and Section C.8.8.14.13.",
+    ),
+    (
+        tags::TABLE_TOP_ROLL_ROTATION_DIRECTION,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence (300A,0111). If required by treatment delivery device and if Table Top \
+         Roll Rotation Direction changes during Beam, shall be present in all subsequent Items of \
+         Control Point Sequence (300A,0111). See Section C.8.8.14.8 and Section C.8.8.14.12.",
+    ),
+    // Table C.8-57, RT Beams Session Record Module.
+    (
+        tags::TABLE_TOP_PITCH_ANGLE,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence. If required by treatment delivery device and if Table Top Pitch Angle \
+         changes during Beam, shall be present in all subsequent Items of Control Point \
+         Sequence. See Section C.8.8.25.6.2.",
+    ),
+    (
+        tags::TABLE_TOP_PITCH_ROTATION_DIRECTION,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence. If required by treatment delivery device and if Table Top Pitch \
+         Rotation Direction changes during Beam, shall be present in all subsequent Items of \
+         Control Point Sequence. See Section C.8.8.14.8 and Section C.8.8.25.6.2.",
+    ),
+    (
+        tags::TABLE_TOP_ROLL_ANGLE,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence. If required by treatment delivery device and if Table Top Roll Angle \
+         changes during Beam, shall be present in all subsequent Items of Control Point \
+         Sequence. See Section C.8.8.25.6.2.",
+    ),
+    (
+        tags::TABLE_TOP_ROLL_ROTATION_DIRECTION,
+        "If required by treatment delivery device, shall be present for first Item of Control \
+         Point Sequence. If required by treatment delivery device and if Table Top Roll Rotation \
+         Direction changes during Beam, shall be present in all subsequent Items of Control \
+         Point Sequence. See Section C.8.8.14.8 and Section C.8.8.25.6.2.",
+    ),
 ];
 
 /// How a condition may start.
@@ -722,17 +818,43 @@ impl ItemPosition<'_, '_> {
     }
 }
 
-/// The items of a sequence, which the conditions evaluated in each of them share.
+/// The items of a sequence, which the conditions evaluated in each of them share, and what those
+/// conditions have counted in them: counted once for the sequence, so that reading the other
+/// items from each item takes no more than a pass over them all.
 #[derive(Debug)]
 pub(crate) struct SequenceItems<'x, 'a> {
     /// The items.
     items: &'x [Dataset<'a>],
+    /// For each attribute counted, how many items after the first hold it.
+    subsequent: RefCell<HashMap<Tag, usize>>,
+    /// How many items the counts have visited.
+    #[cfg(test)]
+    visited: std::cell::Cell<usize>,
 }
 
 impl<'x, 'a> SequenceItems<'x, 'a> {
-    /// The items `items` of a sequence.
+    /// The items `items` of a sequence, nothing counted yet.
     pub(crate) fn new(items: &'x [Dataset<'a>]) -> Self {
-        Self { items }
+        Self {
+            items,
+            subsequent: RefCell::new(HashMap::new()),
+            #[cfg(test)]
+            visited: std::cell::Cell::new(0),
+        }
+    }
+
+    /// How many items after the first hold the attribute `tag`, counted on the first call for
+    /// `tag` only.
+    fn subsequent_holding(&self, tag: Tag) -> usize {
+        if let Some(&count) = self.subsequent.borrow().get(&tag) {
+            return count;
+        }
+        let rest = self.items.get(1..).unwrap_or_default();
+        #[cfg(test)]
+        self.visited.set(self.visited.get() + rest.len());
+        let count = rest.iter().filter(|item| item.get(tag).is_some()).count();
+        self.subsequent.borrow_mut().insert(tag, count);
+        count
     }
 }
 
@@ -820,6 +942,11 @@ enum Expression<'c> {
     /// Class UID", on the row of Referenced Related General SOP Class UID in File (0004,151A):
     /// false when no attribute of [`REFERENCE`] is present, and unknown otherwise.
     ReferencesRelatedInstance,
+    /// "If required by treatment delivery device, shall be present for first Item of Control
+    /// Point Sequence … and if `<attribute>` changes during Beam, shall be present in all
+    /// subsequent Items …" ([`DEVICE_CONTROL_POINTS`]), on the row of the attribute: read from the
+    /// other items of the Control Point Sequence (300A,0111) ([`device_control_point`]).
+    DeviceControlPoint(Tag),
     /// One clause.
     Clause(Subject<'c>, Test<'c>),
     /// A clause not read ([Clauses not read](self#clauses-not-read)): unknown.
@@ -984,6 +1111,15 @@ impl Expression<'_> {
                 _ => Truth::Unknown,
             },
             Self::ReferencesRelatedInstance => references_related_instance(context),
+            Self::DeviceControlPoint(tag) => match context.item {
+                Some(item)
+                    if context.row == Some(*tag)
+                        && item.sequence == tags::CONTROL_POINT_SEQUENCE =>
+                {
+                    device_control_point(&item, *tag)
+                }
+                _ => Truth::Unknown,
+            },
             Self::Unread => Truth::Unknown,
             Self::Item(of, place) => match context.item {
                 Some(item) if of.is_none_or(|sequence| sequence == item.sequence) => {
@@ -1094,6 +1230,31 @@ fn references_related_instance(context: &Context<'_, '_>) -> Truth {
         Truth::False => Truth::False,
         Truth::True | Truth::Unknown => Truth::Unknown,
     }
+}
+
+/// Whether the attribute `tag`, whose condition on the treatment delivery device it is
+/// ([`DEVICE_CONTROL_POINTS`]), is required in the item `item` of the Control Point Sequence
+/// (300A,0111) of a beam, by what the beam's other control points state (PS3.5 §7.4.2, PS3.3
+/// §C.8.8.14.5; see [The conditions read by their text](self#the-conditions-read-by-their-text)).
+/// The first item: true when the attribute is present in any other item, as the device then
+/// requires it, and unknown otherwise. A subsequent item: true when it is present in another
+/// subsequent item, as the beam then changes it, and false otherwise. The items that hold it are
+/// counted once for the sequence ([`SequenceItems`]), not once per item.
+fn device_control_point(item: &ItemPosition<'_, '_>, tag: Tag) -> Truth {
+    let holding = item.items.subsequent_holding(tag);
+    if item.index == 0 {
+        return if holding > 0 {
+            Truth::True
+        } else {
+            Truth::Unknown
+        };
+    }
+    let own = item
+        .items
+        .items
+        .get(item.index)
+        .is_some_and(|here| here.get(tag).is_some());
+    (holding > usize::from(own)).into()
 }
 
 impl Test<'_> {
@@ -1209,6 +1370,15 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
             });
         }
         _ => {}
+    }
+    if let Some(&(tag, _)) = DEVICE_CONTROL_POINTS
+        .iter()
+        .find(|&&(_, text)| text == condition)
+    {
+        return Some(Condition {
+            expression: Expression::DeviceControlPoint(tag),
+            may_be_present_otherwise: false,
+        });
     }
     let text = without_references(condition);
     let (sentence, may_be_present_otherwise) = OTHERWISE
@@ -4961,6 +5131,7 @@ mod tests {
                 | Expression::ExclusiveWith(_)
                 | Expression::ReferencesInstance
                 | Expression::ReferencesRelatedInstance
+                | Expression::DeviceControlPoint(_)
                 | Expression::Clause(..)
                 | Expression::Item(..) => false,
             }
@@ -4988,6 +5159,7 @@ mod tests {
                 Some(Expression::ExclusiveWith(_)) => "mutually exclusive",
                 Some(Expression::ReferencesInstance) => "references an instance",
                 Some(Expression::ReferencesRelatedInstance) => "references a related instance",
+                Some(Expression::DeviceControlPoint(_)) => "device control point",
                 Some(Expression::Item(..)) => "item place",
                 Some(Expression::Clause(subject, test)) => clause(&subject, &test),
                 Some(expression @ Expression::All(_)) if partial(&expression) => "partly and",
@@ -5022,9 +5194,10 @@ mod tests {
             (("attribute", "one or both"), 1),
             (("attribute", "mutually exclusive"), 2),
             (("attribute", "never"), 2),
+            (("attribute", "device control point"), 8),
             (("attribute", "references an instance"), 2),
             (("attribute", "references a related instance"), 1),
-            (("attribute", "unknown"), 477),
+            (("attribute", "unknown"), 469),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -5574,17 +5747,349 @@ mod tests {
         }
     }
 
+    /// What the condition of the row `row` gives in the item `index` of `items`, the items of
+    /// the sequence `sequence`.
+    fn at_control_point(
+        condition: &str,
+        items: &[Dataset<'_>],
+        index: usize,
+        sequence: Tag,
+        row: Option<Tag>,
+    ) -> Truth {
+        in_sequence(condition, &SequenceItems::new(items), index, sequence, row)
+    }
+
+    /// What the condition of the row `row` gives in the item `index` of `items`, the items of
+    /// the sequence `sequence`, shared with the evaluations before.
+    fn in_sequence(
+        condition: &str,
+        items: &SequenceItems<'_, '_>,
+        index: usize,
+        sequence: Tag,
+        row: Option<Tag>,
+    ) -> Truth {
+        /// No module known.
+        struct NoModules;
+        impl Modules for NoModules {
+            fn present(&self, _: ModuleRef<'_>) -> Truth {
+                Truth::Unknown
+            }
+            fn lists(&self, _: ModuleRef<'_>, _: Tag) -> bool {
+                false
+            }
+        }
+        let empty = Dataset::new();
+        let here = items.items.get(index).unwrap_or(&empty);
+        let context = Context {
+            here,
+            is_of_level: &|_| true,
+            root: &empty,
+            is_top_level: &|_| false,
+            modules: &NoModules,
+            named: &|_| None,
+            item: Some(ItemPosition {
+                sequence,
+                index,
+                items,
+            }),
+            frame: None,
+            row,
+        };
+        read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
+    }
+
+    /// The items of a beam's control point sequence, `count` of them, with the attribute `tag`
+    /// in those at `present`.
+    fn control_points(count: usize, tag: Tag, present: &[usize]) -> Vec<Dataset<'static>> {
+        (0..count)
+            .map(|index| {
+                if present.contains(&index) {
+                    dataset(&[(tag, Vr::Fl, &[0; 4])])
+                } else {
+                    Dataset::new()
+                }
+            })
+            .collect()
+    }
+
     #[test]
-    fn the_other_conditions_of_other_words_stay_unknown() {
+    fn a_table_top_angle_is_required_at_the_first_control_point_where_another_has_it() {
         // Covers: REQ-VAL-0003
-        // PS3.3 Table C.8-50.
-        let condition = "If required by treatment delivery device, shall be present for first \
-                         Item of Control Point Sequence (300A,0111). If required by treatment \
-                         delivery device and if Table Top Pitch Angle changes during Beam, shall \
-                         be present in all subsequent Items of Control Point Sequence \
-                         (300A,0111). See Section C.8.8.14.12 and Section C.8.8.14.13.";
-        assert_eq!(read(condition), None, "{condition}");
-        assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+        // PS3.3 Table C.8-50; PS3.5 §7.4.2.
+        let sequence = tags::CONTROL_POINT_SEQUENCE;
+        for &(row, condition) in &DEVICE_CONTROL_POINTS[..4] {
+            let at =
+                |items: &[Dataset<'_>]| at_control_point(condition, items, 0, sequence, Some(row));
+            // Present in a subsequent item: the device requires it.
+            assert_eq!(at(&control_points(3, row, &[1])), Truth::True, "{row}");
+            assert_eq!(at(&control_points(3, row, &[2])), Truth::True, "{row}");
+            assert_eq!(at(&control_points(3, row, &[1, 2])), Truth::True, "{row}");
+            // Present nowhere else: the device is not in the data set.
+            assert_eq!(at(&control_points(3, row, &[])), Truth::Unknown, "{row}");
+            assert_eq!(at(&control_points(1, row, &[])), Truth::Unknown, "{row}");
+            // In the first item itself alone: no other item states it.
+            assert_eq!(at(&control_points(3, row, &[0])), Truth::Unknown, "{row}");
+            assert_eq!(at(&control_points(1, row, &[0])), Truth::Unknown, "{row}");
+            // Another attribute present elsewhere says nothing of this one.
+            let other = if row == tags::TABLE_TOP_ROLL_ANGLE {
+                tags::TABLE_TOP_PITCH_ANGLE
+            } else {
+                tags::TABLE_TOP_ROLL_ANGLE
+            };
+            assert_eq!(
+                at(&control_points(3, other, &[1, 2])),
+                Truth::Unknown,
+                "{row}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_table_top_angle_is_required_at_a_subsequent_control_point_where_the_beam_changes_it() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-50, §C.8.8.14.5.
+        let sequence = tags::CONTROL_POINT_SEQUENCE;
+        for &(row, condition) in &DEVICE_CONTROL_POINTS[..4] {
+            let at = |items: &[Dataset<'_>], index| {
+                at_control_point(condition, items, index, sequence, Some(row))
+            };
+            // In another subsequent item: the beam changes it, required at every control point.
+            let changed = control_points(3, row, &[0, 2]);
+            assert_eq!(at(&changed, 1), Truth::True, "{row}");
+            assert_eq!(at(&control_points(4, row, &[3]), 1), Truth::True, "{row}");
+            // In the first item alone, or nowhere: no change stated.
+            assert_eq!(at(&control_points(3, row, &[0]), 1), Truth::False, "{row}");
+            assert_eq!(at(&control_points(3, row, &[0]), 2), Truth::False, "{row}");
+            assert_eq!(at(&control_points(3, row, &[]), 1), Truth::False, "{row}");
+            // In the evaluated item alone: no other states a change.
+            assert_eq!(at(&control_points(3, row, &[1]), 1), Truth::False, "{row}");
+        }
+    }
+
+    proptest::proptest! {
+        /// The counts shared by the items of a sequence give, at each item, what reading the
+        /// other items from it gives.
+        #[test]
+        fn the_device_conditions_read_the_other_items(
+            holding in proptest::collection::vec(proptest::bool::ANY, 1..12),
+        ) {
+            // Covers: REQ-VAL-0003
+            let (row, condition) = DEVICE_CONTROL_POINTS[0];
+            let present: Vec<usize> = (0..holding.len()).filter(|&i| holding[i]).collect();
+            let items = control_points(holding.len(), row, &present);
+            let shared = SequenceItems::new(&items);
+            for index in 0..items.len() {
+                let others = present
+                    .iter()
+                    .any(|&other| other != index && (index == 0 || other != 0));
+                let expected = match (others, index) {
+                    (true, _) => Truth::True,
+                    (false, 0) => Truth::Unknown,
+                    (false, _) => Truth::False,
+                };
+                let sequence = tags::CONTROL_POINT_SEQUENCE;
+                proptest::prop_assert_eq!(
+                    in_sequence(condition, &shared, index, sequence, Some(row)),
+                    expected,
+                    "{:?} {}",
+                    holding,
+                    index
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_device_conditions_of_a_beam_visit_each_control_point_once_per_attribute() {
+        // Covers: REQ-VAL-0003
+        // Untrusted input: a beam of many control points is read in linear time, each attribute's
+        // holders counted once for the sequence however many items evaluate the condition.
+        let count = if cfg!(miri) { 50 } else { 10_000 };
+        let items = control_points(count, tags::TABLE_TOP_PITCH_ANGLE, &[0, count - 1]);
+        let shared = SequenceItems::new(&items);
+        let sequence = tags::CONTROL_POINT_SEQUENCE;
+        for &(row, condition) in &DEVICE_CONTROL_POINTS[..4] {
+            for index in 0..count {
+                let truth = in_sequence(condition, &shared, index, sequence, Some(row));
+                let expected = if row == tags::TABLE_TOP_PITCH_ANGLE {
+                    Truth::from(index != count - 1)
+                } else if index == 0 {
+                    Truth::Unknown
+                } else {
+                    Truth::False
+                };
+                assert_eq!(truth, expected, "{row} {index}");
+            }
+        }
+        // Each of the four attributes counted once, over the items after the first.
+        assert_eq!(shared.visited.get(), 4 * (count - 1));
+    }
+
+    #[test]
+    fn the_device_conditions_are_unknown_outside_a_beams_control_points() {
+        // Covers: REQ-VAL-0003
+        let (row, beams) = DEVICE_CONTROL_POINTS[0];
+        let (_, records) = DEVICE_CONTROL_POINTS[4];
+        let items = control_points(3, row, &[0, 2]);
+        for condition in [beams, records] {
+            // An item of another sequence: the Control Point Delivery Sequence of a session
+            // record (Table C.8-57), the Ion Control Point Sequence.
+            for sequence in [
+                tags::CONTROL_POINT_DELIVERY_SEQUENCE,
+                tags::ION_CONTROL_POINT_SEQUENCE,
+            ] {
+                for index in 0..3 {
+                    assert_eq!(
+                        at_control_point(condition, &items, index, sequence, Some(row)),
+                        Truth::Unknown,
+                        "{sequence} {index}"
+                    );
+                }
+            }
+            // Another row, or no row.
+            for other in [
+                Some(tags::TABLE_TOP_ROLL_ANGLE),
+                Some(tags::GANTRY_ANGLE),
+                None,
+            ] {
+                for index in 0..3 {
+                    assert_eq!(
+                        at_control_point(
+                            condition,
+                            &items,
+                            index,
+                            tags::CONTROL_POINT_SEQUENCE,
+                            other
+                        ),
+                        Truth::Unknown,
+                        "{other:?} {index}"
+                    );
+                }
+            }
+            // No item.
+            assert_eq!(evaluate(condition, &items[1]), Truth::Unknown);
+        }
+        // Table C.8-57's text in an item of the Control Point Sequence reads the same.
+        let at = |index| {
+            at_control_point(
+                records,
+                &items,
+                index,
+                tags::CONTROL_POINT_SEQUENCE,
+                Some(row),
+            )
+        };
+        assert_eq!((at(0), at(1)), (Truth::True, Truth::True));
+    }
+
+    #[test]
+    fn the_device_conditions_are_read_word_for_word() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-50, Table Top Pitch Angle, with words changed: not read.
+        for condition in [
+            "If required by treatment delivery device, shall be present for first Item of Control \
+             Point Sequence (300A,0111). If required by treatment delivery device and if Table \
+             Top Pitch Angle changes during Beam, shall be present in all subsequent Items of \
+             Control Point Sequence (300A,0111).",
+            "If required by treatment delivery device, shall be present for first Item of Control \
+             Point Sequence (300A,0111). If required by treatment delivery device and if Table \
+             Top Yaw Angle changes during Beam, shall be present in all subsequent Items of \
+             Control Point Sequence (300A,0111). See Section C.8.8.14.12 and Section \
+             C.8.8.14.13.",
+            "If required by treatment delivery device, shall be present for first Item of Ion \
+             Control Point Sequence. If required by treatment delivery device and if Table Top \
+             Pitch Angle changes during Beam, shall be present in all subsequent Items of Ion \
+             Control Point Sequence. See Section C.8.8.25.6.2.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+            assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+        }
+    }
+
+    /// The rows of the tables with a condition: the sequence whose items each is in (`None` at
+    /// the top level of a module), the attribute's tag, and the condition.
+    fn table_rows() -> Vec<(Option<Tag>, Tag, &'static str)> {
+        use dcmkit_iod::{Entry, iods};
+        use std::collections::HashSet;
+
+        /// The rows with a condition under `entries`, in the items of `sequence`.
+        fn walk(
+            entries: &'static [Entry],
+            sequence: Option<Tag>,
+            seen: &mut HashSet<usize>,
+            out: &mut Vec<(Option<Tag>, Tag, &'static str)>,
+        ) {
+            for entry in entries {
+                match entry {
+                    Entry::Include(inclusion)
+                        if seen.insert(std::ptr::from_ref(inclusion.table).addr()) =>
+                    {
+                        walk(inclusion.table.entries, sequence, seen, out);
+                    }
+                    Entry::Attribute(attribute) => {
+                        if let Some(condition) = attribute.condition {
+                            out.push((sequence, attribute.tag, condition));
+                        }
+                        walk(attribute.items, Some(attribute.tag), seen, out);
+                    }
+                    // The rows that name no single attribute have no condition.
+                    _ => {}
+                }
+            }
+        }
+
+        let mut seen = HashSet::new();
+        let mut rows = Vec::new();
+        for iod in iods() {
+            for row in iod.modules {
+                if seen.insert(std::ptr::from_ref(row.module).addr()) {
+                    walk(row.module.entries, None, &mut seen, &mut rows);
+                }
+            }
+        }
+        rows
+    }
+
+    #[test]
+    fn the_device_conditions_are_those_of_the_tables() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-50 has its four rows in the items of the Control Point Sequence;
+        // Table C.8-57 in those of the Control Point Delivery Sequence, though its texts name
+        // the Control Point Sequence.
+        let rows = table_rows();
+        let (beams, records) = DEVICE_CONTROL_POINTS.split_at(4);
+        for (texts, sequence) in [
+            (beams, tags::CONTROL_POINT_SEQUENCE),
+            (records, tags::CONTROL_POINT_DELIVERY_SEQUENCE),
+        ] {
+            for &(tag, text) in texts {
+                assert!(
+                    rows.contains(&(Some(sequence), tag, text)),
+                    "{sequence} {tag} {text}"
+                );
+            }
+            // The four attributes, once each.
+            for tag in [
+                tags::TABLE_TOP_PITCH_ANGLE,
+                tags::TABLE_TOP_PITCH_ROTATION_DIRECTION,
+                tags::TABLE_TOP_ROLL_ANGLE,
+                tags::TABLE_TOP_ROLL_ROTATION_DIRECTION,
+            ] {
+                assert_eq!(
+                    texts.iter().filter(|&&(of, _)| of == tag).count(),
+                    1,
+                    "{tag}"
+                );
+            }
+        }
+        // Each text is read as its own attribute's.
+        for &(tag, text) in &DEVICE_CONTROL_POINTS {
+            assert_eq!(
+                read(text).map(|condition| condition.expression),
+                Some(Expression::DeviceControlPoint(tag)),
+                "{text}"
+            );
+        }
     }
 
     /// A Directory Record item with the attributes `present` of [`REFERENCE`], each with a value.
