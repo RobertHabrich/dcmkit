@@ -663,7 +663,7 @@ impl<'r> JsonDecoder<'r> {
         &self,
         mut reader: R,
     ) -> Result<Dataset<'static>, DecodeError> {
-        self.decode_dataset(Stream::new(&mut reader))
+        self.decode_dataset(Stream::new(&mut reader as &mut dyn io::Read))
     }
 
     fn decode_dataset<'t, S: Source<'t>>(
@@ -720,7 +720,7 @@ impl<'r> JsonDecoder<'r> {
         &self,
         mut reader: R,
     ) -> Result<Vec<Dataset<'static>>, DecodeError> {
-        self.decode_datasets(Stream::new(&mut reader))
+        self.decode_datasets(Stream::new(&mut reader as &mut dyn io::Read))
     }
 
     fn decode_datasets<'t, S: Source<'t>>(
