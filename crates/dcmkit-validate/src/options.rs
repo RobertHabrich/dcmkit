@@ -51,6 +51,9 @@ pub struct ValidateOptions<'a> {
     /// The number of items of a private sequence is checked against the Private Data Element
     /// Number of Items (0008,030B) of its definition here, as
     /// [`Rule::ItemCountMismatch`](crate::Rule::ItemCountMismatch); with this off, not at all.
+    /// A Private Data Element Number of Items in a definition of a VR other than SQ is reported
+    /// whatever this says, by the presence checks of the SOP Common Module, as
+    /// [`Rule::PresentConditionFalse`](crate::Rule::PresentConditionFalse) (PS3.3 Table C.12-1).
     pub in_band_private_dictionary: bool,
     /// The transfer syntax the data set was encoded in, or `None` (the default) when it is not
     /// known. Only whether it is explicit VR matters: under Implicit VR (PS3.5 §7.1.3) the

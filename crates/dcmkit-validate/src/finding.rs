@@ -226,9 +226,11 @@ pub enum Rule {
     /// Also a Private Data Element Number of Items (0008,030B) the definition is used without,
     /// its VR and VM still checked: absent or empty in a definition of VR SQ, which PS3.3 Table
     /// C.12-1 requires it of (Type 1C); of more than two values, or a maximum other than 0 below
-    /// the minimum (§C.12.1.1.7.2); present in a definition of another VR, where PS3.5 §7.4.4
-    /// says a Type 1C attribute whose condition is not met "shall not be included". See
-    /// [`dcmkit_object::PrivateDefinitionError`].
+    /// the minimum (§C.12.1.1.7.2). See [`dcmkit_object::PrivateDefinitionError`]. Present in a
+    /// definition of another VR, where its condition is not met
+    /// ([`PrivateDefinitionError::ItemCountNotSequence`](dcmkit_object::PrivateDefinitionError::ItemCountNotSequence)),
+    /// it is not reported here but as [`Rule::PresentConditionFalse`], which the presence rules
+    /// give it in the SOP Common Module of any IOD (PS3.3 Table C.12-1).
     UnusablePrivateDefinition = 206,
     /// A private sequence has a number of items outside the Private Data Element Number of Items
     /// (0008,030B) that the data set's own definition of it states (PS3.3 §C.12.1.1.7.2): one
