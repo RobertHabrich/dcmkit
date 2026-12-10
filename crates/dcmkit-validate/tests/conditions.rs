@@ -767,6 +767,84 @@ fn a_table_top_angle_is_required_where_the_beams_control_points_state_it() {
     assert_eq!(rules_at(&absent, &path(2)), none);
 }
 
+/// An RT Beams Treatment Record whose one delivered beam has a Control Point Delivery Sequence of
+/// `points` items, with the angle `tag` in those at `present`.
+fn delivered_record(points: usize, tag: Tag, present: &[usize]) -> Report {
+    let items = (0..points)
+        .map(|index| {
+            let mut item = Dataset::new();
+            if present.contains(&index) {
+                item.insert(DataElement::bytes(
+                    tag,
+                    Vr::Fl,
+                    0.0_f32.to_le_bytes().to_vec(),
+                ));
+            }
+            item
+        })
+        .collect();
+    let mut beam = Dataset::new();
+    beam.insert(DataElement::sequence(
+        tags::CONTROL_POINT_DELIVERY_SEQUENCE,
+        items,
+    ));
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::RT_BEAMS_TREATMENT_RECORD_STORAGE,
+    );
+    dataset.insert(DataElement::sequence(
+        tags::TREATMENT_SESSION_BEAM_SEQUENCE,
+        vec![beam],
+    ));
+    validate(&dataset)
+}
+
+#[test]
+fn a_table_top_angle_is_required_where_the_delivered_control_points_state_it() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-57 (RT Beams Session Record Module): Table Top Pitch Angle (300A,0140) and
+    // Table Top Roll Angle (300A,0144) in the items of Control Point Delivery Sequence
+    // (3008,0040), Type 1C, "If required by treatment delivery device, shall be present for first
+    // Item of Control Point Sequence. If required by treatment delivery device and if Table Top
+    // Pitch Angle changes during Beam, shall be present in all subsequent Items of Control Point
+    // Sequence. …": the untagged sequence is the item's own; §C.8.8.21.1; PS3.5 §7.4.2.
+    for tag in [tags::TABLE_TOP_PITCH_ANGLE, tags::TABLE_TOP_ROLL_ANGLE] {
+        let path = |index: usize| format!("(3008,0020)[0]/(3008,0040)[{index}]/{tag}");
+        let none = Vec::<Rule>::new();
+
+        // At the first and the last control point: the beam changes it, and the middle one
+        // lacks it.
+        let changed = delivered_record(3, tag, &[0, 2]);
+        assert_eq!(rules_at(&changed, &path(0)), none, "{tag}");
+        assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeOneAbsent], "{tag}");
+        assert_eq!(rules_at(&changed, &path(2)), none, "{tag}");
+
+        // At the first control point alone: the device requires it, and it does not change.
+        let constant = delivered_record(3, tag, &[0]);
+        for index in 0..3 {
+            assert_eq!(rules_at(&constant, &path(index)), none, "{tag} {index}");
+        }
+
+        // At a subsequent control point alone: the device requires it, and the beam changes it.
+        let late = delivered_record(3, tag, &[2]);
+        assert_eq!(rules_at(&late, &path(0)), [Rule::TypeOneAbsent], "{tag}");
+        assert_eq!(rules_at(&late, &path(1)), [Rule::TypeOneAbsent], "{tag}");
+        assert_eq!(rules_at(&late, &path(2)), none, "{tag}");
+
+        // Nowhere: whether the device requires it is not in the data set.
+        let absent = delivered_record(3, tag, &[]);
+        assert_eq!(
+            rules_at(&absent, &path(0)),
+            [Rule::UnverifiedCondition],
+            "{tag}"
+        );
+        assert_eq!(rules_at(&absent, &path(1)), none, "{tag}");
+        assert_eq!(rules_at(&absent, &path(2)), none, "{tag}");
+    }
+}
+
 /// An RT Radiation Salvage Record with one tolerance violation, whose Treatment Tolerance Violation
 /// Attribute Sequence has `attributes` items, if any.
 fn violation(attributes: Option<usize>) -> Report {
