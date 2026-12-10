@@ -108,7 +108,10 @@ results a DICOMweb search returns. Text is encoded in the Specific Character Set
 declares; each `BulkDataURI` is fetched through a resolver the caller supplies (`bulk_data`), and
 without one it is an error. `read_dataset` and `read_datasets` decode the same from an
 `io::Read` through a buffer of a fixed size, without holding the text whole; to bound how much
-they read, give them a reader that ends there, such as `Read::take`.
+they read, give them a reader that ends there, such as `Read::take`. `read_results` reads the
+results of a search one at a time, so that only one result's data set is held at once: it is an
+iterator of the data sets, which ends at the first error (text held whole is read with
+`text.as_bytes()`).
 
 ```rust
 use dcmkit::dictionary::tags;
@@ -120,13 +123,23 @@ let results = JsonDecoder::new().datasets(
 assert_eq!(results.len(), 2);
 let uid = results[1].get(tags::STUDY_INSTANCE_UID).ok_or("missing")?;
 assert_eq!(uid.strings()?, ["1.2.4"]);
+
+// The same results, one at a time from an `io::Read`.
+let text = br#"[{"0020000D":{"vr":"UI","Value":["1.2.3"]}},{"0020000D":{"vr":"UI","Value":["1.2.4"]}}]"#;
+let mut count = 0;
+for result in JsonDecoder::new().read_results(&text[..]) {
+    let set = result?;
+    assert!(set.get(tags::STUDY_INSTANCE_UID).is_some());
+    count += 1;
+}
+assert_eq!(count, 2);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Decoding is strict about the model: keys in ascending order, each value of the JSON type its VR
-maps to, integers in range, padded base64. A `DecodeError` names the attribute and the item it
-is in, the line and column of the value or key at fault in the text, and, from `datasets` or
-`read_datasets`, the index of the result: `$[2] > (0008,1140)[0] > (0008,1155): Value[0]:
-expected a string or null, found a number at line 1, column 72`. What the encoder writes decodes
-to the same elements, with one exception: a sequence item encoded on its own does not carry the
-character set it inherited, so its text is encoded back in the default repertoire.
+maps to, integers in range, padded base64. A `DecodeError` names the attribute and the item it is
+in, the line and column of the value or key at fault in the text, and, from `datasets`,
+`read_datasets` or `read_results`, the index of the result: `$[2] > (0008,1140)[0] > (0008,1155):
+Value[0]: expected a string or null, found a number at line 1, column 72`. What the encoder writes
+decodes to the same elements, with one exception: a sequence item encoded on its own does not
+carry the character set it inherited, so its text is encoded back in the default repertoire.
