@@ -244,7 +244,7 @@
 //!
 //! # Items and frames
 //! A condition in the items of a sequence knows where its item is ([`Context::item`]): the
-//! sequence it is of, its index, and the sequence's item count; and one in the functional groups
+//! sequence it is of, its index, and the sequence's items; and one in the functional groups
 //! of a multi-frame image knows the groups of its frame ([`Context::frame`]).
 //! - A count is of the sequence at the level of the condition ([Levels](#levels)); it is unknown
 //!   where the attribute is no sequence, or its level is not known. A sequence that is not there
@@ -693,7 +693,7 @@ pub(crate) struct Context<'x, 'a> {
     pub(crate) named: &'x dyn Fn(&str) -> Option<Tag>,
     /// Where `here` is among the items of its sequence: `None` when it is not a sequence item
     /// (the top level), or the position is not known.
-    pub(crate) item: Option<ItemPosition>,
+    pub(crate) item: Option<ItemPosition<'x, 'a>>,
     /// The functional groups of the frame `here` is in: `None` when it is not in the groups of a
     /// frame.
     pub(crate) frame: Option<FrameGroups<'x, 'a>>,
@@ -703,16 +703,37 @@ pub(crate) struct Context<'x, 'a> {
     pub(crate) row: Option<Tag>,
 }
 
-/// Where a sequence item is: the sequence it is of, its place, and how many items the sequence
-/// has (see [Items and frames](self#items-and-frames)).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ItemPosition {
+/// Where a sequence item is: the sequence it is of, its place, and the items of the sequence (see
+/// [Items and frames](self#items-and-frames)).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ItemPosition<'x, 'a> {
     /// The tag of the sequence.
     pub(crate) sequence: Tag,
     /// The item's index, from 0.
     pub(crate) index: usize,
+    /// The items of the sequence, the item among them at `index`.
+    pub(crate) items: &'x SequenceItems<'x, 'a>,
+}
+
+impl ItemPosition<'_, '_> {
     /// The number of items of the sequence.
-    pub(crate) count: usize,
+    fn count(&self) -> usize {
+        self.items.items.len()
+    }
+}
+
+/// The items of a sequence, which the conditions evaluated in each of them share.
+#[derive(Debug)]
+pub(crate) struct SequenceItems<'x, 'a> {
+    /// The items.
+    items: &'x [Dataset<'a>],
+}
+
+impl<'x, 'a> SequenceItems<'x, 'a> {
+    /// The items `items` of a sequence.
+    pub(crate) fn new(items: &'x [Dataset<'a>]) -> Self {
+        Self { items }
+    }
 }
 
 /// The functional groups of one frame of a multi-frame image (PS3.3 §C.7.6.16.1.1): the item of
@@ -966,7 +987,7 @@ impl Expression<'_> {
             Self::Unread => Truth::Unknown,
             Self::Item(of, place) => match context.item {
                 Some(item) if of.is_none_or(|sequence| sequence == item.sequence) => {
-                    let last = item.index.saturating_add(1) == item.count;
+                    let last = item.index.saturating_add(1) == item.count();
                     match place {
                         Place::First => (item.index == 0).into(),
                         Place::Last => last.into(),
@@ -5035,7 +5056,7 @@ mod tests {
         condition: &str,
         here: &Dataset<'_>,
         root: &Dataset<'_>,
-        item: Option<ItemPosition>,
+        item: Option<ItemPosition<'_, '_>>,
         frame: Option<FrameGroups<'_, '_>>,
     ) -> Truth {
         /// No module known.
@@ -5129,11 +5150,13 @@ mod tests {
         let root = Dataset::new();
         let with = dataset(&[(tags::ENCAPSULATED_DOCUMENT, Vr::Ob, b"ab")]);
         let without = Dataset::new();
+        let one = [Dataset::new()];
+        let one = SequenceItems::new(&one);
         let position = |sequence: Tag| {
             Some(ItemPosition {
                 sequence,
                 index: 0,
-                count: 1,
+                items: &one,
             })
         };
         let any = position(tags::CONTENT_SEQUENCE);
@@ -5168,11 +5191,15 @@ mod tests {
         let untagged = "Required for first Item in Control Point Sequence, or if Snout Position \
                         changes during Beam.";
         let here = Dataset::new();
+        let all = vec![Dataset::new(); 3];
+        let lists: Vec<SequenceItems<'_, '_>> = (0..=all.len())
+            .map(|count| SequenceItems::new(&all[..count]))
+            .collect();
         let at = |sequence: Tag, index: usize, count: usize| {
             Some(ItemPosition {
                 sequence,
                 index,
-                count,
+                items: &lists[count],
             })
         };
         for condition in [first, untagged] {
@@ -5241,7 +5268,13 @@ mod tests {
             // Covers: REQ-VAL-0003
             let index = pick % count;
             let here = Dataset::new();
-            let item = Some(ItemPosition { sequence: tags::CONTROL_POINT_SEQUENCE, index, count });
+            let items = vec![Dataset::new(); count];
+            let items = SequenceItems::new(&items);
+            let item = Some(ItemPosition {
+                sequence: tags::CONTROL_POINT_SEQUENCE,
+                index,
+                items: &items,
+            });
             let first = "Required for first Item of Control Point Sequence (300A,0111), or if \
                          Gantry Angle changes during Beam.";
             proptest::prop_assert_eq!(
@@ -5283,10 +5316,12 @@ mod tests {
                          Image Type (0008,0008) Value 1 is ORIGINAL. May be present otherwise.";
         let image_type = |value: &[u8]| dataset(&[(tags::IMAGE_TYPE, Vr::Cs, value)]);
         let here = Dataset::new();
+        let one = [Dataset::new()];
+        let one = SequenceItems::new(&one);
         let item = Some(ItemPosition {
             sequence: tags::CTX_RAY_DETAILS_SEQUENCE,
             index: 0,
-            count: 1,
+            items: &one,
         });
         let derived = image_type(b"DERIVED\\PRIMARY");
         let eval = |root: &Dataset<'_>, frame: Option<FrameGroups<'_, '_>>| {

@@ -113,6 +113,7 @@
 //! checked once per overlay.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
@@ -123,7 +124,9 @@ use dcmkit_iod::{
 use dcmkit_object::{DataElement, Dataset, split_values};
 
 use crate::collect::{AttributeKey, Collector};
-use crate::condition::{self, Context, FrameGroups, ItemPosition, ModuleRef, Modules, Truth};
+use crate::condition::{
+    self, Context, FrameGroups, ItemPosition, ModuleRef, Modules, SequenceItems, Truth,
+};
 use crate::enumerated::{self, Breach};
 use crate::finding::{Finding, PathStep, Rule, TagPath};
 
@@ -424,9 +427,9 @@ struct Walk<'f, 'd, 'a, 'c> {
     /// The present sequences without items met, of every module walked.
     empty: &'f mut EmptySequences,
     /// The items the walk is in, outermost first: the sequence's tag, the item's index, the
-    /// sequence's item count, and the item's number in the collector once a finding, or a
-    /// sequence without items, needed it.
-    items: Vec<(Tag, usize, usize, Option<u32>)>,
+    /// sequence's items, which the walk of each of its items shares, and the item's number in the
+    /// collector once a finding, or a sequence without items, needed it.
+    items: Vec<(Tag, usize, Rc<SequenceItems<'d, 'a>>, Option<u32>)>,
     /// The elements met whose rows have value lists, checked once the walk is done.
     pending: Vec<Pending<'d, 'a>>,
 }
@@ -517,10 +520,10 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             self.items
                 .last()
                 .filter(|_| level.is_some())
-                .map(|&(sequence, index, count, _)| ItemPosition {
-                    sequence,
-                    index,
-                    count,
+                .map(|(sequence, index, items, _)| ItemPosition {
+                    sequence: *sequence,
+                    index: *index,
+                    items,
                 });
         // Deferred (#375): the Functional Groups rows have no items yet, so the frame context is
         // not reached by the walk.
@@ -646,11 +649,12 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         if attribute.items.is_empty() || self.items.len() >= MAX_DEPTH {
             return;
         }
+        let shared = Rc::new(SequenceItems::new(sequence));
         for (index, item) in sequence.iter().enumerate() {
             if self.found.is_truncated() {
                 return;
             }
-            self.items.push((tag, index, sequence.len(), None));
+            self.items.push((tag, index, Rc::clone(&shared), None));
             // Repeating groups are top-level; macros expanded around the sequence start over in
             // its items, where a recursive macro (the content tree of an SR) goes on. An item of
             // a sequence that is there is checked whatever the inclusion the sequence is in.
