@@ -91,9 +91,11 @@ mod tests {
     fn every_dictionary_entry_resolves_to_one_of_its_vrs() {
         // Covers: REQ-ENC-0004
         for entry in entries().iter().chain(repeating_entries()) {
-            // Fill a repeating-group entry's placeholder digits with 2s so it resolves through its
-            // pattern rather than colliding with a literal tag (e.g. (0028,04x0) vs (0028,0400)).
-            let tag = Tag::from(entry.tag.as_u32() | (!entry.tag_mask & 0x2222_2222));
+            // Fill a repeating-group entry's placeholder digits with 1s and 2s so it resolves
+            // through its pattern rather than colliding with a literal tag (e.g. (0028,04x0) vs
+            // (0028,0400)), in an even group of the range 00 to 1E of a placeholder group byte
+            // ((60xx,3000) as (6012,3000), PS3.5 §7.6).
+            let tag = Tag::from(entry.tag.as_u32() | (!entry.tag_mask & 0x1212_1212));
             let vr = implicit_vr(tag);
             if entry.vrs.is_empty() {
                 assert_eq!(vr, Vr::Un, "{}", entry.keyword);
