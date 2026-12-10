@@ -173,6 +173,9 @@ name = "dcmkit-dictionary"
 version = "0.0.0"
 dependencies = [
  "dcmkit-core",
+ "dcmkit-test-support",
+ "proptest",
+ "thiserror",
 ]
 
 [[package]]
