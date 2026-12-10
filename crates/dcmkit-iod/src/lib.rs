@@ -223,6 +223,28 @@ impl Module {
     pub fn flatten(&'static self) -> Flatten {
         flatten(self.entries)
     }
+
+    /// The attribute at the top level of the module, macro inclusions expanded (depth 0 of
+    /// [`Module::flatten`]), that [matches](Attribute::matches) `tag`: for `(6002,3000)`, the
+    /// Overlay Data `(60xx,3000)` of the Overlay Plane Module (PS3.3 §C.9.2). The first in the
+    /// standard's order when several rows list it (in macros included under different
+    /// conditions); `None` when the module does not list it at its top level.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_core::Tag;
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_iod::module_by_section;
+    ///
+    /// let overlay_plane = module_by_section("C.9.2").expect("the Overlay Plane Module");
+    /// let data = overlay_plane.attribute(Tag::new(0x6002, 0x3000)).expect("Overlay Data");
+    /// assert_eq!(data.tag, tags::OVERLAY_DATA);
+    /// assert!(overlay_plane.attribute(Tag::new(0x6020, 0x3000)).is_none(), "past 601E");
+    /// ```
+    #[must_use]
+    pub fn attribute(&'static self, tag: Tag) -> Option<&'static Attribute> {
+        top_level_attribute(self.flatten(), tag)
+    }
 }
 
 /// A macro: an attribute table that modules and other macros include, e.g. "Issuer of Patient
@@ -246,6 +268,21 @@ impl Macro {
     pub fn flatten(&'static self) -> Flatten {
         flatten(self.entries)
     }
+
+    /// The attribute at the top level of the macro, inclusions expanded (depth 0 of
+    /// [`Macro::flatten`]), that [matches](Attribute::matches) `tag`, as [`Module::attribute`]
+    /// finds one in a module.
+    #[must_use]
+    pub fn attribute(&'static self, tag: Tag) -> Option<&'static Attribute> {
+        top_level_attribute(self.flatten(), tag)
+    }
+}
+
+/// The first attribute at depth 0 of `walk` that matches `tag`.
+fn top_level_attribute(walk: Flatten, tag: Tag) -> Option<&'static Attribute> {
+    walk.filter(|flat| flat.depth == 0)
+        .map(|flat| flat.attribute)
+        .find(|attribute| attribute.matches(tag))
 }
 
 /// Macros include each other recursively (the content tree of a Structured Report), so the
@@ -435,7 +472,8 @@ pub struct Inclusion {
 #[non_exhaustive]
 pub struct Attribute {
     /// The attribute's tag. A repeating-group attribute such as Overlay Data `(60xx,3000)` has
-    /// the group's lowest tag, as the dictionary's constant for it does (PS3.5 §7.6).
+    /// the group's lowest tag, as the dictionary's constant for it does (PS3.5 §7.6); match an
+    /// element's tag against it with [`Attribute::matches`], which takes in the other groups.
     pub tag: Tag,
     /// The attribute's type: whether it is required, and whether it may be empty.
     pub kind: AttributeType,
@@ -452,6 +490,46 @@ pub struct Attribute {
     /// (PS3.5 §6.3), in its description or in the section the description refers to; empty
     /// when it gives none, or none the generator could read (listed in `UNPARSED.md`).
     pub values: &'static [ValueSet],
+}
+
+impl Attribute {
+    /// Whether `tag` is this attribute's: its own [`tag`](Attribute::tag), or, for a
+    /// repeating-group attribute (its tag the lowest tag of a repeating-group entry of the
+    /// dictionary, such as Overlay Data `(60xx,3000)`), a tag of any group of the range the
+    /// dictionary matches that entry over ([`dcmkit_dictionary::get`]): the even groups `6000`
+    /// to `601E` for the overlays (PS3.5 §7.6). A private tag never matches a repeating group
+    /// (PS3.5 §7.8).
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_core::Tag;
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_iod::module_by_section;
+    ///
+    /// let overlay_plane = module_by_section("C.9.2").expect("the Overlay Plane Module");
+    /// let rows = overlay_plane.attribute(tags::OVERLAY_ROWS).expect("Overlay Rows");
+    /// assert!(rows.matches(Tag::new(0x6002, 0x0010)));
+    /// assert!(rows.matches(Tag::new(0x601E, 0x0010)));
+    /// assert!(!rows.matches(Tag::new(0x6003, 0x0010)), "a private tag");
+    /// assert!(!rows.matches(tags::ROWS));
+    /// ```
+    #[must_use]
+    pub fn matches(&self, tag: Tag) -> bool {
+        if tag == self.tag {
+            return true;
+        }
+        if tag.is_private() {
+            return false;
+        }
+        // The repeating entry `tag` is in must be the one the attribute's tag is the lowest tag
+        // of: a tag such as (0028,0400) Transform Label is literal, though the zeroed digits of
+        // the pattern (0028,04x0) too. The literal entries, most tags, end at the first lookup.
+        dcmkit_dictionary::get(tag).is_some_and(|found| {
+            found.is_repeating()
+                && found.tag == self.tag
+                && dcmkit_dictionary::get(self.tag).is_some_and(|own| std::ptr::eq(own, found))
+        })
+    }
 }
 
 /// A list of Enumerated Values or of Defined Terms of an attribute (PS3.5 §6.3), e.g. the

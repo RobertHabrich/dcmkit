@@ -149,7 +149,7 @@ spelled out, cut at 140 characters.
 | Table C.8.17.5-1 | Include Table 10-5 \| DPS3.16 CID 4209 for Anatomic Region Sequence. DPS3.16 CID 4266 for Primary Anatomic Structure Sequence. in this Module… |
 | Table C.8.26.1-1 | Include Table 10-16 \| in this Module Attribute Performed Protocol Code Sequence (0040,0260) is Type 1 and the DPS3.16 CID 4250 and PS3.16 CI… |
 
-### Repeating-group attributes (`xx` in the tag): kept with the group's lowest tag (17)
+### Repeating-group attributes (`xx` in the tag): kept with the group's lowest tag, which `Attribute::matches` matches in the other groups of the range (17)
 
 | Where | What |
 |---|---|
