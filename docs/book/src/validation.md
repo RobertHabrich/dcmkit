@@ -274,7 +274,8 @@ items included, against the data dictionary of PS3.6, whatever the IOD lists:
 | `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US |
 | `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows; its value is not checked further |
 | `V0205` | `Warning` | the VR or the VM of a retired element differs from the dictionary's; it takes the place of `V0201` and `V0202` for them. PS3.6 §6 gives the VR and VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that to every retired element is a policy of the validator, not the standard's |
-| `V0206` | `Error` | a definition of the data set's Private Data Element Characteristics Sequence (0008,0300) that the standard does not allow (PS3.3 §C.12.1.1.7): a group that is not private, an element number above FF, an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or a second definition of the same element that differs from the first in its VR, VM or keyword (one that differs in its name alone is no conflict, the first kept). It is not used |
+| `V0206` | `Error` | a definition of the data set's Private Data Element Characteristics Sequence (0008,0300) that the standard does not allow (PS3.3 §C.12.1.1.7): a group that is not private, an element number above FF, an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or a second definition of the same element that differs from the first in its VR, VM, keyword or, where both state one, number of items (one that differs in its name alone is no conflict, the first kept). It is not used. Also a Private Data Element Number of Items (0008,030B) that is wrong: absent or empty for a sequence, which Table C.12-1 requires it of; of more than two values, or a maximum other than 0 below the minimum (§C.12.1.1.7.2); present for another VR, where PS3.5 §7.4.4 says it "shall not be included". The definition is then used without a number of items |
+| `V0207` | `Error` | a private sequence has a number of items outside the Private Data Element Number of Items (0008,030B) of its definition in the data set's (0008,0300) (PS3.3 §C.12.1.1.7.2): one value, exactly that many items; two, the minimum and the maximum, 0 for no bound. Not checked where a given private dictionary describes the element, its entry winning whole |
 
 A Group Length (gggg,0000) is checked as UL and a Private Creator (gggg,0010-00FF) as LO, each
 with one value; UN is a `V0201` for a Private Creator and in the File Meta Information, where
@@ -291,7 +292,9 @@ reads its top-level one as a private dictionary, `dcmkit::object::InBandPrivateD
 checks with it the private data elements at any depth, unless
 `ValidateOptions::with_in_band_private_dictionary(false)` turns that off. A given private
 dictionary wins: the data set's own is looked up only for an element the given one has no entry
-for. The
+for. The number of items of a private sequence is checked against the Private Data Element Number
+of Items (0008,030B) of the data set's own definition of it, which a given dictionary does not
+state (`V0207`). The
 values of text are counted under the Specific Character Set in effect,
 so that a backslash byte inside a two-byte character of ISO 2022 or GB18030 is no delimiter; an
 empty value has no VM to check, that being the business of the presence rules. In a data set read
