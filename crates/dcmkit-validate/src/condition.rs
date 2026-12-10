@@ -375,11 +375,9 @@
 //!   file states of it. A Type 1C element whose condition does not hold "shall not be included"
 //!   unless the text says that it may be present otherwise (PS3.5 §7.4.2), which these do not:
 //!   the attribute present in an item of the beam's control points is the file's statement that
-//!   the condition holds there. And "All parameters that change at any control point of a given
-//!   beam shall be specified explicitly at all control points (including those preceding the
-//!   change)" (PS3.3 §C.8.8.14.5), whose static delivery has at Control Point 1 "no other
-//!   parameters defined": a change during the beam is the beam's, and an attribute absent from
-//!   every subsequent item states none.
+//!   the device requires it. Whether it "changes during Beam" is read as in the other texts of
+//!   the control points ([Items and frames](#items-and-frames)), from the values the items state
+//!   of it (PS3.3 §C.8.8.14.5).
 //!
 //!   Each text is read in the items of the sequence its table puts its row in, and in no other:
 //!   - Table C.8-50's, which name Control Point Sequence (300A,0111) by its tag, in the items of
@@ -396,16 +394,18 @@
 //!     and positions) in the RT Treatment Session Record Module shall be specified as absolute,
 //!     not relative, values at the Control Point" (§C.8.8.21.1): the angle of a delivered control
 //!     point is stated at that control point, so that, with PS3.5 §7.4.2, the attribute present
-//!     in an item of the delivered control points is the file's statement that the condition
-//!     holds there, and one absent from every subsequent item states no change, as in a beam's.
-//!     §C.8.8.14.5 is of the RT Beams Module, not this one's ground.
+//!     in an item of the delivered control points is the file's statement that the device
+//!     requires it, and the values stated say whether it changes, as in a beam's. §C.8.8.14.5 is
+//!     of the RT Beams Module, not this one's ground.
 //!
 //!   On the row of the attribute the text names ([`Context::row`]), absent from an item of the
 //!   text's sequence:
 //!   - the first item: required when the attribute is present in another item of the sequence,
 //!     the device requiring it; otherwise unknown, the device not being in the data set;
-//!   - a subsequent item: required when the attribute is present in another subsequent item, the
-//!     beam changing it; otherwise not required, no change being stated.
+//!   - a subsequent item: required when the values the items of the sequence state of the
+//!     attribute differ, the beam changing it; not required when they are the same, or one item
+//!     at most states it, no change being stated; unknown when one cannot be compared
+//!     ([`SequenceItems::changes`]).
 //!
 //!   In an item of another sequence (Table C.8-50's text in an item of (3008,0040), Table
 //!   C.8-57's in one of (300A,0111), either in one of the Ion Control Point Sequence
@@ -1406,24 +1406,18 @@ fn references_related_instance(context: &Context<'_, '_>) -> Truth {
 /// of a delivered beam (§C.8.8.21.1), by what the sequence's other items state (PS3.5 §7.4.2; see
 /// [The conditions read by their text](self#the-conditions-read-by-their-text)).
 /// The first item: true when the attribute is present in any other item, as the device then
-/// requires it, and unknown otherwise. A subsequent item: true when it is present in another
-/// subsequent item, as the beam then changes it, and false otherwise. The items that hold it are
-/// counted once for the sequence ([`SequenceItems`]), not once per item.
+/// requires it, and unknown otherwise. A subsequent item: whether the beam changes it, the values
+/// the items state of it differing ([`SequenceItems::changes`]). The items are read once for the
+/// sequence ([`SequenceItems`]), not once per item.
 fn device_control_point(item: &ItemPosition<'_, '_>, tag: Tag) -> Truth {
-    let holding = item.items.subsequent_holding(tag);
     if item.index == 0 {
-        return if holding > 0 {
+        return if item.items.subsequent_holding(tag) > 0 {
             Truth::True
         } else {
             Truth::Unknown
         };
     }
-    let own = item
-        .items
-        .items
-        .get(item.index)
-        .is_some_and(|here| here.get(tag).is_some());
-    (holding > usize::from(own)).into()
+    item.items.changes(tag)
 }
 
 /// Whether the item of the condition is the one `first` names, of one of `sequences`, or one where
@@ -6299,6 +6293,19 @@ mod tests {
             .collect()
     }
 
+    /// The items of a beam's control point sequence, one per value of `values`, with the angle
+    /// `tag` (FL) of that value where it is one.
+    fn angles(tag: Tag, values: &[Option<f32>]) -> Vec<Dataset<'static>> {
+        values
+            .iter()
+            .map(|value| {
+                value.map_or_else(Dataset::new, |value| {
+                    dataset(&[(tag, Vr::Fl, &value.to_le_bytes())])
+                })
+            })
+            .collect()
+    }
+
     #[test]
     fn a_table_top_angle_is_required_at_the_first_control_point_where_another_has_it() {
         // Covers: REQ-VAL-0003
@@ -6362,72 +6369,84 @@ mod tests {
     #[test]
     fn a_table_top_angle_is_required_at_a_subsequent_control_point_where_the_beam_changes_it() {
         // Covers: REQ-VAL-0003
-        // PS3.3 Table C.8-50, §C.8.8.14.5; Table C.8-57, §C.8.8.21.1; PS3.5 §7.4.2.
+        // PS3.3 Table C.8-50, §C.8.8.14.5; Table C.8-57, §C.8.8.21.1; PS3.5 §7.4.2: a change is
+        // stated where the values the items state of the angle differ, the first item's included.
         for &(row, sequence, condition) in &DEVICE_CONTROL_POINTS {
-            let at = |items: &[Dataset<'_>], index| {
-                at_control_point(condition, items, index, sequence, Some(row))
+            let at = |values: &[Option<f32>], index| {
+                at_control_point(condition, &angles(row, values), index, sequence, Some(row))
             };
-            // In another subsequent item: the beam changes it, required at every control point.
-            let changed = control_points(3, row, &[0, 2]);
-            assert_eq!(at(&changed, 1), Truth::True, "{sequence} {row}");
+            // Differing values: the beam changes it, required at every subsequent control point.
+            for values in [
+                &[Some(0.0), None, Some(5.0)][..],
+                &[Some(0.0), None, None, Some(5.0)],
+                &[None, None, Some(1.0), Some(2.0)],
+            ] {
+                assert_eq!(at(values, 1), Truth::True, "{sequence} {row} {values:?}");
+            }
+            // The same value repeated, in the first item or not: no change, not required.
+            for values in [
+                &[Some(0.0), None, Some(0.0)][..],
+                &[None, None, Some(5.0), Some(5.0)],
+                &[Some(5.0), None, Some(5.0), Some(5.0)],
+                // As numbers: -0 is 0.
+                &[Some(0.0), None, Some(-0.0)],
+            ] {
+                assert_eq!(at(values, 1), Truth::False, "{sequence} {row} {values:?}");
+            }
+            // In the first item alone, in the evaluated item alone, or nowhere: no change stated.
+            for (values, index) in [
+                (&[Some(0.0), None, None][..], 1),
+                (&[Some(0.0), None, None], 2),
+                (&[None, Some(3.0), None], 1),
+                (&[None, None, None], 1),
+            ] {
+                assert_eq!(
+                    at(values, index),
+                    Truth::False,
+                    "{sequence} {row} {values:?} {index}"
+                );
+            }
+            // A value that is no number (NaN) is not compared: not known.
             assert_eq!(
-                at(&control_points(4, row, &[3]), 1),
-                Truth::True,
-                "{sequence} {row}"
-            );
-            // In the first item alone, or nowhere: no change stated.
-            assert_eq!(
-                at(&control_points(3, row, &[0]), 1),
-                Truth::False,
-                "{sequence} {row}"
-            );
-            assert_eq!(
-                at(&control_points(3, row, &[0]), 2),
-                Truth::False,
-                "{sequence} {row}"
-            );
-            assert_eq!(
-                at(&control_points(3, row, &[]), 1),
-                Truth::False,
-                "{sequence} {row}"
-            );
-            // In the evaluated item alone: no other states a change.
-            assert_eq!(
-                at(&control_points(3, row, &[1]), 1),
-                Truth::False,
+                at(&[Some(0.0), None, Some(f32::NAN)], 1),
+                Truth::Unknown,
                 "{sequence} {row}"
             );
         }
     }
 
     proptest::proptest! {
-        /// The counts shared by the items of a sequence give, at each item, what reading the
-        /// other items from it gives.
+        /// The truths shared by the items of a sequence give, at each item, what reading the
+        /// other items from it gives: at the first, whether another item states the attribute;
+        /// at the others, whether the values stated differ.
         #[test]
         fn the_device_conditions_read_the_other_items(
             text in 0..DEVICE_CONTROL_POINTS.len(),
-            holding in proptest::collection::vec(proptest::bool::ANY, 1..12),
+            values in proptest::collection::vec(proptest::option::of(0_u8..3), 1..12),
         ) {
             // Covers: REQ-VAL-0003
             let (row, sequence, condition) = DEVICE_CONTROL_POINTS[text];
-            let present: Vec<usize> = (0..holding.len()).filter(|&i| holding[i]).collect();
-            let items = control_points(holding.len(), row, &present);
+            let angles_given: Vec<Option<f32>> =
+                values.iter().map(|value| value.map(f32::from)).collect();
+            let items = angles(row, &angles_given);
             let shared = SequenceItems::new(&items);
+            let stated: std::collections::BTreeSet<u8> = values.iter().flatten().copied().collect();
             for index in 0..items.len() {
-                let others = present
-                    .iter()
-                    .any(|&other| other != index && (index == 0 || other != 0));
-                let expected = match (others, index) {
-                    (true, _) => Truth::True,
-                    (false, 0) => Truth::Unknown,
-                    (false, _) => Truth::False,
+                let expected = if index == 0 {
+                    if values.iter().skip(1).any(Option::is_some) {
+                        Truth::True
+                    } else {
+                        Truth::Unknown
+                    }
+                } else {
+                    Truth::from(stated.len() > 1)
                 };
                 proptest::prop_assert_eq!(
                     in_sequence(condition, &shared, index, sequence, Some(row)),
                     expected,
                     "{} {:?} {}",
                     sequence,
-                    holding,
+                    values,
                     index
                 );
             }
@@ -6438,9 +6457,13 @@ mod tests {
     fn the_device_conditions_of_a_beam_visit_each_control_point_once_per_attribute() {
         // Covers: REQ-VAL-0003
         // Untrusted input: a beam of many control points is read in linear time, each attribute's
-        // holders counted once for the sequence however many items evaluate the condition.
+        // holders counted, and its values compared, once for the sequence however many items
+        // evaluate the condition.
         let count = if cfg!(miri) { 50 } else { 10_000 };
-        let items = control_points(count, tags::TABLE_TOP_PITCH_ANGLE, &[0, count - 1]);
+        let mut values = vec![None; count];
+        values[0] = Some(0.0);
+        values[count - 1] = Some(10.0);
+        let items = angles(tags::TABLE_TOP_PITCH_ANGLE, &values);
         let (beams, records) = DEVICE_CONTROL_POINTS.split_at(4);
         for table in [beams, records] {
             let shared = SequenceItems::new(&items);
@@ -6448,7 +6471,7 @@ mod tests {
                 for index in 0..count {
                     let truth = in_sequence(condition, &shared, index, sequence, Some(row));
                     let expected = if row == tags::TABLE_TOP_PITCH_ANGLE {
-                        Truth::from(index != count - 1)
+                        Truth::True
                     } else if index == 0 {
                         Truth::Unknown
                     } else {
@@ -6457,8 +6480,9 @@ mod tests {
                     assert_eq!(truth, expected, "{sequence} {row} {index}");
                 }
             }
-            // Each of the four attributes counted once, over the items after the first.
-            assert_eq!(shared.visited.get(), 4 * (count - 1));
+            // Each of the four attributes counted once over the items after the first, and
+            // compared once over them all.
+            assert_eq!(shared.visited.get(), 4 * (count - 1 + count));
         }
     }
 
@@ -6471,7 +6495,7 @@ mod tests {
         // a tag and is in the items of (3008,0040), not in those of (300A,0111); neither in those
         // of Ion Control Point Sequence (300A,03A8).
         for &(row, own, condition) in &DEVICE_CONTROL_POINTS {
-            let items = control_points(3, row, &[0, 2]);
+            let items = angles(row, &[Some(0.0), None, Some(5.0)]);
             for sequence in [
                 tags::CONTROL_POINT_SEQUENCE,
                 tags::CONTROL_POINT_DELIVERY_SEQUENCE,
@@ -6482,7 +6506,7 @@ mod tests {
                     .collect();
                 let expected = if sequence == own {
                     // Read: the beam changes it at the last item.
-                    [Truth::True, Truth::True, Truth::False]
+                    [Truth::True; 3]
                 } else {
                     [Truth::Unknown; 3]
                 };

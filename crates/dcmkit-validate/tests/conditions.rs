@@ -789,28 +789,10 @@ fn angles(tag: Tag, angles: &[Option<f32>]) -> Vec<Dataset<'static>> {
         .collect()
 }
 
-/// An RT Plan whose one beam has a control point sequence of `points` items, with Table Top Pitch
-/// Angle (300A,0140) in those at `pitch`.
-fn pitched_plan(points: usize, pitch: &[usize]) -> Report {
-    let items = (0..points)
-        .map(|index| {
-            let mut item = Dataset::new();
-            if pitch.contains(&index) {
-                item.insert(DataElement::bytes(
-                    tags::TABLE_TOP_PITCH_ANGLE,
-                    Vr::Fl,
-                    0.0_f32.to_le_bytes().to_vec(),
-                ));
-            }
-            item
-        })
-        .collect();
-    let mut beam = Dataset::new();
-    beam.insert(DataElement::sequence(tags::CONTROL_POINT_SEQUENCE, items));
-    let mut dataset = Dataset::new();
-    set(&mut dataset, tags::SOP_CLASS_UID, uids::RT_PLAN_STORAGE);
-    dataset.insert(DataElement::sequence(tags::BEAM_SEQUENCE, vec![beam]));
-    validate(&dataset)
+/// An RT Plan whose one beam has a control point sequence with Table Top Pitch Angle (300A,0140)
+/// of the values `pitch`, absent where `None`.
+fn pitched_plan(pitch: &[Option<f32>]) -> Report {
+    plan(angles(tags::TABLE_TOP_PITCH_ANGLE, pitch))
 }
 
 #[test]
@@ -824,46 +806,42 @@ fn a_table_top_angle_is_required_where_the_beams_control_points_state_it() {
     let path = |index: usize| format!("(300A,00B0)[0]/(300A,0111)[{index}]/(300A,0140)");
     let none = Vec::<Rule>::new();
 
-    // At the first and the last control point: the beam changes it, and the middle one lacks it.
-    let changed = pitched_plan(3, &[0, 2]);
+    // Differing angles at the first and the last control point: the beam changes it, and the
+    // middle one lacks it.
+    let changed = pitched_plan(&[Some(0.0), None, Some(5.0)]);
     assert_eq!(rules_at(&changed, &path(0)), none);
     assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeOneAbsent]);
     assert_eq!(rules_at(&changed, &path(2)), none);
 
+    // The same angle repeated: the beam does not change it.
+    let repeated = pitched_plan(&[Some(0.0), None, Some(0.0)]);
+    for index in 0..3 {
+        assert_eq!(rules_at(&repeated, &path(index)), none, "{index}");
+    }
+
     // At the first control point alone: the device requires it, and it does not change.
-    let constant = pitched_plan(3, &[0]);
+    let constant = pitched_plan(&[Some(0.0), None, None]);
     for index in 0..3 {
         assert_eq!(rules_at(&constant, &path(index)), none, "{index}");
     }
 
-    // At a subsequent control point alone: the device requires it, and the beam changes it.
-    let late = pitched_plan(3, &[2]);
+    // At a subsequent control point alone: the device requires it at the first; one value
+    // states no change.
+    let late = pitched_plan(&[None, None, Some(0.0)]);
     assert_eq!(rules_at(&late, &path(0)), [Rule::TypeOneAbsent]);
-    assert_eq!(rules_at(&late, &path(1)), [Rule::TypeOneAbsent]);
+    assert_eq!(rules_at(&late, &path(1)), none);
 
     // Nowhere: whether the device requires it is not in the data set.
-    let absent = pitched_plan(3, &[]);
+    let absent = pitched_plan(&[None, None, None]);
     assert_eq!(rules_at(&absent, &path(0)), [Rule::UnverifiedCondition]);
     assert_eq!(rules_at(&absent, &path(1)), none);
     assert_eq!(rules_at(&absent, &path(2)), none);
 }
 
-/// An RT Beams Treatment Record whose one delivered beam has a Control Point Delivery Sequence of
-/// `points` items, with the angle `tag` in those at `present`.
-fn delivered_record(points: usize, tag: Tag, present: &[usize]) -> Report {
-    let items = (0..points)
-        .map(|index| {
-            let mut item = Dataset::new();
-            if present.contains(&index) {
-                item.insert(DataElement::bytes(
-                    tag,
-                    Vr::Fl,
-                    0.0_f32.to_le_bytes().to_vec(),
-                ));
-            }
-            item
-        })
-        .collect();
+/// An RT Beams Treatment Record whose one delivered beam has a Control Point Delivery Sequence
+/// with the angle `tag` of the values `angles`, absent where `None`.
+fn delivered_record(tag: Tag, angles: &[Option<f32>]) -> Report {
+    let items = self::angles(tag, angles);
     let mut beam = Dataset::new();
     beam.insert(DataElement::sequence(
         tags::CONTROL_POINT_DELIVERY_SEQUENCE,
@@ -895,27 +873,34 @@ fn a_table_top_angle_is_required_where_the_delivered_control_points_state_it() {
         let path = |index: usize| format!("(3008,0020)[0]/(3008,0040)[{index}]/{tag}");
         let none = Vec::<Rule>::new();
 
-        // At the first and the last control point: the beam changes it, and the middle one
-        // lacks it.
-        let changed = delivered_record(3, tag, &[0, 2]);
+        // Differing angles at the first and the last control point: the beam changes it, and the
+        // middle one lacks it.
+        let changed = delivered_record(tag, &[Some(0.0), None, Some(5.0)]);
         assert_eq!(rules_at(&changed, &path(0)), none, "{tag}");
         assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeOneAbsent], "{tag}");
         assert_eq!(rules_at(&changed, &path(2)), none, "{tag}");
 
+        // The same angle repeated: the beam does not change it.
+        let repeated = delivered_record(tag, &[Some(5.0), None, Some(5.0)]);
+        for index in 0..3 {
+            assert_eq!(rules_at(&repeated, &path(index)), none, "{tag} {index}");
+        }
+
         // At the first control point alone: the device requires it, and it does not change.
-        let constant = delivered_record(3, tag, &[0]);
+        let constant = delivered_record(tag, &[Some(0.0), None, None]);
         for index in 0..3 {
             assert_eq!(rules_at(&constant, &path(index)), none, "{tag} {index}");
         }
 
-        // At a subsequent control point alone: the device requires it, and the beam changes it.
-        let late = delivered_record(3, tag, &[2]);
+        // At a subsequent control point alone: the device requires it at the first; one value
+        // states no change.
+        let late = delivered_record(tag, &[None, None, Some(0.0)]);
         assert_eq!(rules_at(&late, &path(0)), [Rule::TypeOneAbsent], "{tag}");
-        assert_eq!(rules_at(&late, &path(1)), [Rule::TypeOneAbsent], "{tag}");
+        assert_eq!(rules_at(&late, &path(1)), none, "{tag}");
         assert_eq!(rules_at(&late, &path(2)), none, "{tag}");
 
         // Nowhere: whether the device requires it is not in the data set.
-        let absent = delivered_record(3, tag, &[]);
+        let absent = delivered_record(tag, &[None, None, None]);
         assert_eq!(
             rules_at(&absent, &path(0)),
             [Rule::UnverifiedCondition],
