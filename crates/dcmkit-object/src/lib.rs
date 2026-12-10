@@ -29,6 +29,11 @@
 //! resolve and each record no link reaches; it uses the position the reader records for each
 //! sequence item ([`Dataset::item_offset`]).
 //!
+//! [`InBandPrivateDictionary`] reads the description of its own private data elements that a data
+//! set may carry, the Private Data Element Characteristics Sequence (0008,0300) of the SOP Common
+//! Module (PS3.3 §C.12.1.1.7), as a `dcmkit_dictionary::PrivateDictionary`, and records the
+//! definitions it cannot use as [`PrivateDefinitionProblem`]s.
+//!
 //! Every type carries the lifetime `'a` of the buffer its values may borrow from: the parser
 //! borrows values straight out of the file's bytes instead of copying them, and copies only what
 //! it must (byte-swapped binary values, deflated data sets). Call `into_owned()` on any of them
@@ -77,6 +82,7 @@ pub mod listing;
 mod number;
 mod numeric;
 mod person_name;
+mod private_definitions;
 mod text;
 
 pub use builder::DatasetBuilder;
@@ -96,4 +102,7 @@ pub use number::{
     DS_MAX_LEN, IS_MAX_LEN, format_decimal_string, parse_decimal_string, parse_integer_string,
 };
 pub use person_name::{NameComponents, PersonName};
+pub use private_definitions::{
+    InBandPrivateDictionary, PrivateDefinitionError, PrivateDefinitionProblem,
+};
 pub use text::{TextError, split_values, trim_padding};
