@@ -256,12 +256,45 @@
 //!   condition is in, where the attribute is one of the item's rows; with `of the <Name>
 //!   (gggg,eeee)`, only where the item is one of that sequence. At the top level, which is no
 //!   item, or in the item of another sequence, it is unknown.
-//! - `Required for first Item of <Name> [(gggg,eeee)], or if <words> changes during Beam` is
-//!   true at the first item of that sequence (the sequence by its tag, or by its name where one
-//!   attribute of the data dictionary has it), and otherwise as unknown as the change, which is a
-//!   clause not read: "or" with a clause not read ([Clauses not read](#clauses-not-read)). It is
-//!   read only where the words are one attribute's name or a few words: not where more clauses
-//!   follow the change, which a joint may bind to either side. `Required for all but the last
+//! - `Required for first Item of <Name> [(gggg,eeee)], or if <words> changes during Beam` (also
+//!   `first Item in`, `change during Beam`, and `Required for Control Point 0 of <Name>
+//!   (gggg,eeee)[,] or if <words> changes during beam administration`, PS3.3 Tables C.8-57 and
+//!   C.8.8.26-1) is read in the items of the sequence it names: by its tag; by its name, where one
+//!   attribute of the data dictionary has it; and "Control Point Sequence" without a tag, which
+//!   only the Ion tables (C.8.8.25-1, C.8.8.26-1) write so, as the item's own sequence of the Ion
+//!   control points, Ion Control Point Sequence (300A,03A8) or Ion Control Point Delivery
+//!   Sequence (3008,0041), whose items those tables' rows are in. In an item of another sequence,
+//!   or outside an item, it is unknown. "first Item of" is true at the first item. "Control
+//!   Point 0 of", in the delivered control points of a session record, names the item whose
+//!   Referenced Control Point Index (300C,00F0) is 0: that attribute "Uniquely identifies Control
+//!   Point specified by Control Point Index (300A,0112) within Beam referenced by Referenced Beam
+//!   Number (300C,0006)" (Table C.8-57), the Control Point Index being the "Index of current
+//!   Control Point, starting at 0 for first Control Point" (Table C.8-50), and "All treatment
+//!   machine delivery parameters (including table angles and positions) in the RT Treatment
+//!   Session Record Module shall be specified as absolute, not relative, values at the Control
+//!   Point" (§C.8.8.21.1). A delivery resumed from a later control point has none: there the
+//!   first delivered item is not Control Point 0. An item with another index is not; one without
+//!   an index that reads as one integer, unknown. Besides, at any item the text holds where the
+//!   attribute the words name, by its data dictionary name, changes during the beam: where the
+//!   values that the sequence's items state of it differ, the first item's included
+//!   ([`SequenceItems::changes`]). Two values that can be read and differ: it changes, and is
+//!   required at every item; all the same, or stated in one item at most: it does not; none that
+//!   differ beside a value that cannot be read or compared: unknown, never a guess. Numbers
+//!   compare as numbers by their VR ("0" and "0.0" of a DS are one value), character strings
+//!   without their padding, sequences item by item, but for Group Lengths and private elements,
+//!   which decide nothing. The grounds: "All parameters that change at any control point of a
+//!   given beam shall be specified explicitly at all control points (including those preceding
+//!   the change)", and the static delivery of the same section, whose "Control Point 1:
+//!   Cumulative Meterset Weight = 1, no other parameters defined" (PS3.3 §C.8.8.14.5): an
+//!   attribute absent from a later control point has not changed there, and a change is one of
+//!   the value. A value repeated unchanged at each control point, as some writers do, states no
+//!   change: the condition is then false, and the absent attribute is not required (PS3.5
+//!   §7.4.2, "Type 1C Data Elements have the same requirements as Type 1 Data Elements under
+//!   these conditions"). Where the words name no one attribute ("Gantry Pitch Rotation Angle",
+//!   for Gantry Pitch Angle (300A,014A)), or one of no level known, the change is unknown, and
+//!   so is the text at a subsequent item. It is read only where the words are one attribute's
+//!   name or a few words: not where more clauses follow the change, which a joint may bind to
+//!   either side, or come between the sequence and the change. `Required for all but the last
 //!   Item in this Sequence and for the last Item if <clauses>` is true for an item that is not the
 //!   last, and where the item is the last, as the clauses.
 //! - `<Name> (gggg,eeee) Value <n> of this Frame`, of Frame Type (0008,9007) or Image Type
@@ -354,12 +387,12 @@
 //!   - Table C.8-57's, which name "Control Point Sequence" without a tag, in the items of Control
 //!     Point Delivery Sequence (3008,0040), the delivered control points of a beam of the session
 //!     record, as the item's own sequence. There the untagged name is not the data dictionary's
-//!     (300A,0111), as it is elsewhere ([Items and frames](#items-and-frames)): the RT Beams
-//!     Session Record Module has no row of Control Point Sequence (300A,0111), its rows of the
-//!     four attributes are in the items of (3008,0040), and every sibling row whose condition
-//!     names its sequence by a tag names that one ("Required for Control Point 0 of Control Point Delivery
-//!     Sequence (3008,0040) or if Gantry Angle changes during beam administration.", Gantry
-//!     Angle (300A,011E)). And "All treatment machine delivery parameters (including table angles
+//!     (300A,0111), nor one of the Ion control points' ([Items and frames](#items-and-frames)):
+//!     the RT Beams Session Record Module has no row of Control Point Sequence (300A,0111), its
+//!     rows of the four attributes are in the items of (3008,0040), and every sibling row whose
+//!     condition names its sequence by a tag names that one ("Required for Control Point 0 of
+//!     Control Point Delivery Sequence (3008,0040) or if Gantry Angle changes during beam
+//!     administration.", Gantry Angle (300A,011E)). And "All treatment machine delivery parameters (including table angles
 //!     and positions) in the RT Treatment Session Record Module shall be specified as absolute,
 //!     not relative, values at the Control Point" (§C.8.8.21.1): the angle of a delivered control
 //!     point is stated at that control point, so that, with PS3.5 §7.4.2, the attribute present
@@ -377,6 +410,8 @@
 //!   In an item of another sequence (Table C.8-50's text in an item of (3008,0040), Table
 //!   C.8-57's in one of (300A,0111), either in one of the Ion Control Point Sequence
 //!   (300A,03A8)), outside an item, on another row or where the row is not known, it is unknown.
+//!   The Ion tables' rows of the four attributes (Tables C.8.8.25-1 and C.8.8.26-1) are of the
+//!   form of the other control point rows ([Items and frames](#items-and-frames)).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -494,6 +529,31 @@ const DEVICE_CONTROL_POINTS: [(Tag, Tag, &str); 8] = [
          Direction changes during Beam, shall be present in all subsequent Items of Control \
          Point Sequence. See Section C.8.8.14.8 and Section C.8.8.25.6.2.",
     ),
+];
+
+/// How a condition of the first item of a sequence, or a change during the beam, starts, and
+/// which item it names ([Items and frames](self#items-and-frames)).
+const FIRST_ITEM: &[(&str, First)] = &[
+    ("Required for first Item of ", First::Item),
+    ("Required for first Item in ", First::Item),
+    ("Required for Control Point 0 of ", First::ControlPointZero),
+];
+
+/// How the change of a condition of the first item, or a change during the beam, ends.
+const CHANGES: &[&str] = &[
+    " changes during Beam",
+    " change during Beam",
+    " changes during beam administration",
+    " change during beam administration",
+];
+
+/// The sequences whose items are the control points of the Ion modules, Ion Control Point
+/// Sequence (300A,03A8) of the Ion Beams Module (PS3.3 Table C.8.8.25-1) and Ion Control Point
+/// Delivery Sequence (3008,0041) of the Ion Beams Session Record Module (Table C.8.8.26-1), whose
+/// conditions name the item's own sequence "Control Point Sequence", without a tag.
+const ION_CONTROL_POINTS: [Tag; 2] = [
+    tags::ION_CONTROL_POINT_SEQUENCE,
+    tags::ION_CONTROL_POINT_DELIVERY_SEQUENCE,
 ];
 
 /// How a condition may start.
@@ -856,7 +916,10 @@ pub(crate) struct SequenceItems<'x, 'a> {
     items: &'x [Dataset<'a>],
     /// For each attribute counted, how many items after the first hold it.
     subsequent: RefCell<HashMap<Tag, usize>>,
-    /// How many items the counts have visited.
+    /// For each attribute compared, whether the values the items state of it differ
+    /// ([`SequenceItems::changes`]).
+    changed: RefCell<HashMap<Tag, Truth>>,
+    /// How many items the counts and comparisons have visited.
     #[cfg(test)]
     visited: std::cell::Cell<usize>,
 }
@@ -867,9 +930,61 @@ impl<'x, 'a> SequenceItems<'x, 'a> {
         Self {
             items,
             subsequent: RefCell::new(HashMap::new()),
+            changed: RefCell::new(HashMap::new()),
             #[cfg(test)]
             visited: std::cell::Cell::new(0),
         }
+    }
+
+    /// Whether the attribute `tag` changes over the items, the first included: whether the
+    /// values that the items holding it state differ ([`same`]). True where two values that can
+    /// be read ([`comparable`]) differ; false where they are all the same, or at most one item
+    /// holds it; unknown where none differs but a value cannot be read, or compared. Compared on
+    /// the first call for `tag` only, in a pass over the items: each value that can be read with
+    /// the first such value, each other with the first other, and the two firsts with each other.
+    fn changes(&self, tag: Tag) -> Truth {
+        if let Some(&truth) = self.changed.borrow().get(&tag) {
+            return truth;
+        }
+        #[cfg(test)]
+        self.visited.set(self.visited.get() + self.items.len());
+        let mut readable: Option<&DataElement<'_>> = None;
+        let mut unreadable: Option<&DataElement<'_>> = None;
+        let mut unknown = false;
+        let mut truth = Truth::False;
+        for value in self.items.iter().filter_map(|item| item.get(tag)) {
+            let can_read = comparable(value);
+            let reference = if can_read {
+                &mut readable
+            } else {
+                &mut unreadable
+            };
+            let Some(first) = *reference else {
+                *reference = Some(value);
+                continue;
+            };
+            match same(first, value) {
+                Truth::True => {}
+                // Two values that can be read, and differ: a change, whatever the others.
+                Truth::False if can_read => {
+                    truth = Truth::True;
+                    break;
+                }
+                Truth::False | Truth::Unknown => unknown = true,
+            }
+        }
+        // Values that cannot be read, all the same, and the same bytes as those that can.
+        if let (Some(readable), Some(unreadable)) = (readable, unreadable)
+            && same(readable, unreadable) != Truth::True
+        {
+            unknown = true;
+        }
+        if truth != Truth::True && unknown {
+            // A value that cannot be read may be any: the same as the others, or not.
+            truth = Truth::Unknown;
+        }
+        self.changed.borrow_mut().insert(tag, truth);
+        truth
     }
 
     /// How many items after the first hold the attribute `tag`, counted on the first call for
@@ -977,11 +1092,24 @@ enum Expression<'c> {
     /// tag): read in an item of the sequence its table puts it in (the second tag), from the
     /// other items of that sequence ([`device_control_point`]).
     DeviceControlPoint(Tag, Tag),
+    /// "Required for first Item of `<sequence>`, or if `<attribute>` changes during Beam" and its
+    /// kin ([Items and frames](self#items-and-frames)): true at the first item of one of the
+    /// `sequences`; at another, whether `change`, an attribute of the item's level, changes over
+    /// the items of the sequence ([`SequenceItems::changes`]), unknown where the words name no
+    /// one attribute (`None`); unknown in no item of `sequences`.
+    FirstOrChange {
+        /// The sequences whose items it is read in.
+        sequences: Vec<Tag>,
+        /// The item it names first.
+        first: First,
+        /// The attribute whose change it reads, if the words name one.
+        change: Option<Tag>,
+    },
     /// One clause.
     Clause(Subject<'c>, Test<'c>),
     /// A clause not read ([Clauses not read](self#clauses-not-read)): unknown.
     Unread,
-    /// The item the condition is evaluated on is the first, the last, or not the last, of the
+    /// The item the condition is evaluated on is the last, or not the last, of the
     /// sequence given by its tag, or of the item's own sequence ([Items and
     /// frames](self#items-and-frames)).
     Item(Option<Tag>, Place),
@@ -991,11 +1119,20 @@ enum Expression<'c> {
     Any(Vec<Expression<'c>>),
 }
 
+/// The item a condition of the first item, or a change during the beam, names
+/// ([`Expression::FirstOrChange`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum First {
+    /// "first Item of": the first item of the sequence.
+    Item,
+    /// "Control Point 0 of": the item whose Referenced Control Point Index (300C,00F0) is 0, the
+    /// delivered control point of the plan's first (PS3.3 Tables C.8-57, C.8.8.26-1).
+    ControlPointZero,
+}
+
 /// Which item of a sequence the item of a condition is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
-    /// The first.
-    First,
     /// The last.
     Last,
     /// Any but the last.
@@ -1147,12 +1284,16 @@ impl Expression<'_> {
                 }
                 _ => Truth::Unknown,
             },
+            Self::FirstOrChange {
+                sequences,
+                first,
+                change,
+            } => first_or_change(context, sequences, *first, *change),
             Self::Unread => Truth::Unknown,
             Self::Item(of, place) => match context.item {
                 Some(item) if of.is_none_or(|sequence| sequence == item.sequence) => {
                     let last = item.index.saturating_add(1) == item.count();
                     match place {
-                        Place::First => (item.index == 0).into(),
                         Place::Last => last.into(),
                         Place::NotLast => (!last).into(),
                     }
@@ -1283,6 +1424,275 @@ fn device_control_point(item: &ItemPosition<'_, '_>, tag: Tag) -> Truth {
         .get(item.index)
         .is_some_and(|here| here.get(tag).is_some());
     (holding > usize::from(own)).into()
+}
+
+/// Whether the item of the condition is the one `first` names, of one of `sequences`, or one where
+/// the attribute `change`, of the item's level, changes over the items of its sequence
+/// ([`Expression::FirstOrChange`]): unknown in no item of `sequences`. Whether the item is
+/// Control Point 0 is unknown where it has no Referenced Control Point Index (300C,00F0) that
+/// reads as one integer; the change, where the words name no one attribute (`change` is `None`)
+/// or it is of no level known.
+fn first_or_change(
+    context: &Context<'_, '_>,
+    sequences: &[Tag],
+    first: First,
+    change: Option<Tag>,
+) -> Truth {
+    let Some(item) = context
+        .item
+        .filter(|item| sequences.contains(&item.sequence))
+    else {
+        return Truth::Unknown;
+    };
+    let is_first = match first {
+        First::Item => Truth::from(item.index == 0),
+        // Absent, empty, or not one integer: which control point it is, is not known.
+        First::ControlPointZero => match context
+            .here
+            .get(tags::REFERENCED_CONTROL_POINT_INDEX)
+            .map(|element| chosen(element, Index::One))
+        {
+            Some(Chosen::Values(values)) => match values.as_slice() {
+                [value @ Value::Number(Number::Integer(_))] => value.compare(Op::Eq, 0),
+                _ => Truth::Unknown,
+            },
+            _ => Truth::Unknown,
+        },
+    };
+    if is_first == Truth::True {
+        return Truth::True;
+    }
+    let changes = change
+        .filter(|&tag| (context.is_of_level)(tag))
+        .map_or(Truth::Unknown, |tag| item.items.changes(tag));
+    is_first.or(changes)
+}
+
+/// Whether the elements `a` and `b`, the values two items state of one attribute, are the same
+/// value (PS3.5 §6.2): unknown where one cannot be read or compared, never a guess.
+/// - Sequences: the same number of items, each with the elements of the other's at its place,
+///   each the same.
+/// - The same bytes of the same VR are the same value.
+/// - Numbers (US, SS, UL, SL, UV, SV, FL, FD, IS, DS) are compared as numbers, value by value, so
+///   that "0" and "0.0" of a DS are the same; AT as tags.
+/// - Character strings of AE, AS, CS, LO, LT, SH, ST, UC, UI, UR and UT are compared value by
+///   value without their padding, and without their leading spaces where PS3.5 Table 6.2-1
+///   makes those insignificant (AE, CS, LO, SH); a field with an escape (ESC, an ISO 2022 code
+///   extension) that differs is unknown, as two encodings may be one text, and a multi-byte set
+///   may hold the delimiter's byte in a character.
+/// - Any other VR (PN, whose spaces around components are insignificant; DA, DT and TM, whose
+///   values of other precisions may be one time; binary values; UN), or elements of different
+///   VRs, differing in their bytes: unknown.
+fn same(a: &DataElement<'_>, b: &DataElement<'_>) -> Truth {
+    match (a.items(), b.items()) {
+        (Some(a), Some(b)) => {
+            if a.len() != b.len() {
+                return Truth::False;
+            }
+            let mut truth = Truth::True;
+            for (a, b) in a.iter().zip(b) {
+                truth = truth.and(same_item(a, b));
+                if truth == Truth::False {
+                    break;
+                }
+            }
+            return truth;
+        }
+        (None, None) => {}
+        // A sequence and a value of another VR, as UN: not known.
+        _ => return Truth::Unknown,
+    }
+    let (Some(x), Some(y)) = (a.value_bytes(), b.value_bytes()) else {
+        return Truth::Unknown;
+    };
+    if a.vr != b.vr {
+        return if x == y { Truth::True } else { Truth::Unknown };
+    }
+    if x == y {
+        return Truth::True;
+    }
+    match a.vr {
+        Vr::Us
+        | Vr::Ss
+        | Vr::Ul
+        | Vr::Sl
+        | Vr::Uv
+        | Vr::Sv
+        | Vr::Fl
+        | Vr::Fd
+        | Vr::Is
+        | Vr::Ds
+        | Vr::At => same_numbers(a, b),
+        Vr::Ae
+        | Vr::As
+        | Vr::Cs
+        | Vr::Lo
+        | Vr::Lt
+        | Vr::Sh
+        | Vr::St
+        | Vr::Uc
+        | Vr::Ui
+        | Vr::Ur
+        | Vr::Ut => same_strings(a.vr, x, y),
+        _ => Truth::Unknown,
+    }
+}
+
+/// Whether the items `a` and `b` hold the same elements, each the same value ([`same`]). Group
+/// Lengths (gggg,0000), which say how the item is encoded, not what it states, are left out; a
+/// private element (of an odd group) that one holds and the other does not, or that differs,
+/// makes it unknown, not false: what a private element means is not known.
+fn same_item(a: &Dataset<'_>, b: &Dataset<'_>) -> Truth {
+    // A private element decides nothing: what it means is not known.
+    let decided = |tag: Tag, truth: Truth| {
+        if tag.is_private() && truth == Truth::False {
+            Truth::Unknown
+        } else {
+            truth
+        }
+    };
+    let mut truth = Truth::True;
+    let stated = |element: &&DataElement<'_>| !element.tag.is_group_length();
+    for element in a.iter().filter(stated) {
+        let one = b
+            .get(element.tag)
+            .map_or(Truth::False, |other| same(element, other));
+        truth = truth.and(decided(element.tag, one));
+        if truth == Truth::False {
+            return truth;
+        }
+    }
+    // The elements of `b` that `a` does not hold.
+    for element in b.iter().filter(stated) {
+        if a.get(element.tag).is_none() {
+            truth = truth.and(decided(element.tag, Truth::False));
+            if truth == Truth::False {
+                return truth;
+            }
+        }
+    }
+    truth
+}
+
+/// Whether the value of `element` can be read, so that it is compared with another value of its
+/// VR by more than its bytes ([`same`]): numbers that decode, and none a NaN; tags; character
+/// strings of the VRs compared, without an escape (ESC, an ISO 2022 code extension); a sequence
+/// whose items' elements can all be read, but for Group Lengths and private elements, which
+/// [`same_item`] does not decide by.
+fn comparable(element: &DataElement<'_>) -> bool {
+    if let Some(items) = element.items() {
+        return items.iter().all(|item| {
+            item.iter()
+                .filter(|element| !element.tag.is_group_length() && !element.tag.is_private())
+                .all(comparable)
+        });
+    }
+    let Some(bytes) = element.value_bytes() else {
+        return false;
+    };
+    match element.vr {
+        Vr::Us
+        | Vr::Ss
+        | Vr::Ul
+        | Vr::Sl
+        | Vr::Uv
+        | Vr::Sv
+        | Vr::Fl
+        | Vr::Fd
+        | Vr::Is
+        | Vr::Ds
+        | Vr::At => values(element).is_some_and(|values| {
+            values.iter().all(|value| match value {
+                None | Some(Value::Number(Number::Integer(_)) | Value::Tag(_)) => true,
+                Some(Value::Number(Number::Float(number))) => !number.is_nan(),
+                Some(_) => false,
+            })
+        }),
+        Vr::Ae
+        | Vr::As
+        | Vr::Cs
+        | Vr::Lo
+        | Vr::Lt
+        | Vr::Sh
+        | Vr::St
+        | Vr::Uc
+        | Vr::Ui
+        | Vr::Ur
+        | Vr::Ut => !bytes.contains(&0x1B) && split_values(element.vr, bytes).is_some(),
+        _ => false,
+    }
+}
+
+/// Whether the numbers or tags `a` and `b`, of one VR, are the same values ([`values`]): an
+/// empty value is the same as an empty value only, and a value that is not read, or a NaN, is
+/// unknown.
+fn same_numbers(a: &DataElement<'_>, b: &DataElement<'_>) -> Truth {
+    let (Some(a), Some(b)) = (values(a), values(b)) else {
+        return Truth::Unknown;
+    };
+    if a.len() != b.len() {
+        return Truth::False;
+    }
+    let mut truth = Truth::True;
+    for (a, b) in a.into_iter().zip(b) {
+        let one = match (a, b) {
+            (None, None) => Truth::True,
+            (None, Some(_)) | (Some(_), None) => Truth::False,
+            (Some(Value::Number(a)), Some(Value::Number(b))) => match (a, b) {
+                (Number::Integer(a), Number::Integer(b)) => (a == b).into(),
+                // The values as stated, compared exactly: "0" and "0.0" are one number.
+                #[allow(clippy::float_cmp)]
+                (Number::Float(a), Number::Float(b)) if !a.is_nan() && !b.is_nan() => {
+                    (a == b).into()
+                }
+                _ => Truth::Unknown,
+            },
+            (Some(Value::Tag(a)), Some(Value::Tag(b))) => (a == b).into(),
+            _ => Truth::Unknown,
+        };
+        truth = truth.and(one);
+        if truth == Truth::False {
+            break;
+        }
+    }
+    truth
+}
+
+/// Whether the value fields `a` and `b` of the character string VR `vr` are the same values
+/// ([`same`]).
+fn same_strings(vr: Vr, a: &[u8], b: &[u8]) -> Truth {
+    // Under ISO 2022 code extensions, a multi-byte set in G0 may hold the byte of the delimiter
+    // within a character (PS3.5 §6.1.2.3): the values are not split right, and two encodings may
+    // be one text.
+    if a.contains(&0x1B) || b.contains(&0x1B) {
+        return Truth::Unknown;
+    }
+    let (Some(a), Some(b)) = (split_values(vr, a), split_values(vr, b)) else {
+        return Truth::Unknown;
+    };
+    if a.len() != b.len() {
+        return Truth::False;
+    }
+    let leading = matches!(vr, Vr::Ae | Vr::Cs | Vr::Lo | Vr::Sh);
+    let mut truth = Truth::True;
+    for (a, b) in a.into_iter().zip(b) {
+        let trim = |value: &'_ [u8]| -> usize {
+            if leading {
+                value.iter().take_while(|&&byte| byte == b' ').count()
+            } else {
+                0
+            }
+        };
+        let (a, b) = (
+            a.get(trim(a)..).unwrap_or_default(),
+            b.get(trim(b)..).unwrap_or_default(),
+        );
+        truth = truth.and((a == b).into());
+        if truth == Truth::False {
+            break;
+        }
+    }
+    truth
 }
 
 impl Test<'_> {
@@ -1432,33 +1842,35 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
 
 /// The condition `sentence` is where it is by the place of the item among those of its sequence
 /// ([Items and frames](self#items-and-frames)):
-/// - `Required for first Item of <Name> [(gggg,eeee)], or if <words> changes during Beam`, the
-///   first item of the sequence or a change the evaluator does not read;
+/// - `Required for first Item of <Name> [(gggg,eeee)], or if <words> changes during Beam`, and
+///   its kin, the first item of the sequence or a change of the attribute the words name;
 /// - `Required for all but the last Item in this Sequence and for the last Item if <clauses>`.
 fn by_item(sentence: &str) -> Option<Expression<'_>> {
-    if let Some(rest) = sentence
-        .strip_prefix("Required for first Item of ")
-        .or_else(|| sentence.strip_prefix("Required for first Item in "))
+    if let Some((rest, first)) = FIRST_ITEM
+        .iter()
+        .find_map(|&(lead, first)| Some((sentence.strip_prefix(lead)?, first)))
     {
-        let (sequence, after) = if let Some(found) = named_tag(rest) {
-            found
+        let (sequences, after) = if let Some((tag, after)) = named_tag(rest) {
+            (vec![tag], after)
         } else {
-            // A name without its tag, which is one of a sequence in the data dictionary.
-            let end = rest.find(", or if ")?;
+            // A name without its tag.
+            let end = rest.find(" or if ")?;
             let name = rest.get(..end)?;
-            let mut found = dcmkit_dictionary::entries()
-                .iter()
-                .filter(|entry| entry.name == name);
-            let tag = found.next()?.tag;
-            if found.next().is_some() {
-                return None;
-            }
-            (tag, rest.get(end..)?)
+            let name = name.strip_suffix(',').unwrap_or(name);
+            let sequences = if name == "Control Point Sequence" {
+                // The tables that name it so are those of the Ion modules, whose control points
+                // are the items of another sequence (see Items and frames).
+                ION_CONTROL_POINTS.to_vec()
+            } else {
+                // One of a sequence in the data dictionary.
+                vec![dictionary_tag(name)?]
+            };
+            (sequences, rest.get(end..)?)
         };
-        let change = after.strip_prefix(", or if ")?;
-        let words = change
-            .strip_suffix(" changes during Beam")
-            .or_else(|| change.strip_suffix(" change during Beam"))?;
+        let change = after
+            .strip_prefix(", or if ")
+            .or_else(|| after.strip_prefix(" or if "))?;
+        let words = CHANGES.iter().find_map(|tail| change.strip_suffix(tail))?;
         // One attribute, or a few words of one: no joint, list or other clause.
         let plain = !words.is_empty()
             && words
@@ -1470,11 +1882,10 @@ fn by_item(sentence: &str) -> Option<Expression<'_>> {
                     "and" | "or" | "if" | "but" | "not" | "nor" | "when" | "unless" | "except"
                 )
             });
-        return plain.then(|| {
-            Expression::Any(vec![
-                Expression::Item(Some(sequence), Place::First),
-                Expression::Unread,
-            ])
+        return plain.then(|| Expression::FirstOrChange {
+            sequences,
+            first,
+            change: dictionary_tag(words),
         });
     }
     let clauses = sentence.strip_prefix(
@@ -2437,6 +2848,16 @@ fn plain_name(text: &str) -> Option<(Subject<'_>, &str)> {
         let (name, rest) = (text.get(..end)?, text.get(end..)?);
         (is_dictionary_name(name) && test(rest).is_some()).then_some((Subject::Named(name), rest))
     })
+}
+
+/// The tag of the one attribute whose data dictionary name is `name`, as written: `None` where
+/// none has it, or more than one, or the attribute is of a repeating group.
+fn dictionary_tag(name: &str) -> Option<Tag> {
+    let mut found = dcmkit_dictionary::entries()
+        .iter()
+        .filter(|entry| entry.name == name);
+    let entry = found.next()?;
+    (found.next().is_none() && !entry.is_repeating()).then_some(entry.tag)
 }
 
 /// Whether `name` is the data dictionary's name of an attribute, as written.
@@ -5138,6 +5559,51 @@ mod tests {
         }
     }
 
+    /// The form `condition` is read as, for [`the_conditions_read_are_counted`].
+    fn form(condition: &str) -> &'static str {
+        /// Whether `expression` has a clause not read.
+        fn partial(expression: &Expression<'_>) -> bool {
+            match expression {
+                Expression::Unread | Expression::FirstOrChange { change: None, .. } => true,
+                Expression::All(all) | Expression::Any(all) => all.iter().any(partial),
+                Expression::Always
+                | Expression::Never
+                | Expression::OneOrBoth(_)
+                | Expression::ExclusiveWith(_)
+                | Expression::ReferencesInstance
+                | Expression::ReferencesRelatedInstance
+                | Expression::DeviceControlPoint(..)
+                | Expression::FirstOrChange {
+                    change: Some(_), ..
+                }
+                | Expression::Clause(..)
+                | Expression::Item(..) => false,
+            }
+        }
+
+        match read(condition).map(|c| c.expression) {
+            // A clause not read alone is never read: the text needs a clause read.
+            None | Some(Expression::Unread) => "unknown",
+            Some(Expression::Always) => "policy",
+            Some(Expression::Never) => "never",
+            Some(Expression::OneOrBoth(_)) => "one or both",
+            Some(Expression::ExclusiveWith(_)) => "mutually exclusive",
+            Some(Expression::ReferencesInstance) => "references an instance",
+            Some(Expression::ReferencesRelatedInstance) => "references a related instance",
+            Some(Expression::DeviceControlPoint(..)) => "device control point",
+            Some(Expression::Item(..)) => "item place",
+            Some(Expression::FirstOrChange {
+                change: Some(_), ..
+            }) => "first item or change",
+            Some(Expression::FirstOrChange { change: None, .. }) => "partly first item",
+            Some(Expression::Clause(subject, test)) => clause(&subject, &test),
+            Some(expression @ Expression::All(_)) if partial(&expression) => "partly and",
+            Some(expression @ Expression::Any(_)) if partial(&expression) => "partly or",
+            Some(Expression::All(_)) => "and",
+            Some(Expression::Any(_)) => "or",
+        }
+    }
+
     /// The forms the evaluator reads, counted over the distinct condition texts of the tables:
     /// a new edition that rewords a condition changes the counts here rather than going unknown
     /// silently. Each text read by its own is there word for word. A text read with a clause not
@@ -5147,23 +5613,6 @@ mod tests {
     #[test]
     fn the_conditions_read_are_counted() {
         use std::collections::BTreeMap;
-
-        /// Whether `expression` has a clause not read.
-        fn partial(expression: &Expression<'_>) -> bool {
-            match expression {
-                Expression::Unread => true,
-                Expression::All(all) | Expression::Any(all) => all.iter().any(partial),
-                Expression::Always
-                | Expression::Never
-                | Expression::OneOrBoth(_)
-                | Expression::ExclusiveWith(_)
-                | Expression::ReferencesInstance
-                | Expression::ReferencesRelatedInstance
-                | Expression::DeviceControlPoint(..)
-                | Expression::Clause(..)
-                | Expression::Item(..) => false,
-            }
-        }
 
         let conditions = table_conditions();
         assert!(conditions.contains(&("inclusion", BY_VALUE)));
@@ -5178,23 +5627,7 @@ mod tests {
 
         let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
         for &(kind, condition) in &conditions {
-            let form = match read(condition).map(|c| c.expression) {
-                // A clause not read alone is never read: the text needs a clause read.
-                None | Some(Expression::Unread) => "unknown",
-                Some(Expression::Always) => "policy",
-                Some(Expression::Never) => "never",
-                Some(Expression::OneOrBoth(_)) => "one or both",
-                Some(Expression::ExclusiveWith(_)) => "mutually exclusive",
-                Some(Expression::ReferencesInstance) => "references an instance",
-                Some(Expression::ReferencesRelatedInstance) => "references a related instance",
-                Some(Expression::DeviceControlPoint(..)) => "device control point",
-                Some(Expression::Item(..)) => "item place",
-                Some(Expression::Clause(subject, test)) => clause(&subject, &test),
-                Some(expression @ Expression::All(_)) if partial(&expression) => "partly and",
-                Some(expression @ Expression::Any(_)) if partial(&expression) => "partly or",
-                Some(Expression::All(_)) => "and",
-                Some(Expression::Any(_)) => "or",
-            };
+            let form = form(condition);
             *counts.entry((kind, form)).or_default() += 1;
         }
         let expected: BTreeMap<(&str, &str), usize> = [
@@ -5218,14 +5651,16 @@ mod tests {
             (("attribute", "and"), 118),
             (("attribute", "or"), 26),
             (("attribute", "partly and"), 19),
-            (("attribute", "partly or"), 28),
+            (("attribute", "partly or"), 1),
+            (("attribute", "first item or change"), 45),
+            (("attribute", "partly first item"), 1),
             (("attribute", "one or both"), 1),
             (("attribute", "mutually exclusive"), 2),
             (("attribute", "never"), 2),
             (("attribute", "device control point"), 8),
             (("attribute", "references an instance"), 2),
             (("attribute", "references a related instance"), 1),
-            (("attribute", "unknown"), 469),
+            (("attribute", "unknown"), 450),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -5403,20 +5838,43 @@ mod tests {
                 items: &lists[count],
             })
         };
-        for condition in [first, untagged] {
-            let in_control_point = |index: usize| {
-                let item = at(tags::CONTROL_POINT_SEQUENCE, index, 3);
-                in_item(condition, &here, &here, item, None)
-            };
-            // The first item: required; any other: the change is not read.
-            assert_eq!(in_control_point(0), Truth::True, "{condition}");
-            assert_eq!(in_control_point(1), Truth::Unknown, "{condition}");
+        // The tagged name is that sequence; "Control Point Sequence" without a tag, in the Ion
+        // tables, is the item's own sequence of the Ion control points.
+        for (condition, own, others) in [
+            (
+                first,
+                &[tags::CONTROL_POINT_SEQUENCE][..],
+                &[
+                    tags::ION_CONTROL_POINT_SEQUENCE,
+                    tags::CONTROL_POINT_DELIVERY_SEQUENCE,
+                ][..],
+            ),
+            (
+                untagged,
+                &ION_CONTROL_POINTS[..],
+                &[
+                    tags::CONTROL_POINT_SEQUENCE,
+                    tags::CONTROL_POINT_DELIVERY_SEQUENCE,
+                ][..],
+            ),
+        ] {
+            for &sequence in own {
+                let in_control_point =
+                    |index: usize| in_item(condition, &here, &here, at(sequence, index, 3), None);
+                // The first item: required; any other: as the change, here none stated.
+                assert_eq!(in_control_point(0), Truth::True, "{condition}");
+                assert_eq!(in_control_point(1), Truth::False, "{condition}");
+            }
             // The item of another sequence, or no item at all: not known.
-            let other = at(tags::ION_CONTROL_POINT_SEQUENCE, 0, 3);
-            assert_eq!(
-                in_item(condition, &here, &here, other, None),
-                Truth::Unknown
-            );
+            for &sequence in others {
+                for index in 0..3 {
+                    assert_eq!(
+                        in_item(condition, &here, &here, at(sequence, index, 3), None),
+                        Truth::Unknown,
+                        "{condition} {sequence}"
+                    );
+                }
+            }
             assert_eq!(in_item(condition, &here, &here, None, None), Truth::Unknown);
         }
         // More words around the change, which the evaluator does not read: nothing is read.
@@ -5478,9 +5936,10 @@ mod tests {
             });
             let first = "Required for first Item of Control Point Sequence (300A,0111), or if \
                          Gantry Angle changes during Beam.";
+            // No item states a Gantry Angle: no change.
             proptest::prop_assert_eq!(
                 in_item(first, &here, &here, item, None),
-                if index == 0 { Truth::True } else { Truth::Unknown }
+                Truth::from(index == 0)
             );
             let last = "Required for all but the last Item in this Sequence and for the last \
                         Item if Depth Value Averaging Flag (300A,0093) has a Value of NO.";
@@ -6162,6 +6621,539 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// The items of a control point sequence, one per value of `values`, with the attribute
+    /// `tag` of the VR `vr` of that value where it is one.
+    fn stating(tag: Tag, vr: Vr, values: &[Option<&[u8]>]) -> Vec<Dataset<'static>> {
+        values
+            .iter()
+            .map(|value| value.map_or_else(Dataset::new, |value| dataset(&[(tag, vr, value)])))
+            .collect()
+    }
+
+    #[test]
+    fn a_change_during_the_beam_is_read_from_the_values_the_items_state() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-50, §C.8.8.14.5 ("All parameters that change at any control point of
+        // a given beam shall be specified explicitly at all control points"): the attribute
+        // changes during the beam where the values the items state of it differ, the first
+        // item's included; then it is required at every subsequent item.
+        let gantry = "Required for first Item of Control Point Sequence (300A,0111), or if Gantry \
+                      Angle changes during Beam.";
+        let sequence = tags::CONTROL_POINT_SEQUENCE;
+        let row = Some(tags::GANTRY_ANGLE);
+        let at = |values: &[Option<&[u8]>], index| {
+            let items = stating(tags::GANTRY_ANGLE, Vr::Ds, values);
+            at_control_point(gantry, &items, index, sequence, row)
+        };
+        // The first item: required, whatever the others state.
+        assert_eq!(at(&[None, None, None], 0), Truth::True);
+        assert_eq!(at(&[None, Some(b"10"), Some(b"20")], 0), Truth::True);
+        // Values that differ: a change, required at each subsequent item.
+        for values in [
+            &[Some(&b"180"[..]), None, Some(b"190")][..],
+            &[None, Some(b"0"), None, Some(b"1.5")],
+            &[Some(b"0"), None, Some(b"0"), Some(b"360")],
+        ] {
+            for index in 1..values.len() {
+                assert_eq!(at(values, index), Truth::True, "{values:?} {index}");
+            }
+        }
+        // Values that are the same, as numbers: no change.
+        for values in [
+            &[Some(&b"180"[..]), None, Some(b"180")][..],
+            &[Some(b"0"), None, Some(b"0.0")],
+            &[Some(b"0 "), None, Some(b" 0.00"), Some(b"0e0")],
+            &[Some(b"-0"), None, Some(b"+0.0")],
+            &[Some(b"1"), Some(b"1"), None, Some(b"1")],
+        ] {
+            assert_eq!(at(values, 2), Truth::False, "{values:?}");
+        }
+        // Stated in one item at most: no change.
+        assert_eq!(at(&[Some(b"180"), None, None], 1), Truth::False);
+        assert_eq!(at(&[None, None, Some(b"180")], 1), Truth::False);
+        assert_eq!(at(&[None, None, None], 1), Truth::False);
+        // An empty value differs from a number.
+        assert_eq!(at(&[Some(b""), None, Some(b"180")], 1), Truth::True);
+        assert_eq!(at(&[Some(b""), None, Some(b"")], 1), Truth::False);
+        // A value that cannot be read (malformed DS): not known, unless two that can differ.
+        assert_eq!(at(&[Some(b"180"), None, Some(b"abc")], 1), Truth::Unknown);
+        assert_eq!(at(&[Some(b"abc"), None, Some(b"abc ")], 1), Truth::Unknown);
+        assert_eq!(
+            at(&[Some(b"180"), None, Some(b"abc"), Some(b"190")], 1),
+            Truth::True
+        );
+        // Values of more than one value compare value by value.
+        assert_eq!(
+            at(&[Some(b"1\\2"), None, Some(b"1.0\\2.0")], 1),
+            Truth::False
+        );
+        assert_eq!(at(&[Some(b"1\\2"), None, Some(b"1\\3")], 1), Truth::True);
+        assert_eq!(at(&[Some(b"1\\2"), None, Some(b"1")], 1), Truth::True);
+    }
+
+    #[test]
+    fn a_change_compares_values_by_their_vr() {
+        // Covers: REQ-VAL-0003
+        // PS3.5 Table 6.2-1: leading and trailing spaces of a CS are insignificant; IS and FL
+        // compare as numbers; an element of another VR, or one that does not decode, is not
+        // compared.
+        let direction = "Required for first Item of Control Point Sequence (300A,0111), or if \
+                         Gantry Rotation Direction changes during Beam. See Section C.8.8.14.8.";
+        let tag = tags::GANTRY_ROTATION_DIRECTION;
+        let at = |items: &[Dataset<'_>]| {
+            at_control_point(direction, items, 1, tags::CONTROL_POINT_SEQUENCE, Some(tag))
+        };
+        let cs = |values: &[Option<&[u8]>]| stating(tag, Vr::Cs, values);
+        assert_eq!(at(&cs(&[Some(b"CW"), None, Some(b" CW ")])), Truth::False);
+        assert_eq!(at(&cs(&[Some(b"CW"), None, Some(b"CC")])), Truth::True);
+        assert_eq!(at(&cs(&[Some(b"NONE"), None, Some(b"NONE")])), Truth::False);
+        // IS as numbers.
+        let is = |values: &[Option<&[u8]>]| stating(tag, Vr::Is, values);
+        assert_eq!(at(&is(&[Some(b"1"), None, Some(b"+1")])), Truth::False);
+        assert_eq!(at(&is(&[Some(b"1"), None, Some(b"2")])), Truth::True);
+        // Binary numbers: FD as numbers, and one that does not decode (3 bytes) not known.
+        let fd = |values: &[Option<&[u8]>]| stating(tag, Vr::Fd, values);
+        let one = 1.0_f64.to_le_bytes();
+        let two = 2.0_f64.to_le_bytes();
+        assert_eq!(at(&fd(&[Some(&one), None, Some(&one)])), Truth::False);
+        assert_eq!(at(&fd(&[Some(&one), None, Some(&two)])), Truth::True);
+        assert_eq!(at(&fd(&[Some(&one), None, Some(&[0; 3])])), Truth::Unknown);
+        // Elements of different VRs, or of a VR not compared, that differ: not known; the same
+        // bytes are the same value.
+        let mut mixed = cs(&[Some(b"CW"), None, None]);
+        mixed[2] = dataset(&[(tag, Vr::Un, b"CC")]);
+        assert_eq!(at(&mixed), Truth::Unknown);
+        mixed[2] = dataset(&[(tag, Vr::Un, b"CW")]);
+        assert_eq!(at(&mixed), Truth::False);
+        let ob = |values: &[Option<&[u8]>]| stating(tag, Vr::Ob, values);
+        assert_eq!(at(&ob(&[Some(b"ab"), None, Some(b"ab")])), Truth::False);
+        assert_eq!(at(&ob(&[Some(b"ab"), None, Some(b"cd")])), Truth::Unknown);
+        let pn = |values: &[Option<&[u8]>]| stating(tag, Vr::Pn, values);
+        assert_eq!(
+            at(&pn(&[Some(b"A^B"), None, Some(b"A^B^")])),
+            Truth::Unknown
+        );
+        // A text under a code extension that differs may be one text: not known.
+        let lo = |values: &[Option<&[u8]>]| stating(tag, Vr::Lo, values);
+        assert_eq!(at(&lo(&[Some(b" A"), None, Some(b"A ")])), Truth::False);
+        assert_eq!(at(&lo(&[Some(b"A"), None, Some(b"B")])), Truth::True);
+        assert_eq!(
+            at(&lo(&[Some(b"A"), None, Some(b"\x1b(BA")])),
+            Truth::Unknown
+        );
+    }
+
+    #[test]
+    fn a_change_of_a_sequence_compares_its_items() {
+        // Covers: REQ-VAL-0003
+        // A sequence-valued attribute changes where the items of it the control points state
+        // differ: in their number, their elements, or a value.
+        let wedges = "Required for first Item of Control Point Sequence (300A,0111), or if Wedge \
+                      Position Sequence changes during Beam.";
+        let tag = tags::WEDGE_POSITION_SEQUENCE;
+        let wedge = |position: &[u8], number: Option<&[u8]>| {
+            let mut item = dataset(&[(tags::WEDGE_POSITION, Vr::Cs, position)]);
+            if let Some(number) = number {
+                item.insert(DataElement::bytes(
+                    tags::REFERENCED_WEDGE_NUMBER,
+                    Vr::Is,
+                    number.to_vec(),
+                ));
+            }
+            item
+        };
+        let point = |items: Option<Vec<Dataset<'static>>>| {
+            let mut point = Dataset::new();
+            if let Some(items) = items {
+                point.insert(DataElement::sequence(tag, items));
+            }
+            point
+        };
+        let at = |second: Vec<Dataset<'static>>| {
+            let items = [
+                point(Some(vec![wedge(b"IN", Some(b"1"))])),
+                point(None),
+                point(Some(second)),
+            ];
+            at_control_point(wedges, &items, 1, tags::CONTROL_POINT_SEQUENCE, Some(tag))
+        };
+        // The same items: no change.
+        assert_eq!(at(vec![wedge(b"IN ", Some(b"1"))]), Truth::False);
+        assert_eq!(at(vec![wedge(b"IN", Some(b"+1"))]), Truth::False);
+        // Another value, another number of items, another element: a change.
+        assert_eq!(at(vec![wedge(b"OUT", Some(b"1"))]), Truth::True);
+        assert_eq!(at(vec![wedge(b"IN", Some(b"2"))]), Truth::True);
+        assert_eq!(
+            at(vec![wedge(b"IN", Some(b"1")), wedge(b"IN", Some(b"2"))]),
+            Truth::True
+        );
+        assert_eq!(at(vec![]), Truth::True);
+        assert_eq!(at(vec![wedge(b"IN", None)]), Truth::True);
+        // A value inside that cannot be read: not known.
+        assert_eq!(at(vec![wedge(b"IN", Some(b"x"))]), Truth::Unknown);
+    }
+
+    #[test]
+    fn a_change_is_read_in_the_items_of_the_sequence_the_text_names() {
+        // Covers: REQ-VAL-0003
+        // "Control Point Sequence (300A,0111)" by its tag; "Control Point 0 of Control Point
+        // Delivery Sequence (3008,0040)" (PS3.3 Table C.8-57), the first item of that sequence;
+        // "Control Point Sequence" without a tag (Tables C.8.8.25-1 and C.8.8.26-1), the item's
+        // own sequence of the Ion control points, (300A,03A8) or (3008,0041).
+        let texts: [(&str, Tag, &[Tag]); 4] = [
+            (
+                "Required for first Item of Control Point Sequence (300A,0111), or if Table Top \
+                 Vertical Position changes during Beam. See Section C.8.8.14.6.",
+                tags::TABLE_TOP_VERTICAL_POSITION,
+                &[tags::CONTROL_POINT_SEQUENCE],
+            ),
+            (
+                "Required for Control Point 0 of Control Point Delivery Sequence (3008,0040) or if \
+                 Table Top Vertical Position changes during beam administration.",
+                tags::TABLE_TOP_VERTICAL_POSITION,
+                &[tags::CONTROL_POINT_DELIVERY_SEQUENCE],
+            ),
+            (
+                "Required for Control Point 0 of Ion Control Point Delivery Sequence (3008,0041), \
+                 or if Gantry Rotation Direction changes during beam administration.",
+                tags::GANTRY_ROTATION_DIRECTION,
+                &[tags::ION_CONTROL_POINT_DELIVERY_SEQUENCE],
+            ),
+            (
+                "Required for first Item of Control Point Sequence, or if Table Top Pitch Angle \
+                 changes during Beam. See Section C.8.8.25.6.2.",
+                tags::TABLE_TOP_PITCH_ANGLE,
+                &ION_CONTROL_POINTS,
+            ),
+        ];
+        let all = [
+            tags::CONTROL_POINT_SEQUENCE,
+            tags::CONTROL_POINT_DELIVERY_SEQUENCE,
+            tags::ION_CONTROL_POINT_SEQUENCE,
+            tags::ION_CONTROL_POINT_DELIVERY_SEQUENCE,
+        ];
+        for (text, tag, own) in texts {
+            // Delivered control points 0, 1 and 2 of the plan, in order.
+            let indexed = |mut items: Vec<Dataset<'static>>| {
+                for (index, item) in items.iter_mut().enumerate() {
+                    item.insert(DataElement::bytes(
+                        tags::REFERENCED_CONTROL_POINT_INDEX,
+                        Vr::Is,
+                        index.to_string().into_bytes(),
+                    ));
+                }
+                items
+            };
+            let changed = indexed(stating(tag, Vr::Ds, &[Some(b"1"), None, Some(b"2")]));
+            let same = indexed(stating(tag, Vr::Ds, &[Some(b"1"), None, Some(b"1")]));
+            for sequence in all {
+                let truths = |items: &[Dataset<'_>]| -> Vec<Truth> {
+                    (0..3)
+                        .map(|index| at_control_point(text, items, index, sequence, Some(tag)))
+                        .collect()
+                };
+                if own.contains(&sequence) {
+                    assert_eq!(truths(&changed), [Truth::True; 3], "{text} {sequence}");
+                    assert_eq!(
+                        truths(&same),
+                        [Truth::True, Truth::False, Truth::False],
+                        "{text} {sequence}"
+                    );
+                } else {
+                    assert_eq!(truths(&changed), [Truth::Unknown; 3], "{text} {sequence}");
+                }
+            }
+            // No item: not known.
+            assert_eq!(evaluate(text, &changed[1]), Truth::Unknown, "{text}");
+        }
+        // Words that name no one attribute ("Gantry Pitch Rotation Angle", whose attribute is
+        // Gantry Pitch Angle (300A,014A)): the first item is read, the change is not.
+        let pitch = "Required for first Item of Control Point Sequence, or if Gantry Pitch \
+                     Rotation Angle changes during Beam. See Section C.8.8.25.6.5.";
+        let items = stating(tags::GANTRY_PITCH_ANGLE, Vr::Fl, &[None, None, None]);
+        let sequence = tags::ION_CONTROL_POINT_SEQUENCE;
+        let row = Some(tags::GANTRY_PITCH_ANGLE);
+        assert_eq!(
+            at_control_point(pitch, &items, 0, sequence, row),
+            Truth::True
+        );
+        assert_eq!(
+            at_control_point(pitch, &items, 1, sequence, row),
+            Truth::Unknown
+        );
+        // An attribute of no level known: not read in the item.
+        let image_type = "Required for first Item of Control Point Sequence (300A,0111), or if \
+                          Image Type changes during Beam.";
+        let here = Dataset::new();
+        let empty = [Dataset::new(), Dataset::new()];
+        let empty = SequenceItems::new(&empty);
+        let item = Some(ItemPosition {
+            sequence: tags::CONTROL_POINT_SEQUENCE,
+            index: 1,
+            items: &empty,
+        });
+        assert_eq!(
+            in_item(image_type, &here, &here, item, None),
+            Truth::Unknown
+        );
+    }
+
+    #[test]
+    fn the_changes_of_a_beam_visit_each_control_point_once_per_attribute() {
+        // Covers: REQ-VAL-0003
+        // Untrusted input: the values of an attribute are compared once for the sequence,
+        // however many items evaluate the condition.
+        let count = if cfg!(miri) { 50 } else { 10_000 };
+        let gantry = "Required for first Item of Control Point Sequence (300A,0111), or if Gantry \
+                      Angle changes during Beam.";
+        for (last, expected) in [(&b"0.0"[..], Truth::False), (b"1", Truth::True)] {
+            let mut values: Vec<Option<&[u8]>> = vec![None; count];
+            values[0] = Some(b"0");
+            values[count - 1] = Some(last);
+            let items = stating(tags::GANTRY_ANGLE, Vr::Ds, &values);
+            let shared = SequenceItems::new(&items);
+            for index in 1..count {
+                assert_eq!(
+                    in_sequence(
+                        gantry,
+                        &shared,
+                        index,
+                        tags::CONTROL_POINT_SEQUENCE,
+                        Some(tags::GANTRY_ANGLE)
+                    ),
+                    expected,
+                    "{index}"
+                );
+            }
+            assert_eq!(shared.visited.get(), count);
+        }
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_read_does_not_hide_a_change_between_others() {
+        // Covers: REQ-VAL-0003
+        // Each value that can be read is compared with the first such value: two that differ are
+        // a change, whatever a value that cannot be read is; none that differ beside one that
+        // cannot be read is not known.
+        let gantry = "Required for first Item of Control Point Sequence (300A,0111), or if Gantry \
+                      Angle changes during Beam.";
+        let at = |values: &[Option<&[u8]>]| {
+            let items = stating(tags::GANTRY_ANGLE, Vr::Ds, values);
+            at_control_point(
+                gantry,
+                &items,
+                1,
+                tags::CONTROL_POINT_SEQUENCE,
+                Some(tags::GANTRY_ANGLE),
+            )
+        };
+        assert_eq!(
+            at(&[Some(b"abc"), None, Some(b"1"), Some(b"2")]),
+            Truth::True
+        );
+        assert_eq!(
+            at(&[Some(b"abc"), None, Some(b"1"), Some(b"1")]),
+            Truth::Unknown
+        );
+        assert_eq!(
+            at(&[Some(b"1"), None, Some(b"abc"), Some(b"1.0")]),
+            Truth::Unknown
+        );
+        // The same bytes, read or not, are the same value.
+        assert_eq!(at(&[Some(b"abc"), None, Some(b"abc")]), Truth::False);
+        assert_eq!(at(&[Some(b"abc"), None, Some(b"xyz")]), Truth::Unknown);
+    }
+
+    #[test]
+    fn a_text_under_a_code_extension_is_not_split_to_compare() {
+        // Covers: REQ-VAL-0003
+        // PS3.5 §6.1.2.3: under ISO 2022, a multi-byte set in G0 (JIS X 0208 by ESC $ B) may
+        // hold 05/12, the delimiter's byte, within a character: one text may split into more
+        // values, and the counts say nothing.
+        let names = "Required for first Item of Control Point Sequence (300A,0111), or if Gantry \
+                     Rotation Direction changes during Beam.";
+        let tag = tags::GANTRY_ROTATION_DIRECTION;
+        let at = |values: &[Option<&[u8]>]| {
+            let items = stating(tag, Vr::Lo, values);
+            at_control_point(names, &items, 1, tags::CONTROL_POINT_SEQUENCE, Some(tag))
+        };
+        let one_text: &[u8] = b"\x1b$B\x30\x5c\x1b(B";
+        assert_eq!(at(&[Some(b"A"), None, Some(one_text)]), Truth::Unknown);
+        assert_eq!(at(&[Some(one_text), None, Some(b"A\\B")]), Truth::Unknown);
+        // The same bytes are the same value.
+        assert_eq!(at(&[Some(one_text), None, Some(one_text)]), Truth::False);
+    }
+
+    #[test]
+    fn a_sequence_compares_its_items_but_for_group_lengths_and_private_elements() {
+        // Covers: REQ-VAL-0003
+        // A Group Length (gggg,0000) says how an item is encoded, not what it states; a private
+        // element means what its creator says, which is not known here.
+        let wedges = "Required for first Item of Control Point Sequence (300A,0111), or if Wedge \
+                      Position Sequence changes during Beam.";
+        let tag = tags::WEDGE_POSITION_SEQUENCE;
+        let group_length = Tag::new(0x300A, 0x0000);
+        let private = Tag::new(0x300B, 0x1001);
+        let wedge = |position: &[u8], more: &[(Tag, Vr, &[u8])]| {
+            let mut item = dataset(&[(tags::WEDGE_POSITION, Vr::Cs, position)]);
+            for &(tag, vr, value) in more {
+                item.insert(DataElement::bytes(tag, vr, value.to_vec()));
+            }
+            item
+        };
+        let at = |first: Dataset<'static>, last: Dataset<'static>| {
+            let point = |item: Dataset<'static>| {
+                let mut point = Dataset::new();
+                point.insert(DataElement::sequence(tag, vec![item]));
+                point
+            };
+            let items = [point(first), Dataset::new(), point(last)];
+            at_control_point(wedges, &items, 1, tags::CONTROL_POINT_SEQUENCE, Some(tag))
+        };
+        // A Group Length here and not there, or another one: the same.
+        assert_eq!(
+            at(
+                wedge(b"IN", &[(group_length, Vr::Ul, &[6, 0, 0, 0])]),
+                wedge(b"IN", &[])
+            ),
+            Truth::False
+        );
+        assert_eq!(
+            at(
+                wedge(b"IN", &[(group_length, Vr::Ul, &[6, 0, 0, 0])]),
+                wedge(b"IN", &[(group_length, Vr::Ul, &[8, 0, 0, 0])])
+            ),
+            Truth::False
+        );
+        // A private element alone that differs, or is in one item alone: not known.
+        assert_eq!(
+            at(
+                wedge(b"IN", &[(private, Vr::Lo, b"A")]),
+                wedge(b"IN", &[(private, Vr::Lo, b"B")])
+            ),
+            Truth::Unknown
+        );
+        assert_eq!(
+            at(wedge(b"IN", &[(private, Vr::Lo, b"A")]), wedge(b"IN", &[])),
+            Truth::Unknown
+        );
+        assert_eq!(
+            at(wedge(b"IN", &[]), wedge(b"IN", &[(private, Vr::Lo, b"A")])),
+            Truth::Unknown
+        );
+        // A private element the same: the same.
+        assert_eq!(
+            at(
+                wedge(b"IN", &[(private, Vr::Lo, b"A")]),
+                wedge(b"IN", &[(private, Vr::Lo, b"A")])
+            ),
+            Truth::False
+        );
+        // A standard element that differs beside a private one: a change.
+        assert_eq!(
+            at(
+                wedge(b"IN", &[(private, Vr::Lo, b"A")]),
+                wedge(b"OUT", &[(private, Vr::Lo, b"B")])
+            ),
+            Truth::True
+        );
+    }
+
+    #[test]
+    fn control_point_0_is_the_delivered_control_point_of_index_0() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-57: "Required for Control Point 0 of Control Point Delivery Sequence
+        // (3008,0040) or if Gantry Angle changes during beam administration."; Referenced Control
+        // Point Index (300C,00F0) "Uniquely identifies Control Point specified by Control Point
+        // Index (300A,0112)", which is "Index of current Control Point, starting at 0 for first
+        // Control Point" (Table C.8-50).
+        let text = "Required for Control Point 0 of Control Point Delivery Sequence (3008,0040) \
+                    or if Gantry Angle changes during beam administration.";
+        let sequence = tags::CONTROL_POINT_DELIVERY_SEQUENCE;
+        let row = Some(tags::GANTRY_ANGLE);
+        let delivered = |indices: &[Option<&[u8]>], angles: &[Option<&[u8]>]| {
+            let mut items = stating(tags::GANTRY_ANGLE, Vr::Ds, angles);
+            for (item, index) in items.iter_mut().zip(indices) {
+                if let Some(index) = index {
+                    item.insert(DataElement::bytes(
+                        tags::REFERENCED_CONTROL_POINT_INDEX,
+                        Vr::Is,
+                        index.to_vec(),
+                    ));
+                }
+            }
+            items
+        };
+        let at = |items: &[Dataset<'_>], index| at_control_point(text, items, index, sequence, row);
+        // A resumed delivery, from the plan's control point 5: the first delivered item is not
+        // Control Point 0, and the angle does not change.
+        let resumed = delivered(
+            &[Some(b"5"), Some(b"6"), Some(b"7")],
+            &[None, Some(b"10"), Some(b"10")],
+        );
+        assert_eq!(at(&resumed, 0), Truth::False);
+        // It changes: required at every delivered control point.
+        let turning = delivered(
+            &[Some(b"5"), Some(b"6"), Some(b"7")],
+            &[None, Some(b"10"), Some(b"20")],
+        );
+        assert_eq!(at(&turning, 0), Truth::True);
+        // The delivered control point of index 0, wherever it is among the items.
+        let late = delivered(&[Some(b"3"), Some(b"0 ")], &[None, None]);
+        assert_eq!(at(&late, 0), Truth::False);
+        assert_eq!(at(&late, 1), Truth::True);
+        // No index, an empty one, or one that is no integer: not known, unless it changes.
+        for index in [None, Some(&b""[..]), Some(b"x"), Some(b"0\\1")] {
+            let items = delivered(&[index, Some(b"1")], &[None, Some(b"10")]);
+            assert_eq!(at(&items, 0), Truth::Unknown, "{index:?}");
+            let items = delivered(
+                &[index, Some(b"1"), Some(b"2")],
+                &[None, Some(b"1"), Some(b"2")],
+            );
+            assert_eq!(at(&items, 0), Truth::True, "{index:?}");
+        }
+        // "first Item of" stays the first item, whatever its index.
+        let first = "Required for first Item of Control Point Sequence, or if Table Top Pitch Angle \
+                     changes during Beam. See Section C.8.8.25.6.2.";
+        assert_eq!(
+            at_control_point(
+                first,
+                &resumed,
+                0,
+                tags::ION_CONTROL_POINT_DELIVERY_SEQUENCE,
+                Some(tags::TABLE_TOP_PITCH_ANGLE)
+            ),
+            Truth::True
+        );
+    }
+
+    #[test]
+    fn the_changes_read_are_those_of_their_tables_rows() {
+        // Covers: REQ-VAL-0003
+        // Each text read as a first item or a change is, in the tables, in the items of a
+        // sequence it names, and its change is of the row's own attribute; those that name
+        // "Control Point Sequence" without a tag are in the Ion tables' control points alone.
+        let rows = table_rows();
+        let mut read_rows = 0;
+        for &(within, row, text) in &rows {
+            let Some(Expression::FirstOrChange {
+                sequences, change, ..
+            }) = read(text).map(|condition| condition.expression)
+            else {
+                continue;
+            };
+            read_rows += 1;
+            assert!(
+                within.is_some_and(|within| sequences.contains(&within)),
+                "{text} in {within:?}"
+            );
+            if let Some(change) = change {
+                assert_eq!(change, row, "{text}");
+            }
+        }
+        assert_eq!(read_rows, 52);
     }
 
     /// A Directory Record item with the attributes `present` of [`REFERENCE`], each with a value.

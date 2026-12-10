@@ -208,6 +208,30 @@ required, and one of the four is not required where the other three are absent. 
 Related General SOP Class UID in File (0004,151A) is not required of a record that references
 nothing; of one that does, it depends on the referenced file, and stays an unverified condition.
 
+The control points of a beam state many attributes "for first Item of Control Point Sequence
+(300A,0111), or if Gantry Angle changes during Beam" (PS3.3 Tables C.8-50, C.8.8.25-1, and, as
+"Control Point 0 of …, or if … changes during beam administration", C.8-57 and C.8.8.26-1). Such an
+attribute is required at the first control point. At the others it is required when it changes
+during the beam, which the validator reads from the values the control points state of it: two
+that differ are a change, and the attribute is then required at every control point; all the same,
+or stated at one control point at most, are none. "All parameters that change at any control point
+of a given beam shall be specified explicitly at all control points (including those preceding the
+change)", and in the static delivery of the same section "Control Point 1: Cumulative Meterset
+Weight = 1, no other parameters defined" (PS3.3 §C.8.8.14.5): an attribute absent from a later
+control point has not changed, and a value some writers repeat unchanged at every control point
+states no change either. Numbers compare as numbers by their VR (a Gantry Angle of "0" and one of
+"0.0" are the same), character strings without their padding, sequences item by item but for
+Group Lengths and private elements; where a value cannot be read or compared, and no two that can
+differ, the absent attribute stays an unverified condition. The Ion tables name "Control Point
+Sequence" without a tag: it is the item's own sequence, Ion Control Point Sequence (300A,03A8) or
+Ion Control Point Delivery Sequence (3008,0041). In the delivered control points of a treatment
+record, "Control Point 0" is the one whose Referenced Control Point Index (300C,00F0), which
+"Uniquely identifies Control Point specified by Control Point Index (300A,0112)", is 0: a delivery
+resumed from a later control point has none, and its first delivered control point does not
+require the attribute by that clause; one without a readable index leaves it an unverified
+condition. Conditions with more clauses beside the change ("…, and KVP (0018,0060) is not
+present") are not read.
+
 In an RT Plan, Table Top Pitch Angle (300A,0140), Table Top Pitch Rotation Direction (300A,0142),
 Table Top Roll Angle (300A,0144) and Table Top Roll Rotation Direction (300A,0146) are required
 "if required by treatment delivery device" at the first control point of a beam, and at the others

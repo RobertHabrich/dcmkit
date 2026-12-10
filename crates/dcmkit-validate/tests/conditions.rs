@@ -690,13 +690,38 @@ fn rt_plan(points: usize) -> Dataset<'static> {
     dataset
 }
 
+/// The items of a control point sequence, one per value of `values`, with the attribute `tag` of
+/// the VR `vr` of that value where it is one.
+fn control_points(tag: Tag, vr: Vr, values: &[Option<&[u8]>]) -> Vec<Dataset<'static>> {
+    values
+        .iter()
+        .map(|value| {
+            let mut item = Dataset::new();
+            if let Some(value) = value {
+                item.insert(DataElement::bytes(tag, vr, value.to_vec()));
+            }
+            item
+        })
+        .collect()
+}
+
+/// An RT Plan whose one beam has a control point sequence of the items `points`.
+fn plan(points: Vec<Dataset<'static>>) -> Report {
+    let mut beam = Dataset::new();
+    beam.insert(DataElement::sequence(tags::CONTROL_POINT_SEQUENCE, points));
+    let mut dataset = Dataset::new();
+    set(&mut dataset, tags::SOP_CLASS_UID, uids::RT_PLAN_STORAGE);
+    dataset.insert(DataElement::sequence(tags::BEAM_SEQUENCE, vec![beam]));
+    validate(&dataset)
+}
+
 #[test]
 fn a_condition_for_the_first_item_of_a_sequence_is_read_at_the_item() {
     // Covers: REQ-VAL-0003
-    // PS3.3 Table C.8-39 (RT Beams Module): Gantry Angle (300A,011E) in the items of Control Point
+    // PS3.3 Table C.8-50 (RT Beams Module): Gantry Angle (300A,011E) in the items of Control Point
     // Sequence (300A,0111), Type 1C, "Required for first Item of Control Point Sequence
-    // (300A,0111), or if Gantry Angle changes during Beam." The first item requires it; whether
-    // the angle changes in the others is not read.
+    // (300A,0111), or if Gantry Angle changes during Beam." The first item requires it; no item
+    // states an angle, so none states a change, and the others do not.
     let report = validate(&rt_plan(2));
     assert_eq!(
         rules_at(&report, "(300A,00B0)[0]/(300A,0111)[0]/(300A,011E)"),
@@ -704,8 +729,64 @@ fn a_condition_for_the_first_item_of_a_sequence_is_read_at_the_item() {
     );
     assert_eq!(
         rules_at(&report, "(300A,00B0)[0]/(300A,0111)[1]/(300A,011E)"),
-        [Rule::UnverifiedCondition]
+        Vec::<Rule>::new()
     );
+}
+
+#[test]
+fn an_attribute_that_changes_during_the_beam_is_required_at_every_control_point() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-50: Gantry Angle (300A,011E), "Required for first Item of Control Point
+    // Sequence (300A,0111), or if Gantry Angle changes during Beam."; §C.8.8.14.5: "All
+    // parameters that change at any control point of a given beam shall be specified explicitly
+    // at all control points (including those preceding the change)". The angle changes where the
+    // values the control points state of it differ.
+    let path = |index: usize| format!("(300A,00B0)[0]/(300A,0111)[{index}]/(300A,011E)");
+    let none = Vec::<Rule>::new();
+    let gantry =
+        |values: &[Option<&[u8]>]| plan(control_points(tags::GANTRY_ANGLE, Vr::Ds, values));
+
+    // 180, absent, 190: the beam changes it, and the middle control point lacks it.
+    let changed = gantry(&[Some(b"180"), None, Some(b"190")]);
+    assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeOneAbsent]);
+    assert_eq!(rules_at(&changed, &path(0)), none);
+    assert_eq!(rules_at(&changed, &path(2)), none);
+
+    // 180, absent, 180 (or 180.0): the same angle, no change; a vendor that repeats a constant
+    // value states no change.
+    for last in [&b"180"[..], b"180.0"] {
+        let constant = gantry(&[Some(b"180"), None, Some(last)]);
+        for index in 0..3 {
+            assert_eq!(rules_at(&constant, &path(index)), none, "{index}");
+        }
+    }
+
+    // The static beam of §C.8.8.14.5: the angle at Control Point 0 alone.
+    let fixed = gantry(&[Some(b"180"), None]);
+    assert_eq!(rules_at(&fixed, &path(1)), none);
+
+    // A value that is no decimal string: whether it changes is not known.
+    let unread = gantry(&[Some(b"180"), None, Some(b"abc")]);
+    assert_eq!(rules_at(&unread, &path(1)), [Rule::UnverifiedCondition]);
+}
+
+/// The items of a control point sequence, one per value of `angles`, with the angle `tag` (FL) of
+/// that value where it is one.
+fn angles(tag: Tag, angles: &[Option<f32>]) -> Vec<Dataset<'static>> {
+    angles
+        .iter()
+        .map(|angle| {
+            let mut item = Dataset::new();
+            if let Some(angle) = angle {
+                item.insert(DataElement::bytes(
+                    tag,
+                    Vr::Fl,
+                    angle.to_le_bytes().to_vec(),
+                ));
+            }
+            item
+        })
+        .collect()
 }
 
 /// An RT Plan whose one beam has a control point sequence of `points` items, with Table Top Pitch
@@ -845,6 +926,44 @@ fn a_table_top_angle_is_required_where_the_delivered_control_points_state_it() {
     }
 }
 
+/// An RT Ion Plan whose one beam has an Ion Control Point Sequence with Table Top Pitch Angle
+/// (300A,0140) of the values `pitch`, absent where `None`.
+fn ion_plan(pitch: &[Option<f32>]) -> Report {
+    let mut beam = Dataset::new();
+    beam.insert(DataElement::sequence(
+        tags::ION_CONTROL_POINT_SEQUENCE,
+        angles(tags::TABLE_TOP_PITCH_ANGLE, pitch),
+    ));
+    let mut dataset = Dataset::new();
+    set(&mut dataset, tags::SOP_CLASS_UID, uids::RT_ION_PLAN_STORAGE);
+    dataset.insert(DataElement::sequence(tags::ION_BEAM_SEQUENCE, vec![beam]));
+    validate(&dataset)
+}
+
+#[test]
+fn a_table_top_angle_of_an_ion_beam_is_required_where_its_control_points_change_it() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8.8.25-1 (RT Ion Beams Module): Table Top Pitch Angle (300A,0140) in the
+    // items of Ion Control Point Sequence (300A,03A8), Type 2C, "Required for first Item of
+    // Control Point Sequence, or if Table Top Pitch Angle changes during Beam.": the untagged
+    // sequence is the item's own.
+    let path = |index: usize| format!("(300A,03A2)[0]/(300A,03A8)[{index}]/(300A,0140)");
+    let none = Vec::<Rule>::new();
+
+    let changed = ion_plan(&[Some(0.0), None, Some(5.0)]);
+    assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeTwoAbsent]);
+
+    let repeated = ion_plan(&[Some(5.0), None, Some(5.0)]);
+    for index in 0..3 {
+        assert_eq!(rules_at(&repeated, &path(index)), none, "{index}");
+    }
+
+    // The first item requires it.
+    let late = ion_plan(&[None, Some(5.0), None]);
+    assert_eq!(rules_at(&late, &path(0)), [Rule::TypeTwoAbsent]);
+    assert_eq!(rules_at(&late, &path(2)), none);
+}
+
 /// An RT Radiation Salvage Record with one tolerance violation, whose Treatment Tolerance Violation
 /// Attribute Sequence has `attributes` items, if any.
 fn violation(attributes: Option<usize>) -> Report {
@@ -933,4 +1052,51 @@ fn a_graphic_annotation_needs_a_text_or_a_graphic_object() {
     let one = validate(&annotated(true));
     assert_eq!(rules_at(&one, text), Vec::<Rule>::new());
     assert_eq!(rules_at(&one, graphic), Vec::<Rule>::new());
+}
+
+/// An RT Beams Treatment Record whose one delivered beam has a Control Point Delivery Sequence of
+/// one item per index of `indices`, each with that Referenced Control Point Index (300C,00F0),
+/// and no Gantry Angle.
+fn resumed_record(indices: &[&str]) -> Report {
+    let items = indices
+        .iter()
+        .map(|index| {
+            let mut item = Dataset::new();
+            set(&mut item, tags::REFERENCED_CONTROL_POINT_INDEX, index);
+            item
+        })
+        .collect();
+    let mut beam = Dataset::new();
+    beam.insert(DataElement::sequence(
+        tags::CONTROL_POINT_DELIVERY_SEQUENCE,
+        items,
+    ));
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::RT_BEAMS_TREATMENT_RECORD_STORAGE,
+    );
+    dataset.insert(DataElement::sequence(
+        tags::TREATMENT_SESSION_BEAM_SEQUENCE,
+        vec![beam],
+    ));
+    validate(&dataset)
+}
+
+#[test]
+fn a_resumed_delivery_has_no_control_point_0() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-57: Gantry Angle (300A,011E), "Required for Control Point 0 of Control
+    // Point Delivery Sequence (3008,0040) or if Gantry Angle changes during beam
+    // administration.": Control Point 0 is the delivered control point whose Referenced Control
+    // Point Index (300C,00F0) is 0, not the first delivered one.
+    let path = |index: usize| format!("(3008,0020)[0]/(3008,0040)[{index}]/(300A,011E)");
+    let none = Vec::<Rule>::new();
+    let resumed = resumed_record(&["5", "6"]);
+    assert_eq!(rules_at(&resumed, &path(0)), none);
+    assert_eq!(rules_at(&resumed, &path(1)), none);
+    let whole = resumed_record(&["0", "1"]);
+    assert_eq!(rules_at(&whole, &path(0)), [Rule::TypeOneAbsent]);
+    assert_eq!(rules_at(&whole, &path(1)), none);
 }
