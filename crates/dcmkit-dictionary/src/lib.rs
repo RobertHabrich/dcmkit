@@ -1,8 +1,8 @@
 //! The DICOM data dictionary: the registry of data elements from PS3.6 §6 (Table 6-1), §7
-//! (Table 7-1, File Meta Information) and §8 (Table 8-1, directory structuring elements), and
-//! the registry of UIDs from PS3.6 Annex A (Table A-1); in [`cid`], the context groups of
-//! PS3.16 Annex B that the library uses; and, in [`sr`], the Value Types of the Content Items of
-//! structured content (PS3.3 §C.17.3.2.1).
+//! (Table 7-1, File Meta Information), §8 (Table 8-1, directory structuring elements) and §9
+//! (Table 9-1, Dynamic RTP Payload elements), and the registry of UIDs from PS3.6 Annex A
+//! (Table A-1); in [`cid`], the context groups of PS3.16 Annex B that the library uses; and, in
+//! [`sr`], the Value Types of the Content Items of structured content (PS3.3 §C.17.3.2.1).
 //!
 //! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
 //! `dcmkit::dictionary`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
@@ -355,6 +355,25 @@ mod tests {
 
         let record = get(Tag::new(0x0004, 0x1430)).unwrap();
         assert_eq!(record.keyword, "DirectoryRecordType");
+    }
+
+    #[test]
+    fn includes_dynamic_rtp_payload_elements() {
+        // Covers: REQ-DICT-0001
+        // PS3.6 Table 9-1 lists a single element, (0006,0001), which PS3.3 Table C.7.6.27-1 uses.
+        let by_tag = get(Tag::new(0x0006, 0x0001)).unwrap();
+        assert_eq!(by_tag.keyword, "CurrentFrameFunctionalGroupsSequence");
+        assert_eq!(by_tag.name, "Current Frame Functional Groups Sequence");
+        assert_eq!(by_tag.vrs, &[Vr::Sq]);
+        assert_eq!(by_tag.vm, Some(Vm::fixed(1)));
+        assert!(!by_tag.retired);
+
+        let by_keyword = by_keyword("CurrentFrameFunctionalGroupsSequence").unwrap();
+        assert_eq!(by_keyword.tag, Tag::new(0x0006, 0x0001));
+        assert_eq!(
+            tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
+            Tag::new(0x0006, 0x0001)
+        );
     }
 
     #[test]

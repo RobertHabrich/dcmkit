@@ -255,11 +255,10 @@ fn every_iod_with_a_functional_groups_module_has_its_macros() {
 #[test]
 fn the_functional_group_sequences_hold_no_rows_of_their_modules() {
     // Covers: REQ-VAL-0001
-    let current_frame = Tag::new(0x0006, 0x0001); // Not in the dictionary (PS3.6 Table 9-1).
     let sequences = [
         ("C.7.6.16", tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE),
         ("C.7.6.16", tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE),
-        ("C.7.6.27", current_frame),
+        ("C.7.6.27", tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE),
         ("C.7.6.28", tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE),
         ("C.7.6.29", tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE),
         ("C.7.6.29", tags::SELECTED_FRAME_FUNCTIONAL_GROUPS_SEQUENCE),
