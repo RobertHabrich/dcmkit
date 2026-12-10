@@ -28,7 +28,7 @@ use super::decode::{DecodeError, JsonKind, SyntaxError};
 const BYTE_ORDER_MARK: &[u8] = "\u{FEFF}".as_bytes();
 
 /// The size of the buffer a [`Stream`] reads into.
-const BUFFER_SIZE: usize = 64 * 1024;
+pub(super) const BUFFER_SIZE: usize = 64 * 1024;
 
 /// A place in the text: its line and column, both from 1, the column in characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,8 +195,17 @@ impl<'t> Source<'t> for Slice<'t> {
 
 /// JSON text read from an [`io::Read`] through a buffer of [`BUFFER_SIZE`] bytes. Tokens and
 /// captures are copied out of the buffer before it is refilled.
-pub(super) struct Stream<'a> {
-    reader: &'a mut dyn Read,
+///
+/// It owns its reader `I`, so that a reading that outlives a call, as the results of an array do,
+/// can hold it. All but the reader is a [`Buffered`], which is not generic, and is lent the reader
+/// to read more: the reading is compiled once, whatever the reader.
+pub(super) struct Stream<I> {
+    reader: I,
+    buffered: Buffered,
+}
+
+/// The state of a [`Stream`] but its reader.
+struct Buffered {
     buffer: Box<[u8]>,
     /// The unread bytes are `buffer[start..end]`.
     start: usize,
@@ -227,24 +236,28 @@ struct Mark {
     spilled: Vec<u8>,
 }
 
-impl<'a> Stream<'a> {
+impl<I: Read> Stream<I> {
     /// The source of the bytes `reader` reads.
-    pub(super) fn new(reader: &'a mut dyn Read) -> Self {
+    pub(super) fn new(reader: I) -> Self {
         Self {
             reader,
-            buffer: vec![0; BUFFER_SIZE].into_boxed_slice(),
-            start: 0,
-            end: 0,
-            eof: false,
-            replays: Vec::new(),
-            token: None,
-            capture: None,
+            buffered: Buffered {
+                buffer: vec![0; BUFFER_SIZE].into_boxed_slice(),
+                start: 0,
+                end: 0,
+                eof: false,
+                replays: Vec::new(),
+                token: None,
+                capture: None,
+            },
         }
     }
+}
 
+impl Buffered {
     /// Reads more bytes into the buffer, emptying it first if all of it is read: whether any
     /// came.
-    fn read_more(&mut self) -> Result<bool, DecodeError> {
+    fn read_more(&mut self, reader: &mut dyn Read) -> Result<bool, DecodeError> {
         if self.start == self.end {
             for mark in [&mut self.token, &mut self.capture].into_iter().flatten() {
                 if mark.depth == 0 {
@@ -265,7 +278,7 @@ impl<'a> Stream<'a> {
             return Ok(false);
         };
         loop {
-            match self.reader.read(free) {
+            match reader.read(free) {
                 Ok(0) => {
                     self.eof = true;
                     return Ok(false);
@@ -308,15 +321,12 @@ impl<'a> Stream<'a> {
         spilled.extend_from_slice(rest.unwrap_or_default());
         spilled
     }
-}
 
-impl<'t> Source<'t> for Stream<'_> {
-    type Captured = Replay;
-
-    fn fill(&mut self) -> Result<&[u8], DecodeError> {
+    /// [`Source::fill`], reading from `reader`.
+    fn fill(&mut self, reader: &mut dyn Read) -> Result<&[u8], DecodeError> {
         if self.replays.is_empty() {
             if self.start == self.end && !self.eof {
-                self.read_more()?;
+                self.read_more(reader)?;
             }
             return Ok(self.buffer.get(self.start..self.end).unwrap_or_default());
         }
@@ -327,6 +337,7 @@ impl<'t> Source<'t> for Stream<'_> {
             .unwrap_or_default())
     }
 
+    /// [`Source::consume`].
     fn consume(&mut self, n: usize) {
         match self.replays.last_mut() {
             Some(top) => top.pos = top.pos.saturating_add(n).min(top.end),
@@ -334,9 +345,10 @@ impl<'t> Source<'t> for Stream<'_> {
         }
     }
 
-    fn starts_with(&mut self, prefix: &[u8]) -> Result<bool, DecodeError> {
+    /// [`Source::starts_with`], reading from `reader`.
+    fn starts_with(&mut self, reader: &mut dyn Read, prefix: &[u8]) -> Result<bool, DecodeError> {
         while self.end - self.start < prefix.len() && !self.eof {
-            if !self.read_more()? {
+            if !self.read_more(reader)? {
                 break;
             }
         }
@@ -346,11 +358,17 @@ impl<'t> Source<'t> for Stream<'_> {
             .is_some_and(|unread| unread.starts_with(prefix)))
     }
 
-    fn plain(&mut self, at: &mut Position, sink: &mut impl FnMut(&str)) -> Result<u8, DecodeError> {
+    /// [`Source::plain`], reading from `reader`.
+    fn plain(
+        &mut self,
+        reader: &mut dyn Read,
+        at: &mut Position,
+        sink: &mut impl FnMut(&str),
+    ) -> Result<u8, DecodeError> {
         // A character the bytes at hand end within, completed from the next ones.
         let mut carried = Carried::default();
         loop {
-            let chunk = self.fill()?;
+            let chunk = self.fill(reader)?;
             if carried.utf8.pending() {
                 // The column only moves past a character once it is complete, so `at` is where
                 // an incomplete one starts.
@@ -413,19 +431,7 @@ impl<'t> Source<'t> for Stream<'_> {
         }
     }
 
-    fn lend_plain(&mut self, _at: &mut Position) -> Result<Option<(&'t str, u8)>, DecodeError> {
-        Ok(None)
-    }
-
-    fn begin_token(&mut self) {
-        self.token = Some(self.mark());
-    }
-
-    fn end_token(&mut self) -> Option<Cow<'t, str>> {
-        let mark = self.token.take()?;
-        String::from_utf8(self.marked(mark)).ok().map(Cow::Owned)
-    }
-
+    /// [`Source::end_token_with`].
     fn end_token_with<R>(&mut self, f: impl FnOnce(&str) -> R) -> Option<R> {
         let mark = self.token.take()?;
         if mark.spilled.is_empty() && mark.depth == self.replays.len() {
@@ -439,10 +445,7 @@ impl<'t> Source<'t> for Stream<'_> {
         std::str::from_utf8(&self.marked(mark)).ok().map(f)
     }
 
-    fn begin_capture(&mut self) {
-        self.capture = Some(self.mark());
-    }
-
+    /// [`Source::end_capture`].
     fn end_capture(&mut self) -> Replay {
         let mark = self.capture.take().unwrap_or_else(|| self.mark());
         match self.replays.last() {
@@ -462,13 +465,60 @@ impl<'t> Source<'t> for Stream<'_> {
             }
         }
     }
+}
+
+impl<'t, I: Read> Source<'t> for Stream<I> {
+    type Captured = Replay;
+
+    fn fill(&mut self) -> Result<&[u8], DecodeError> {
+        self.buffered.fill(&mut self.reader)
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.buffered.consume(n);
+    }
+
+    fn starts_with(&mut self, prefix: &[u8]) -> Result<bool, DecodeError> {
+        self.buffered.starts_with(&mut self.reader, prefix)
+    }
+
+    fn plain(&mut self, at: &mut Position, sink: &mut impl FnMut(&str)) -> Result<u8, DecodeError> {
+        self.buffered.plain(&mut self.reader, at, sink)
+    }
+
+    fn lend_plain(&mut self, _at: &mut Position) -> Result<Option<(&'t str, u8)>, DecodeError> {
+        Ok(None)
+    }
+
+    fn begin_token(&mut self) {
+        self.buffered.token = Some(self.buffered.mark());
+    }
+
+    fn end_token(&mut self) -> Option<Cow<'t, str>> {
+        let mark = self.buffered.token.take()?;
+        String::from_utf8(self.buffered.marked(mark))
+            .ok()
+            .map(Cow::Owned)
+    }
+
+    fn end_token_with<R>(&mut self, f: impl FnOnce(&str) -> R) -> Option<R> {
+        self.buffered.end_token_with(f)
+    }
+
+    fn begin_capture(&mut self) {
+        self.buffered.capture = Some(self.buffered.mark());
+    }
+
+    fn end_capture(&mut self) -> Replay {
+        self.buffered.end_capture()
+    }
 
     fn replay(&mut self, captured: Replay) {
-        self.replays.push(captured);
+        self.buffered.replays.push(captured);
     }
 
     fn end_replay(&mut self) {
-        self.replays.pop();
+        self.buffered.replays.pop();
     }
 }
 
