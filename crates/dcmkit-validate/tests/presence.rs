@@ -771,6 +771,8 @@ proptest! {
                 Rule::TypeOneEmpty => {
                     prop_assert!(element.is_some_and(|e| e.value_len() == 0), "{}", finding);
                 }
+                // A conditional attribute there whose condition does not hold.
+                Rule::PresentConditionFalse => prop_assert!(element.is_some(), "{}", finding),
                 Rule::UnverifiedModuleCondition => prop_assert!(finding.path.is_empty()),
                 _ => prop_assert!(false, "unexpected {}", finding),
             }

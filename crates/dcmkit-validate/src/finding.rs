@@ -162,6 +162,21 @@ pub enum Rule {
     /// §7.4.5). A Type 2 or 2C row there allows the empty sequence, and a Type 1 or 1C row makes
     /// it a [`Rule::TypeOneEmpty`]: the strictest finding wins.
     TypeThreeEmptySequence = 107,
+    /// A Type 1C or 2C attribute is present where its condition does not hold: "When the
+    /// specified conditions are not met, Type 1C Data Elements shall not be included in the Data
+    /// Set unless it is specified that they may be present otherwise" (PS3.5 §7.4.2; §7.4.4 says
+    /// the same of Type 2C). Reported only where the condition is of a form the validator reads,
+    /// evaluates to false, and does not say the attribute "May be present otherwise"; a
+    /// condition that states no ban, "Either one or both of … are required" or "May be present
+    /// if …", never is, and one not known is no finding, nor one that tests the value of an
+    /// attribute present without a value, which is unknown (PS3.5 §7.4.3). Where several rows of
+    /// the IOD's modules describe the attribute at its level, it is reported only when each of
+    /// them forbids it: a Type 1, 2 or 3 row, or a conditional one whose condition holds, is not
+    /// known or allows it otherwise, allows it. At the top level of the data set, that is every
+    /// module of the IOD that lists the attribute at its top level, present or not. A Type 1C
+    /// attribute so forbidden is reported as this, not as [`Rule::TypeOneEmpty`], when it is
+    /// also empty.
+    PresentConditionFalse = 108,
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
     /// tag (PS3.5 §6.2; PS3.6 §6): of an entry with several, such as "US or SS", any one is
@@ -287,6 +302,7 @@ impl Rule {
         Self::UnverifiedModuleCondition,
         Self::NotInIod,
         Self::TypeThreeEmptySequence,
+        Self::PresentConditionFalse,
         Self::VrMismatch,
         Self::VmMismatch,
         Self::LengthNotMultiple,
@@ -333,6 +349,7 @@ impl Rule {
             Self::UnverifiedModuleCondition => "PS3.3 §A.1.3.2",
             Self::NotInIod => "PS3.4 §B.4.1",
             Self::TypeThreeEmptySequence => "PS3.5 §7.4.5",
+            Self::PresentConditionFalse => "PS3.5 §7.4.2, §7.4.4",
             Self::VrMismatch | Self::LengthNotMultiple | Self::ValueTooLong | Self::LegacyForm => {
                 "PS3.5 §6.2"
             }
@@ -365,6 +382,7 @@ impl Rule {
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
             Self::NotInIod => Severity::Info,
             Self::TypeThreeEmptySequence => Severity::Error,
+            Self::PresentConditionFalse => Severity::Error,
             Self::VrMismatch => Severity::Error,
             Self::VmMismatch => Severity::Error,
             Self::LengthNotMultiple => Severity::Error,
@@ -638,6 +656,7 @@ mod tests {
             (Rule::UnverifiedModuleCondition, 105),
             (Rule::NotInIod, 106),
             (Rule::TypeThreeEmptySequence, 107),
+            (Rule::PresentConditionFalse, 108),
             (Rule::VrMismatch, 201),
             (Rule::VmMismatch, 202),
             (Rule::LengthNotMultiple, 203),

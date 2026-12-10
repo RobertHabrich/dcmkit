@@ -35,7 +35,11 @@
 //! has Value USER", "if and only if Value Type (0040,A040) is CODE." (PS3.3 Table C.17-5), and
 //! the like. A Type 1C or 2C attribute whose condition holds is required as Type 1 or 2 (PS3.5
 //! §7.4.2, §7.4.4), and a Conditional module whose condition holds as a Mandatory one (PS3.3
-//! §A.1.3.2); one whose condition does not hold is not. A macro whose condition does not hold
+//! §A.1.3.2); one whose condition does not hold is not. Present where its condition is read and
+//! does not hold, a Type 1C or 2C attribute "shall not be included" (PS3.5 §7.4.2, §7.4.4), an
+//! error, unless the text says it may be present otherwise, states no ban ("Either one or both
+//! of … are required"), or another row of the IOD's modules allows it there; a condition not
+//! known says nothing. A macro whose condition does not hold
 //! is not checked, presence or values, unless it may be present otherwise, when its present
 //! attributes are. An absent conditional attribute or module whose condition is not known is
 //! reported as an unverified condition, of severity info, and so are the absent attributes, but
@@ -50,7 +54,9 @@
 //! checks are those of the rules' documentation.
 //!
 //! An attribute that several modules of the IOD list is reported once, with the strictest
-//! finding: a policy of this validator, not a rule of the standard.
+//! finding: a policy of this validator, not a rule of the standard. A present conditional
+//! attribute is the exception: the most permissive row wins, and it is reported only when every
+//! row forbids it.
 //!
 //! The Value Representation and Value Multiplicity of every data element, nested items included,
 //! against the data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6), whatever the IOD lists and whether

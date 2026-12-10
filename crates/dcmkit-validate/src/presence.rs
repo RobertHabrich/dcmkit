@@ -32,12 +32,32 @@
 //!   holds, [`Rule::TypeOneAbsent`] and [`Rule::TypeTwoAbsent`], as Type 1 and 2 (§7.4.2,
 //!   §7.4.4); it does not, nothing; it is not known, [`Rule::UnverifiedCondition`]. A Type 1C
 //!   present without a value: [`Rule::TypeOneEmpty`], since a Type 1C attribute, when present,
-//!   needs a value (§7.4.2); present otherwise, nothing, whatever the condition gives;
+//!   needs a value (§7.4.2);
+//! - Type 1C and 2C present: where its condition forbids it
+//!   ([`condition::Condition::forbids_presence`]: read, false, and not "May be present
+//!   otherwise", nor of a form that states no ban), [`Rule::PresentConditionFalse`], in the
+//!   place of a [`Rule::TypeOneEmpty`] (§7.4.2, §7.4.4: it "shall not be included"); where it
+//!   holds, is not known or allows it otherwise, nothing. Such an attribute is reported once
+//!   every module is walked, when every row that describes it in that data set or item, of any
+//!   module, forbids it: a Type 1, 2 or 3 row, or a conditional one that does not forbid it,
+//!   allows it. The most permissive row wins, as presence is allowed by any row that allows it;
+//!   the Image Pixel Module's rows of the palette data that yield to the Palette Color Lookup
+//!   Table Module (below) forbid nothing. In a sequence item, the rows are those the walk meets.
+//!   At the top level of the data set, they are the top-level rows (macro inclusions expanded)
+//!   of every module of the IOD, whatever its usage, whether it counts as present or not, and
+//!   whatever the condition of the inclusion a row is under: a policy of this validator, as an
+//!   attribute that a module not otherwise in the data set allows may be all of that module the
+//!   instance holds, as a Source Image Sequence (0008,2112) is of the General Reference Module
+//!   (U). A present attribute of a macro that "May be present otherwise" whose condition does
+//!   not hold (below) is checked by this rule on the same path as one under an inclusion whose
+//!   condition is not known: the tests of the latter cover the former, which has no test of its
+//!   own;
 //! - Type 3: nothing; but for a sequence present without items, which PS3.5 §7.4.5 forbids:
 //!   [`Rule::TypeThreeEmptySequence`], when every row the walk meets that describes the sequence
-//!   in that data set or item, of any module, is Type 3. A Type 2 or 2C row allows it, and a
-//!   Type 1 or 1C row makes it a [`Rule::TypeOneEmpty`]. Such a sequence is reported once every
-//!   module is walked.
+//!   in that data set or item, of any module, is Type 3 or forbids it (above). A Type 2 or 2C
+//!   row allows it, and a Type 1 or 1C row makes it a [`Rule::TypeOneEmpty`]. Such a sequence is
+//!   reported once every module is walked, unless every row forbids it, a
+//!   [`Rule::PresentConditionFalse`].
 //!
 //! A standard attribute at the top level of the data set that no module of the IOD lists at its
 //! top level, macro inclusions expanded and repeating groups matched in any group of their
@@ -65,7 +85,9 @@
 //!
 //! Of nested conditional inclusions, one whose condition does not hold skips what it includes;
 //! otherwise one whose condition is not known makes what it includes uncertain. Under such an
-//! inclusion, a Type 1C or 2C attribute whose own condition does not hold is not reported. A
+//! inclusion, a Type 1C or 2C attribute whose own condition does not hold is not reported when
+//! it is absent, and is a [`Rule::PresentConditionFalse`] when it is present, as in a macro that
+//! may be present otherwise: present attributes there are checked as any other. A
 //! content item of a Structured Report is so checked against the Document Content Macro (PS3.3
 //! Table C.17-5) when it is by-value, and against the macro of its Value Type (0040,A040) alone.
 //!
@@ -73,7 +95,9 @@
 //! or one sequence whose items two modules describe) is reported once per path. That is a policy
 //! of this validator, not a rule of the standard: the strictest finding wins (the most serious,
 //! and of equal severities the rule with the lowest number, Type 1 before Type 2), in the place
-//! of the first finding about the attribute.
+//! of the first finding about the attribute. A present conditional attribute is the exception
+//! (above): it is a [`Rule::PresentConditionFalse`] only when every row forbids it, the most
+//! permissive row winning.
 //!
 //! The walk checks the values of the attributes it meets against their rows' Enumerated Values and
 //! Defined Terms too ([`enumerated`](crate::enumerated), REQ-VAL-0006), once the walk of the module
@@ -169,6 +193,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
     let is_top_level = |tag| listed.contains_key(&tag);
     let mut levels = HashMap::new();
     let mut empty = EmptySequences::default();
+    let mut present = PresentAttributes::default();
     for row in iod.modules {
         if found.is_truncated() {
             return;
@@ -189,6 +214,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                         item: None,
                         frame: None,
                         row: None,
+                        forbidding: false,
                     };
                     match truth(condition, &context) {
                         (Truth::True, _) => required_by = Some(condition),
@@ -228,6 +254,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                 modules: &modules,
                 levels: &mut levels,
                 empty: &mut empty,
+                present: &mut present,
                 items: Vec::new(),
                 pending: Vec::new(),
             };
@@ -242,7 +269,8 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             walk.flush_values();
         }
     }
-    empty.report(found);
+    let forbidden = present.report(found);
+    empty.report(found, &forbidden);
     outside(dataset, iod, &listed, found);
 }
 
@@ -261,32 +289,36 @@ struct EmptySequences {
 struct EmptySequence {
     key: AttributeKey,
     tag: Tag,
-    /// The module and row of the first row met.
-    module: &'static Module,
-    attribute: &'static Attribute,
+    /// The module and row of the first Type 3 row met, if any.
+    row: Option<(&'static Module, &'static Attribute)>,
     path: Vec<PathStep>,
-    /// Whether every row met that describes it is Type 3.
+    /// Whether every row met that describes it is Type 3, or forbids it
+    /// ([`Rule::PresentConditionFalse`]).
     all_type_three: bool,
 }
 
 impl EmptySequences {
-    /// Reports the sequences all of whose rows met are Type 3 (PS3.5 §7.4.5).
-    fn report(self, found: &mut Collector<'_>) {
+    /// Reports the sequences all of whose rows met are Type 3 (PS3.5 §7.4.5), or forbid them,
+    /// but for those `forbidden`, reported as [`Rule::PresentConditionFalse`]: there at all,
+    /// whatever their items.
+    fn report(self, found: &mut Collector<'_>, forbidden: &HashSet<AttributeKey>) {
         for sequence in self.list {
             if found.is_truncated() {
                 return;
             }
-            if !sequence.all_type_three {
+            if !sequence.all_type_three || forbidden.contains(&sequence.key) {
                 continue;
             }
             let EmptySequence {
                 key,
                 tag,
-                module,
-                attribute,
+                row: Some((module, attribute)),
                 path,
                 ..
-            } = sequence;
+            } = sequence
+            else {
+                continue;
+            };
             found.attribute(
                 key,
                 Rule::TypeThreeEmptySequence,
@@ -303,6 +335,80 @@ impl EmptySequences {
                 || path.into_iter().collect(),
             );
         }
+    }
+}
+
+/// The present attributes the walk met that a row forbids, to report as
+/// [`Rule::PresentConditionFalse`] once every module is walked: only then is it known whether
+/// every row that describes one at its level forbids it.
+#[derive(Default)]
+struct PresentAttributes {
+    /// The attributes a row forbids, in the order first met.
+    list: Vec<Forbidden>,
+    /// By the address of the data set or item an attribute is in, and its tag: the index in
+    /// `list` of the attribute while every row met forbids it, `None` once a row allows it.
+    /// Noted only of an attribute a row forbids, or that a conditional row of some table
+    /// describes ([`may_be_forbidden`]): no row can forbid any other.
+    by_place: HashMap<(usize, Tag), Option<usize>>,
+}
+
+/// A present attribute that the first row met that describes it forbids.
+struct Forbidden {
+    key: AttributeKey,
+    tag: Tag,
+    /// The module and row of the first row met that forbids it.
+    module: &'static Module,
+    attribute: &'static Attribute,
+    path: Vec<PathStep>,
+    /// Whether a row met allows it.
+    allowed: bool,
+}
+
+impl PresentAttributes {
+    /// Reports the attributes every row met forbids (PS3.5 §7.4.2, §7.4.4), and gives their
+    /// keys.
+    fn report(self, found: &mut Collector<'_>) -> HashSet<AttributeKey> {
+        let mut reported = HashSet::new();
+        for forbidden in self.list {
+            if found.is_truncated() {
+                break;
+            }
+            if forbidden.allowed {
+                continue;
+            }
+            let Forbidden {
+                key,
+                tag,
+                module,
+                attribute,
+                path,
+                ..
+            } = forbidden;
+            reported.insert(key);
+            found.attribute(
+                key,
+                Rule::PresentConditionFalse,
+                module,
+                || {
+                    let (clause, kind) = if attribute.kind == AttributeType::OneC {
+                        ("§7.4.2", "1C")
+                    } else {
+                        ("§7.4.4", "2C")
+                    };
+                    format!(
+                        "{}, Type {} in the {}, is present, but its condition does not hold: {}; \
+                         a Type {kind} attribute whose condition is not met shall not be \
+                         included (PS3.5 {clause})",
+                        describe(tag),
+                        attribute.kind,
+                        module.name,
+                        attribute.condition.unwrap_or_default()
+                    )
+                },
+                || path.into_iter().collect(),
+            );
+        }
+        reported
     }
 }
 
@@ -427,6 +533,8 @@ struct Walk<'f, 'd, 'a, 'c> {
     levels: &'f mut HashMap<(usize, usize), HashSet<Tag>>,
     /// The present sequences without items met, of every module walked.
     empty: &'f mut EmptySequences,
+    /// The present attributes met, of every module walked, and the rows that forbid them.
+    present: &'f mut PresentAttributes,
     /// The items the walk is in, outermost first: the sequence's tag, the item's index, the
     /// sequence's items, which the walk of each of its items shares, and the item's number in the
     /// collector once a finding, or a sequence without items, needed it.
@@ -514,6 +622,38 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         level: Option<&'static [Entry]>,
         row: Option<Tag>,
     ) -> (Truth, bool) {
+        self.in_context(dataset, level, row, |context| truth(condition, context))
+    }
+
+    /// Whether `condition`, of the attribute `row` present in `dataset`, the data set or item of
+    /// the level `level`, forbids it there ([`condition::Condition::forbids_presence`], PS3.5
+    /// §7.4.2, §7.4.4): only where the condition is read and says so; never where it is not
+    /// read, which says nothing.
+    fn forbids(
+        &mut self,
+        condition: &str,
+        dataset: &Dataset<'_>,
+        level: Option<&'static [Entry]>,
+        row: Tag,
+    ) -> bool {
+        let Some(read) = condition::read(condition) else {
+            return false;
+        };
+        self.in_context(dataset, level, Some(row), |context| {
+            read.forbids_presence(context) == Truth::True
+        })
+    }
+
+    /// What `evaluate` gives in the context of a condition on `dataset`, the data set or item of
+    /// the level `level` (`None`: the top level), of the attribute `row` (`None` for an
+    /// inclusion's): see [`Walk::truth`].
+    fn in_context<R>(
+        &mut self,
+        dataset: &Dataset<'_>,
+        level: Option<&'static [Entry]>,
+        row: Option<Tag>,
+        evaluate: impl FnOnce(&Context<'_, '_>) -> R,
+    ) -> R {
         let listed = self.listed;
         let is_top_level = |tag| listed.contains_key(&tag);
         // The walk is in the item that `dataset` is when it has a level of rows.
@@ -553,8 +693,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             item,
             frame,
             row,
+            forbidding: false,
         };
-        truth(condition, &context)
+        evaluate(&context)
     }
 
     /// Whether `tag`, a row of the Image Pixel Module at the top level, is one of the Palette
@@ -575,7 +716,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// unverified condition. Under an inclusion whose condition is not known (`scope.uncertain`),
     /// an absent attribute is an unverified condition whatever its type, but for Type 3 and a
     /// conditional one whose own condition does not hold; in an optional macro
-    /// (`scope.optional`), an absent attribute is no finding. Present, it is checked as any other.
+    /// (`scope.optional`), an absent attribute is no finding. Present, it is checked as any other:
+    /// a Type 1C or 2C one whose own condition forbids it ([`Walk::forbids`]) is noted, to be
+    /// reported if no other row allows it ([`Walk::present`]).
     fn attribute(&mut self, attribute: &'static Attribute, dataset: &'d Dataset<'a>, scope: Scope) {
         let tag = in_group(attribute.tag, scope.delta);
         let element = dataset.get(tag);
@@ -592,6 +735,19 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             }
             _ => Truth::Unknown,
         };
+        // Present, a Type 1C or 2C attribute whose condition forbids it here; the Palette Color
+        // Lookup Table Module's rows of the palette data take precedence over the Image Pixel
+        // Module's, which so forbid nothing.
+        let forbidden = match (
+            element,
+            attribute.kind.is_conditional(),
+            attribute.condition,
+        ) {
+            (Some(_), true, Some(condition)) if !self.yields_to_palette_module(tag) => {
+                self.forbids(condition, dataset, scope.level, attribute.tag)
+            }
+            _ => false,
+        };
         let rule = match (attribute.kind, element) {
             (_, None) if scope.optional => None,
             (AttributeType::OneC | AttributeType::TwoC, None) if own == Truth::False => None,
@@ -607,7 +763,11 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
                 AttributeType::One | AttributeType::OneC | AttributeType::Two | AttributeType::TwoC,
                 None,
             ) => Some(Rule::UnverifiedCondition),
-            (AttributeType::One | AttributeType::OneC, Some(element)) if is_empty(element) => {
+            // A Type 1C attribute its condition forbids is reported for being there at all
+            // (`Rule::PresentConditionFalse`), unless another row allows it.
+            (AttributeType::One | AttributeType::OneC, Some(element))
+                if !forbidden && is_empty(element) =>
+            {
                 Some(Rule::TypeOneEmpty)
             }
             _ => None,
@@ -638,9 +798,10 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         }
 
         if let Some(element) = element {
+            self.present(attribute, dataset, tag, forbidden);
             self.values(attribute, tag, element, scope.from, uncertain.is_some());
             if element.items().is_some_and(<[_]>::is_empty) {
-                self.empty_sequence(attribute, tag);
+                self.empty_sequence(attribute, tag, forbidden);
             }
         }
 
@@ -674,9 +835,12 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// Notes the sequence `tag`, present without items, that the row `attribute` describes, to
     /// report once every module is walked if every row met that describes it is Type 3
     /// ([`EmptySequences::report`]).
-    fn empty_sequence(&mut self, attribute: &'static Attribute, tag: Tag) {
+    /// A row that forbids the sequence (`forbidden`, [`Rule::PresentConditionFalse`]) allows no
+    /// empty one either, and counts as Type 3 here.
+    fn empty_sequence(&mut self, attribute: &'static Attribute, tag: Tag, forbidden: bool) {
         let key = (self.item_number(), tag);
-        let type_three = attribute.kind == AttributeType::Three;
+        let type_three = forbidden || attribute.kind == AttributeType::Three;
+        let row = (attribute.kind == AttributeType::Three).then_some((self.module, attribute));
         let empty = &mut *self.empty;
         if let Some(sequence) = empty
             .by_key
@@ -684,6 +848,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             .and_then(|&index| empty.list.get_mut(index))
         {
             sequence.all_type_three &= type_three;
+            sequence.row = sequence.row.or(row);
             return;
         }
         let path = self
@@ -696,11 +861,92 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         empty.list.push(EmptySequence {
             key,
             tag,
-            module: self.module,
-            attribute,
+            row,
             path,
             all_type_three: type_three,
         });
+    }
+
+    /// Notes the attribute `tag`, present in `dataset`, that the row `attribute` describes, and
+    /// whether the row forbids it there (`forbidden`, [`Walk::forbids`]), to report once every
+    /// module is walked if every row that describes it at its level forbids it
+    /// ([`PresentAttributes::report`]).
+    ///
+    /// A row that allows it is noted only where a row met before forbids it, or a conditional
+    /// row of some table describes it ([`may_be_forbidden`]): of an attribute no row can forbid,
+    /// nothing is noted. At the top level of the data set, every module of the IOD may allow it
+    /// ([`Walk::allowed_at_top_level`]), whether the walk visits the module or not.
+    fn present(
+        &mut self,
+        attribute: &'static Attribute,
+        dataset: &Dataset<'_>,
+        tag: Tag,
+        forbidden: bool,
+    ) {
+        let place = (std::ptr::from_ref(dataset).addr(), tag);
+        if !forbidden {
+            if may_be_forbidden(attribute.tag) {
+                let present = &mut *self.present;
+                if let Some(Some(index)) = present.by_place.insert(place, None)
+                    && let Some(forbidden) = present.list.get_mut(index)
+                {
+                    forbidden.allowed = true;
+                }
+            }
+            return;
+        }
+        // Allowed by a row met before, or noted already.
+        if self.present.by_place.contains_key(&place) {
+            return;
+        }
+        if self.items.is_empty() && self.allowed_at_top_level(tag) {
+            self.present.by_place.insert(place, None);
+            return;
+        }
+        let key = (self.item_number(), tag);
+        let present = &mut *self.present;
+        let path = self
+            .items
+            .iter()
+            .map(|&(sequence, index, _, _)| PathStep::item(sequence, index))
+            .chain(std::iter::once(PathStep::element(tag)))
+            .collect();
+        present.by_place.insert(place, Some(present.list.len()));
+        present.list.push(Forbidden {
+            key,
+            tag,
+            module: self.module,
+            attribute,
+            path,
+            allowed: false,
+        });
+    }
+
+    /// Whether a row at the top level of a module of the IOD allows the attribute `tag` at the top
+    /// level of the data set, macro inclusions expanded, whatever the module's usage and whether
+    /// it counts as present: a Type 1, 2 or 3 row, or a Type 1C or 2C one whose condition does not
+    /// forbid it there ([`Walk::forbids`]; the Image Pixel Module's rows of the palette data that
+    /// yield to the Palette Color Lookup Table Module forbid nothing). A policy of this validator:
+    /// the module of a row that allows the attribute may be the one it is there for, though the
+    /// data set holds nothing else of it.
+    fn allowed_at_top_level(&mut self, tag: Tag) -> bool {
+        let iod = self.modules.iod;
+        let root = self.root;
+        let palette = PALETTE_DATA.contains(&tag)
+            && self.modules.present(ModuleRef::Section(PALETTE_MODULE)) == Truth::True;
+        for row in iod.modules {
+            for attribute in top_level_attributes(row.module).filter(|row| row.matches(tag)) {
+                let allows = match (attribute.kind.is_conditional(), attribute.condition) {
+                    (true, Some(_)) if palette && row.module.section == IMAGE_PIXEL_MODULE => true,
+                    (true, Some(condition)) => !self.forbids(condition, root, None, attribute.tag),
+                    _ => true,
+                };
+                if allows {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Keeps `element`, the attribute `attribute` at `tag`, a row of the macro `from` or of the
@@ -1136,6 +1382,51 @@ fn top_level(module: &'static Module) -> impl Iterator<Item = Tag> {
     top_level_attributes(module).map(|attribute| attribute.tag)
 }
 
+/// Whether a Type 1C or 2C row with a condition, of any table of the IODs, describes the
+/// attribute `tag` (a repeating-group attribute by its tag as the tables list it): a row of a
+/// module or macro, of the items of a sequence, or of a macro a value selects. Only such an
+/// attribute can a row forbid ([`Walk::present`]). The tables are read once.
+fn may_be_forbidden(tag: Tag) -> bool {
+    static TAGS: OnceLock<HashSet<Tag>> = OnceLock::new();
+    TAGS.get_or_init(|| {
+        let mut tags = HashSet::new();
+        let mut seen = HashSet::new();
+        for iod in dcmkit_iod::iods() {
+            for row in iod.modules {
+                conditional_rows(row.module.entries, &mut seen, &mut tags);
+            }
+        }
+        tags
+    })
+    .contains(&tag)
+}
+
+/// Adds to `tags` the tags of the Type 1C and 2C rows with a condition of the table `entries`,
+/// its inclusions, items and selections included: each table once, `seen` holding the addresses
+/// of those read, so that a macro that includes itself ends.
+fn conditional_rows(entries: &'static [Entry], seen: &mut HashSet<usize>, tags: &mut HashSet<Tag>) {
+    if entries.is_empty() || !seen.insert(entries.as_ptr().addr()) {
+        return;
+    }
+    for entry in entries {
+        match entry {
+            Entry::Attribute(attribute) => {
+                if attribute.kind.is_conditional() && attribute.condition.is_some() {
+                    tags.insert(attribute.tag);
+                }
+                conditional_rows(attribute.items, seen, tags);
+            }
+            Entry::Include(inclusion) => conditional_rows(inclusion.table.entries, seen, tags),
+            Entry::Select(selection) => {
+                for case in selection.cases {
+                    conditional_rows(case.table.entries, seen, tags);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The attributes at the top level of `module`, macro inclusions expanded.
 fn top_level_attributes(module: &'static Module) -> impl Iterator<Item = &'static Attribute> {
     module
@@ -1202,6 +1493,7 @@ mod tests {
             item: None,
             frame: None,
             row: None,
+            forbidding: false,
         };
         truth(condition, &context)
     }

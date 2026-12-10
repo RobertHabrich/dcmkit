@@ -753,12 +753,14 @@ fn an_attribute_that_changes_during_the_beam_is_required_at_every_control_point(
     assert_eq!(rules_at(&changed, &path(2)), none);
 
     // 180, absent, 180 (or 180.0): the same angle, no change; a vendor that repeats a constant
-    // value states no change.
+    // value states no change, and the value repeated is one the condition does not allow
+    // (PS3.5 §7.4.2: "shall not be included").
     for last in [&b"180"[..], b"180.0"] {
         let constant = gantry(&[Some(b"180"), None, Some(last)]);
-        for index in 0..3 {
+        for index in 0..2 {
             assert_eq!(rules_at(&constant, &path(index)), none, "{index}");
         }
+        assert_eq!(rules_at(&constant, &path(2)), [Rule::PresentConditionFalse]);
     }
 
     // The static beam of §C.8.8.14.5: the angle at Control Point 0 alone.
@@ -813,11 +815,12 @@ fn a_table_top_angle_is_required_where_the_beams_control_points_state_it() {
     assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeOneAbsent]);
     assert_eq!(rules_at(&changed, &path(2)), none);
 
-    // The same angle repeated: the beam does not change it.
+    // The same angle repeated: the beam does not change it, and the repeated one is not allowed.
     let repeated = pitched_plan(&[Some(0.0), None, Some(0.0)]);
-    for index in 0..3 {
+    for index in 0..2 {
         assert_eq!(rules_at(&repeated, &path(index)), none, "{index}");
     }
+    assert_eq!(rules_at(&repeated, &path(2)), [Rule::PresentConditionFalse]);
 
     // At the first control point alone: the device requires it, and it does not change.
     let constant = pitched_plan(&[Some(0.0), None, None]);
@@ -880,11 +883,17 @@ fn a_table_top_angle_is_required_where_the_delivered_control_points_state_it() {
         assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeOneAbsent], "{tag}");
         assert_eq!(rules_at(&changed, &path(2)), none, "{tag}");
 
-        // The same angle repeated: the beam does not change it.
+        // The same angle repeated: the beam does not change it, and the repeated one is not
+        // allowed.
         let repeated = delivered_record(tag, &[Some(5.0), None, Some(5.0)]);
-        for index in 0..3 {
+        for index in 0..2 {
             assert_eq!(rules_at(&repeated, &path(index)), none, "{tag} {index}");
         }
+        assert_eq!(
+            rules_at(&repeated, &path(2)),
+            [Rule::PresentConditionFalse],
+            "{tag}"
+        );
 
         // At the first control point alone: the device requires it, and it does not change.
         let constant = delivered_record(tag, &[Some(0.0), None, None]);
@@ -939,9 +948,10 @@ fn a_table_top_angle_of_an_ion_beam_is_required_where_its_control_points_change_
     assert_eq!(rules_at(&changed, &path(1)), [Rule::TypeTwoAbsent]);
 
     let repeated = ion_plan(&[Some(5.0), None, Some(5.0)]);
-    for index in 0..3 {
+    for index in 0..2 {
         assert_eq!(rules_at(&repeated, &path(index)), none, "{index}");
     }
+    assert_eq!(rules_at(&repeated, &path(2)), [Rule::PresentConditionFalse]);
 
     // The first item requires it.
     let late = ion_plan(&[None, Some(5.0), None]);
