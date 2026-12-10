@@ -209,11 +209,13 @@ elsewhere cannot copy local files such as keys into the file written. Other sche
 presence of attributes by type, the VR, VM and format of each value, and the Enumerated Values
 and Defined Terms of the IOD's modules. It prints per file the findings by rule, severity and tag
 path, or with `--format json` one JSON array of the reports, and exits with 1 when any finding is
-an error or a file cannot be read:
+an error or a file cannot be read. `--private-dictionary FILE` checks private data elements too,
+against a private dictionary in DCMTK's `.dic` format:
 
 ```bash
 cargo run -p dcmkit-cli -- validate path/to/file.dcm
 cargo run -p dcmkit-cli -- validate --format json --max-findings 100 a.dcm b.dcm
+cargo run -p dcmkit-cli -- validate --private-dictionary vendor.dic path/to/file.dcm
 ```
 
 ## Reading metadata without the bulk values

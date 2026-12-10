@@ -1,5 +1,5 @@
 //! The `dcmkit validate` command: the text and JSON outputs, the exit status, files that cannot
-//! be read, `--max-findings`, and usage errors.
+//! be read, `--max-findings`, `--private-dictionary`, and usage errors.
 //!
 //! The reports themselves are the library's (`dcmkit_validate`, tested there); these tests check
 //! that the command prints them as it promises.
@@ -421,7 +421,8 @@ fn max_findings_cuts_each_report_short() {
 #[test]
 fn usage_errors_exit_with_status_2() {
     // Covers: REQ-TOOL-0004
-    let usage = "usage: dcmkit validate [--format text|json] [--max-findings N] <file>...";
+    let usage = "usage: dcmkit validate [--format text|json] [--max-findings N]\n                      \
+                 [--private-dictionary FILE]... <file>...";
     for (args, message) in [
         (&[][..], "dcmkit validate: no file given\n"),
         (&["--format", "json"], "dcmkit validate: no file given\n"),
@@ -457,7 +458,36 @@ fn usage_errors_exit_with_status_2() {
             &["x.dcm", "--max-findings"],
             "dcmkit validate: --max-findings needs a positive integer\n",
         ),
-        // Unknown options are found before any file is read.
+        (
+            &["x.dcm", "--private-dictionary"],
+            "dcmkit validate: --private-dictionary needs a file\n",
+        ),
+        (
+            &["--private-dictionary=", "x.dcm"],
+            "dcmkit validate: --private-dictionary needs a file\n",
+        ),
+        (
+            &["--private-dictionary", "", "x.dcm"],
+            "dcmkit validate: --private-dictionary needs a file\n",
+        ),
+        (
+            &["--private-dictionaries=a.dic", "x.dcm"],
+            "dcmkit validate: unknown option --private-dictionaries=a.dic\n",
+        ),
+        // Unknown options and usage errors are found before any dictionary or file is read.
+        (
+            &[
+                "--private-dictionary",
+                "missing.dic",
+                "--frobnicate",
+                "x.dcm",
+            ],
+            "dcmkit validate: unknown option --frobnicate\n",
+        ),
+        (
+            &["--private-dictionary", "missing.dic"],
+            "dcmkit validate: no file given\n",
+        ),
         (
             &["--iod", "x.dcm"],
             "dcmkit validate: unknown option --iod\n",
@@ -483,4 +513,172 @@ fn usage_errors_exit_with_status_2() {
     assert!(stdout.contains("--format json"), "{stdout}");
     assert!(stdout.contains("--max-findings N"), "{stdout}");
     assert!(stdout.contains("Exit status"), "{stdout}");
+    assert!(stdout.contains("--private-dictionary FILE"), "{stdout}");
+}
+
+/// Writes `text`, a private dictionary in DCMTK's format, to `name` in the tests' scratch
+/// directory.
+fn dictionary(name: &str, text: &[u8]) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, text).expect("writes the fixture");
+    path
+}
+
+/// The private dictionary of the made-up creator `ACME 1.0`: offset 01 of group 0009 is US with
+/// VM 1, offset 02 LO with VM 1; and a public entry, which is skipped.
+const ACME: &[u8] = b"# A made-up vendor\r\n\
+    (0009,\"ACME 1.0\",01)\tUS\tAcmeCount\t1\tPrivateTag\r\n\
+    (0009,\"ACME 1.0\",02)\tLO\tAcmeName\t1\tPrivateTag\r\n\
+    (0008,0020)\tDA\tStudyDate\t1\tDICOM\r\n";
+
+/// [`valid_pdf`] with a block of group 0009 reserved by `ACME 1.0`, in which (0009,1001) is SS
+/// and (0009,1002) has two values: both wrong by [`ACME`].
+fn pdf_with_private_elements() -> Dataset<'static> {
+    let mut dataset = valid_pdf();
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x0010),
+        Vr::Lo,
+        &b"ACME 1.0"[..],
+    ));
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x1001),
+        Vr::Ss,
+        &[1, 0][..],
+    ));
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x1002),
+        Vr::Lo,
+        &b"A\\B "[..],
+    ));
+    dataset
+}
+
+#[test]
+fn a_private_dictionary_checks_the_private_elements_it_describes() {
+    // Covers: REQ-TOOL-0009
+    let path = part10(
+        "dcmkit-validate-cli-private-dictionary.dcm",
+        pdf_with_private_elements(),
+    );
+    let acme = dictionary("dcmkit-validate-cli-acme.dic", ACME);
+
+    let without = validate(&[path.as_os_str()]);
+    assert_eq!(without.status.code(), Some(0), "{without:?}");
+    let stdout = text(&without.stdout);
+    assert!(!stdout.contains("(0009,"), "{stdout}");
+
+    let with = validate(&[
+        "--private-dictionary".as_ref(),
+        acme.as_os_str(),
+        path.as_os_str(),
+    ]);
+    assert_eq!(with.status.code(), Some(1), "{with:?}");
+    assert!(with.stderr.is_empty(), "{}", text(&with.stderr));
+    let stdout = text(&with.stdout);
+    assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");
+    assert!(stdout.contains("\n  V0202 error (0009,1002): "), "{stdout}");
+    assert!(stdout.contains("AcmeCount"), "{stdout}");
+}
+
+#[test]
+fn private_dictionaries_are_merged_in_order_the_later_winning() {
+    // Covers: REQ-TOOL-0009
+    let path = part10(
+        "dcmkit-validate-cli-private-merged.dcm",
+        pdf_with_private_elements(),
+    );
+    let acme = dictionary("dcmkit-validate-cli-acme-merged.dic", ACME);
+    let fix = dictionary(
+        "dcmkit-validate-cli-acme-fix.dic",
+        b"(0009,\"ACME 1.0\",01)\tSS\tAcmeCount\t1\tPrivateTag\n",
+    );
+    let acme_option = format!("--private-dictionary={}", acme.display());
+    let fix_option = format!("--private-dictionary={}", fix.display());
+
+    let output = validate(&[
+        acme_option.as_ref(),
+        "--format".as_ref(),
+        "json".as_ref(),
+        "--private-dictionary".as_ref(),
+        fix.as_os_str(),
+        path.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let json: Value = serde_json::from_str(&text(&output.stdout)).expect("JSON");
+    let private: Vec<(&str, &str)> = json[0]["report"]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|finding| {
+            finding["path"]
+                .as_str()
+                .is_some_and(|path| path.starts_with("(0009,"))
+        })
+        .map(|finding| {
+            (
+                finding["rule"].as_str().expect("a rule"),
+                finding["path"].as_str().expect("a path"),
+            )
+        })
+        .collect();
+    assert_eq!(private, [("V0202", "(0009,1002)")]);
+
+    // In the other order, the SS of the first file loses to the US of the second.
+    let output = validate(&[fix_option.as_ref(), acme_option.as_ref(), path.as_os_str()]);
+    let stdout = text(&output.stdout);
+    assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");
+}
+
+#[test]
+fn a_private_dictionary_that_cannot_be_read_is_an_error_naming_it() {
+    // Covers: REQ-TOOL-0009
+    let path = part10("dcmkit-validate-cli-private-bad.dcm", valid_pdf());
+    let acme = dictionary("dcmkit-validate-cli-acme-ok.dic", ACME);
+    let malformed = dictionary(
+        "dcmkit-validate-cli-malformed.dic",
+        b"# fine\n(0009,\"ACME 1.0\",01)\tUS\tAcmeCount\t1\n\
+          (0009,\"ACME 1.0\",02)\tQQ\tAcmeName\t1\n",
+    );
+    let not_utf8 = dictionary(
+        "dcmkit-validate-cli-latin1.dic",
+        b"#\n#\n(0009,\"ACME \xe9\",01)\tUS\tAcmeCount\t1\n",
+    );
+    let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-none.dic");
+    for (dictionary, message) in [
+        (
+            &malformed,
+            format!(
+                "dcmkit validate: private dictionary {}: line 3: unknown VR \"QQ\"\n",
+                malformed.display()
+            ),
+        ),
+        (
+            &not_utf8,
+            format!(
+                "dcmkit validate: private dictionary {}: line 3: not UTF-8 text\n",
+                not_utf8.display()
+            ),
+        ),
+        (
+            &missing,
+            format!(
+                "dcmkit validate: private dictionary {}: cannot read: ",
+                missing.display()
+            ),
+        ),
+    ] {
+        // A good dictionary before the bad one: the error is the bad one's.
+        let output = validate(&[
+            "--private-dictionary".as_ref(),
+            acme.as_os_str(),
+            "--private-dictionary".as_ref(),
+            dictionary.as_os_str(),
+            path.as_os_str(),
+        ]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = text(&output.stderr);
+        assert!(stderr.starts_with(&message), "{stderr}");
+        assert!(!stderr.contains("usage:"), "{stderr}");
+    }
 }

@@ -5,13 +5,14 @@ SOP Class and prints what it finds. It is the library's validation, `dcmkit::val
 the [Validation](validation.md) chapter describes the checks, the rules and their severities.
 
 ```text
-dcmkit validate [--format text|json] [--max-findings N] <file>...
+dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]... <file>...
 ```
 
 ```bash
 cargo run -p dcmkit-cli -- validate path/to/file.dcm
 cargo run -p dcmkit-cli -- validate --format json a.dcm b.dcm
 cargo run -p dcmkit-cli -- validate --max-findings 100 path/to/file.dcm
+cargo run -p dcmkit-cli -- validate --private-dictionary vendor.dic path/to/file.dcm
 ```
 
 Each file is read as `dcmkit dump` reads it: a Part-10 file in any supported transfer syntax, or
@@ -70,6 +71,39 @@ after 10000 findings", when the file has more; the validation of that file stops
 `--max-findings N`, a positive integer, sets another bound: a report cut short holds N findings
 and then the `V0003` warning, "report truncated after N findings".
 
+## Private dictionaries
+
+Private data elements (PS3.5 §7.8) are not in the standard's dictionary, so their VR and VM are
+not checked by default. `--private-dictionary FILE` reads a private dictionary, and the VR and VM
+of the private data elements it describes are then checked as those of standard ones are, with
+the rules `V0201` to `V0204` (see [Validation](validation.md)). Each element is found through the
+Private Creator that reserves its block (PS3.5 §7.8.1).
+
+The file is in DCMTK's data dictionary format, the `.dic` files of that toolkit, an interchange
+format rather than the standard's: a line per element of tab-separated fields Tag, VR, Name, VM
+and an optional Version, and comment lines starting with `#`. A Tag names the creator, as in
+`(0009,"ACME 1.0",01)` — the element at offset `01` of whichever block `ACME 1.0` reserves in
+group 0009 — or `(0009,"ACME 1.0",1101)` — the element (0009,1101) alone. Lines of public data
+elements, without a creator, are skipped, so a dictionary that mixes both can be given as it is.
+`dcmkit::dictionary::DicPrivateDictionary` describes the format in full: the ranges of groups and
+elements, and DCMTK's pseudo-VRs such as `xs` (US or SS) and `ox` (OB or OW).
+
+```text
+# Tag	VR	Name	VM	Version
+(0009,"ACME 1.0",01)	US	AcmeCount	1	PrivateTag
+(0009,"ACME 1.0",02)	LO	AcmeName	1-n	PrivateTag
+```
+
+The option may be given more than once: the files are read in the order given into one
+dictionary, an entry of a later file replacing that of an earlier one for the same element, so
+that a file of corrections can follow a vendor's dictionary. A dictionary that cannot be read, or
+holds a line that is no comment and no entry of the format, stops the command before any file is
+validated, with exit status 2 and a message naming the file and the line:
+
+```text
+dcmkit validate: private dictionary vendor.dic: line 12: unknown VR "QQ"
+```
+
 ## Files that cannot be read
 
 A file that cannot be read, because it is not there or is no DICOM data the library reads, is
@@ -82,6 +116,6 @@ reported, and the remaining files are validated still: with the text output as a
 |--------|------|
 | 0 | every file was read, and no finding is an error; warnings and info do not count |
 | 1 | a finding of some file is an error, or some file could not be read |
-| 2 | a usage error: no file, an unknown option, a `--format` other than `text` or `json`, a `--max-findings` that is no positive integer |
+| 2 | a usage error: no file, an unknown option, a `--format` other than `text` or `json`, a `--max-findings` that is no positive integer, a `--private-dictionary` without a file; or a private dictionary that cannot be read |
 
 A script can so gate on the exit status alone, and read the JSON for the details.
