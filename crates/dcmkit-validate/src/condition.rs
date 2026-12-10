@@ -412,6 +412,48 @@
 //!   (300A,03A8)), outside an item, on another row or where the row is not known, it is unknown.
 //!   The Ion tables' rows of the four attributes (Tables C.8.8.25-1 and C.8.8.26-1) are of the
 //!   form of the other control point rows ([Items and frames](#items-and-frames)).
+//!
+//! # Presence where a condition does not hold
+//! A Type 1C or 2C attribute whose condition is not met "shall not be included in the Data Set
+//! unless it is specified that they may be present otherwise" (PS3.5 §7.4.2, §7.4.4). For an
+//! attribute that is present, [`Condition::forbids_presence`] says whether its condition so
+//! forbids it, on the data set or item it is in, its row known ([`Context::row`]):
+//! - a text not read gives unknown, never a ban: "Maybe be present otherwise" (a typo of the
+//!   tables) or "Otherwise may be present if …" is no form above, and so no text that says the
+//!   attribute shall not be there;
+//! - a text that says it "May be present otherwise" ([The forms read](#the-forms-read)) never
+//!   forbids it, whatever the clauses give;
+//! - of the [conditions of other words](#conditions-of-other-words), "Either one or both of …
+//!   are required" allows both, so forbids none; "May be present if …" states no requirement,
+//!   so no ban; "Mutually exclusive with `<Name> (gggg,eeee)`" forbids it where the other is
+//!   present, the two then being there together;
+//! - of the [conditions read by their text](#the-conditions-read-by-their-text), the four
+//!   attributes that say which instance a Directory Record references are each one that it
+//!   references by itself: present, none is forbidden; Referenced Related General SOP Class UID
+//!   in File (0004,151A) is, where the record references no instance. The device conditions of
+//!   Table Top Pitch and Roll, and the texts of the first item or a change during the beam
+//!   ([Items and frames](#items-and-frames)), forbid the attribute in a subsequent control
+//!   point where the values the items state of it do not change: a value repeated unchanged
+//!   there is one the standard does not require, so one it does not allow. The values compared
+//!   include the item's own, which so cannot make the condition false by being there: a change
+//!   needs two values that differ. Where the first item does not state the attribute, what the
+//!   beam starts with is not known, nor so whether it changes: unknown, whatever the subsequent
+//!   items state (the first item's absence is reported apart). The first item is the one the
+//!   condition names: the first of the sequence, or Control Point 0, the item whose Referenced
+//!   Control Point Index (300C,00F0) is 0; where no item is known to be Control Point 0, unknown;
+//! - any other text read forbids the attribute where its condition is false: the condition of
+//!   Inversion Time (0018,0082), "Required if Scanning Sequence (0018,0020) has Values of IR.",
+//!   with a Scanning Sequence of SE alone, PS3.5 §7.4.4's own example.
+//!
+//! The condition is evaluated as for a requirement, but for one thing ([`Context::forbidding`]):
+//! a test of the values of an attribute present without a value (zero length; a sequence of no
+//! items) gives unknown, not false. A Type 2 attribute of zero length has a value that "is
+//! unknown" (PS3.5 §7.4.3), and a Type 1 one left empty a value that is missing: either may be
+//! the value the condition needs. Required of an attribute, such a test is false, as an empty
+//! Scanning Sequence has no Value IR to require Inversion Time by; forbidding it, it says
+//! nothing, so an empty Scanning Sequence (reported as itself) forbids no Inversion Time, nor an
+//! empty Table Motion (0018,1134) a Table Vertical Increment (0018,1135). The tests of whether
+//! the attribute has a value at all, and of its presence, read the same either way.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -886,6 +928,11 @@ pub(crate) struct Context<'x, 'a> {
     /// inclusion or a module, or where it is not known ([Conditions of other
     /// words](self#conditions-of-other-words)).
     pub(crate) row: Option<Tag>,
+    /// Whether the condition is evaluated to tell whether it forbids an attribute present
+    /// ([`Condition::forbids_presence`]): a test of the values of an attribute present without a
+    /// value is then unknown, not false ([Presence where a condition does not
+    /// hold](self#presence-where-a-condition-does-not-hold)).
+    pub(crate) forbidding: bool,
 }
 
 /// Where a sequence item is: the sequence it is of, its place, and the items of the sequence (see
@@ -901,6 +948,25 @@ pub(crate) struct ItemPosition<'x, 'a> {
 }
 
 impl ItemPosition<'_, '_> {
+    /// Whether the item is not the first, `first` telling which that is, and the first does not
+    /// state the attribute `tag`, or no item is known to be the first: as
+    /// [`Condition::forbids_presence`] reads a control point condition.
+    fn first_unstated(&self, tag: Tag, first: First) -> bool {
+        let first = match first {
+            First::Item => 0,
+            First::ControlPointZero => match self.items.control_point_zero() {
+                Some(zero) => zero,
+                None => return true,
+            },
+        };
+        first != self.index
+            && self
+                .items
+                .items
+                .get(first)
+                .is_none_or(|first| first.get(tag).is_none())
+    }
+
     /// The number of items of the sequence.
     fn count(&self) -> usize {
         self.items.items.len()
@@ -919,6 +985,9 @@ pub(crate) struct SequenceItems<'x, 'a> {
     /// For each attribute compared, whether the values the items state of it differ
     /// ([`SequenceItems::changes`]).
     changed: RefCell<HashMap<Tag, Truth>>,
+    /// The index of the first item that is Control Point 0 ([`is_control_point_zero`]), if any:
+    /// found on the first call of [`SequenceItems::control_point_zero`] only.
+    zero: std::cell::OnceCell<Option<usize>>,
     /// How many items the counts and comparisons have visited.
     #[cfg(test)]
     visited: std::cell::Cell<usize>,
@@ -931,9 +1000,22 @@ impl<'x, 'a> SequenceItems<'x, 'a> {
             items,
             subsequent: RefCell::new(HashMap::new()),
             changed: RefCell::new(HashMap::new()),
+            zero: std::cell::OnceCell::new(),
             #[cfg(test)]
             visited: std::cell::Cell::new(0),
         }
+    }
+
+    /// The index of the first item known to be Control Point 0 ([`is_control_point_zero`]), if
+    /// any, found in a pass over the items on the first call only.
+    fn control_point_zero(&self) -> Option<usize> {
+        *self.zero.get_or_init(|| {
+            #[cfg(test)]
+            self.visited.set(self.visited.get() + self.items.len());
+            self.items
+                .iter()
+                .position(|item| is_control_point_zero(item) == Truth::True)
+        })
     }
 
     /// Whether the attribute `tag` changes over the items, the first included: whether the
@@ -1252,6 +1334,49 @@ impl Condition<'_> {
     pub(crate) fn evaluate(&self, context: &Context<'_, '_>) -> Truth {
         self.expression.evaluate(context)
     }
+
+    /// Whether the condition, of a Type 1C or 2C attribute that is present in `context.here`
+    /// ([`Context::row`]), forbids it there: true where the condition does not hold and the text
+    /// does not say it may be present otherwise, which "shall not be included in the Data Set"
+    /// (PS3.5 §7.4.2, §7.4.4); false where it holds, may be present otherwise, or states no ban;
+    /// unknown where the condition is ([Presence where a condition does not
+    /// hold](self#presence-where-a-condition-does-not-hold)).
+    pub(crate) fn forbids_presence(&self, context: &Context<'_, '_>) -> Truth {
+        if self.may_be_present_otherwise {
+            return Truth::False;
+        }
+        // The first item of a control point condition, as the condition tells it: the first of
+        // the sequence, or Control Point 0.
+        let (tag, first) = match self.expression {
+            // "Either one or both": both may be present. "May be present if": no requirement,
+            // so no ban. A Directory Record whose row of the four is present references an
+            // instance by that row itself.
+            Expression::Never | Expression::OneOrBoth(_) | Expression::ReferencesInstance => {
+                return Truth::False;
+            }
+            Expression::DeviceControlPoint(tag, _) => (Some(tag), First::Item),
+            Expression::FirstOrChange {
+                change: Some(tag),
+                first,
+                ..
+            } => (Some(tag), first),
+            _ => (None, First::Item),
+        };
+        // A test of a value the attribute present has none of says nothing.
+        let forbidding = Context {
+            forbidding: true,
+            ..*context
+        };
+        let forbids = !self.expression.evaluate(&forbidding);
+        // A subsequent item of a sequence whose first item does not state the attribute: what
+        // the beam starts with is not known, nor so whether it changes.
+        match (forbids, tag, context.item) {
+            (Truth::True, Some(tag), Some(item)) if item.first_unstated(tag, first) => {
+                Truth::Unknown
+            }
+            _ => forbids,
+        }
+    }
 }
 
 impl Expression<'_> {
@@ -1314,51 +1439,66 @@ impl Expression<'_> {
             Self::Clause(Subject::Named(name), test) => (context.named)(name)
                 .and_then(|tag| context.level(tag, At::Level).map(|level| (tag, level)))
                 .map_or(Truth::Unknown, |(tag, level)| {
-                    test.evaluate(level, tag, Index::One)
+                    test.evaluate(level, tag, Index::One, context.forbidding)
                 }),
-            Self::Clause(Subject::Attribute { tag, index, at }, test) => match at {
-                At::Within(sequence) => {
-                    let Some(items) = context
-                        .level(*sequence, At::Level)
-                        .and_then(|level| level.get(*sequence))
-                        .and_then(DataElement::items)
-                    else {
-                        return Truth::Unknown;
-                    };
-                    items.iter().fold(Truth::False, |truth, item| {
-                        truth.or(test.evaluate(item, *tag, *index))
-                    })
-                }
-                At::Here(of) => match context.item {
-                    // The attribute is one of the item's rows: its absence is the item's.
-                    Some(item)
-                        if of.is_none_or(|sequence| sequence == item.sequence)
-                            && (context.is_of_level)(*tag) =>
-                    {
-                        test.evaluate(context.here, *tag, *index)
-                    }
-                    _ => Truth::Unknown,
-                },
-                At::Frame => {
-                    let Some(frame) = context.frame else {
-                        return Truth::Unknown;
-                    };
-                    if *tag == tags::IMAGE_TYPE {
-                        // There is one Image Type, of the instance, which every frame has.
-                        context
-                            .level(*tag, At::Root)
-                            .map_or(Truth::Unknown, |level| test.evaluate(level, *tag, *index))
-                    } else {
-                        frame
-                            .holder(*tag)
-                            .map_or(Truth::Unknown, |item| test.evaluate(item, *tag, *index))
-                    }
-                }
-                _ => context
-                    .level(*tag, *at)
-                    .map_or(Truth::Unknown, |level| test.evaluate(level, *tag, *index)),
-            },
+            Self::Clause(Subject::Attribute { tag, index, at }, test) => {
+                attribute_clause(context, *tag, *index, *at, test)
+            }
         }
+    }
+}
+
+/// Evaluates `test` of the attribute `tag`, its values `index`, at `at`, in `context`.
+fn attribute_clause(
+    context: &Context<'_, '_>,
+    tag: Tag,
+    index: Index,
+    at: At<'_>,
+    test: &Test<'_>,
+) -> Truth {
+    match at {
+        At::Within(sequence) => {
+            let Some(items) = context
+                .level(sequence, At::Level)
+                .and_then(|level| level.get(sequence))
+                .and_then(DataElement::items)
+            else {
+                return Truth::Unknown;
+            };
+            items.iter().fold(Truth::False, |truth, item| {
+                truth.or(test.evaluate(item, tag, index, context.forbidding))
+            })
+        }
+        At::Here(of) => match context.item {
+            // The attribute is one of the item's rows: its absence is the item's.
+            Some(item)
+                if of.is_none_or(|sequence| sequence == item.sequence)
+                    && (context.is_of_level)(tag) =>
+            {
+                test.evaluate(context.here, tag, index, context.forbidding)
+            }
+            _ => Truth::Unknown,
+        },
+        At::Frame => {
+            let Some(frame) = context.frame else {
+                return Truth::Unknown;
+            };
+            if tag == tags::IMAGE_TYPE {
+                // There is one Image Type, of the instance, which every frame has.
+                context
+                    .level(tag, At::Root)
+                    .map_or(Truth::Unknown, |level| {
+                        test.evaluate(level, tag, index, context.forbidding)
+                    })
+            } else {
+                frame.holder(tag).map_or(Truth::Unknown, |item| {
+                    test.evaluate(item, tag, index, context.forbidding)
+                })
+            }
+        }
+        _ => context.level(tag, at).map_or(Truth::Unknown, |level| {
+            test.evaluate(level, tag, index, context.forbidding)
+        }),
     }
 }
 
@@ -1368,7 +1508,7 @@ fn absent_at_level(context: &Context<'_, '_>, tag: Tag) -> Truth {
     context
         .level(tag, At::Level)
         .map_or(Truth::Unknown, |level| {
-            Test::Absent.evaluate(level, tag, Index::One)
+            Test::Absent.evaluate(level, tag, Index::One, false)
         })
 }
 
@@ -1440,18 +1580,7 @@ fn first_or_change(
     };
     let is_first = match first {
         First::Item => Truth::from(item.index == 0),
-        // Absent, empty, or not one integer: which control point it is, is not known.
-        First::ControlPointZero => match context
-            .here
-            .get(tags::REFERENCED_CONTROL_POINT_INDEX)
-            .map(|element| chosen(element, Index::One))
-        {
-            Some(Chosen::Values(values)) => match values.as_slice() {
-                [value @ Value::Number(Number::Integer(_))] => value.compare(Op::Eq, 0),
-                _ => Truth::Unknown,
-            },
-            _ => Truth::Unknown,
-        },
+        First::ControlPointZero => is_control_point_zero(context.here),
     };
     if is_first == Truth::True {
         return Truth::True;
@@ -1460,6 +1589,21 @@ fn first_or_change(
         .filter(|&tag| (context.is_of_level)(tag))
         .map_or(Truth::Unknown, |tag| item.items.changes(tag));
     is_first.or(changes)
+}
+
+/// Whether `item` is Control Point 0: whether its Referenced Control Point Index (300C,00F0)
+/// is 0. Absent, empty, or not one integer: which control point it is, is not known.
+fn is_control_point_zero(item: &Dataset<'_>) -> Truth {
+    match item
+        .get(tags::REFERENCED_CONTROL_POINT_INDEX)
+        .map(|element| chosen(element, Index::One))
+    {
+        Some(Chosen::Values(values)) => match values.as_slice() {
+            [value @ Value::Number(Number::Integer(_))] => value.compare(Op::Eq, 0),
+            _ => Truth::Unknown,
+        },
+        _ => Truth::Unknown,
+    }
 }
 
 /// Whether the elements `a` and `b`, the values two items state of one attribute, are the same
@@ -1690,9 +1834,21 @@ fn same_strings(vr: Vr, a: &[u8], b: &[u8]) -> Truth {
 }
 
 impl Test<'_> {
-    /// Evaluates the test of the attribute `tag` of `dataset`, its values `index`.
-    fn evaluate(&self, dataset: &Dataset<'_>, tag: Tag, index: Index) -> Truth {
+    /// Evaluates the test of the attribute `tag` of `dataset`, its values `index`. Where
+    /// `forbidding` ([`Context::forbidding`]), a test of the attribute's values or items is
+    /// unknown on an attribute present without a value: its value is then unknown (PS3.5
+    /// §7.4.3), not one the test fails on.
+    fn evaluate(&self, dataset: &Dataset<'_>, tag: Tag, index: Index, forbidding: bool) -> Truth {
         let element = dataset.get(tag);
+        if forbidding
+            && matches!(
+                self,
+                Self::Values { .. } | Self::Codes(_) | Self::Compare { .. } | Self::Items { .. }
+            )
+            && element.is_some_and(|element| has_value(element) == Truth::False)
+        {
+            return Truth::Unknown;
+        }
         match self {
             Self::Present => element.is_some().into(),
             Self::Absent => element.is_none().into(),
@@ -1763,6 +1919,7 @@ pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
         item: None,
         frame: None,
         row: None,
+        forbidding: false,
     };
     read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
 }
@@ -4877,6 +5034,7 @@ mod tests {
                 item: None,
                 frame: None,
                 row: None,
+                forbidding: false,
             };
             read(condition).map_or(Truth::Unknown, |c| c.evaluate(&context))
         }
@@ -5709,6 +5867,7 @@ mod tests {
             item,
             frame,
             row: None,
+            forbidding: false,
         };
         read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
     }
@@ -6098,6 +6257,7 @@ mod tests {
             item: None,
             frame: None,
             row,
+            forbidding: false,
         };
         read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
     }
@@ -6275,6 +6435,7 @@ mod tests {
             }),
             frame: None,
             row,
+            forbidding: false,
         };
         read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
     }
@@ -7319,5 +7480,273 @@ mod tests {
                 "{condition}"
             );
         }
+    }
+
+    /// What [`Condition::forbids_presence`] gives of `condition`, the condition of the row `row`
+    /// present in `here`, the attributes `of_level` alone of the level of `here`, in the item
+    /// `item` if any: unknown for a text not read.
+    fn forbids(
+        condition: &str,
+        here: &Dataset<'_>,
+        row: Tag,
+        of_level: &[Tag],
+        item: Option<ItemPosition<'_, '_>>,
+    ) -> Truth {
+        /// No module known.
+        struct NoModules;
+        impl Modules for NoModules {
+            fn present(&self, _: ModuleRef<'_>) -> Truth {
+                Truth::Unknown
+            }
+            fn lists(&self, _: ModuleRef<'_>, _: Tag) -> bool {
+                false
+            }
+        }
+        let context = Context {
+            here,
+            is_of_level: &|tag| of_level.contains(&tag),
+            root: here,
+            is_top_level: &|_| false,
+            modules: &NoModules,
+            named: &|_| None,
+            item,
+            frame: None,
+            row: Some(row),
+            forbidding: false,
+        };
+        read(condition).map_or(Truth::Unknown, |condition| {
+            condition.forbids_presence(&context)
+        })
+    }
+
+    #[test]
+    fn a_present_attribute_is_forbidden_where_its_condition_does_not_hold() {
+        // Covers: REQ-VAL-0003
+        // PS3.5 §7.4.4's own example: Inversion Time (0018,0082), Type 2C, "Required if
+        // Scanning Sequence (0018,0020) has Values of IR." (PS3.3 Table C.8-4).
+        let condition = "Required if Scanning Sequence (0018,0020) has Values of IR.";
+        let row = tags::INVERSION_TIME;
+        let level = [tags::SCANNING_SEQUENCE, row];
+        let with = |scanning: Option<&[u8]>| {
+            let mut here = dataset(&[(row, Vr::Ds, b"0 ")]);
+            if let Some(scanning) = scanning {
+                here.insert(DataElement::bytes(
+                    tags::SCANNING_SEQUENCE,
+                    Vr::Cs,
+                    scanning.to_vec(),
+                ));
+            }
+            forbids(condition, &here, row, &level, None)
+        };
+        assert_eq!(with(Some(b"SE")), Truth::True);
+        assert_eq!(with(Some(b"GR\\SE ")), Truth::True);
+        assert_eq!(with(Some(b"SE\\IR ")), Truth::False);
+        // Not known, never a ban.
+        assert_eq!(with(None), Truth::Unknown);
+        assert_eq!(with(Some(b"se")), Truth::Unknown);
+        // Present without a value, its value is unknown (PS3.5 §7.4.3): it may be IR. The
+        // condition itself is false, as requiring nothing of it.
+        assert_eq!(with(Some(b"")), Truth::Unknown);
+        assert_eq!(
+            evaluate(
+                condition,
+                &dataset(&[(tags::SCANNING_SEQUENCE, Vr::Cs, b"")])
+            ),
+            Truth::False
+        );
+
+        // "Shall not be present otherwise." says so in words; "May be present otherwise." allows
+        // it (PS3.3 Tables C.11-1 and C.23.1-1).
+        let lut = with_sequences(&[tags::MODALITY_LUT_SEQUENCE]);
+        let rescale = "Required if Modality LUT Sequence (0028,3000) is not present. Shall not \
+                       be present otherwise.";
+        let level = [tags::MODALITY_LUT_SEQUENCE, tags::RESCALE_INTERCEPT];
+        assert_eq!(
+            forbids(rescale, &lut, tags::RESCALE_INTERCEPT, &level, None),
+            Truth::True
+        );
+        let region = with_sequences(&[tags::ANATOMIC_REGION_SEQUENCE]);
+        let modality = "Required if Anatomic Region Sequence (0008,2218) is not present. May be \
+                        present otherwise.";
+        let level = [tags::ANATOMIC_REGION_SEQUENCE, tags::MODALITY];
+        assert_eq!(
+            forbids(modality, &region, tags::MODALITY, &level, None),
+            Truth::False
+        );
+
+        // Texts not read: "Maybe be present otherwise", as PS3.3 Table C.36.2.2.19-1 has it of
+        // Parallel RT Beam Delimiter Opening Extents, and "Otherwise may be present if …", as the
+        // MR functional group macros word theirs: no ban.
+        let mode = dataset(&[(
+            tags::PARALLEL_RT_BEAM_DELIMITER_OPENING_MODE,
+            Vr::Cs,
+            b"SYMMETRIC ",
+        )]);
+        for condition in [
+            "Required if Parallel RT Beam Delimiter Opening Mode (300A,064E) has the Value BINARY. \
+             Maybe be present otherwise.",
+            "Required if Parallel RT Beam Delimiter Opening Mode (300A,064E) has the Value BINARY. \
+             Otherwise may be present if Parallel RT Beam Delimiter Opening Mode (300A,064E) has \
+             the Value SYMMETRIC.",
+        ] {
+            assert_eq!(read(condition), None, "{condition}");
+            assert_eq!(
+                forbids(
+                    condition,
+                    &mode,
+                    tags::PARALLEL_RT_BEAM_DELIMITER_OPENING_EXTENTS,
+                    &[tags::PARALLEL_RT_BEAM_DELIMITER_OPENING_MODE],
+                    None,
+                ),
+                Truth::Unknown,
+                "{condition}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_condition_of_other_words_forbids_only_what_it_says() {
+        // Covers: REQ-VAL-0003
+        // "Either one or both" allows both (PS3.3 Table C.10-5).
+        let both = with_sequences(&[tags::TEXT_OBJECT_SEQUENCE, tags::GRAPHIC_OBJECT_SEQUENCE]);
+        let level = [tags::TEXT_OBJECT_SEQUENCE, tags::GRAPHIC_OBJECT_SEQUENCE];
+        let one_or_both = "Either one or both of Text Object Sequence (0070,0008) or Graphic \
+                           Object Sequence (0070,0009) are required.";
+        for row in level {
+            assert_eq!(forbids(one_or_both, &both, row, &level, None), Truth::False);
+        }
+        // "May be present if …" states no requirement, so no ban (PS3.3 Table C.29.3-1).
+        let may = "May be present if Number of Surfaces (0066,0001) is present in the Instance \
+                   referenced in the Implant Template Group Members Sequence (0078,002A) Item.";
+        let matching =
+            with_sequences(&[tags::THREE_D_IMPLANT_TEMPLATE_GROUP_MEMBER_MATCHING_POINT]);
+        assert_eq!(
+            forbids(
+                may,
+                &matching,
+                tags::THREE_D_IMPLANT_TEMPLATE_GROUP_MEMBER_MATCHING_POINT,
+                &[],
+                None
+            ),
+            Truth::False
+        );
+        // "Mutually exclusive": both there is what it forbids (PS3.3 Table C.10-11).
+        let exclusive = "Mutually exclusive with Concept Name Code Sequence (0040,A043).";
+        let row = tags::UNFORMATTED_TEXT_VALUE;
+        let level = [tags::CONCEPT_NAME_CODE_SEQUENCE, row];
+        let mut text = dataset(&[(row, Vr::St, b"text")]);
+        assert_eq!(forbids(exclusive, &text, row, &level, None), Truth::Unknown);
+        text.insert(items(tags::CONCEPT_NAME_CODE_SEQUENCE, 1));
+        assert_eq!(forbids(exclusive, &text, row, &level, None), Truth::True);
+
+        // A Directory Record whose row of the four is present references an instance by it
+        // (PS3.3 Table F.3-3); the related General SOP Class UID is forbidden where it references
+        // none.
+        let file = dataset(&[(tags::REFERENCED_FILE_ID, Vr::Cs, b"A ")]);
+        assert_eq!(
+            forbids(
+                REFERENCES_NO_INSTANCE,
+                &file,
+                tags::REFERENCED_FILE_ID,
+                &REFERENCE,
+                None
+            ),
+            Truth::False
+        );
+        let row = tags::REFERENCED_RELATED_GENERAL_SOP_CLASS_UID_IN_FILE;
+        let related = dataset(&[(row, Vr::Ui, b"1.2.3\0")]);
+        let level = [REFERENCE.as_slice(), &[row]].concat();
+        assert_eq!(
+            forbids(REFERENCES_RELATED_INSTANCE, &related, row, &level, None),
+            Truth::True
+        );
+    }
+
+    #[test]
+    fn a_value_repeated_unchanged_at_a_later_control_point_is_forbidden() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-50: Gantry Angle (300A,011E), "Required for first Item of Control Point
+        // Sequence (300A,0111), or if Gantry Angle changes during Beam."; and the device
+        // condition of Table Top Pitch Angle (300A,0140). A later control point that repeats
+        // the first one's value states no change, which the condition does not allow; where the
+        // first does not state it, whether it changes is not known.
+        let sequence = tags::CONTROL_POINT_SEQUENCE;
+        let cases = [
+            (
+                tags::GANTRY_ANGLE,
+                "Required for first Item of Control Point Sequence (300A,0111), or if Gantry \
+                 Angle changes during Beam.",
+            ),
+            (tags::TABLE_TOP_PITCH_ANGLE, DEVICE_CONTROL_POINTS[0].2),
+        ];
+        for (row, condition) in cases {
+            let points = |values: &[Option<&[u8]>]| -> Vec<Dataset<'static>> {
+                values
+                    .iter()
+                    .map(|value| match value {
+                        Some(value) => dataset(&[(row, Vr::Ds, value)]),
+                        None => Dataset::new(),
+                    })
+                    .collect()
+            };
+            let at = |items: &[Dataset<'_>], index: usize| {
+                let shared = SequenceItems::new(items);
+                let here = items.get(index).cloned().unwrap_or_default();
+                let item = ItemPosition {
+                    sequence,
+                    index,
+                    items: &shared,
+                };
+                forbids(condition, &here, row, &[row], Some(item))
+            };
+            let repeated = points(&[Some(b"180"), None, Some(b"180.0")]);
+            assert_eq!(at(&repeated, 0), Truth::False, "{row}");
+            assert_eq!(at(&repeated, 2), Truth::True, "{row}");
+            let changed = points(&[Some(b"180"), None, Some(b"190")]);
+            assert_eq!(at(&changed, 2), Truth::False, "{row}");
+            let late = points(&[None, None, Some(b"180")]);
+            assert_eq!(at(&late, 2), Truth::Unknown, "{row}");
+        }
+
+        // PS3.3 Table C.8-57: "Control Point 0" is the item whose Referenced Control Point Index
+        // (300C,00F0) is 0, not the first item, of the delivered control points: the value it
+        // states is what a later one repeats or changes.
+        let condition = "Required for Control Point 0 of Control Point Delivery Sequence \
+                         (3008,0040) or if Gantry Angle changes during beam administration.";
+        let sequence = tags::CONTROL_POINT_DELIVERY_SEQUENCE;
+        let row = tags::GANTRY_ANGLE;
+        let points = |points: &[(&[u8], Option<&[u8]>)]| -> Vec<Dataset<'static>> {
+            points
+                .iter()
+                .map(|(index, value)| {
+                    let mut item =
+                        dataset(&[(tags::REFERENCED_CONTROL_POINT_INDEX, Vr::Is, index)]);
+                    if let Some(value) = value {
+                        item.insert(DataElement::bytes(row, Vr::Ds, value.to_vec()));
+                    }
+                    item
+                })
+                .collect()
+        };
+        let at = |items: &[Dataset<'_>], index: usize| {
+            let shared = SequenceItems::new(items);
+            let here = items.get(index).cloned().unwrap_or_default();
+            let item = ItemPosition {
+                sequence,
+                index,
+                items: &shared,
+            };
+            forbids(condition, &here, row, &[row], Some(item))
+        };
+        // Control Point 0 second, stating the angle the third repeats: forbidden there.
+        let zero_second = points(&[(b"1 ", None), (b"0 ", Some(b"90")), (b"2 ", Some(b"90"))]);
+        assert_eq!(at(&zero_second, 1), Truth::False);
+        assert_eq!(at(&zero_second, 2), Truth::True);
+        // Control Point 0 first, not stating it: not known.
+        let unstated = points(&[(b"0 ", None), (b"1 ", Some(b"90")), (b"2 ", Some(b"90"))]);
+        assert_eq!(at(&unstated, 2), Truth::Unknown);
+        // No Control Point 0 among the items: not known, though the first states it.
+        let no_zero = points(&[(b"1 ", Some(b"90")), (b"2 ", Some(b"90"))]);
+        assert_eq!(at(&no_zero, 1), Truth::Unknown);
     }
 }
