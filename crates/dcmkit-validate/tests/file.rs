@@ -268,3 +268,58 @@ fn the_mismatch_counts_against_the_bound() {
     let report = validate_file_with(&file, &ValidateOptions::new().with_max_findings(1));
     assert_eq!(rules(&report), [Rule::SopClassMismatch, Rule::Truncated]);
 }
+
+#[test]
+fn a_directory_record_requires_the_reference_attributes_when_it_references_an_instance() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table F.3-3: a record references a SOP Instance when any of (0004,1500),
+    // (0004,1510), (0004,1511) and (0004,1512) is present; the others are then required.
+    let mut referencing = Dataset::new();
+    referencing
+        .set_str(tags::DIRECTORY_RECORD_TYPE, "IMAGE")
+        .expect("a CS");
+    referencing.insert(DataElement::bytes(
+        tags::REFERENCED_FILE_ID,
+        Vr::Cs,
+        b"DIR\\IM1 ".to_vec(),
+    ));
+    referencing.insert(uid(
+        tags::REFERENCED_SOP_INSTANCE_UID_IN_FILE,
+        b"1.2.826.0.1.3680043.9.9999.2\0",
+    ));
+    let mut empty = Dataset::new();
+    empty
+        .set_str(tags::DIRECTORY_RECORD_TYPE, "PATIENT")
+        .expect("a CS");
+    let mut dataset = directory();
+    dataset.insert(DataElement::sequence(
+        tags::DIRECTORY_RECORD_SEQUENCE,
+        vec![referencing, empty],
+    ));
+    let report = validate_file(&file(
+        Some(media(uids::MEDIA_STORAGE_DIRECTORY_STORAGE)),
+        dataset,
+    ));
+    let at = |path: &str| -> Vec<Rule> {
+        report
+            .findings
+            .iter()
+            .filter(|f| f.path.to_string() == path)
+            .map(|f| f.rule)
+            .collect()
+    };
+    // The first record references an instance: the absent two of the four are required.
+    assert_eq!(at("(0004,1220)[0]/(0004,1510)"), [Rule::TypeOneAbsent]);
+    assert_eq!(at("(0004,1220)[0]/(0004,1512)"), [Rule::TypeOneAbsent]);
+    assert_eq!(at("(0004,1220)[0]/(0004,1500)"), []);
+    assert_eq!(at("(0004,1220)[0]/(0004,1511)"), []);
+    // Whether the instance encodes (0008,001A) is in its file.
+    assert_eq!(
+        at("(0004,1220)[0]/(0004,151A)"),
+        [Rule::UnverifiedCondition]
+    );
+    // The second references none: none of the five is required.
+    for tag in ["1500", "1510", "1511", "1512", "151A"] {
+        assert_eq!(at(&format!("(0004,1220)[1]/(0004,{tag})")), [], "{tag}");
+    }
+}
