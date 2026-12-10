@@ -6,7 +6,7 @@ that is vendored in the repository; the edition is recorded in the generated cra
 ## REQ-DICT-0001 — Data element registry
 - status: implemented
 - milestone: 0.1
-- reference: PS3.6 §6 (Table 6-1)
+- reference: PS3.6 §6 (Table 6-1), §9 (Table 9-1)
 - statement: The dictionary shall provide, for every data element of the pinned edition, its tag, keyword, name, VR (including the multi-VR entries such as US or SS and OB or OW), VM, and retired flag, generated reproducibly from the vendored PS3.6 source with the edition identifier exposed at run time.
 
 ## REQ-DICT-0002 — Repeating-group tags
