@@ -91,7 +91,8 @@ fn read_both(
 }
 
 /// Checks that `text` decodes from a reader as it does from the text, with the same data sets or
-/// the same error, read whole, a byte at a time, in pieces of `sizes`, and interrupted.
+/// the same error, read whole, a byte at a time, in pieces of `sizes`, and interrupted; and that
+/// the results of an array read one at a time, collected, are those of the array read whole.
 pub(super) fn agree(text: &str, sizes: &[usize]) -> Result<(), TestCaseError> {
     let decoder = JsonDecoder::new();
     let one = outcome(&decoder.dataset(text));
@@ -103,6 +104,16 @@ pub(super) fn agree(text: &str, sizes: &[usize]) -> Result<(), TestCaseError> {
             &outcome(&read_many),
             &many,
             "{:?} read as {:?}",
+            text,
+            sizes
+        );
+        let results = decoder
+            .read_results(Chunked::new(text.as_bytes(), sizes))
+            .collect::<Result<Vec<_>, _>>();
+        prop_assert_eq!(
+            &outcome(&results),
+            &many,
+            "{:?} read one at a time as {:?}",
             text,
             sizes
         );
