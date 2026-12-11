@@ -24,12 +24,15 @@ Class UID (0008,0016) names the IOD (PS3.3 Annex A); when the data set has none,
 has none, the Media Storage SOP Class UID (0002,0002) of the File Meta Information names it
 (PS3.10 §7.1), and when both are there and differ, the error `V0004` says so and (0008,0016)
 names the IOD. A file whose SOP Class names none gets the checks that need no IOD, those of the
-VRs, VMs and value formats.
+VRs, VMs and value formats. The values of the File Meta Information are checked against the
+formats of their VRs too, and its File Meta Information Version (0002,0001) against PS3.10 §7.1
+(`V0005`); see [Validation](validation.md).
 
 ## Text
 
 By default, for each file, a line with its path and the IOD with its section of PS3.3, a line per
-finding (its rule, severity, tag path and message), and a line counting the findings by severity;
+finding (its rule, severity, `meta` for a finding in the File Meta Information, tag path and
+message), and a line counting the findings by severity;
 a blank line separates the files. An illustration, with findings left out (`…`), the counts as
 `<n>`, and the edition of PS3.3 the library carries as `<edition>`:
 
@@ -59,7 +62,7 @@ text after `cannot read: ` is the operating system's message, which varies with 
 its language:
 
 ```json
-[{"file":"private.dcm","report":{"iod":null,"findings":[{"rule":"V0002","severity":"warning","path":"(0008,0016)","pathSteps":[{"tag":"00080016"}],"message":"SOP Class UID (0008,0016) 1.2.826.0.1.3680043.9.9999.77 is no SOP Class of the standard: no IOD of PS3.3 <edition> to validate against","clause":"PS3.4 §B.5","module":null}]}},{"file":"missing.dcm","error":"cannot read: No such file or directory (os error 2)"}]
+[{"file":"private.dcm","report":{"iod":null,"findings":[{"rule":"V0002","severity":"warning","part":"dataset","path":"(0008,0016)","pathSteps":[{"tag":"00080016"}],"message":"SOP Class UID (0008,0016) 1.2.826.0.1.3680043.9.9999.77 is no SOP Class of the standard: no IOD of PS3.3 <edition> to validate against","clause":"PS3.4 §B.5","module":null}]}},{"file":"missing.dcm","error":"cannot read: No such file or directory (os error 2)"}]
 ```
 
 A path that is not valid Unicode is written with U+FFFD in place of what is not. Match on a
