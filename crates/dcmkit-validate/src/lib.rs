@@ -15,7 +15,8 @@
 //! a list of [`Finding`]s, each with
 //! - a stable [`Rule`] identifier, `V` and four digits such as `V0101`;
 //! - a [`Severity`]: error, warning, or info;
-//! - the [`TagPath`] of the attribute concerned, into nested sequence items;
+//! - the [`Part`] of the file it is in, the data set or the File Meta Information;
+//! - the [`TagPath`] of the attribute concerned in that part, into nested sequence items;
 //! - a message for people;
 //! - the clause of the standard the rule enforces, such as `PS3.5 §7.4.1`;
 //! - the module of the IOD the requirement comes from.
@@ -98,7 +99,10 @@
 //! or a UI component with a leading zero. The ACR-NEMA forms of DA and TM and NULL padding are
 //! warnings, by this validator's policy; text under a Specific Character Set the library does
 //! not decode is reported, for information, as not checked. UN, binary values, sequences and
-//! values left unread have no format to check.
+//! values left unread have no format to check. [`validate_file`] checks the values of the File
+//! Meta Information's elements so too, under the Default Character Repertoire, and its File Meta
+//! Information Version (0002,0001) against PS3.10 §7.1 ([`Rule::FileMetaVersion`]), reporting
+//! them in [`Part::FileMeta`].
 //!
 //! The value of each attribute of the IOD's modules against the Enumerated Values and Defined
 //! Terms its module or macro gives it in PS3.3 ([`dcmkit_iod::ValueSet`]; PS3.5 §6.3), along the
@@ -178,7 +182,7 @@ use dcmkit_dictionary::{UidType, tags};
 use dcmkit_iod::{Iod, iod_for_sop_class};
 use dcmkit_object::{Dataset, DicomFile, trim_padding};
 
-pub use finding::{Finding, PathStep, Rule, Severity, TagPath};
+pub use finding::{Finding, Part, PathStep, Rule, Severity, TagPath};
 pub use options::ValidateOptions;
 pub use report::Report;
 
@@ -230,7 +234,16 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Re
 /// - When both UIDs read and differ, a [`Rule::SopClassMismatch`] finding, an error, comes first,
 ///   and the data set is validated against the IOD of its own (0008,0016).
 ///
-/// Only the data set is validated: the File Meta Information is not checked.
+/// - When the File Meta Information Version (0002,0001) is present and not two bytes with bit 0
+///   of the second set, a [`Rule::FileMetaVersion`] finding, an error (PS3.10 §7.1).
+///
+/// The values of the File Meta Information's elements are checked against the formats of their
+/// VRs as the data set's are (V0301 to V0305), under the Default Character Repertoire. These
+/// findings, [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`], and a
+/// [`Rule::UnknownSopClass`] about (0002,0002), are in [`Part::FileMeta`], their paths relative to
+/// the File Meta Information ([`Finding::element_in`] looks them up), and come before the
+/// findings about the data set. Neither the presence of the File Meta Information's elements
+/// (PS3.10 Table 7.1-1) nor their VRs and VMs are checked.
 ///
 /// # Examples
 /// ```
@@ -268,25 +281,30 @@ pub fn validate_file_with(file: &DicomFile<'_>, options: &ValidateOptions<'_>) -
         options.transfer_syntax = file.meta.transfer_syntax();
     }
     let mut found = Collector::new(options);
-    let media = read_uid(file.meta.elements(), tags::MEDIA_STORAGE_SOP_CLASS_UID);
-    match read_uid(dataset, tags::SOP_CLASS_UID) {
-        Ok(uid) => {
-            if let Ok(media) = media
-                && media != uid
-            {
-                let message = format!(
-                    "SOP Class UID (0008,0016) {uid} differs from the Media Storage SOP Class UID \
-                     (0002,0002) {media} of the File Meta Information, which identifies the SOP \
-                     Class of the data set: validated as (0008,0016) says"
-                );
-                found.push(Finding::new(
-                    Rule::SopClassMismatch,
-                    TagPath::element(tags::MEDIA_STORAGE_SOP_CLASS_UID),
-                    message,
-                ));
-            }
-            by_sop_class(dataset, uid, Source::Dataset, found)
-        }
+    let meta = file.meta.elements();
+    let media = read_uid(meta, tags::MEDIA_STORAGE_SOP_CLASS_UID);
+    let sop_class = read_uid(dataset, tags::SOP_CLASS_UID);
+    if let (Ok(uid), Ok(media)) = (sop_class, media)
+        && media != uid
+    {
+        let message = format!(
+            "SOP Class UID (0008,0016) {uid} differs from the Media Storage SOP Class UID \
+             (0002,0002) {media} of the File Meta Information, which identifies the SOP Class of \
+             the data set: validated as (0008,0016) says"
+        );
+        found.push(
+            Finding::new(
+                Rule::SopClassMismatch,
+                TagPath::element(tags::MEDIA_STORAGE_SOP_CLASS_UID),
+                message,
+            )
+            .in_part(Part::FileMeta),
+        );
+    }
+    meta_version(meta, &mut found);
+    values::check_meta(meta, &mut found);
+    match sop_class {
+        Ok(uid) => by_sop_class(dataset, uid, Source::Dataset, found),
         Err(problem) => match media {
             Ok(media) if dataset.get(tags::SOP_CLASS_UID).is_none() => {
                 by_sop_class(dataset, media, Source::FileMeta, found)
@@ -362,12 +380,54 @@ fn by_sop_class(
             ),
         ),
     };
-    found.push(Finding::new(
-        Rule::UnknownSopClass,
-        TagPath::element(tag),
-        message,
-    ));
+    let part = match source {
+        Source::Dataset => Part::Dataset,
+        Source::FileMeta => Part::FileMeta,
+    };
+    found.push(Finding::new(Rule::UnknownSopClass, TagPath::element(tag), message).in_part(part));
     without_iod(dataset, found)
+}
+
+/// Reports a [`Rule::FileMetaVersion`] finding when the File Meta Information Version
+/// (0002,0001) of `meta`, the elements of a file's File Meta Information, is present and read,
+/// and is not two bytes with bit 0 of the second set (PS3.10 §7.1, Table 7.1-1). The other bits
+/// "shall not be checked".
+fn meta_version(meta: &Dataset<'_>, found: &mut Collector<'_>) {
+    let Some(bytes) = meta
+        .get(tags::FILE_META_INFORMATION_VERSION)
+        .and_then(dcmkit_object::DataElement::value_bytes)
+    else {
+        return;
+    };
+    let why = match *bytes {
+        [_, second] if second & 1 == 1 => return,
+        [_, _] => "bit 0 of its second byte is clear",
+        _ => "it is not two bytes",
+    };
+    let shown = if bytes.is_empty() {
+        "empty".to_owned()
+    } else {
+        let hex: Vec<String> = bytes
+            .iter()
+            .take(16)
+            .map(|byte| format!("{byte:02X}"))
+            .collect();
+        let more = if bytes.len() > 16 { "\\…" } else { "" };
+        let unit = if bytes.len() == 1 { "byte" } else { "bytes" };
+        format!("{}{more} ({} {unit})", hex.join("\\"), bytes.len())
+    };
+    let message = format!(
+        "File Meta Information Version (0002,0001) is {shown}: {why}, where PS3.10 §7.1 has two \
+         bytes, 00\\01 in version 1, read as that version when bit 0 of the second byte is set"
+    );
+    found.push(
+        Finding::new(
+            Rule::FileMetaVersion,
+            TagPath::element(tags::FILE_META_INFORMATION_VERSION),
+            message,
+        )
+        .in_part(Part::FileMeta),
+    );
 }
 
 /// Reports a [`Rule::NoSopClass`] finding, the SOP Class UID (0008,0016) of `dataset` having

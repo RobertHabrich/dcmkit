@@ -1,10 +1,11 @@
 //! Every file of the conformance corpus cache, `$CORPUS_DIR` or else `target/corpus` of this
 //! checkout, that reads as DICOM validates without a panic, and its report writes valid JSON
 //! whose findings agree with the report's; each VR, VM or value-format finding names an element
-//! the data set holds. The VR and VM findings of severity error or warning are those
-//! `corpus-vr-vm.tsv` lists, file by file, the value-format findings of severity error or
-//! warning those `corpus-values.tsv` lists, and the Enumerated Value and Defined Term findings
-//! those `corpus-enums.tsv` lists. Without a cache the test says so on stderr and passes.
+//! the file holds, in the part it names: the data set or the File Meta Information. The VR and VM
+//! findings of severity error or warning are those `corpus-vr-vm.tsv` lists, file by file, the
+//! value-format findings of severity error or warning those `corpus-values.tsv` lists, and the
+//! Enumerated Value and Defined Term findings those `corpus-enums.tsv` lists. Without a cache the
+//! test says so on stderr and passes.
 //!
 //! The lists vouch for findings element by element; `cargo xtask corpus test` checks, file by
 //! file and over every rule, that each file read as here is known-good or reports the rules its
@@ -16,7 +17,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::{Severity, validate_file};
+use dcmkit_validate::{Finding, Part, Severity, validate_file};
 
 /// A finding as `corpus-vr-vm.tsv`, `corpus-values.tsv` and `corpus-enums.tsv` list it: the
 /// file's name, the rule, the path.
@@ -108,6 +109,15 @@ fn every_corpus_file_validates() {
         }
         for finding in &report.findings {
             *by_rule.entry(finding.rule.to_string()).or_default() += 1;
+            // A finding in the File Meta Information (V0004, V0005, V0002 about (0002,0002), the
+            // value formats of its elements) is about an element that is there.
+            if finding.part == Part::FileMeta {
+                assert!(
+                    finding.element_in(&read.file).is_some(),
+                    "{}: {finding}",
+                    path.display()
+                );
+            }
             let found = match finding.rule.number() {
                 200..300 => &mut found_vr_vm,
                 300..400 => &mut found_values,
@@ -115,18 +125,14 @@ fn every_corpus_file_validates() {
                 _ => continue,
             };
             // A VR, VM, value-format or enumerated-value finding is about an element that is
-            // there.
+            // there, in the part of the file it names.
             assert!(
-                finding.path.get(&read.file.dataset).is_some(),
+                finding.element_in(&read.file).is_some(),
                 "{}: {finding}",
                 path.display()
             );
             if finding.severity >= Severity::Warning {
-                found.insert((
-                    name.clone(),
-                    finding.rule.to_string(),
-                    finding.path.to_string(),
-                ));
+                found.insert((name.clone(), finding.rule.to_string(), listed_path(finding)));
             }
         }
         let json: serde_json::Value = serde_json::from_str(&report.to_json())
@@ -154,6 +160,15 @@ fn every_corpus_file_validates() {
         vr_vm.is_empty() && values.is_empty() && enums.is_empty(),
         "the findings differ from the lists\n{vr_vm}{values}{enums}"
     );
+}
+
+/// The path of `finding` as the lists write it: its tag path, after `meta ` for a finding in the
+/// File Meta Information, as the finding's text form writes it.
+fn listed_path(finding: &Finding) -> String {
+    match finding.part {
+        Part::FileMeta => format!("meta {}", finding.path),
+        _ => finding.path.to_string(),
+    }
 }
 
 /// How `found`, findings of the corpus files `names`, differ from those `expected` (the list
