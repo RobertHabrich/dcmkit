@@ -42,7 +42,8 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
   instance UIDs, private/made-up UIDs in tests.
 - Keep crates focused; respect the dependency layering (each depends only on those before it):
   core → dictionary → encoding → object → parser → net → services, and core → dictionary → iod
-  (the PS3.3/PS3.4 tables) beside them; the `dcmkit` facade sits on top and only re-exports them.
+  (the PS3.3/PS3.4 tables) beside them; object and iod → validate (the validator), and parser and
+  iod → deid (de-identification, PS3.15); the `dcmkit` facade sits on top and only re-exports them.
 
 ## Deferred work — no bare TODOs
 Deferred work is tracked as a **GitHub issue** (the backlog), never as a rotting `// TODO`. Where a
