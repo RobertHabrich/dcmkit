@@ -82,7 +82,7 @@ use dcmkit_object::{
 };
 
 use crate::collect::Collector;
-use crate::finding::{Finding, PathStep, Rule, TagPath};
+use crate::finding::{Finding, Part, PathStep, Rule, TagPath};
 
 /// How deep in sequence items the walk goes; as the presence checks do
 /// ([`presence`](crate::presence)): items nested deeper are not checked.
@@ -256,8 +256,24 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
         explicit_vr: found.is_explicit_vr(),
         found,
         path: Vec::new(),
+        part: Part::Dataset,
     };
     walk.dataset(dataset);
+}
+
+/// Collects the findings about VRs and VMs in `meta`, the elements of a file's File Meta
+/// Information (PS3.10 §7.1), until `found` is full: in [`Part::FileMeta`], against the data
+/// dictionary alone. UN is a [`Rule::VrMismatch`] there for every tag the dictionary knows.
+pub(crate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
+    let mut walk = Walk {
+        private: None,
+        in_band: None,
+        explicit_vr: false,
+        found,
+        path: Vec::new(),
+        part: Part::FileMeta,
+    };
+    walk.dataset(meta);
 }
 
 /// The walk over a data set's tree of items.
@@ -273,6 +289,8 @@ struct Walk<'f, 'c, 'i> {
     explicit_vr: bool,
     /// The items the walk is in, outermost first.
     path: Vec<PathStep>,
+    /// The part of the file the walk is in.
+    part: Part,
 }
 
 impl Walk<'_, '_, '_> {
@@ -430,7 +448,8 @@ impl Walk<'_, '_, '_> {
             .copied()
             .chain(std::iter::once(PathStep::element(tag)))
             .collect();
-        self.found.push(Finding::new(rule, path, message));
+        self.found
+            .push(Finding::new(rule, path, message).in_part(self.part));
     }
 }
 

@@ -11,9 +11,10 @@
 //! File Meta Information (PS3.10 §7.1), the two reported (`V0004`) when they differ: the presence
 //! of attributes by type (PS3.5 §7.4), the VR and VM of each data element (PS3.5 §6.2, §6.4), the
 //! format of each value (PS3.5 §6.2), and the Enumerated Values and Defined Terms of the IOD's
-//! modules (PS3.5 §6.3; PS3.3 Annex C). The values of the File Meta Information are checked
-//! against the formats of their VRs too, and its File Meta Information Version (0002,0001)
-//! against PS3.10 §7.1 (`V0005`).
+//! modules (PS3.5 §6.3; PS3.3 Annex C). The elements of the File Meta Information are checked
+//! too, by their types in PS3.10 Table 7.1-1, their VRs and VMs and the formats of their values,
+//! and its File Meta Information Version (0002,0001) against PS3.10 §7.1 (`V0005`); a file
+//! without Part-10 header is reported (`V0006`).
 //!
 //! `--format text`, the default, prints for each file a line with its path and the IOD, one line
 //! per finding (`Finding`'s `Display`, with `meta` before the path of a finding in the File Meta
@@ -68,7 +69,8 @@ const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings
 
 Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A), that of the
 File Meta Information when the data set has none, as a DICOMDIR has none, and prints what it
-finds; the values of the File Meta Information are checked too, and its version (V0005).
+finds; the File Meta Information is checked too: the presence, VRs, VMs and values of its
+elements, its version (V0005), and a file without Part-10 header (V0006).
 Files are read as `dcmkit dump` reads them, a bare data set without the Part-10
 header included; departures from the encoding rules that reading accepts are warnings on stderr.
 The text output is for people to read, not a stable format to parse; for that, `--format json`

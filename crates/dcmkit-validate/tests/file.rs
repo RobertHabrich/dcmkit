@@ -18,11 +18,28 @@ fn uid(tag: dcmkit_core::Tag, value: &[u8]) -> DataElement<'static> {
     DataElement::bytes(tag, Vr::Ui, value.to_vec())
 }
 
-/// A file of `dataset` whose File Meta Information holds `media`, its (0002,0002), if any.
+/// A file of `dataset` whose File Meta Information holds `media`, its (0002,0002), if any, and
+/// the other Type 1 elements of PS3.10 Table 7.1-1 the reader keeps, so that it has no findings
+/// of their presence.
 fn file(media: Option<DataElement<'static>>, dataset: Dataset<'static>) -> DicomFile<'static> {
     let mut meta = Dataset::new();
+    meta.insert(DataElement::bytes(
+        tags::FILE_META_INFORMATION_VERSION,
+        Vr::Ob,
+        vec![0, 1],
+    ));
+    meta.set_str(
+        tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+        "1.2.826.0.1.3680043.9.9999.1",
+    )
+    .expect("a UID");
     meta.set_str(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN)
         .expect("a UID");
+    meta.set_str(
+        tags::IMPLEMENTATION_CLASS_UID,
+        "1.2.826.0.1.3680043.9.9999.2",
+    )
+    .expect("a UID");
     if let Some(element) = media {
         meta.insert(element);
     }
