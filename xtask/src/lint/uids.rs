@@ -1,7 +1,7 @@
 //! `cargo xtask lint-uids` — standard UIDs are named once, in the generated registry.
 //!
-//! Fails on a `"…"` or `b"…"` literal containing a UID under the DICOM root (`1.2.840.10008.`)
-//! that has a constant in `crates/dcmkit-dictionary/src/generated/uids.rs`, naming the constant
+//! Fails on a `"…"`, `b"…"` or raw (`r#"…"#`) literal containing a UID under the DICOM root
+//! (`1.2.840.10008.`) that has a constant in `crates/dcmkit-dictionary/src/generated/uids.rs`, naming the constant
 //! to use instead. Unregistered values (made-up UIDs, prefixes) and mentions in comments are
 //! fine, and so are the standard's own words, quoted in a generated table ([`EXEMPT_FILES`]).
 
@@ -72,7 +72,8 @@ fn parse_constants(table: &str) -> BTreeMap<String, String> {
 /// the first character that is neither a digit nor a dot, so padding such as `\0` and text after
 /// it are not part of it. Comments (`//` outside a string) are ignored.
 fn uid_literals(line: &str) -> Vec<&str> {
-    let code = code_part(line);
+    let (code_end, strings) = scan(line);
+    let code = &line[..code_end];
     let mut out = Vec::new();
     let mut search_from = 0;
     while let Some(offset) = code[search_from..].find(DICOM_ROOT) {
@@ -81,7 +82,7 @@ fn uid_literals(line: &str) -> Vec<&str> {
             .find(|c: char| !c.is_ascii_digit() && c != '.')
             .unwrap_or(code.len() - start);
         let uid = code[start..start + len].trim_end_matches('.');
-        if inside_string(&code[..start]) {
+        if strings.iter().any(|s| s.contains(&start)) {
             out.push(uid);
         }
         search_from = start + DICOM_ROOT.len();
@@ -89,46 +90,62 @@ fn uid_literals(line: &str) -> Vec<&str> {
     out
 }
 
-/// `line` up to a `//` that is outside a string literal (so doc, line and trailing comments are
-/// dropped).
-fn code_part(line: &str) -> &str {
-    let mut inside = false;
-    let mut escaped = false;
-    let mut prev_slash = false;
-    for (i, c) in line.char_indices() {
-        if escaped {
-            escaped = false;
-        } else if c == '\\' && inside {
-            escaped = true;
-        } else if c == '"' {
-            inside = !inside;
-        } else if c == '/' && !inside {
-            if prev_slash {
-                return &line[..i - 1];
+/// Reads `line` as Rust source: the byte offset where a `//` comment starts outside any string
+/// (the line's length if none), and the byte ranges of the string literals' contents before it.
+///
+/// Understands `"…"` and `b"…"` with `\` escapes, raw strings (`r"…"`, `r#"…"#`, `br##"…"##`, …)
+/// whose body may hold `"` and `\` unescaped, and the character literals `'"'` and `'\"'`. A
+/// literal that continues past the end of the line runs to the end of it: the lint reads one line
+/// at a time.
+fn scan(line: &str) -> (usize, Vec<std::ops::Range<usize>>) {
+    let bytes = line.as_bytes();
+    let mut strings = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => return (i, strings),
+            b'\'' if line[i..].starts_with("'\"'") => i += 3,
+            b'\'' if line[i..].starts_with("'\\\"'") => i += 4,
+            b'"' => {
+                let start = i + 1;
+                let mut j = start;
+                while j < bytes.len() && bytes[j] != b'"' {
+                    j += if bytes[j] == b'\\' { 2 } else { 1 };
+                }
+                let end = j.min(bytes.len());
+                strings.push(start..end);
+                i = end + 1;
             }
-            prev_slash = true;
-            continue;
+            b'r' if starts_raw_string(line, i) => {
+                let hashes = bytes[i + 1..].iter().take_while(|&&b| b == b'#').count();
+                let start = i + 1 + hashes + 1;
+                let closing = format!("\"{}", "#".repeat(hashes));
+                let end = line[start..]
+                    .find(&closing)
+                    .map_or(bytes.len(), |at| start + at);
+                strings.push(start..end);
+                i = end + closing.len();
+            }
+            _ => i += 1,
         }
-        prev_slash = false;
     }
-    line
+    (bytes.len(), strings)
 }
 
-/// Whether the text following `prefix` is inside a `"…"` literal: an odd number of unescaped
-/// double quotes precede it.
-fn inside_string(prefix: &str) -> bool {
-    let mut inside = false;
-    let mut escaped = false;
-    for c in prefix.chars() {
-        if escaped {
-            escaped = false;
-        } else if c == '\\' && inside {
-            escaped = true;
-        } else if c == '"' {
-            inside = !inside;
-        }
+/// Whether the `r` at byte `at` opens a raw string: `r` or `br`/`cr`, not the end of an
+/// identifier, followed by any number of `#` and a `"`.
+fn starts_raw_string(line: &str, at: usize) -> bool {
+    let bytes = line.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let prefix_start = match at.checked_sub(1).map(|p| bytes[p]) {
+        Some(b'b' | b'c') => at - 1,
+        _ => at,
+    };
+    if prefix_start > 0 && is_ident(bytes[prefix_start - 1]) {
+        return false;
     }
-    inside
+    let hashes = bytes[at + 1..].iter().take_while(|&&b| b == b'#').count();
+    bytes.get(at + 1 + hashes) == Some(&b'"')
 }
 
 #[cfg(test)]
@@ -192,6 +209,58 @@ mod tests {
             "a // inside a string is not a comment"
         );
         assert_eq!(uid_literals("1.2.840.10008.1.2"), [""; 0]);
+    }
+
+    #[test]
+    fn reads_raw_strings() {
+        assert_eq!(
+            uid_literals(r##"let j = r#"[ "1.2.840.10008.5.1.4.1.1.2" ]"#;"##),
+            ["1.2.840.10008.5.1.4.1.1.2"],
+            "inner quotes do not end a raw string"
+        );
+        assert_eq!(
+            uid_literals(r###"r##"a "# "1.2.840.10008.1.2" "##"###),
+            ["1.2.840.10008.1.2"],
+            "only the matching number of hashes ends it"
+        );
+        assert_eq!(
+            uid_literals(r##"br#"x "1.2.840.10008.1.2\0""#"##),
+            ["1.2.840.10008.1.2"],
+            "raw byte string, backslash is not an escape"
+        );
+        assert_eq!(
+            uid_literals(r#"r"1.2.840.10008.1.2\" ; "1.2.840.10008.1.1""#),
+            ["1.2.840.10008.1.2", "1.2.840.10008.1.1"],
+            "a trailing backslash does not escape the closing quote of a raw string"
+        );
+        assert_eq!(
+            uid_literals(r##"r#"a"# + 1.2.840.10008.1.2"##),
+            [""; 0],
+            "a UID after the raw string is code"
+        );
+        assert_eq!(
+            uid_literals(r##"r#"a // b"# ; "1.2.840.10008.1.2""##),
+            ["1.2.840.10008.1.2"],
+            "a // inside a raw string is not a comment"
+        );
+        assert_eq!(
+            uid_literals(r#"for_r"1.2.840.10008.1.2""#),
+            ["1.2.840.10008.1.2"],
+            "an r ending an identifier is not a raw prefix; the plain string is read"
+        );
+    }
+
+    #[test]
+    fn reads_quote_character_literals() {
+        assert_eq!(
+            uid_literals(r#"if c == '"' { x("1.2.840.10008.1.2") }"#),
+            ["1.2.840.10008.1.2"],
+            "a '\"' character is not a string"
+        );
+        assert_eq!(
+            uid_literals(r#"c == '\"' || y == 1.2.840.10008.1.2"#),
+            [""; 0]
+        );
     }
 
     #[test]
