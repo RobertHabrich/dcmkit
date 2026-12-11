@@ -61,21 +61,25 @@
 //!
 //! The Value Representation and Value Multiplicity of every data element, nested items included,
 //! against the data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6), whatever the IOD lists and whether an
-//! IOD was found or not: an encoded VR that is none of the entry's ("US or SS" accepts either), a
-//! number of values outside the entry's VM, a binary value that is not a whole number of values,
-//! and, for information, a known tag encoded as UN, whose value is read as a value of the entry's
-//! VR (PS3.5 §6.2.2) to count its values. The values of an element encoded with another VR than the
-//! entry's are counted where that VR counts them as the entry's does. The VR or VM of a retired
-//! element that differs from the dictionary's is a warning, not an error: PS3.6 §6 gives the VR and
-//! VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only, and this
-//! validator, by its own policy, treats every retired element so. A Group Length is checked as UL
-//! (PS3.5 §7.2) and a Private Creator as LO (PS3.5 §7.8.1), each VM 1; other private data elements,
-//! unless a private dictionary describes them (then each is checked as a standard one against the
-//! entry its creator has for it, except that one encoded as UN is reported only when the transfer
-//! syntax is known to be explicit VR, from `ValidateOptions::transfer_syntax` or the File Meta
-//! Information: under Implicit VR every private element reads as UN), and standard tags the
-//! dictionary does not know, are not checked. Values are counted under the Specific Character Set
-//! in effect, so that a backslash byte inside a multi-byte character is no delimiter.
+//! IOD was found or not: an encoded VR that is none of the entry's ("US or SS" accepts either), one
+//! of a multi-VR entry other than the one the standard selects by another attribute or by the
+//! encoding (Pixel Data (7FE0,0010) by its encapsulation and Bits Allocated (0028,0100), the "US or
+//! SS" values that follow Pixel Representation (0028,0103), and the like), where the transfer
+//! syntax is known to be explicit VR ([`Rule::VrNotSelected`]), a number of values outside the
+//! entry's VM, a binary value that is not a whole number of values, and, for information, a known
+//! tag encoded as UN, whose value is read as a value of the entry's VR (PS3.5 §6.2.2) to count its
+//! values. The values of an element encoded with another VR than the entry's are counted where that
+//! VR counts them as the entry's does. The VR or VM of a retired element that differs from the
+//! dictionary's is a warning, not an error: PS3.6 §6 gives the VR and VM of the retired elements
+//! that were in ACR-NEMA 1.0 and 2.0 as a recommendation only, and this validator, by its own
+//! policy, treats every retired element so. A Group Length is checked as UL (PS3.5 §7.2) and a
+//! Private Creator as LO (PS3.5 §7.8.1), each VM 1; other private data elements, unless a private
+//! dictionary describes them (then each is checked as a standard one against the entry its creator
+//! has for it, except that one encoded as UN is reported only when the transfer syntax is known to
+//! be explicit VR, from `ValidateOptions::transfer_syntax` or the File Meta Information: under
+//! Implicit VR every private element reads as UN), and standard tags the dictionary does not know,
+//! are not checked. Values are counted under the Specific Character Set in effect, so that a
+//! backslash byte inside a multi-byte character is no delimiter.
 //!
 //! A private dictionary is the one `ValidateOptions::with_private_dictionary` gives, or the
 //! description of its private data elements the data set carries, the Private Data Element

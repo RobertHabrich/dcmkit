@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use dcmkit_core::Tag;
 use dcmkit_dictionary::PrivateDictionary;
+use dcmkit_encoding::TransferSyntax;
 use dcmkit_iod::Module;
 
 use crate::finding::{Finding, Rule, TagPath};
@@ -32,6 +33,9 @@ pub(crate) struct Collector<'a> {
     explicit_vr: bool,
     /// The tag the reading of the data set stopped before, if it did.
     stopped_before: Option<Tag>,
+    /// Whether the data set's transfer syntax is known to be encapsulated (PS3.5 §A.4), and
+    /// `None` where the transfer syntax is not known.
+    encapsulated: Option<bool>,
     list: Vec<Finding>,
     /// The index in `list` of the finding about each attribute.
     by_attribute: HashMap<AttributeKey, usize>,
@@ -51,6 +55,7 @@ impl<'a> Collector<'a> {
             in_band_private_dictionary: options.in_band_private_dictionary,
             explicit_vr: options.is_explicit_vr(),
             stopped_before: options.stopped_before,
+            encapsulated: options.transfer_syntax.map(TransferSyntax::is_encapsulated),
             list: Vec::new(),
             by_attribute: HashMap::new(),
             items: HashMap::new(),
@@ -80,6 +85,13 @@ impl<'a> Collector<'a> {
     /// ([`ValidateOptions::stopped_before`]), if it did.
     pub(crate) const fn stopped_before(&self) -> Option<Tag> {
         self.stopped_before
+    }
+
+    /// Whether the options say the data set was encoded in an encapsulated transfer syntax
+    /// (PS3.5 §A.4), whose top-level Pixel Data is encapsulated; `None` where they give no
+    /// transfer syntax.
+    pub(crate) const fn is_encapsulated(&self) -> Option<bool> {
+        self.encapsulated
     }
 
     /// Whether the bound was reached: nothing more is collected, and the validation stops.

@@ -44,8 +44,19 @@
 //!
 //! The rules:
 //! - [`Rule::VrMismatch`]: the encoded VR is none of the entry's VRs; any of "US or SS", "OB or
-//!   OW" and the like is accepted. Implicit VR has no encoded VR: the parser gives such an
+//!   OW" and the like is accepted here. Implicit VR has no encoded VR: the parser gives such an
 //!   element its dictionary VR, which never breaches this;
+//! - [`Rule::VrNotSelected`]: of a standard entry of several VRs, the encoded VR is not the one the
+//!   standard selects by another attribute or by the encoding of the value, where it states that
+//!   selection: Pixel Data (7FE0,0010) by its encapsulation (at the top level, by the transfer
+//!   syntax, where it is known) and Bits Allocated (0028,0100) (PS3.5 §A.2, §A.4), Waveform Data
+//!   (5400,1010) by Waveform Bits Allocated (5400,1004) and its channel limits and padding by the
+//!   Waveform Data (PS3.5 §8.3), and the "US or SS" entries PS3.3 makes follow Pixel Representation
+//!   (0028,0103), or for the LUT Descriptor (0028,3002) of a Presentation LUT, always US. Each
+//!   attribute that selects is taken from the nearest data set or item that holds it, from the
+//!   element's own outwards; where it has no valid value, nothing is selected. Checked only where
+//!   the transfer syntax is known to be explicit VR, and not in the items of a sequence encoded as
+//!   UN, as for the private UN above;
 //! - [`Rule::KnownTagAsUn`]: a known tag encoded as UN, which PS3.5 §6.2.2 allows. Not for a
 //!   Private Creator or an element of group 0002, which §6.2.2 forbids UN: those are
 //!   [`Rule::VrMismatch`]. Its value is in Implicit VR Little Endian whatever the transfer
@@ -85,7 +96,7 @@
 //! (deferred) is counted from its length if its VR is binary, and not counted if it is text.
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{Entry, PrivateDictionary, Vm};
+use dcmkit_dictionary::{Entry, PrivateDictionary, Vm, tags};
 use dcmkit_object::{
     DataElement, Dataset, InBandPrivateDictionary, ItemCount, PrivateDefinitionError,
     SpecificCharacterSet, Value, split_values, trim_padding,
@@ -259,6 +270,118 @@ fn counting_vr(vrs: &[Vr]) -> Option<Vr> {
     (how != Counting::One && rest.iter().all(|&vr| counting(vr) == how)).then_some(first)
 }
 
+/// What a data set or item holds of an attribute that selects a VR, of one US value unless
+/// said otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Selector<T = u16> {
+    /// The attribute is absent: an enclosing data set's may apply.
+    #[default]
+    Absent,
+    /// The attribute is present without one US value (empty, several values, or left unread),
+    /// or not known to be absent, as an attribute the data set does not hold at or after the
+    /// tag its parsing stopped before ([`ValidateOptions::stopped_before`]): it selects nothing,
+    /// and hides any enclosing data set's.
+    ///
+    /// [`ValidateOptions::stopped_before`]: crate::ValidateOptions::stopped_before
+    Invalid,
+    /// The attribute's value.
+    Value(T),
+}
+
+/// What a data set or item holds of the attributes that select one VR of a multi-VR entry
+/// ([`Rule::VrNotSelected`]).
+#[derive(Debug, Clone, Copy, Default)]
+struct Selectors {
+    /// Pixel Representation (0028,0103).
+    pixel_representation: Selector,
+    /// Bits Allocated (0028,0100).
+    bits_allocated: Selector,
+    /// Waveform Bits Allocated (5400,1004).
+    waveform_bits_allocated: Selector,
+    /// The VR Waveform Data (5400,1010) is encoded with.
+    waveform_data: Selector<Vr>,
+    /// Float Pixel Data (7FE0,0008) or Double Float Pixel Data (7FE0,0009), whichever is
+    /// present.
+    float_pixel_data: Selector<Tag>,
+    /// A Modality LUT Sequence (0028,3000), Rescale Slope (0028,1053), Rescale Intercept
+    /// (0028,1052), or functional groups, which may hold either, whichever is present first.
+    modality_transform: Selector<Tag>,
+}
+
+impl Selectors {
+    /// What `dataset` itself holds, where an attribute it does not hold at or after `stopped`,
+    /// the tag its parsing stopped before, if any, is not known to be absent.
+    fn of(dataset: &Dataset<'_>, stopped: Option<Tag>) -> Self {
+        // An attribute `dataset` does not hold: absent, or not known to be where it may be unread.
+        let missing = |tag: Tag| stopped.is_some_and(|before| tag >= before);
+        // The first of `candidates` present, else not known where one may be unread.
+        let any_of = |candidates: &[Tag]| {
+            candidates
+                .iter()
+                .copied()
+                .find(|&tag| dataset.get(tag).is_some())
+                .map_or_else(
+                    || missing_selector(candidates.iter().any(|&tag| missing(tag))),
+                    Selector::Value,
+                )
+        };
+        let us =
+            |tag: Tag| us_value(dataset, tag).unwrap_or_else(|| missing_selector(missing(tag)));
+        Self {
+            pixel_representation: us(tags::PIXEL_REPRESENTATION),
+            bits_allocated: us(tags::BITS_ALLOCATED),
+            waveform_bits_allocated: us(tags::WAVEFORM_BITS_ALLOCATED),
+            waveform_data: dataset.get(tags::WAVEFORM_DATA).map_or_else(
+                || missing_selector(missing(tags::WAVEFORM_DATA)),
+                |element| Selector::Value(element.vr),
+            ),
+            float_pixel_data: any_of(&[tags::FLOAT_PIXEL_DATA, tags::DOUBLE_FLOAT_PIXEL_DATA]),
+            modality_transform: any_of(&[
+                tags::MODALITY_LUT_SEQUENCE,
+                tags::RESCALE_SLOPE,
+                tags::RESCALE_INTERCEPT,
+                tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE,
+                tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
+            ]),
+        }
+    }
+}
+
+/// What a data set holds of an attribute it does not hold: [`Selector::Invalid`] where it may
+/// be unread, [`Selector::Absent`] otherwise.
+const fn missing_selector<T>(unread: bool) -> Selector<T> {
+    if unread {
+        Selector::Invalid
+    } else {
+        Selector::Absent
+    }
+}
+
+/// What `dataset` holds of the attribute `tag`, of one US value: [`Selector::Invalid`] where its
+/// value is not two bytes; `None` where `dataset` does not hold it.
+fn us_value(dataset: &Dataset<'_>, tag: Tag) -> Option<Selector> {
+    let element = dataset.get(tag)?;
+    Some(
+        element
+            .value_bytes()
+            .and_then(|bytes| <[u8; 2]>::try_from(bytes).ok())
+            .map_or(Selector::Invalid, |bytes| {
+                Selector::Value(u16::from_le_bytes(bytes))
+            }),
+    )
+}
+
+/// The VR the standard selects for an element, and why.
+struct Selected {
+    /// The VR selected.
+    vr: Vr,
+    /// What selects it, for the message: e.g. `"Pixel Representation (0028,0103) of 1 selects
+    /// SS"`.
+    why: String,
+    /// The clause that says so.
+    clause: &'static str,
+}
+
 /// Collects the findings about VRs and VMs in `dataset`, nested items included, until `found`
 /// is full.
 pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
@@ -301,8 +424,10 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
         private: found.private_dictionary(),
         in_band,
         explicit_vr: found.is_explicit_vr(),
+        encapsulated: found.is_encapsulated(),
         found,
         path: Vec::new(),
+        levels: Vec::new(),
         part: Part::Dataset,
     };
     walk.dataset(dataset);
@@ -316,8 +441,10 @@ pub(crate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
         private: None,
         in_band: None,
         explicit_vr: false,
+        encapsulated: None,
         found,
         path: Vec::new(),
+        levels: Vec::new(),
         part: Part::FileMeta,
     };
     walk.dataset(meta);
@@ -334,8 +461,15 @@ struct Walk<'f, 'c, 'i> {
     /// Whether the data set is known to be encoded with explicit VRs: a private element encoded
     /// as UN is then checked.
     explicit_vr: bool,
+    /// Whether the transfer syntax is known to be encapsulated (PS3.5 §A.4), so that the
+    /// top-level Pixel Data is encapsulated, whatever form the parser read its value in; `None`
+    /// where the transfer syntax is not known.
+    encapsulated: Option<bool>,
     /// The items the walk is in, outermost first.
     path: Vec<PathStep>,
+    /// What the data set and each item the walk is in hold of the attributes that select a VR,
+    /// the data set first: one more than `path`.
+    levels: Vec<Selectors>,
     /// The part of the file the walk is in.
     part: Part,
 }
@@ -343,6 +477,21 @@ struct Walk<'f, 'c, 'i> {
 impl Walk<'_, '_, '_> {
     /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
     fn dataset(&mut self, dataset: &Dataset<'_>) {
+        // PS3.5 §7.1: what a parse stopped before a tag left unread is at the top level only;
+        // items are read whole.
+        let stopped = if self.levels.is_empty() && self.part == Part::Dataset {
+            self.found.stopped_before()
+        } else {
+            None
+        };
+        self.levels.push(Selectors::of(dataset, stopped));
+        self.elements(dataset);
+        self.levels.pop();
+    }
+
+    /// Checks every element of `dataset`, the item `self.path` leads to, and its items, with
+    /// `self.levels` holding what it selects by.
+    fn elements(&mut self, dataset: &Dataset<'_>) {
         let charset = dataset.character_set();
         for element in dataset {
             if self.found.is_truncated() {
@@ -426,6 +575,21 @@ impl Walk<'_, '_, '_> {
                 vrs(expected.vrs)
             );
             self.report(mismatch, element.tag, message);
+        } else if vr != Vr::Un
+            && self.explicit_vr
+            && self.part == Part::Dataset
+            && !expected.private
+            && !element.tag.is_private()
+            && let Some(selected) = self.selected(element)
+            && selected.vr != vr
+        {
+            let message = format!(
+                "{} is encoded with VR {vr}; {} ({})",
+                what(),
+                selected.why,
+                selected.clause
+            );
+            self.report(Rule::VrNotSelected, element.tag, message);
         }
         if let Some(size) = unit(vr)
             && !matches!(
@@ -604,6 +768,199 @@ impl Walk<'_, '_, '_> {
             Rule::VmMismatch
         };
         self.report(rule, tag, message);
+    }
+
+    /// The VR the standard selects for `element`, a standard data element of the item the walk
+    /// is in, of a multi-VR entry, by another attribute of the data set or the encoding of its
+    /// value, where it does so in so many words; `None` where it does not, or where the
+    /// attribute that selects it is absent or has no valid value. Each is looked up in the
+    /// nearest data set or item that holds it, from the element's own outwards.
+    fn selected(&self, element: &DataElement<'_>) -> Option<Selected> {
+        let tag = element.tag;
+        if tag == tags::PIXEL_DATA
+            || tag == tags::WAVEFORM_DATA
+            || tag == tags::CHANNEL_MINIMUM_VALUE
+            || tag == tags::CHANNEL_MAXIMUM_VALUE
+            || tag == tags::WAVEFORM_PADDING_VALUE
+        {
+            self.selected_ob_or_ow(element)
+        } else {
+            self.selected_us_or_ss(tag)
+        }
+    }
+
+    /// The VR, OB or OW, the standard selects for `element`, Pixel Data (7FE0,0010), Waveform
+    /// Data (5400,1010), or one of the elements encoded with the VR of Waveform Data.
+    fn selected_ob_or_ow(&self, element: &DataElement<'_>) -> Option<Selected> {
+        let tag = element.tag;
+        if tag == tags::PIXEL_DATA {
+            // PS3.5 §A.4: "It shall be Encapsulated Format if present in the top-level Data Set",
+            // and so OB, whatever form its value was read in (a defined-length sequence of
+            // fragments reads as bytes).
+            if self.path.is_empty() && self.encapsulated == Some(true) {
+                return Some(Selected {
+                    vr: Vr::Ob,
+                    why: "the top-level Pixel Data of an encapsulated transfer syntax has VR OB"
+                        .to_owned(),
+                    clause: "PS3.5 §A.4",
+                });
+            }
+            // Elsewhere, and where the transfer syntax is not known, by the form of its value:
+            // encapsulated, OB (§A.4); native, as in Explicit VR Little Endian (§A.2): OW where
+            // Bits Allocated is above 8, OB or OW otherwise.
+            if matches!(
+                element.value,
+                Value::Encapsulated(_) | Value::DeferredEncapsulated(_)
+            ) {
+                return Some(Selected {
+                    vr: Vr::Ob,
+                    why: "encapsulated Pixel Data has VR OB".to_owned(),
+                    clause: "PS3.5 §A.4",
+                });
+            }
+            let bits = self.nearest(|level| level.bits_allocated)?;
+            return (bits > 8).then(|| Selected {
+                vr: Vr::Ow,
+                why: format!("Bits Allocated (0028,0100) of {bits} selects OW"),
+                clause: "PS3.5 §A.2",
+            });
+        }
+        if tag == tags::WAVEFORM_DATA {
+            // PS3.5 §8.3: OW; OB where Waveform Bits Allocated is 8, with an explicit VR.
+            let bits = self.nearest(|level| level.waveform_bits_allocated)?;
+            let vr = if bits == 8 { Vr::Ob } else { Vr::Ow };
+            return Some(Selected {
+                vr,
+                why: format!("Waveform Bits Allocated (5400,1004) of {bits} selects {vr}"),
+                clause: "PS3.5 §8.3",
+            });
+        }
+        // PS3.5 §8.3: Channel Minimum and Maximum Value and Waveform Padding Value are "encoded
+        // with the same VR as Waveform Data".
+        let Selector::Value(vr @ (Vr::Ob | Vr::Ow)) = self
+            .levels
+            .iter()
+            .rev()
+            .map(|level| level.waveform_data)
+            .find(|selector| *selector != Selector::Absent)?
+        else {
+            return None;
+        };
+        Some(Selected {
+            vr,
+            why: format!("the Waveform Data (5400,1010) it goes with is encoded with VR {vr}"),
+            clause: "PS3.5 §8.3",
+        })
+    }
+
+    /// The VR, US or SS, the standard selects for the element `tag`, of the item the walk is in.
+    fn selected_us_or_ss(&self, tag: Tag) -> Option<Selected> {
+        if tag == tags::PIXEL_PADDING_VALUE {
+            return self.by_pixel_representation("PS3.3 §C.7.5.1");
+        }
+        if tag == tags::PIXEL_PADDING_RANGE_LIMIT {
+            return self.by_pixel_representation("PS3.3 §C.7.6.3");
+        }
+        if tag == tags::HISTOGRAM_FIRST_BIN_VALUE || tag == tags::HISTOGRAM_LAST_BIN_VALUE {
+            return self.by_pixel_representation("PS3.3 §C.11.5");
+        }
+        if tag == tags::ZERO_VELOCITY_PIXEL_VALUE {
+            return self.by_pixel_representation("PS3.3 §C.7.6.16.2.24.3");
+        }
+        if tag == tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED
+            || tag == tags::REAL_WORLD_VALUE_LAST_VALUE_MAPPED
+        {
+            // PS3.3 §C.7.6.16.2.11.1.2: by Pixel Representation for integer pixel data, SS for
+            // floating point pixel data.
+            const CLAUSE: &str = "PS3.3 §C.7.6.16.2.11.1.2";
+            let float = self
+                .levels
+                .iter()
+                .find_map(|level| match level.float_pixel_data {
+                    Selector::Value(tag) => Some(tag),
+                    Selector::Absent | Selector::Invalid => None,
+                });
+            if let Some(float) = float {
+                let name = if float == tags::FLOAT_PIXEL_DATA {
+                    "Float Pixel Data"
+                } else {
+                    "Double Float Pixel Data"
+                };
+                return Some(Selected {
+                    vr: Vr::Ss,
+                    why: format!("{name} {float} selects SS"),
+                    clause: CLAUSE,
+                });
+            }
+            // Floating point pixel data that may be unread: not known to be integer.
+            if self
+                .levels
+                .iter()
+                .any(|level| level.float_pixel_data == Selector::Invalid)
+            {
+                return None;
+            }
+            return self.by_pixel_representation(CLAUSE);
+        }
+        if tag != tags::LUT_DESCRIPTOR {
+            return None;
+        }
+        let sequence = self.path.last()?.tag;
+        if sequence == tags::MODALITY_LUT_SEQUENCE {
+            return self.by_pixel_representation("PS3.3 §C.11.1.1.1");
+        }
+        if sequence == tags::PRESENTATION_LUT_SEQUENCE {
+            return Some(Selected {
+                vr: Vr::Us,
+                why: "in the Presentation LUT Sequence (2050,0010) it is always US".to_owned(),
+                clause: "PS3.3 §C.11.4.1, §C.11.6.1.1",
+            });
+        }
+        // PS3.3 §C.11.2.1.1: as Pixel Representation selects where no Modality LUT or Rescale
+        // Slope and Intercept is specified; otherwise by whether their output may be signed,
+        // which is not checked. Only for the VOI LUT Sequence of the data set, which has
+        // neither, nor functional groups that could hold them.
+        if sequence == tags::VOILUT_SEQUENCE
+            && self.path.len() == 1
+            && self
+                .levels
+                .first()
+                .is_some_and(|top| top.modality_transform == Selector::Absent)
+        {
+            return self.by_pixel_representation("PS3.3 §C.11.2.1.1");
+        }
+        None
+    }
+
+    /// The VR Pixel Representation (0028,0103) selects, US for 0 and SS for 1, as `clause` says.
+    fn by_pixel_representation(&self, clause: &'static str) -> Option<Selected> {
+        let representation = self.nearest(|level| level.pixel_representation)?;
+        let vr = match representation {
+            0 => Vr::Us,
+            1 => Vr::Ss,
+            _ => return None,
+        };
+        Some(Selected {
+            vr,
+            why: format!("Pixel Representation (0028,0103) of {representation} selects {vr}"),
+            clause,
+        })
+    }
+
+    /// The value of the attribute `of` gives, in the nearest data set or item that holds it,
+    /// from the one the walk is in outwards: `None` where none holds it, or the nearest has no
+    /// valid value.
+    fn nearest(&self, of: impl Fn(&Selectors) -> Selector) -> Option<u16> {
+        match self
+            .levels
+            .iter()
+            .rev()
+            .map(of)
+            .find(|selector| *selector != Selector::Absent)?
+        {
+            Selector::Value(value) => Some(value),
+            Selector::Absent | Selector::Invalid => None,
+        }
     }
 
     /// Checks the value length of a private data element no dictionary describes, by its encoded

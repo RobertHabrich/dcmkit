@@ -64,9 +64,12 @@ pub struct ValidateOptions<'a> {
     /// [`Rule::KnownTagAsUn`](crate::Rule::KnownTagAsUn) only when this is an explicit-VR
     /// syntax, and not otherwise; nor in the items of a sequence encoded as UN and every item
     /// nested in them, which remain in Implicit VR whatever the transfer syntax (PS3.5 §6.2.2).
-    /// Its values are counted either way. [`validate_file_with`](crate::validate_file_with)
-    /// takes it from the Transfer Syntax UID (0002,0010) of the File Meta Information when it is
-    /// `None` here.
+    /// Its values are counted either way. So, only under an explicit-VR syntax, and outside such
+    /// items, is a VR the standard selects by another attribute checked
+    /// ([`Rule::VrNotSelected`](crate::Rule::VrNotSelected)): under Implicit VR the parser gives
+    /// every standard element one VR of its dictionary entry, whatever the encoder meant.
+    /// [`validate_file_with`](crate::validate_file_with) takes it from the Transfer Syntax UID
+    /// (0002,0010) of the File Meta Information when it is `None` here.
     pub transfer_syntax: Option<TransferSyntax>,
     /// The tag the reading of the data set stopped before, as `ReadOptions::stop_before` of
     /// `dcmkit_parser` stops it, or `None` (the default) when the data set was read whole.
@@ -80,7 +83,10 @@ pub struct ValidateOptions<'a> {
     /// [`Rule::UnverifiedCondition`](crate::Rule::UnverifiedCondition) or
     /// [`Rule::UnverifiedModuleCondition`](crate::Rule::UnverifiedModuleCondition). Nor is a
     /// Conditional or User Option module that may hold such an attribute of its own known to be
-    /// absent. An element the data set does hold at or after this tag is checked as any other.
+    /// absent, nor does an attribute that would select a VR
+    /// ([`Rule::VrNotSelected`](crate::Rule::VrNotSelected)), such as Pixel Representation
+    /// (0028,0103) or Float Pixel Data (7FE0,0008), select one where it may be so unread, by its
+    /// value or by its absence. An element the data set does hold at or after this tag is checked as any other.
     /// A header read, up to Pixel Data (7FE0,0010), is `with_stopped_before(tags::PIXEL_DATA)`.
     pub stopped_before: Option<Tag>,
 }

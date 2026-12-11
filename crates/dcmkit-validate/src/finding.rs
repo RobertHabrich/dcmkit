@@ -264,7 +264,8 @@ pub enum Rule {
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
     /// tag (PS3.5 §6.2; PS3.6 §6): of an entry with several, such as "US or SS", any one is
-    /// accepted. A Group Length is UL (PS3.5 §7.2), a Private Creator LO (PS3.5 §7.8.1). UN
+    /// accepted here, and one the standard does not select is a [`Rule::VrNotSelected`]. A Group
+    /// Length is UL (PS3.5 §7.2), a Private Creator LO (PS3.5 §7.8.1). UN
     /// counts as a mismatch only where §6.2.2 forbids it, for a Private Creator or an element of
     /// the File Meta Information (group 0002); elsewhere it is [`Rule::KnownTagAsUn`]. Of a
     /// retired element, [`Rule::RetiredMismatch`].
@@ -340,6 +341,35 @@ pub enum Rule {
     /// [private dictionary](crate::ValidateOptions::private_dictionary) given has an entry for
     /// it, which wins whole and states no number of items.
     ItemCountMismatch = 207,
+    /// A data element of a multi-VR entry, such as "US or SS" or "OB or OW", is encoded with one
+    /// of its VRs where the standard selects another by an attribute of the data set or by the
+    /// encoding of its value. Checked where the [transfer
+    /// syntax](crate::ValidateOptions::transfer_syntax) is known to be explicit VR, outside the
+    /// items of a sequence encoded as UN, for the selections the standard states in so many
+    /// words:
+    /// - Pixel Data (7FE0,0010): OB if encapsulated (PS3.5 §A.4), and the top-level Pixel Data
+    ///   of an encapsulated transfer syntax is, whatever form its value was read in (§A.4);
+    ///   otherwise OW where Bits Allocated (0028,0100) is above 8 (§A.2);
+    /// - Waveform Data (5400,1010): OB where Waveform Bits Allocated (5400,1004) is 8, OW
+    ///   otherwise; Channel Minimum Value (5400,0110), Channel Maximum Value (5400,0112) and
+    ///   Waveform Padding Value (5400,100A): the VR of the Waveform Data (PS3.5 §8.3);
+    /// - by Pixel Representation (0028,0103), US where it is 0 and SS where it is 1: Pixel
+    ///   Padding Value (0028,0120) (PS3.3 §C.7.5.1), Pixel Padding Range Limit (0028,0121)
+    ///   (§C.7.6.3), Histogram First and Last Bin Value (0060,3004), (0060,3006) (§C.11.5), Zero
+    ///   Velocity Pixel Value (0018,9810) (§C.7.6.16.2.24.3), Real World Value First and Last
+    ///   Value Mapped (0040,9216), (0040,9211), which are SS where Float Pixel Data (7FE0,0008)
+    ///   or Double Float Pixel Data (7FE0,0009) is present (§C.7.6.16.2.11.1.2), and LUT
+    ///   Descriptor (0028,3002) in a Modality LUT Sequence (0028,3000) (§C.11.1.1.1) and in the
+    ///   VOI LUT Sequence (0028,3010) of a data set without a Modality LUT Sequence, Rescale
+    ///   Slope (0028,1053), Rescale Intercept (0028,1052) or functional groups (§C.11.2.1.1);
+    /// - LUT Descriptor (0028,3002) in a Presentation LUT Sequence (2050,0010): US (§C.11.4.1,
+    ///   §C.11.6.1.1).
+    ///
+    /// Each attribute that selects is looked up in the nearest data set or item that holds it,
+    /// from the element's own outwards; where it has no valid value, or the reading stopped
+    /// before it ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)),
+    /// nothing is selected. The message gives the clause and the value that selects.
+    VrNotSelected = 208,
 
     /// A value is longer than its VR allows (PS3.5 §6.2, Table 6.2-1): in bytes, AE 16, AS 4,
     /// CS 16, DA 8, DS 16, DT 26, IS 12, TM 14, UI 64; in characters, decoded under the
@@ -418,6 +448,7 @@ impl Rule {
         Self::RetiredMismatch,
         Self::UnusablePrivateDefinition,
         Self::ItemCountMismatch,
+        Self::VrNotSelected,
         Self::ValueTooLong,
         Self::InvalidCharacter,
         Self::MalformedValue,
@@ -472,6 +503,7 @@ impl Rule {
             Self::RetiredMismatch => "PS3.6 §6",
             Self::UnusablePrivateDefinition => "PS3.3 §C.12.1.1.7",
             Self::ItemCountMismatch => "PS3.3 §C.12.1.1.7.2",
+            Self::VrNotSelected => "PS3.5 Annex A, §8.3; PS3.3 Annex C",
             Self::InvalidCharacter => "PS3.5 §6.2, §6.1.2",
             Self::MalformedValue => "PS3.5 §6.2, §9.1",
             Self::ValueNotChecked => "PS3.5 §6.1.2",
@@ -510,6 +542,7 @@ impl Rule {
             Self::RetiredMismatch => Severity::Warning,
             Self::UnusablePrivateDefinition => Severity::Error,
             Self::ItemCountMismatch => Severity::Error,
+            Self::VrNotSelected => Severity::Error,
             Self::ValueTooLong => Severity::Error,
             Self::InvalidCharacter => Severity::Error,
             Self::MalformedValue => Severity::Error,
@@ -905,6 +938,7 @@ mod tests {
             (Rule::RetiredMismatch, 205),
             (Rule::UnusablePrivateDefinition, 206),
             (Rule::ItemCountMismatch, 207),
+            (Rule::VrNotSelected, 208),
             (Rule::ValueTooLong, 301),
             (Rule::InvalidCharacter, 302),
             (Rule::MalformedValue, 303),

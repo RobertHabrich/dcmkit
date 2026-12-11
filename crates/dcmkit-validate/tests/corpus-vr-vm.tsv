@@ -1,23 +1,34 @@
 # The VR and VM findings of severity error or warning the validator reports on the conformance
-# corpus: V0201, V0202 and V0203 (errors) and V0205 (warnings, retired elements), one per line:
-# file (its SHA-256 name in the corpus cache), rule, path, and why, each checked against PS3.6
-# 2026c (and PS3.5 for Private Creators). Info findings (V0204, a known tag encoded as UN) are not
-# listed. tests/corpus.rs asserts that the error and warning findings are these, file by file: a
-# finding added or gone fails it. Fields are separated by TAB; lines starting with # are comments.
+# corpus: V0201, V0202, V0203 and V0208 (errors) and V0205 (warnings, retired elements), one per
+# line: file (its SHA-256 name in the corpus cache), rule, path, and why, each checked against
+# PS3.6 2026c (and PS3.5 for Private Creators; PS3.5 Annex A and PS3.3 for V0208, the VR the
+# standard selects, and against DCMTK's dcmdump). Info findings (V0204, a known tag encoded as
+# UN) are not listed. tests/corpus.rs asserts that the error and warning findings are these, file
+# by file: a finding added or gone fails it. Fields are separated by TAB; lines starting with #
+# are comments.
 15a983e6f296e1b60b13400a7c791b96624778cf4b9c2bcc63945e24f4448a7b	V0205	(0008,0010)	Recognition Code (retired) encoded LO: PS3.6 gives SH
 15a983e6f296e1b60b13400a7c791b96624778cf4b9c2bcc63945e24f4448a7b	V0205	(0018,4000)	Acquisition Comments (retired) encoded LO: PS3.6 gives LT
 15a983e6f296e1b60b13400a7c791b96624778cf4b9c2bcc63945e24f4448a7b	V0205	(0020,3402)	Modified Image ID (retired) encoded LO: PS3.6 gives CS
+15a983e6f296e1b60b13400a7c791b96624778cf4b9c2bcc63945e24f4448a7b	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+171c96d4978722b79b1ccde5e4f1bfc0c59d147d632c45ef49a6a6e048ab61dd	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
 19cc6337ac8fc0c557ffa544808b43186d4ec566f9d882dd6489ae2abc740bb9	V0201	(0028,1201)	Red Palette Color Lookup Table Data encoded US: PS3.6 gives OW
 19cc6337ac8fc0c557ffa544808b43186d4ec566f9d882dd6489ae2abc740bb9	V0201	(0028,1202)	Green Palette Color Lookup Table Data encoded US: PS3.6 gives OW
 19cc6337ac8fc0c557ffa544808b43186d4ec566f9d882dd6489ae2abc740bb9	V0201	(0028,1203)	Blue Palette Color Lookup Table Data encoded US: PS3.6 gives OW
 22d830eb6f11d88351942c1c148bfbdf0259355439c89d24e1b59cb057d9c5a9	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+22d830eb6f11d88351942c1c148bfbdf0259355439c89d24e1b59cb057d9c5a9	V0208	(0009,1110)[0]/(0028,0120)	Pixel Padding Value encoded US, Pixel Representation 1: PS3.3 §C.7.5.1 gives SS
+22d830eb6f11d88351942c1c148bfbdf0259355439c89d24e1b59cb057d9c5a9	V0208	(0009,1110)[0]/(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
+24de03c9c0f8b5aa75d7fbcc894f94e612b66702175b4936589a0849ec9f87b4	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 283291ea044f38da034c22e3bc84a55bf6b9a0089a28be50e05bd825302348fc	V0202	(5200,9229)[0]/(0020,9116)[0]/(0020,0037)	Image Orientation (Patient) has 1 value(s): PS3.6 gives VM 6
+28c4a61022d7dbebec97e2f1bbdad0ed097bee2c62727c26a3f3720248c9c6e7	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 2c511f92c97388df91c74ed31377441b94c0a2fbfcd74a320ca6b3398bbeb3aa	V0205	(0008,0040)	Data Set Type (retired) encoded SS: PS3.6 gives US
 2c511f92c97388df91c74ed31377441b94c0a2fbfcd74a320ca6b3398bbeb3aa	V0205	(0018,4000)	Acquisition Comments (retired) encoded LO: PS3.6 gives LT
 2df92c523d36639e4d88f892f47e4f6616c48ab017a445a6241ffe38b2d07bbf	V0201	(0009,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 2df92c523d36639e4d88f892f47e4f6616c48ab017a445a6241ffe38b2d07bbf	V0201	(0009,0011)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 2df92c523d36639e4d88f892f47e4f6616c48ab017a445a6241ffe38b2d07bbf	V0201	(0019,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
+2f83e3a2ef0de355570c38860b233fc2fa6c37626c81ad080d8661c03a413522	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 2f8b3822faa88dd60c2ba702514ca7ff23a11574be1286cdabbc9e292671becb	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+2f8b3822faa88dd60c2ba702514ca7ff23a11574be1286cdabbc9e292671becb	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+33f78c27519f23e0410e9c5d24f55380a431255f00ff95e12a26fd45765a7920	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 32: PS3.5 §A.2 gives OW
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0205	(0008,0010)	Recognition Code (retired) encoded LO: PS3.6 gives SH
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0205	(0020,0080)	Masking Image (retired) encoded LO: PS3.6 gives CS
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0205	(0020,3100)	Source Image IDs (retired) encoded LO: PS3.6 gives CS
@@ -27,26 +38,38 @@
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0203	(0009,1131)	UL value of 2 bytes, no multiple of 4: PS3.5 Table 6.2-1
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0203	(0009,1140)	UL value of 2 bytes, no multiple of 4: PS3.5 Table 6.2-1
 35f21ac56b6f7544fa3d179ff848db7ad22c5624e6a219948b2ecb7d33c717cc	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+35f21ac56b6f7544fa3d179ff848db7ad22c5624e6a219948b2ecb7d33c717cc	V0208	(0009,1110)[0]/(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
 3616dd4d996410717195175d6efbdd3f66e42e721ab9f861b61f701a1a2c57eb	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
 3616dd4d996410717195175d6efbdd3f66e42e721ab9f861b61f701a1a2c57eb	V0202	(0028,0034)	Pixel Aspect Ratio has 1 value(s): PS3.6 gives VM 2
 36642fc4111ca75c44342060d65125b4ad7ad679150a2ba397a292831e5d39c8	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+36642fc4111ca75c44342060d65125b4ad7ad679150a2ba397a292831e5d39c8	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+3b1195f823c34bcc92d12c6a4eb3cd8d9a14e861718ce59037abfdfc58b1b66f	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 3c1f533fde67f16995d22b3dffa645b0b2b2bb0f44abf714fc74eca3e5b32afb	V0201	(0040,1008)	Confidentiality Code encoded ST: PS3.6 gives LO
+3dc969768431d1cb2695dcd3f190588b02413798dab8420418d2fbb9cb4d4075	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
 423b1bc85537c6a72b69fb1403b08dbe148f3f8a0a3c49dd4775b72ed17c7f90	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
 42713f66177f657926b2587d5fb9c506eade48be8284f4379dc3d5c5638ea022	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+43e42d00a1f91785760a60c6ae093dd1879ce05cba68091e41e34747b814f51f	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+4c0049e0355b560c8c846538d827afbdae5311b20fc5e5a93a3892e109bb140d	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec	V0201	(0009,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec	V0201	(0029,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec	V0201	(0071,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec	V0201	(0903,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec	V0201	(0905,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 512131dec8cc8537b86951acad6ba491460f6e4e8a26361b6dbcda5300a0a1ec	V0201	(7FD1,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
+5153bb5df191a2b1ec40f592d433a097523a2979ee2ec22ae47ad2bf823bebd3	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 32: PS3.5 §A.2 gives OW
+56bcc18dd0179d3804002e84e65a691a7a540112b5dd3d79d703c00a309d3cf4	V0208	(0028,0120)	Pixel Padding Value encoded US, Pixel Representation 1: PS3.3 §C.7.5.1 gives SS
 57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6	V0201	(0009,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6	V0201	(0009,0011)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6	V0201	(0017,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6	V0201	(0019,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6	V0201	(0905,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
+5e8e2340ba9698deba857f76e0ee007c1acb88de84841519425afe76b5b25c11	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
 5fa35dea02c6e5e9c44836f458dab5cb5aa957e746d7d8f3ef6d97fa5a4059a0	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+5fa35dea02c6e5e9c44836f458dab5cb5aa957e746d7d8f3ef6d97fa5a4059a0	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+6d4d0075e123f2575fce97171bb883c5615bcaf3482df16a653d23fa907ff3fc	V0208	(0028,0120)	Pixel Padding Value encoded SS, Pixel Representation 0: PS3.3 §C.7.5.1 gives US
 6ebdee86a2d647ba698465bf909db9f799a2a1013b9964d9fc2fd671efe962bd	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
 6ee8b7ddccf6f0c35f67d30de0192b02df8b121251d2b040ca163d1f502e1e28	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+6ee8b7ddccf6f0c35f67d30de0192b02df8b121251d2b040ca163d1f502e1e28	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d	V0201	(0011,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d	V0201	(0011,0011)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d	V0201	(0019,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
@@ -58,38 +81,64 @@
 741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d	V0201	(0021,0013)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d	V0201	(0021,0023)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
 75bb1d54b5293ff3d9e2076999b08e3d1e5fed7ce1e7a6a29388e05e03f252c7	V0202	(0020,0020)	Patient Orientation has 1 value(s): PS3.6 gives VM 2
 85abba26bc85930f7f0853e16e44a8abb3d4d2472248d53db84de366e47d0ab2	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+85abba26bc85930f7f0853e16e44a8abb3d4d2472248d53db84de366e47d0ab2	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+86504bea4a8cea36ef4f65e687495cea800e7012546a3202a7944b4f06b376b5	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 8727ad01ff3810ced96d44a6848589eeb63c1fd8a723cb30a7f455f0ec2d3059	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
+8742a49b7d02dedb11e7926d30900a415c42efeff02a64a0aa0f0873cf6da582	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+8d5d503fd46b9a59c628762d71d7391ea1a2a5fd8d339ac82ef9e281a15ef65f	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+9168051d62df2c6dac086d09464aca85bd03c5625b7a939963e721dc6bb3a867	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+957f34397c26d82f7a90cad7a653ce0f7238f4be6aa9dfa9a33bae5dc2ce7e23	V0208	(5200,9229)[0]/(0040,9096)[0]/(0040,9211)	Real World Value Last Value Mapped encoded US, Float Pixel Data present: PS3.3 §C.7.6.16.2.11.1.2 gives SS
+957f34397c26d82f7a90cad7a653ce0f7238f4be6aa9dfa9a33bae5dc2ce7e23	V0208	(5200,9229)[0]/(0040,9096)[0]/(0040,9216)	Real World Value First Value Mapped encoded US, Float Pixel Data present: PS3.3 §C.7.6.16.2.11.1.2 gives SS
 9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5	V0205	(0008,0010)	Recognition Code (retired) encoded LO: PS3.6 gives SH
 9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5	V0205	(0018,4000)	Acquisition Comments (retired) encoded LO: PS3.6 gives LT
 9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5	V0205	(0020,3402)	Modified Image ID (retired) encoded LO: PS3.6 gives CS
 a2b0238d18bd8047cc9a197c750063a45a524eeb6c58ee06d1525456640bbb71	V0203	(0009,1113)	UL value of 6 bytes, no multiple of 4: PS3.5 Table 6.2-1
+a41e0b78b05e543a2448e22435858f9ca8d5f94807d7b391b93b4bca80e23a22	V0208	(5200,9229)[0]/(0040,9096)[0]/(0040,9211)	Real World Value Last Value Mapped encoded US, Double Float Pixel Data present: PS3.3 §C.7.6.16.2.11.1.2 gives SS
+a41e0b78b05e543a2448e22435858f9ca8d5f94807d7b391b93b4bca80e23a22	V0208	(5200,9229)[0]/(0040,9096)[0]/(0040,9216)	Real World Value First Value Mapped encoded US, Double Float Pixel Data present: PS3.3 §C.7.6.16.2.11.1.2 gives SS
 a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f	V0201	(0009,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f	V0201	(0029,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f	V0201	(0029,0011)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
+a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 aaf3ad5402430bcf31d4c2436f966aad420cc03a5cfff2326596950f44f54284	V0202	(0028,0030)	Pixel Spacing has 3 value(s): PS3.6 gives VM 2
 b21508a5911676f2f8b180accf7d7d7199e2ab751aab640481474d5c0b4cc0a7	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+b21508a5911676f2f8b180accf7d7d7199e2ab751aab640481474d5c0b4cc0a7	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+b2b4063359a08ed3b0afa9f4e4f72f84af79e5116515b446d9a30da9dc7f1888	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+b2b69dd2ae854bf7dfada6745709cd5d8a4573ea12387adbbdc56e8be6056206	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+b37b7a1e6c2def1060f3daddb64b82596c2bf6ba162df1b7fffadb7243b6efdf	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 b4ef46ad89a82a603f6a79995845b5864cac0101880f7f556d46897f10640d1d	V0202	(0018,1050)	Spatial Resolution has 2 value(s): PS3.6 gives VM 1
 b4ef46ad89a82a603f6a79995845b5864cac0101880f7f556d46897f10640d1d	V0202	(0018,1310)	Acquisition Matrix has 13 value(s): PS3.6 gives VM 4
 c2e7559174aff6e2b384279f6ef40cb50cac026c35d6fddb084d2f97f80abf53	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+c3dac5c807ab27227c0d36b7cd34bb776103bb08d230ff74e62259eeeef0769a	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 32: PS3.5 §A.2 gives OW
 c89dda036deffbf4af478b465605f9e54ab03406a6831ae5b06306992fc67f8e	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+cb4e18465d10d4c60afcf8e591b44687ffac8cfd63ab9ca3b6ad45ec25dc2175	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 32: PS3.5 §A.2 gives OW
 d3c220c35a7df3d39c60b20c6b5f5d5ced0a5046da24b4ea99406ec61fb5a70e	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+d71390a0ad9c66017271d4dc16c3a45fc2ad4808a5a8efdf5badf01274dcf602	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 da5f62ca4b2341b3843b1698b579f5ae7bcdefb5a23624ac2e1b1e44125d1b16	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
 e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0011,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0015,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0019,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
+e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
 ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1	V0202	(0028,0034)	Pixel Aspect Ratio has 1 value(s): PS3.6 gives VM 2
 f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0	V0201	(0018,9305)	Revolution Time encoded OB: PS3.6 gives FD
 f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0	V0201	(0018,9306)	Single Collimation Width encoded OB: PS3.6 gives FD
 f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0	V0201	(0018,9307)	Total Collimation Width encoded OB: PS3.6 gives FD
+f251a296e1aa5dde37423a9aacba7f31b0b4869328caa6e42bf6b110f007c401	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
+f4e7a3b7aeb386ca1a2d7460b0c49771d923f6fd8abba08c1d4c7bc5c25cfc27	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+f5073d7cd2fa77ddec964dfcdb89f387b523a55fa17686d709fa32d401477ef3	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 f57571a153d22cc0ce8c66177f52466a0a3f3aaeff427f5225ada3364c9ab8dd	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
+f57571a153d22cc0ce8c66177f52466a0a3f3aaeff427f5225ada3364c9ab8dd	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
 f82a35573af7d5df350afacd67439925abe647be638054dbe435f402c27598a8	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
+f82a35573af7d5df350afacd67439925abe647be638054dbe435f402c27598a8	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+f8e2d45fa1a85d812b62ea026b404520b3f18b1d98c24f15129eb9591e21c066	V0208	(0028,0120)	Pixel Padding Value encoded SS, Pixel Representation 0: PS3.3 §C.7.5.1 gives US
 f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(00E1,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
 f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(00E3,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
 f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(01F1,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
 f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36	V0201	(07A1,0010)	Private Creator encoded CS: LO per PS3.5 §7.8.1
 f98902b394fdf75dd022498d0c21ba365815c4c1c4bdc256bb3456fddea54f1c	V0205	(0020,0070)	Image Geometry Type (retired) encoded CS: PS3.6 gives LO
 faddf9cb0d42c5fec6700f5a4452b8d8064be9de39d02b2fba38ef04e2568b1f	V0205	(0020,0070)	Image Geometry Type (retired) encoded CS: PS3.6 gives LO
+fb88f409d21ca9c08672f32f756d0ba0d57de91f8240cf807971085a600e866b	V0208	(7FE0,0010)	Pixel Data encoded OB, Bits Allocated 16: PS3.5 §A.2 gives OW
 fda4f59503e99b9326f371642f12399f24f11b1d93e4de94f432e43b183622a0	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
