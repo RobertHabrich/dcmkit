@@ -23,6 +23,9 @@
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0205	(0020,3100)	Source Image IDs (retired) encoded LO: PS3.6 gives CS
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0205	(0020,3401)	Modifying Device ID (retired) encoded LO: PS3.6 gives CS
 35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0205	(0020,3402)	Modified Image ID (retired) encoded LO: PS3.6 gives CS
+35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0203	(0009,1130)	UL value of 2 bytes, no multiple of 4: PS3.5 Table 6.2-1
+35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0203	(0009,1131)	UL value of 2 bytes, no multiple of 4: PS3.5 Table 6.2-1
+35a7bc4b1250630fa5e25083f9993e82319e9271e952776cd42df3ddcac062dc	V0203	(0009,1140)	UL value of 2 bytes, no multiple of 4: PS3.5 Table 6.2-1
 35f21ac56b6f7544fa3d179ff848db7ad22c5624e6a219948b2ecb7d33c717cc	V0201	(0040,0253)	Performed Procedure Step ID encoded CS: PS3.6 gives SH
 3616dd4d996410717195175d6efbdd3f66e42e721ab9f861b61f701a1a2c57eb	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
 3616dd4d996410717195175d6efbdd3f66e42e721ab9f861b61f701a1a2c57eb	V0202	(0028,0034)	Pixel Aspect Ratio has 1 value(s): PS3.6 gives VM 2
@@ -61,6 +64,7 @@
 9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5	V0205	(0008,0010)	Recognition Code (retired) encoded LO: PS3.6 gives SH
 9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5	V0205	(0018,4000)	Acquisition Comments (retired) encoded LO: PS3.6 gives LT
 9eb021a1c8394ea55fa86f0330663e93271ae7d9b505f4a6fe963d7fe55926c5	V0205	(0020,3402)	Modified Image ID (retired) encoded LO: PS3.6 gives CS
+a2b0238d18bd8047cc9a197c750063a45a524eeb6c58ee06d1525456640bbb71	V0203	(0009,1113)	UL value of 6 bytes, no multiple of 4: PS3.5 Table 6.2-1
 a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f	V0201	(0009,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f	V0201	(0029,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 a899db1b1ef4defadde9f32d99adab0cc9475854e55ba1f3b879c16be4a7a20f	V0201	(0029,0011)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
