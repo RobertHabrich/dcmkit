@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use dcmkit_core::Tag;
 use dcmkit_dictionary::PrivateDictionary;
 use dcmkit_encoding::TransferSyntax;
 
@@ -67,6 +68,21 @@ pub struct ValidateOptions<'a> {
     /// from the Transfer Syntax UID (0002,0010) of the File Meta Information when it is `None`
     /// here.
     pub transfer_syntax: Option<TransferSyntax>,
+    /// The tag the reading of the data set stopped before, as `ReadOptions::stop_before` of
+    /// `dcmkit_parser` stops it, or `None` (the default) when the data set was read whole.
+    ///
+    /// The parser stops at the first top-level element whose tag is this tag or greater; the
+    /// items of a sequence read before it are whole. So an attribute at the top level of the data
+    /// set at or after this tag is unread, not absent: absent there, it is not reported as absent
+    /// whatever its type (no [`Rule::TypeOneAbsent`](crate::Rule::TypeOneAbsent) or
+    /// [`Rule::TypeTwoAbsent`](crate::Rule::TypeTwoAbsent)), and a condition that tests it is not
+    /// known: an absent attribute or module whose condition it is, is reported as
+    /// [`Rule::UnverifiedCondition`](crate::Rule::UnverifiedCondition) or
+    /// [`Rule::UnverifiedModuleCondition`](crate::Rule::UnverifiedModuleCondition). Nor is a
+    /// Conditional or User Option module that may hold such an attribute of its own known to be
+    /// absent. An element the data set does hold at or after this tag is checked as any other.
+    /// A header read, up to Pixel Data (7FE0,0010), is `with_stopped_before(tags::PIXEL_DATA)`.
+    pub stopped_before: Option<Tag>,
 }
 
 impl<'a> ValidateOptions<'a> {
@@ -78,6 +94,7 @@ impl<'a> ValidateOptions<'a> {
             private_dictionary: None,
             in_band_private_dictionary: true,
             transfer_syntax: None,
+            stopped_before: None,
         }
     }
 
@@ -141,6 +158,40 @@ impl<'a> ValidateOptions<'a> {
         self
     }
 
+    /// The options with [`stopped_before`](Self::stopped_before) set to `tag`: the data set was
+    /// read up to `tag`, as `ReadOptions::new().with_stop_before(tag)` of `dcmkit_parser` reads
+    /// it, and its top-level attributes at or after `tag` are unread rather than absent.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_dictionary::{tags, uids};
+    /// use dcmkit_object::DatasetBuilder;
+    /// use dcmkit_validate::{ValidateOptions, validate_with};
+    ///
+    /// // The header of a CT image, as a read that stopped before Pixel Data (7FE0,0010) gives it.
+    /// let header = DatasetBuilder::new()
+    ///     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+    ///     .sop_instance_uid("1.2.826.0.1.3680043.9.9999.1")
+    ///     .build()?;
+    /// let judges_pixel_data = |options: &ValidateOptions<'_>| {
+    ///     validate_with(&header, options)
+    ///         .findings
+    ///         .iter()
+    ///         .any(|f| f.path.to_string() == "(7FE0,0010)")
+    /// };
+    /// assert!(judges_pixel_data(&ValidateOptions::new()));
+    ///
+    /// let options = ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA);
+    /// assert_eq!(options.stopped_before, Some(tags::PIXEL_DATA));
+    /// assert!(!judges_pixel_data(&options));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn with_stopped_before(mut self, tag: Tag) -> Self {
+        self.stopped_before = Some(tag);
+        self
+    }
+
     /// Whether the data set is known to be encoded with explicit VRs (PS3.5 §7.1.2).
     pub(crate) fn is_explicit_vr(&self) -> bool {
         self.transfer_syntax
@@ -158,6 +209,7 @@ impl fmt::Debug for ValidateOptions<'_> {
                 &self.in_band_private_dictionary,
             )
             .field("transfer_syntax", &self.transfer_syntax)
+            .field("stopped_before", &self.stopped_before)
             .finish()
     }
 }

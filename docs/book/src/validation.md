@@ -404,11 +404,32 @@ unless the data set is STOW-RS metadata whose compressed pixel data is apart (Ta
 policy of the validator, a data set it validates never is.
 
 Validation judges the data set as given, not the file it was read from: what the reading left out
-is absent. A data set read up to Pixel Data (7FE0,0010) alone, the header, as
-`ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` reads it, has no Pixel Data, which in an
-image IOD is reported as `V0101`: the Image Pixel Module makes it Type 1C, "Required if Pixel Data
-Provider URL (0028,7FE0) is not present." (PS3.3 Table C.7-11a). So is a data set that the
-recovering read ended before its Pixel Data.
+is absent, unless the options say where the reading stopped. A data set read up to Pixel Data
+(7FE0,0010) alone, the header, as `ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` reads
+it, has no Pixel Data, which in an image IOD is reported as `V0101`: the Image Pixel Module makes
+it Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present." (PS3.3 Table
+C.7-11a). Validated with `ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA)`, it is
+not: a top-level attribute at or after the tag the reading stopped before, absent, is unread
+rather than absent, and not reported; a condition that tests one is not known, so that what it is
+the condition of, if absent, is a `V0104` or `V0105`, for information; and a Conditional or User
+Option module with an attribute of its own there is not known to be absent. An element the data
+set holds at or after the tag is checked as any other. A data set that the recovering read ended
+before its Pixel Data is reported as absent too, unless the options say where it ended.
+
+```rust
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::object::DatasetBuilder;
+use dcmkit::validate::{ValidateOptions, validate_with};
+
+let header = DatasetBuilder::new()
+    .sop_class_uid(uids::CT_IMAGE_STORAGE)
+    .sop_instance_uid("1.2.826.0.1.3680043.9.9999.1")
+    .build()?;
+let options = ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA);
+let report = validate_with(&header, &options);
+assert!(report.findings.iter().all(|f| f.path.to_string() != "(7FE0,0010)"));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 The Value Representation (VR) and Value Multiplicity (VM) of every data element, nested sequence
 items included, against the data dictionary of PS3.6, whatever the IOD lists:

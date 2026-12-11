@@ -134,6 +134,15 @@
 //! report them twice; the Palette Color Lookup Table Module's own rows are checked as any other.
 //! An image with segmented palettes (0028,1221-1223) alone is so not short of them.
 //!
+//! When the options say the reading of the data set stopped before a tag
+//! ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)), an attribute at
+//! the top level of the data set at or after that tag that the data set does not hold is unread,
+//! not absent: its absence is not reported, whatever its type, and a condition that tests it is
+//! not known ([`condition`] has it at its levels). A Conditional or User Option module one of
+//! whose own top-level attributes may be so unread is not known to be absent, as a module
+//! condition reads it. Items are read whole; an element the data set holds at or after the tag is
+//! checked as any other.
+//!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
 //! checked once per overlay. The range is the even groups 6000 to 601E (PS3.5 §7.6,
@@ -188,10 +197,12 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             *listed.entry(tag).or_default() += 1;
         }
     }
+    let stopped_before = found.stopped_before();
     let modules = IodModules {
         iod,
         listed: &listed,
         root: dataset,
+        stopped_before,
     };
     let is_top_level = |tag| listed.contains_key(&tag);
     let mut levels = HashMap::new();
@@ -218,6 +229,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                         frame: None,
                         row: None,
                         forbidding: false,
+                        stopped_before,
                     };
                     match truth(condition, &context) {
                         (Truth::True, _) => required_by = Some(condition),
@@ -699,6 +711,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             frame,
             row,
             forbidding: false,
+            stopped_before: self.modules.stopped_before,
         };
         evaluate(&context)
     }
@@ -713,6 +726,13 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             && self.modules.present(ModuleRef::Section(PALETTE_MODULE)) == Truth::True
     }
 
+    /// Whether the attribute `tag`, absent from the data set or item the walk is in, may be there
+    /// unread: the walk is at the top level, and `tag` at or after the tag the reading stopped
+    /// before ([`IodModules::is_unread`]). Its absence is then not known.
+    fn is_unread(&self, tag: Tag) -> bool {
+        self.items.is_empty() && self.modules.is_unread(tag)
+    }
+
     /// Checks one attribute of `dataset`, a row of `scope`: its presence, its values against
     /// the row's value lists, and the items of the sequence it is, if it is one.
     ///
@@ -721,7 +741,8 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// unverified condition. Under an inclusion whose condition is not known (`scope.uncertain`),
     /// an absent attribute is an unverified condition whatever its type, but for Type 3 and a
     /// conditional one whose own condition does not hold; in an optional macro
-    /// (`scope.optional`), an absent attribute is no finding. Present, it is checked as any other:
+    /// (`scope.optional`), an absent attribute is no finding, nor is one that may be unread
+    /// ([`Walk::is_unread`]). Present, it is checked as any other:
     /// a Type 1C or 2C one whose own condition forbids it ([`Walk::forbids`]) is noted, to be
     /// reported if no other row allows it ([`Walk::present`]).
     fn attribute(&mut self, attribute: &'static Attribute, dataset: &'d Dataset<'a>, scope: Scope) {
@@ -754,7 +775,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             _ => false,
         };
         let rule = match (attribute.kind, element) {
-            (_, None) if scope.optional => None,
+            (_, None) if scope.optional || self.is_unread(tag) => None,
             (AttributeType::OneC | AttributeType::TwoC, None) if own == Truth::False => None,
             (AttributeType::One, None) if uncertain.is_none() => Some(Rule::TypeOneAbsent),
             (AttributeType::Two, None) if uncertain.is_none() => Some(Rule::TypeTwoAbsent),
@@ -1151,9 +1172,32 @@ struct IodModules<'x, 'd, 'a> {
     listed: &'x HashMap<Tag, usize>,
     /// The top level of the data set.
     root: &'d Dataset<'a>,
+    /// The tag the reading of the data set stopped before, if it did
+    /// ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)).
+    stopped_before: Option<Tag>,
 }
 
 impl IodModules<'_, '_, '_> {
+    /// Whether the attribute `tag`, absent from the top level of the data set, may be there
+    /// unread: it is at or after the tag the reading stopped before.
+    fn is_unread(&self, tag: Tag) -> bool {
+        self.stopped_before.is_some_and(|before| tag >= before)
+    }
+
+    /// Whether the attribute `attribute`, a row at the top level of a module, may be in the data
+    /// set unread. A repeating-group attribute (PS3.5 §7.6) is taken at the highest tag its
+    /// pattern may stand for, the digits `xx` of its group or element all ones: an upper bound
+    /// of its range, which errs towards not known.
+    fn may_be_unread(&self, attribute: &Attribute) -> bool {
+        let tag = attribute.tag;
+        let highest = if is_repeating(tag) {
+            Tag::new(tag.group | 0x00FF, tag.element | 0x00FF)
+        } else {
+            tag
+        };
+        self.is_unread(highest)
+    }
+
     /// The IOD's row of `module`: by section, or by name, whatever the case of its letters.
     fn find(&self, module: ModuleRef<'_>) -> Option<&'static ModuleUse> {
         self.iod.modules.iter().find(|row| match module {
@@ -1166,7 +1210,9 @@ impl IodModules<'_, '_, '_> {
 impl Modules for IodModules<'_, '_, '_> {
     /// A Mandatory module is present; a Conditional or User Option one is when it counts as
     /// present ([`is_present`]), and is absent when one of its top-level attributes is its own
-    /// alone; otherwise, and for a module the IOD does not have, it is not known.
+    /// alone, unless one such may be in the data set unread, at or after the tag the reading
+    /// stopped before ([`IodModules::may_be_unread`]); otherwise, and for a module the IOD does
+    /// not have, it is not known.
     fn present(&self, module: ModuleRef<'_>) -> Truth {
         let Some(row) = self.find(module) else {
             return Truth::Unknown;
@@ -1174,10 +1220,16 @@ impl Modules for IodModules<'_, '_, '_> {
         if row.usage == Usage::Mandatory || is_present(row.module, self.listed, self.root) {
             return Truth::True;
         }
-        if top_level(row.module).any(|tag| self.listed.get(&tag) == Some(&1)) {
-            Truth::False
-        } else {
+        let mut own = top_level_attributes(row.module)
+            .filter(|attribute| self.listed.get(&attribute.tag) == Some(&1))
+            .peekable();
+        if own.peek().is_none() {
+            return Truth::Unknown;
+        }
+        if own.any(|attribute| self.may_be_unread(attribute)) {
             Truth::Unknown
+        } else {
+            Truth::False
         }
     }
 
@@ -1473,6 +1525,16 @@ mod tests {
     /// Modality (0008,0060) there, if `known`; or else on a level that lists no attribute, in an
     /// IOD that lists none at its top level.
     fn on_ct(condition: &str, dataset: &Dataset<'_>, known: bool) -> (Truth, bool) {
+        on_ct_read_before(condition, dataset, known, None)
+    }
+
+    /// [`on_ct`], the reading of `dataset` having stopped before `stopped_before`, if given.
+    fn on_ct_read_before(
+        condition: &str,
+        dataset: &Dataset<'_>,
+        known: bool,
+        stopped_before: Option<Tag>,
+    ) -> (Truth, bool) {
         let iod = dcmkit_iod::iod_for_sop_class(dcmkit_dictionary::uids::CT_IMAGE_STORAGE)
             .expect("the CT Image IOD");
         let mut listed: HashMap<Tag, usize> = HashMap::new();
@@ -1486,6 +1548,7 @@ mod tests {
             iod,
             listed: &listed,
             root: dataset,
+            stopped_before,
         };
         let is_top_level = |tag| known && listed.contains_key(&tag);
         let context = Context {
@@ -1499,8 +1562,68 @@ mod tests {
             frame: None,
             row: None,
             forbidding: false,
+            stopped_before,
         };
         truth(condition, &context)
+    }
+
+    #[test]
+    fn a_condition_on_an_attribute_the_reading_stopped_before_is_unknown() {
+        // Covers: REQ-VAL-0003
+        let condition = "Required if Modality (0008,0060) is not present.";
+        let empty = Dataset::new();
+        let read_before =
+            |dataset: &Dataset<'_>, tag| on_ct_read_before(condition, dataset, true, Some(tag)).0;
+        assert_eq!(on_ct(condition, &empty, true).0, Truth::True);
+        // At or after the tag the reading stopped before, absent: it may be there unread.
+        assert_eq!(read_before(&empty, tags::MODALITY), Truth::Unknown);
+        assert_eq!(read_before(&empty, tags::SOP_CLASS_UID), Truth::Unknown);
+        // Before it: read, and absent.
+        assert_eq!(read_before(&empty, tags::MODALITIES_IN_STUDY), Truth::True);
+        // Present at or after it: read all the same.
+        let mut modality = Dataset::new();
+        modality.insert(DataElement::bytes(tags::MODALITY, Vr::Cs, b"CT".to_vec()));
+        assert_eq!(read_before(&modality, tags::MODALITY), Truth::False);
+    }
+
+    #[test]
+    fn a_module_of_attributes_the_reading_stopped_before_is_not_known_absent() {
+        // Covers: REQ-VAL-0003
+        // The Contrast/Bolus Module (C.7.6.4) of the CT Image IOD has attributes of its own
+        // alone, of group 0018.
+        let condition = "Required if Section C.7.6.4 is present.";
+        let empty = Dataset::new();
+        let read_before = |tag| on_ct_read_before(condition, &empty, true, Some(tag)).0;
+        assert_eq!(on_ct(condition, &empty, true).0, Truth::False);
+        assert_eq!(read_before(tags::CONTRAST_BOLUS_AGENT), Truth::Unknown);
+        assert_eq!(read_before(tags::PATIENT_NAME), Truth::Unknown);
+        // Every attribute of its own read: absent.
+        assert_eq!(read_before(tags::PIXEL_DATA), Truth::False);
+        // The Overlay Plane Module (C.9.2), a User Option of the CT Image IOD, has attributes of
+        // repeating groups alone (60xx, PS3.5 §7.6): stopped before the lowest of the range, an
+        // overlay of any group may be unread; stopped after the whole range, none is.
+        let overlay = "Required if Section C.9.2 is present.";
+        let overlay_read_before = |tag| on_ct_read_before(overlay, &empty, true, Some(tag)).0;
+        assert_eq!(on_ct(overlay, &empty, true).0, Truth::False);
+        assert_eq!(overlay_read_before(tags::OVERLAY_ROWS), Truth::Unknown);
+        // Stopped inside the range, above the tables' lowest tag: an overlay of group 6002 may
+        // still be unread.
+        assert_eq!(
+            overlay_read_before(Tag::new(0x6002, 0x0010)),
+            Truth::Unknown
+        );
+        assert_eq!(overlay_read_before(tags::PIXEL_DATA), Truth::False);
+        // Present before the tag: present.
+        let mut bolus = Dataset::new();
+        bolus.insert(DataElement::bytes(
+            tags::CONTRAST_BOLUS_AGENT,
+            Vr::Lo,
+            b"IODINE".to_vec(),
+        ));
+        assert_eq!(
+            on_ct_read_before(condition, &bolus, true, Some(tags::PIXEL_DATA)).0,
+            Truth::True
+        );
     }
 
     #[test]
