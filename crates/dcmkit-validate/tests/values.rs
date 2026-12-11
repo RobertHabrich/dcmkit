@@ -454,7 +454,7 @@ fn text_under_an_unsupported_character_set_is_not_checked() {
 #[test]
 fn malformed_values_per_vr() {
     // Covers: REQ-VAL-0005
-    let cases: [(Tag, Vr, &[u8], &str); 22] = [
+    let cases: [(Tag, Vr, &[u8], &str); 26] = [
         (tags::STUDY_DATE, Vr::Da, b"19930230", "day"),
         (tags::STUDY_DATE, Vr::Da, b"1993082", "length"),
         (tags::STUDY_DATE, Vr::Da, b"00000000", "month"),
@@ -487,6 +487,25 @@ fn malformed_values_per_vr() {
         (tags::SOP_INSTANCE_UID, Vr::Ui, b"1.02.3", "leading zero"),
         (tags::SOP_INSTANCE_UID, Vr::Ui, b"1..3", "empty"),
         (tags::RETRIEVE_URL, Vr::Ur, b"http://a b", "embedded space"),
+        (
+            tags::RETRIEVE_URL,
+            Vr::Ur,
+            b"http://x/%zz",
+            "'%' at offset 9",
+        ),
+        (
+            tags::RETRIEVE_URL,
+            Vr::Ur,
+            b"http://x/%4",
+            "'%' at offset 9",
+        ),
+        (tags::RETRIEVE_URL, Vr::Ur, b"http://x/%", "'%' at offset 9"),
+        (
+            tags::RETRIEVE_URL,
+            Vr::Ur,
+            b"http://x/%  ",
+            "'%' at offset 9",
+        ),
     ];
     for (tag, vr, value, why) in cases {
         let finding = one(tag, vr, value);
@@ -523,6 +542,7 @@ fn malformed_values_per_vr() {
         (tags::INSTANCE_NUMBER, Vr::Is, b" -2147483648"),
         (tags::SOP_INSTANCE_UID, Vr::Ui, b"1.2.0.3\0"),
         (tags::RETRIEVE_URL, Vr::Ur, b"http://a/b  "),
+        (tags::RETRIEVE_URL, Vr::Ur, b"http://a/%2f%4A%ff"),
     ] {
         fine(tag, vr, value);
     }

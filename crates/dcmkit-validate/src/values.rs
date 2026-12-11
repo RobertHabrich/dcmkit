@@ -34,8 +34,9 @@
 //!   −1200..+1400 ([`DateTime`]); DS a fixed-point or floating-point number of ANSI X3.9; IS an
 //!   integer of −2³¹..2³¹−1; AS `nnnD`, `nnnW`, `nnnM` or `nnnY`; UI numeric components of
 //!   PS3.5 §9.1, each `0` or without a leading zero; PN at most three component groups and five
-//!   components in each; AE not spaces alone; UR without a leading or embedded space. A DS or
-//!   IS may have spaces before and after it.
+//!   components in each; AE not spaces alone; UR without a leading or embedded space, and each `%`
+//!   followed by two hexadecimal digits (RFC 3986 §2.1). A DS or IS may have spaces before and
+//!   after it.
 //! - [`Rule::LegacyForm`], a warning by this validator's policy: a DA written `YYYY.MM.DD` or a TM
 //!   `HH:MM[:SS[.F]]`, the forms of ACR-NEMA that Table 6.2-1 says are not compliant, and NULL
 //!   padding at the end of a value field of a VR other than UI. The value is checked as if it
@@ -575,13 +576,27 @@ fn grammar(vr: Vr, value: &[u8]) -> Result<(), String> {
             }
         }
         Vr::Ui => uid(value),
-        Vr::Ur => match value.iter().position(|&byte| byte == b' ') {
-            Some(0) => Err("a leading space".to_owned()),
-            Some(at) => Err(format!("an embedded space at offset {at}")),
-            None => Ok(()),
-        },
+        Vr::Ur => {
+            no_spaces(value)?;
+            percent_encoding(value)
+        }
         _ => Ok(()),
     }
+}
+
+/// Checks that each `%` of a UR is followed by two hexadecimal digits, RFC 3986 §2.1
+/// (`pct-encoded = "%" HEXDIG HEXDIG`), which PS3.5 Table 6.2-1 refers UR to. Trailing padding
+/// spaces are no hexadecimal digits either: a `%` that ends the value is malformed.
+fn percent_encoding(value: &[u8]) -> Result<(), String> {
+    for (at, _) in value.iter().enumerate().filter(|&(_, &byte)| byte == b'%') {
+        let digits = value.get(at + 1..at + 3);
+        if !digits.is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit)) {
+            return Err(format!(
+                "a '%' at offset {at} not followed by two hexadecimal digits"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Fails on a leading or embedded space, which TM and DT do not allow (PS3.5 Table 6.2-1).
