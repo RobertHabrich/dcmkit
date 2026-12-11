@@ -3843,7 +3843,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", dcm2json = { skip = "dcm2json fails ('Illegal parameter') on the UL value of 2 bytes." }, validate = ["V0001", "V0006", "V0205", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", dcm2json = { skip = "dcm2json fails ('Illegal parameter') on the UL value of 2 bytes." }, validate = ["V0001", "V0006", "V0203", "V0205", "V0302", "V0304"] }
 
 [[file]]
 id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
@@ -3932,7 +3932,7 @@ path = "SIEMENS_MAGNETOM-12-MONO2-Uncompressed.dcm"
 sha256 = "a2b0238d18bd8047cc9a197c750063a45a524eeb6c58ee06d1525456640bbb71"
 class = "bad"
 note = "Data set encoding does not match the declared transfer syntax."
-expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103"], deid = { refused = "Unreadable", why = "encoding other than the declared transfer syntax: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
+expect = { parse = { error = "Token.Decode.UnknownVr" }, validate = ["V0101", "V0103", "V0203"], deid = { refused = "Unreadable", why = "encoding other than the declared transfer syntax: reading stops at a defect after which the structure is unknowable, and the edit would copy the rest unseen, which could hold identifying values" } }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-VRUN.dcm"
