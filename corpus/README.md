@@ -23,6 +23,10 @@ The same harness runs on a collection of your own files outside the repository: 
 
 - **Cache:** files are stored by SHA-256 under `target/corpus/`, or `$CORPUS_DIR` if set.
   `fetch` needs `curl` and `tar` on the PATH (both ship with Linux, macOS and Windows 10+).
+- **Build:** `cargo xtask corpus` builds the harness in the `harness` profile of the workspace
+  `Cargo.toml`, into `target/harness/`: `dev` with our own crates optimized too, several times
+  faster over the corpus, and with debug assertions and overflow checks kept on, so that the run
+  still trips what a debug build trips (#496).
 - **DCMTK:** `--parity` runs `dcmdump` from the PATH, or `$DCMTK_DCMDUMP`, as it is and with
   `+U8`, which needs a build with character set conversion (`char-conv` in `dcmdump --version`).
   Expectations are calibrated against **DCMTK 3.7.0**, the official OFFIS build that CI uses, with the public
@@ -626,8 +630,8 @@ for what is not. It needs no DCMTK, and runs with or without `--parity`. Where t
 listing is at parity with `dcmdump`, `--raw` therefore agrees with DCMTK as far as that
 comparison goes — ASCII, ISO 2022 and UTF-8 text alike — but for bytes that are no UTF-8, which
 `dcmdump` writes unchanged. `cargo xtask corpus test` builds the binary first, in the harness's
-profile, beside the harness's executable, where the harness looks for it; `$DCMKIT` names
-another.
+profile (`harness`), beside the harness's executable, where the harness looks for it; `$DCMKIT`
+names another.
 
 A run over the whole corpus fails unless the command ran on a file in `ISO_IR 100` with text
 beyond ASCII (U+FFFD in its listing) and on one in ISO 2022 code extensions with an escape

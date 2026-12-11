@@ -16,7 +16,8 @@
 //!   `dcmkit_dictionary::uids` constant.
 //! - `corpus <fetch | test | scan …>` — the conformance corpus harness (`corpus/README.md`). It lives in
 //!   its own crate, `corpus-harness`, because it links the library crates, which `codegen`
-//!   must be able to regenerate even when they do not compile; this only runs it, and for
+//!   must be able to regenerate even when they do not compile; this only runs it, in the
+//!   `harness` profile (`dev` with our crates optimized, its debug checks kept on), and for
 //!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`);
 //!   `--dir`/`--local` run it on a local collection of files (`corpus/README.md`).
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs in `fuzz/seeds/` (`fuzz/README.md`), with
@@ -62,15 +63,22 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs the corpus harness with `args`, passing its exit status through. For `test`, builds the
-/// `dcmkit` binary first, in the harness's profile, so that it is beside the harness's
-/// executable, where the harness runs it (`dcmkit dump --raw`, corpus/README.md).
+/// The Cargo profile the corpus harness and the `dcmkit` binary it runs are built in: `dev` with
+/// our own crates optimized and the debug checks kept on (the workspace `Cargo.toml`, #496). It
+/// builds into `target/harness/`.
+const HARNESS_PROFILE: &str = "harness";
+
+/// Runs the corpus harness with `args`, in [`HARNESS_PROFILE`], passing its exit status through.
+/// For `test`, builds the `dcmkit` binary first, in the same profile, so that it is beside the
+/// harness's executable, where the harness runs it (`dcmkit dump --raw`, corpus/README.md).
 fn run_corpus(args: &[String]) -> ExitCode {
     if args.first().is_some_and(|command| command == "test") {
         let built = run_cargo(
             &[
                 "build",
                 "--quiet",
+                "--profile",
+                HARNESS_PROFILE,
                 "--package",
                 "dcmkit-cli",
                 "--bin",
@@ -82,7 +90,15 @@ fn run_corpus(args: &[String]) -> ExitCode {
             return built;
         }
     }
-    let mut command = vec!["run", "--quiet", "--package", "corpus-harness", "--"];
+    let mut command = vec![
+        "run",
+        "--quiet",
+        "--profile",
+        HARNESS_PROFILE,
+        "--package",
+        "corpus-harness",
+        "--",
+    ];
     command.extend(args.iter().map(String::as_str));
     run_cargo(&command, "the corpus harness")
 }
@@ -315,7 +331,33 @@ fn find_req_ids(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_req_ids, parse_requirements, repo_root, trace_roots};
+    use super::{HARNESS_PROFILE, find_req_ids, parse_requirements, repo_root, trace_roots};
+
+    /// The harness profile optimizes our crates and keeps the checks of a debug build.
+    #[test]
+    fn the_harness_profile_is_optimized_with_the_debug_checks() {
+        let manifest = std::fs::read_to_string(repo_root().join("Cargo.toml")).unwrap();
+        let header = format!("[profile.{HARNESS_PROFILE}]");
+        let start = manifest
+            .find(&header)
+            .expect("the harness profile is defined");
+        let body = &manifest[start + header.len()..];
+        let section: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .take_while(|line| !line.starts_with('['))
+            .collect();
+        for setting in [
+            "inherits = \"dev\"",
+            "opt-level = 2",
+            "debug-assertions = true",
+            "overflow-checks = true",
+        ] {
+            assert!(section.contains(&setting), "{header} lacks `{setting}`");
+        }
+        // A profile builds into `target/<name>/`, and `target/corpus/` is the corpus cache.
+        assert_ne!(HARNESS_PROFILE, "corpus");
+    }
 
     #[test]
     fn trace_scans_the_corpus_harness() {

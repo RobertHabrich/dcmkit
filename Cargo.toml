@@ -37,3 +37,17 @@ codegen-units = 1
 # Fast, debuggable dev builds for dependencies while keeping our own crates checked.
 [profile.dev.package."*"]
 opt-level = 2
+
+# The conformance corpus harness and the `dcmkit` binary it runs (`cargo xtask corpus`, #496):
+# `dev` with our own crates optimized too, which runs `corpus test` several times faster, and
+# with the checks of a debug build kept on, stated here so that they stay on whatever `dev`
+# becomes: the corpus run must still trip a debug assertion or an overflow. Not named `corpus`,
+# because a profile builds into `target/<name>/` and `target/corpus/` is the corpus file cache.
+# Changing this profile, or `[profile.dev.package."*"]` above, needs the rust-cache keys of the
+# corpus job (ci.yml) and the fuzz job (hardening.yml) changed with it: their key never hashes
+# this root Cargo.toml, and rust-cache never saves over a key it restored in full.
+[profile.harness]
+inherits = "dev"
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
