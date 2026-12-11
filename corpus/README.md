@@ -662,17 +662,22 @@ each exemption excused; `--report` prints for each file (`DCIODVFY <id>`) what a
 excused by which exemption, and what differs. A run over every file fails on an exemption that
 excused nothing, so that fixing a gap of ours forces removing its exemption.
 
-- **Not seen by dciodvfy:** it crashed on an assertion (the file is not compared); it stopped
+- **Not seen by dciodvfy:** it crashed before it named an element (the file is not compared):
+  a failed assertion, in the form of Cygwin (`assertion "…" failed`) or glibc (`Assertion `…'
+  failed.`), or an end by a signal or with a status of 128 and up; it stopped
   reading the data set (`Dicom dataset read failed`), and our finding is at or after the
   top-level element the error line before names, or about an element it reports missing; it
   found no IOD (`Information Object Not found`: no SOP Class UID in the data set), where we take
   the File Meta Information's, for enumerated values.
 - **Not seen by us:** our read stopped, and the element is not in what it kept: at a delimiter
-  with a non-zero length (#491), or at another defect of the input; a private element we hold as
-  UN, read without a VR (we read with the public dictionary, dciodvfy with its own private one,
-  which gives LO to some binary values); a standard sequence encoded as UN, whose items dciodvfy
-  reads (#492); in Implicit VR, the items of a private element we hold as UN, which dciodvfy
-  reads as a sequence (#493, about one of undefined length, which can only be a sequence).
+  with a non-zero length (#491), or at another defect of the input; a standard sequence encoded
+  as UN, whose items dciodvfy reads (#492); in Implicit VR, the items of a private element we
+  hold as UN, which dciodvfy reads as a sequence (#493, about one of undefined length, which can
+  only be a sequence); otherwise a private element we hold as UN, read without a VR, or an
+  element in its items (we read with the public dictionary, dciodvfy with its own private one,
+  which gives LO to some binary values, or SQ: the Linux build, whose length arithmetic differs,
+  goes on into the items of a GEIIS sequence the Cygwin one stops at, and names the sequence
+  without its creator, so the match is on what we read, not on dciodvfy's path).
 - **dciodvfy's own rules:** a PN without `^` as a "Retired Person Name form" (the PN row of
   PS3.5 Table 6.2-1: "Trailing null components and their delimiters may be omitted"; PS3.5 has no
   retired form); a UID "0" (PS3.5 §9.1 allows a

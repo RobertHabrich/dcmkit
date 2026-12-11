@@ -226,7 +226,9 @@ impl Line {
 pub struct Output {
     /// The lines that name an element.
     lines: Vec<Line>,
-    /// It crashed on an assertion: it examined nothing.
+    /// It crashed before it named an element: it examined nothing. A failed assertion
+    /// ([`is_failed_assertion`]) or an abnormal end ([`Output::crashed_by`]) after a line naming
+    /// an element is no crash: what it printed is compared.
     crashed: bool,
     /// It found no IOD for the file (`Information Object Not found`).
     no_iod: bool,
@@ -245,11 +247,10 @@ impl Output {
         // The top-level tag of the last error line naming an element, in the run of error lines
         // right before the current line.
         let mut last_error: Option<Tag> = None;
+        let mut assertion = false;
         for raw in text.lines() {
             let raw = raw.trim_end_matches('\r');
-            if raw.starts_with("assertion \"") {
-                output.crashed = true;
-            }
+            assertion |= is_failed_assertion(raw);
             if raw.starts_with("Error - Information Object Not found") {
                 output.no_iod = true;
             }
@@ -267,7 +268,19 @@ impl Output {
             }
             output.lines.extend(line);
         }
+        output.crashed = assertion && output.lines.is_empty();
         output
+    }
+
+    /// Records how dciodvfy ended, with the status `code` (`None`: killed by a signal): ended by a
+    /// signal or with a status no normal run has (128 and up, the form of a signal's end that a
+    /// shell or `docker exec` gives; one below 0 or above 255, the form of an exception on
+    /// Windows) before it named an element, it crashed. A normal run ends with 0 or 1.
+    fn crashed_by(&mut self, code: Option<i32>) {
+        let abnormal = code.is_none_or(|code| !(0..128).contains(&code));
+        if abnormal && self.lines.is_empty() {
+            self.crashed = true;
+        }
     }
 
     /// The findings compared, by key.
@@ -316,11 +329,23 @@ impl Output {
     }
 }
 
-/// Runs `dciodvfy -new` on `file`: its output, stderr then stdout.
+/// Whether `line` says that an assertion failed, in the form of either C library dciodvfy is
+/// built with: Cygwin's newlib (`assertion "…" failed: file "…", line …`) or glibc
+/// (`dciodvfy: attrothr.cc:46: void …: Assertion `…' failed.`).
+/// A line of dciodvfy's own (`Error - `, `Warning - `) is none.
+fn is_failed_assertion(line: &str) -> bool {
+    if line.starts_with("Error - ") || line.starts_with("Warning - ") {
+        return false;
+    }
+    line.starts_with("assertion \"")
+        || (line.contains(": Assertion `") && line.ends_with("' failed."))
+}
+
+/// Runs `dciodvfy -new` on `file`: its output, stderr then stdout, and how it ended.
 ///
 /// It runs in the temporary directory, not the checkout: where it crashes, the Cygwin build of
 /// Windows leaves a stack dump (`dciodvfy.exe.stackdump`) in its working directory.
-fn run(program: &str, file: &Path) -> Result<String, String> {
+fn run(program: &str, file: &Path) -> Result<(String, std::process::ExitStatus), String> {
     let output = Command::new(program)
         .arg("-new")
         .arg(interop::absolute(file))
@@ -330,7 +355,13 @@ fn run(program: &str, file: &Path) -> Result<String, String> {
     let mut text = String::from_utf8_lossy(&output.stderr).into_owned();
     text.push('\n');
     text.push_str(&String::from_utf8_lossy(&output.stdout));
-    Ok(text)
+    Ok((text, output.status))
+}
+
+/// Whether `tag` is that of a private data element: of an odd group other than 0001, 0003, 0005,
+/// 0007 and FFFF, which PS3.5 §7.1 says are not private (§7.8.1).
+fn is_private_element(tag: Tag) -> bool {
+    tag.is_private() && !matches!(tag.group, 0x0001 | 0x0003 | 0x0005 | 0x0007 | 0xFFFF)
 }
 
 /// Which side a disagreement is of.
@@ -594,12 +625,14 @@ fn never(_: &Context<'_, '_>, _: &Disagreement<'_>) -> bool {
     false
 }
 
-/// dciodvfy crashed on an assertion: it examined nothing, and the file is not compared.
+/// dciodvfy crashed (a failed assertion, or a signal): it examined nothing, and the file is not
+/// compared.
 pub const DCIODVFY_CRASHED: Exemption = Exemption {
     name: "dciodvfy crashed",
     issue: None,
-    reason: "dciodvfy stopped on a failed assertion (`assertion \"…\" failed`) before it printed \
-             a finding: the file is not compared",
+    reason: "dciodvfy stopped on a failed assertion (Cygwin's `assertion \"…\" failed`, glibc's \
+             `Assertion `…' failed.`) or a signal before it printed a finding: the file is not \
+             compared",
     excuses: Excuses::File,
     test: never,
 };
@@ -667,24 +700,6 @@ pub const EXEMPTIONS: [&Exemption; 31] = [
         },
     },
     &Exemption {
-        name: "private element we hold as UN",
-        issue: None,
-        reason: "a private data element we read without a VR (implicit VR, or encoded UN) and \
-                 keep as UN, whose value is not checked; dciodvfy gives it a VR from its own \
-                 private dictionary (PS3.5 §6.2.2), which is sometimes wrong (an LO of binary \
-                 bytes)",
-        excuses: Excuses::Theirs,
-        test: |context, disagreement| {
-            matches!(
-                context.resolve(disagreement.path),
-                Resolved::Element(element)
-                    if element.vr == Vr::Un
-                        && element.tag.is_private()
-                        && !element.tag.is_private_creator()
-            )
-        },
-    },
-    &Exemption {
         name: "standard sequence encoded as UN",
         issue: Some(492),
         reason: "a standard sequence encoded with VR UN, whose items dciodvfy reads in Implicit \
@@ -700,6 +715,8 @@ pub const EXEMPTIONS: [&Exemption; 31] = [
             )
         },
     },
+    // Before "private element we hold as UN", which covers it too: what fixing #493 removes
+    // stays counted apart.
     &Exemption {
         name: "private sequence in Implicit VR held as UN",
         issue: Some(493),
@@ -712,8 +729,27 @@ pub const EXEMPTIONS: [&Exemption; 31] = [
             context.implicit_vr()
                 && matches!(
                     context.resolve(disagreement.path),
-                    Resolved::ThroughUn(element) if element.tag.is_private()
+                    Resolved::ThroughUn(element) if is_private_element(element.tag)
                 )
+        },
+    },
+    &Exemption {
+        name: "private element we hold as UN",
+        issue: None,
+        reason: "dciodvfy's path is, or goes into, a private data element we read without a VR \
+                 (implicit VR, or encoded UN) and keep as UN, whose value is not checked: \
+                 dciodvfy gives the element a VR from its own private dictionary (PS3.5 §6.2.2), \
+                 which is sometimes wrong (an LO of binary bytes), or reads it as a sequence and \
+                 reports the elements of its items, which it names with or without a creator",
+        excuses: Excuses::Theirs,
+        test: |context, disagreement| match context.resolve(disagreement.path) {
+            Resolved::Element(element) => {
+                element.vr == Vr::Un
+                    && is_private_element(element.tag)
+                    && !element.tag.is_private_creator()
+            }
+            Resolved::ThroughUn(element) => is_private_element(element.tag),
+            Resolved::Absent => false,
         },
     },
     // dciodvfy's own rules, or what it cannot see.
@@ -1149,11 +1185,12 @@ pub fn check(program: &str, path: &Path, bytes: &[u8]) -> Outcome {
         Ok(read) => read,
         Err(error) => return Outcome::NotRead(error.to_string()),
     };
-    let text = match run(program, path) {
-        Ok(text) => text,
+    let (text, status) = match run(program, path) {
+        Ok(run) => run,
         Err(e) => return Outcome::Failed(e),
     };
-    let output = Output::parse(&text);
+    let mut output = Output::parse(&text);
+    output.crashed_by(status.code());
     if output.crashed {
         return Outcome::Crashed;
     }
@@ -1431,6 +1468,127 @@ mod tests {
 
         let crashed = Output::parse("assertion \"bitsallocated <= 16\" failed: file \"x.cc\"\n");
         assert!(crashed.crashed && crashed.read_failed.is_none());
+    }
+
+    #[test]
+    fn a_crash_is_told_by_either_c_library_or_by_the_exit_status() {
+        // glibc's form, as the Linux build prints it before it aborts.
+        let glibc = Output::parse(
+            "dciodvfy: attrothr.cc:46: void OtherUnspecifiedLargeAttributeBase::\
+             Proposal14EncodingRules(Uint16, TransferSyntax*, Uint16&, Endian&, Uint32&, Endian): \
+             Assertion `bitsallocated <= bytesinword*8u' failed.\n",
+        );
+        assert!(glibc.crashed);
+        assert!(!Output::parse("Error - Assertion `x' failed elsewhere\n").crashed);
+        assert!(!Output::parse("Error - x: Assertion `y' failed.\n").crashed);
+        assert!(!Output::parse("Warning - assertion \"y\" failed\n").crashed);
+
+        // An assertion after a line naming an element: what was printed is compared.
+        let late = Output::parse(
+            "Error - </StudyDate(0008,0020)[1]> - Value invalid for this VR [DA] = <1993.08.22>\n\
+             assertion \"bitsallocated <= 16\" failed: file \"x.cc\"\n",
+        );
+        assert!(!late.crashed);
+        assert_eq!(late.lines.len(), 1);
+
+        // Killed by a signal, or ended as only a crash ends, before naming an element.
+        for code in [None, Some(134), Some(139), Some(-1_073_741_819)] {
+            let mut output = Output::parse("");
+            output.crashed_by(code);
+            assert!(output.crashed, "{code:?}");
+        }
+        // A normal end, or an abnormal one after findings: compared.
+        for code in [Some(0), Some(1)] {
+            let mut output = Output::parse("");
+            output.crashed_by(code);
+            assert!(!output.crashed, "{code:?}");
+        }
+        let mut found = Output::parse(
+            "Error - </StudyDate(0008,0020)[1]> - Value invalid for this VR [DA] = <1993.08.22>\n",
+        );
+        found.crashed_by(Some(134));
+        assert!(!found.crashed);
+    }
+
+    #[test]
+    fn a_path_into_a_private_element_we_hold_as_un_is_excused_without_a_creator() {
+        // The Linux build reads a GEIIS private element as a sequence and names the elements of
+        // its items, the sequence without its creator.
+        let output = Output::parse(
+            "Error - </(0009,1010)[1]/(0029,0010)> - Value invalid for this VR [LO] - Trailing \
+             character invalid for this VR = '' (0)\n",
+        );
+        let excused = |vr| {
+            let file = file(&[(Tag::new(0x0009, 0x1010), vr, b"\x01\x02\x03\x04")]);
+            let report = validate_file(&file);
+            let context = Context {
+                file: &file,
+                report: &report,
+                output: &output,
+                stopped: None,
+            };
+            let Outcome::Compared { differences, .. } = compare(&context) else {
+                panic!("compared");
+            };
+            assert_eq!(differences.len(), 1, "{}", differences.len());
+            differences[0].excused.map(|e| e.name)
+        };
+        assert_eq!(excused(Vr::Un), Some("private element we hold as UN"));
+        // Held with a VR, the element is not one we left unchecked.
+        assert_eq!(excused(Vr::Ob), None);
+    }
+
+    /// How dciodvfy's only finding, `line`, on a file of the one element `(tag, vr, value)` is
+    /// classified: the name of the exemption that excuses it.
+    fn theirs_alone(line: &str, tag: Tag, vr: Vr, value: &[u8]) -> Option<&'static str> {
+        let output = Output::parse(line);
+        let file = file(&[(tag, vr, value)]);
+        let report = validate_file(&file);
+        let context = Context {
+            file: &file,
+            report: &report,
+            output: &output,
+            stopped: None,
+        };
+        let Outcome::Compared { differences, .. } = compare(&context) else {
+            panic!("compared");
+        };
+        assert_eq!(differences.len(), 1, "{}", differences.len());
+        differences[0].excused.map(|e| e.name)
+    }
+
+    #[test]
+    fn a_private_creator_or_an_element_of_group_0005_is_no_private_element_held_as_un() {
+        // A Private Creator encoded as UN we check as LO: not excused.
+        assert_eq!(
+            theirs_alone(
+                "Error - </(0009,0010)> - Value invalid for this VR [LO] = <GEIIS>\n",
+                Tag::new(0x0009, 0x0010),
+                Vr::Un,
+                b"GEIIS ",
+            ),
+            None
+        );
+        // Group 0005 is no private group (PS3.5 §7.1): a UN element of it is not excused.
+        assert_eq!(
+            theirs_alone(
+                "Error - </(0005,1010)> - Value invalid for this VR [LO] = <x>\n",
+                Tag::new(0x0005, 0x1010),
+                Vr::Un,
+                b"\x01\x02",
+            ),
+            None
+        );
+        // An odd group that is private: excused.
+        assert_eq!(
+            theirs_alone(
+                "Error - </(0009,1010)> - Value invalid for this VR [LO] = <x>\n",
+                Tag::new(0x0009, 0x1010),
+                Vr::Un,
+                b"\x01\x02",
+            ),
+            Some("private element we hold as UN")
+        );
     }
 
     /// A file of the elements `(tag, vr, value)`, without File Meta Information.
