@@ -191,16 +191,26 @@ where its condition does not hold. And the attributes the IOD does not list:
 | `V0106` | `Info` | a standard attribute at the top level of the data set is in no module of the IOD: a Standard Extended Attribute, which PS3.4 §B.4.1 allows a Storage SCP to keep; no breach, but worth knowing about. The message names the modules of other composite IODs (PS3.3 Annex A) that list it |
 | `V0107` | `Error` | a sequence is present without items where it is Type 3: "Type 3 Data Elements may also be encoded with zero length and no Value, except for SQ Data Elements, which shall not be present with zero Items" (PS3.5 §7.4.5) |
 | `V0108` | `Error` | a Type 1C or 2C attribute is present where its condition does not hold: "When the specified conditions are not met, Type 1C Data Elements shall not be included in the Data Set unless it is specified that they may be present otherwise" (PS3.5 §7.4.2; §7.4.4 of Type 2C alike) |
+| `V0109` | `Error` | a data element of group 0002 is in the data set: "Data Elements with a group of 0002 shall not be used in Data Sets other than within the File Meta Information" (PS3.10 §7.1), nor "within Sequence Items" (PS3.5 §7.5.1) |
 
 `V0106` is reported once per attribute, whatever its type in the modules of other IODs; private
-data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC) and
-tags the data dictionary does not know are not, nor are the attributes of sequence items. A
-repeating-group attribute such as Overlay Rows (6002,0010) is in the IOD when a module lists its
-range, (60xx,0010): the even groups 6000 to 601E (PS3.5 §7.6), so (6020,0010) is a tag the
-dictionary does not know. `V0107` is reported in the data set and in the items of the sequences the
-presence checks walk, when every row that describes the sequence there is Type 3: in the Digital
-X-Ray Image IOD, Anatomic Region Sequence (0008,2218) is Type 3 in the General Image Module but
-Type 2 in the DX Anatomy Imaged Module, which allows it without items.
+data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC),
+tags the data dictionary does not know and data elements of group 0002 are not, nor are the
+attributes of sequence items. A repeating-group attribute such as Overlay Rows (6002,0010) is in
+the IOD when a module lists its range, (60xx,0010): the even groups 6000 to 601E (PS3.5 §7.6), so
+(6020,0010) is a tag the dictionary does not know. `V0107` is reported in the data set and in the
+items of the sequences the presence checks walk, when every row that describes the sequence there
+is Type 3: in the Digital X-Ray Image IOD, Anatomic Region Sequence (0008,2218) is Type 3 in the
+General Image Module but Type 2 in the DX Anatomy Imaged Module, which allows it without items.
+
+`V0109` is reported once per occurrence, at any level of the data set, with or without an IOD,
+and whatever the tag of group 0002: the File Meta Information Group Length (0002,0000), tags the
+data dictionary does not know and the RTV Meta Information elements included. One at the top level
+has the clause `PS3.10 §7.1`, one in a sequence item `PS3.5 §7.5.1`. Its VR, VM and value are still
+checked as any element's. Such an element gets into a data set read from a file where the Group
+Length of the File Meta Information ends the group before its last elements, which the data set
+then begins with, or where a vendor nests a whole data set, its File Meta Information elements
+with it, in a private sequence.
 
 ```rust
 use dcmkit::core::Vr;

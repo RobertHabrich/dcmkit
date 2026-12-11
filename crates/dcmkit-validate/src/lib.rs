@@ -129,6 +129,11 @@
 //! and reported for information, [`Rule::NotInIod`]. Private data elements, Group Lengths and tags
 //! the data dictionary does not know are not; nor are attributes in sequence items.
 //!
+//! A data element of group 0002 in the data set, at any level, is an error,
+//! [`Rule::FileMetaElementInDataset`]: group 0002 belongs to the File Meta Information alone
+//! (PS3.10 §7.1), and "shall not be present within Sequence Items" (PS3.5 §7.5.1). It is no
+//! Standard Extended Attribute; its VR, VM and value are checked as any element's.
+//!
 //! The presence checks read no values, only their lengths, but for the values a condition tests:
 //! a value left unread by the parser (deferred) counts as present with its length, and a
 //! condition on its value is not known. The VM of an unread binary value is counted from its
@@ -177,6 +182,7 @@ mod finding;
 mod json;
 mod meta;
 mod options;
+mod placement;
 mod presence;
 mod report;
 mod values;
@@ -416,6 +422,7 @@ fn no_sop_class(dataset: &Dataset<'_>, problem: &str, mut found: Collector<'_>) 
 /// Validates `dataset` against `iod`, after the findings in `found`.
 fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector<'_>) -> Report {
     presence::check(dataset, iod, &mut found);
+    placement::check(dataset, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
     Report::new(Some(iod), found.into_findings())
@@ -423,6 +430,7 @@ fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector<'_>) -
 
 /// Validates what needs no IOD in `dataset`, after the findings in `found`.
 fn without_iod(dataset: &Dataset<'_>, mut found: Collector<'_>) -> Report {
+    placement::check(dataset, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
     Report::new(None, found.into_findings())

@@ -2985,7 +2985,7 @@ path = "GE_LOGIQBook-8-RGB-HugePreview.dcm"
 sha256 = "3837e76e5557542e3fee919ccdc00e23f218a0ee4456d241e3625031510ad7a2"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0109", "V0304"] }
 
 [[file]]
 id = "gdcm/GE_MR_0025xx1bProtocolDataBlock.dcm"
@@ -3059,7 +3059,7 @@ sha256 = "f080d578ba4845fa5691e273fed1ddbec225503a1376a4bf3125f92b56eb7199"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Group 0002 present in an Implicit VR data set (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0109"] }
 
 [[file]]
 id = "gdcm/JDDICOM_Sample2-dcmdjpeg.dcm"
@@ -4076,7 +4076,7 @@ path = "US-GE-4AICL142.dcm"
 sha256 = "9e6e5d026c2f8ac6f6b30bbf2385641dfbf827b280030671dc2aaa1a0dcfa574"
 class = "good"
 transfer_syntax = "JPEGBaseline8Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0109", "V0304"] }
 
 [[file]]
 id = "gdcm/US-IRAD-NoPreambleStartWith0003.dcm"

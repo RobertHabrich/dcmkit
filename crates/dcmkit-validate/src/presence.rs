@@ -64,8 +64,10 @@
 //! range, is a Standard Extended Attribute (PS3.4 §B.4.1), which the standard allows:
 //! [`Rule::NotInIod`], for information, once per attribute, the message naming the modules of
 //! other composite IODs that list it. Private data elements, Group Lengths, item and delimitation
-//! tags, Data Set Trailing Padding (FFFC,FFFC) and tags the data dictionary does not know are not
-//! reported; nor are the attributes of sequence items.
+//! tags, Data Set Trailing Padding (FFFC,FFFC), tags the data dictionary does not know, and data
+//! elements of group 0002, which may not be in the data set at all
+//! ([`Rule::FileMetaElementInDataset`], PS3.10 §7.1), are not reported; nor are the attributes of
+//! sequence items.
 //!
 //! The items of a sequence that is present are checked against the rows of the table that
 //! describe them, recursively, whatever the sequence's own type (§7.4.6).
@@ -154,6 +156,7 @@ use crate::condition::{
 };
 use crate::enumerated::{self, Breach};
 use crate::finding::{Finding, PathStep, Rule, TagPath};
+use crate::placement;
 
 /// How deep in sequence items the walk goes: as deep as the parser reads
 /// (`dcmkit_parser::TokenReader::MAX_DEPTH`). Items nested deeper, which only a data set built in
@@ -418,9 +421,10 @@ impl PresentAttributes {
 ///
 /// Not reported: private data elements, Private Creators included (PS3.5 §7.8); Group Lengths
 /// (PS3.5 §7.2); item and delimitation tags, group FFFE (PS3.5 §7.5); Data Set Trailing Padding
-/// (FFFC,FFFC), the padding of a file rather than an attribute of a module; and tags the data
-/// dictionary does not know. A repeating-group attribute, such as Overlay Rows `(6002,0010)`, is
-/// listed when its group's lowest tag is (PS3.5 §7.6).
+/// (FFFC,FFFC), the padding of a file rather than an attribute of a module; data elements of
+/// group 0002, which PS3.10 §7.1 keeps out of the data set ([`Rule::FileMetaElementInDataset`]);
+/// and tags the data dictionary does not know. A repeating-group attribute, such as Overlay Rows
+/// `(6002,0010)`, is listed when its group's lowest tag is (PS3.5 §7.6).
 fn outside(
     dataset: &Dataset<'_>,
     iod: &'static Iod,
@@ -435,6 +439,7 @@ fn outside(
         if tag.is_private()
             || tag.is_group_length()
             || tag.group == ITEM_GROUP
+            || tag.group == placement::META_GROUP
             || tag == tags::DATA_SET_TRAILING_PADDING
         {
             continue;
