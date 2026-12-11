@@ -1,7 +1,9 @@
 //! Every file of the conformance corpus cache, `$CORPUS_DIR` or else `target/corpus` of this
 //! checkout, that reads as DICOM validates without a panic, and its report writes valid JSON
 //! whose findings agree with the report's; each VR, VM or value-format finding names an element
-//! the file holds, in the part it names: the data set or the File Meta Information. The VR and VM
+//! the file holds, in the part it names: the data set or the File Meta Information, and so does
+//! each finding in the File Meta Information but about an absent element or the missing Part-10
+//! header. The VR and VM
 //! findings of severity error or warning are those `corpus-vr-vm.tsv` lists, file by file, the
 //! value-format findings of severity error or warning those `corpus-values.tsv` lists, and the
 //! Enumerated Value and Defined Term findings those `corpus-enums.tsv` lists. Without a cache the
@@ -17,7 +19,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::{Finding, Part, Severity, validate_file};
+use dcmkit_validate::{Finding, Part, Rule, Severity, validate_file};
 
 /// A finding as `corpus-vr-vm.tsv`, `corpus-values.tsv` and `corpus-enums.tsv` list it: the
 /// file's name, the rule, the path.
@@ -110,8 +112,12 @@ fn every_corpus_file_validates() {
         for finding in &report.findings {
             *by_rule.entry(finding.rule.to_string()).or_default() += 1;
             // A finding in the File Meta Information (V0004, V0005, V0002 about (0002,0002), the
-            // value formats of its elements) is about an element that is there.
-            if finding.part == Part::FileMeta {
+            // presence of its elements, their VRs, VMs and value formats) is about an element
+            // that is there, but for an absent one (V0101) and the missing Part-10 header (V0006,
+            // the File Meta Information as a whole).
+            if finding.part == Part::FileMeta
+                && !matches!(finding.rule, Rule::TypeOneAbsent | Rule::NoPart10Header)
+            {
                 assert!(
                     finding.element_in(&read.file).is_some(),
                     "{}: {finding}",

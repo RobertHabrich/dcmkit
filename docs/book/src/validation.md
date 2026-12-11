@@ -47,11 +47,25 @@ when bit 0 of the second byte is set, and "All other bits shall not be checked":
 | Rule | Severity | What |
 |------|----------|------|
 | `V0005` | `Error` | the File Meta Information Version (0002,0001) is not two bytes, or bit 0 of its second byte is clear: `01\00` and `00\00` are reported, `00\01` and `00\25` are not |
+| `V0006` | `Error` | the file has no Part-10 header: it was read as a bare data set, without the File Preamble and DICM Prefix that PS3.10 Table 7.1-1 makes Type 1 |
+
+The elements of the File Meta Information are checked by their types in PS3.10 Table 7.1-1 as the
+data set's attributes are by theirs, with the same rules and the clause `PS3.10 §7.1`: (0002,0001),
+(0002,0002), (0002,0003), (0002,0010) and (0002,0012) absent are a `V0101`, present without a
+value a `V0102`; Private Information (0002,0102) is required as Type 1 when Private Information
+Creator UID (0002,0100) is present, and a `V0108` when it is not. The File Meta Information Group
+Length (0002,0000) only says where the group ends: the reader drops it from an intact Explicit VR
+group of a Part-10 file, and keeps the group whole otherwise, read damaged (a warning says how) or
+at the start of a bare data set. Only there is its absence a `V0101`. Their VRs and VMs are checked against the data dictionary as the data
+set's are (`V0201` to `V0205`, below): UN, which "shall not be used in the File Meta Information",
+is a `V0201` for every tag the dictionary knows, and a tag (0002,xxxx) it does not know "shall be
+ignored". A file without Part-10 header that does not begin with group 0002 either is a bare data
+set: its `V0006` is all that is said of its File Meta Information, and the Transfer Syntax UID the
+reader of a bare data set adds, naming the encoding it inferred, is never checked.
 
 These findings, `V0004`, and a `V0002` about the (0002,0002) that named the IOD are in the File
 Meta Information: their `part` is `Part::FileMeta`, their path relative to it, and they come before
-the findings about the data set. Neither the presence of the File Meta Information's elements nor
-their VRs and VMs are checked.
+the findings about the data set.
 
 ```rust
 use dcmkit::core::Vr;
@@ -71,7 +85,18 @@ let in_meta: Vec<String> = report
     .filter(|f| f.part == Part::FileMeta)
     .map(|f| format!("{} {}", f.rule, f.path))
     .collect();
-assert_eq!(in_meta, ["V0005 (0002,0001)", "V0303 (0002,0016)"]);
+// The Type 1 elements of PS3.10 Table 7.1-1 it lacks, too.
+assert_eq!(
+    in_meta,
+    [
+        "V0005 (0002,0001)",
+        "V0101 (0002,0002)",
+        "V0101 (0002,0003)",
+        "V0101 (0002,0010)",
+        "V0101 (0002,0012)",
+        "V0303 (0002,0016)",
+    ]
+);
 let version = &report.findings[0];
 assert_eq!(version.rule, Rule::FileMetaVersion);
 assert!(version.to_string().starts_with("V0005 error meta (0002,0001): "));

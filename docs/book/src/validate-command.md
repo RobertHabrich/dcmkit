@@ -24,9 +24,10 @@ Class UID (0008,0016) names the IOD (PS3.3 Annex A); when the data set has none,
 has none, the Media Storage SOP Class UID (0002,0002) of the File Meta Information names it
 (PS3.10 §7.1), and when both are there and differ, the error `V0004` says so and (0008,0016)
 names the IOD. A file whose SOP Class names none gets the checks that need no IOD, those of the
-VRs, VMs and value formats. The values of the File Meta Information are checked against the
-formats of their VRs too, and its File Meta Information Version (0002,0001) against PS3.10 §7.1
-(`V0005`); see [Validation](validation.md).
+VRs, VMs and value formats. The elements of the File Meta Information are checked too, by their
+types in PS3.10 Table 7.1-1, their VRs and VMs and the formats of their values, and its File Meta
+Information Version (0002,0001) against PS3.10 §7.1 (`V0005`); a file without Part-10 header, a
+bare data set, is an error (`V0006`); see [Validation](validation.md).
 
 ## Text
 

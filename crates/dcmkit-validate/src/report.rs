@@ -8,8 +8,10 @@ use crate::json;
 /// What validating a data set found: the IOD it was validated against, and the findings in the
 /// order they were found: of [`validate_file`](crate::validate_file), first those about the File
 /// Meta Information ([`Rule::SopClassMismatch`](crate::Rule::SopClassMismatch),
-/// [`Rule::FileMetaVersion`](crate::Rule::FileMetaVersion), then the formats of its values in the
-/// order of its elements); then those about the SOP Class, then the presence findings in the
+/// [`Rule::NoPart10Header`](crate::Rule::NoPart10Header),
+/// [`Rule::FileMetaVersion`](crate::Rule::FileMetaVersion), the presence of its elements in the
+/// order of PS3.10 Table 7.1-1, then their VRs and VMs and the formats of their values, each in
+/// the order of its elements); then those about the SOP Class, then the presence findings in the
 /// order of the IOD's module table and of each module's attribute table, then the VR and VM
 /// findings in the order of the data set, each item where its sequence is. A presence finding
 /// that a stricter one about the same attribute replaced keeps its place: the stricter finding

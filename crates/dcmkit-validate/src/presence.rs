@@ -1300,7 +1300,7 @@ fn is_empty(element: &DataElement<'_>) -> bool {
 /// Padding is what [`split_values`] strips: trailing SPACEs, and for UI NULL. NULL at the end of
 /// a value field of another VR counts as padding too: an ACR-NEMA form the value checks report
 /// as [`Rule::LegacyForm`] and otherwise treat as the standard's.
-fn emptiness(element: &DataElement<'_>) -> Option<&'static str> {
+pub(crate) fn emptiness(element: &DataElement<'_>) -> Option<&'static str> {
     if let Some(items) = element.items() {
         return items.is_empty().then_some("is a sequence without items");
     }

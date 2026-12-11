@@ -104,6 +104,10 @@
 //! Information Version (0002,0001) against PS3.10 §7.1 ([`Rule::FileMetaVersion`]), reporting
 //! them in [`Part::FileMeta`].
 //!
+//! [`validate_file`] checks the File Meta Information's elements as well by their types in
+//! PS3.10 Table 7.1-1, and their VRs and VMs against the data dictionary, and reports a file
+//! read without its Part-10 header, File Preamble and DICM Prefix ([`Rule::NoPart10Header`]).
+//!
 //! The value of each attribute of the IOD's modules against the Enumerated Values and Defined
 //! Terms its module or macro gives it in PS3.3 ([`dcmkit_iod::ValueSet`]; PS3.5 §6.3), along the
 //! modules the presence checks walk, nested sequence items included, so only with an IOD: a value
@@ -171,6 +175,7 @@ mod condition;
 mod enumerated;
 mod finding;
 mod json;
+mod meta;
 mod options;
 mod presence;
 mod report;
@@ -234,16 +239,25 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Re
 /// - When both UIDs read and differ, a [`Rule::SopClassMismatch`] finding, an error, comes first,
 ///   and the data set is validated against the IOD of its own (0008,0016).
 ///
+/// - When the file was read without File Preamble and DICM Prefix, as a bare data set, a
+///   [`Rule::NoPart10Header`] finding, an error (PS3.10 §7.1); without File Meta Information
+///   elements at its start either, nothing more of the File Meta Information is checked.
 /// - When the File Meta Information Version (0002,0001) is present and not two bytes with bit 0
 ///   of the second set, a [`Rule::FileMetaVersion`] finding, an error (PS3.10 §7.1).
 ///
-/// The values of the File Meta Information's elements are checked against the formats of their
-/// VRs as the data set's are (V0301 to V0305), under the Default Character Repertoire. These
-/// findings, [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`], and a
-/// [`Rule::UnknownSopClass`] about (0002,0002), are in [`Part::FileMeta`], their paths relative to
-/// the File Meta Information ([`Finding::element_in`] looks them up), and come before the
-/// findings about the data set. Neither the presence of the File Meta Information's elements
-/// (PS3.10 Table 7.1-1) nor their VRs and VMs are checked.
+/// The File Meta Information's elements are checked by their types in PS3.10 Table 7.1-1
+/// ([`Rule::TypeOneAbsent`], [`Rule::TypeOneEmpty`], [`Rule::PresentConditionFalse`], with the
+/// clause `PS3.10 §7.1`), their VRs and VMs against the data dictionary as the data set's (V0201
+/// to V0205; UN, which PS3.10 §7.1 forbids there, a [`Rule::VrMismatch`]), and their values
+/// against the formats of their VRs (V0301 to V0305), under the Default Character Repertoire.
+/// The File Meta Information Group Length (0002,0000), which the reader drops from an intact
+/// Explicit VR group of a Part-10 file and keeps otherwise, is reported absent only where the
+/// reader kept the group whole: one a bare data set begins with, or one the file's warnings say
+/// was read damaged. A Transfer Syntax UID (0002,0010) the reader of a bare data set added is
+/// not in the input, and is absent too.
+/// These findings, [`Rule::SopClassMismatch`], and a [`Rule::UnknownSopClass`] about (0002,0002),
+/// are in [`Part::FileMeta`], their paths relative to the File Meta Information
+/// ([`Finding::element_in`] looks them up), and come before the findings about the data set.
 ///
 /// # Examples
 /// ```
@@ -301,8 +315,7 @@ pub fn validate_file_with(file: &DicomFile<'_>, options: &ValidateOptions<'_>) -
             .in_part(Part::FileMeta),
         );
     }
-    meta_version(meta, &mut found);
-    values::check_meta(meta, &mut found);
+    meta::check(file, &mut found);
     match sop_class {
         Ok(uid) => by_sop_class(dataset, uid, Source::Dataset, found),
         Err(problem) => match media {
@@ -386,48 +399,6 @@ fn by_sop_class(
     };
     found.push(Finding::new(Rule::UnknownSopClass, TagPath::element(tag), message).in_part(part));
     without_iod(dataset, found)
-}
-
-/// Reports a [`Rule::FileMetaVersion`] finding when the File Meta Information Version
-/// (0002,0001) of `meta`, the elements of a file's File Meta Information, is present and read,
-/// and is not two bytes with bit 0 of the second set (PS3.10 §7.1, Table 7.1-1). The other bits
-/// "shall not be checked".
-fn meta_version(meta: &Dataset<'_>, found: &mut Collector<'_>) {
-    let Some(bytes) = meta
-        .get(tags::FILE_META_INFORMATION_VERSION)
-        .and_then(dcmkit_object::DataElement::value_bytes)
-    else {
-        return;
-    };
-    let why = match *bytes {
-        [_, second] if second & 1 == 1 => return,
-        [_, _] => "bit 0 of its second byte is clear",
-        _ => "it is not two bytes",
-    };
-    let shown = if bytes.is_empty() {
-        "empty".to_owned()
-    } else {
-        let hex: Vec<String> = bytes
-            .iter()
-            .take(16)
-            .map(|byte| format!("{byte:02X}"))
-            .collect();
-        let more = if bytes.len() > 16 { "\\…" } else { "" };
-        let unit = if bytes.len() == 1 { "byte" } else { "bytes" };
-        format!("{}{more} ({} {unit})", hex.join("\\"), bytes.len())
-    };
-    let message = format!(
-        "File Meta Information Version (0002,0001) is {shown}: {why}, where PS3.10 §7.1 has two \
-         bytes, 00\\01 in version 1, read as that version when bit 0 of the second byte is set"
-    );
-    found.push(
-        Finding::new(
-            Rule::FileMetaVersion,
-            TagPath::element(tags::FILE_META_INFORMATION_VERSION),
-            message,
-        )
-        .in_part(Part::FileMeta),
-    );
 }
 
 /// Reports a [`Rule::NoSopClass`] finding, the SOP Class UID (0008,0016) of `dataset` having

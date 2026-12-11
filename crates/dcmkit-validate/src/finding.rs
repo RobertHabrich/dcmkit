@@ -132,17 +132,40 @@ pub enum Rule {
     /// [File Meta Information](Part::FileMeta); an absent (0002,0001) is not this rule's, nor a
     /// value left unread.
     FileMetaVersion = 5,
+    /// The file has no Part-10 header: it was read without File Preamble and DICM Prefix, which
+    /// PS3.10 Table 7.1-1 makes Type 1, as a bare data set
+    /// ([`Origin::Raw`](dcmkit_object::Origin::Raw)), "This header shall be present in every DICOM
+    /// file" (PS3.10 §7.1). Reported by [`validate_file`](crate::validate_file), once, in the
+    /// [File Meta Information](Part::FileMeta) with the empty path. When the file does not
+    /// begin with group 0002 either, it has no File Meta Information, and nothing else of it is
+    /// checked; when it does, its elements are checked as those of a Part-10 file.
+    NoPart10Header = 6,
 
     /// A Type 1 attribute is absent (PS3.5 §7.4.1); or a Type 1C attribute whose condition
     /// holds, which then has the requirements of Type 1 (PS3.5 §7.4.2). An attribute of a
     /// Conditional module whose condition holds counts as one of a Mandatory module (PS3.3
     /// §A.1.3.2).
+    ///
+    /// Also, from [`validate_file`](crate::validate_file), an element of the
+    /// [File Meta Information](Part::FileMeta) that PS3.10 Table 7.1-1 makes Type 1, or Type 1C
+    /// with its condition holding: such a finding has the clause `PS3.10 §7.1` and no module. The
+    /// File Meta Information Group Length (0002,0000) is reported absent only where the reader
+    /// kept the group whole: the group 0002 a bare data set begins with, or a Part-10 file's
+    /// group read damaged
+    /// ([`WarningKind::MissingFileMetaGroupLength`](dcmkit_encoding::WarningKind::MissingFileMetaGroupLength),
+    /// [`WarningKind::FileMetaNotExplicitVrLittleEndian`](dcmkit_encoding::WarningKind::FileMetaNotExplicitVrLittleEndian),
+    /// [`WarningKind::FileMetaGroupLengthMismatch`](dcmkit_encoding::WarningKind::FileMetaGroupLengthMismatch)).
+    /// Of an intact Explicit VR group of a Part-10 file, which it only says the end of, the
+    /// reader keeps none. Of a bare data set whose group 0002 did not declare the Transfer Syntax
+    /// UID (0002,0010), the one the reader added for the encoding it inferred is not in the input
+    /// and is reported absent: [`Finding::element_in`] gives that added element.
     TypeOneAbsent = 101,
     /// A Type 1 attribute is present without a value (PS3.5 §7.4.1): with zero length; for a
     /// sequence, without an item; for a character string, with padding alone, with value
     /// delimiters (`\`) alone, or for a PN with component and component group delimiters (`^`,
     /// `=`) and spaces alone, which the notes of §7.4.1 count as no value. A Type 1C attribute
-    /// counts too: when present, it needs a value (PS3.5 §7.4.2).
+    /// counts too: when present, it needs a value (PS3.5 §7.4.2). Also of the File Meta
+    /// Information's Type 1 and 1C elements, as for [`Rule::TypeOneAbsent`].
     TypeOneEmpty = 102,
     /// A Type 2 attribute is absent (PS3.5 §7.4.3); or a Type 2C attribute whose condition
     /// holds, which then has the requirements of Type 2 (PS3.5 §7.4.4).
@@ -185,7 +208,9 @@ pub enum Rule {
     /// known or allows it otherwise, allows it. At the top level of the data set, that is every
     /// module of the IOD that lists the attribute at its top level, present or not. A Type 1C
     /// attribute so forbidden is reported as this, not as [`Rule::TypeOneEmpty`], when it is
-    /// also empty.
+    /// also empty. Also, in the [File Meta Information](Part::FileMeta), Private Information
+    /// (0002,0102) present without Private Information Creator UID (0002,0100) (PS3.10 Table
+    /// 7.1-1), with the clause `PS3.10 §7.1`.
     PresentConditionFalse = 108,
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
@@ -308,6 +333,7 @@ impl Rule {
         Self::Truncated,
         Self::SopClassMismatch,
         Self::FileMetaVersion,
+        Self::NoPart10Header,
         Self::TypeOneAbsent,
         Self::TypeOneEmpty,
         Self::TypeTwoAbsent,
@@ -355,7 +381,7 @@ impl Rule {
             Self::NoSopClass => "PS3.3 §C.12.1",
             Self::UnknownSopClass => "PS3.4 §B.5",
             Self::Truncated => "",
-            Self::SopClassMismatch | Self::FileMetaVersion => "PS3.10 §7.1",
+            Self::SopClassMismatch | Self::FileMetaVersion | Self::NoPart10Header => "PS3.10 §7.1",
             Self::TypeOneAbsent | Self::TypeOneEmpty => "PS3.5 §7.4.1",
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
             Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4; PS3.3 §5.4",
@@ -392,6 +418,7 @@ impl Rule {
             }
             Self::SopClassMismatch => Severity::Error,
             Self::FileMetaVersion => Severity::Error,
+            Self::NoPart10Header => Severity::Error,
             Self::UnknownSopClass | Self::Truncated => Severity::Warning,
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
             Self::NotInIod => Severity::Info,
@@ -426,9 +453,12 @@ impl fmt::Display for Rule {
 ///
 /// Every finding of [`validate`](crate::validate) and [`validate_against`](crate::validate_against)
 /// is in the data set; [`validate_file`](crate::validate_file) also reports findings in the File
-/// Meta Information: [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`], those of the
-/// value-format rules (V03xx) about its elements, and [`Rule::UnknownSopClass`] when the Media
-/// Storage SOP Class UID (0002,0002) is what named no IOD. A finding about the report as a whole,
+/// Meta Information: [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`],
+/// [`Rule::NoPart10Header`], those of the presence rules about its elements by their types in
+/// PS3.10 Table 7.1-1 ([`Rule::TypeOneAbsent`], [`Rule::TypeOneEmpty`],
+/// [`Rule::PresentConditionFalse`]), of the VR and VM rules (V02xx) and the value-format rules
+/// (V03xx) about its elements, and [`Rule::UnknownSopClass`] when the Media Storage SOP Class UID
+/// (0002,0002) is what named no IOD. A finding about the report as a whole,
 /// [`Rule::Truncated`], is always in [`Part::Dataset`], with the empty path.
 ///
 /// # Examples
@@ -665,7 +695,9 @@ pub struct Finding {
     pub path: TagPath,
     /// A description for people. Its wording may change; the `rule` is what to match on.
     pub message: String,
-    /// The clause of the standard the rule enforces: the rule's [clause](Rule::clause).
+    /// The clause of the standard the rule enforces: the rule's [clause](Rule::clause), but
+    /// for a presence finding in the [File Meta Information](Part::FileMeta), `PS3.10 §7.1`,
+    /// where the types of its elements are given.
     pub clause: &'static str,
     /// The module of the IOD whose table the requirement is in, where there is one. For an
     /// attribute nested in sequence items, the module of the top-level sequence.
@@ -694,6 +726,13 @@ impl Finding {
         self
     }
 
+    /// The finding, enforcing `clause` rather than its rule's.
+    #[must_use]
+    pub(crate) const fn with_clause(mut self, clause: &'static str) -> Self {
+        self.clause = clause;
+        self
+    }
+
     /// The finding, in `part` of the file.
     #[must_use]
     pub(crate) const fn in_part(mut self, part: Part) -> Self {
@@ -704,7 +743,9 @@ impl Finding {
     /// The data element the finding is about in `file`, if it is there: its
     /// [path](Self::path) looked up ([`TagPath::get`]) in the [part](Self::part) of `file` the
     /// finding is in ([`Part::of`]). `None` for a finding about a part as a whole, a module or a
-    /// sequence item, and for one about an absent attribute.
+    /// sequence item, and for one about an absent attribute, but for a [`Rule::TypeOneAbsent`]
+    /// about the Transfer Syntax UID (0002,0010) of a bare data set's File Meta Information that
+    /// the reader added, not being in the input: that added element.
     #[must_use]
     pub fn element_in<'d, 'a>(&self, file: &'d DicomFile<'a>) -> Option<&'d DataElement<'a>> {
         self.path.get(self.part.of(file))
@@ -762,6 +803,7 @@ mod tests {
             (Rule::Truncated, 3),
             (Rule::SopClassMismatch, 4),
             (Rule::FileMetaVersion, 5),
+            (Rule::NoPart10Header, 6),
             (Rule::TypeOneAbsent, 101),
             (Rule::TypeOneEmpty, 102),
             (Rule::TypeTwoAbsent, 103),
