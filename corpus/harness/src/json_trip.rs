@@ -92,6 +92,7 @@ type At = (Vec<(Tag, usize)>, Tag);
 
 /// Takes `set` through the DICOM JSON Model and back, lossless and by default.
 pub fn run(set: &Dataset<'_>) -> Findings {
+    // Covers: REQ-OBJ-0013, REQ-OBJ-0015
     let mut findings = Findings::default();
     let mut lost = Vec::new();
     collect_exempt(set, &mut Vec::new(), None, &mut lost);

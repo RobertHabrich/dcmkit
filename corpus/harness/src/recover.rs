@@ -24,6 +24,7 @@ pub(crate) struct Extent {
 /// Cuts and damages `bytes`, which read as `file`, and checks each copy. Returns the problems.
 /// Files whose data set is deflated are left out: it is inflated as a whole, so not read in part.
 pub fn check(bytes: &[u8], file: &DicomFile<'_>, sha256: &str) -> Vec<String> {
+    // Covers: REQ-PARSE-0012
     let Some(transfer_syntax) = file.meta.transfer_syntax() else {
         return Vec::new();
     };

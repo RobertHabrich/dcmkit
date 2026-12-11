@@ -147,6 +147,7 @@ fn fold(rule: &str, path: &TagPath, module: Option<&str>) -> String {
 
 /// Validates `bytes` as `dcmkit-validate`'s corpus test does.
 pub fn run(bytes: &[u8]) -> Outcome {
+    // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0005, REQ-VAL-0006, REQ-VAL-0007
     let options = ReadOptions::new()
         .with_allow_raw(true)
         .with_defer_values_above(64 * 1024);
