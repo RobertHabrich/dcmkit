@@ -130,7 +130,10 @@ impl<'a> Collector<'a> {
                 && (rule.severity(), Reverse(rule)) > (old.severity, Reverse(old.rule))
             {
                 let path = std::mem::take(&mut old.path);
-                *old = Finding::new(rule, path, message()).in_module(module);
+                let part = old.part;
+                *old = Finding::new(rule, path, message())
+                    .in_module(module)
+                    .in_part(part);
             }
             return;
         }

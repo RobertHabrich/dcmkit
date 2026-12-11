@@ -66,6 +66,8 @@ pub(crate) fn finding(out: &mut String, finding: &Finding) {
     string(out, &finding.rule.to_string());
     out.push_str(",\"severity\":");
     string(out, finding.severity.as_str());
+    out.push_str(",\"part\":");
+    string(out, finding.part.as_str());
     out.push_str(",\"path\":");
     string(out, &finding.path.to_string());
     out.push_str(",\"pathSteps\":");

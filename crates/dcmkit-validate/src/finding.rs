@@ -6,7 +6,7 @@ use std::fmt;
 
 use dcmkit_core::Tag;
 use dcmkit_iod::Module;
-use dcmkit_object::{DataElement, Dataset};
+use dcmkit_object::{DataElement, Dataset, DicomFile};
 
 /// How serious a [`Finding`] is.
 ///
@@ -77,8 +77,8 @@ impl fmt::Display for Severity {
 /// ([`Display`](fmt::Display)) is `V` and the number in four digits, such as `V0101`;
 /// [`Rule::from_number`] maps a number back. The hundreds group the rules:
 ///
-/// - `V00xx`: finding the IOD to validate against (PS3.4 Annex B; PS3.10 §7.1), and the report as
-///   a whole;
+/// - `V00xx`: finding the IOD to validate against (PS3.4 Annex B; PS3.10 §7.1), the File Meta
+///   Information as a whole (PS3.10 §7.1), and the report as a whole;
 /// - `V01xx`: the presence of attributes and modules by their type and usage (PS3.5 §7.4,
 ///   PS3.3 §A.1.3), and of attributes the IOD does not list (PS3.4 §B.4.1);
 /// - `V02xx`: the Value Representation and Value Multiplicity of each data element against the
@@ -119,9 +119,19 @@ pub enum Rule {
     /// The data set's SOP Class UID (0008,0016) differs from the Media Storage SOP Class UID
     /// (0002,0002) of its file's File Meta Information, which identifies the SOP Class of the
     /// data set (PS3.10 §7.1): one of them is wrong. Reported by
-    /// [`validate_file`](crate::validate_file), about (0002,0002); the data set is validated
-    /// against the IOD of its own (0008,0016).
+    /// [`validate_file`](crate::validate_file), about (0002,0002), in the
+    /// [File Meta Information](Part::FileMeta); the data set is validated against the IOD of its
+    /// own (0008,0016).
     SopClassMismatch = 4,
+    /// The File Meta Information Version (0002,0001) is present, and is not two bytes or has
+    /// bit 0 (the least significant) of its second byte clear (PS3.10 §7.1, Table 7.1-1): "In
+    /// version 1 the first byte value is 00H and the second value byte value is 01H", and a
+    /// reader may interpret the File Meta Information as that version when bit 0 of the second
+    /// byte is set; "All other bits shall not be checked." So `00\01` and `00\25` pass,
+    /// `01\00` and `00\00` do not. Reported by [`validate_file`](crate::validate_file), in the
+    /// [File Meta Information](Part::FileMeta); an absent (0002,0001) is not this rule's, nor a
+    /// value left unread.
+    FileMetaVersion = 5,
 
     /// A Type 1 attribute is absent (PS3.5 §7.4.1); or a Type 1C attribute whose condition
     /// holds, which then has the requirements of Type 1 (PS3.5 §7.4.2). An attribute of a
@@ -297,6 +307,7 @@ impl Rule {
         Self::UnknownSopClass,
         Self::Truncated,
         Self::SopClassMismatch,
+        Self::FileMetaVersion,
         Self::TypeOneAbsent,
         Self::TypeOneEmpty,
         Self::TypeTwoAbsent,
@@ -344,7 +355,7 @@ impl Rule {
             Self::NoSopClass => "PS3.3 §C.12.1",
             Self::UnknownSopClass => "PS3.4 §B.5",
             Self::Truncated => "",
-            Self::SopClassMismatch => "PS3.10 §7.1",
+            Self::SopClassMismatch | Self::FileMetaVersion => "PS3.10 §7.1",
             Self::TypeOneAbsent | Self::TypeOneEmpty => "PS3.5 §7.4.1",
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
             Self::UnverifiedCondition => "PS3.5 §7.4.2, §7.4.4; PS3.3 §5.4",
@@ -380,6 +391,7 @@ impl Rule {
                 Severity::Error
             }
             Self::SopClassMismatch => Severity::Error,
+            Self::FileMetaVersion => Severity::Error,
             Self::UnknownSopClass | Self::Truncated => Severity::Warning,
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
             Self::NotInIod => Severity::Info,
@@ -406,6 +418,62 @@ impl Rule {
 impl fmt::Display for Rule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "V{:04}", self.number())
+    }
+}
+
+/// Which part of a file a [`Finding`] is in: its data set, or its File Meta Information (PS3.10
+/// §7.1). A finding's [`TagPath`] is relative to its part.
+///
+/// Every finding of [`validate`](crate::validate) and [`validate_against`](crate::validate_against)
+/// is in the data set; [`validate_file`](crate::validate_file) also reports findings in the File
+/// Meta Information: [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`], those of the
+/// value-format rules (V03xx) about its elements, and [`Rule::UnknownSopClass`] when the Media
+/// Storage SOP Class UID (0002,0002) is what named no IOD. A finding about the report as a whole,
+/// [`Rule::Truncated`], is always in [`Part::Dataset`], with the empty path.
+///
+/// # Examples
+/// ```
+/// use dcmkit_validate::Part;
+///
+/// assert_eq!(Part::default(), Part::Dataset);
+/// assert_eq!(Part::FileMeta.as_str(), "meta");
+/// assert_eq!(Part::Dataset.to_string(), "dataset");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum Part {
+    /// The data set (PS3.10 §7.2): of a file, [`DicomFile::dataset`].
+    #[default]
+    Dataset,
+    /// The File Meta Information (PS3.10 §7.1), the group 0002 elements before the data set:
+    /// [`FileMeta::elements`](dcmkit_object::FileMeta::elements) of [`DicomFile::meta`].
+    FileMeta,
+}
+
+impl Part {
+    /// The part as the JSON form and [`Finding`]'s text form write it: `"dataset"` or `"meta"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dataset => "dataset",
+            Self::FileMeta => "meta",
+        }
+    }
+
+    /// The elements of `file` that are this part: its data set, or the elements of its File Meta
+    /// Information. The [`TagPath`] of a finding in the part is relative to them.
+    #[must_use]
+    pub fn of<'d, 'a>(self, file: &'d DicomFile<'a>) -> &'d Dataset<'a> {
+        match self {
+            Self::Dataset => &file.dataset,
+            Self::FileMeta => file.meta.elements(),
+        }
+    }
+}
+
+impl fmt::Display for Part {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -439,12 +507,13 @@ impl PathStep {
 }
 
 /// Where in a data set's tree of sequences and items a [`Finding`] is: the steps from the top
-/// level down. `(0040,A730)[2]/(0008,0100)` is Code Value in the third item of Content Sequence;
-/// items count from zero.
+/// level down, in the [`Part`] of the file the finding is in. `(0040,A730)[2]/(0008,0100)` is
+/// Code Value in the third item of Content Sequence; items count from zero.
 ///
 /// The empty path is the data set as a whole, which a finding about a module has.
 /// [`element_path`](Self::element_path) gives the form [`Dataset::get_path`] takes, and
-/// [`get`](Self::get) looks the path up directly.
+/// [`get`](Self::get) looks the path up directly; [`Finding::element_in`] looks a finding's path
+/// up in a file, in the data set or the File Meta Information as its part says.
 ///
 /// # Examples
 /// ```
@@ -563,6 +632,23 @@ impl fmt::Display for TagPath {
 ///     "V0001 error (0008,0016): SOP Class UID (0008,0016) is absent: no IOD to validate against"
 /// );
 /// ```
+///
+/// A finding in the File Meta Information says so in its text form, after the severity:
+/// ```
+/// use dcmkit_core::Vr;
+/// use dcmkit_dictionary::tags;
+/// use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+/// use dcmkit_validate::{Part, Rule, validate_file};
+///
+/// let mut meta = Dataset::new();
+/// meta.insert(DataElement::bytes(tags::FILE_META_INFORMATION_VERSION, Vr::Ob, vec![1, 0]));
+/// let file = DicomFile::new(FileMeta::new(meta), Dataset::new());
+/// let report = validate_file(&file);
+/// let finding = &report.findings[0];
+/// assert_eq!((finding.rule, finding.part), (Rule::FileMetaVersion, Part::FileMeta));
+/// assert!(finding.to_string().starts_with("V0005 error meta (0002,0001): "));
+/// assert!(finding.element_in(&file).is_some());
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Finding {
@@ -570,8 +656,12 @@ pub struct Finding {
     pub rule: Rule,
     /// How serious the finding is: the rule's [severity](Rule::severity).
     pub severity: Severity,
-    /// Where in the data set: the attribute concerned, or the empty path for the data set as a
-    /// whole.
+    /// Which part of the file the finding is in, the one its `path` is relative to: the data set,
+    /// or the File Meta Information. [`Part::Dataset`] but for some findings of
+    /// [`validate_file`](crate::validate_file).
+    pub part: Part,
+    /// Where in the [part](Self::part): the attribute concerned, or the empty path for the part
+    /// as a whole.
     pub path: TagPath,
     /// A description for people. Its wording may change; the `rule` is what to match on.
     pub message: String,
@@ -589,6 +679,7 @@ impl Finding {
         Self {
             rule,
             severity: rule.severity(),
+            part: Part::Dataset,
             path,
             message: message.into(),
             clause: rule.clause(),
@@ -602,11 +693,30 @@ impl Finding {
         self.module = Some(module);
         self
     }
+
+    /// The finding, in `part` of the file.
+    #[must_use]
+    pub(crate) const fn in_part(mut self, part: Part) -> Self {
+        self.part = part;
+        self
+    }
+
+    /// The data element the finding is about in `file`, if it is there: its
+    /// [path](Self::path) looked up ([`TagPath::get`]) in the [part](Self::part) of `file` the
+    /// finding is in ([`Part::of`]). `None` for a finding about a part as a whole, a module or a
+    /// sequence item, and for one about an absent attribute.
+    #[must_use]
+    pub fn element_in<'d, 'a>(&self, file: &'d DicomFile<'a>) -> Option<&'d DataElement<'a>> {
+        self.path.get(self.part.of(file))
+    }
 }
 
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.rule, self.severity)?;
+        if self.part == Part::FileMeta {
+            write!(f, " {}", self.part)?;
+        }
         if !self.path.is_empty() {
             write!(f, " {}", self.path)?;
         }
@@ -651,6 +761,7 @@ mod tests {
             (Rule::UnknownSopClass, 2),
             (Rule::Truncated, 3),
             (Rule::SopClassMismatch, 4),
+            (Rule::FileMetaVersion, 5),
             (Rule::TypeOneAbsent, 101),
             (Rule::TypeOneEmpty, 102),
             (Rule::TypeTwoAbsent, 103),

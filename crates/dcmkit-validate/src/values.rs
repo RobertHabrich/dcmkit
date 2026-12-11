@@ -6,6 +6,12 @@
 //! elements are checked as well, by their encoded VR. Not checked: UN, the binary VRs and SQ,
 //! whose values have no character format, and a value left unread by the parser (deferred).
 //!
+//! The elements of a file's File Meta Information (PS3.10 §7.1) are checked alike by
+//! [`check_meta`], for [`validate_file`](crate::validate_file), their findings in
+//! [`Part::FileMeta`], under the Default Character Repertoire: the File Meta Information has no
+//! Specific Character Set (0008,0005), an attribute of the data set's SOP Common Module (PS3.3
+//! §C.12.1).
+//!
 //! Each value of a multi-valued element is checked on its own; an element gets at most one
 //! finding per rule, about the first value that breaches it, with the number of others that do.
 //!
@@ -54,7 +60,7 @@ use dcmkit_object::{
 };
 
 use crate::collect::Collector;
-use crate::finding::{Finding, PathStep, Rule, TagPath};
+use crate::finding::{Finding, Part, PathStep, Rule, TagPath};
 
 /// How deep in sequence items the walk goes; as the presence checks do
 /// ([`presence`](crate::presence)): items nested deeper are not checked.
@@ -69,8 +75,21 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     let mut walk = Walk {
         found,
         path: Vec::new(),
+        part: Part::Dataset,
     };
     walk.dataset(dataset);
+}
+
+/// Collects the findings about value formats in `meta`, the elements of a file's File Meta
+/// Information, until `found` is full: in [`Part::FileMeta`], under the Default Character
+/// Repertoire.
+pub(crate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
+    let mut walk = Walk {
+        found,
+        path: Vec::new(),
+        part: Part::FileMeta,
+    };
+    walk.dataset(meta);
 }
 
 /// The walk over a data set's tree of items.
@@ -78,12 +97,18 @@ struct Walk<'f, 'c> {
     found: &'f mut Collector<'c>,
     /// The items the walk is in, outermost first.
     path: Vec<PathStep>,
+    /// The part of the file the walk is in.
+    part: Part,
 }
 
 impl Walk<'_, '_> {
     /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
     fn dataset(&mut self, dataset: &Dataset<'_>) {
-        let charset = dataset.character_set();
+        let charset = match self.part {
+            // No (0008,0005) applies to the File Meta Information.
+            Part::FileMeta => SpecificCharacterSet::Default,
+            Part::Dataset => dataset.character_set(),
+        };
         for element in dataset {
             if self.found.is_truncated() {
                 return;
@@ -138,7 +163,7 @@ impl Walk<'_, '_> {
                 more => format!("{what}: {}; and {more} more values", breach.message),
             };
             self.found
-                .push(Finding::new(breach.rule, path.clone(), message));
+                .push(Finding::new(breach.rule, path.clone(), message).in_part(self.part));
         }
     }
 }

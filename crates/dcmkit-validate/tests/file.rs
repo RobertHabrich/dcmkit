@@ -6,7 +6,8 @@ use dcmkit_core::Vr;
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit_validate::{
-    Report, Rule, Severity, TagPath, ValidateOptions, validate, validate_file, validate_file_with,
+    Part, Report, Rule, Severity, TagPath, ValidateOptions, validate, validate_file,
+    validate_file_with,
 };
 
 /// A UID of no SOP Class of the standard.
@@ -59,6 +60,14 @@ fn directory() -> Dataset<'static> {
 /// The rules of `report`'s findings, in order.
 fn rules(report: &Report) -> Vec<Rule> {
     report.findings.iter().map(|finding| finding.rule).collect()
+}
+
+/// `report` without its findings in the File Meta Information: what it says of the data set.
+fn of_the_dataset(mut report: Report) -> Report {
+    report
+        .findings
+        .retain(|finding| finding.part == Part::Dataset);
+    report
 }
 
 #[test]
@@ -151,7 +160,8 @@ fn without_either_sop_class_there_is_no_iod() {
         )),
     ] {
         let file = file(meta.clone(), dataset(None));
-        let report = validate_file(&file);
+        // A (0002,0002) that does not read as a UID may have findings of its value's format.
+        let report = of_the_dataset(validate_file(&file));
         assert_eq!(report.iod, None, "{meta:?}");
         assert_eq!(rules(&report), [Rule::NoSopClass], "{meta:?}");
         assert_eq!(report, validate(&file.dataset), "as the data set alone");
@@ -253,7 +263,9 @@ fn equal_sop_classes_padded_differently_agree() {
             !rules(&report).contains(&Rule::SopClassMismatch),
             "{data:?} {meta:?}"
         );
-        assert_eq!(report, validate(&file.dataset));
+        // A UID padded with a space, which PS3.5 §9.1 pads with NULL, is a V0302 of the File
+        // Meta Information, and no mismatch.
+        assert_eq!(of_the_dataset(report), validate(&file.dataset));
     }
 }
 

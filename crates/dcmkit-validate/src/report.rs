@@ -6,7 +6,10 @@ use crate::finding::{Finding, Severity};
 use crate::json;
 
 /// What validating a data set found: the IOD it was validated against, and the findings in the
-/// order they were found: first those about the SOP Class, then the presence findings in the
+/// order they were found: of [`validate_file`](crate::validate_file), first those about the File
+/// Meta Information ([`Rule::SopClassMismatch`](crate::Rule::SopClassMismatch),
+/// [`Rule::FileMetaVersion`](crate::Rule::FileMetaVersion), then the formats of its values in the
+/// order of its elements); then those about the SOP Class, then the presence findings in the
 /// order of the IOD's module table and of each module's attribute table, then the VR and VM
 /// findings in the order of the data set, each item where its sequence is. A presence finding
 /// that a stricter one about the same attribute replaced keeps its place: the stricter finding
@@ -49,17 +52,19 @@ impl Report {
     ///
     /// ```json
     /// {"iod":{"name":"CT Image IOD","section":"A.3"},
-    ///  "findings":[{"rule":"V0103","severity":"error","path":"(0010,0010)",
+    ///  "findings":[{"rule":"V0103","severity":"error","part":"dataset","path":"(0010,0010)",
     ///               "pathSteps":[{"tag":"00100010"}],
     ///               "message":"…","clause":"PS3.5 §7.4.3",
     ///               "module":{"name":"Patient Module","section":"C.7.1.1"}}]}
     /// ```
     ///
-    /// `iod` and `module` are `null` where there is none. `path` is the [`TagPath`]'s text, empty
-    /// for the data set as a whole; `pathSteps` the same steps, each with its tag as the DICOM
-    /// JSON Model writes one (PS3.18 §F.2.1.1) and, on a step into a sequence item, `item`, the
-    /// item's index from zero.
+    /// `iod` and `module` are `null` where there is none. `part` is the [`Part`] the finding is
+    /// in, on every finding: `"dataset"` for the data set, `"meta"` for the File Meta
+    /// Information. `path` is the [`TagPath`]'s text, relative to the part, empty for the part as
+    /// a whole; `pathSteps` the same steps, each with its tag as the DICOM JSON Model writes one
+    /// (PS3.18 §F.2.1.1) and, on a step into a sequence item, `item`, the item's index from zero.
     ///
+    /// [`Part`]: crate::Part
     /// [`TagPath`]: crate::TagPath
     #[must_use]
     pub fn to_json(&self) -> String {

@@ -11,10 +11,13 @@
 //! File Meta Information (PS3.10 §7.1), the two reported (`V0004`) when they differ: the presence
 //! of attributes by type (PS3.5 §7.4), the VR and VM of each data element (PS3.5 §6.2, §6.4), the
 //! format of each value (PS3.5 §6.2), and the Enumerated Values and Defined Terms of the IOD's
-//! modules (PS3.5 §6.3; PS3.3 Annex C).
+//! modules (PS3.5 §6.3; PS3.3 Annex C). The values of the File Meta Information are checked
+//! against the formats of their VRs too, and its File Meta Information Version (0002,0001)
+//! against PS3.10 §7.1 (`V0005`).
 //!
 //! `--format text`, the default, prints for each file a line with its path and the IOD, one line
-//! per finding (`Finding`'s `Display`), and a line counting the findings by severity, the files
+//! per finding (`Finding`'s `Display`, with `meta` before the path of a finding in the File Meta
+//! Information), and a line counting the findings by severity, the files
 //! separated by a blank line. It is for people to read, not a stable format to parse; for that,
 //! `--format json` prints one JSON array (RFC 8259) on one line, an object per file in the order
 //! given: `{"file":…,"report":…}`, the report as `Report::to_json` writes it, or
@@ -63,12 +66,14 @@ const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings
 
 Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A), that of the
 File Meta Information when the data set has none, as a DICOMDIR has none, and prints what it
-finds. Files are read as `dcmkit dump` reads them, a bare data set without the Part-10
+finds; the values of the File Meta Information are checked too, and its version (V0005).
+Files are read as `dcmkit dump` reads them, a bare data set without the Part-10
 header included; departures from the encoding rules that reading accepts are warnings on stderr.
 The text output is for people to read, not a stable format to parse; for that, `--format json`
 prints one JSON array of an object per file.
 
-  --format text      per file, its path and IOD, one line per finding, and the number of
+  --format text      per file, its path and IOD, one line per finding (`meta` before the
+                     path of one in the File Meta Information), and the number of
                      findings by severity (the default)
   --format json      one JSON array on one line, an object per file in the order given:
                      {\"file\":…,\"report\":…} or, for a file that could not be read,
