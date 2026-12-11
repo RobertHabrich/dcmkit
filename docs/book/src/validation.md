@@ -37,6 +37,48 @@ Media Storage SOP Class UID (0002,0002) of the File Meta Information, which iden
 Class of the data set (PS3.10 §7.1). When both are there and differ, the report begins with an
 error, `V0004`, about (0002,0002), and the data set is validated as its own (0008,0016) says.
 
+`validate_file` checks the File Meta Information too: the values of its elements against the
+formats of their VRs, as those of the data set (`V0301` to `V0305`, below), under the Default
+Character Repertoire, since no Specific Character Set (0008,0005) applies to it; and its File
+Meta Information Version (0002,0001), when present, against PS3.10 §7.1 (Table 7.1-1). That is
+two bytes, `00\01` in version 1; a reader may interpret the File Meta Information as that version
+when bit 0 of the second byte is set, and "All other bits shall not be checked":
+
+| Rule | Severity | What |
+|------|----------|------|
+| `V0005` | `Error` | the File Meta Information Version (0002,0001) is not two bytes, or bit 0 of its second byte is clear: `01\00` and `00\00` are reported, `00\01` and `00\25` are not |
+
+These findings, `V0004`, and a `V0002` about the (0002,0002) that named the IOD are in the File
+Meta Information: their `part` is `Part::FileMeta`, their path relative to it, and they come before
+the findings about the data set. Neither the presence of the File Meta Information's elements nor
+their VRs and VMs are checked.
+
+```rust
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit::validate::{Part, Rule, validate_file};
+
+let mut meta = Dataset::new();
+meta.insert(DataElement::bytes(tags::FILE_META_INFORMATION_VERSION, Vr::Ob, &[1u8, 0][..]));
+// An AE of spaces alone, which PS3.5 Table 6.2-1 forbids.
+meta.insert(DataElement::bytes(tags::SOURCE_APPLICATION_ENTITY_TITLE, Vr::Ae, &b"    "[..]));
+let file = DicomFile::new(FileMeta::new(meta), Dataset::new());
+let report = validate_file(&file);
+let in_meta: Vec<String> = report
+    .findings
+    .iter()
+    .filter(|f| f.part == Part::FileMeta)
+    .map(|f| format!("{} {}", f.rule, f.path))
+    .collect();
+assert_eq!(in_meta, ["V0005 (0002,0001)", "V0303 (0002,0016)"]);
+let version = &report.findings[0];
+assert_eq!(version.rule, Rule::FileMetaVersion);
+assert!(version.to_string().starts_with("V0005 error meta (0002,0001): "));
+// The path is looked up in the part of the file the finding is in.
+assert!(version.element_in(&file).is_some());
+```
+
 ```rust
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::object::{Dataset, DicomFile, FileMeta};
@@ -77,9 +119,13 @@ Each finding has:
   attribute is absent). Match on the rule, not on the message, whose wording may change;
 - `severity`: `Error`, `Warning` or `Info`, ordered so that `severity >= Severity::Warning` picks
   the warnings and errors;
-- `path`: the attribute concerned, into nested sequence items: `(0008,1110)[1]/(0008,1150)` is
-  Referenced SOP Class UID in the second item of Referenced Study Sequence. The empty path is the
-  data set as a whole;
+- `part`: which part of the file the finding is in, `Part::Dataset`, or `Part::FileMeta` for a
+  finding of `validate_file` in the File Meta Information (PS3.10 §7.1). Its text form writes
+  `meta` after the severity for the latter: `V0303 error meta (0002,0016): …`;
+- `path`: the attribute concerned in that part, into nested sequence items:
+  `(0008,1110)[1]/(0008,1150)` is Referenced SOP Class UID in the second item of Referenced Study
+  Sequence. The empty path is the part as a whole. `TagPath::get` looks a path up in a data set,
+  `Finding::element_in` a finding's in a file, in the part it is in;
 - `message`: a description for people;
 - `clause`: the clause of the standard the rule enforces, such as `PS3.5 §7.4.1`;
 - `module`: the module of the IOD whose table the requirement is in.
@@ -92,9 +138,12 @@ Each finding has:
 let report = validate(&Dataset::new());
 assert_eq!(
     report.to_json(),
-    r#"{"iod":null,"findings":[{"rule":"V0001","severity":"error","path":"(0008,0016)","pathSteps":[{"tag":"00080016"}],"message":"SOP Class UID (0008,0016) is absent: no IOD to validate against","clause":"PS3.3 §C.12.1","module":null}]}"#
+    r#"{"iod":null,"findings":[{"rule":"V0001","severity":"error","part":"dataset","path":"(0008,0016)","pathSteps":[{"tag":"00080016"}],"message":"SOP Class UID (0008,0016) is absent: no IOD to validate against","clause":"PS3.3 §C.12.1","module":null}]}"#
 );
 ```
+
+Every finding has its `part`, `"dataset"` or `"meta"`, so that a program reads the path in the
+right one.
 
 On files, `dcmkit validate` prints these reports, for people or as JSON, and exits with a
 status that says whether any finding is an error: see [Validating from the command
@@ -399,8 +448,9 @@ it is encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD l
 | `V0305` | `Info` | text under a Specific Character Set the library does not decode, whose characters and length are not checked |
 
 Each value of a multi-valued element is checked; an element gets one finding per rule, about the
-first value that breaches it. UN, binary values, sequences, and values the parser left unread
-have no format to check. Spaces before and after a DS or IS are allowed.
+first value that breaches it. `validate_file` checks the elements of the File Meta Information so
+too, under the Default Character Repertoire, and reports them in `Part::FileMeta` (above). UN,
+binary values, sequences, and values the parser left unread have no format to check. Spaces before and after a DS or IS are allowed.
 
 ```rust
 use dcmkit::core::Vr;
