@@ -208,7 +208,8 @@ fn a_person_name_has_64_characters_per_component_group() {
     assert!(
         finding
             .message
-            .contains("component group 2 of 65 characters"),
+            .contains("component group 2 of 65 characters; PS3.5")
+            && !finding.message.contains("delimiter"),
         "{}",
         finding.message
     );
@@ -677,6 +678,16 @@ fn a_value_that_breaches_a_rule_twice_counts_once() {
     assert_eq!(found[0].rule, Rule::InvalidCharacter);
     assert!(
         !found[0].message.contains("more value"),
+        "{}",
+        found[0].message
+    );
+    // A NULL-padded field (a breach of the field as a whole, recorded first) with two dotted
+    // dates: both per-value breaches are counted.
+    let found = of(tags::STUDY_DATE, Vr::Da, b"1993.08.22\\1993.08.23\0");
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::LegacyForm);
+    assert!(
+        found[0].message.ends_with("; and 2 more values"),
         "{}",
         found[0].message
     );
