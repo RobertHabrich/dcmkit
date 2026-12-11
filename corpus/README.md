@@ -12,6 +12,7 @@ cargo xtask corpus fetch              # download what is missing (~510 MB the fi
 cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, validation categories, `dcmkit dump --raw`
 cargo xtask corpus test --parity      # plus parity with DCMTK: `dcmkit dump`, text as stored and decoded, and the DICOM JSON Model
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
+cargo xtask corpus test --dciodvfy    # plus the validator's value-format and enumerated-value findings against dciodvfy
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
 cargo xtask corpus test --report      # print what each file actually did, warnings counted; never fails
@@ -41,6 +42,10 @@ The same harness runs on a collection of your own files outside the repository: 
   DCMTK, which reads the same dictionary and tables: `$DCMTK_DCM2JSON`, else the one beside
   `$DCMTK_DCMDUMP`, else from the PATH. `cargo xtask check` passes `--parity` only where it
   finds both, and otherwise names the skipped step and where it looked.
+- **dciodvfy:** `--dciodvfy` runs dicom3tools' `dciodvfy` from `$DCIODVFY`, else from the PATH,
+  and is skipped with a message where it does not start; `cargo xtask check` passes it only
+  where it finds it. See [Validator findings: parity with
+  dciodvfy](#validator-findings-parity-with-dciodvfy).
 
 ## The manifest
 
@@ -100,7 +105,8 @@ good file's Pixel Data must read as fragments.
 fault was found by. The checks are `parse` (the parse expectation, the transfer syntax, the
 fragments), `recover` (recovering reads of damaged copies), `edit`, `deid`, `json` (the DICOM
 JSON Model trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump
---raw`, and with `--parity` the listing against `dcmdump`) and `dcm2json` (with `--parity`). A run
+--raw`, and with `--parity` the listing against `dcmdump`), `dcm2json` (with `--parity`) and
+`dciodvfy` (with `--dciodvfy`). A run
 of fewer than all of them reports only those, and does not make the findings about the corpus as a
 whole (a check that checked nothing, an exemption that excused no file), which only a run of every
 check on every file can; so `--only` never makes the run pass or fail on those. Unknown names are
@@ -124,14 +130,15 @@ cargo xtask corpus test --dir /other/folder --only parse,validate --jobs 4 --rep
 
 `--dir PATH` names the folder; `--local` takes `$DCMKIT_LOCAL_CORPUS` instead. Either makes the
 run a local one: `$DCMKIT_LOCAL_CORPUS` alone does not, so setting it never changes what a plain
-`cargo xtask corpus test` checks. A local run takes `--parity`, `--report`, `--readable`,
+`cargo xtask corpus test` checks. A local run takes `--parity`, `--dciodvfy` (each file
+compared, without the run's counts and the check of its exemptions), `--report`, `--readable`,
 `--unreviewed`, `--groups` or `--groups-all`, `--only`,
 `--jobs N` (how many files are checked at once; default: the machine's parallelism) and a filter as the
 public corpus does; `--interop` is for the public corpus only, and `fetch` is not a local command.
 A file is read whole into memory by the worker that checks it, and the checks hold copies of
 it, so `--jobs` bounds the memory a run needs: about `N` times the largest files. A scan appends
 to the manifest as it is on disk when it finishes, replacing it in one step, so a review begun
-meanwhile is kept; it takes no `--parity`, `--interop`, `--report` or an option of `test` or
+meanwhile is kept; it takes no `--parity`, `--interop`, `--dciodvfy`, `--report` or an option of `test` or
 `review`.
 Files are checked on threads of one process, each with its own state, so UID relations across
 files, which the public corpus's de-identification run checks, are not checked in a local one;
@@ -620,6 +627,82 @@ excused none.
 Any other refusal, and any difference these rules do not cover, is a skip in the manifest
 (`expect.dcm2json`), with the reason: a file DCMTK cannot read, a value `dcm2json` cannot
 write, encapsulated Pixel Data in a sequence item.
+
+## Validator findings: parity with `dciodvfy`
+
+`--dciodvfy` compares the validator's findings on every file the recovering read takes, read as
+in [Validation categories](#validation-categories), with those of `dciodvfy -new`, the validator
+of David Clunie's dicom3tools (#291). Two kinds of finding are compared, element by element; the
+others, presence and VR/VM among them, are not:
+
+- **Value formats** (REQ-VAL-0005): our V0301 to V0304 of severity warning or error (not V0305,
+  information) against dciodvfy's `Value invalid for this VR` and `Value dubious for this VR`.
+- **Enumerated Values and Defined Terms** (REQ-VAL-0006): our V0401 and V0402 against its
+  `Unrecognized enumerated value` and `Unrecognized defined term`.
+
+A finding is keyed by its kind and the path of its element: tags and item indices from zero, an
+element of group 0002 at the top level being one of the File Meta Information. dciodvfy numbers
+items from one, puts the number of the value after the last tag (dropped), and may print one
+line per bad character, often twice: the lines of one key are one finding. A path is read tag by
+tag, a private creator in quotes included, never split on `/` (a creator may hold one). Severity
+is not compared: dciodvfy calls an error what this validator's policy calls a warning (the
+ACR-NEMA forms, NULL padding).
+
+The comparison is per element, and that is its limit: it says that both sides find something
+wrong with a value of the element, not that they find the same thing. Which value is at fault is
+not compared (dciodvfy's value numbers are dropped), nor which of V0301 to V0304 we report: a
+key both sides have is one agreement, whatever our rules there. A key only we have is classified
+finding by finding, so that an exemption excuses it only if it excuses each of our rules there.
+
+A finding of one side only fails the file unless an exemption explains it. The exemptions are in
+`harness/src/dciodvfy.rs`, each with its reason and the clause of PS3 it rests on, and matched on
+what either side read or said (the message, the attribute, the IOD, the value), never on a file,
+so that a new corpus file is classified by them too. The summary counts the agreements and what
+each exemption excused; `--report` prints for each file (`DCIODVFY <id>`) what agreed, what was
+excused by which exemption, and what differs. A run over every file fails on an exemption that
+excused nothing, so that fixing a gap of ours forces removing its exemption.
+
+- **Not seen by dciodvfy:** it crashed on an assertion (the file is not compared); it stopped
+  reading the data set (`Dicom dataset read failed`), and our finding is at or after the
+  top-level element the error line before names, or about an element it reports missing; it
+  found no IOD (`Information Object Not found`: no SOP Class UID in the data set), where we take
+  the File Meta Information's, for enumerated values.
+- **Not seen by us:** our read stopped, and the element is not in what it kept: at a delimiter
+  with a non-zero length (#491), or at another defect of the input; a private element we hold as
+  UN, read without a VR (we read with the public dictionary, dciodvfy with its own private one,
+  which gives LO to some binary values); a standard sequence encoded as UN, whose items dciodvfy
+  reads (#492); in Implicit VR, the items of a private element we hold as UN, which dciodvfy
+  reads as a sequence (#493, about one of undefined length, which can only be a sequence).
+- **dciodvfy's own rules:** a PN without `^` as a "Retired Person Name form" (the PN row of
+  PS3.5 Table 6.2-1: "Trailing null components and their delimiters may be omitted"; PS3.5 has no
+  retired form); a UID "0" (PS3.5 §9.1 allows a
+  single-digit 0 component); an element of group 0005 read as a Private Creator of VR LO (group
+  0005 is no private group, PS3.5 §7.1, so its encoded VR stands); breaches of ours that all lie
+  in a value's trailing run of NULs, spaces, CRs and LFs of more than one byte, which dicom3tools
+  drops as it reads (a single trailing NULL or SPACE it keeps, and dciodvfy flags); a DA
+  or DT whose month or day is off the calendar, which dciodvfy does not check; lists PS3.3 2026c
+  does not give or does not apply there: Coding Scheme Designator (§8.2), CT Image Type value 4
+  outside multi-energy CT (§C.8.2.1.1.1), a zero-length optional Image Type value
+  (§C.7.6.1.1.2), Number of Frames in an IOD without the Multi-frame Module (we report V0106),
+  the Rescale Type of a derived Enhanced CT frame (§C.8.15.3.10), native YBR_FULL_422 outside
+  ultrasound (§C.7.6.3.1.2); and lists it does not hold to or holds otherwise: Exposure Modulation
+  Type, Patient Position, a Planar Configuration present against its condition.
+- **Our gaps, each tracked:** lists given as tables (#488), Body Part Examined by reference to
+  PS3.16 Annex L (#489), constraints in prose or by transfer syntax (#490), the NM Frame
+  Increment Pointer (#305, #303).
+
+**Installing dciodvfy.** On Windows, unpack the `winexe` zip of the dicom3tools snapshot
+`dicom3tools_winexe_1.00.snapshot.20261125045859.zip` from
+<https://www.dclunie.com/dicom3tools/workinprogress/>, under `target/tools` with the Cygwin
+DLLs it ships beside the executables, and point `DCIODVFY` at it:
+
+```sh
+export DCIODVFY=$PWD/target/tools/dicom3tools-20261125/dciodvfy.exe
+cargo xtask corpus test --dciodvfy --only dciodvfy
+```
+
+On Linux or macOS, build it from the source snapshot of the same name, or put a `dciodvfy` on
+the PATH; another version may report otherwise.
 
 ## `dcmkit dump --raw`
 

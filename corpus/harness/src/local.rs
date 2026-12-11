@@ -1003,6 +1003,7 @@ mod tests {
             dcm2json: String::new(),
             dcmkit: PathBuf::new(),
             interop: None,
+            dciodvfy: None,
         }
     }
 

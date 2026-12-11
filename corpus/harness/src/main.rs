@@ -4,7 +4,7 @@
 //! - `fetch [FILTER]` — download every file of `corpus/manifest.toml` missing from the cache,
 //!   verifying each SHA-256. The cache is `$CORPUS_DIR`, or `target/corpus` under the workspace
 //!   root.
-//! - `test [--parity] [--interop] [--report] [FILTER]` — check every file against its
+//! - `test [--parity] [--interop] [--dciodvfy] [--report] [FILTER]` — check every file against its
 //!   expectations: that it parses as listed — a file listed `read = "raw"` as a bare data set,
 //!   which strict reading must reject — and, where listed, that it is written back byte for
 //!   byte, and that a file so listed in an uncompressed transfer syntax transcodes to the others
@@ -36,6 +36,10 @@
 //!   (`dcmftest`, `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of
 //!   the run; a rejection fails the run unless the output's original gets it too, or a tracked
 //!   exemption covers it (see `interop`).
+//!   `--dciodvfy` also compares the value-format and enumerated-value findings of the validator
+//!   with those of dicom3tools' dciodvfy (`$DCIODVFY`, else `dciodvfy` on the PATH; skipped with
+//!   a message where it does not start), element by element, every disagreement explained by an
+//!   exemption or failing the file (see `dciodvfy`).
 //!
 //! Every run also lists the files whose wrong data-set Group Length comes back corrected, which
 //! a transcoding trip cannot reproduce byte for byte.
@@ -55,6 +59,7 @@ use std::process::ExitCode;
 use dcmkit_object::listing::Listing;
 
 mod check;
+mod dciodvfy;
 mod deid;
 mod edit;
 mod fetch;
@@ -76,8 +81,8 @@ use manifest::{
 };
 
 const USAGE: &str = "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] \
-    [--report] [--only CHECKS] [FILTER] | test (--dir PATH | --local) [--parity] [--report] \
-    [--readable] [--unreviewed] [--groups | --groups-all] [--only CHECKS] [--jobs N] [FILTER] | \
+    [--dciodvfy] [--report] [--only CHECKS] [FILTER] | test (--dir PATH | --local) [--parity] \
+    [--dciodvfy] [--report] [--readable] [--unreviewed] [--groups | --groups-all] [--only CHECKS] [--jobs N] [FILTER] | \
     scan (--dir PATH | --local) [--only CHECKS] [--jobs N] | review (--dir PATH | --local) \
     --select GLOB --note TEXT [--class good|bad] [--force]>";
 
@@ -154,7 +159,7 @@ impl Cli {
                         _ => return Err("--class needs good or bad".to_owned()),
                     });
                 }
-                "--parity" | "--interop" | "--report" | "--local" | "--readable"
+                "--parity" | "--interop" | "--dciodvfy" | "--report" | "--local" | "--readable"
                 | "--unreviewed" | "--groups" | "--groups-all" | "--force" => {
                     cli.flags.insert(arg.clone());
                 }
@@ -192,7 +197,7 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 10] = [
+pub const CHECKS: [&str; 11] = [
     "parse",
     "recover",
     "edit",
@@ -203,6 +208,7 @@ pub const CHECKS: [&str; 10] = [
     "validate",
     "dump",
     "dcm2json",
+    "dciodvfy",
 ];
 
 /// Which checks a run makes: all, or those `--only` names.
@@ -273,6 +279,11 @@ fn main() -> ExitCode {
         dcm2json: json_parity::program(),
         dcmkit: raw_dump::program(),
         interop: None,
+        dciodvfy: if cli.flag("--dciodvfy") && checks.has("dciodvfy") {
+            dciodvfy::program()
+        } else {
+            None
+        },
     };
 
     // A local collection has its own manifest, in its own folder.
@@ -368,6 +379,7 @@ fn local_misuse(cli: &Cli) -> Option<String> {
         "scan" => &[
             "--parity",
             "--interop",
+            "--dciodvfy",
             "--report",
             "--readable",
             "--unreviewed",
@@ -381,6 +393,7 @@ fn local_misuse(cli: &Cli) -> Option<String> {
         "review" => &[
             "--parity",
             "--interop",
+            "--dciodvfy",
             "--report",
             "--readable",
             "--unreviewed",
@@ -428,6 +441,8 @@ pub struct TestOptions {
     pub dcmkit: PathBuf,
     /// Where to keep the files written, and what reads them, under `--interop`.
     interop: Option<Interop>,
+    /// dciodvfy, to compare the validator's findings with, under `--dciodvfy` where it starts.
+    pub dciodvfy: Option<String>,
 }
 
 impl TestOptions {
@@ -441,6 +456,7 @@ impl TestOptions {
             dcm2json: self.dcm2json.clone(),
             dcmkit: self.dcmkit.clone(),
             interop: None,
+            dciodvfy: self.dciodvfy.clone(),
         }
     }
 }
@@ -461,6 +477,7 @@ pub struct State {
     validated: validate::Run,
     decoded: DecodedTally,
     dcm2json: Dcm2jsonTally,
+    dciodvfy: dciodvfy::Tally,
     raw: raw_dump::Tally,
     /// What each check made of the file, in the order they ran, for a local run's readable
     /// report (`--readable`).
@@ -499,6 +516,7 @@ impl Default for State {
             validated: validate::Run::default(),
             decoded: DecodedTally::default(),
             dcm2json: Dcm2jsonTally::default(),
+            dciodvfy: dciodvfy::Tally::default(),
             raw: raw_dump::Tally::default(),
             trace: Vec::new(),
             record: false,
@@ -717,6 +735,20 @@ pub fn check_entry(
         });
         state.dcm2json.count(entry, found);
     }
+    if let Some(program) = &options.dciodvfy
+        && checks.has("dciodvfy")
+    {
+        let outcome = dciodvfy::check(program, path, bytes);
+        if options.report {
+            lines.push(format!("DCIODVFY\t{}\t{}", entry.id, outcome.describe()));
+        } else {
+            problems.extend(outcome.problems());
+        }
+        state.dciodvfy.count(&entry.id, &outcome);
+        state.step("dciodvfy parity", &problems, &mut mark, || {
+            Some(outcome.describe())
+        });
+    }
     if options.report {
         lines.push(report(
             entry,
@@ -811,6 +843,9 @@ fn test(
     if options.parity && checks.has("dcm2json") {
         state.dcm2json.print();
     }
+    if options.dciodvfy.is_some() {
+        state.dciodvfy.print();
+    }
     // What the run found about the corpus as a whole means something only if it ran every check
     // on every file.
     let whole = entries.len() == manifest.files.len() && checks.is_all();
@@ -839,6 +874,14 @@ fn test(
         let stale = state.dcm2json.stale();
         if options.parity && !stale.is_empty() {
             failures.push(("dcm2json parity".into(), stale));
+        }
+    }
+    // The dciodvfy comparison's exemptions mean something over every file, whatever other checks
+    // ran.
+    if entries.len() == manifest.files.len() && options.dciodvfy.is_some() && !options.report {
+        let stale = state.dciodvfy.stale();
+        if !stale.is_empty() {
+            failures.push(("dciodvfy parity".into(), stale));
         }
     }
     if let (Some(outputs), Some(interop)) = (&outputs, &options.interop) {
@@ -1343,6 +1386,10 @@ mod tests {
         assert_eq!(cli.only.as_deref(), Some("parse,json"));
         assert_eq!((cli.jobs, cli.filter.as_deref()), (Some(3), Some("wg04")));
         assert!(cli.is_local() && cli.flag("--report") && !cli.flag("--parity"));
+        let dciodvfy = Cli::parse(&args(&["test", "--dciodvfy", "--only", "dciodvfy"]));
+        assert!(dciodvfy.is_ok_and(|cli| cli.flag("--dciodvfy")));
+        let scan = Cli::parse(&args(&["scan", "--local", "--dciodvfy"])).expect("parses");
+        assert!(super::local_misuse(&scan).is_some_and(|m| m.contains("--dciodvfy")));
         let public = Cli::parse(&args(&["test", "--parity", "charset"])).expect("parses");
         assert!(
             !public.is_local(),
