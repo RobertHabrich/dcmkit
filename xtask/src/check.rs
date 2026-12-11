@@ -16,7 +16,8 @@
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
 //! - comparing the validator's value-format and enumerated-value findings with dicom3tools'
-//!   dciodvfy (`--dciodvfy`) needs it in `DCIODVFY` or on the PATH;
+//!   dciodvfy (`--dciodvfy`) needs it in `DCIODVFY` or on the PATH; CI runs it in
+//!   `dciodvfy.yml`, weekly and on changes to what it compares, this gate whenever it is there;
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
 //! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
 //!

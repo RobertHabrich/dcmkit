@@ -691,7 +691,9 @@ excused nothing, so that fixing a gap of ours forces removing its exemption.
   PS3.16 Annex L (#489), constraints in prose or by transfer syntax (#490), the NM Frame
   Increment Pointer (#305, #303).
 
-**Installing dciodvfy.** On Windows, unpack the `winexe` zip of the dicom3tools snapshot
+**Installing dciodvfy.** CI builds it from the pinned upstream source snapshot of dicom3tools
+(`.github/workflows/dciodvfy.yml`, weekly, on demand, and on a PR that changes what it
+compares). On Windows, unpack the `winexe` zip of the same snapshot,
 `dicom3tools_winexe_1.00.snapshot.20261125045859.zip` from
 <https://www.dclunie.com/dicom3tools/workinprogress/>, under `target/tools` with the Cygwin
 DLLs it ships beside the executables, and point `DCIODVFY` at it:
@@ -701,8 +703,8 @@ export DCIODVFY=$PWD/target/tools/dicom3tools-20261125/dciodvfy.exe
 cargo xtask corpus test --dciodvfy --only dciodvfy
 ```
 
-On Linux or macOS, build it from the source snapshot of the same name, or put a `dciodvfy` on
-the PATH; another version may report otherwise.
+On Linux or macOS, build it as the workflow does, or put a `dciodvfy` on the PATH; another
+version may report otherwise.
 
 ## `dcmkit dump --raw`
 

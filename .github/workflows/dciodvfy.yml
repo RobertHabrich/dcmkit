@@ -1,0 +1,127 @@
+# The validator against dicom3tools' dciodvfy (#291): the value-format and enumerated-value
+# findings of every corpus file, element by element (`cargo xtask corpus test --dciodvfy`,
+# corpus/README.md "Validator findings: parity with dciodvfy").
+#
+# Design:
+#   - Not on every PR, to keep CI minutes low: weekly on `main`, on demand, and on a PR that
+#     changes what it compares: the value-format and enumerated-value rules, the IOD tables
+#     their lists come from, their corpus lists, the corpus, the comparison and how the harness
+#     runs it, or this workflow. Not a required check.
+#   - dciodvfy is built from the pinned upstream source snapshot of dicom3tools (BSD-3-Clause),
+#     not the distribution package, so that the comparison is with one known version. The
+#     download is cached and its SHA-256 checked on every run; the built dciodvfy is cached by
+#     version and hash, so that a run builds it only when the pin moves or the cache is evicted.
+#     GitHub evicts a cache unused for 7 days, the weekly interval, so a scheduled run may well
+#     download and build again; a snapshot that upstream has removed is then replaced by pinning
+#     the current one (and its hash).
+#   - The build follows Debian's: imake from xutils-dev, `/dev/tty` in the awk scripts replaced by
+#     `/dev/stderr` (a runner has no terminal), `sh Configure`, `imake`, `make World`.
+#   - Only the dciodvfy check runs (`--only dciodvfy`), over the whole corpus, so that an
+#     exemption that excuses nothing fails the run.
+#   - Actions are pinned to a full commit SHA, as in ci.yml.
+
+name: dciodvfy
+
+on:
+  schedule:
+    - cron: "37 4 * * 1" # Mondays 04:37 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/dcmkit-validate/src/values.rs
+      - crates/dcmkit-validate/src/enumerated.rs
+      - crates/dcmkit-validate/tests/corpus-values.tsv
+      - crates/dcmkit-validate/tests/corpus-enums.tsv
+      - crates/dcmkit-iod/src/generated/iod_tables.rs
+      - xtask/src/iod.rs
+      - corpus/manifest.toml
+      - corpus/harness/src/dciodvfy.rs
+      - corpus/harness/src/main.rs
+      - corpus/harness/src/validate.rs
+      - .github/workflows/dciodvfy.yml
+
+# As in ci.yml: a PR's new push cancels its run in progress; a run of any other event is a group
+# of its own and is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  dciodvfy:
+    name: dciodvfy parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CORPUS_DIR: ${{ github.workspace }}/../corpus-cache
+      DICOM3TOOLS_VERSION: 1.00.snapshot.20261125045859
+      DICOM3TOOLS_SHA256: 4b3661fbf60f3a24f5bb61127baae427d7e792503f82556d516d45abc4db63c5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Cache corpus files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CORPUS_DIR }}
+          key: corpus-${{ hashFiles('corpus/manifest.toml') }}
+          restore-keys: corpus-
+      - name: Cache dicom3tools download
+        id: source-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dicom3tools.tar.bz2
+          key: dicom3tools-source-${{ env.DICOM3TOOLS_VERSION }}-${{ env.DICOM3TOOLS_SHA256 }}
+      - name: Download dicom3tools (upstream source snapshot)
+        if: steps.source-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/dicom3tools.tar.bz2" \
+            "https://www.dclunie.com/dicom3tools/workinprogress/dicom3tools_$DICOM3TOOLS_VERSION.tar.bz2"
+      - name: Check the download
+        # On every run, the cached download as well.
+        run: echo "$DICOM3TOOLS_SHA256  $RUNNER_TEMP/dicom3tools.tar.bz2" | sha256sum --check
+      - name: Cache dciodvfy build
+        id: build-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dicom3tools-bin
+          key: dciodvfy-${{ runner.os }}-${{ runner.arch }}-${{ env.DICOM3TOOLS_VERSION }}-${{ env.DICOM3TOOLS_SHA256 }}
+      - name: Build dciodvfy
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xutils-dev g++ make gawk libx11-dev libxext-dev
+          tar -xjf "$RUNNER_TEMP/dicom3tools.tar.bz2" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/dicom3tools_$DICOM3TOOLS_VERSION"
+          # The generators write their diagnostics to /dev/tty, which a runner does not have.
+          find . -name '*.awk' -exec sed -i 's#/dev/tty#/dev/stderr#g' {} +
+          sh Configure
+          # The sources predate C++20, which newer g++ default to.
+          imake -I./config -DTmpPath=/tmp -DOptimizeLevel=-O2 \
+            -DCPlusPlusDefaultOptions=-std=gnu++17
+          make World
+          mkdir -p "$RUNNER_TEMP/dicom3tools-bin"
+          cp appsrc/dcfile/dciodvfy "$RUNNER_TEMP/dicom3tools-bin/"
+      - name: Use dciodvfy
+        run: |
+          dciodvfy="$RUNNER_TEMP/dicom3tools-bin/dciodvfy"
+          # Without a file it reads an empty data set and fails, but it must start: the harness
+          # skips the comparison, and the run would pass on nothing, if it does not.
+          status=0
+          "$dciodvfy" < /dev/null > /dev/null 2>&1 || status=$?
+          if [ "$status" -ge 126 ]; then
+            echo "::error::$dciodvfy does not start (exit status $status)"
+            exit 1
+          fi
+          echo "DCIODVFY=$dciodvfy" >> "$GITHUB_ENV"
+      - run: cargo xtask corpus fetch
+      - run: cargo xtask corpus test --dciodvfy --only dciodvfy
