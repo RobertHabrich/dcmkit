@@ -409,7 +409,7 @@ items included, against the data dictionary of PS3.6, whatever the IOD lists:
 |------|----------|------|
 | `V0201` | `Error` | the encoded VR is none the dictionary gives; of "US or SS", "OB or OW" and the like any one is accepted |
 | `V0202` | `Error` | the number of values is outside the dictionary's VM, such as one value of Image Type (0008,0008), VM 2-n |
-| `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US |
+| `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US; also for a private data element no dictionary describes, whose encoded VR is AT, FD, FL, SL, SS, SV, UL, US or UV (explicit VR only: under Implicit VR it is UN, which is not checked) |
 | `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows; its value is not checked further |
 | `V0205` | `Warning` | the VR or the VM of a retired element differs from the dictionary's; it takes the place of `V0201` and `V0202` for them. PS3.6 §6 gives the VR and VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that to every retired element is a policy of the validator, not the standard's |
 | `V0206` | `Error` | a definition of the data set's Private Data Element Characteristics Sequence (0008,0300) that the standard does not allow (PS3.3 §C.12.1.1.7): a group that is not private, an element number above FF, an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or a second definition of the same element that differs from the first in its VR, VM, keyword or, where both state one, number of items (one that differs in its name alone is no conflict, the first kept). It is not used. Also a Private Data Element Number of Items (0008,030B) that is wrong: absent or empty for a sequence, which Table C.12-1 requires it of; of more than two values, or a maximum other than 0 below the minimum (§C.12.1.1.7.2). The definition is then used without a number of items. One present in a definition of another VR, whose condition in the SOP Common Module (PS3.3 Table C.12-1) is then false, is a `V0108`, which the presence checks report |
@@ -420,7 +420,7 @@ with one value; UN is a `V0201` for a Private Creator and in the File Meta Infor
 PS3.5 §6.2.2 forbids it. Other private data elements are checked only with a private dictionary
 (`ValidateOptions::with_private_dictionary`), resolved through the Private Creator of their
 block in the same data set or item, and then as standard ones; without it, or where it does not
-know an element, they are not checked, nor are standard tags the dictionary does not know. A
+know an element, they are not checked for VR and VM, nor are standard tags the dictionary does not know; but the value length of one encoded as AT, FD, FL, SL, SS, SV, UL, US or UV (PS3.5 Table 6.2-1) is, as a whole number of values (`V0203`). A
 private dictionary is any implementation of `dcmkit::dictionary::PrivateDictionary`;
 `DicPrivateDictionary` reads one from text in DCMTK's dictionary format (`.dic`), which
 [`dcmkit validate --private-dictionary`](validate-command.md#private-dictionaries) takes. A data

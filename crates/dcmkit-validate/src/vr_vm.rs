@@ -8,8 +8,11 @@
 //! - a Group Length `(gggg,0000)` as UL, VM 1 (PS3.5 §7.2), in any group;
 //! - a Private Creator `(gggg,0010-00FF)`, odd `gggg`, as LO, VM 1 (PS3.5 §7.8.1).
 //!
-//! Any other private data element, and a standard tag the dictionary does not know, is not
-//! checked: there is nothing to check it against, unless a [private
+//! Any other private data element has its value length checked by its encoded VR alone, when
+//! that is one of AT, FD, FL, SL, SS, SV, UL, US, UV: a whole number of values
+//! ([`Rule::LengthNotMultiple`], PS3.5 Table 6.2-1), and nothing else, as under Implicit VR it is
+//! UN. A standard tag the dictionary does not know is not checked: there is nothing to check
+//! it against, nor the VR and VM of a private data element, unless a [private
 //! dictionary](crate::ValidateOptions::with_private_dictionary) is given or the data set
 //! describes its private data elements itself, in a Private Data Element Characteristics
 //! Sequence (0008,0300) at its top level (PS3.3 §C.12.1.1.7), which is read as an
@@ -343,6 +346,7 @@ impl Walk<'_, '_, '_> {
             private_expected(self.private, self.in_band, dataset, element.tag)
         });
         let Some(expected) = expected else {
+            self.unknown_length(element);
             return;
         };
         let vr = element.vr;
@@ -437,6 +441,39 @@ impl Walk<'_, '_, '_> {
                 Rule::VmMismatch
             };
             self.report(rule, element.tag, message);
+        }
+    }
+
+    /// Checks the value length of a private data element no dictionary describes, by its encoded
+    /// VR alone: a binary VR of fixed-size values (PS3.5 Table 6.2-1) has a whole number of them.
+    /// Nothing else is known of it: no VR, no VM. A standard tag the dictionary does not know, and
+    /// an element encoded as UN (all private elements in Implicit VR, PS3.5 §7.1.3), are not
+    /// checked.
+    fn unknown_length(&mut self, element: &DataElement<'_>) {
+        let vr = element.vr;
+        if !element.tag.is_private()
+            || !matches!(
+                vr,
+                Vr::At | Vr::Fd | Vr::Fl | Vr::Sl | Vr::Ss | Vr::Sv | Vr::Ul | Vr::Us | Vr::Uv
+            )
+            || matches!(
+                element.value,
+                Value::Encapsulated(_) | Value::DeferredEncapsulated(_)
+            )
+        {
+            return;
+        }
+        let Some(size) = unit(vr) else {
+            return;
+        };
+        let length = element.value_len();
+        if !length.is_multiple_of(size) {
+            let message = format!(
+                "{} has a value length of {length}, not a multiple of {size}, the size of one \
+                 {vr} value",
+                element.tag
+            );
+            self.report(Rule::LengthNotMultiple, element.tag, message);
         }
     }
 
