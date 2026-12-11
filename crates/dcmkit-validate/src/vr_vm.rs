@@ -50,9 +50,11 @@
 //!   forbids UN: those are [`Rule::VrMismatch`];
 //! - [`Rule::LengthNotMultiple`]: the value of a binary VR of fixed-size values is not a whole
 //!   number of them; its VM is not checked then;
-//! - [`Rule::VmMismatch`]: the number of values is outside the entry's VM; not checked for an
-//!   element that breaches [`Rule::VrMismatch`], whose values are counted by a VR the VM is not
-//!   for;
+//! - [`Rule::VmMismatch`]: the number of values is outside the entry's VM. For an element that
+//!   breaches [`Rule::VrMismatch`], only where its encoded VR counts values as the entry's VR
+//!   does, both splitting text at backslashes or both binary of one value size, and the counts
+//!   under either agree: they are then counted by the entry's VR. Otherwise its values would be
+//!   counted by a VR the VM is not for, and are not;
 //! - [`Rule::ItemCountMismatch`]: a private element encoded as SQ, described by the data set's
 //!   own (0008,0300) and not by the given dictionary, has a number of items outside the Private
 //!   Data Element Number of Items (0008,030B) of its definition (PS3.3 §C.12.1.1.7.2); not
@@ -213,6 +215,43 @@ fn private_expected<'e>(
         private: true,
         items,
     })
+}
+
+/// How the values of a VR are counted (PS3.5 §6.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Counting {
+    /// Between backslashes: the character-string VRs other than LT, ST, UR and UT.
+    Text,
+    /// The length over the size of one value: AT, FD, FL, SL, SS, SV, UL, US, UV.
+    Fixed(u64),
+    /// One value whatever the length: every other VR.
+    One,
+}
+
+/// How the values of `vr` are counted.
+const fn counting(vr: Vr) -> Counting {
+    if vr.is_backslash_delimited() {
+        return Counting::Text;
+    }
+    match vr {
+        Vr::At | Vr::Fd | Vr::Fl | Vr::Sl | Vr::Ss | Vr::Sv | Vr::Ul | Vr::Us | Vr::Uv => {
+            match unit(vr) {
+                Some(size) => Counting::Fixed(size),
+                None => Counting::One,
+            }
+        }
+        _ => Counting::One,
+    }
+}
+
+/// The VR to count the values of an entry of the VRs `vrs` by, when its values can be counted
+/// whichever of them was meant: the first, if every one counts its values the same way, between
+/// backslashes or by a value size they share ("US or SS"), and `None` otherwise ("US or OW") or
+/// where each value field is one value (OB, LT, SQ and the like).
+fn counting_vr(vrs: &[Vr]) -> Option<Vr> {
+    let (&first, rest) = vrs.split_first()?;
+    let how = counting(first);
+    (how != Counting::One && rest.iter().all(|&vr| counting(vr) == how)).then_some(first)
 }
 
 /// Collects the findings about VRs and VMs in `dataset`, nested items included, until `found`
@@ -407,10 +446,8 @@ impl Walk<'_, '_, '_> {
                 return;
             }
         }
-        // The VM of an element whose VR is not the dictionary's is not checked: its values would
-        // be counted by a VR the VM is not for.
-        // Deferred (#279): VM under a mismatched text VR.
         if vr_mismatch {
+            self.mismatched_vm(element, &expected, charset, &what);
             return;
         }
         // PS3.3 §C.12.1.1.7.2: the number of items of a private sequence.
@@ -429,19 +466,68 @@ impl Walk<'_, '_, '_> {
         let Some(vm) = expected.vm else {
             return;
         };
-        let Some(count) = count(element, charset) else {
+        let Some(count) = count_as(element, vr, charset) else {
             return;
         };
-        if count > 0 && !vm.contains(count) {
-            let values = if count == 1 { "value" } else { "values" };
-            let message = format!("{} has {count} {values}; {source} gives VM {vm}", what());
-            let rule = if expected.retired {
-                Rule::RetiredMismatch
-            } else {
-                Rule::VmMismatch
-            };
-            self.report(rule, element.tag, message);
+        self.vm(element.tag, count, vm, None, &expected, &what);
+    }
+
+    /// Checks the VM of `element`, encoded with a VR `expected` does not give, of a data set or
+    /// item whose character set is `charset`, `what` naming it. Its values are counted by the
+    /// entry's VR only where both VRs count values the same way, and then only where the counts
+    /// under either agree: a VM is for the VR its entry gives.
+    fn mismatched_vm(
+        &mut self,
+        element: &DataElement<'_>,
+        expected: &Expected<'_>,
+        charset: SpecificCharacterSet,
+        what: &dyn Fn() -> String,
+    ) {
+        let Some(counting_vr) = counting_vr(expected.vrs) else {
+            return;
+        };
+        let Some(vm) = expected.vm else {
+            return;
+        };
+        if counting(element.vr) != counting(counting_vr) {
+            return;
         }
+        if let (Some(count), Some(encoded)) = (
+            count_as(element, counting_vr, charset),
+            count_as(element, element.vr, charset),
+        ) && count == encoded
+        {
+            self.vm(element.tag, count, vm, Some(counting_vr), expected, what);
+        }
+    }
+
+    /// Reports the element `tag`, `what` naming it, which has `count` values counted as `as_vr`
+    /// where that is not its encoded VR, if that is outside `vm`, the VM `expected` gives.
+    fn vm(
+        &mut self,
+        tag: Tag,
+        count: usize,
+        vm: Vm,
+        as_vr: Option<Vr>,
+        expected: &Expected<'_>,
+        what: &dyn Fn() -> String,
+    ) {
+        if count == 0 || vm.contains(count) {
+            return;
+        }
+        let values = if count == 1 { "value" } else { "values" };
+        let counted = as_vr.map_or_else(String::new, |vr| format!(", counted as {vr}"));
+        let message = format!(
+            "{} has {count} {values}{counted}; {} gives VM {vm}",
+            what(),
+            expected.source
+        );
+        let rule = if expected.retired {
+            Rule::RetiredMismatch
+        } else {
+            Rule::VmMismatch
+        };
+        self.report(rule, tag, message);
     }
 
     /// Checks the value length of a private data element no dictionary describes, by its encoded
@@ -518,38 +604,43 @@ const fn unit(vr: Vr) -> Option<u64> {
     }
 }
 
-/// The number of values of `element` (PS3.5 §6.4), whose value is a whole number of them if its
-/// VR is binary, in a data set or item whose character set is `charset`; `None` for a text value
-/// left unread.
-fn count(element: &DataElement<'_>, charset: SpecificCharacterSet) -> Option<usize> {
-    let vr = element.vr;
+/// The number of values of `element` (PS3.5 §6.4) counted as values of `vr`, its encoded VR or
+/// the one its dictionary entry gives, whose value is a whole number of them if `vr` is binary,
+/// in a data set or item whose character set is `charset`; `None` for a text value left unread.
+fn count_as(element: &DataElement<'_>, vr: Vr, charset: SpecificCharacterSet) -> Option<usize> {
     if element.value_len() == 0 {
         return Some(0);
     }
-    if matches!(
-        vr,
-        Vr::At | Vr::Fd | Vr::Fl | Vr::Sl | Vr::Ss | Vr::Sv | Vr::Ul | Vr::Us | Vr::Uv
-    ) {
-        let size = unit(vr)?;
-        return usize::try_from(element.value_len() / size).ok();
-    }
-    if !vr.is_backslash_delimited() {
+    match counting(vr) {
+        Counting::Fixed(size) => usize::try_from(element.value_len() / size).ok(),
         // LT, ST, UR, UT, and the VRs of no character repertoire: one value, which is not empty
         // since the length is not zero; for a text VR, unless it is padding alone.
-        return match element
+        Counting::One => match element
             .value_bytes()
             .and_then(|bytes| trim_padding(vr, bytes))
         {
             Some([]) => Some(0),
             _ => Some(1),
-        };
+        },
+        Counting::Text => {
+            let bytes = element.value_bytes()?;
+            // Bytes that are ASCII without an ESC can hold no multi-byte character in any
+            // character set: every 05/12 there is a delimiter.
+            let plain = bytes.iter().all(|&byte| byte < 0x80 && byte != 0x1B);
+            if !plain {
+                // Decoded as a value of `vr`, which decides whether the character set applies.
+                let values = if vr == element.vr {
+                    element.strings_in(charset).map(|values| values.len())
+                } else {
+                    DataElement::bytes(element.tag, vr, bytes)
+                        .strings_in(charset)
+                        .map(|values| values.len())
+                };
+                if let Ok(count) = values {
+                    return Some(count);
+                }
+            }
+            split_values(vr, bytes).map(|values| values.len())
+        }
     }
-    let bytes = element.value_bytes()?;
-    // Bytes that are ASCII without an ESC can hold no multi-byte character in any character
-    // set: every 05/12 there is a delimiter.
-    let plain = bytes.iter().all(|&byte| byte < 0x80 && byte != 0x1B);
-    if !plain && let Ok(values) = element.strings_in(charset) {
-        return Some(values.len());
-    }
-    split_values(vr, bytes).map(|values| values.len())
 }

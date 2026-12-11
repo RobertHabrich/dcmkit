@@ -273,6 +273,12 @@ pub enum Rule {
     /// gives its tag (PS3.5 §6.4; PS3.6 §6). An empty value is not checked: whether it may be
     /// empty is the business of the presence rules. Of a retired element,
     /// [`Rule::RetiredMismatch`].
+    ///
+    /// An element encoded with a VR its entry does not give ([`Rule::VrMismatch`]) is counted only
+    /// where that VR counts values as the entry's does, both splitting text at backslashes (AE, AS,
+    /// CS, DA, DS, DT, IS, LO, PN, SH, TM, UC, UI) or both binary of one value size (SS and US; AT,
+    /// FL, SL and UL; FD, SV and UV), and the counts under either VR agree. The values are then
+    /// counted as values of the entry's VR, which the message names.
     VmMismatch = 202,
     /// The value of a binary VR of fixed-size values (AT, FD, FL, SL, SS, SV, UL, US, UV) is not
     /// a whole number of them, or that of an OD, OF, OL, OV or OW not a whole number of the

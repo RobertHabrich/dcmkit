@@ -44,6 +44,11 @@ fn one(dataset: &Dataset<'_>) -> Finding {
     found.into_iter().next().expect("one")
 }
 
+/// The rules of `found`, in order.
+fn rules(found: &[Finding]) -> Vec<Rule> {
+    found.iter().map(|finding| finding.rule).collect()
+}
+
 /// Asserts that validating `dataset` finds nothing about VRs and VMs.
 fn none(dataset: &Dataset<'_>) {
     let found = vr_vm(dataset);
@@ -89,6 +94,117 @@ fn any_vr_of_a_multi_vr_entry_is_accepted() {
         "{}",
         finding.message
     );
+}
+
+#[test]
+fn values_under_a_vr_that_counts_alike_are_counted_by_the_dictionary_vr() {
+    // Covers: REQ-VAL-0004
+    // Image Type (0008,0008) is CS, VM 2-n: as LO, one value is still one value.
+    let found = vr_vm(&dataset(&[(tags::IMAGE_TYPE, Vr::Lo, b"ORIGINAL")]));
+    assert_eq!(rules(&found), [Rule::VrMismatch, Rule::VmMismatch]);
+    assert_eq!(
+        found[1].message,
+        "Image Type (0008,0008) has 1 value, counted as CS; the dictionary gives VM 2-n"
+    );
+    // Performed Procedure Step ID (0040,0253) is SH, VM 1.
+    let found = vr_vm(&dataset(&[(
+        tags::PERFORMED_PROCEDURE_STEP_ID,
+        Vr::Cs,
+        b"A\\B ",
+    )]));
+    assert_eq!(rules(&found), [Rule::VrMismatch, Rule::VmMismatch]);
+    assert!(found[1].message.contains("has 2 values, counted as SH"));
+    // Binary VRs of one value size: Rows (0028,0010) is US, VM 1.
+    let found = vr_vm(&dataset(&[(tags::ROWS, Vr::Ss, &[0; 4])]));
+    assert_eq!(rules(&found), [Rule::VrMismatch, Rule::VmMismatch]);
+    assert!(found[1].message.contains("counted as US"));
+    let found = vr_vm(&dataset(&[(tags::SIMPLE_FRAME_LIST, Vr::Sl, &[0; 4])]));
+    assert_eq!(rules(&found), [Rule::VrMismatch], "UL 1-n: in range");
+    // Within the VM, only the VR.
+    let found = vr_vm(&dataset(&[(
+        tags::IMAGE_TYPE,
+        Vr::Lo,
+        b"ORIGINAL\\PRIMARY",
+    )]));
+    assert_eq!(rules(&found), [Rule::VrMismatch]);
+}
+
+#[test]
+fn values_under_a_vr_that_counts_otherwise_are_not_counted() {
+    // Covers: REQ-VAL-0004
+    // LO splits at backslashes, LT does not: Image Comments (0020,4000) is LT, VM 1.
+    let found = vr_vm(&dataset(&[(tags::IMAGE_COMMENTS, Vr::Lo, b"a\\b ")]));
+    assert_eq!(rules(&found), [Rule::VrMismatch]);
+    // ST holds one value; Institution Name (0008,0080) is LO, VM 1.
+    let found = vr_vm(&dataset(&[(tags::INSTITUTION_NAME, Vr::St, b"a\\b ")]));
+    assert_eq!(rules(&found), [Rule::VrMismatch]);
+    // US counts values, OW is one stream.
+    let found = vr_vm(&dataset(&[(
+        tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+        Vr::Us,
+        &[0; 8],
+    )]));
+    assert_eq!(rules(&found), [Rule::VrMismatch]);
+    // Binary VRs of another value size: UL for US.
+    let found = vr_vm(&dataset(&[(tags::ROWS, Vr::Ul, &[0; 8])]));
+    assert_eq!(rules(&found), [Rule::VrMismatch]);
+}
+
+#[test]
+fn values_counted_differently_under_either_vr_are_not_reported() {
+    // Covers: REQ-VAL-0004
+    // In JIS X 0208, 0x215C is one character of LO, whose character set CS does not use: one
+    // value as LO, two as CS. Institution Name (0008,0080) is LO, VM 1.
+    let name: &[u8] = b"\x1B$B!\\\x1B(B";
+    let mut data = dataset(&[(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, b"\\ISO 2022 IR 87 ")]);
+    data.insert(DataElement::bytes(tags::INSTITUTION_NAME, Vr::Cs, name));
+    assert_eq!(rules(&vr_vm(&data)), [Rule::VrMismatch]);
+    // Without the character set both count two.
+    let found = vr_vm(&dataset(&[(tags::INSTITUTION_NAME, Vr::Cs, name)]));
+    assert_eq!(rules(&found), [Rule::VrMismatch, Rule::VmMismatch]);
+}
+
+#[test]
+fn a_retired_elements_values_under_a_vr_that_counts_alike_are_a_warning() {
+    // Covers: REQ-VAL-0004
+    // Recognition Code (0008,0010): retired, SH, VM 1.
+    let found = vr_vm(&dataset(&[(tags::RECOGNITION_CODE, Vr::Lo, b"A\\B ")]));
+    assert_eq!(
+        rules(&found),
+        [Rule::RetiredMismatch, Rule::RetiredMismatch]
+    );
+    assert_eq!(
+        found[1].message,
+        "Recognition Code (0008,0010), retired, has 2 values, counted as SH; the dictionary \
+         gives VM 1"
+    );
+}
+
+proptest! {
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 2))]
+
+    /// Whatever backslash-delimited text VR Image Type (0008,0008), CS of VM 2-n, is encoded
+    /// with, its values are counted as CS: a V0202 exactly where there are fewer than two, beside
+    /// the V0201 of any VR other than CS.
+    #[test]
+    fn image_type_is_counted_as_cs_under_any_text_vr(
+        vr in proptest::sample::select(vec![
+            Vr::Ae, Vr::As, Vr::Cs, Vr::Da, Vr::Ds, Vr::Dt, Vr::Is, Vr::Lo, Vr::Pn, Vr::Sh,
+            Vr::Tm, Vr::Uc, Vr::Ui,
+        ]),
+        count in 1usize..5,
+    ) {
+        let value = vec!["A"; count].join("\\");
+        let found = vr_vm(&dataset(&[(tags::IMAGE_TYPE, vr, value.as_bytes())]));
+        let mut expected = Vec::new();
+        if vr != Vr::Cs {
+            expected.push(Rule::VrMismatch);
+        }
+        if count < 2 {
+            expected.push(Rule::VmMismatch);
+        }
+        prop_assert_eq!(rules(&found), expected);
+    }
 }
 
 #[test]
