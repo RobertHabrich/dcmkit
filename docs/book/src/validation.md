@@ -437,7 +437,7 @@ items included, against the data dictionary of PS3.6, whatever the IOD lists:
 | Rule | Severity | What |
 |------|----------|------|
 | `V0201` | `Error` | the encoded VR is none the dictionary gives; of "US or SS", "OB or OW" and the like any one is accepted |
-| `V0202` | `Error` | the number of values is outside the dictionary's VM, such as one value of Image Type (0008,0008), VM 2-n |
+| `V0202` | `Error` | the number of values is outside the dictionary's VM, such as one value of Image Type (0008,0008), VM 2-n. Beside a `V0201`, only where the encoded VR counts values as the dictionary's does (both text split at backslashes, or both binary of one value size, such as SS for US) and the counts under either agree. The message then names the VR counted by |
 | `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US; also for a private data element no dictionary describes, whose encoded VR is AT, FD, FL, SL, SS, SV, UL, US or UV (explicit VR only: under Implicit VR it is UN, which is not checked) |
 | `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows; its value is not checked further |
 | `V0205` | `Warning` | the VR or the VM of a retired element differs from the dictionary's; it takes the place of `V0201` and `V0202` for them. PS3.6 §6 gives the VR and VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that to every retired element is a policy of the validator, not the standard's |
