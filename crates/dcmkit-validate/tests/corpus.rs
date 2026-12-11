@@ -114,9 +114,11 @@ fn every_corpus_file_validates() {
             // A finding in the File Meta Information (V0004, V0005, V0002 about (0002,0002), the
             // presence of its elements, their VRs, VMs and value formats) is about an element
             // that is there, but for an absent one (V0101) and the missing Part-10 header (V0006,
-            // the File Meta Information as a whole).
-            if finding.part == Part::FileMeta
-                && !matches!(finding.rule, Rule::TypeOneAbsent | Rule::NoPart10Header)
+            // the File Meta Information as a whole); so is a group-0002 element in the data set
+            // (V0109).
+            if (finding.part == Part::FileMeta
+                && !matches!(finding.rule, Rule::TypeOneAbsent | Rule::NoPart10Header))
+                || finding.rule == Rule::FileMetaElementInDataset
             {
                 assert!(
                     finding.element_in(&read.file).is_some(),

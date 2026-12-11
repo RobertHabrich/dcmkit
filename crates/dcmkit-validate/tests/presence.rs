@@ -763,6 +763,13 @@ proptest! {
                 prop_assert!(paths.insert(finding.path.clone()), "twice: {}", finding);
                 continue;
             }
+            // A group-0002 element (V0109) is there, of no module, and no V0106.
+            if finding.rule == Rule::FileMetaElementInDataset {
+                prop_assert!(element.is_some(), "{}", finding);
+                prop_assert!(finding.module.is_none());
+                prop_assert!(paths.insert(finding.path.clone()), "twice: {}", finding);
+                continue;
+            }
             prop_assert!(finding.module.is_some());
             match finding.rule {
                 Rule::TypeOneAbsent | Rule::TypeTwoAbsent | Rule::UnverifiedCondition => {
