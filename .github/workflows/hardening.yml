@@ -104,9 +104,15 @@ jobs:
         run: |
           rustup show
           rustup toolchain install "$NIGHTLY_TOOLCHAIN" --profile minimal
+      # `cargo xtask corpus fetch` builds the harness in the `harness` profile (the workspace
+      # Cargo.toml, #496), into `target/harness/`. The key names it, so that a cache made before
+      # it is not restored in full: rust-cache never saves over a key it restored in full, and
+      # the root Cargo.toml, where the profile is, is no part of its key. It names the target
+      # too: only `read_file` runs the fetch, and a cache saved first by the other target would
+      # hold no harness build.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: fuzz-${{ env.NIGHTLY_TOOLCHAIN }}
+          key: fuzz-${{ env.NIGHTLY_TOOLCHAIN }}-${{ matrix.target }}-harness
           workspaces: |
             . -> target
             fuzz -> target
