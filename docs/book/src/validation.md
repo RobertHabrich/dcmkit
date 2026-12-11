@@ -518,7 +518,9 @@ it is encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD l
 Each value of a multi-valued element is checked; an element gets one finding per rule, about the
 first value that breaches it. `validate_file` checks the elements of the File Meta Information so
 too, under the Default Character Repertoire, and reports them in `Part::FileMeta` (above). UN,
-binary values, sequences, and values the parser left unread have no format to check. Spaces before and after a DS or IS are allowed.
+binary values, sequences, and values the parser left unread have no format to check, but for a
+Private Creator (gggg,0010–00FF) encoded as UN, which is checked as LO: PS3.5 §6.2.2 says UN is
+not used for Private Creator elements, whose VR is LO. Spaces before and after a DS or IS are allowed.
 
 ```rust
 use dcmkit::core::Vr;

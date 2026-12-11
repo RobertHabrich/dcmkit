@@ -744,6 +744,35 @@ fn what_is_checked_by_its_encoded_vr_and_what_is_not() {
 }
 
 #[test]
+fn a_private_creator_encoded_as_un_is_checked_as_lo() {
+    // Covers: REQ-VAL-0005
+    // PS3.5 §6.2.2: UN "shall not be used for Private Creator Data Elements (i.e., the VR is
+    // equal to LO)", so its value has a known format.
+    let creator = Tag::new(0x0009, 0x0010);
+    let found = one(creator, Vr::Un, b"GEIIS\0");
+    assert_eq!(found.rule, Rule::LegacyForm, "{found:#?}");
+    assert_eq!(
+        found.message,
+        "Private Creator (0009,0010): the value field is padded with NULL (00H), as ACR-NEMA \
+         did; PS3.5 §6.2 pads LO with SPACE (encoded as UN, checked as LO: PS3.5 §6.2.2 gives a \
+         Private Creator the VR LO)"
+    );
+    assert_eq!(
+        rules(Tag::new(0x7FD1, 0x00FF), Vr::Un, b"A\x01B "),
+        [Rule::InvalidCharacter]
+    );
+    assert_eq!(rules(creator, Vr::Un, &[b'A'; 66]), [Rule::ValueTooLong]);
+    fine(creator, Vr::Un, b"GEIIS ");
+    // Nor is (gggg,0010-00FF) of a group PS3.5 §7.1 says is not private.
+    for group in [0x0001, 0x0003, 0x0005, 0x0007, 0xFFFF] {
+        fine(Tag::new(group, 0x0010), Vr::Un, b"GEIIS\0");
+    }
+    // Any other private element encoded as UN is not: its VR is unknown.
+    fine(Tag::new(0x0009, 0x1010), Vr::Un, b"GEIIS\0");
+    fine(Tag::new(0x0009, 0x0001), Vr::Un, b"\x01\0");
+}
+
+#[test]
 fn the_json_report_carries_the_value_findings() {
     // Covers: REQ-VAL-0005, REQ-VAL-0007
     let report = validate(&dataset(&[(tags::STUDY_DATE, Vr::Da, b"1993.08.22")]));
