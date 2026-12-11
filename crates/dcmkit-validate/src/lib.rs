@@ -129,10 +129,12 @@
 //! and reported for information, [`Rule::NotInIod`]. Private data elements, Group Lengths and tags
 //! the data dictionary does not know are not; nor are attributes in sequence items.
 //!
-//! A data element of group 0002 in the data set, at any level, is an error,
+//! A data element of group 0002 at the top level of the data set is an error,
 //! [`Rule::FileMetaElementInDataset`]: group 0002 belongs to the File Meta Information alone
-//! (PS3.10 §7.1), and "shall not be present within Sequence Items" (PS3.5 §7.5.1). It is no
-//! Standard Extended Attribute; its VR, VM and value are checked as any element's.
+//! (PS3.10 §7.1). It is no Standard Extended Attribute. A data element of group 0000, 0002 or
+//! 0006 in a sequence item, at any depth, is an error too, [`Rule::ForbiddenGroupInItem`]: they
+//! "shall not be present within Sequence Items" (PS3.5 §7.5.1). The VR, VM and value of either
+//! are checked as any element's.
 //!
 //! The presence checks read no values, only their lengths, but for the values a condition tests:
 //! a value left unread by the parser (deferred) counts as present with its length, and a

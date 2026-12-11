@@ -1,6 +1,7 @@
-//! Data elements of group 0002 in the data set (`V0109`, REQ-VAL-0003): "Data Elements with a
-//! group of 0002 shall not be used in Data Sets other than within the File Meta Information"
-//! (PS3.10 §7.1), nor "within Sequence Items" (PS3.5 §7.5.1).
+//! Data elements of group 0002 at the top level of the data set (`V0109`, REQ-VAL-0003): "Data
+//! Elements with a group of 0002 shall not be used in Data Sets other than within the File Meta
+//! Information" (PS3.10 §7.1); and of groups 0000, 0002 and 0006 in sequence items (`V0110`):
+//! they "shall not be present within Sequence Items" (PS3.5 §7.5.1).
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
@@ -19,8 +20,17 @@ const INSTANCE: &str = "1.2.826.0.1.3680043.9.9999.1";
 /// The clause of a group-0002 element at the top level of the data set.
 const TOP_LEVEL: &str = "PS3.10 §7.1";
 
-/// The clause of a group-0002 element in a sequence item.
+/// The clause of an element of group 0000, 0002 or 0006 in a sequence item.
 const IN_ITEM: &str = "PS3.5 §7.5.1";
+
+/// Command Field (0000,0100), a command element of PS3.7 the data dictionary does not name.
+const COMMAND_FIELD: Tag = Tag::new(0x0000, 0x0100);
+
+/// Command Group Length (0000,0000), the Group Length of group 0000 (PS3.5 §7.2).
+const COMMAND_GROUP_LENGTH: Tag = Tag::new(0x0000, 0x0000);
+
+/// The Group Length of group 0006 (PS3.5 §7.2).
+const RTP_GROUP_LENGTH: Tag = Tag::new(0x0006, 0x0000);
 
 /// A UID value, padded to even length with a NUL (PS3.5 §6.2).
 fn uid(text: &str) -> Vec<u8> {
@@ -58,6 +68,32 @@ fn in_dataset(report: &Report) -> Vec<&Finding> {
         .iter()
         .filter(|finding| finding.rule == Rule::FileMetaElementInDataset)
         .collect()
+}
+
+/// The `V0110` findings of `report`.
+fn in_items(report: &Report) -> Vec<&Finding> {
+    report
+        .findings
+        .iter()
+        .filter(|finding| finding.rule == Rule::ForbiddenGroupInItem)
+        .collect()
+}
+
+/// A Referenced Study Sequence (0008,1110) of one item, which holds `elements`.
+fn in_an_item(elements: Vec<DataElement<'static>>) -> DataElement<'static> {
+    let mut item = Dataset::new();
+    for element in elements {
+        item.insert(element);
+    }
+    DataElement::sequence(tags::REFERENCED_STUDY_SEQUENCE, vec![item])
+}
+
+/// The path of the element `tag` in the item of [`in_an_item`].
+fn in_the_item(tag: Tag) -> TagPath {
+    TagPath::new(vec![
+        PathStep::item(tags::REFERENCED_STUDY_SEQUENCE, 0),
+        PathStep::element(tag),
+    ])
 }
 
 /// A Transfer Syntax UID (0002,0010) naming Explicit VR Little Endian.
@@ -120,7 +156,7 @@ fn a_group_0002_element_is_no_standard_extended_attribute() {
 }
 
 #[test]
-fn a_group_0002_element_in_a_sequence_item_is_an_error_of_ps3_5() {
+fn a_group_0002_element_in_a_sequence_item_is_an_error_of_ps3_5_alone() {
     // Covers: REQ-VAL-0003
     let mut inner = Dataset::new();
     inner.insert(transfer_syntax());
@@ -135,7 +171,8 @@ fn a_group_0002_element_in_a_sequence_item_is_an_error_of_ps3_5() {
         vec![item],
     )]);
     let report = validate(&dataset);
-    let found: Vec<(TagPath, &str)> = in_dataset(&report)
+    assert!(in_dataset(&report).is_empty(), "{report:#?}");
+    let found: Vec<(TagPath, &str)> = in_items(&report)
         .iter()
         .map(|finding| (finding.path.clone(), finding.clause))
         .collect();
@@ -160,10 +197,98 @@ fn a_group_0002_element_in_a_sequence_item_is_an_error_of_ps3_5() {
         ],
         "{report:#?}"
     );
-    assert!(in_dataset(&report)[0].message.contains("PS3.5 §7.5.1"));
-    for finding in in_dataset(&report) {
+    let finding = in_items(&report)[0];
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.part, Part::Dataset);
+    assert_eq!(finding.module, None);
+    assert_eq!(
+        finding.to_string(),
+        "V0110 error (0008,1110)[0]/(0002,0010): Transfer Syntax UID (0002,0010), of group 0002, \
+         is in a sequence item, where PS3.5 §7.5.1 forbids data elements of groups 0000, 0002 \
+         and 0006"
+    );
+    assert_eq!(Rule::ForbiddenGroupInItem.clause(), IN_ITEM);
+    assert_eq!(Rule::ForbiddenGroupInItem.severity(), Severity::Error);
+    assert_eq!(Rule::from_number(110), Some(Rule::ForbiddenGroupInItem));
+    for finding in in_items(&report) {
         assert!(finding.path.get(&dataset).is_some(), "{finding}");
     }
+}
+
+#[test]
+fn groups_0000_and_0006_in_a_sequence_item_are_errors_their_group_lengths_included() {
+    // Covers: REQ-VAL-0003
+    assert!(dcmkit_dictionary::get(COMMAND_FIELD).is_none());
+    let dataset = ct(vec![in_an_item(vec![
+        element(COMMAND_GROUP_LENGTH, Vr::Ul, &[0; 4]),
+        element(COMMAND_FIELD, Vr::Us, &[1, 0]),
+        element(RTP_GROUP_LENGTH, Vr::Ul, &[0; 4]),
+        DataElement::sequence(
+            tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
+            vec![Dataset::new()],
+        ),
+        element(tags::STUDY_INSTANCE_UID, Vr::Ui, &uid(INSTANCE)),
+    ])]);
+    let report = validate(&dataset);
+    let found: Vec<TagPath> = in_items(&report)
+        .iter()
+        .map(|finding| finding.path.clone())
+        .collect();
+    assert_eq!(
+        found,
+        [
+            in_the_item(COMMAND_GROUP_LENGTH),
+            in_the_item(COMMAND_FIELD),
+            in_the_item(RTP_GROUP_LENGTH),
+            in_the_item(tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE),
+        ],
+        "{report:#?}"
+    );
+    assert!(in_dataset(&report).is_empty(), "{report:#?}");
+    let messages: Vec<&str> = in_items(&report)
+        .iter()
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert!(messages[1].starts_with("(0000,0100), of group 0000, is in a sequence item"));
+    assert!(messages[3].starts_with(
+        "Current Frame Functional Groups Sequence (0006,0001), of group 0006, is in a sequence item"
+    ));
+}
+
+#[test]
+fn groups_0000_and_0006_at_the_top_level_are_not_reported() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 §C.7.6.27 places (0006,0001) at the top level; PS3.5 §7.5.1 is about items only.
+    let dataset = ct(vec![
+        element(COMMAND_GROUP_LENGTH, Vr::Ul, &[0; 4]),
+        element(COMMAND_FIELD, Vr::Us, &[1, 0]),
+        element(RTP_GROUP_LENGTH, Vr::Ul, &[0; 4]),
+        DataElement::sequence(
+            tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
+            vec![Dataset::new()],
+        ),
+    ]);
+    let report = validate(&dataset);
+    assert!(in_items(&report).is_empty(), "{report:#?}");
+    assert!(in_dataset(&report).is_empty(), "{report:#?}");
+}
+
+#[test]
+fn the_vr_vm_and_value_checks_still_run_on_it_in_an_item() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0004
+    let tag = tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE;
+    let dataset = ct(vec![in_an_item(vec![element(tag, Vr::Us, &[1, 0])])]);
+    let rules: Vec<Rule> = validate(&dataset)
+        .findings
+        .iter()
+        .filter(|finding| finding.path == in_the_item(tag))
+        .map(|finding| finding.rule)
+        .collect();
+    assert_eq!(
+        rules,
+        [Rule::ForbiddenGroupInItem, Rule::VrMismatch],
+        "{rules:?}"
+    );
 }
 
 #[test]
@@ -345,23 +470,25 @@ fn a_group_0002_element_the_group_length_leaves_out_is_in_the_data_set() {
     );
 }
 
-/// The group-0002 tags the data dictionary names: a sample of what may stray into a data set.
-fn group_0002_tags() -> Vec<Tag> {
+/// The group-0002 and group-0006 tags the data dictionary names, and command elements of group
+/// 0000 it does not (PS3.7): a sample of what may stray into a data set or a sequence item.
+fn reserved_group_tags() -> Vec<Tag> {
     dcmkit_dictionary::entries()
         .iter()
-        .filter(|entry| entry.tag.group == 0x0002 && !entry.is_repeating())
+        .filter(|entry| matches!(entry.tag.group, 0x0002 | 0x0006) && !entry.is_repeating())
         .map(|entry| entry.tag)
+        .chain([COMMAND_GROUP_LENGTH, COMMAND_FIELD, RTP_GROUP_LENGTH])
         .collect()
 }
 
 proptest! {
     #![proptest_config(dcmkit_test_support::proptest_config(64, 8))]
 
-    /// A group-0002 element anywhere in the data set is reported exactly once, at its path,
-    /// with the clause of its level.
+    /// An element of group 0000, 0002 or 0006 in a sequence item is reported exactly once, at
+    /// its path, as a V0110; at the top level, one of group 0002 as a V0109 and the others not.
     #[test]
     fn each_occurrence_is_reported_once_at_its_path(
-        tag in prop::sample::select(group_0002_tags()),
+        tag in prop::sample::select(reserved_group_tags()),
         depth in 0usize..4,
         index in 0usize..3,
     ) {
@@ -381,7 +508,16 @@ proptest! {
             dataset.insert(element.clone());
         }
         let report = validate(&dataset);
-        let found = in_dataset(&report);
+        let (found, other) = if depth == 0 {
+            (in_dataset(&report), in_items(&report))
+        } else {
+            (in_items(&report), in_dataset(&report))
+        };
+        prop_assert!(other.is_empty(), "{:#?}", report);
+        if depth == 0 && tag.group != 0x0002 {
+            prop_assert!(found.is_empty(), "{:#?}", report);
+            return Ok(());
+        }
         prop_assert_eq!(found.len(), 1, "{:#?}", report);
         prop_assert_eq!(&found[0].path, &TagPath::new(steps));
         let clause = if depth == 0 { TOP_LEVEL } else { IN_ITEM };

@@ -1,13 +1,16 @@
-//! Data elements of group 0002 in the data set (REQ-VAL-0003): "Data Elements with a group of
-//! 0002 shall not be used in Data Sets other than within the File Meta Information" (PS3.10
+//! Data elements of groups the standard keeps out of where they are: "Data Elements with a group
+//! of 0002 shall not be used in Data Sets other than within the File Meta Information" (PS3.10
 //! §7.1), and "Data Elements with a group of 0000, 0002 and 0006 shall not be present within
-//! Sequence Items" (PS3.5 §7.5.1).
+//! Sequence Items" (PS3.5 §7.5.1), REQ-VAL-0003.
 //!
-//! Every element `(0002,xxxx)` of the data set is a [`Rule::FileMetaElementInDataset`], at any
-//! level, once per occurrence: the File Meta Information Group Length (0002,0000), tags the data
-//! dictionary does not know and the RTV Meta Information elements included. One at the top level
-//! has the clause `PS3.10 §7.1`, one in a sequence item `PS3.5 §7.5.1`. Whatever else the
-//! validator checks of the element, its VR, VM and value, it checks as of any other.
+//! Every element `(0002,xxxx)` at the top level of the data set is a
+//! [`Rule::FileMetaElementInDataset`]; every element of group 0000, 0002 or 0006 in a sequence
+//! item, at any depth, a [`Rule::ForbiddenGroupInItem`], and only that. Each is reported once per
+//! occurrence: Group Lengths, tags the data dictionary does not know and the RTV Meta Information
+//! elements included. Groups 0000 and 0006 at the top level are not reported: PS3.3 §C.7.6.27
+//! places the Current Frame Functional Groups Sequence (0006,0001) there, and nothing of PS3.5
+//! or PS3.10 forbids group 0000 there. Whatever else the validator checks of such an element,
+//! its VR, VM and value, it checks as of any other.
 
 use dcmkit_core::Tag;
 use dcmkit_dictionary::tags;
@@ -24,11 +27,17 @@ const MAX_DEPTH: usize = 256;
 /// data set.
 pub(crate) const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 
-/// The clause of a group-0002 element in a sequence item.
-const IN_ITEM: &str = "PS3.5 §7.5.1";
+/// The groups whose elements shall not be in a sequence item (PS3.5 §7.5.1): the command
+/// elements of group 0000 (PS3.7), the File Meta Information, group 0002, and the Dynamic RTP
+/// Payload elements of group 0006 (PS3.6 Table 9-1).
+const NOT_IN_ITEMS: [u16; 3] = [
+    0x0000,
+    META_GROUP,
+    tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE.group,
+];
 
-/// Collects a finding for each data element of group 0002 in `dataset`, nested items included,
-/// until `found` is full.
+/// Collects a finding for each data element of group 0002 at the top level of `dataset`, and of
+/// group 0000, 0002 or 0006 in its sequence items, until `found` is full.
 pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     walk(dataset, &mut Vec::new(), found);
 }
@@ -39,8 +48,11 @@ fn walk(dataset: &Dataset<'_>, path: &mut Vec<PathStep>, found: &mut Collector<'
         if found.is_truncated() {
             return;
         }
-        if element.tag.group == META_GROUP {
-            report(element.tag, path, found);
+        let group = element.tag.group;
+        if path.is_empty() && group == META_GROUP {
+            report_top_level(element.tag, found);
+        } else if !path.is_empty() && NOT_IN_ITEMS.contains(&group) {
+            report_in_item(element.tag, path, found);
         }
         let Some(items) = element.items() else {
             continue;
@@ -59,33 +71,41 @@ fn walk(dataset: &Dataset<'_>, path: &mut Vec<PathStep>, found: &mut Collector<'
     }
 }
 
-/// Reports the element `tag` of the item `path` leads to, or of the top level.
-fn report(tag: Tag, path: &[PathStep], found: &mut Collector<'_>) {
-    let what = match dcmkit_dictionary::get(tag).filter(|entry| !entry.name.is_empty()) {
+/// The element `tag` for the messages: its name where the data dictionary gives one, and the
+/// tag.
+fn describe(tag: Tag) -> String {
+    match dcmkit_dictionary::get(tag).filter(|entry| !entry.name.is_empty()) {
         Some(entry) => format!("{} {tag}", entry.name),
         None => tag.to_string(),
-    };
-    let (message, clause) = if path.is_empty() {
-        (
-            format!(
-                "{what}, of group 0002, is in the data set: PS3.10 §7.1 allows data elements \
-                 of group 0002 only in the File Meta Information"
-            ),
-            Rule::FileMetaElementInDataset.clause(),
-        )
-    } else {
-        (
-            format!(
-                "{what}, of group 0002, is in a sequence item, where PS3.5 §7.5.1 forbids \
-                 data elements of group 0002"
-            ),
-            IN_ITEM,
-        )
-    };
+    }
+}
+
+/// Reports the group-0002 element `tag` at the top level of the data set.
+fn report_top_level(tag: Tag, found: &mut Collector<'_>) {
+    let message = format!(
+        "{}, of group 0002, is in the data set: PS3.10 §7.1 allows data elements of group 0002 \
+         only in the File Meta Information",
+        describe(tag)
+    );
+    found.push(Finding::new(
+        Rule::FileMetaElementInDataset,
+        TagPath::element(tag),
+        message,
+    ));
+}
+
+/// Reports the element `tag` of group 0000, 0002 or 0006 in the item `path` leads to.
+fn report_in_item(tag: Tag, path: &[PathStep], found: &mut Collector<'_>) {
+    let message = format!(
+        "{}, of group {:04X}, is in a sequence item, where PS3.5 §7.5.1 forbids data elements of \
+         groups 0000, 0002 and 0006",
+        describe(tag),
+        tag.group
+    );
     let path: TagPath = path
         .iter()
         .copied()
         .chain(std::iter::once(PathStep::element(tag)))
         .collect();
-    found.push(Finding::new(Rule::FileMetaElementInDataset, path, message).with_clause(clause));
+    found.push(Finding::new(Rule::ForbiddenGroupInItem, path, message));
 }
