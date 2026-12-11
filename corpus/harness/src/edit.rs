@@ -161,6 +161,7 @@ pub struct Findings {
 /// Runs every trial of [`TRIALS`] on `bytes`, drawn from `sha256`, its hash. Files that are not
 /// Part-10 files are left out.
 pub fn check(bytes: &[u8], sha256: &str) -> Findings {
+    // Covers: REQ-PARSE-0014
     let mut findings = Findings {
         outcomes: Vec::new(),
         problems: Vec::new(),

@@ -7,7 +7,7 @@
 //!   `dcmkit-object`'s character-set tables from the vendored Unicode mapping files. With
 //!   `--check`, fails if the checked-in output is not what would be generated.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
-//!   and the `REQ-…` references in `crates/` and `tools/`. With `--check`, exits non-zero if an
+//!   and the `REQ-…` references in `crates/`, `tools/` and `corpus/harness/src`. With `--check`, exits non-zero if an
 //!   `accepted`/`implemented` requirement has no covering reference, or a reference is undefined.
 //! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the crates above `dcmkit-dictionary`
 //!   for tags that have a generated `dcmkit_dictionary::tags` constant.
@@ -132,7 +132,7 @@ struct Requirement {
 fn run_trace(check: bool) -> ExitCode {
     let root = repo_root();
     let requirements = load_requirements(&root.join("spec").join("requirements"));
-    let references = collect_references(&[root.join("crates"), root.join("tools")]);
+    let references = collect_references(&trace_roots(&root));
 
     let defined: BTreeSet<&str> = requirements.iter().map(|r| r.id.as_str()).collect();
     let mut problems: Vec<String> = Vec::new();
@@ -171,6 +171,16 @@ fn run_trace(check: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+/// The directories `trace` scans for `// Covers: REQ-…` lines: the library crates, the tools, and
+/// the corpus harness, whose checks cover requirements too.
+fn trace_roots(root: &Path) -> Vec<PathBuf> {
+    vec![
+        root.join("crates"),
+        root.join("tools"),
+        root.join("corpus").join("harness").join("src"),
+    ]
 }
 
 fn print_matrix(requirements: &[Requirement], references: &BTreeMap<String, Vec<PathBuf>>) {
@@ -304,7 +314,15 @@ fn find_req_ids(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_req_ids, parse_requirements};
+    use super::{find_req_ids, parse_requirements, repo_root, trace_roots};
+
+    #[test]
+    fn trace_scans_the_corpus_harness() {
+        let root = repo_root();
+        let roots = trace_roots(&root);
+        assert!(roots.contains(&root.join("corpus").join("harness").join("src")));
+        assert!(roots.iter().all(|r| r.is_dir()));
+    }
 
     #[test]
     fn parses_id_title_and_status() {

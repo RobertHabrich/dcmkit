@@ -291,6 +291,7 @@ impl Run {
     /// anything. `refused` is the refusal the file's manifest entry expects (`expect.deid`): the
     /// file must be refused so, and is not checked further.
     pub fn check(&mut self, bytes: &[u8], raw: bool, refused: Option<Refused>) -> Vec<String> {
+        // Covers: REQ-DEID-0005
         let start = Instant::now();
         let problems = self.check_file(bytes, raw, refused);
         self.elapsed += start.elapsed();
