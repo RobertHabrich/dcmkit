@@ -41,7 +41,9 @@
 //! Characteristics Sequence (0008,0300) of its SOP Common Module (PS3.3 §C.12.1.1.7); their VR
 //! and VM are then checked against it (`ValidateOptions::in_band_private_dictionary`, on by
 //! default), an entry of the `--private-dictionary` files winning over the file's own for the
-//! same element, and a definition the standard does not allow is reported (`V0206`) and not used.
+//! same element, and a definition the standard does not allow is reported (`V0206`) and not used
+//! (a Private Data Element Number of Items (0008,030B) in a definition of a VR other than SQ is
+//! reported as `V0108`, a Type 1C attribute present where its condition does not hold).
 //! The number of items of a private sequence is checked against its definition there (`V0207`).
 //! `--no-in-band-private-dictionary` turns this off.
 //!
@@ -89,8 +91,9 @@ prints one JSON array of an object per file.
                      elements, its Private Data Element Characteristics Sequence
                      (0008,0300); by default their VR and VM are checked against it, an
                      entry of --private-dictionary winning, its definitions that the
-                     standard does not allow are reported as V0206, and the number of
-                     items of a private sequence is checked against it as V0207
+                     standard does not allow are reported as V0206 (a Number of Items
+                     (0008,030B) in a definition of a VR other than SQ as V0108), and the
+                     number of items of a private sequence is checked against it as V0207
   -h, --help         print this help
 
 Exit status: 0 when every file was read and no finding is an error, 1 when a finding is an
