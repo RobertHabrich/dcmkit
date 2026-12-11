@@ -27,7 +27,9 @@ names the IOD. A file whose SOP Class names none gets the checks that need no IO
 VRs, VMs and value formats. The elements of the File Meta Information are checked too, by their
 types in PS3.10 Table 7.1-1, their VRs and VMs and the formats of their values, and its File Meta
 Information Version (0002,0001) against PS3.10 §7.1 (`V0005`); a file without Part-10 header, a
-bare data set, is an error (`V0006`); see [Validation](validation.md).
+bare data set, is an error (`V0006`), and so are a File Meta Information read in Implicit VR
+Little Endian (`V0007`) and a File Meta Information Group Length (0002,0000) the group does not
+end at (`V0008`), which the read warnings on stderr say too; see [Validation](validation.md).
 
 ## Text
 

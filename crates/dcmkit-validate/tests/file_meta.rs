@@ -1,7 +1,8 @@
 //! Validating the File Meta Information of a file (PS3.10 §7.1): the formats of its values
 //! (REQ-VAL-0005), its File Meta Information Version (0002,0001) (`V0005`), the presence of its
 //! elements by their types in PS3.10 Table 7.1-1 and the Part-10 header (`V0006`, REQ-VAL-0003),
-//! their VRs and VMs (REQ-VAL-0004), and the part of the file each finding is in (REQ-VAL-0007).
+//! their VRs and VMs (REQ-VAL-0004), its encoding and Group Length (`V0007`, `V0008`,
+//! REQ-VAL-0008), and the part of the file each finding is in (REQ-VAL-0007).
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
@@ -856,9 +857,13 @@ fn implicit_meta_file(dataset: &Dataset<'_>, group_length: bool) -> Vec<u8> {
 fn the_group_length_of_an_implicit_vr_file_meta_is_kept_as_read() {
     // Covers: REQ-VAL-0003
     // The reader reads an Implicit VR group whole, with a warning: its (0002,0000) is in the File
-    // Meta Information if the input has one, and absent from it if not.
+    // Meta Information if the input has one, and absent from it if not. The encoding is a V0007
+    // either way.
     let dataset = file(vec![]).dataset;
-    for (group_length, expected) in [(false, vec!["V0101 (0002,0000)"]), (true, vec![])] {
+    for (group_length, expected) in [
+        (false, vec!["V0007 ", "V0101 (0002,0000)"]),
+        (true, vec!["V0007 "]),
+    ] {
         let bytes = implicit_meta_file(&dataset, group_length);
         let read =
             read_file_recovering_from(&mut Cursor::new(bytes), ReadOptions::new()).expect("reads");
@@ -880,6 +885,194 @@ fn the_group_length_of_an_implicit_vr_file_meta_is_kept_as_read() {
         );
         let report = validate_file(&read.file);
         assert_eq!(meta_rules(&report), expected, "{report:#?}");
+    }
+}
+
+#[test]
+fn a_file_meta_read_in_implicit_vr_is_reported() {
+    // Covers: REQ-VAL-0008, REQ-VAL-0007
+    let bytes = implicit_meta_file(&file(vec![]).dataset, true);
+    let read = read_file(&bytes).expect("reads");
+    let report = validate_file(&read);
+    // Not a V0008 as well: the reader does not compare the Group Length of an Implicit VR group
+    // with the group.
+    assert_eq!(meta_rules(&report), ["V0007 "], "{report:#?}");
+    let finding = in_meta(&report)[0];
+    assert_eq!(finding.rule, Rule::FileMetaNotExplicitVrLittleEndian);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.clause, "PS3.10 §7.1");
+    assert!(finding.path.is_empty());
+    assert!(finding.element_in(&read).is_none());
+    assert_eq!(
+        finding.to_string(),
+        format!(
+            "V0007 error meta: the File Meta Information, from byte offset 132, is encoded in \
+             Implicit VR Little Endian: its first element does not read as Explicit VR, where \
+             PS3.10 §7.1 has the File Meta Information in Explicit VR Little Endian ({}) \
+             whatever the transfer syntax of the data set",
+            uids::EXPLICIT_VR_LITTLE_ENDIAN
+        )
+    );
+}
+
+#[test]
+fn a_bare_data_set_led_by_an_implicit_vr_file_meta_is_reported() {
+    // Covers: REQ-VAL-0008
+    let bytes = implicit_meta_file(&file(vec![]).dataset, true);
+    let bare = bytes.get(132..).expect("a Part-10 file");
+    let read = read_file_with(bare, ReadOptions::new().with_allow_raw(true)).expect("reads");
+    assert!(
+        matches!(
+            read.origin,
+            Origin::Raw {
+                meta_group: true,
+                ..
+            }
+        ),
+        "{:?}",
+        read.origin
+    );
+    let report = validate_file(&read);
+    assert_eq!(meta_rules(&report), ["V0006 ", "V0007 "], "{report:#?}");
+    assert!(
+        in_meta(&report)[1].message.contains("from byte offset 0,"),
+        "{}",
+        in_meta(&report)[1].message
+    );
+}
+
+/// The bytes of a Part-10 file of [`file`], its File Meta Information in Explicit VR Little
+/// Endian, its Group Length (0002,0000) `delta` off the byte count of the group after it; and
+/// that byte count.
+fn group_length_off_by(delta: i64) -> (Vec<u8>, u32) {
+    let mut bytes = write_file(
+        &file(vec![]),
+        TransferSyntax::ExplicitVrLittleEndian,
+        WriteOptions::default(),
+    )
+    .expect("writes");
+    // Preamble, "DICM", then (0002,0000) UL 4: tag, VR and length, 8 bytes, before its value.
+    let value = bytes.get_mut(140..144).expect("a Group Length");
+    let actual = u32::from_le_bytes(value.try_into().expect("four bytes"));
+    let declared = u32::try_from(i64::from(actual) + delta).expect("a UL");
+    value.copy_from_slice(&declared.to_le_bytes());
+    (bytes, actual)
+}
+
+#[test]
+fn a_group_length_the_group_does_not_end_at_is_reported() {
+    // Covers: REQ-VAL-0008, REQ-VAL-0007
+    for delta in [-4, 2, 6] {
+        let (bytes, actual) = group_length_off_by(delta);
+        let read = read_file(&bytes).expect("reads");
+        let declared = u32::try_from(i64::from(actual) + delta).expect("a UL");
+        assert!(
+            read.warnings.iter().any(|warning| warning.kind
+                == WarningKind::FileMetaGroupLengthMismatch {
+                    declared,
+                    actual: u64::from(actual),
+                }),
+            "{delta}: {:?}",
+            read.warnings
+        );
+        let report = validate_file(&read);
+        assert_eq!(
+            meta_rules(&report),
+            ["V0008 (0002,0000)"],
+            "{delta}: {report:#?}"
+        );
+        let finding = in_meta(&report)[0];
+        assert_eq!(finding.rule, Rule::FileMetaGroupLengthMismatch);
+        assert_eq!(finding.severity, Severity::Error);
+        assert_eq!(finding.clause, "PS3.10 §7.1");
+        assert_eq!(
+            finding.element_in(&read).map(|element| element.tag),
+            Some(tags::FILE_META_INFORMATION_GROUP_LENGTH)
+        );
+        assert_eq!(
+            finding.to_string(),
+            format!(
+                "V0008 error meta (0002,0000): File Meta Information Group Length (0002,0000) \
+                 is {declared}, where the group after it, read up to the first element of \
+                 another group, has {actual} bytes: PS3.10 Table 7.1-1 gives it as the number \
+                 of bytes after its value up to the end of the group"
+            )
+        );
+    }
+    // The group as long as it says: no finding, and the reader keeps no Group Length.
+    let (bytes, _) = group_length_off_by(0);
+    let read = read_file(&bytes).expect("reads");
+    assert_eq!(meta_rules(&validate_file(&read)), Vec::<String>::new());
+}
+
+#[test]
+fn a_longer_group_length_is_judged_by_its_first_four_bytes() {
+    // Covers: REQ-VAL-0008
+    // A (0002,0000) of eight bytes, two values: the reader takes the Group Length from the first
+    // four, which here say 4 bytes fewer than the group has.
+    let (mut bytes, actual) = group_length_off_by(0);
+    let length = bytes.get_mut(138..140).expect("a length field");
+    length.copy_from_slice(&8_u16.to_le_bytes());
+    let declared = actual - 4;
+    bytes.splice(140..144, [declared.to_le_bytes(), [0; 4]].concat());
+    let read = read_file(&bytes).expect("reads");
+    assert!(
+        read.warnings.iter().any(|warning| warning.kind
+            == WarningKind::FileMetaGroupLengthMismatch {
+                declared,
+                actual: u64::from(actual),
+            }),
+        "{:?}",
+        read.warnings
+    );
+    let report = validate_file(&read);
+    assert_eq!(
+        meta_rules(&report),
+        ["V0008 (0002,0000)", "V0202 (0002,0000)"],
+        "{report:#?}"
+    );
+}
+
+#[test]
+fn a_group_length_changed_after_the_read_is_not_reported() {
+    // Covers: REQ-VAL-0008
+    let (bytes, actual) = group_length_off_by(-4);
+    let read = read_file(&bytes).expect("reads");
+    let group_length = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+
+    // Set to what the group has: the warning is stale.
+    let mut fixed = read.clone();
+    let mut elements = fixed.meta.elements().clone();
+    elements.insert(element(group_length, Vr::Ul, &actual.to_le_bytes()));
+    fixed.meta = FileMeta::new(elements);
+    assert_eq!(meta_rules(&validate_file(&fixed)), Vec::<String>::new());
+
+    // Removed: absent from the group the reader kept whole, which is a V0101, not a V0008.
+    let mut removed = read.clone();
+    let mut elements = Dataset::new();
+    for element in removed.meta.elements() {
+        if element.tag != group_length {
+            elements.insert(element.clone());
+        }
+    }
+    removed.meta = FileMeta::new(elements);
+    assert_eq!(meta_rules(&validate_file(&removed)), ["V0101 (0002,0000)"]);
+}
+
+#[test]
+fn a_file_meta_built_in_memory_has_no_encoding_finding() {
+    // Covers: REQ-VAL-0008
+    // A Group Length set by hand, wrong or not, is not judged: the writer computes its own, and
+    // writes the group in Explicit VR Little Endian.
+    for value in [0_u32, 4, 1000] {
+        let file = file(vec![element(
+            tags::FILE_META_INFORMATION_GROUP_LENGTH,
+            Vr::Ul,
+            &value.to_le_bytes(),
+        )]);
+        assert!(file.warnings.is_empty());
+        let report = validate_file(&file);
+        assert_eq!(meta_rules(&report), Vec::<String>::new(), "{report:#?}");
     }
 }
 

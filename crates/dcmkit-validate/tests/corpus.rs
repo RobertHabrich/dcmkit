@@ -62,7 +62,7 @@ fn corpus_dir() -> Option<PathBuf> {
 
 #[test]
 fn every_corpus_file_validates() {
-    // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0005, REQ-VAL-0006, REQ-VAL-0007
+    // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0005, REQ-VAL-0006, REQ-VAL-0007, REQ-VAL-0008
     if cfg!(miri) {
         return;
     }
@@ -111,18 +111,7 @@ fn every_corpus_file_validates() {
         }
         for finding in &report.findings {
             *by_rule.entry(finding.rule.to_string()).or_default() += 1;
-            // A finding in the File Meta Information (V0004, V0005, V0002 about (0002,0002), the
-            // presence of its elements, their VRs, VMs and value formats) is about an element
-            // that is there, but for an absent one (V0101) and the missing Part-10 header (V0006,
-            // the File Meta Information as a whole); so is a group-0002 element in the data set
-            // (V0109), and one of group 0000, 0002 or 0006 in a sequence item (V0110).
-            if (finding.part == Part::FileMeta
-                && !matches!(finding.rule, Rule::TypeOneAbsent | Rule::NoPart10Header))
-                || matches!(
-                    finding.rule,
-                    Rule::FileMetaElementInDataset | Rule::ForbiddenGroupInItem
-                )
-            {
+            if names_an_element(finding) {
                 assert!(
                     finding.element_in(&read.file).is_some(),
                     "{}: {finding}",
@@ -171,6 +160,24 @@ fn every_corpus_file_validates() {
         vr_vm.is_empty() && values.is_empty() && enums.is_empty(),
         "the findings differ from the lists\n{vr_vm}{values}{enums}"
     );
+}
+
+/// Whether `finding` is about an element the file holds, in the part it names. A finding in the
+/// File Meta Information (V0004, V0005, V0008, V0002 about (0002,0002), the presence of its
+/// elements, their VRs, VMs and value formats) is, but for an absent one (V0101) and those about
+/// the File Meta Information as a whole: the missing Part-10 header (V0006) and its encoding
+/// (V0007); so is a group-0002 element in the data set (V0109), and one of group 0000, 0002 or
+/// 0006 in a sequence item (V0110).
+fn names_an_element(finding: &Finding) -> bool {
+    (finding.part == Part::FileMeta
+        && !matches!(
+            finding.rule,
+            Rule::TypeOneAbsent | Rule::NoPart10Header | Rule::FileMetaNotExplicitVrLittleEndian
+        ))
+        || matches!(
+            finding.rule,
+            Rule::FileMetaElementInDataset | Rule::ForbiddenGroupInItem
+        )
 }
 
 /// The path of `finding` as the lists write it: its tag path, after `meta ` for a finding in the

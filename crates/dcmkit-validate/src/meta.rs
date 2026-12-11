@@ -1,5 +1,6 @@
 //! The File Meta Information of a file (PS3.10 §7.1), for [`validate_file`](crate::validate_file):
-//! whether the file has the Part-10 header at all, the File Meta Information Version (0002,0001),
+//! whether the file has the Part-10 header at all, how the File Meta Information was encoded,
+//! the File Meta Information Version (0002,0001),
 //! the presence of the elements by their types in PS3.10 Table 7.1-1 (REQ-VAL-0003), their VRs
 //! and VMs (REQ-VAL-0004) and the formats of their values (REQ-VAL-0005). Every finding is in
 //! [`Part::FileMeta`].
@@ -9,6 +10,17 @@
 //!   File Meta Information is checked: there is none. With one, its elements are checked as those
 //!   of a Part-10 file. A Transfer Syntax UID (0002,0010) the reader added, naming the encoding it
 //!   inferred, is not in the input: it counts as absent and is not checked.
+//! - Encoding (PS3.10 §7.1, Table 7.1-1; REQ-VAL-0008): what the reader saw of the bytes, which the
+//!   elements in memory do not keep, is in the file's read warnings. A group read in Implicit VR
+//!   Little Endian ([`WarningKind::FileMetaNotExplicitVrLittleEndian`]) is a
+//!   [`Rule::FileMetaNotExplicitVrLittleEndian`], with the empty path; a Group Length (0002,0000)
+//!   the group does not end at ([`WarningKind::FileMetaGroupLengthMismatch`]) a
+//!   [`Rule::FileMetaGroupLengthMismatch`] about (0002,0000), if the File Meta Information still
+//!   holds it with the value the warning declares (in its first four bytes, which the reader
+//!   reads it from). A file without such warnings, one built in memory among them, which the
+//!   writer encodes as PS3.10 §7.1 has it, has no such finding; nor has one read strictly, whose
+//!   read keeps these departures in its diagnostics (P0304 to P0306), not in its warnings, so that
+//!   they, and the absence of a Group Length, are reported from a lenient read alone.
 //! - Type 1 (PS3.10 Table 7.1-1): (0002,0001), (0002,0002), (0002,0003), (0002,0010) and
 //!   (0002,0012) absent are a [`Rule::TypeOneAbsent`], present without a value a
 //!   [`Rule::TypeOneEmpty`], as PS3.5 §7.4.1 has a Type 1 attribute. The File Meta Information
@@ -35,7 +47,7 @@
 
 use std::borrow::Cow;
 
-use dcmkit_dictionary::tags;
+use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::WarningKind;
 use dcmkit_object::{DataElement, Dataset, DicomFile, Origin};
 
@@ -85,6 +97,7 @@ pub(crate) fn check(file: &DicomFile<'_>, found: &mut Collector<'_>) {
         _ => Cow::Borrowed(file.meta.elements()),
     };
     let meta = meta.as_ref();
+    encoding(meta, file, found);
     version(meta, found);
     presence(meta, file, found);
     vr_vm::check_meta(meta, found);
@@ -121,6 +134,62 @@ fn describe(tag: dcmkit_core::Tag) -> String {
     match dcmkit_dictionary::get(tag).filter(|entry| !entry.name.is_empty()) {
         Some(entry) => format!("{} {tag}", entry.name),
         None => tag.to_string(),
+    }
+}
+
+/// Reports how the File Meta Information of `file`, whose elements are `meta`, departs from the
+/// encoding PS3.10 §7.1 gives it, as the file's read warnings say: a group not in Explicit VR
+/// Little Endian, and a Group Length (0002,0000) the group does not end at, which `meta` still
+/// holds with the value the warning declares.
+fn encoding(meta: &Dataset<'_>, file: &DicomFile<'_>, found: &mut Collector<'_>) {
+    let group_length = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+    for warning in &file.warnings {
+        match warning.kind {
+            WarningKind::FileMetaNotExplicitVrLittleEndian => {
+                let message = format!(
+                    "the File Meta Information, from byte offset {}, is encoded in Implicit VR \
+                     Little Endian: its first element does not read as Explicit VR, where PS3.10 \
+                     §7.1 has the File Meta Information in Explicit VR Little Endian ({}) \
+                     whatever the transfer syntax of the data set",
+                    warning.offset,
+                    uids::EXPLICIT_VR_LITTLE_ENDIAN
+                );
+                found.push(
+                    Finding::new(
+                        Rule::FileMetaNotExplicitVrLittleEndian,
+                        TagPath::root(),
+                        message,
+                    )
+                    .in_part(Part::FileMeta),
+                );
+            }
+            WarningKind::FileMetaGroupLengthMismatch { declared, actual } => {
+                // The reader takes the value from the first four bytes of a longer one.
+                let held = meta
+                    .get(group_length)
+                    .and_then(DataElement::value_bytes)
+                    .and_then(|bytes| bytes.get(..4))
+                    .is_some_and(|bytes| bytes == declared.to_le_bytes());
+                if !held {
+                    continue;
+                }
+                let message = format!(
+                    "{} is {declared}, where the group after it, read up to the first element of \
+                     another group, has {actual} bytes: PS3.10 Table 7.1-1 gives it as the \
+                     number of bytes after its value up to the end of the group",
+                    describe(group_length)
+                );
+                found.push(
+                    Finding::new(
+                        Rule::FileMetaGroupLengthMismatch,
+                        TagPath::element(group_length),
+                        message,
+                    )
+                    .in_part(Part::FileMeta),
+                );
+            }
+            _ => {}
+        }
     }
 }
 

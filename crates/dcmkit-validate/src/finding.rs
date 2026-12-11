@@ -142,6 +142,34 @@ pub enum Rule {
     /// begin with group 0002 either, it has no File Meta Information, and nothing else of it is
     /// checked; when it does, its elements are checked as those of a Part-10 file.
     NoPart10Header = 6,
+    /// The File Meta Information is not encoded in Explicit VR Little Endian: "Except for the 128
+    /// byte preamble and the 4 byte prefix, the File Meta Information shall be encoded using the
+    /// Explicit VR Little Endian Transfer Syntax" (PS3.10 §7.1), whatever the transfer syntax of
+    /// the data set. Reported by [`validate_file`](crate::validate_file), once, in the
+    /// [File Meta Information](Part::FileMeta) with the empty path, when the file's read
+    /// warnings say the group was read so
+    /// ([`WarningKind::FileMetaNotExplicitVrLittleEndian`](dcmkit_encoding::WarningKind::FileMetaNotExplicitVrLittleEndian):
+    /// its first element does not read as Explicit VR, and the group was read in Implicit VR
+    /// Little Endian), of a Part-10 file or a bare data set alike. The encoding is a property of
+    /// the bytes read, not of the elements in memory, which the writer always encodes in
+    /// Explicit VR Little Endian: a file built in memory, or read without such a warning, is not
+    /// reported.
+    FileMetaNotExplicitVrLittleEndian = 7,
+    /// The File Meta Information Group Length (0002,0000) is not the byte count of the group
+    /// after it: PS3.10 Table 7.1-1 gives its value as the "Number of bytes following this File
+    /// Meta Element (end of the Value field) up to and including the last File Meta Element of
+    /// the Group 2 File Meta Information", and PS3.5 §7.2 has a Group Length "consistent with
+    /// the encoding". Reported by [`validate_file`](crate::validate_file), about (0002,0000), in
+    /// the [File Meta Information](Part::FileMeta), when the file's read warnings say the group,
+    /// read in Explicit VR Little Endian up to the first element of another group, does not end
+    /// where the Group Length says
+    /// ([`WarningKind::FileMetaGroupLengthMismatch`](dcmkit_encoding::WarningKind::FileMetaGroupLengthMismatch)),
+    /// and the File Meta Information still holds (0002,0000) with the value the warning
+    /// declares: a warning that a later change of the element made stale is not reported. A file
+    /// built in memory, whose Group Length the writer computes, is not reported; nor is the
+    /// Group Length of a File Meta Information read in Implicit VR Little Endian, which is a
+    /// [`Rule::FileMetaNotExplicitVrLittleEndian`].
+    FileMetaGroupLengthMismatch = 8,
 
     /// A Type 1 attribute is absent (PS3.5 §7.4.1); or a Type 1C attribute whose condition
     /// holds, which then has the requirements of Type 1 (PS3.5 §7.4.2). An attribute of a
@@ -355,6 +383,8 @@ impl Rule {
         Self::SopClassMismatch,
         Self::FileMetaVersion,
         Self::NoPart10Header,
+        Self::FileMetaNotExplicitVrLittleEndian,
+        Self::FileMetaGroupLengthMismatch,
         Self::TypeOneAbsent,
         Self::TypeOneEmpty,
         Self::TypeTwoAbsent,
@@ -407,6 +437,8 @@ impl Rule {
             Self::SopClassMismatch
             | Self::FileMetaVersion
             | Self::NoPart10Header
+            | Self::FileMetaNotExplicitVrLittleEndian
+            | Self::FileMetaGroupLengthMismatch
             | Self::FileMetaElementInDataset => "PS3.10 §7.1",
             Self::TypeOneAbsent | Self::TypeOneEmpty => "PS3.5 §7.4.1",
             Self::TypeTwoAbsent => "PS3.5 §7.4.3",
@@ -446,6 +478,8 @@ impl Rule {
             Self::SopClassMismatch => Severity::Error,
             Self::FileMetaVersion => Severity::Error,
             Self::NoPart10Header => Severity::Error,
+            Self::FileMetaNotExplicitVrLittleEndian => Severity::Error,
+            Self::FileMetaGroupLengthMismatch => Severity::Error,
             Self::UnknownSopClass | Self::Truncated => Severity::Warning,
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
             Self::NotInIod => Severity::Info,
@@ -483,7 +517,8 @@ impl fmt::Display for Rule {
 /// Every finding of [`validate`](crate::validate) and [`validate_against`](crate::validate_against)
 /// is in the data set; [`validate_file`](crate::validate_file) also reports findings in the File
 /// Meta Information: [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`],
-/// [`Rule::NoPart10Header`], those of the presence rules about its elements by their types in
+/// [`Rule::NoPart10Header`], [`Rule::FileMetaNotExplicitVrLittleEndian`],
+/// [`Rule::FileMetaGroupLengthMismatch`], those of the presence rules about its elements by their types in
 /// PS3.10 Table 7.1-1 ([`Rule::TypeOneAbsent`], [`Rule::TypeOneEmpty`],
 /// [`Rule::PresentConditionFalse`]), of the VR and VM rules (V02xx) and the value-format rules
 /// (V03xx) about its elements, and [`Rule::UnknownSopClass`] when the Media Storage SOP Class UID
@@ -826,7 +861,7 @@ mod tests {
 
     #[test]
     fn the_numbers_are_the_documented_ones() {
-        // Covers: REQ-VAL-0007
+        // Covers: REQ-VAL-0007, REQ-VAL-0008
         // Stored rule ids must keep their meaning: these never change.
         let fixed = [
             (Rule::NoSopClass, 1),
@@ -835,6 +870,8 @@ mod tests {
             (Rule::SopClassMismatch, 4),
             (Rule::FileMetaVersion, 5),
             (Rule::NoPart10Header, 6),
+            (Rule::FileMetaNotExplicitVrLittleEndian, 7),
+            (Rule::FileMetaGroupLengthMismatch, 8),
             (Rule::TypeOneAbsent, 101),
             (Rule::TypeOneEmpty, 102),
             (Rule::TypeTwoAbsent, 103),

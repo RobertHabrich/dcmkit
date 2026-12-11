@@ -44,3 +44,9 @@ the same way the dictionary is generated from PS3.6.
 - milestone: 0.3
 - reference: PS3.3, PS3.5 (as cited by each rule)
 - statement: Each validation finding shall carry a stable rule identifier, a severity (error, warning, info), the part of the file it is in (the data set or the File Meta Information), the tag path of the offending element within that part, a message, and the PS3.x clause the rule enforces, and shall be serializable to JSON.
+
+## REQ-VAL-0008 — File Meta Information encoding
+- status: implemented
+- milestone: 0.3
+- reference: PS3.10 §7.1, Table 7.1-1; PS3.5 §7.2
+- statement: For a Part-10 file read from bytes, the validator shall report as an error a File Meta Information not encoded in Explicit VR Little Endian, and a File Meta Information Group Length (0002,0000) whose value is not the byte count of the group after it.
