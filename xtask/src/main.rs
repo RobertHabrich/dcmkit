@@ -7,8 +7,9 @@
 //!   `dcmkit-object`'s character-set tables from the vendored Unicode mapping files. With
 //!   `--check`, fails if the checked-in output is not what would be generated.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
-//!   and the `REQ-…` references in `crates/`, `tools/` and `corpus/harness/src`. With `--check`, exits non-zero if an
-//!   `accepted`/`implemented` requirement has no covering reference, or a reference is undefined.
+//!   and the `REQ-…` references in `crates/`, `tools/` and `corpus/harness/src`. With `--check`,
+//!   exits non-zero if an `accepted`/`implemented` requirement has no covering reference, or a
+//!   reference is undefined.
 //! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the crates above `dcmkit-dictionary`
 //!   for tags that have a generated `dcmkit_dictionary::tags` constant.
 //! - `lint-uids` — likewise for `"1.2.840.10008.…"` string literals of UIDs that have a generated
