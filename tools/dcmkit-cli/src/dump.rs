@@ -14,11 +14,13 @@
 //!
 //! `--lossless`, for `--format json` only, writes the values the model cannot carry at all, by
 //! default `InlineBinary` under `UN` or left out, as `InlineBinary` under their own VR
-//! (`Json::lossless`): text that does not decode in its character set, a binary value field
-//! that is not a whole number of values, and a PN value that ends with a component group
-//! delimiter `=` (PS3.5 §6.2.1). That departs from PS3.18 §F.2.2, which allows `InlineBinary`
-//! for OB, OD, OF, OL, OV, OW and UN only, so a consumer that follows it to the letter rejects
-//! those attributes; the library's `JsonDecoder` reads them back byte for byte. With `--strict`,
+//! (`Json::lossless`). Which values those are — text that does not decode or encode back in its
+//! character set, a binary value field that is not a whole number of values, a PN with empty or
+//! caret-only groups or spaces the `Value` form drops, a text value ending in a NUL — is listed
+//! under "Values the model cannot carry" in the rustdoc of `dcmkit_object::json::Json`. That
+//! departs from PS3.18 §F.2.2, which allows `InlineBinary` for OB, OD, OF, OL, OV, OW and UN
+//! only, so a consumer that follows it to the letter rejects those attributes; the library's
+//! `JsonDecoder` reads them back byte for byte. With `--strict`,
 //! which takes precedence, those values still fail. With the text listing, `--lossless` is a
 //! usage error.
 //!
@@ -54,12 +56,11 @@ the data set as the DICOM JSON Model (PS3.18 Annex F).
                  cannot carry as its VR's type (such as a DS that is no number)
   --raw          show text as stored, its bytes read as UTF-8 (U+FFFD for what is not),
                  instead of decoded under the Specific Character Set (text listing only)
-  --lossless     write a value the model cannot carry (text that does not decode, a binary
-                 value that is not a whole number of values, a PN ending with `=`) as
-                 InlineBinary under its own VR rather than under UN or trimmed, so that it
-                 reads back byte for byte, though PS3.18 F.2.2 allows InlineBinary for OB, OD,
-                 OF, OL, OV, OW and UN only; --strict takes precedence and still fails on them
-                 (json only)
+  --lossless     write a value the model cannot carry (see `Json::lossless` in the dcmkit-object
+                 API docs for which) as InlineBinary under its own VR rather than under UN or
+                 trimmed, so that it reads back byte for byte, though PS3.18 F.2.2 allows
+                 InlineBinary for OB, OD, OF, OL, OV, OW and UN only; --strict takes precedence
+                 and still fails on them (json only)
   -h, --help     print this help";
 
 /// What `dcmkit dump` prints.
