@@ -4,7 +4,10 @@
 //! IOD lists and whether there is one, by the VR it is encoded with, even where that is not the
 //! dictionary's ([`Rule::VrMismatch`]): its value is what that VR says it is. Private data
 //! elements are checked as well, by their encoded VR. Not checked: UN, the binary VRs and SQ,
-//! whose values have no character format, and a value left unread by the parser (deferred).
+//! whose values have no character format, and a value left unread by the parser (deferred). A
+//! Private Creator Data Element (gggg,0010–00FF) encoded as UN is the exception: PS3.5 §6.2.2
+//! says UN "shall not be used for Private Creator Data Elements (i.e., the VR is equal to LO)",
+//! so its VR is known, and its value is checked as LO.
 //!
 //! The elements of a file's File Meta Information (PS3.10 §7.1) are checked alike by
 //! [`check_meta`], for [`validate_file`](crate::validate_file), their findings in
@@ -136,7 +139,9 @@ impl Walk<'_, '_> {
         let Value::Bytes(bytes) = &element.value else {
             return;
         };
-        let vr = element.vr;
+        // A Private Creator's VR is LO whatever it is encoded as (PS3.5 §6.2.2, §7.8.1).
+        let creator_as_un = element.vr == Vr::Un && is_private_creator(element.tag);
+        let vr = if creator_as_un { Vr::Lo } else { element.vr };
         let mut breaches = Breaches::default();
         match vr.repertoire() {
             CharacterRepertoire::NotApplicable => return,
@@ -157,15 +162,28 @@ impl Walk<'_, '_> {
         let what = describe(element.tag);
         breaches.list.sort_by_key(|breach| breach.rule);
         for breach in breaches.list {
-            let message = match breach.more() {
+            let mut message = match breach.more() {
                 0 => format!("{what}: {}", breach.message),
                 1 => format!("{what}: {}; and 1 more value", breach.message),
                 more => format!("{what}: {}; and {more} more values", breach.message),
             };
+            if creator_as_un {
+                message.push_str(
+                    " (encoded as UN, checked as LO: PS3.5 §6.2.2 gives a Private Creator the \
+                     VR LO)",
+                );
+            }
             self.found
                 .push(Finding::new(breach.rule, path.clone(), message).in_part(self.part));
         }
     }
+}
+
+/// Whether `tag` is a Private Creator Data Element (gggg,0010–00FF) of a private group: an odd
+/// group other than 0001, 0003, 0005, 0007 and FFFF, which PS3.5 §7.1 says are not private
+/// (§7.8.1).
+fn is_private_creator(tag: Tag) -> bool {
+    tag.is_private_creator() && !matches!(tag.group, 0x0001 | 0x0003 | 0x0005 | 0x0007 | 0xFFFF)
 }
 
 /// The breaches of the rules found in one element's values: the first of each rule, and which
