@@ -22,7 +22,7 @@
 - status: implemented
 - milestone: 0.3
 - reference: PS3.3 Annex A, Annex C; PS3.5 §6.2, §7.4
-- statement: The `dcmkit validate` command shall validate one or more files against their IOD and print findings in a human-readable form or as JSON, exiting non-zero when any finding of severity error is present.
+- statement: The `dcmkit validate` command shall validate one or more files against their IOD and print findings in a human-readable form or as JSON, exiting non-zero when any finding of severity error is present, and, with `--header-only`, validate the header of each file, read up to Pixel Data (7FE0,0010), without judging Pixel Data.
 
 ## REQ-TOOL-0005 — dcmkit echo, and C-ECHO in dcmkit listen
 - status: draft
