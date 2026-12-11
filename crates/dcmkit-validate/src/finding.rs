@@ -80,8 +80,9 @@ impl fmt::Display for Severity {
 /// - `V00xx`: finding the IOD to validate against (PS3.4 Annex B; PS3.10 §7.1), the File Meta
 ///   Information as a whole (PS3.10 §7.1), and the report as a whole;
 /// - `V01xx`: the presence of attributes and modules by their type and usage (PS3.5 §7.4,
-///   PS3.3 §A.1.3), of attributes the IOD does not list (PS3.4 §B.4.1), and of File Meta
-///   Information elements in the data set (PS3.10 §7.1; PS3.5 §7.5.1);
+///   PS3.3 §A.1.3), of attributes the IOD does not list (PS3.4 §B.4.1), of File Meta
+///   Information elements in the data set (PS3.10 §7.1), and of elements of groups 0000, 0002
+///   and 0006 in sequence items (PS3.5 §7.5.1);
 /// - `V02xx`: the Value Representation and Value Multiplicity of each data element against the
 ///   data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6);
 /// - `V03xx`: the value of each data element against the format of its VR: length, character
@@ -214,15 +215,24 @@ pub enum Rule {
     /// (0002,0102) present without Private Information Creator UID (0002,0100) (PS3.10 Table
     /// 7.1-1), with the clause `PS3.10 §7.1`.
     PresentConditionFalse = 108,
-    /// A data element of group 0002 is in the data set: "Data Elements with a group of 0002
-    /// shall not be used in Data Sets other than within the File Meta Information" (PS3.10
-    /// §7.1), and "Data Elements with a group of 0000, 0002 and 0006 shall not be present
-    /// within Sequence Items" (PS3.5 §7.5.1). Reported once per occurrence, at any level of the
-    /// data set, in [`Part::Dataset`]: the File Meta Information Group Length (0002,0000), tags
-    /// the data dictionary does not know, and the RTV Meta Information elements included. One
-    /// in a sequence item has the clause `PS3.5 §7.5.1`. Such an element is no Standard Extended
+    /// A data element of group 0002 is at the top level of the data set: "Data Elements with a
+    /// group of 0002 shall not be used in Data Sets other than within the File Meta
+    /// Information" (PS3.10 §7.1). Reported once per occurrence, in [`Part::Dataset`]: the File
+    /// Meta Information Group Length (0002,0000), tags the data dictionary does not know, and
+    /// the RTV Meta Information elements included. One in a sequence item is a
+    /// [`Rule::ForbiddenGroupInItem`] instead. Such an element is no Standard Extended
     /// Attribute, [`Rule::NotInIod`]; its VR, VM and value are checked as any element's.
     FileMetaElementInDataset = 109,
+    /// A data element of group 0000 (the command elements of PS3.7), 0002 (the File Meta
+    /// Information) or 0006 (the Dynamic RTP Payload elements of PS3.6 Table 9-1) is in a
+    /// sequence item: "Data Elements with a group of 0000, 0002 and 0006 shall not be present
+    /// within Sequence Items" (PS3.5 §7.5.1). Reported once per occurrence, at any depth, in
+    /// [`Part::Dataset`]: Group Lengths and tags the data dictionary does not know included. A
+    /// group-0002 element in an item is this alone, not also a
+    /// [`Rule::FileMetaElementInDataset`]. Elements of groups 0000 and 0006 at the top level of
+    /// the data set are not reported: PS3.3 §C.7.6.27 places the Current Frame Functional Groups
+    /// Sequence (0006,0001) there. Its VR, VM and value are checked as any element's.
+    ForbiddenGroupInItem = 110,
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
     /// tag (PS3.5 §6.2; PS3.6 §6): of an entry with several, such as "US or SS", any one is
@@ -354,6 +364,7 @@ impl Rule {
         Self::TypeThreeEmptySequence,
         Self::PresentConditionFalse,
         Self::FileMetaElementInDataset,
+        Self::ForbiddenGroupInItem,
         Self::VrMismatch,
         Self::VmMismatch,
         Self::LengthNotMultiple,
@@ -403,6 +414,7 @@ impl Rule {
             Self::UnverifiedModuleCondition => "PS3.3 §A.1.3.2",
             Self::NotInIod => "PS3.4 §B.4.1",
             Self::TypeThreeEmptySequence => "PS3.5 §7.4.5",
+            Self::ForbiddenGroupInItem => "PS3.5 §7.5.1",
             Self::PresentConditionFalse => "PS3.5 §7.4.2, §7.4.4",
             Self::VrMismatch | Self::LengthNotMultiple | Self::ValueTooLong | Self::LegacyForm => {
                 "PS3.5 §6.2"
@@ -440,6 +452,7 @@ impl Rule {
             Self::TypeThreeEmptySequence => Severity::Error,
             Self::PresentConditionFalse => Severity::Error,
             Self::FileMetaElementInDataset => Severity::Error,
+            Self::ForbiddenGroupInItem => Severity::Error,
             Self::VrMismatch => Severity::Error,
             Self::VmMismatch => Severity::Error,
             Self::LengthNotMultiple => Severity::Error,
@@ -477,7 +490,7 @@ impl fmt::Display for Rule {
 /// (0002,0002) is what named no IOD. A finding about the report as a whole,
 /// [`Rule::Truncated`], is always in [`Part::Dataset`], with the empty path; so is a
 /// [`Rule::FileMetaElementInDataset`], about an element of group 0002 that is in the data set,
-/// where it does not belong.
+/// where it does not belong, and a [`Rule::ForbiddenGroupInItem`].
 ///
 /// # Examples
 /// ```
@@ -715,8 +728,7 @@ pub struct Finding {
     pub message: String,
     /// The clause of the standard the rule enforces: the rule's [clause](Rule::clause), but
     /// for a presence finding in the [File Meta Information](Part::FileMeta), `PS3.10 §7.1`,
-    /// where the types of its elements are given, and for a
-    /// [`Rule::FileMetaElementInDataset`] in a sequence item, `PS3.5 §7.5.1`.
+    /// where the types of its elements are given.
     pub clause: &'static str,
     /// The module of the IOD whose table the requirement is in, where there is one. For an
     /// attribute nested in sequence items, the module of the top-level sequence.
@@ -832,6 +844,7 @@ mod tests {
             (Rule::TypeThreeEmptySequence, 107),
             (Rule::PresentConditionFalse, 108),
             (Rule::FileMetaElementInDataset, 109),
+            (Rule::ForbiddenGroupInItem, 110),
             (Rule::VrMismatch, 201),
             (Rule::VmMismatch, 202),
             (Rule::LengthNotMultiple, 203),
