@@ -220,13 +220,13 @@ fn a_private_creator_is_lo_with_one_value() {
     let finding = one(&dataset(&[(creator, Vr::Lo, b"A\\B ")]));
     assert_eq!(finding.rule, Rule::VmMismatch);
 
-    // The other private data elements are not checked, nor are standard tags the dictionary
-    // does not know.
+    // The other private data elements are not checked for VR and VM, nor are standard tags the
+    // dictionary does not know.
     let unknown = Tag::new(0x0008, 0x0003);
     assert!(dcmkit_dictionary::get(unknown).is_none());
     none(&dataset(&[
         (creator, Vr::Lo, b"ACME 1.0"),
-        (Tag::new(0x0009, 0x1001), Vr::Us, &[0; 3]),
+        (Tag::new(0x0009, 0x1001), Vr::Us, &[0; 4]),
         (Tag::new(0x0009, 0x1002), Vr::Un, b"x\\y\\z "),
         (unknown, Vr::Fd, &[0; 3]),
     ]));
@@ -550,4 +550,98 @@ proptest! {
         let expected = if entry.retired { Rule::RetiredMismatch } else { Rule::VmMismatch };
         prop_assert_eq!(found[0].rule, expected);
     }
+}
+
+#[test]
+fn a_private_binary_values_length_is_checked_without_a_dictionary() {
+    // Covers: REQ-VAL-0004
+    let creator = (Tag::new(0x0009, 0x0010), Vr::Lo, &b"ACME 1.0"[..]);
+    for (vr, size) in [
+        (Vr::At, 4),
+        (Vr::Fd, 8),
+        (Vr::Fl, 4),
+        (Vr::Sl, 4),
+        (Vr::Ss, 2),
+        (Vr::Sv, 8),
+        (Vr::Ul, 4),
+        (Vr::Us, 2),
+        (Vr::Uv, 8),
+    ] {
+        let tag = Tag::new(0x0009, 0x1001);
+        let whole = vec![0; size * 2];
+        none(&dataset(&[creator, (tag, vr, &whole)]));
+        none(&dataset(&[creator, (tag, vr, &[])]));
+        let odd = vec![0; size * 2 + 1];
+        let finding = one(&dataset(&[creator, (tag, vr, &odd)]));
+        assert_eq!(finding.rule, Rule::LengthNotMultiple);
+        assert_eq!(finding.path.to_string(), "(0009,1001)");
+        assert_eq!(
+            finding.message,
+            format!(
+                "(0009,1001) has a value length of {}, not a multiple of {size}, the size of one \
+                 {vr} value",
+                odd.len()
+            )
+        );
+    }
+    // No VR check: other VRs, UN (Implicit VR), and encodings with no unit are left alone.
+    none(&dataset(&[
+        creator,
+        (Tag::new(0x0009, 0x1001), Vr::Un, &[0; 3]),
+        (Tag::new(0x0009, 0x1002), Vr::Ob, &[0; 3]),
+        (Tag::new(0x0009, 0x1003), Vr::Ow, &[0; 3]),
+        (Tag::new(0x0009, 0x1004), Vr::Lo, b"abc"),
+    ]));
+    // A standard tag the dictionary does not know stays unchecked.
+    let unknown = Tag::new(0x0008, 0x0003);
+    assert!(dcmkit_dictionary::get(unknown).is_none());
+    none(&dataset(&[(unknown, Vr::Us, &[0; 3])]));
+    // A Private Creator is checked as before, once.
+    let finding = one(&dataset(&[(Tag::new(0x0009, 0x0010), Vr::Us, &[0; 4])]));
+    assert_eq!(finding.rule, Rule::VrMismatch);
+}
+
+#[test]
+fn a_private_binary_values_length_is_checked_in_nested_items() {
+    // Covers: REQ-VAL-0004
+    let item = dataset(&[
+        (Tag::new(0x0009, 0x0010), Vr::Lo, b"ACME 1.0"),
+        (Tag::new(0x0009, 0x1001), Vr::Fl, &[0; 6]),
+    ]);
+    let top = with(
+        Dataset::new(),
+        DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item]),
+    );
+    let finding = one(&top);
+    assert_eq!(finding.rule, Rule::LengthNotMultiple);
+    assert_eq!(finding.path.to_string(), "(0008,1140)[0]/(0009,1001)");
+}
+
+#[test]
+fn a_private_element_with_a_dictionary_entry_is_not_reported_twice() {
+    // Covers: REQ-VAL-0004
+    use dcmkit_dictionary::{PrivateDictionary, PrivateEntry};
+    struct Acme;
+    impl PrivateDictionary for Acme {
+        fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
+            (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(PrivateEntry {
+                keyword: "",
+                name: "Acme thing",
+                vrs: &[Vr::Us],
+                vm: None,
+            })
+        }
+    }
+    let data = dataset(&[
+        (Tag::new(0x0009, 0x0010), Vr::Lo, b"ACME 1.0"),
+        (Tag::new(0x0009, 0x1001), Vr::Us, &[0; 3]),
+    ]);
+    let options = ValidateOptions::new().with_private_dictionary(&Acme);
+    let found: Vec<_> = validate_with(&data, &options)
+        .findings
+        .into_iter()
+        .filter(|finding| (200..300).contains(&finding.rule.number()))
+        .collect();
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(found[0].message.starts_with("Acme thing (0009,1001)"));
 }
