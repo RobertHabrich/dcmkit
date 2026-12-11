@@ -30,8 +30,8 @@ the same way the dictionary is generated from PS3.6.
 ## REQ-VAL-0005 — Value format rules per VR
 - status: implemented
 - milestone: 0.3
-- reference: PS3.5 §6.2 Table 6.2-1, §9.1
-- statement: The validator shall check each value against its VR's character repertoire, maximum length, and format (including DA/TM/DT syntax, DS/IS numeric syntax, UID syntax, AE/CS/SH/LO length limits, and PN component structure).
+- reference: PS3.5 §6.2 Table 6.2-1, §9.1; PS3.10 §7.1
+- statement: The validator shall check each value against its VR's character repertoire, maximum length, and format (including DA/TM/DT syntax, DS/IS numeric syntax, UID syntax, AE/CS/SH/LO length limits, and PN component structure), those of a Part-10 file's File Meta Information included, under the Default Character Repertoire, and shall report as an error a File Meta Information Version (0002,0001) that is present and is not two bytes or has bit 0 of its second byte clear (PS3.10 §7.1, Table 7.1-1).
 
 ## REQ-VAL-0006 — Enumerated values and defined terms
 - status: implemented
@@ -43,4 +43,4 @@ the same way the dictionary is generated from PS3.6.
 - status: implemented
 - milestone: 0.3
 - reference: PS3.3, PS3.5 (as cited by each rule)
-- statement: Each validation finding shall carry a stable rule identifier, a severity (error, warning, info), the tag path of the offending element, a message, and the PS3.x clause the rule enforces, and shall be serializable to JSON.
+- statement: Each validation finding shall carry a stable rule identifier, a severity (error, warning, info), the part of the file it is in (the data set or the File Meta Information), the tag path of the offending element within that part, a message, and the PS3.x clause the rule enforces, and shall be serializable to JSON.
