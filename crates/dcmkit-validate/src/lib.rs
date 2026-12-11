@@ -106,7 +106,11 @@
 //!
 //! [`validate_file`] checks the File Meta Information's elements as well by their types in
 //! PS3.10 Table 7.1-1, and their VRs and VMs against the data dictionary, and reports a file
-//! read without its Part-10 header, File Preamble and DICM Prefix ([`Rule::NoPart10Header`]).
+//! read without its Part-10 header, File Preamble and DICM Prefix ([`Rule::NoPart10Header`]). It
+//! reports too how the File Meta Information of a file read from bytes departs from the encoding
+//! PS3.10 §7.1 gives it, as the file's read warnings say: a group not in Explicit VR Little Endian
+//! ([`Rule::FileMetaNotExplicitVrLittleEndian`]), and a File Meta Information Group Length
+//! (0002,0000) the group does not end at ([`Rule::FileMetaGroupLengthMismatch`]), both errors.
 //!
 //! The value of each attribute of the IOD's modules against the Enumerated Values and Defined
 //! Terms its module or macro gives it in PS3.3 ([`dcmkit_iod::ValueSet`]; PS3.5 §6.3), along the
@@ -250,6 +254,21 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Re
 /// - When the file was read without File Preamble and DICM Prefix, as a bare data set, a
 ///   [`Rule::NoPart10Header`] finding, an error (PS3.10 §7.1); without File Meta Information
 ///   elements at its start either, nothing more of the File Meta Information is checked.
+/// - When the file's read warnings say its File Meta Information was read in Implicit VR Little
+///   Endian ([`WarningKind::FileMetaNotExplicitVrLittleEndian`](dcmkit_encoding::WarningKind::FileMetaNotExplicitVrLittleEndian)),
+///   a [`Rule::FileMetaNotExplicitVrLittleEndian`] finding, an error (PS3.10 §7.1), with the
+///   empty path.
+/// - When they say the group does not end where its File Meta Information Group Length
+///   (0002,0000) says
+///   ([`WarningKind::FileMetaGroupLengthMismatch`](dcmkit_encoding::WarningKind::FileMetaGroupLengthMismatch)),
+///   and the File Meta Information still holds (0002,0000) with the value the warning declares,
+///   a [`Rule::FileMetaGroupLengthMismatch`] finding about it, an error (PS3.10 §7.1, Table
+///   7.1-1). A file built in memory has no read warnings: the writer encodes its File Meta
+///   Information as PS3.10 §7.1 has it, its Group Length computed. Nor has a file read strictly:
+///   a strict recovering read keeps these departures in its diagnostics (P0304 to P0306), which
+///   a [`DicomFile`] does not hold, and a strict read that does not recover refuses the file. So
+///   these findings, and the [`Rule::TypeOneAbsent`] about an absent (0002,0000) below, come only
+///   from a lenient read's warnings.
 /// - When the File Meta Information Version (0002,0001) is present and not two bytes with bit 0
 ///   of the second set, a [`Rule::FileMetaVersion`] finding, an error (PS3.10 §7.1).
 ///

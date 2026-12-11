@@ -42,12 +42,20 @@ formats of their VRs, as those of the data set (`V0301` to `V0305`, below), unde
 Character Repertoire, since no Specific Character Set (0008,0005) applies to it; and its File
 Meta Information Version (0002,0001), when present, against PS3.10 §7.1 (Table 7.1-1). That is
 two bytes, `00\01` in version 1; a reader may interpret the File Meta Information as that version
-when bit 0 of the second byte is set, and "All other bits shall not be checked":
+when bit 0 of the second byte is set, and "All other bits shall not be checked". How the File
+Meta Information was encoded is a matter of the bytes read, which the elements in memory do not
+keep: `V0007` and `V0008` come from the warnings the read left in `file.warnings`
+(`FileMetaNotExplicitVrLittleEndian`, `FileMetaGroupLengthMismatch`), the latter only while the
+File Meta Information still holds (0002,0000) with the value the warning declares. A file built
+in memory has none: the writer encodes its File Meta Information in Explicit VR Little Endian,
+with a Group Length of its own:
 
 | Rule | Severity | What |
 |------|----------|------|
 | `V0005` | `Error` | the File Meta Information Version (0002,0001) is not two bytes, or bit 0 of its second byte is clear: `01\00` and `00\00` are reported, `00\01` and `00\25` are not |
 | `V0006` | `Error` | the file has no Part-10 header: it was read as a bare data set, without the File Preamble and DICM Prefix that PS3.10 Table 7.1-1 makes Type 1 |
+| `V0007` | `Error` | the File Meta Information was read in Implicit VR Little Endian, where PS3.10 §7.1 has it "encoded using the Explicit VR Little Endian Transfer Syntax" whatever the data set's; with the empty path |
+| `V0008` | `Error` | the File Meta Information Group Length (0002,0000) is not the byte count of the group after it (PS3.10 Table 7.1-1): the group, read up to the first element of another group, does not end where it says |
 
 The elements of the File Meta Information are checked by their types in PS3.10 Table 7.1-1 as the
 data set's attributes are by theirs, with the same rules and the clause `PS3.10 §7.1`: (0002,0001),

@@ -9,6 +9,8 @@ use crate::json;
 /// order they were found: of [`validate_file`](crate::validate_file), first those about the File
 /// Meta Information ([`Rule::SopClassMismatch`](crate::Rule::SopClassMismatch),
 /// [`Rule::NoPart10Header`](crate::Rule::NoPart10Header),
+/// [`Rule::FileMetaNotExplicitVrLittleEndian`](crate::Rule::FileMetaNotExplicitVrLittleEndian),
+/// [`Rule::FileMetaGroupLengthMismatch`](crate::Rule::FileMetaGroupLengthMismatch),
 /// [`Rule::FileMetaVersion`](crate::Rule::FileMetaVersion), the presence of its elements in the
 /// order of PS3.10 Table 7.1-1, then their VRs and VMs and the formats of their values, each in
 /// the order of its elements); then those about the SOP Class, then the presence findings in the

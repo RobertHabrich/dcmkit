@@ -357,7 +357,7 @@ file that is de-identified, so the manifest stays current.
 ## Validation categories
 
 Every file is also validated against the IOD of its SOP Class (`dcmkit_validate::validate_file`,
-REQ-VAL-0002 to REQ-VAL-0007), that of its SOP Class UID (0008,0016), or of the Media Storage SOP
+REQ-VAL-0002 to REQ-VAL-0008), that of its SOP Class UID (0008,0016), or of the Media Storage SOP
 Class UID (0002,0002) of its File Meta Information where the data set has none, as a DICOMDIR
 has none (PS3.10 §7.1): the exit criterion of roadmap 0.3, that the known-bad files are
 flagged with the expected findings and the known-good ones have none.
