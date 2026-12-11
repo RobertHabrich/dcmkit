@@ -35,19 +35,24 @@
 //! than one value, or which the dictionary does not know. An element encoded as UN is reported
 //! as [`Rule::KnownTagAsUn`] when its entry gives VRs (UN not among them) and the [transfer
 //! syntax](crate::ValidateOptions::transfer_syntax) is known to be explicit VR (PS3.5 §7.1.2),
-//! and is skipped otherwise: in implicit VR (PS3.5 §7.1.3) the parser can give a private element
-//! no other VR, so UN says nothing about what the file's encoder wrote. The items of a sequence
-//! encoded as UN, and every item nested in them, are Implicit VR whatever the transfer syntax
-//! (PS3.5 §6.2.2: a UN value of undefined length remains in Implicit VR form), so a private UN
-//! in them is skipped too.
+//! and is not reported otherwise: in implicit VR (PS3.5 §7.1.3) the parser can give a private
+//! element no other VR, so UN says nothing about what the file's encoder wrote. The items of a
+//! sequence encoded as UN, and every item nested in them, are Implicit VR whatever the transfer
+//! syntax (PS3.5 §6.2.2: a UN value of undefined length remains in Implicit VR form), so a
+//! private UN in them is not reported either. Its values are counted all the same, as those of
+//! any known tag encoded as UN (below).
 //!
 //! The rules:
 //! - [`Rule::VrMismatch`]: the encoded VR is none of the entry's VRs; any of "US or SS", "OB or
 //!   OW" and the like is accepted. Implicit VR has no encoded VR: the parser gives such an
 //!   element its dictionary VR, which never breaches this;
-//! - [`Rule::KnownTagAsUn`]: a known tag encoded as UN, which PS3.5 §6.2.2 allows; its value is
-//!   not checked further. Not for a Private Creator or an element of group 0002, which §6.2.2
-//!   forbids UN: those are [`Rule::VrMismatch`];
+//! - [`Rule::KnownTagAsUn`]: a known tag encoded as UN, which PS3.5 §6.2.2 allows. Not for a
+//!   Private Creator or an element of group 0002, which §6.2.2 forbids UN: those are
+//!   [`Rule::VrMismatch`]. Its value is in Implicit VR Little Endian whatever the transfer
+//!   syntax (§6.2.2), so that it is read as a value of the entry's VR, where the entry's VRs all
+//!   count their values the same way (below): a binary value is checked for
+//!   [`Rule::LengthNotMultiple`] by the size of one value of that VR, and the values are counted
+//!   by it for [`Rule::VmMismatch`];
 //! - [`Rule::LengthNotMultiple`]: the value of a binary VR of fixed-size values is not a whole
 //!   number of them; its VM is not checked then;
 //! - [`Rule::VmMismatch`]: the number of values is outside the entry's VM. For an element that
@@ -390,10 +395,9 @@ impl Walk<'_, '_, '_> {
         };
         let vr = element.vr;
         let vr_mismatch = !expected.vrs.is_empty() && !expected.vrs.contains(&vr);
-        // Under Implicit VR (PS3.5 §7.1.3) the parser can give a private element no VR but UN,
-        // which so says nothing of what the encoder wrote: UN is checked only where the transfer
-        // syntax is known to be explicit VR, and the entry gives VRs other than UN.
-        if expected.private && vr == Vr::Un && !(self.explicit_vr && vr_mismatch) {
+        // A private element encoded as UN where its entry gives no VR other than UN: nothing to
+        // compare it with, nor to count its values by.
+        if expected.private && vr == Vr::Un && !vr_mismatch {
             return;
         }
         // The element's name and tag, built only for a finding.
@@ -407,13 +411,7 @@ impl Walk<'_, '_, '_> {
         };
         let source = expected.source;
         if vr_mismatch && vr == Vr::Un && expected.un_allowed {
-            // Information only; the value of an unknown VR is not counted (PS3.5 §6.2.2).
-            let message = format!(
-                "{} is encoded with VR UN; {source} gives {}: its value is not checked",
-                what(),
-                vrs(expected.vrs)
-            );
-            self.report(Rule::KnownTagAsUn, element.tag, message);
+            self.un(element, &expected, charset, &what);
             return;
         }
         if vr_mismatch {
@@ -475,7 +473,8 @@ impl Walk<'_, '_, '_> {
     /// Checks the VM of `element`, encoded with a VR `expected` does not give, of a data set or
     /// item whose character set is `charset`, `what` naming it. Its values are counted by the
     /// entry's VR only where both VRs count values the same way, and then only where the counts
-    /// under either agree: a VM is for the VR its entry gives.
+    /// under either agree: a VM is for the VR its entry gives. A UN value, of an element that may
+    /// not be UN, is read as values of the entry's VR, as any UN value is.
     fn mismatched_vm(
         &mut self,
         element: &DataElement<'_>,
@@ -486,6 +485,12 @@ impl Walk<'_, '_, '_> {
         let Some(counting_vr) = counting_vr(expected.vrs) else {
             return;
         };
+        // UN where the VR is known otherwise, as a Private Creator's LO (PS3.5 §7.8.1) or an
+        // element of group 0002: its value is read as one of that VR, as for any UN (§6.2.2).
+        if element.vr == Vr::Un {
+            self.un_values(element, expected, counting_vr, charset, what);
+            return;
+        }
         let Some(vm) = expected.vm else {
             return;
         };
@@ -499,6 +504,77 @@ impl Walk<'_, '_, '_> {
         {
             self.vm(element.tag, count, vm, Some(counting_vr), expected, what);
         }
+    }
+
+    /// Checks `element`, encoded as UN where `expected` gives other VRs (PS3.5 §6.2.2), of a
+    /// data set or item whose character set is `charset`, `what` naming it: reports it as
+    /// [`Rule::KnownTagAsUn`], but for a private element where the transfer syntax is not known
+    /// to be explicit VR, and counts its values by the entry's VR. Its value is in Implicit VR
+    /// Little Endian whatever the transfer syntax (§6.2.2), so that a text value is split as one
+    /// of that VR, and a binary value is a whole number of values of its size.
+    fn un(
+        &mut self,
+        element: &DataElement<'_>,
+        expected: &Expected<'_>,
+        charset: SpecificCharacterSet,
+        what: &dyn Fn() -> String,
+    ) {
+        let counting_vr = counting_vr(expected.vrs);
+        // Under Implicit VR (PS3.5 §7.1.3) the parser can give a private element no VR but UN,
+        // which so says nothing of what the encoder wrote: no finding of the VR, but its values
+        // are counted all the same.
+        if !expected.private || self.explicit_vr {
+            let checked = counting_vr.map_or_else(
+                || "its value is not checked".to_owned(),
+                |vr| format!("its values are counted as {vr}"),
+            );
+            let message = format!(
+                "{} is encoded with VR UN; {} gives {}: {checked}",
+                what(),
+                expected.source,
+                vrs(expected.vrs)
+            );
+            self.report(Rule::KnownTagAsUn, element.tag, message);
+        }
+        if let Some(counting_vr) = counting_vr {
+            self.un_values(element, expected, counting_vr, charset, what);
+        }
+    }
+
+    /// Checks the value of `element`, encoded as UN, as values of `counting_vr`, the VR
+    /// `expected` gives, of a data set or item whose character set is `charset`, `what` naming
+    /// it: its value is in Implicit VR Little Endian whatever the transfer syntax (PS3.5
+    /// §6.2.2).
+    fn un_values(
+        &mut self,
+        element: &DataElement<'_>,
+        expected: &Expected<'_>,
+        counting_vr: Vr,
+        charset: SpecificCharacterSet,
+        what: &dyn Fn() -> String,
+    ) {
+        if let Counting::Fixed(size) = counting(counting_vr) {
+            let length = element.value_len();
+            if element.items().is_none() && !length.is_multiple_of(size) {
+                let message = format!(
+                    "{}, encoded with VR UN, has a value length of {length}, not a multiple of \
+                     {size}, the size of one {counting_vr} value",
+                    what()
+                );
+                self.report(Rule::LengthNotMultiple, element.tag, message);
+                return;
+            }
+        }
+        let Some(vm) = expected.vm else {
+            return;
+        };
+        if element.items().is_some() {
+            return;
+        }
+        let Some(count) = count_as(element, counting_vr, charset) else {
+            return;
+        };
+        self.vm(element.tag, count, vm, Some(counting_vr), expected, what);
     }
 
     /// Reports the element `tag`, `what` naming it, which has `count` values counted as `as_vr`

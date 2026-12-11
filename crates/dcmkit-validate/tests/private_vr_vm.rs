@@ -133,7 +133,7 @@ fn an_empty_part_of_the_entry_is_skipped() {
 fn unresolvable_elements_are_skipped() {
     // Covers: REQ-VAL-0004
     // Another creator; an empty one; one of several values; no creator element; an unknown
-    // offset; a block no creator can reserve; UN, as implicit VR has it.
+    // offset; a block no creator can reserve.
     for creator in [&b"OTHER"[..], b"", b"   ", b"ACME 1.0\\ACME 2.0"] {
         let data = dataset(creator, &[(0x1001, Vr::Ss, &[0, 0])]);
         // Several values breach the creator's own VM 1, nothing else.
@@ -152,8 +152,6 @@ fn unresolvable_elements_are_skipped() {
         b"ACME 1.0",
         &[(0x1010, Vr::Ss, &[0, 0]), (0x0001, Vr::Ss, &[0, 0])],
     );
-    assert!(with_dictionary(&data).is_empty());
-    let data = dataset(b"ACME 1.0", &[(0x1001, Vr::Un, &[0, 0, 0])]);
     assert!(with_dictionary(&data).is_empty());
     // The creator of block 0x11 is not the creator of block 0x10.
     let mut data = dataset(b"ACME 1.0", &[]);
@@ -230,13 +228,13 @@ fn private_un_is_known_tag_as_un_under_explicit_vr() {
         assert_eq!(
             found[0].message,
             "Acme thing (0009,1001) is encoded with VR UN; the private dictionary gives US: its \
-             value is not checked"
+             values are counted as US"
         );
     }
 }
 
 #[test]
-fn private_un_is_skipped_under_implicit_or_unknown_vr() {
+fn private_un_is_not_reported_under_implicit_or_unknown_vr() {
     // Covers: REQ-VAL-0004
     for syntax in [
         None,
@@ -246,6 +244,45 @@ fn private_un_is_skipped_under_implicit_or_unknown_vr() {
         let found = vr_vm(&private_un(), &options(syntax));
         assert!(found.is_empty(), "{syntax:?}: {found:#?}");
     }
+}
+
+#[test]
+fn private_un_is_counted_by_the_entrys_vr_under_any_transfer_syntax() {
+    // Covers: REQ-VAL-0004
+    // PS3.5 §6.2.2: a UN value is in Implicit VR Little Endian, whatever the transfer syntax, so
+    // that an entry's VR tells how to count it; only explicit VR reports UN itself (V0204).
+    let two = dataset(b"ACME 1.0", &[(0x1001, Vr::Un, &[0, 0, 1, 0])]);
+    let odd = dataset(b"ACME 1.0", &[(0x1001, Vr::Un, &[0, 0, 1])]);
+    let text = dataset(b"ACME 1.0", &[(0x1002, Vr::Un, b"1\\2\\3 ")]);
+    for syntax in [None, Some(TransferSyntax::ImplicitVrLittleEndian)] {
+        let rules = |data: &Dataset<'_>| {
+            vr_vm(data, &options(syntax))
+                .iter()
+                .map(|f| f.rule)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rules(&two), [Rule::VmMismatch], "{syntax:?}");
+        assert_eq!(rules(&odd), [Rule::LengthNotMultiple], "{syntax:?}");
+        assert_eq!(rules(&text), [Rule::VmMismatch], "{syntax:?}");
+    }
+    let found = vr_vm(&two, &options(Some(TransferSyntax::ExplicitVrLittleEndian)));
+    assert_eq!(
+        found.iter().map(|f| f.rule).collect::<Vec<_>>(),
+        [Rule::KnownTagAsUn, Rule::VmMismatch]
+    );
+    assert_eq!(
+        found[1].message,
+        "Acme thing (0009,1001) has 2 values, counted as US; the private dictionary gives VM 1"
+    );
+    let found = vr_vm(&odd, &options(None));
+    assert_eq!(
+        found[0].message,
+        "Acme thing (0009,1001), encoded with VR UN, has a value length of 3, not a multiple of 2, \
+         the size of one US value"
+    );
+    // An entry of several VRs that count differently ("OB or OW" here) gives nothing to count by.
+    let stream = dataset(b"ACME 1.0", &[(0x1004, Vr::Un, &[0; 3])]);
+    assert!(vr_vm(&stream, &options(None)).is_empty());
 }
 
 #[test]

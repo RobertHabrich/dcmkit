@@ -750,8 +750,10 @@ proptest! {
             prop_assert_eq!(finding.severity, finding.rule.severity());
             prop_assert_eq!(finding.clause, finding.rule.clause());
             let element = finding.path.get(&dataset);
-            // UN is a VR finding of its own (V0204), or, in group 0002, a mismatch (V0201).
-            if matches!(finding.rule, Rule::KnownTagAsUn | Rule::VrMismatch) {
+            // UN is a VR finding of its own (V0204), or, in group 0002, a mismatch (V0201); its
+            // value, counted by the dictionary VR, may be no whole number of values (V0203) or
+            // too many (V0202, or V0205 if retired).
+            if (200..300).contains(&finding.rule.number()) {
                 prop_assert!(element.is_some_and(|e| e.vr == Vr::Un), "{}", finding);
                 prop_assert!(finding.module.is_none());
                 continue;

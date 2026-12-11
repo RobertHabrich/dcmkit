@@ -62,11 +62,11 @@ pub struct ValidateOptions<'a> {
     /// encoder wrote; under Explicit VR (PS3.5 §7.1.2) UN was written. A private element encoded
     /// as UN whose [private dictionary](Self::private_dictionary) entry gives VRs is reported as
     /// [`Rule::KnownTagAsUn`](crate::Rule::KnownTagAsUn) only when this is an explicit-VR
-    /// syntax, and skipped otherwise; it is skipped too in the items of a sequence encoded as UN
-    /// and every item nested in them, which remain in Implicit VR whatever the transfer syntax
-    /// (PS3.5 §6.2.2). [`validate_file_with`](crate::validate_file_with) takes it
-    /// from the Transfer Syntax UID (0002,0010) of the File Meta Information when it is `None`
-    /// here.
+    /// syntax, and not otherwise; nor in the items of a sequence encoded as UN and every item
+    /// nested in them, which remain in Implicit VR whatever the transfer syntax (PS3.5 §6.2.2).
+    /// Its values are counted either way. [`validate_file_with`](crate::validate_file_with)
+    /// takes it from the Transfer Syntax UID (0002,0010) of the File Meta Information when it is
+    /// `None` here.
     pub transfer_syntax: Option<TransferSyntax>,
     /// The tag the reading of the data set stopped before, as `ReadOptions::stop_before` of
     /// `dcmkit_parser` stops it, or `None` (the default) when the data set was read whole.
@@ -111,8 +111,9 @@ impl<'a> ValidateOptions<'a> {
     /// element whose creator is absent or unreadable, or which the dictionary does not know, is
     /// not checked; nor is the part (VR or VM) an entry leaves empty. An element encoded as UN
     /// is reported as [`Rule::KnownTagAsUn`](crate::Rule::KnownTagAsUn) only when the
-    /// [transfer syntax](Self::transfer_syntax) is known to be explicit VR, and skipped
-    /// otherwise: under Implicit VR every private element reads as UN.
+    /// [transfer syntax](Self::transfer_syntax) is known to be explicit VR, and not otherwise:
+    /// under Implicit VR every private element reads as UN. Its values are counted by the entry's
+    /// VR either way (PS3.5 §6.2.2).
     #[must_use]
     pub const fn with_private_dictionary(mut self, dictionary: &'a dyn PrivateDictionary) -> Self {
         self.private_dictionary = Some(dictionary);
