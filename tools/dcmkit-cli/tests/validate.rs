@@ -1,6 +1,6 @@
 //! The `dcmkit validate` command: the text and JSON outputs, the exit status, files that cannot
-//! be read, `--max-findings`, `--private-dictionary`, `--no-in-band-private-dictionary`, and
-//! usage errors.
+//! be read, `--max-findings`, `--private-dictionary`, `--no-in-band-private-dictionary`,
+//! `--header-only`, and usage errors.
 //!
 //! The reports themselves are the library's (`dcmkit_validate`, tested there); these tests check
 //! that the command prints them as it promises.
@@ -420,11 +420,78 @@ fn max_findings_cuts_each_report_short() {
 }
 
 #[test]
+fn header_only_reads_up_to_pixel_data_and_does_not_judge_it() {
+    // Covers: REQ-TOOL-0004
+    // A CT image without Pixel Data (7FE0,0010), which the Image Pixel Module requires.
+    let header = part10("dcmkit-validate-cli-header.dcm", bare_ct());
+    let pixel_data = "\n  V0101 error (7FE0,0010): ";
+    let whole = text(&validate(&[header.as_os_str()]).stdout);
+    assert!(whole.contains(pixel_data), "{whole}");
+    let read = validate(&["--header-only".as_ref(), header.as_os_str()]);
+    let stdout = text(&read.stdout);
+    // No finding is about it; the conditions that test it may quote it.
+    assert!(
+        stdout
+            .lines()
+            .all(|line| line.split_whitespace().nth(2) != Some("(7FE0,0010):")),
+        "{stdout}"
+    );
+    assert!(stdout.contains("(7FE0,0010)"), "{stdout}");
+    // The rest of the header is judged as before: Study Instance UID (0020,000D) is absent.
+    assert_eq!(read.status.code(), Some(1), "{read:?}");
+    assert!(stdout.contains("\n  V0101 error (0020,000D): "), "{stdout}");
+
+    // A file with Pixel Data and an element after it: neither is read, nor reported.
+    let mut dataset = bare_ct();
+    dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0, 0]));
+    dataset.insert(DataElement::bytes(
+        tags::DATA_SET_TRAILING_PADDING,
+        Vr::Ob,
+        vec![0, 0],
+    ));
+    let image = part10("dcmkit-validate-cli-header-image.dcm", dataset);
+    let output = validate(&[
+        "--format=json".as_ref(),
+        "--header-only".as_ref(),
+        image.as_os_str(),
+    ]);
+    let json: Value = serde_json::from_str(&text(&output.stdout)).expect("JSON");
+    let findings = json[0]["report"]["findings"].as_array().expect("findings");
+    assert!(
+        findings
+            .iter()
+            .all(|f| !f["path"].as_str().unwrap_or_default().starts_with("(7FE0,")),
+        "{json}"
+    );
+    // Its header is the file without Pixel Data, and reported as that is.
+    let image_text = text(&validate(&["--header-only".as_ref(), image.as_os_str()]).stdout);
+    assert_eq!(
+        image_text.replace(&image.display().to_string(), &header.display().to_string()),
+        stdout
+    );
+}
+
+#[test]
+fn header_only_is_a_flag_the_help_lists() {
+    // Covers: REQ-TOOL-0004
+    let output = validate(&["--header-only=yes".as_ref(), "x.dcm".as_ref()]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.starts_with("dcmkit validate: unknown option --header-only=yes\n"),
+        "{stderr}"
+    );
+    let help = text(&validate(&["--help".as_ref()]).stdout);
+    assert!(help.contains("[--header-only] <file>..."), "{help}");
+    assert!(help.contains("\n  --header-only "), "{help}");
+}
+
+#[test]
 fn usage_errors_exit_with_status_2() {
     // Covers: REQ-TOOL-0004
     let usage = "usage: dcmkit validate [--format text|json] [--max-findings N]\n                      \
                  [--private-dictionary FILE]... [--no-in-band-private-dictionary]\n                      \
-                 <file>...";
+                 [--header-only] <file>...";
     for (args, message) in [
         (&[][..], "dcmkit validate: no file given\n"),
         (&["--format", "json"], "dcmkit validate: no file given\n"),

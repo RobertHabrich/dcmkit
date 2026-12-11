@@ -6,7 +6,7 @@ the [Validation](validation.md) chapter describes the checks, the rules and thei
 
 ```text
 dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]...
-                [--no-in-band-private-dictionary] <file>...
+                [--no-in-band-private-dictionary] [--header-only] <file>...
 ```
 
 ```bash
@@ -14,6 +14,7 @@ cargo run -p dcmkit-cli -- validate path/to/file.dcm
 cargo run -p dcmkit-cli -- validate --format json a.dcm b.dcm
 cargo run -p dcmkit-cli -- validate --max-findings 100 path/to/file.dcm
 cargo run -p dcmkit-cli -- validate --private-dictionary vendor.dic path/to/file.dcm
+cargo run -p dcmkit-cli -- validate --header-only path/to/file.dcm
 ```
 
 Each file is read as `dcmkit dump` reads it: a Part-10 file in any supported transfer syntax, or
@@ -137,6 +138,17 @@ presence checks report:
 `--no-in-band-private-dictionary` turns this off: the file's (0008,0300) then describes nothing,
 and its definitions are not checked by `V0206`, nor private sequences by `V0207` (the other rules
 check the sequence as any other).
+
+## Headers only
+
+`--header-only` reads each file up to Pixel Data (7FE0,0010), its header, as
+`ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` reads it, and validates that header
+without judging Pixel Data (`ValidateOptions::with_stopped_before`, see
+[Validation](validation.md)): a top-level attribute at or after Pixel Data is unread, not reported
+absent, and a condition that tests one is not known, `V0104` or `V0105` for information. Without
+it, a header without Pixel Data is in an image IOD an error, `V0101`, the Image Pixel Module
+making Pixel Data Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present."
+(PS3.3 Table C.7-11a).
 
 ## Files that cannot be read
 

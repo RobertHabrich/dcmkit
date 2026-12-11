@@ -1,13 +1,13 @@
 //! `dcmkit validate` — validate DICOM files against the IOD of their SOP Class.
 //!
 //! Usage: `dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]...
-//! [--no-in-band-private-dictionary] <file>...`. Each file is read as `dcmkit dump` reads it: a
-//! Part-10 file as such, input without the Part-10 header as a bare data set whose encoding is
-//! inferred, leniently, with the
-//! departures from the encoding rules that reading accepted reported on stderr as warnings, each
-//! after the file's path. The file is then validated by `dcmkit_validate::validate_file_with`:
-//! its data set against the IOD its SOP Class UID (0008,0016) names (PS3.3 Annex A), or, when the
-//! data set has none, as a DICOMDIR has none, the Media Storage SOP Class UID (0002,0002) of its
+//! [--no-in-band-private-dictionary] [--header-only] <file>...`. Each file is read as
+//! `dcmkit dump` reads it: a Part-10 file as such, input without the Part-10 header as a bare
+//! data set whose encoding is inferred, leniently, with the departures from the encoding rules
+//! that reading accepted reported on stderr as warnings, each after the file's path. The file is
+//! then validated by `dcmkit_validate::validate_file_with`: its data set against the IOD its SOP
+//! Class UID (0008,0016) names (PS3.3 Annex A), or, when the data set has none, as a DICOMDIR
+//! has none, the Media Storage SOP Class UID (0002,0002) of its
 //! File Meta Information (PS3.10 §7.1), the two reported (`V0004`) when they differ: the presence
 //! of attributes by type (PS3.5 §7.4), the VR and VM of each data element (PS3.5 §6.2, §6.4), the
 //! format of each value (PS3.5 §6.2), and the Enumerated Values and Defined Terms of the IOD's
@@ -50,6 +50,13 @@
 //! The number of items of a private sequence is checked against its definition there (`V0207`).
 //! `--no-in-band-private-dictionary` turns this off.
 //!
+//! `--header-only` reads each file up to Pixel Data (7FE0,0010), its header, as
+//! `ReadOptions::with_stop_before(tags::PIXEL_DATA)` reads it, and validates the header without
+//! judging Pixel Data (`ValidateOptions::with_stopped_before`): a top-level attribute at or
+//! after Pixel Data is unread, so not reported absent, and a condition that tests one is not
+//! known (`V0104`, `V0105`, for information), where the Image Pixel Module would otherwise make
+//! the absent Pixel Data an error (PS3.3 Table C.7-11a).
+//!
 //! A file that cannot be read is reported, on stderr as `<path>: error: <message>` with the text
 //! format and as its `error` entry with JSON, and the remaining files are validated still.
 //!
@@ -61,13 +68,13 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use dcmkit_dictionary::DicPrivateDictionary;
+use dcmkit_dictionary::{DicPrivateDictionary, tags};
 use dcmkit_parser::ReadOptions;
 use dcmkit_validate::{Report, Severity, ValidateOptions};
 
 const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N]
                       [--private-dictionary FILE]... [--no-in-band-private-dictionary]
-                      <file>...
+                      [--header-only] <file>...
 
 Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A), that of the
 File Meta Information when the data set has none, as a DICOMDIR has none, and prints what it
@@ -100,6 +107,9 @@ prints one JSON array of an object per file.
                      standard does not allow are reported as V0206 (a Number of Items
                      (0008,030B) in a definition of a VR other than SQ as V0108), and the
                      number of items of a private sequence is checked against it as V0207
+  --header-only      read each file up to Pixel Data (7FE0,0010) only, and validate that
+                     header without judging Pixel Data: an attribute at or after it is not
+                     reported absent, and a condition on one is not known (V0104, V0105)
   -h, --help         print this help
 
 Exit status: 0 when every file was read and no finding is an error, 1 when a finding is an
@@ -122,6 +132,8 @@ struct Args {
     options: ValidateOptions<'static>,
     /// The private dictionaries to read, in the order given.
     private_dictionaries: Vec<OsString>,
+    /// How each file is read: up to Pixel Data with `--header-only`.
+    read: ReadOptions,
     paths: Vec<OsString>,
 }
 
@@ -191,6 +203,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut format = Format::Text;
     let mut options = ValidateOptions::new();
     let mut private_dictionaries = Vec::new();
+    let mut read = ReadOptions::new().with_allow_raw(true);
     let mut paths = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -209,6 +222,9 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             options = options.with_max_findings(parse_max_findings(&value)?);
         } else if option == "--no-in-band-private-dictionary" {
             options = options.with_in_band_private_dictionary(false);
+        } else if option == "--header-only" {
+            read = read.with_stop_before(tags::PIXEL_DATA);
+            options = options.with_stopped_before(tags::PIXEL_DATA);
         } else if let Some(path) = private_dictionary_path(option, &mut args) {
             if path.is_empty() {
                 return Err(usage_error(&format!("{PRIVATE_DICTIONARY} needs a file")));
@@ -225,6 +241,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         format,
         options,
         private_dictionaries,
+        read,
         paths,
     })
 }
@@ -254,18 +271,19 @@ fn load_private_dictionaries(paths: &[OsString]) -> Result<Option<DicPrivateDict
     Ok(Some(dictionary))
 }
 
-/// Reads the file at `path` as `dcmkit dump` does and validates its data set with `options`, its
-/// IOD found by the File Meta Information's Media Storage SOP Class UID (0002,0002) where the
-/// data set has no SOP Class UID; the read warnings go to stderr, after `shown`, the path as
-/// printed. `Err` is why the file could not be read.
+/// Reads the file at `path` with `read`, as `dcmkit dump` does but up to Pixel Data where `read`
+/// stops there, and validates its data set with `options`, its IOD found by the File Meta
+/// Information's Media Storage SOP Class UID (0002,0002) where the data set has no SOP Class
+/// UID; the read warnings go to stderr, after `shown`, the path as printed. `Err` is why the
+/// file could not be read.
 fn read_and_validate(
     path: &OsString,
     shown: &str,
+    read: ReadOptions,
     options: ValidateOptions<'_>,
 ) -> Result<Report, String> {
     let bytes = std::fs::read(path).map_err(|err| format!("cannot read: {err}"))?;
-    let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
-        .map_err(|err| err.to_string())?;
+    let file = dcmkit_parser::read_file_with(&bytes, read).map_err(|err| err.to_string())?;
     for warning in &file.warnings {
         eprintln!("{shown}: warning: {warning}");
     }
@@ -364,7 +382,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
     for (index, path) in args.paths.iter().enumerate() {
         let shown = path.to_string_lossy();
-        let result = read_and_validate(path, &shown, options);
+        let result = read_and_validate(path, &shown, args.read, options);
         failed |= match &result {
             Ok(report) => report.has_errors(),
             Err(_) => true,
