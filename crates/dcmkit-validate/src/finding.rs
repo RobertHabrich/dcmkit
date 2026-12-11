@@ -277,20 +277,30 @@ pub enum Rule {
     /// An element encoded with a VR its entry does not give ([`Rule::VrMismatch`]) is counted only
     /// where that VR counts values as the entry's does, both splitting text at backslashes (AE, AS,
     /// CS, DA, DS, DT, IS, LO, PN, SH, TM, UC, UI) or both binary of one value size (SS and US; AT,
-    /// FL, SL and UL; FD, SV and UV), and the counts under either VR agree. The values are then
-    /// counted as values of the entry's VR, which the message names.
+    /// FL, SL and UL; FD, SV and UV), and the counts under either VR agree; one encoded as UN
+    /// ([`Rule::KnownTagAsUn`], or a Private Creator or element of group 0002, which may not be
+    /// UN) where its entry's VRs all count alike. The values are then counted as values of the
+    /// entry's VR, which the message names.
     VmMismatch = 202,
     /// The value of a binary VR of fixed-size values (AT, FD, FL, SL, SS, SV, UL, US, UV) is not
     /// a whole number of them, or that of an OD, OF, OL, OV or OW not a whole number of the
-    /// 8-, 4- or 2-byte units it is a stream of (PS3.5 §6.2, Table 6.2-1).
+    /// 8-, 4- or 2-byte units it is a stream of (PS3.5 §6.2, Table 6.2-1). Also the value of an
+    /// element encoded as UN ([`Rule::KnownTagAsUn`]) that is no whole number of values of the
+    /// binary VR its entry gives.
     LengthNotMultiple = 203,
     /// A data element whose tag the data dictionary knows is encoded with VR UN, which PS3.5
     /// §6.2.2 allows for a VR that was unknown where the element was last encoded in Implicit
-    /// VR, or for a value too long for its VR's 16-bit length field. Not a violation: its value
-    /// is not checked. A private data element counts as known when the
+    /// VR, or for a value too long for its VR's 16-bit length field. Not a violation. Its value is
+    /// in Implicit VR Little Endian whatever the transfer syntax (§6.2.2), and is read as a value
+    /// of the VR the entry gives where its VRs all count values alike: a binary value that is no
+    /// whole number of values is a [`Rule::LengthNotMultiple`], a number of values outside the
+    /// entry's VM a [`Rule::VmMismatch`]. Under an entry of VRs that count otherwise, such as "US
+    /// or OW", or of one value whatever the length, such as SQ or LT, it is not checked further.
+    /// A private data element counts as known when the
     /// [private dictionary](crate::ValidateOptions::private_dictionary) gives it VRs, and is
     /// reported only when the [transfer syntax](crate::ValidateOptions::transfer_syntax) is known
-    /// to be explicit VR: under Implicit VR every private element reads as UN.
+    /// to be explicit VR: under Implicit VR every private element reads as UN. Its values are
+    /// counted all the same.
     KnownTagAsUn = 204,
     /// A retired data element is encoded with a VR, or has a number of values, other than the
     /// data dictionary gives: [`Rule::VrMismatch`] and [`Rule::VmMismatch`] for an entry PS3.6

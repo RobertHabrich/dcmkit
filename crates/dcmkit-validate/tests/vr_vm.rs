@@ -49,6 +49,12 @@ fn rules(found: &[Finding]) -> Vec<Rule> {
     found.iter().map(|finding| finding.rule).collect()
 }
 
+/// Asserts that validating `dataset` finds nothing about VRs and VMs but a known tag as UN.
+fn none_but_un(dataset: &Dataset<'_>) {
+    let found = vr_vm(dataset);
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn], "{found:#?}");
+}
+
 /// Asserts that validating `dataset` finds nothing about VRs and VMs.
 fn none(dataset: &Dataset<'_>) {
     let found = vr_vm(dataset);
@@ -297,17 +303,23 @@ fn a_binary_value_that_is_no_whole_number_of_values_is_an_error() {
 }
 
 #[test]
-fn a_known_tag_encoded_as_un_is_information_and_not_checked_further() {
+fn a_known_tag_encoded_as_un_is_information() {
     // Covers: REQ-VAL-0004
-    // Two values where the VM is 1: not counted, the VR being unknown.
-    let finding = one(&dataset(&[(tags::PATIENT_NAME, Vr::Un, b"A\\B ")]));
+    let finding = one(&dataset(&[(tags::PATIENT_NAME, Vr::Un, b"A^B ")]));
     assert_eq!(finding.rule, Rule::KnownTagAsUn);
     assert_eq!(finding.rule.to_string(), "V0204");
     assert_eq!(finding.severity, Severity::Info);
     assert_eq!(finding.clause, "PS3.5 §6.2.2");
     assert_eq!(
         finding.message,
-        "Patient's Name (0010,0010) is encoded with VR UN; the dictionary gives PN: its value is \
+        "Patient's Name (0010,0010) is encoded with VR UN; the dictionary gives PN: its values \
+         are counted as PN"
+    );
+    // An entry whose VRs count values differently: nothing to count by.
+    let finding = one(&dataset(&[(tags::LUT_DATA, Vr::Un, &[0; 3])]));
+    assert_eq!(
+        finding.message,
+        "LUT Data (0028,3006) is encoded with VR UN; the dictionary gives US or OW: its value is \
          not checked"
     );
     // UN where the dictionary gives UN.
@@ -315,6 +327,90 @@ fn a_known_tag_encoded_as_un_is_information_and_not_checked_further() {
     // UN is never allowed for the File Meta Information (PS3.5 §6.2.2).
     let finding = one(&dataset(&[(tags::TRANSFER_SYNTAX_UID, Vr::Un, b"1.2\0")]));
     assert_eq!(finding.rule, Rule::VrMismatch);
+}
+
+#[test]
+fn the_values_of_a_known_tag_encoded_as_un_are_counted_by_the_dictionary_vr() {
+    // Covers: REQ-VAL-0004
+    // PS3.5 §6.2.2: the value of UN is in Implicit VR Little Endian, so that the dictionary VR
+    // tells how to read it: here two PN values where the VM is 1.
+    let found = vr_vm(&dataset(&[(tags::PATIENT_NAME, Vr::Un, b"A\\B ")]));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::VmMismatch]);
+    assert_eq!(
+        found[1].message,
+        "Patient's Name (0010,0010) has 2 values, counted as PN; the dictionary gives VM 1"
+    );
+    assert_eq!(found[1].path.to_string(), "(0010,0010)");
+    // Two DS values where the VM is 3.
+    let found = vr_vm(&dataset(&[(
+        tags::IMAGE_POSITION_PATIENT,
+        Vr::Un,
+        b"0\\0 ",
+    )]));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::VmMismatch]);
+    // Binary: the length over the size of one value of the dictionary VR, two US values here.
+    let found = vr_vm(&dataset(&[(tags::ROWS, Vr::Un, &[0, 1, 0, 1])]));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::VmMismatch]);
+    none_but_un(&dataset(&[(tags::ROWS, Vr::Un, &[0, 1])]));
+    // A length that is no whole number of values of the dictionary VR.
+    let found = vr_vm(&dataset(&[(tags::ROWS, Vr::Un, &[0, 1, 0])]));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::LengthNotMultiple]);
+    assert_eq!(
+        found[1].message,
+        "Rows (0028,0010), encoded with VR UN, has a value length of 3, not a multiple of 2, the \
+         size of one US value"
+    );
+    // "US or SS" count alike, by the first.
+    let found = vr_vm(&dataset(&[(tags::PIXEL_PADDING_VALUE, Vr::Un, &[0; 4])]));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::VmMismatch]);
+    assert!(
+        found[1].message.contains("counted as US"),
+        "{}",
+        found[1].message
+    );
+    // Within the VM, empty, a sequence of items, a single-valued VR: only the UN is noted.
+    none_but_un(&dataset(&[(
+        tags::IMAGE_TYPE,
+        Vr::Un,
+        b"ORIGINAL\\PRIMARY ",
+    )]));
+    none_but_un(&dataset(&[(tags::IMAGE_TYPE, Vr::Un, b"")]));
+    none_but_un(&dataset(&[(tags::PATIENT_COMMENTS, Vr::Un, b"a\\b\\c ")]));
+    let mut un_sequence = DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![]);
+    un_sequence.vr = Vr::Un;
+    none_but_un(&with(Dataset::new(), un_sequence));
+    // A text value left unread is not counted; a binary one is, from its length.
+    let deferred = |tag, length| {
+        let range = ByteRange { offset: 0, length };
+        let byte_order = ByteOrder::LittleEndian;
+        DataElement::new(
+            tag,
+            Vr::Un,
+            Value::Deferred(DeferredValue { range, byte_order }),
+        )
+    };
+    none_but_un(&with(Dataset::new(), deferred(tags::IMAGE_TYPE, 1 << 20)));
+    let found = vr_vm(&with(Dataset::new(), deferred(tags::ROWS, 1 << 20)));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::VmMismatch]);
+}
+
+#[test]
+fn the_values_of_a_known_tag_encoded_as_un_are_split_under_the_character_set() {
+    // Covers: REQ-VAL-0004
+    // In JIS X 0208 (ISO 2022 IR 87), 0x215C is FULLWIDTH PLUS SIGN: one PN value, whose second
+    // byte is no delimiter (PS3.5 §6.1.2.3), in the data set and in an item that inherits it.
+    let name: &[u8] = b"\x1B$B!\\\x1B(B";
+    let mut top = dataset(&[(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, b"\\ISO 2022 IR 87 ")]);
+    top.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Un, name));
+    let item = dataset(&[(tags::PERSON_NAME, Vr::Un, name)]);
+    top.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, vec![item]));
+    assert_eq!(
+        rules(&vr_vm(&top)),
+        [Rule::KnownTagAsUn, Rule::KnownTagAsUn]
+    );
+    // Without the character set every 0x5C counts: two values where the VM is 1.
+    let found = vr_vm(&dataset(&[(tags::PATIENT_NAME, Vr::Un, name)]));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::VmMismatch]);
 }
 
 #[test]
@@ -332,6 +428,13 @@ fn a_private_creator_is_lo_with_one_value() {
     // Never UN (PS3.5 §6.2.2).
     let finding = one(&dataset(&[(creator, Vr::Un, b"ACME")]));
     assert_eq!(finding.rule, Rule::VrMismatch);
+    // Its value, in Implicit VR Little Endian, is read as LO all the same (§6.2.2): two values.
+    let found = vr_vm(&dataset(&[(creator, Vr::Un, b"ACME\\FOO ")]));
+    assert_eq!(rules(&found), [Rule::VrMismatch, Rule::VmMismatch]);
+    assert_eq!(
+        found[1].message,
+        "Private Creator (0009,0010) has 2 values, counted as LO; PS3.5 §7.8.1 gives VM 1"
+    );
 
     let finding = one(&dataset(&[(creator, Vr::Lo, b"A\\B ")]));
     assert_eq!(finding.rule, Rule::VmMismatch);
@@ -426,9 +529,15 @@ fn a_retired_elements_vr_or_vm_other_than_the_dictionarys_is_a_warning() {
         finding.message,
         "Recognition Code (0008,0010), retired, has 2 values; the dictionary gives VM 1"
     );
-    // A retired element encoded as UN is information, as any other.
-    let finding = one(&dataset(&[(tags::RECOGNITION_CODE, Vr::Un, b"A\\B ")]));
-    assert_eq!(finding.rule, Rule::KnownTagAsUn);
+    // A retired element encoded as UN is information, as any other; its values, counted by the
+    // dictionary VR, are a warning.
+    let found = vr_vm(&dataset(&[(tags::RECOGNITION_CODE, Vr::Un, b"A\\B ")]));
+    assert_eq!(rules(&found), [Rule::KnownTagAsUn, Rule::RetiredMismatch]);
+    assert_eq!(
+        found[1].message,
+        "Recognition Code (0008,0010), retired, has 2 values, counted as SH; the dictionary \
+         gives VM 1"
+    );
     none(&dataset(&[(
         tags::RECOGNITION_CODE,
         Vr::Sh,
