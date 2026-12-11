@@ -6,8 +6,8 @@ the same way the dictionary is generated from PS3.6.
 ## REQ-VAL-0001 — IOD, module, and attribute tables
 - status: implemented
 - milestone: 0.3
-- reference: PS3.3 Annex A (composite IOD module tables), Annex C (module attribute tables)
-- statement: The library shall provide, generated from the pinned PS3.3 source, every composite IOD's module list with usage (M, C, U) and each module's attribute list with tag, type (1, 1C, 2, 2C, 3), and nesting for sequence items.
+- reference: PS3.3 Annex A (composite IOD module tables), §A.1.3, Annex C (module attribute tables), §C.7.6.16
+- statement: The library shall provide, generated from the pinned PS3.3 source, every composite IOD's module list with usage (M, C, U) and each module's attribute list with tag, type (1, 1C, 2, 2C, 3), and nesting for sequence items, and, for an IOD with functional groups, its functional group macros with usage (M, C, U) and the Functional Groups Sequence they may be placed in.
 
 ## REQ-VAL-0002 — SOP Class to IOD mapping
 - status: implemented
