@@ -223,6 +223,10 @@
 //! - otherwise nothing: unknown. An attribute of another level is not in the data set or item,
 //!   and its absence there says nothing.
 //!
+//! An attribute at or after the tag the reading of the data set stopped before
+//! ([`Context::stopped_before`]), absent from the top level, is not known either: the parser
+//! read no top-level element from that tag on, so it may be there unread.
+//!
 //! An attribute named without its tag is the one attribute of the level of the condition whose
 //! data dictionary name is the name written, as written ([`Context::named`]): the rows of the
 //! item's level, or the attributes at the top level of the IOD's modules at the top level. Where
@@ -933,6 +937,10 @@ pub(crate) struct Context<'x, 'a> {
     /// value is then unknown, not false ([Presence where a condition does not
     /// hold](self#presence-where-a-condition-does-not-hold)).
     pub(crate) forbidding: bool,
+    /// The tag the reading of the data set stopped before, if it did
+    /// ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)): an
+    /// attribute at or after it absent from the top level is not known ([Levels](self#levels)).
+    pub(crate) stopped_before: Option<Tag>,
 }
 
 /// Where a sequence item is: the sequence it is of, its place, and the items of the sequence (see
@@ -1125,14 +1133,20 @@ impl<'x, 'a> FrameGroups<'x, 'a> {
 }
 
 impl<'x, 'a> Context<'x, 'a> {
-    /// The data set or item where the attribute `tag` is, by `at`, if known.
+    /// The data set or item where the attribute `tag` is, by `at`, if known: not where it is the
+    /// top level of the data set, the attribute absent from it and at or after the tag the reading
+    /// stopped before, which may so be there unread.
     fn level(&self, tag: Tag, at: At<'_>) -> Option<&'x Dataset<'a>> {
-        match at {
-            At::Level if (self.is_of_level)(tag) => Some(self.here),
-            At::Level | At::Root if (self.is_top_level)(tag) => Some(self.root),
-            At::Module(module) if self.modules.lists(module, tag) => Some(self.root),
-            _ => None,
-        }
+        let level = match at {
+            At::Level if (self.is_of_level)(tag) => self.here,
+            At::Level | At::Root if (self.is_top_level)(tag) => self.root,
+            At::Module(module) if self.modules.lists(module, tag) => self.root,
+            _ => return None,
+        };
+        let unread = std::ptr::eq(level, self.root)
+            && self.stopped_before.is_some_and(|before| tag >= before)
+            && level.get(tag).is_none();
+        (!unread).then_some(level)
     }
 }
 
@@ -1920,6 +1934,7 @@ pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
         frame: None,
         row: None,
         forbidding: false,
+        stopped_before: None,
     };
     read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
 }
@@ -5035,6 +5050,7 @@ mod tests {
                 frame: None,
                 row: None,
                 forbidding: false,
+                stopped_before: None,
             };
             read(condition).map_or(Truth::Unknown, |c| c.evaluate(&context))
         }
@@ -5868,6 +5884,7 @@ mod tests {
             frame,
             row: None,
             forbidding: false,
+            stopped_before: None,
         };
         read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
     }
@@ -6258,6 +6275,7 @@ mod tests {
             frame: None,
             row,
             forbidding: false,
+            stopped_before: None,
         };
         read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
     }
@@ -6436,6 +6454,7 @@ mod tests {
             frame: None,
             row,
             forbidding: false,
+            stopped_before: None,
         };
         read(condition).map_or(Truth::Unknown, |condition| condition.evaluate(&context))
     }
@@ -7513,6 +7532,7 @@ mod tests {
             frame: None,
             row: Some(row),
             forbidding: false,
+            stopped_before: None,
         };
         read(condition).map_or(Truth::Unknown, |condition| {
             condition.forbids_presence(&context)

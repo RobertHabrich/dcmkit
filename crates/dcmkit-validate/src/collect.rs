@@ -30,6 +30,8 @@ pub(crate) struct Collector<'a> {
     in_band_private_dictionary: bool,
     /// Whether the data set is known to be encoded with explicit VRs.
     explicit_vr: bool,
+    /// The tag the reading of the data set stopped before, if it did.
+    stopped_before: Option<Tag>,
     list: Vec<Finding>,
     /// The index in `list` of the finding about each attribute.
     by_attribute: HashMap<AttributeKey, usize>,
@@ -48,6 +50,7 @@ impl<'a> Collector<'a> {
             private_dictionary: options.private_dictionary,
             in_band_private_dictionary: options.in_band_private_dictionary,
             explicit_vr: options.is_explicit_vr(),
+            stopped_before: options.stopped_before,
             list: Vec::new(),
             by_attribute: HashMap::new(),
             items: HashMap::new(),
@@ -71,6 +74,12 @@ impl<'a> Collector<'a> {
     /// (PS3.5 §7.1.2), so that a VR of UN is the encoder's and not the parser's.
     pub(crate) const fn is_explicit_vr(&self) -> bool {
         self.explicit_vr
+    }
+
+    /// The tag the options say the reading of the data set stopped before
+    /// ([`ValidateOptions::stopped_before`]), if it did.
+    pub(crate) const fn stopped_before(&self) -> Option<Tag> {
+        self.stopped_before
     }
 
     /// Whether the bound was reached: nothing more is collected, and the validation stops.

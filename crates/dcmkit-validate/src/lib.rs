@@ -153,6 +153,12 @@
 //! Module makes it Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present."
 //! (PS3.3 Table C.7-11a). So is a data set that the recovering read ended before its Pixel Data.
 //!
+//! The options may say where the reading stopped: validated with
+//! `ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA)`, such a header is not judged on
+//! its Pixel Data. The top-level attributes at or after the tag the reading stopped before are
+//! unread, their absence not reported and a condition that tests them not known
+//! ([`ValidateOptions::stopped_before`]).
+//!
 //! # Examples
 //! ```
 //! use dcmkit_dictionary::{tags, uids};
