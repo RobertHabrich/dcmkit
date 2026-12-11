@@ -1,9 +1,9 @@
 //! `cargo xtask lint-uids` — standard UIDs are named once, in the generated registry.
 //!
 //! Fails on a `"…"`, `b"…"` or raw (`r#"…"#`) literal containing a UID under the DICOM root
-//! (`1.2.840.10008.`) that has a constant in `crates/dcmkit-dictionary/src/generated/uids.rs`, naming the constant
-//! to use instead. Unregistered values (made-up UIDs, prefixes) and mentions in comments are
-//! fine, and so are the standard's own words, quoted in a generated table ([`EXEMPT_FILES`]).
+//! (`1.2.840.10008.`) that has a constant in `crates/dcmkit-dictionary/src/generated/uids.rs`,
+//! naming the constant to use instead. Unregistered values (made-up UIDs, prefixes) and
+//! mentions in comments are fine, and so are the standard's own words, quoted in a generated table ([`EXEMPT_FILES`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;
