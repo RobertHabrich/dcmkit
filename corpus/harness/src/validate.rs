@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::{Finding, Severity, TagPath, validate_file};
+use dcmkit_validate::{Finding, Part, Severity, TagPath, validate_file};
 
 use crate::manifest::{Entry, ValidateFalse};
 
@@ -109,24 +109,32 @@ impl Outcome {
 /// A finding as a local collection's groups list it (`local`): its rule and where, the index of
 /// every sequence item folded to `[n]`, so that the same attribute in any item is one finding,
 /// and the keyword of the data element named, where the dictionary has it. A finding about the
-/// data set as a whole names the module it is about instead, where there is one.
+/// data set as a whole names the module it is about instead, where there is one. A finding in
+/// the File Meta Information has `meta` before its path, as its text form writes it, so that it
+/// is never one with a finding about the data set: `V0101 meta (0002,0010) TransferSyntaxUID`,
+/// and `V0006 meta` for the File Meta Information as a whole.
 pub fn folded(finding: &Finding) -> String {
     fold(
         &finding.rule.to_string(),
+        finding.part,
         &finding.path,
         finding.module.map(|module| module.name),
     )
 }
 
-fn fold(rule: &str, path: &TagPath, module: Option<&str>) -> String {
+fn fold(rule: &str, part: Part, path: &TagPath, module: Option<&str>) -> String {
     let steps = path.steps();
     let Some(last) = steps.last() else {
-        return match module {
-            Some(module) => format!("{rule} data set, {module}"),
-            None => format!("{rule} data set"),
+        return match (part, module) {
+            (Part::FileMeta, _) => format!("{rule} meta"),
+            (_, Some(module)) => format!("{rule} data set, {module}"),
+            (_, None) => format!("{rule} data set"),
         };
     };
-    let mut text = format!("{rule} ");
+    let mut text = match part {
+        Part::FileMeta => format!("{rule} meta "),
+        _ => format!("{rule} "),
+    };
     for (index, step) in steps.iter().enumerate() {
         if index > 0 {
             text.push('/');
@@ -438,7 +446,7 @@ mod tests {
     fn a_finding_folds_its_item_indices_and_names_its_element() {
         use dcmkit_core::Tag;
         use dcmkit_dictionary::tags;
-        use dcmkit_validate::{PathStep, TagPath};
+        use dcmkit_validate::{Part, PathStep, TagPath};
 
         let nested = |item: usize| {
             TagPath::new(vec![
@@ -447,25 +455,60 @@ mod tests {
                 PathStep::element(tags::CODE_VALUE),
             ])
         };
-        let folded = super::fold("V0301", &nested(0), None);
+        let folded = super::fold("V0301", Part::Dataset, &nested(0), None);
         assert_eq!(
             folded,
             "V0301 (0040,A730)[n]/(0040,A043)[n]/(0008,0100) CodeValue"
         );
-        assert_eq!(super::fold("V0301", &nested(7), None), folded);
+        assert_eq!(
+            super::fold("V0301", Part::Dataset, &nested(7), None),
+            folded
+        );
         // An item as a whole names no element; a private tag has no keyword.
         let item = TagPath::new(vec![PathStep::item(tags::CONTENT_SEQUENCE, 3)]);
-        assert_eq!(super::fold("V0102", &item, None), "V0102 (0040,A730)[n]");
+        assert_eq!(
+            super::fold("V0102", Part::Dataset, &item, None),
+            "V0102 (0040,A730)[n]"
+        );
         let private = TagPath::element(Tag::new(0x0009, 0x1001));
-        assert_eq!(super::fold("V0201", &private, None), "V0201 (0009,1001)");
+        assert_eq!(
+            super::fold("V0201", Part::Dataset, &private, None),
+            "V0201 (0009,1001)"
+        );
         // The data set as a whole: the module, where there is one.
         assert_eq!(
-            super::fold("V0104", &TagPath::root(), Some("Patient Module")),
+            super::fold(
+                "V0104",
+                Part::Dataset,
+                &TagPath::root(),
+                Some("Patient Module")
+            ),
             "V0104 data set, Patient Module"
         );
         assert_eq!(
-            super::fold("V0001", &TagPath::root(), None),
+            super::fold("V0001", Part::Dataset, &TagPath::root(), None),
             "V0001 data set"
+        );
+    }
+
+    #[test]
+    fn a_finding_in_the_file_meta_folds_apart_from_the_data_set() {
+        use dcmkit_dictionary::tags;
+        use dcmkit_validate::{Part, TagPath};
+
+        let path = TagPath::element(tags::TRANSFER_SYNTAX_UID);
+        assert_eq!(
+            super::fold("V0101", Part::FileMeta, &path, None),
+            "V0101 meta (0002,0010) TransferSyntaxUID"
+        );
+        assert_eq!(
+            super::fold("V0101", Part::Dataset, &path, None),
+            "V0101 (0002,0010) TransferSyntaxUID"
+        );
+        // The File Meta Information as a whole.
+        assert_eq!(
+            super::fold("V0006", Part::FileMeta, &TagPath::root(), None),
+            "V0006 meta"
         );
     }
 
