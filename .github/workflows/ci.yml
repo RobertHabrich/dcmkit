@@ -113,7 +113,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned toolchain
         run: rustup show
+      # `cargo xtask corpus` builds the harness and the `dcmkit` binary in the `harness` profile
+      # (our crates optimized, debug checks kept on; the workspace Cargo.toml, #496), into
+      # `target/harness/`; rust-cache keeps that profile's dependencies as it does `dev`'s. A key
+      # of its own, so that its cache holds them: rust-cache never saves over a key it restored
+      # in full, and the root Cargo.toml, where the profile is, is no part of its key.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: harness-profile
       - name: Cache corpus files
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
