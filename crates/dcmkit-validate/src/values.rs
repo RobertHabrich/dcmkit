@@ -18,9 +18,8 @@
 //! - [`Rule::ValueTooLong`]: longer than Table 6.2-1 allows. AE, AS, CS, DA, DS, DT, IS, TM and
 //!   UI in bytes; SH, LO, ST, LT and PN (per component group, the `=` that ends it included,
 //!   §6.2.1.2) in characters, decoded under the Specific Character Set in effect (inherited
-//!   into items, PS3.3 §C.12.1.1.2). A value's
-//!   trailing spaces are padding and do not count, its leading spaces do. UC, UR and UT: no
-//!   check, their length field bounds them.
+//!   into items, PS3.3 §C.12.1.1.2). A value's trailing spaces are padding and do not count,
+//!   its leading spaces do. UC, UR and UT: no check, their length field bounds them.
 //! - [`Rule::InvalidCharacter`]: a character outside the VR's repertoire. The VRs of the Default
 //!   Character Repertoire (AE, AS, CS, DA, DS, DT, IS, TM, UI, UR) are checked on their bytes:
 //!   a byte above 7FH or an ESC is outside all of them. Those that use the Specific Character
@@ -183,12 +182,24 @@ struct Breach {
     /// The indices of the values that breach the rule; a breach of the value field as a whole
     /// (NULL padding, an escape sequence) names none.
     values: BTreeSet<usize>,
+    /// Whether the rule's first breach was one of the value field as a whole: its message is
+    /// about no value, so the values in `values` all count, but for a lone one, which is the
+    /// field itself.
+    first_is_whole: bool,
 }
 
 impl Breach {
-    /// How many values other than the first breach the rule.
+    /// How many values other than the one the message is about breach the rule.
     fn more(&self) -> usize {
-        self.values.len().saturating_sub(1)
+        if self.first_is_whole {
+            if self.values.len() > 1 {
+                self.values.len()
+            } else {
+                0
+            }
+        } else {
+            self.values.len().saturating_sub(1)
+        }
     }
 }
 
@@ -205,6 +216,7 @@ impl Breaches {
             rule,
             message: message(),
             values: value.into_iter().collect(),
+            first_is_whole: value.is_none(),
         });
     }
 }
@@ -810,10 +822,15 @@ fn person_name(value: &str, which: Which, breaches: &mut Breaches) {
     {
         breaches.add(Rule::ValueTooLong, Some(which.index), || {
             format!(
-                "{} has a component group {} of {count} characters, its delimiter included; \
-                 PS3.5 §6.2.1.2 allows {max}",
+                "{} has a component group {} of {count} characters{}; PS3.5 §6.2.1.2 allows \
+                 {max}",
                 which.label(&show_text(value)),
-                index + 1
+                index + 1,
+                if index < last {
+                    ", its delimiter included"
+                } else {
+                    ""
+                }
             )
         });
     }
