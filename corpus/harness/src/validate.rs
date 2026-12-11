@@ -153,13 +153,18 @@ fn fold(rule: &str, part: Part, path: &TagPath, module: Option<&str>) -> String 
     text
 }
 
+/// How `dcmkit-validate`'s corpus test reads a file: a bare data set accepted, long values left
+/// unread.
+pub fn options() -> ReadOptions {
+    ReadOptions::new()
+        .with_allow_raw(true)
+        .with_defer_values_above(64 * 1024)
+}
+
 /// Validates `bytes` as `dcmkit-validate`'s corpus test does.
 pub fn run(bytes: &[u8]) -> Outcome {
     // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0005, REQ-VAL-0006, REQ-VAL-0007
-    let options = ReadOptions::new()
-        .with_allow_raw(true)
-        .with_defer_values_above(64 * 1024);
-    let read = match read_file_recovering_from(&mut Cursor::new(bytes), options) {
+    let read = match read_file_recovering_from(&mut Cursor::new(bytes), options()) {
         Ok(read) => read,
         Err(error) => return Outcome::NotRead(error.to_string()),
     };

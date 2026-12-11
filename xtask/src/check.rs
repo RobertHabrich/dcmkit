@@ -15,6 +15,8 @@
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
+//! - comparing the validator's value-format and enumerated-value findings with dicom3tools'
+//!   dciodvfy (`--dciodvfy`) needs it in `DCIODVFY` or on the PATH;
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
 //! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
 //!
@@ -162,6 +164,10 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
         if interop {
             args.push("--interop".into());
         }
+        let dciodvfy = machine.has(Need::Dciodvfy);
+        if dciodvfy {
+            args.push("--dciodvfy".into());
+        }
         gate.step(machine, "conformance corpus", Task::Corpus(args))?;
         if !parity {
             gate.skip(
@@ -176,6 +182,12 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
                 "DCMTK and pydicom reading the files the corpus run writes: needs DCMTK_DCMDUMP \
                  with dcmftest beside it (or DCMTK_DCMFTEST), and a Python with pydicom \
                  (PYTHON, else python3 or python)",
+            );
+        }
+        if !dciodvfy {
+            gate.skip(
+                "the validator's findings against dicom3tools' dciodvfy: needs DCIODVFY, or \
+                 dciodvfy on the PATH (corpus/README.md)",
             );
         }
     } else {
@@ -221,6 +233,8 @@ enum Need {
     /// DCMTK's `dcmftest`, named in `DCMTK_DCMFTEST` or beside `dcmdump`, and a Python that
     /// imports pydicom.
     Interop,
+    /// dicom3tools' `dciodvfy`, named in `DCIODVFY` or on the PATH.
+    Dciodvfy,
 }
 
 /// The machine the gate runs on: what it does for a step, and what it has.
@@ -261,8 +275,17 @@ impl Machine for Local<'_> {
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some() && has_dcm2json(),
             Need::Interop => has_dcmftest() && has_pydicom(),
+            Need::Dciodvfy => has_dciodvfy(),
         }
     }
+}
+
+/// Whether dicom3tools' `dciodvfy` is there, where the corpus harness looks for it: `DCIODVFY`,
+/// else on the PATH.
+fn has_dciodvfy() -> bool {
+    let program = std::env::var_os("DCIODVFY").unwrap_or_else(|| "dciodvfy".into());
+    // Without a file it reads its input, closed here, and fails; but it starts.
+    Command::new(program).output().is_ok()
 }
 
 /// Whether DCMTK's `dcmftest` is there, where the corpus harness looks for it: `DCMTK_DCMFTEST`,
@@ -531,6 +554,7 @@ mod tests {
             Need::CorpusCache,
             Need::Dcmtk,
             Need::Interop,
+            Need::Dciodvfy,
         ];
         let mut machine = Fake::with(&all);
         let mut gate = Gate::default();
@@ -548,7 +572,12 @@ mod tests {
                 "--fail-under-lines",
                 &floor,
             ]),
-            Task::Corpus(vec!["test".into(), "--parity".into(), "--interop".into()]),
+            Task::Corpus(vec![
+                "test".into(),
+                "--parity".into(),
+                "--interop".into(),
+                "--dciodvfy".into(),
+            ]),
         ]);
         assert_eq!(machine.ran, expected);
         assert_eq!(gate.passed, expected.len());
@@ -593,9 +622,26 @@ mod tests {
         steps(&root, &mut machine, &mut gate).expect("every step passes");
         let parity = Task::Corpus(vec!["test".into(), "--parity".into()]);
         assert_eq!(machine.ran.last(), Some(&parity));
-        assert_eq!(gate.skipped.len(), 4, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 5, "{:?}", gate.skipped);
         assert!(
-            gate.skipped.last().is_some_and(|s| s.contains("pydicom")),
+            gate.skipped.iter().any(|s| s.contains("pydicom")),
+            "{:?}",
+            gate.skipped
+        );
+        assert!(
+            gate.skipped.last().is_some_and(|s| s.contains("DCIODVFY")),
+            "{:?}",
+            gate.skipped
+        );
+
+        // dciodvfy alone: the comparison with it needs no DCMTK.
+        let mut machine = Fake::with(&[Need::CorpusCache, Need::Dciodvfy]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        let dciodvfy = Task::Corpus(vec!["test".into(), "--dciodvfy".into()]);
+        assert_eq!(machine.ran.last(), Some(&dciodvfy));
+        assert!(
+            !gate.skipped.iter().any(|s| s.contains("DCIODVFY")),
             "{:?}",
             gate.skipped
         );
