@@ -79,6 +79,8 @@ jobs:
         run: cargo xtask lint-tags
       - name: Standard UIDs come from the dictionary
         run: cargo xtask lint-uids
+      - name: Citations of the standard resolve in the vendored edition
+        run: cargo xtask lint-citations
       # The crates pages.yml publishes, built as it builds them: a broken intra-doc link fails here,
       # before it merges, not in the deployment after.
       - name: API docs build

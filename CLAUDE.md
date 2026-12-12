@@ -40,6 +40,9 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 - UIDs: standard UIDs are `dcmkit_dictionary::uids::KEYWORD`, never a `"1.2.840.10008.…"` string
   literal (`cargo xtask lint-uids` gates this). Literals are for UIDs the registry does not name:
   instance UIDs, private/made-up UIDs in tests.
+- Citations: cite the standard as `PS3.x §…`, `PS3.x Table …` or `PS3.x Annex …`; each must
+  resolve in the vendored edition (`cargo xtask lint-citations` gates this, ADR 0004). Citations
+  of parts not vendored are not checked.
 - Keep crates focused; respect the dependency layering (each depends only on those before it):
   core → dictionary → encoding → object → parser → net → services, and core → dictionary → iod
   (the PS3.3/PS3.4 tables) beside them; object and iod → validate (the validator), and parser and
