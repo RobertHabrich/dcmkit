@@ -9,6 +9,8 @@
 //! - `standard fetch <edition>` — vendor the parts of one edition of the standard under
 //!   `standard/`, with their `SHA256SUMS` and the table of `standard/README.md` (`standard/`,
 //!   ADR 0004).
+//! - `standard diff <old-dir> <new-dir>` — print a Markdown summary of what changed between two
+//!   vendored editions in the tables `codegen` reads, its likely behavior changes first.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
 //!   and the `REQ-…` references in `crates/`, `tools/` and `corpus/harness/src`. With `--check`,
 //!   exits non-zero if an `accepted`/`implemented` requirement has no covering reference, or a

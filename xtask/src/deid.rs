@@ -30,6 +30,8 @@ use std::path::Path;
 
 use roxmltree::{Document, Node};
 
+use crate::standard::diff::Record;
+
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 /// PS3.15 Table E.1-1, the attributes and their actions.
 const TABLE: &str = "table_E.1-1";
@@ -146,6 +148,32 @@ pub(crate) fn render(
     })
 }
 
+/// What `standard diff` compares of PS3.15 Annex E, read as [`render`] reads it.
+pub(crate) struct Records {
+    /// Table E.1-1: per row its name, flags and actions; a changed action is a behavior change
+    /// (ADR 0004).
+    pub rules: Vec<Record>,
+    /// Table E.3.4-1: per row its meaning, flags and actions; likewise.
+    pub content: Vec<Record>,
+    /// Table E.3.10-1: per row its VR, VM and meaning.
+    pub safe_private: Vec<Record>,
+}
+
+/// Reads the tables of PS3.15 Annex E of `edition_dir` and returns what `standard diff`
+/// compares of them.
+pub(crate) fn records(
+    edition_dir: &Path,
+    edition: &str,
+    dict: &Dictionary,
+) -> Result<Records, String> {
+    let tables = read_tables(edition_dir, edition, dict)?;
+    Ok(Records {
+        rules: tables.rules.records(),
+        content: tables.content.records(),
+        safe_private: tables.safe.records(),
+    })
+}
+
 /// The three tables, read.
 struct Tables {
     rules: Generator,
@@ -199,6 +227,33 @@ fn read_tables(edition_dir: &Path, edition: &str, dict: &Dictionary) -> Result<T
         content,
         safe,
     })
+}
+
+/// The code of Table E.1-1a whose `dcmkit_deid::Action` variant is `variant`.
+fn code_of(variant: &str) -> &'static str {
+    CODES
+        .iter()
+        .find(|(_, v)| *v == variant)
+        .map_or("", |(code, _)| *code)
+}
+
+/// Adds to `record` the Basic Profile's action and each option column's, by the column's name,
+/// as codes of Table E.1-1a (empty for an option without one): each a behavior field.
+fn action_fields(record: Record, basic: &str, options: &[(&'static str, &'static str)]) -> Record {
+    let record = record.behavior_field(LEADING_HEADER[4], code_of(basic));
+    OPTION_COLUMNS
+        .iter()
+        .fold(record, |record, (column, option)| {
+            let code = options
+                .iter()
+                .find(|(o, _)| o == option)
+                .map_or("", |(_, action)| code_of(action));
+            record.behavior_field(column, code)
+        })
+}
+
+fn y_n(flag: bool) -> &'static str {
+    if flag { "Y" } else { "N" }
 }
 
 // ---- Reading the tables ---------------------------------------------------------------------
@@ -535,6 +590,25 @@ impl Generator {
             options: actions,
             quoted,
         });
+    }
+
+    /// The records of [`Records::rules`], in the table's order.
+    fn records(&self) -> Vec<Record> {
+        self.rules
+            .iter()
+            .map(|rule| {
+                let key = match rule.target {
+                    Target::Tag(tag) => crate::codegen::fmt_pattern(tag, u32::MAX),
+                    Target::Masked(tag, mask) => crate::codegen::fmt_pattern(tag, mask),
+                    Target::Private => PRIVATE_TAG.to_owned(),
+                };
+                let record = Record::new(&key, format!("{key} {}", rule.name))
+                    .retired(rule.retired)
+                    .field("name", &rule.name)
+                    .field(LEADING_HEADER[3], y_n(rule.in_iod));
+                action_fields(record, rule.basic, &rule.options)
+            })
+            .collect()
     }
 
     /// Leaves out every rule whose target an earlier rule already has.

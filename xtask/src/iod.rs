@@ -68,6 +68,8 @@ use std::path::Path;
 
 use roxmltree::{Document, Node, NodeId};
 
+use crate::standard::diff::Record;
+
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// The leading columns of an IOD's module table (PS3.3 §A.1.3).
@@ -264,6 +266,8 @@ pub(crate) fn render(
 /// renders its tables, with what it read of PS3.4.
 struct Built<'a, 'input> {
     generator: Generator<'a, 'input>,
+    /// The rows of the SOP Class tables of PS3.4 ([`SOP_TABLES`]).
+    sop_rows: Vec<SopRow>,
     /// Each SOP Class UID with the index of its IOD in the generator's IODs, sorted by UID.
     sop_classes: Vec<(String, usize)>,
     /// Each retired SOP Class UID with the UID of the class that replaces it, sorted.
@@ -287,9 +291,129 @@ fn build<'a, 'input>(
     generator.check_section_lists();
     Ok(Built {
         generator,
+        sop_rows,
         sop_classes,
         retired,
     })
+}
+
+/// What `standard diff` compares of PS3.3 and PS3.4, as the generator reads them.
+pub(crate) struct Records {
+    /// The IODs, each with its modules (IE, usage) and functional group macros (usage,
+    /// placement).
+    pub iods: Vec<Record>,
+    /// The attribute tables of the modules and macros, each with its rows: attributes (Type,
+    /// condition, value lists), inclusions (condition), rows of any attribute, selections.
+    pub attributes: Vec<Record>,
+    /// The SOP Classes of PS3.4 with their IODs, and the retired ones with their replacements.
+    pub sop_classes: Vec<Record>,
+    /// The Value Types of Table C.17.3-7 (see [`crate::value_type`]).
+    pub value_types: Vec<Record>,
+}
+
+/// Reads PS3.3 and PS3.4 of `edition_dir` as [`render`] does, and returns what `standard diff`
+/// compares of them. `names` names the attributes, by tag and mask (`u32::MAX` for a literal
+/// tag); `uid_names` the UIDs of PS3.6, by value. A changed usage, Type or condition is a
+/// behavior change (ADR 0004).
+pub(crate) fn records(
+    edition_dir: &Path,
+    edition: &str,
+    dict: &Dictionary,
+    names: &HashMap<(u32, u32), String>,
+    uid_names: &HashMap<String, String>,
+) -> Result<Records, String> {
+    let part03 = read(&edition_dir.join("part03.xml"))?;
+    let part04 = read(&edition_dir.join("part04.xml"))?;
+    let doc03 = parse(&part03, edition_dir, "part03.xml", edition)?;
+    let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
+    let value_types = crate::value_type::records(&doc03)?;
+    let built = build(&doc03, &doc04, dict)?;
+    let generator = &built.generator;
+    Ok(Records {
+        iods: generator.iod_records(),
+        attributes: generator.attribute_records(names),
+        sop_classes: sop_class_records(&built, uid_names),
+        value_types,
+    })
+}
+
+/// A usage as the standard writes it: `M`, `U`, `C - <condition>`, with the note of an `M` or
+/// `U` after a dash.
+fn usage_text(usage: &UsageInfo) -> String {
+    match usage {
+        UsageInfo::Mandatory(None) => "M".to_owned(),
+        UsageInfo::Mandatory(Some(note)) => format!("M - {note}"),
+        UsageInfo::UserOption(None) => "U".to_owned(),
+        UsageInfo::UserOption(Some(note)) => format!("U - {note}"),
+        UsageInfo::Conditional(condition) => format!("C - {condition}"),
+    }
+}
+
+/// The label of a retired SOP Class `uid` of Table B.6-1: with its own PS3.6 name if PS3.6 lists
+/// it, else with the name of the class that replaces it, said to be that one's.
+fn retired_label(uid: &str, own_name: Option<&String>, replacing_name: &str) -> String {
+    match own_name {
+        Some(name) => format!("{uid} {name}"),
+        None => format!("{uid} (retired, replaced by {replacing_name})"),
+    }
+}
+
+/// `key`, or, if `seen` has it already, `key #2`, `key #3`, …; records `key` as seen.
+fn unique_key(seen: &mut HashMap<String, usize>, key: String) -> String {
+    let count = seen.entry(key.clone()).or_insert(0);
+    *count += 1;
+    if *count == 1 {
+        key
+    } else {
+        format!("{key} #{count}")
+    }
+}
+
+/// The SOP Class records of [`Records::sop_classes`].
+fn sop_class_records(built: &Built<'_, '_>, uid_names: &HashMap<String, String>) -> Vec<Record> {
+    let name_of = |uid: &str| {
+        built
+            .sop_rows
+            .iter()
+            .find(|row| row.uid == uid)
+            .map_or("", |row| row.name.as_str())
+    };
+    let mut out: Vec<Record> = built
+        .sop_classes
+        .iter()
+        .map(|(uid, iod)| {
+            let iod = built
+                .generator
+                .iods
+                .get(*iod)
+                .map_or("", |i| i.name.as_str());
+            let table = built
+                .sop_rows
+                .iter()
+                .find(|row| row.uid == *uid)
+                .map_or("", |row| row.table.as_str());
+            Record::new(uid, format!("{uid} {}", name_of(uid)))
+                .field("table", table)
+                .behavior_field("IOD", iod)
+        })
+        .collect();
+    out.extend(built.retired.iter().map(|(uid, replacing)| {
+        Record::new(
+            uid,
+            retired_label(uid, uid_names.get(uid), name_of(replacing)),
+        )
+        .retired(true)
+        .field(
+            "table",
+            format!(
+                "Table {} (PS3.4)",
+                RETIRED_SOP_TABLE.trim_start_matches("table_")
+            ),
+        )
+        .field("replaced by", replacing)
+    }));
+    out.sort_by(|a, b| a.key().cmp(b.key()));
+    out
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -787,6 +911,166 @@ impl<'a, 'input> Generator<'a, 'input> {
             .filter_map(|m| m.table.as_ref())
             .chain(&self.included)
             .collect()
+    }
+
+    // ---- What `standard diff` compares ----------------------------------------------------
+
+    /// The IOD records of [`Records::iods`]: per IOD its section and table, then a record per
+    /// module row and per functional group macro, each a child of the IOD's.
+    fn iod_records(&self) -> Vec<Record> {
+        let mut out = Vec::new();
+        let mut seen = HashMap::new();
+        for iod in &self.iods {
+            let key = unique_key(&mut seen, iod.name.clone());
+            let functional_groups = iod
+                .functional_groups
+                .as_ref()
+                .and_then(|id| self.functional_groups.get(id))
+                .map_or_else(String::new, |t| format!("Table {}", t.label));
+            out.push(
+                Record::new(&key, &key)
+                    .field("section", &iod.section)
+                    .field("table", format!("Table {}", iod.table_label))
+                    .field("functional groups", functional_groups),
+            );
+            for row in &iod.rows {
+                let (name, section) = self
+                    .modules
+                    .get(&row.module)
+                    .map_or((row.module.as_str(), ""), |m| {
+                        (m.name.as_str(), m.section.as_str())
+                    });
+                let child = unique_key(&mut seen, format!("{key} › {name}"));
+                out.push(
+                    Record::new(&child, &child)
+                        .parent(&key)
+                        .field("IE", &row.ie)
+                        .field("section", section)
+                        .behavior_field("usage", usage_text(&row.usage)),
+                );
+            }
+            let rows = iod
+                .functional_groups
+                .as_ref()
+                .and_then(|id| self.functional_groups.get(id))
+                .map_or(&[][..], |t| t.rows.as_slice());
+            for row in rows {
+                let (label, caption) = self
+                    .tables
+                    .get(&row.table)
+                    .map_or(("", row.table.as_str()), |t| {
+                        (t.label.as_str(), t.caption.as_str())
+                    });
+                let child = unique_key(&mut seen, format!("{key} › functional group {caption}"));
+                out.push(
+                    Record::new(&child, &child)
+                        .parent(&key)
+                        .field("table", format!("Table {label}"))
+                        .behavior_field("usage", usage_text(&row.usage))
+                        .field("placement", row.placement),
+                );
+            }
+        }
+        out
+    }
+
+    /// The attribute table records of [`Records::attributes`]: per table its caption and
+    /// section, then a record per row, each a child of its table's or its sequence's.
+    fn attribute_records(&self, names: &HashMap<(u32, u32), String>) -> Vec<Record> {
+        let mut out = Vec::new();
+        let used = self.used_tables();
+        for (_, table) in self.tables.iter().filter(|(id, _)| used.contains(id)) {
+            let mut seen = HashMap::new();
+            let key = format!("Table {}", table.label);
+            out.push(
+                Record::new(&key, format!("{key} {}", table.caption))
+                    .field("caption", &table.caption)
+                    .field("section", &table.section),
+            );
+            self.item_records(&table.items, &key, names, &mut seen, &mut out);
+        }
+        out
+    }
+
+    fn item_records(
+        &self,
+        items: &[Item],
+        parent: &str,
+        names: &HashMap<(u32, u32), String>,
+        seen: &mut HashMap<String, usize>,
+        out: &mut Vec<Record>,
+    ) {
+        for item in items {
+            match item {
+                Item::Attribute {
+                    tag,
+                    mask,
+                    kind,
+                    condition,
+                    items,
+                    values,
+                } => {
+                    let tag_text = crate::codegen::fmt_pattern(*tag, *mask);
+                    let key = unique_key(seen, format!("{parent} › {tag_text}"));
+                    let label = match names.get(&(*tag, *mask)) {
+                        Some(name) => format!("{key} {name}"),
+                        None => key.clone(),
+                    };
+                    out.push(
+                        Record::new(&key, label)
+                            .parent(parent)
+                            .behavior_field("Type", type_text(kind))
+                            .behavior_field("condition", condition.clone().unwrap_or_default())
+                            .behavior_field("values", values_text(values)),
+                    );
+                    self.item_records(items, &key, names, seen, out);
+                }
+                Item::Include { id, condition } => {
+                    let label = self
+                        .ids
+                        .get(id.as_str())
+                        .and_then(|n| n.attribute("label"))
+                        .unwrap_or(id);
+                    let key = unique_key(seen, format!("{parent} › Include Table {label}"));
+                    out.push(
+                        Record::new(&key, &key)
+                            .parent(parent)
+                            .behavior_field("condition", condition.clone().unwrap_or_default()),
+                    );
+                }
+                Item::Any {
+                    kind, description, ..
+                } => {
+                    let first = description.lines().next().unwrap_or_default();
+                    let key = unique_key(seen, format!("{parent} › {first}"));
+                    out.push(
+                        Record::new(&key, &key)
+                            .parent(parent)
+                            .behavior_field("Type", type_text(kind)),
+                    );
+                }
+                Item::Select { by, cases } => {
+                    let by = crate::codegen::fmt_pattern(*by, u32::MAX);
+                    let key = unique_key(seen, format!("{parent} › selection by {by}"));
+                    let cases: Vec<String> = cases
+                        .iter()
+                        .map(|(value, id)| {
+                            let label = self
+                                .ids
+                                .get(id.as_str())
+                                .and_then(|n| n.attribute("label"))
+                                .unwrap_or(id);
+                            format!("{value}: Table {label}")
+                        })
+                        .collect();
+                    out.push(
+                        Record::new(&key, &key)
+                            .parent(parent)
+                            .field("cases", cases.join("; ")),
+                    );
+                }
+            }
+        }
     }
 
     // ---- Text -----------------------------------------------------------------------------
@@ -2695,6 +2979,26 @@ fn render_values(values: &[ValueList], dict: &Dictionary) -> String {
     format!("&[{}]", lists.join(", "))
 }
 
+/// The value lists of an attribute as text: `Enumerated Values: A, B; Defined Terms for Value
+/// 2: C`; empty for none.
+fn values_text(values: &[ValueList]) -> String {
+    values
+        .iter()
+        .map(|list| {
+            let kind = if list.defined {
+                "Defined Terms"
+            } else {
+                "Enumerated Values"
+            };
+            let position = list
+                .position
+                .map_or_else(String::new, |p| format!(" for Value {p}"));
+            format!("{kind}{position}: {}", list.terms.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// The rows of `table`'s body as a grid of `width` logical columns: a cell that spans rows or
 /// columns fills each slot it covers (`None` where a row has fewer cells).
 fn grid<'a, 'input>(table: Node<'a, 'input>, width: usize) -> Vec<Vec<Option<Node<'a, 'input>>>> {
@@ -2851,6 +3155,15 @@ fn attribute_type(text: &str) -> Option<&'static str> {
         "3" => "Three",
         _ => return None,
     })
+}
+
+/// The Type as the standard writes it (`1C`) of a variant of `Type` (`OneC`), as
+/// [`attribute_type`] returns it.
+fn type_text(kind: &str) -> &str {
+    ["1", "1C", "2", "2C", "3"]
+        .into_iter()
+        .find(|text| attribute_type(text) == Some(kind))
+        .unwrap_or(kind)
 }
 
 /// The attribute and value a paragraph says identify a case of a selection: "It is identified by
@@ -3399,6 +3712,20 @@ mod tests {
             uid: uid.to_owned(),
             target: None,
         }
+    }
+
+    /// A retired SOP Class is named by its own PS3.6 name, else as replaced by its replacement.
+    #[test]
+    fn labels_retired_sop_classes() {
+        let own = "Ultrasound Image Storage (Retired)".to_owned();
+        assert_eq!(
+            super::retired_label("1.2.3", Some(&own), "Ultrasound Image Storage"),
+            "1.2.3 Ultrasound Image Storage (Retired)"
+        );
+        assert_eq!(
+            super::retired_label("1.2.3", None, "Ultrasound Image Storage"),
+            "1.2.3 (retired, replaced by Ultrasound Image Storage)"
+        );
     }
 
     /// PS3.4 §B.6: a retired SOP Class is replaced by the class of Table B.5-1 of its name; one

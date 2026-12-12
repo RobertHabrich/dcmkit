@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixture of `cargo xtask standard diff` (xtask/src/standard/diff.rs): the least of PS3.15
+     the generators read, not the standard's text. -->
+<book xmlns="http://docbook.org/ns/docbook">
+<title>PS3.15</title>
+<subtitle>DICOM PS3.15 2026a - Security and System Management Profiles</subtitle>
+<table label="E.1-1a" xml:id="table_E.1-1a">
+<caption>De-identification Action Codes</caption>
+<thead><tr><th>Action Code</th><th>Action Code Description</th></tr></thead>
+<tbody>
+<tr><td>D</td><td>Dummy</td></tr>
+<tr><td>Z</td><td>Zero</td></tr>
+<tr><td>X</td><td>Remove</td></tr>
+<tr><td>K</td><td>Keep</td></tr>
+<tr><td>C</td><td>Clean</td></tr>
+<tr><td>U</td><td>UID</td></tr>
+<tr><td>Z/D</td><td>Z unless D is required</td></tr>
+<tr><td>X/Z</td><td>X unless Z is required</td></tr>
+<tr><td>X/D</td><td>X unless D is required</td></tr>
+<tr><td>X/Z/D</td><td>X unless Z or D is required</td></tr>
+<tr><td>X/Z/U*</td><td>X unless Z or U is required</td></tr>
+</tbody>
+</table>
+<table label="E.1-1" xml:id="table_E.1-1">
+<caption>Application Level Confidentiality Profile Attributes</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Retd. (from <olink targetdoc="PS3.6"/>)</th><th>In Std. Comp. IOD (from <olink targetdoc="PS3.3"/>)</th><th>Basic Prof.</th><th>Rtn. Safe Priv. Opt.</th><th>Rtn. UIDs Opt.</th><th>Rtn. Dev. Id. Opt.</th><th>Rtn. Inst. Id. Opt.</th><th>Rtn. Pat. Chars. Opt.</th><th>Rtn. Long. Full Dates Opt.</th><th>Rtn. Long. Modif. Dates Opt.</th><th>Clean Desc. Opt.</th><th>Clean Struct. Cont. Opt.</th><th>Clean Graph. Opt.</th></tr></thead>
+<tbody>
+<tr><td>Patient's Name</td><td>(0010,0010)</td><td>N</td><td>Y</td><td>Z</td><td/><td/><td/><td/><td/><td/><td/><td/><td/><td/></tr>
+<tr><td>Patient ID</td><td>(0010,0020)</td><td>N</td><td>Y</td><td>Z</td><td/><td/><td/><td/><td/><td/><td/><td/><td/><td/></tr>
+</tbody>
+</table>
+<table label="E.3.4-1" xml:id="table_E.3.4-1">
+<caption>Application Level Confidentiality Profile Clean Structured Content Option Content Item Concept Name Codes</caption>
+<thead><tr><th>Code Meaning</th><th>Code Value</th><th>Coding Scheme Designator</th><th>Value Type</th><th>Retd. (from <olink targetdoc="PS3.16"/>)</th><th>In Std. Tpl. (from <olink targetdoc="PS3.16"/>)</th><th>Basic Prof.</th><th>Rtn. Long. Full Dates Opt.</th></tr></thead>
+<tbody>
+<tr><td>Person Observer Name</td><td>121008</td><td>DCM</td><td>PNAME</td><td>N</td><td>Y</td><td>D</td><td/></tr>
+</tbody>
+</table>
+<table label="E.3.10-1" xml:id="table_E.3.10-1">
+<caption>Safe Private Attributes</caption>
+<thead><tr><th>Data Element</th><th>Private Creator</th><th>VR</th><th>VM</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>(0009,xx01)</td><td>ACME 1.0</td><td>DS</td><td>1</td><td>Table Height</td></tr>
+<tr><td>(0009,xx02)</td><td>ACME 1.0</td><td>CS</td><td>1</td><td>Scan Mode</td></tr>
+</tbody>
+</table>
+</book>

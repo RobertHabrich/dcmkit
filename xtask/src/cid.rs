@@ -26,6 +26,7 @@ use roxmltree::{Document, Node};
 
 use crate::codegen::constant_name;
 use crate::deid::{Finding, FindingKind, Row, cell_text, header, quote, render_findings, rows};
+use crate::standard::diff::Record;
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 /// The context groups generated, by CID number, ascending.
@@ -64,6 +65,33 @@ pub(crate) fn render(edition_dir: &Path, edition: &str) -> Result<Output, String
         report,
         summary,
     })
+}
+
+/// The context groups of [`CIDS`] as `standard diff` compares them, read as [`render`] reads
+/// them: per group its name, keyword, type, version and UID, then a record per code, a child of
+/// the group's.
+pub(crate) fn records(edition_dir: &Path, edition: &str) -> Result<Vec<Record>, String> {
+    let mut out = Vec::new();
+    for group in read_groups(edition_dir, edition)? {
+        let key = format!("CID {}", group.cid);
+        out.push(
+            Record::new(&key, format!("{key} {}", group.name))
+                .field("name", &group.name)
+                .field("keyword", &group.keyword)
+                .field("type", group.group_type)
+                .field("version", &group.version)
+                .field("UID", &group.uid),
+        );
+        for code in &group.codes {
+            let child = format!("{key} › ({}, {})", code.scheme, code.value);
+            out.push(
+                Record::new(&child, format!("{child} {}", code.meaning))
+                    .parent(&key)
+                    .field("meaning", &code.meaning),
+            );
+        }
+    }
+    Ok(out)
 }
 
 /// Reads the groups of [`CIDS`] from `part16.xml` of `edition_dir`.

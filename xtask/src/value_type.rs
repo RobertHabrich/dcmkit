@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 use roxmltree::{Document, Node};
 
 use crate::deid::{header, rows};
+use crate::standard::diff::Record;
 
 /// PS3.3 Table C.17.3-7, the Value Type definitions.
 const TABLE: &str = "table_C.17.3-7";
@@ -53,6 +54,15 @@ struct ValueType {
 /// `value_types.rs`, from PS3.3 (`doc`, already checked to be of `edition`).
 pub(crate) fn render(doc: &Document<'_>, edition: &str) -> Result<String, String> {
     Ok(render_types(edition, &read(find(doc)?)?))
+}
+
+/// The Value Types of PS3.3 (`doc`) as `standard diff` compares them: one record per row of
+/// Table C.17.3-7, read as [`render`] reads it, with its description.
+pub(crate) fn records(doc: &Document<'_>) -> Result<Vec<Record>, String> {
+    Ok(read(find(doc)?)?
+        .into_iter()
+        .map(|t| Record::new(&t.code, &t.code).field("description", t.description))
+        .collect())
 }
 
 fn find<'a, 'input>(doc: &'a Document<'input>) -> Result<Node<'a, 'input>, String> {

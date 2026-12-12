@@ -4,6 +4,8 @@
 //!
 //! Commands:
 //! - `fetch <edition>` — vendor one edition (`fetch.rs`).
+//! - `diff <old-dir> <new-dir>` — summarize what changed between two vendored editions, in the
+//!   tables `codegen` reads (`diff.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,15 +13,18 @@ use std::process::ExitCode;
 
 use roxmltree::Document;
 
+pub(crate) mod diff;
 mod fetch;
 
-const USAGE: &str = "usage: cargo xtask standard fetch <edition>  (e.g. 2026c)";
+const USAGE: &str = "usage: cargo xtask standard fetch <edition>  (e.g. 2026c)\n       \
+                     cargo xtask standard diff <old-dir> <new-dir>  (e.g. standard/2026c)";
 
 /// Runs `cargo xtask standard` with the arguments after `standard`.
 pub(crate) fn run(root: &Path, args: &[String]) -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["fetch", edition] => fetch::run(root, edition),
+        ["diff", old, new] => diff::run(old, new),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::FAILURE

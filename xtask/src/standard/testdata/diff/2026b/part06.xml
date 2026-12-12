@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixture of `cargo xtask standard diff` (xtask/src/standard/diff.rs): the least of PS3.6
+     the generators read, not the standard's text. -->
+<book xmlns="http://docbook.org/ns/docbook">
+<title>PS3.6</title>
+<subtitle>DICOM PS3.6 2026b - Data Dictionary</subtitle>
+<table label="6-1" xml:id="table_6-1">
+<caption>Registry of DICOM Data Elements</caption>
+<thead><tr><th>Tag</th><th>Name</th><th>Keyword</th><th>VR</th><th>VM</th><th/></tr></thead>
+<tbody>
+<tr><td>(0008,0016)</td><td>SOP Class UID</td><td>SOPClassUID</td><td>UI</td><td>1</td><td/></tr>
+<tr><td>(0010,0010)</td><td>Patient's Name</td><td>PatientName</td><td>PN</td><td>1</td><td/></tr>
+<tr><td>(0010,0020)</td><td>Patient ID</td><td>PatientID</td><td>ZZ</td><td>1</td><td/></tr>
+<tr><td>(0010,0021)</td><td>Issuer of Patient ID</td><td>IssuerOfPatientID</td><td>LO</td><td>1</td><td/></tr>
+<tr><td>(0010,0040)</td><td>Patient's Sex</td><td>PatientSex</td><td>CS</td><td>1</td><td/></tr>
+<tr><td>(0012,0010)</td><td>Clinical Trial Sponsor Name</td><td>ClinicalTrialSponsorName</td><td>LO</td><td>1</td><td/></tr>
+</tbody>
+</table>
+<table label="7-1" xml:id="table_7-1">
+<caption>Registry of DICOM File Meta Elements</caption>
+<thead><tr><th>Tag</th><th>Name</th><th>Keyword</th><th>VR</th><th>VM</th><th/></tr></thead>
+<tbody>
+<tr><td>(0002,0010)</td><td>Transfer Syntax UID</td><td>TransferSyntaxUID</td><td>UI</td><td>1</td><td/></tr>
+</tbody>
+</table>
+<table label="8-1" xml:id="table_8-1">
+<caption>Registry of DICOM Directory Structuring Elements</caption>
+<thead><tr><th>Tag</th><th>Name</th><th>Keyword</th><th>VR</th><th>VM</th><th/></tr></thead>
+<tbody>
+<tr><td>(0004,1430)</td><td>Directory Record Type</td><td>DirectoryRecordType</td><td>CS</td><td>1</td><td/></tr>
+</tbody>
+</table>
+<table label="9-1" xml:id="table_9-1">
+<caption>Registry of DICOM Dynamic RTP Payload Elements</caption>
+<thead><tr><th>Tag</th><th>Name</th><th>Keyword</th><th>VR</th><th>VM</th><th/></tr></thead>
+<tbody>
+<tr><td>(0006,0001)</td><td>Current Frame Functional Groups Sequence</td><td>CurrentFrameFunctionalGroupsSequence</td><td>SQ</td><td>1</td><td/></tr>
+</tbody>
+</table>
+<table label="A-1" xml:id="table_A-1">
+<caption>UID Values</caption>
+<thead><tr><th>UID Value</th><th>UID Name</th><th>UID Keyword</th><th>UID Type</th><th>Part</th></tr></thead>
+<tbody>
+<tr><td>1.2.840.10008.1.2</td><td>Implicit VR Little Endian: Default Transfer Syntax for DICOM</td><td>ImplicitVRLittleEndian</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.4.999</td><td>Made-up Lossless Transfer Syntax</td><td>MadeUpLossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.5.1.4.1.1.2</td><td>CT Image Storage</td><td>CTImageStorage</td><td>SOP Class</td><td>PS3.4</td></tr>
+</tbody>
+</table>
+</book>
