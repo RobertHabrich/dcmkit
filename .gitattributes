@@ -12,3 +12,5 @@ crates/dcmkit-deid/src/generated/* linguist-generated
 crates/dcmkit-parser/tests/golden/* text eol=lf
 # Generated tables are compared byte for byte by `codegen --check` and its test: LF everywhere.
 crates/*/src/generated/* text eol=lf
+# Run by bash on the runners and in Git Bash: LF on every platform.
+*.sh text eol=lf

@@ -20,6 +20,12 @@ under the policy of [ADR 0004](../docs/decisions/0004-standard-editions.md).
 Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI). `.gitattributes` marks the
 vendored files `-text`, so that git never converts their line endings.
 
+A new edition is noticed by `.github/workflows/edition.yml`: monthly, and on demand, it compares
+the edition that `https://dicom.nema.org/medical/dicom/current/` serves with
+`dcmkit_dictionary::EDITION`, and opens the issue "Bump the standard to <edition>" if the former is
+newer and no issue of that title exists. `.github/scripts/check-edition.sh --dry-run` shows locally
+what it would do.
+
 ## Unicode mapping files (`standard/unicode-mappings/`)
 Not the DICOM standard, but the same idea: the Unicode Consortium's byte-to-code-point mapping
 tables for the repertoires that Specific Character Set (0008,0005) can name: the single-byte ones

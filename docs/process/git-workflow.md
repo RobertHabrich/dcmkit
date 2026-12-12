@@ -91,6 +91,9 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
   the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
   merge then also waits for it.
+- A **new edition of the standard** is looked for monthly and on demand
+  (`.github/workflows/edition.yml`), which opens the issue "Bump the standard to <edition>"
+  ([ADR 0004](../decisions/0004-standard-editions.md)).
 - Every push to `main` publishes the user guide and the API docs on GitHub Pages
   (`.github/workflows/pages.yml`, https://roberthabrich.github.io/dcmkit/); a PR's `check` job
   builds both the same way, so a PR that breaks them fails before it merges.
