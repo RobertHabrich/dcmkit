@@ -24,6 +24,10 @@
 //! prints, one line per element; [`json::Json`] encodes a data set as the DICOM JSON Model
 //! (PS3.18 Annex F), the stable machine-readable form, and [`json::JsonDecoder`] decodes it back.
 //!
+//! [`TagPath`] names where something is in a data set's tree of sequences and items, as the
+//! parser's diagnostics and the validator's findings report it, written as DCMTK writes paths:
+//! `(0040,A730)[2].(0008,0100)`. [`Dataset::get_path`] looks up the data element one names.
+//!
 //! [`dicomdir::Directory`] is the directory of a DICOMDIR as a tree of records, built by following
 //! the offsets that link them (PS3.3 Annex F), with a diagnostic for each link that does not
 //! resolve and each record no link reaches; it uses the position the reader records for each
@@ -83,6 +87,7 @@ mod number;
 mod numeric;
 mod person_name;
 mod private_definitions;
+mod tag_path;
 mod text;
 
 pub use builder::DatasetBuilder;
@@ -105,4 +110,5 @@ pub use person_name::{NameComponents, PersonName};
 pub use private_definitions::{
     InBandPrivateDictionary, ItemCount, PrivateDefinitionError, PrivateDefinitionProblem,
 };
+pub use tag_path::{PathStep, TagPath};
 pub use text::{TextError, split_values, trim_padding};

@@ -513,7 +513,7 @@ impl<'a> Json<'a> {
     /// `uri` is called for each non-empty element of a VR §F.2.2 allows a `BulkDataURI` for —
     /// DS, FL, FD, IS, LT, OB, OD, OF, OL, OV, OW, SL, SS, ST, SV, UC, UL, UN, US, UT and UV —
     /// with the path to the item that holds it and the element. The path is the enclosing
-    /// `(sequence tag, item index)` steps, outermost first, as [`Dataset::get_path`] takes them;
+    /// `(sequence tag, item index)` steps, outermost first, as [`Dataset::path_mut`] takes them;
     /// it is empty at the top level. `Some(uri)` encodes the element as that `BulkDataURI`,
     /// `None` encodes its value inline as usual: `InlineBinary` for OB, OD, OF, OL, OV, OW and
     /// UN, `Value` for the others.

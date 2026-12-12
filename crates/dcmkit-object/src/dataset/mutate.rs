@@ -124,7 +124,7 @@ impl<'a> Dataset<'a> {
     /// use dcmkit_dictionary::tags::{
     ///     PATIENT_ID, REFERENCED_INSTANCE_SEQUENCE, REFERENCED_SERIES_SEQUENCE,
     /// };
-    /// use dcmkit_object::Dataset;
+    /// use dcmkit_object::{Dataset, TagPath};
     ///
     /// let mut set = Dataset::new();
     /// set.push_item(REFERENCED_SERIES_SEQUENCE, Dataset::new())?
@@ -132,7 +132,7 @@ impl<'a> Dataset<'a> {
     ///
     /// let path = [(REFERENCED_SERIES_SEQUENCE, 0), (REFERENCED_INSTANCE_SEQUENCE, 0)];
     /// set.path_mut(&path).expect("there").set_str(PATIENT_ID, "1234")?;
-    /// assert!(set.get_path(&path, PATIENT_ID).is_some());
+    /// assert!(set.get_path(&TagPath::from_element_path(&path, PATIENT_ID)).is_some());
     /// # Ok::<(), dcmkit_object::SetError>(())
     /// ```
     pub fn path_mut(&mut self, path: &[(Tag, usize)]) -> Option<&mut Dataset<'a>> {
@@ -713,6 +713,7 @@ mod tests {
     use crate::element::{DataElement, Value};
     use crate::encode::{SetError, TEXT_VRS};
     use crate::person_name::PersonName;
+    use crate::tag_path::TagPath;
     use crate::text::TextError;
     use dcmkit_core::{Tag, Vr};
     use dcmkit_dictionary::tags;
@@ -1302,7 +1303,10 @@ mod tests {
             .unwrap()
             .set_str(tags::PATIENT_ID, "x")
             .unwrap();
-        assert!(set.get_path(&path, tags::PATIENT_ID).is_some());
+        assert!(
+            set.get_path(&TagPath::from_element_path(&path, tags::PATIENT_ID))
+                .is_some()
+        );
         assert!(set.path_mut(&[(SEQUENCE, 1)]).is_none());
         assert!(set.path_mut(&[(SEQUENCE, 0), (NESTED, 1)]).is_none());
         assert!(set.path_mut(&[(tags::ROWS, 0)]).is_none());

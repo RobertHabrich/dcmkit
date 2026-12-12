@@ -965,7 +965,7 @@ mod tests {
         ByteOrder, ConformanceWarning, DecodeError, RawElement, TransferSyntax, WarningKind,
         encode_element,
     };
-    use dcmkit_object::{DataElement, SpecificCharacterSet, Value};
+    use dcmkit_object::{DataElement, SpecificCharacterSet, TagPath, Value};
     use proptest::prelude::*;
     use std::borrow::Cow;
 
@@ -1650,13 +1650,19 @@ mod tests {
         );
         let nested = be_file
             .dataset
-            .get_path(&[(tags::REFERENCED_IMAGE_SEQUENCE, 0)], tags::COLUMNS)
+            .get_path(&TagPath::from_element_path(
+                &[(tags::REFERENCED_IMAGE_SEQUENCE, 0)],
+                tags::COLUMNS,
+            ))
             .and_then(|e| e.value_bytes())
             .map(|b| u16::from_le_bytes([b[0], b[1]]));
         assert_eq!(nested, Some(256), "swapped inside a big-endian item");
         let un_nested = be_file
             .dataset
-            .get_path(&[(Tag::new(0x0009, 0x1010), 0)], tags::ROWS)
+            .get_path(&TagPath::from_element_path(
+                &[(Tag::new(0x0009, 0x1010), 0)],
+                tags::ROWS,
+            ))
             .and_then(|e| e.value_bytes())
             .map(|b| u16::from_le_bytes([b[0], b[1]]));
         assert_eq!(
@@ -1795,7 +1801,7 @@ mod tests {
 
             let value = |path: &[(Tag, usize)]| {
                 file.dataset
-                    .get_path(path, uid)
+                    .get_path(&TagPath::from_element_path(path, uid))
                     .and_then(|e| e.value_bytes())
                     .map(<[u8]>::to_vec)
             };
@@ -1826,7 +1832,10 @@ mod tests {
         assert_eq!(element.vr, Vr::Un);
         let name = file
             .dataset
-            .get_path(&[(private, 0)], tags::PATIENT_NAME)
+            .get_path(&TagPath::from_element_path(
+                &[(private, 0)],
+                tags::PATIENT_NAME,
+            ))
             .expect("nested element");
         assert_eq!(name.vr, Vr::Pn, "resolved from the dictionary");
         assert_eq!(name.value_bytes(), Some(&b"DOE "[..]));

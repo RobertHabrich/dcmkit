@@ -5,8 +5,8 @@ use proptest::prelude::*;
 use super::super::{Json, JsonError, Reason, write_decimal};
 use super::{DecodeError, JsonDecoder, JsonKind, Malformed, SyntaxError};
 use crate::{
-    DataElement, Dataset, EncapsulatedPixelData, SpecificCharacterSet, Value, parse_decimal_string,
-    parse_integer_string,
+    DataElement, Dataset, EncapsulatedPixelData, SpecificCharacterSet, TagPath, Value,
+    parse_decimal_string, parse_integer_string,
 };
 
 fn decode(text: &str) -> Dataset<'static> {
@@ -877,7 +877,10 @@ fn bulk_data_uris_are_resolved_with_the_item_path() {
         ]
     );
     let lut = set
-        .get_path(&[(tags::VOILUT_SEQUENCE, 1)], tags::LUT_DATA)
+        .get_path(&TagPath::from_element_path(
+            &[(tags::VOILUT_SEQUENCE, 1)],
+            tags::LUT_DATA,
+        ))
         .unwrap();
     assert_eq!(lut.value_bytes(), Some(&[1, 0, 2, 0][..]));
     assert_eq!(
@@ -1089,10 +1092,10 @@ fn the_vr_may_come_after_the_value() {
         r#"{"00081140":{"Value":[{"00081155":{"Value":["1.2"],"vr":"UI"}}],"vr":"SQ"},"00280010":{"Value":[2],"vr":"US"}}"#,
     );
     assert_eq!(
-        set.get_path(
+        set.get_path(&TagPath::from_element_path(
             &[(tags::REFERENCED_IMAGE_SEQUENCE, 0)],
             tags::REFERENCED_SOP_INSTANCE_UID
-        )
+        ))
         .and_then(DataElement::value_bytes),
         Some(&b"1.2\0"[..])
     );
@@ -1598,7 +1601,10 @@ fn sequences_nest_at_most_max_depth_deep() {
     // Covers: REQ-OBJ-0015
     let set = decode(&nested(JsonDecoder::MAX_DEPTH));
     let path = vec![(tags::REFERENCED_IMAGE_SEQUENCE, 0); JsonDecoder::MAX_DEPTH];
-    assert!(set.get_path(&path, tags::PATIENT_NAME).is_some());
+    assert!(
+        set.get_path(&TagPath::from_element_path(&path, tags::PATIENT_NAME))
+            .is_some()
+    );
 
     let (path, tag, reason) = invalid(&nested(JsonDecoder::MAX_DEPTH + 1));
     assert_eq!(path.len(), JsonDecoder::MAX_DEPTH);

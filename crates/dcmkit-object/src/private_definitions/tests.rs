@@ -2,7 +2,7 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{PrivateDictionary, Vm, tags};
 
 use super::{InBandPrivateDictionary, ItemCount, PrivateDefinitionError, item_count, multiplicity};
-use crate::{DataElement, Dataset};
+use crate::{DataElement, Dataset, TagPath};
 
 /// A definition of offset `element`, of VR `vr` and the VM values `vm`, keyword `Kw{element}`.
 fn definition(element: u16, vr: &str, vm: &[u32]) -> Dataset<'static> {
@@ -271,8 +271,8 @@ fn a_problem_names_its_attribute() {
     );
     assert_eq!(
         problem.path(),
-        (
-            vec![
+        TagPath::from_element_path(
+            &[
                 (tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 0),
                 (tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, 1),
             ],
@@ -287,8 +287,8 @@ fn a_problem_names_its_attribute() {
     assert_eq!(group.tag(), tags::PRIVATE_GROUP_REFERENCE);
     assert_eq!(
         group.path(),
-        (
-            vec![(tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 1)],
+        TagPath::from_element_path(
+            &[(tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 1)],
             tags::PRIVATE_GROUP_REFERENCE
         )
     );
@@ -422,7 +422,7 @@ fn identical_definitions_are_one_and_differing_ones_none() {
         problem.error.to_string(),
         "element 02 in group 0009 of the block's Private Creator Reference (0008,0302) is \
          defined with another VR, VM, number of items or keyword in \
-         (0008,0300)[0]/(0008,0310)[2]"
+         (0008,0300)[0].(0008,0310)[2]"
     );
     assert!(dictionary.get("ACME", 0x0009, 0x01).is_some(), "identical");
     assert!(
@@ -723,8 +723,8 @@ fn a_bad_number_of_items_is_a_problem_that_keeps_the_definition() {
     }
     assert_eq!(
         dictionary.problems()[0].path(),
-        (
-            vec![
+        TagPath::from_element_path(
+            &[
                 (tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE, 0),
                 (tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, 0),
             ],

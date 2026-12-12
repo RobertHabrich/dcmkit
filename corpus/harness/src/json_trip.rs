@@ -36,7 +36,7 @@ use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_object::json::{DecodeError, Json, JsonDecoder, JsonError, Reason};
 use dcmkit_object::{
-    DataElement, Dataset, Value, parse_decimal_string, parse_integer_string, split_values,
+    DataElement, Dataset, TagPath, Value, parse_decimal_string, parse_integer_string, split_values,
 };
 
 /// What the trip of one data set came to.
@@ -199,8 +199,8 @@ fn default_mode(set: &Dataset<'_>, inline: &[At], exempt: &[At]) -> Vec<String> 
             .map(|problem| problem.replacen("DICOM JSON:", "DICOM JSON (default):", 1)),
     );
     for (path, tag) in inline {
-        let (Some(original), Some(back)) = (set.get_path(path, *tag), decoded.get_path(path, *tag))
-        else {
+        let at = TagPath::from_element_path(path, *tag);
+        let (Some(original), Some(back)) = (set.get_path(&at), decoded.get_path(&at)) else {
             // The comparison has reported the missing tag.
             continue;
         };

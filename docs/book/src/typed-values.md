@@ -7,11 +7,11 @@ only when asked. Standard tags are named by the constants of `dcmkit::dictionary
 ## Finding an element
 
 `get` finds an element of the data set, `item` an item of a sequence, and `get_path` an element
-inside nested items:
+inside nested items, by its `TagPath` (written `(0008,1140)[0].(0008,1155)`):
 
 ```rust
 # use dcmkit::dictionary::tags;
-# use dcmkit::object::Dataset;
+# use dcmkit::object::{Dataset, PathStep, TagPath};
 # let mut dataset = Dataset::new();
 # dataset.set_str(tags::PATIENT_ID, "12345")?;
 # dataset
@@ -19,10 +19,10 @@ inside nested items:
 #     .set_uid(tags::REFERENCED_SOP_INSTANCE_UID, "1.2.3.4")?;
 let id = dataset.get(tags::PATIENT_ID);
 let first_image = dataset.item(tags::REFERENCED_IMAGE_SEQUENCE, 0);
-let uid = dataset.get_path(
-    &[(tags::REFERENCED_IMAGE_SEQUENCE, 0)],
-    tags::REFERENCED_SOP_INSTANCE_UID,
-);
+let uid = dataset.get_path(&TagPath::new(vec![
+    PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+    PathStep::element(tags::REFERENCED_SOP_INSTANCE_UID),
+]));
 assert!(id.is_some() && first_image.is_some() && uid.is_some());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

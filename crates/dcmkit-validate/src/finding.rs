@@ -746,7 +746,7 @@ impl TagPath {
     #[must_use]
     pub fn get<'d, 'a>(&self, dataset: &'d Dataset<'a>) -> Option<&'d DataElement<'a>> {
         let (items, tag) = self.element_path()?;
-        dataset.get_path(&items, tag)
+        dataset.get_path(&dcmkit_object::TagPath::from_element_path(&items, tag))
     }
 }
 
