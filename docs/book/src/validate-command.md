@@ -85,8 +85,10 @@ Private data elements (PS3.5 §7.8) are not in the standard's dictionary, so the
 checked only where a private dictionary describes them: one given with `--private-dictionary`, or
 the file's own description of them (below). `--private-dictionary FILE` reads a private
 dictionary, and the VR and VM of the private data elements it describes are then checked as those
-of standard ones are, with the rules `V0201` to `V0204` (see [Validation](validation.md)). Each
-element is found through the Private Creator that reserves its block (PS3.5 §7.8.1).
+of standard ones are (see [Validation](validation.md)), but that a VR or VM mismatch against it
+is a `V0209` warning, not an error: such a dictionary is a third party's description of what some
+products write, no part of the standard. Each element is found through the Private Creator that
+reserves its block (PS3.5 §7.8.1).
 
 The file is in DCMTK's data dictionary format, the `.dic` files of that toolkit, an interchange
 format rather than the standard's: a line per element of tab-separated fields Tag, VR, Name, VM
@@ -118,7 +120,8 @@ Element Characteristics Sequence (0008,0300) for that (PS3.3 §C.12.1.1.7), an i
 named by its group and Private Creator, with a definition per element of its VR, VM, keyword and
 name, and, for a sequence, its number of items. The command reads it, and checks the private
 data elements it describes, at any depth of the data set, as those of a `--private-dictionary`
-file are, and the number of items of a private sequence against its definition's Private Data
+file are, but that a mismatch is an error, `V0201` to `V0203`, the description being the file's
+own statement; and the number of items of a private sequence against its definition's Private Data
 Element Number of Items (0008,030B) (PS3.3 §C.12.1.1.7.2), as `V0207`, an error. Where both
 describe an element, the `--private-dictionary` entry wins, as a whole, and the number of items,
 which a `.dic` file does not give, is not checked. Private Data Element (0008,0308) is read as the

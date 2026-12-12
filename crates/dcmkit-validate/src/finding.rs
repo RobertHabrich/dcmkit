@@ -279,12 +279,14 @@ pub enum Rule {
     /// Length is UL (PS3.5 §7.2), a Private Creator LO (PS3.5 §7.8.1). UN
     /// counts as a mismatch only where §6.2.2 forbids it, for a Private Creator or an element of
     /// the File Meta Information (group 0002); elsewhere it is [`Rule::KnownTagAsUn`]. Of a
-    /// retired element, [`Rule::RetiredMismatch`].
+    /// retired element, [`Rule::RetiredMismatch`]; of a private element against an entry of the
+    /// private dictionary the caller gives, [`Rule::PrivateDictionaryMismatch`].
     VrMismatch = 201,
     /// A data element has a number of values outside the Value Multiplicity the data dictionary
     /// gives its tag (PS3.5 §6.4; PS3.6 §6). An empty value is not checked: whether it may be
     /// empty is the business of the presence rules. Of a retired element,
-    /// [`Rule::RetiredMismatch`].
+    /// [`Rule::RetiredMismatch`]; of a private element against an entry of the private
+    /// dictionary the caller gives, [`Rule::PrivateDictionaryMismatch`].
     ///
     /// An element encoded with a VR its entry does not give ([`Rule::VrMismatch`]) is counted only
     /// where that VR counts values as the entry's does, both splitting text at backslashes (AE, AS,
@@ -298,7 +300,8 @@ pub enum Rule {
     /// a whole number of them, or that of an OD, OF, OL, OV or OW not a whole number of the
     /// 8-, 4- or 2-byte units it is a stream of (PS3.5 §6.2, Table 6.2-1). Also the value of an
     /// element encoded as UN ([`Rule::KnownTagAsUn`]) that is no whole number of values of the
-    /// binary VR its entry gives.
+    /// binary VR its entry gives, but for an entry of the private dictionary the caller gives:
+    /// that is a [`Rule::PrivateDictionaryMismatch`].
     LengthNotMultiple = 203,
     /// A data element whose tag the data dictionary knows is encoded with VR UN, which PS3.5
     /// §6.2.2 allows for a VR that was unknown where the element was last encoded in Implicit
@@ -306,8 +309,10 @@ pub enum Rule {
     /// in Implicit VR Little Endian whatever the transfer syntax (§6.2.2), and is read as a value
     /// of the VR the entry gives where its VRs all count values alike: a binary value that is no
     /// whole number of values is a [`Rule::LengthNotMultiple`], a number of values outside the
-    /// entry's VM a [`Rule::VmMismatch`]. Under an entry of VRs that count otherwise, such as "US
-    /// or OW", or of one value whatever the length, such as SQ or LT, it is not checked further.
+    /// entry's VM a [`Rule::VmMismatch`] (each a [`Rule::PrivateDictionaryMismatch`] for an entry
+    /// of the private dictionary the caller gives). Under an entry of VRs that count otherwise,
+    /// such as "US or OW", or of one value whatever the length, such as SQ or LT, it is not
+    /// checked further.
     /// A private data element counts as known when the
     /// [private dictionary](crate::ValidateOptions::private_dictionary) gives it VRs, and is
     /// reported only when the [transfer syntax](crate::ValidateOptions::transfer_syntax) is known
@@ -381,6 +386,23 @@ pub enum Rule {
     /// before it ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)),
     /// nothing is selected. The message gives the clause and the value that selects.
     VrNotSelected = 208,
+    /// A private data element is encoded with a VR, or has a number of values, other than the
+    /// entry of the [private dictionary](crate::ValidateOptions::private_dictionary) the caller
+    /// gives: what [`Rule::VrMismatch`] and [`Rule::VmMismatch`] would report against that entry,
+    /// and a [`Rule::LengthNotMultiple`] where the values are counted by the entry's VR, not by
+    /// the VR the element is encoded with (an element encoded as UN, or read as UN under
+    /// Implicit VR). The message names the VR, VM or value size the dictionary gives.
+    ///
+    /// A warning: PS3.5 §7.8.1 leaves the meaning of a private data element to the implementer
+    /// that reserved its block, and a dictionary the caller gives is no part of the standard,
+    /// but a third party's description of what some versions of some products write, which the
+    /// file need not follow. That such a mismatch is a warning is this validator's policy, not
+    /// the standard's. A mismatch against the data set's own Private Data Element
+    /// Characteristics Sequence (0008,0300), the implementer's statement in the file, stays
+    /// [`Rule::VrMismatch`], [`Rule::VmMismatch`] or [`Rule::LengthNotMultiple`]; a binary value
+    /// of the encoded VR that is no whole number of values stays [`Rule::LengthNotMultiple`]
+    /// whatever the dictionary.
+    PrivateDictionaryMismatch = 209,
 
     /// A value is longer than its VR allows (PS3.5 §6.2, Table 6.2-1): in bytes, AE 16, AS 4,
     /// CS 16, DA 8, DS 16, DT 26, IS 12, TM 14, UI 64; in characters, decoded under the
@@ -461,6 +483,7 @@ impl Rule {
         Self::UnusablePrivateDefinition,
         Self::ItemCountMismatch,
         Self::VrNotSelected,
+        Self::PrivateDictionaryMismatch,
         Self::ValueTooLong,
         Self::InvalidCharacter,
         Self::MalformedValue,
@@ -517,6 +540,7 @@ impl Rule {
             Self::UnusablePrivateDefinition => "PS3.3 §C.12.1.1.7",
             Self::ItemCountMismatch => "PS3.3 §C.12.1.1.7.2",
             Self::VrNotSelected => "PS3.5 Annex A, §8.3; PS3.3 Annex C",
+            Self::PrivateDictionaryMismatch => "PS3.5 §7.8.1, §6.2, §6.4",
             Self::InvalidCharacter => "PS3.5 §6.2, §6.1.2",
             Self::MalformedValue => "PS3.5 §6.2, §9.1",
             Self::ValueNotChecked => "PS3.5 §6.1.2",
@@ -556,6 +580,7 @@ impl Rule {
             Self::UnusablePrivateDefinition => Severity::Error,
             Self::ItemCountMismatch => Severity::Error,
             Self::VrNotSelected => Severity::Error,
+            Self::PrivateDictionaryMismatch => Severity::Warning,
             Self::ValueTooLong => Severity::Error,
             Self::InvalidCharacter => Severity::Error,
             Self::MalformedValue => Severity::Error,
@@ -820,6 +845,7 @@ mod tests {
             (Rule::UnusablePrivateDefinition, 206),
             (Rule::ItemCountMismatch, 207),
             (Rule::VrNotSelected, 208),
+            (Rule::PrivateDictionaryMismatch, 209),
             (Rule::ValueTooLong, 301),
             (Rule::InvalidCharacter, 302),
             (Rule::MalformedValue, 303),

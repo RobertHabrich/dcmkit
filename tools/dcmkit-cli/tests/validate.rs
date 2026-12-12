@@ -649,11 +649,18 @@ fn a_private_dictionary_checks_the_private_elements_it_describes() {
         acme.as_os_str(),
         path.as_os_str(),
     ]);
-    assert_eq!(with.status.code(), Some(1), "{with:?}");
+    // A mismatch against a given dictionary is a warning (V0209, ADR 0005): exit status 0.
+    assert_eq!(with.status.code(), Some(0), "{with:?}");
     assert!(with.stderr.is_empty(), "{}", text(&with.stderr));
     let stdout = text(&with.stdout);
-    assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");
-    assert!(stdout.contains("\n  V0202 error (0009,1002): "), "{stdout}");
+    assert!(
+        stdout.contains("\n  V0209 warning (0009,1001): "),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("\n  V0209 warning (0009,1002): "),
+        "{stdout}"
+    );
     assert!(stdout.contains("AcmeCount"), "{stdout}");
 }
 
@@ -680,7 +687,7 @@ fn private_dictionaries_are_merged_in_order_the_later_winning() {
         fix.as_os_str(),
         path.as_os_str(),
     ]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
     let json: Value = serde_json::from_str(&text(&output.stdout)).expect("JSON");
     let private: Vec<(&str, &str)> = json[0]["report"]["findings"]
         .as_array()
@@ -698,12 +705,15 @@ fn private_dictionaries_are_merged_in_order_the_later_winning() {
             )
         })
         .collect();
-    assert_eq!(private, [("V0202", "(0009,1002)")]);
+    assert_eq!(private, [("V0209", "(0009,1002)")]);
 
     // In the other order, the SS of the first file loses to the US of the second.
     let output = validate(&[fix_option.as_ref(), acme_option.as_ref(), path.as_os_str()]);
     let stdout = text(&output.stdout);
-    assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");
+    assert!(
+        stdout.contains("\n  V0209 warning (0009,1001): "),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -845,6 +855,7 @@ fn a_files_own_private_definitions_are_read_unless_turned_off() {
     ]);
     let stdout = text(&given.stdout);
     assert!(!stdout.contains("V0201"), "{stdout}");
+    assert!(!stdout.contains("V0209"), "{stdout}");
     assert!(stdout.contains("V0206"), "{stdout}");
 
     let without = validate(&["--no-in-band-private-dictionary".as_ref(), path.as_os_str()]);
@@ -861,11 +872,14 @@ fn a_files_own_private_definitions_are_read_unless_turned_off() {
         acme.as_os_str(),
         path.as_os_str(),
     ]);
-    assert_eq!(only_given.status.code(), Some(1), "{only_given:?}");
+    assert_eq!(only_given.status.code(), Some(0), "{only_given:?}");
     let stdout = text(&only_given.stdout);
-    assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");
     assert!(
-        stdout.contains("the private dictionary gives US"),
+        stdout.contains("\n  V0209 warning (0009,1001): "),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("the given private dictionary gives US"),
         "{stdout}"
     );
     assert!(!stdout.contains("V0206"), "{stdout}");

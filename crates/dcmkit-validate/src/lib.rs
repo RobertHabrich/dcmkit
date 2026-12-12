@@ -87,6 +87,10 @@
 //! [`dcmkit_object::InBandPrivateDictionary`] unless
 //! `ValidateOptions::with_in_band_private_dictionary(false)` turns that off. The given dictionary
 //! wins: an element is looked up in the data set's own only where the given one has no entry. A
+//! VR or VM mismatch against an entry of the given dictionary is a
+//! [`Rule::PrivateDictionaryMismatch`], a warning, by the validator's policy: such a dictionary
+//! is a third party's description of what some products write, no part of the standard (PS3.5
+//! §7.8.1); one against the data set's own definitions is an error, as for a standard element. A
 //! definition of (0008,0300) the standard does not allow is reported as
 //! [`Rule::UnusablePrivateDefinition`], an error, and not used. The Private Data Element Number
 //! of Items (0008,030B) of a sequence's definition there is checked too, at any depth, against the

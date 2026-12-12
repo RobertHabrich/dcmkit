@@ -441,20 +441,22 @@ items included, against the data dictionary of PS3.6, whatever the IOD lists:
 
 | Rule | Severity | What |
 |------|----------|------|
-| `V0201` | `Error` | the encoded VR is none the dictionary gives; of "US or SS", "OB or OW" and the like any one is accepted here (but see `V0208`) |
-| `V0202` | `Error` | the number of values is outside the dictionary's VM, such as one value of Image Type (0008,0008), VM 2-n. Beside a `V0201`, only where the encoded VR counts values as the dictionary's does (both text split at backslashes, or both binary of one value size, such as SS for US) and the counts under either agree; of a known tag encoded as UN, counted as a value of the dictionary's VR. The message then names the VR counted by |
-| `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US; also for a private data element no dictionary describes, whose encoded VR is AT, FD, FL, SL, SS, SV, UL, US or UV (explicit VR only: under Implicit VR it is UN, which is not checked); and of a known tag encoded as UN, by the size of one value of its dictionary VR |
-| `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows. Its value is in Implicit VR Little Endian whatever the transfer syntax (§6.2.2), so it is read as a value of the dictionary VR, where the entry's VRs all count values alike (not "US or OW", say), and checked by `V0203` and `V0202` |
+| `V0201` | `Error` | the encoded VR is none the dictionary gives; of "US or SS", "OB or OW" and the like any one is accepted here (but see `V0208`); against a private dictionary the caller gives, `V0209` |
+| `V0202` | `Error` | the number of values is outside the dictionary's VM, such as one value of Image Type (0008,0008), VM 2-n. Beside a `V0201`, only where the encoded VR counts values as the dictionary's does (both text split at backslashes, or both binary of one value size, such as SS for US) and the counts under either agree; of a known tag encoded as UN, counted as a value of the dictionary's VR. The message then names the VR counted by. Against a private dictionary the caller gives, `V0209` |
+| `V0203` | `Error` | a binary value is no whole number of values, such as 3 bytes of a US; also for a private data element no dictionary describes, whose encoded VR is AT, FD, FL, SL, SS, SV, UL, US or UV (explicit VR only: under Implicit VR it is UN, which is not checked); and of a known tag encoded as UN, by the size of one value of its dictionary VR (`V0209` where that is the entry of a private dictionary the caller gives) |
+| `V0204` | `Info` | a known tag is encoded as UN, which PS3.5 §6.2.2 allows. Its value is in Implicit VR Little Endian whatever the transfer syntax (§6.2.2), so it is read as a value of the dictionary VR, where the entry's VRs all count values alike (not "US or OW", say), and checked by `V0203` and `V0202` (`V0209` against a given private dictionary) |
 | `V0205` | `Warning` | the VR or the VM of a retired element differs from the dictionary's; it takes the place of `V0201` and `V0202` for them. PS3.6 §6 gives the VR and VM of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that to every retired element is a policy of the validator, not the standard's |
 | `V0206` | `Error` | a definition of the data set's Private Data Element Characteristics Sequence (0008,0300) that the standard does not allow (PS3.3 §C.12.1.1.7): a group that is not private, an element number above FF, an unknown VR, a value multiplicity of no form §C.12.1.1.7.1 gives, or a second definition of the same element that differs from the first in its VR, VM, keyword or, where both state one, number of items (one that differs in its name alone is no conflict, the first kept). It is not used. Also a Private Data Element Number of Items (0008,030B) that is wrong: absent or empty for a sequence, which Table C.12-1 requires it of; of more than two values, or a maximum other than 0 below the minimum (§C.12.1.1.7.2). The definition is then used without a number of items. One present in a definition of another VR, whose condition in the SOP Common Module (PS3.3 Table C.12-1) is then false, is a `V0108`, which the presence checks report |
 | `V0207` | `Error` | a private sequence has a number of items outside the Private Data Element Number of Items (0008,030B) of its definition in the data set's (0008,0300) (PS3.3 §C.12.1.1.7.2): one value, exactly that many items; two, the minimum and the maximum, 0 for no bound. Not checked where a given private dictionary describes the element, its entry winning whole |
 | `V0208` | `Error` | of an entry of several VRs, the encoded VR is not the one the standard selects by another attribute or by the encoding, where it says so in so many words: Pixel Data (7FE0,0010) is OB if encapsulated, as the top-level Pixel Data of an encapsulated transfer syntax always is (PS3.5 §A.4), and OW where Bits Allocated (0028,0100) is above 8 (§A.2); Waveform Data (5400,1010) is OB where Waveform Bits Allocated (5400,1004) is 8 and OW otherwise, and Channel Minimum and Maximum Value and Waveform Padding Value take its VR (PS3.5 §8.3); Pixel Representation (0028,0103) selects US (0) or SS (1) for Pixel Padding Value and Range Limit, Histogram First and Last Bin Value, Zero Velocity Pixel Value, Real World Value First and Last Value Mapped (SS for floating-point pixel data), and the LUT Descriptor (0028,3002) of a Modality LUT Sequence, or of the VOI LUT Sequence of a data set without a Modality LUT, rescaling or functional groups; a Presentation LUT's LUT Descriptor is US (PS3.3 Annex C). Each selecting attribute is taken from the nearest data set or item holding it; where it has no valid value, or the reading stopped before it and it may be unread, nothing is selected. So a standard element in the item of a private sequence is checked by that item's own attributes, such as the Pixel Data of GE's private icon (0009,1110): its vendor-compressed value is not encapsulated, so its Bits Allocated of 16 selects OW, and OB is reported. Palette Color LUT Descriptors and Smallest and Largest Pixel Values are not checked: PS3.3 states no rule that selects their VR. Only where the transfer syntax is known to be explicit VR, outside the items of a sequence encoded as UN |
+| `V0209` | `Warning` | a private data element's VR or VM differs from the entry of a private dictionary the caller gives; it takes the place of `V0201` and `V0202` for them, and of `V0203` where the values are counted by the entry's VR, the element being encoded as UN (a binary value of the encoded VR that is no whole number of values stays `V0203`). PS3.5 §7.8.1 leaves private data elements to the implementer that reserved their block, and such a dictionary is a third party's description of what some products write, no part of the standard: that its mismatches are warnings is a policy of the validator. A mismatch against the data set's own (0008,0300) stays `V0201` to `V0203` |
 
 A Group Length (gggg,0000) is checked as UL and a Private Creator (gggg,0010-00FF) as LO, each
 with one value; UN is a `V0201` for a Private Creator and in the File Meta Information, where
 PS3.5 §6.2.2 forbids it. Other private data elements are checked only with a private dictionary
 (`ValidateOptions::with_private_dictionary`), resolved through the Private Creator of their
-block in the same data set or item, and then as standard ones; without it, or where it does not
+block in the same data set or item, and then as standard ones, but for the rule a mismatch is
+reported as (`V0209`); without it, or where it does not
 know an element, they are not checked for VR and VM, nor are standard tags the dictionary does not know; but the value length of one encoded as AT, FD, FL, SL, SS, SV, UL, US or UV (PS3.5 Table 6.2-1) is, as a whole number of values (`V0203`). A
 private dictionary is any implementation of `dcmkit::dictionary::PrivateDictionary`;
 `DicPrivateDictionary` reads one from text in DCMTK's dictionary format (`.dic`), which
@@ -490,13 +492,13 @@ assert_eq!(
 ```
 
 With a private dictionary read from DCMTK's format, a private element of another VR than its
-entry gives is found:
+entry gives is found, as a `V0209` warning:
 
 ```rust
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::DicPrivateDictionary;
 use dcmkit::object::{DataElement, Dataset};
-use dcmkit::validate::{Rule, ValidateOptions, validate_with};
+use dcmkit::validate::{Rule, Severity, ValidateOptions, validate_with};
 
 let dictionary =
     DicPrivateDictionary::parse("(0009,\"ACME 1.0\",01)\tUS\tAcmeCount\t1\tPrivateTag\n")?;
@@ -506,7 +508,9 @@ dataset.insert(DataElement::bytes(Tag::new(0x0009, 0x0010), Vr::Lo, &b"ACME 1.0"
 dataset.insert(DataElement::bytes(Tag::new(0x0009, 0x1001), Vr::Ss, &[1u8, 0][..]));
 let options = ValidateOptions::new().with_private_dictionary(&dictionary);
 let report = validate_with(&dataset, &options);
-assert!(report.findings.iter().any(|f| f.rule == Rule::VrMismatch));
+assert!(report.findings.iter().any(|f| {
+    f.rule == Rule::PrivateDictionaryMismatch && f.severity == Severity::Warning
+}));
 # Ok::<(), dcmkit::dictionary::DicError>(())
 ```
 
