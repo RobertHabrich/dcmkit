@@ -14,3 +14,5 @@ crates/dcmkit-parser/tests/golden/* text eol=lf
 crates/*/src/generated/* text eol=lf
 # Run by bash on the runners and in Git Bash: LF on every platform.
 *.sh text eol=lf
+# Fixture editions of `cargo xtask standard diff`: compared byte for byte, never converted.
+xtask/src/standard/testdata/** -text
