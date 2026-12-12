@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <book xmlns="http://docbook.org/ns/docbook" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:xl="http://www.w3.org/1999/xlink" label="PS3.18" version="5.0" xml:id="PS3.18">
     <title>PS3.18</title>
-    <subtitle>DICOM PS3.18 2026c - Web Services</subtitle>
+    <subtitle>DICOM PS3.18 2026e - Web Services</subtitle>
     <info>
         <author>
             <orgname>DICOM Standards Committee</orgname>
@@ -403,61 +403,6 @@
                         <link xl:href="http://www.rfc-editor.org/info/rfc6838"/>
                     </bibliosource>
                 </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7159">
-                    <abbrev>RFC7159</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>March 2014</date>
-                    <title>The JavaScript Object Notation (JSON) Data Interchange Format</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7159"/>
-                    </bibliosource>
-                </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7230">
-                    <abbrev>RFC7230</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>June 2014</date>
-                    <title>Hypertext Transfer Protocol (HTTP/1.1): Message Syntax and Routing</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7230"/>
-                    </bibliosource>
-                </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7231">
-                    <abbrev>RFC7231</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>June 2014</date>
-                    <title>Hypertext Transfer Protocol (HTTP/1.1): Semantics and Content</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7231"/>
-                    </bibliosource>
-                </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7232">
-                    <abbrev>RFC7232</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>June 2014</date>
-                    <title>Hypertext Transfer Protocol (HTTP/1.1): Conditional Requests</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7232"/>
-                    </bibliosource>
-                </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7233">
-                    <abbrev>RFC7233</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>June 2014</date>
-                    <title>Hypertext Transfer Protocol (HTTP/1.1): Range Requests</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7233"/>
-                    </bibliosource>
-                </biblioentry>
                 <biblioentry xml:id="biblio_RFC_7234">
                     <abbrev>RFC7234</abbrev>
                     <author>
@@ -467,17 +412,6 @@
                     <title>Hypertext Transfer Protocol (HTTP/1.1): Caching</title>
                     <bibliosource>
                         <link xl:href="http://www.rfc-editor.org/info/rfc7234"/>
-                    </bibliosource>
-                </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7235">
-                    <abbrev>RFC7235</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>June 2014</date>
-                    <title>Hypertext Transfer Protocol (HTTP/1.1): Authentication</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7235"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_RFC_7236">
@@ -513,28 +447,6 @@
                         <link xl:href="http://www.rfc-editor.org/info/rfc7405"/>
                     </bibliosource>
                 </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7525">
-                    <abbrev>RFC7525</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>May 2015</date>
-                    <title>TLS Recommendations</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7525"/>
-                    </bibliosource>
-                </biblioentry>
-                <biblioentry xml:id="biblio_RFC_7540">
-                    <abbrev>RFC7540</abbrev>
-                    <author>
-                        <orgname>IETF</orgname>
-                    </author>
-                    <date>May 2015</date>
-                    <title>Hypertext Transfer Protocol Version 2 (HTTP/2)</title>
-                    <bibliosource>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7540"/>
-                    </bibliosource>
-                </biblioentry>
                 <biblioentry xml:id="biblio_RFC_8259">
                     <abbrev>RFC8259</abbrev>
                     <author>
@@ -555,6 +467,17 @@
                     <title>HTTP Semantics</title>
                     <bibliosource>
                         <link xl:href="http://www.rfc-editor.org/info/rfc9110"/>
+                    </bibliosource>
+                </biblioentry>
+                <biblioentry xml:id="biblio_RFC_9112">
+                    <abbrev>RFC9112</abbrev>
+                    <author>
+                        <orgname>IETF</orgname>
+                    </author>
+                    <date>June 2022</date>
+                    <title>HTTP/1.1</title>
+                    <bibliosource>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9112"/>
                     </bibliosource>
                 </biblioentry>
             </bibliodiv>
@@ -870,29 +793,29 @@
             </glossdiv>
             <glossdiv label="3.8" status="2" xml:id="sect_3.8">
                 <title>HyperText Transfer Protocol (HTTP/HTTPS) Definitions</title>
-                <para xml:id="para_d6bd52c2-4745-4c13-b5de-8d73eb76fd4f">This Part of the Standard makes use of the following terms defined in <xref linkend="biblio_RFC_7230"/> Section 2.1 Client/Server Messaging:</para>
+                <para xml:id="para_d6bd52c2-4745-4c13-b5de-8d73eb76fd4f">This Part of the Standard makes use of the following terms defined in <xref linkend="biblio_RFC_9110"/>:</para>
                 <glossentry xml:id="glossentry_HTTP" xreflabel="HTTP">
                     <glossterm>HTTP</glossterm>
                     <glossdef>
-                        <para xml:id="para_124a28d9-d408-496c-b36a-248eaf4da200">See <xref linkend="biblio_RFC_7230"/>.</para>
+                        <para xml:id="para_124a28d9-d408-496c-b36a-248eaf4da200">See <xref linkend="biblio_RFC_9110"/>.</para>
                     </glossdef>
                 </glossentry>
                 <glossentry xml:id="glossentry_HTTPS" xreflabel="HTTPS">
                     <glossterm>HTTPS</glossterm>
                     <glossdef>
-                        <para xml:id="para_f830a0b2-f001-4718-b6eb-5c2b2ff4e421">See <xref linkend="biblio_RFC_7230"/>.</para>
+                        <para xml:id="para_f830a0b2-f001-4718-b6eb-5c2b2ff4e421">See <xref linkend="biblio_RFC_9110"/>.</para>
                     </glossdef>
                 </glossentry>
                 <glossentry xml:id="glossentry_OriginServer" xreflabel="origin server">
                     <glossterm>origin server</glossterm>
                     <glossdef>
-                        <para xml:id="para_25630219-9f1f-4784-80e2-406fd068abd3">See <xref linkend="biblio_RFC_7230"/>.</para>
+                        <para xml:id="para_25630219-9f1f-4784-80e2-406fd068abd3">See <xref linkend="biblio_RFC_9110"/>.</para>
                     </glossdef>
                 </glossentry>
                 <glossentry xml:id="glossentry_UserAgent" xreflabel="user agent">
                     <glossterm>user agent</glossterm>
                     <glossdef>
-                        <para xml:id="para_1ec181db-b4b8-4752-9356-1ca1c80233e1">See <xref linkend="biblio_RFC_7230"/>.</para>
+                        <para xml:id="para_1ec181db-b4b8-4752-9356-1ca1c80233e1">See <xref linkend="biblio_RFC_9110"/>.</para>
                     </glossdef>
                 </glossentry>
             </glossdiv>
@@ -1218,7 +1141,7 @@
         <para xml:id="para_ef8c8bc3-146b-4885-b096-c89d4ddc1c16">This section defines conventions used throughout the rest of this Part of the Standard.</para>
         <section label="5.1" status="2" xml:id="sect_5.1">
             <title>Message Syntax</title>
-            <para xml:id="para_54cd7cba-589c-4f2b-affb-f9bcbeb263e8">The syntax of the request and response messages for Transactions are defined using the ABNF Grammar used in <xref linkend="biblio_RFC_7230"/>, which is based on the ABNF defined in <xref linkend="biblio_RFC_5234"/>. This Part of the Standard also uses the ABNF extensions in <xref linkend="biblio_RFC_7405"/>, which defines '%s' prefix for denoting case sensitive strings.</para>
+            <para xml:id="para_54cd7cba-589c-4f2b-affb-f9bcbeb263e8">The syntax of the request and response messages for Transactions are defined using the ABNF Grammar used in <xref linkend="biblio_RFC_9112"/>, which is based on the ABNF defined in <xref linkend="biblio_RFC_5234"/>. This Part of the Standard also uses the ABNF extensions in <xref linkend="biblio_RFC_7405"/>, which defines '%s' prefix for denoting case sensitive strings.</para>
             <para xml:id="para_3a3d0b8c-df33-4c83-b062-cb96f56df9d4">The syntax rules defined herein are valid for the US-ASCII character set or character sets that are supersets of US-ASCII, e.g., Unicode UTF-8.</para>
             <para xml:id="para_cde921f0-fe55-473e-9b38-ed99a1d6ff44">In the ABNF used to define the syntax of messages, the following conventions are used:</para>
             <orderedlist>
@@ -1229,8 +1152,10 @@
                     <para xml:id="para_12013281-976f-4f3b-8c96-60769aa0cd28">Terminal rules are uppercase. For example, 'SP' stands for the US-ASCII space (0x20) literal character, and 'CRLF' stands for the ASCII carriage return (0xD) and line feed (0xA) literal characters.</para>
                 </listitem>
                 <listitem>
-                    <para xml:id="para_973d48d0-7e7d-4039-8b6c-35fbcfbe5695">Header Field names are capitalized and quotation marks that denote literal strings for Header Field names are omitted. The Header Field names are the only capitalized names used in the grammar. See <xref linkend="biblio_RFC_7231"/>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-1.2">Section 1.2</link>. For example:</para>
+                    <para xml:id="para_973d48d0-7e7d-4039-8b6c-35fbcfbe5695">Header Field names are capitalized and quotation marks that denote literal strings for Header Field names are omitted.
+                        The Header Field names are the only capitalized names used in the grammar.
+                        See <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-2.1">Section 2.1</link>. For example:</para>
                     <programlisting>Accept: media-type CRLF</programlisting>
                     <para xml:id="para_a0e51b0e-2ffc-4ef6-8e44-7d8f55675306">is equivalent to</para>
                     <programlisting>"Accept:" media-type CRLF</programlisting>
@@ -1240,7 +1165,7 @@
             <para xml:id="para_16b0d77d-0abd-4baf-9a0e-4917810e7457">In HTTP RFCs, ABNF rules for obs-text and obs-fold denote "obsolete" grammar rules that appear for historical reasons. These rules are not used in DICOM Web Services syntax definitions.</para>
             <para xml:id="para_d80510ba-ca4c-4f1f-b4f5-4c06e0873742">See <xref linkend="chapter_A" xrefstyle="template:Annex %n"/> for the Combined ABNF for DICOM Web Services.</para>
             <section label="5.1.1" status="3" xml:id="sect_5.1.1">
-                <title>Common Syntactic Rules For Data Types</title>
+                <title>Common Syntactic Rules for Data Types</title>
                 <para xml:id="para_49536670-1e58-42f0-81b3-6ad3ba40fa16">
                     <xref linkend="table_5.1-1" xrefstyle="select: label"/> defines the syntax of some common rules used in defining data values in this Part of the Standard.</para>
                 <table frame="box" label="5.1-1" rules="all" xml:id="table_5.1-1">
@@ -1355,8 +1280,8 @@
             <section label="5.1.3" status="3" xml:id="sect_5.1.3">
                 <title>List Rule('#')</title>
 
-                <para xml:id="para_503ade97-82df-413b-af16-99212ec357e6">The ABNF has been extended with the List Rule, which is used to define comma-separated lists. It does not allow empty lists, empty list elements, or the legacy list rules defined in <xref linkend="biblio_RFC_7230"/>
-                    <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-7">Section 7</link>.</para>
+                <para xml:id="para_503ade97-82df-413b-af16-99212ec357e6">The ABNF has been extended with the List Rule, which is used to define comma-separated lists. It does not allow empty lists, empty list elements, or the legacy list rules defined in <xref linkend="biblio_RFC_9110"/>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-5.6.1">Section 5.6.1</link>.</para>
                 <programlisting>1#element = element *(OWS "," OWS element)</programlisting>
                 <programlisting>#element = 1#element</programlisting>
                 <programlisting>&lt;n&gt;#&lt;m&gt;element = element &lt;n-1&gt;*&lt;m-1&gt; (OWS "," OWS element)</programlisting>
@@ -1434,7 +1359,7 @@
                     </tr>
                 </tbody>
             </table>
-            <para xml:id="para_98e2c52f-a6b4-4970-b708-2f0364012101">The Name column contains the name of the HTTP Header Field as defined in [RFC7230, RFC7231].</para>
+            <para xml:id="para_98e2c52f-a6b4-4970-b708-2f0364012101">The Name column contains the name of the HTTP Header Field as defined in <xref linkend="biblio_RFC_9110"/>.</para>
             <para xml:id="para_f3d544df-4de7-4fd6-8d19-966aeed7edb2">The Value column defines either the value type or the specific value contained in the Header Field.</para>
             <para xml:id="para_8c5aa408-7474-4ad9-adfa-c111fa94626f">The Usage User Agent column defines requirements for the user agent to supply the Header Field in the request.</para>
             <para xml:id="para_0506734c-8ed1-49f8-8d1b-b1352c736b66">The Usage Origin Server column defines requirements for the origin server to support the Header Field.</para>
@@ -1724,7 +1649,11 @@
         <para xml:id="para_59c76335-6584-4906-9a51-da24b12cd691">A user agent or origin server that implements a Service in this Part of the Standard shall conform to <xref linkend="chapter_8" xrefstyle="template:Section %n"/> unless stated otherwise in the specification of that Service and its Transactions.</para>
         <section label="8.1" status="2" xml:id="sect_8.1">
             <title>Transactions</title>
-            <para xml:id="para_2459bc04-1e0d-47c1-9e8d-0c243c4531c5">Each Transaction is composed of a request message and a response message, sometimes referred to as a request/response pair. When used in this Part of the Standard the term "request" means "request message", and "response" means "response message", unless clearly stated otherwise. <xref linkend="figure_8.1-1" xrefstyle="select: label"/> is an interaction diagram that shows the message flow of a Transaction. When it receives the request, the origin server processes it and returns a response.</para>
+            <para xml:id="para_2459bc04-1e0d-47c1-9e8d-0c243c4531c5">Each Transaction is composed of a request message and a response message, sometimes referred to as a request/response pair.
+                When used in this Part of the Standard the term "request" means "request message", and "response" means "response message", unless clearly stated otherwise.
+                <xref linkend="figure_8.1-1" xrefstyle="select: label"/> is an interaction diagram that shows the message flow of a Transaction.
+                DICOMweb uses HTTP as defined in <xref linkend="biblio_RFC_9110"/> and uses proactive content negotiation as defined in that specification.
+                A user agent expresses representation preferences of the response payload in the request and the origin server selects the representation to be used in the response.</para>
             <para xml:id="para_b17ea158-11a7-4c92-a717-31bca5de654c">The request includes a method, the URI of the Target Resource, and Header Fields. It might also include Query Parameters and a payload.</para>
             <para xml:id="para_b09267f6-408a-493b-a708-c9337111a792">The response includes a status code, a reason phrase, Header Fields, and might also include a payload.</para>
             <para xml:id="para_e61a730a-339b-45dd-bb68-50e1356181fc">
@@ -1759,7 +1688,7 @@
                         </tr>
                         <tr valign="top">
                             <td align="left" colspan="1" rowspan="1">
-                                <programlisting>SP= %x20</programlisting>
+                                <programlisting>SP = %x20</programlisting>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
                                 <para xml:id="para_62a9abc4-2074-41a7-b438-966491ea92c1">The US-ASCII Space character</para>
@@ -1808,12 +1737,14 @@
                     </tbody>
                 </informaltable>
                 <note>
-                    <para xml:id="para_cb4af3e8-25b4-4ac4-bb4c-38e22bece773">The method, SP, version, CRLF, header-field, and payload are all HTTP productions from <xref linkend="biblio_RFC_7230"/>, and <xref linkend="biblio_RFC_7231"/>. The definitions are reproduced here for convenience.</para>
+                    <para xml:id="para_cb4af3e8-25b4-4ac4-bb4c-38e22bece773">The method, SP, version, CRLF, header-field, and payload are all HTTP productions from <xref linkend="biblio_RFC_9110"/> and <xref linkend="biblio_RFC_9112"/>.
+                        The definitions are reproduced here for convenience.</para>
                 </note>
                 <section label="8.1.1.1" status="4" xml:id="sect_8.1.1.1">
                     <title>Method</title>
-                    <para xml:id="para_0d3eeef0-71fe-4d39-a6a7-79c4bc6e00ae">The request method is one of the HTTP methods, such as CONNECT, DELETE, GET, HEAD, OPTIONS, POST, PUT. See <xref linkend="biblio_RFC_7230"/>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-4">Section 4</link>.</para>
+                    <para xml:id="para_0d3eeef0-71fe-4d39-a6a7-79c4bc6e00ae">The request method is one of the HTTP methods, such as CONNECT, DELETE, GET, HEAD, OPTIONS, POST, PUT.
+                        See <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-9.3">Section 9.3</link>.</para>
                 </section>
                 <section label="8.1.1.2" status="4" xml:id="sect_8.1.1.2">
                     <title>Target Resource</title>
@@ -1855,13 +1786,16 @@
                                 <programlisting>reason-phrase = *(HTAB / SP / VCHAR)</programlisting>
                             </td>
                             <td>
-                                <para xml:id="para_5d0f6146-8145-48ad-b5bc-7c6f1ea70acf">A human readable phrase that corresponds to the status. An implementation may define its own reason phrases. The reason-phrase syntax is slightly modified from that in <xref linkend="biblio_RFC_7230"/>; this Part of the Standard does not allow obsolete text (obs-text) in the reason-phrase.</para>
+                                <para xml:id="para_5d0f6146-8145-48ad-b5bc-7c6f1ea70acf">A human readable phrase that corresponds to the status.
+                                    An implementation may define its own reason phrases.
+                                    The reason-phrase syntax is slightly modified from that in <xref linkend="biblio_RFC_9112"/>;
+                                    this Part of the Standard does not allow obsolete text (obs-text) in the reason-phrase.</para>
                             </td>
                         </tr>
                     </tbody>
                 </informaltable>
                 <note>
-                    <para xml:id="para_d2f13103-9495-43a5-b13e-8454ac5c6c96">The status-code production is from <xref linkend="biblio_RFC_7230"/>.</para>
+                    <para xml:id="para_d2f13103-9495-43a5-b13e-8454ac5c6c96">The status-code production is from <xref linkend="biblio_RFC_9112"/>.</para>
                 </note>
                 <para xml:id="para_cbb4c971-72ca-4d2f-be14-365452237777">The origin server shall always return a response message.</para>
                 <section label="8.1.2.1" status="4" xml:id="sect_8.1.2.1">
@@ -1922,7 +1856,8 @@
                             <programlisting>{&amp;optional*}</programlisting>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_c8d02914-7e6a-47ec-b2ab-d07231c7bb67">A URI Template for zero or more optional query parameters. See <xref linkend="sect_8.3.1" xrefstyle="select: label"/> for an example.</para>
+                            <para xml:id="para_c8d02914-7e6a-47ec-b2ab-d07231c7bb67">A URI Template for zero or more optional query parameters.
+                                See <xref linkend="sect_8.3.1" xrefstyle="select: label"/> for an example.</para>
                         </td>
                     </tr>
                 </tbody>
@@ -2081,7 +2016,7 @@ tag              = 8HEXDIG
                                     <programlisting>qp-value</programlisting>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <programlisting>=int / uint / pos-int / decimal / float /string / base64 / uid</programlisting>
+                                    <programlisting>= int / uint / pos-int / decimal / float /string / base64 / uid</programlisting>
                                     <programlisting>/ %s 1*qp-char/ %s DQUOTE 1*qp-special DQUOTE; See <xref linkend="sect_5.1.1" xrefstyle="select: label"/>
 </programlisting>
                                 </td>
@@ -2123,7 +2058,7 @@ tag              = 8HEXDIG
                                     <programlisting>keyword</programlisting>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <programlisting>= %suppercase *( ALPHA / DIGIT )</programlisting>
+                                    <programlisting>= %s uppercase *( ALPHA / DIGIT )</programlisting>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -2131,7 +2066,7 @@ tag              = 8HEXDIG
                                     <programlisting>uppercase</programlisting>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <programlisting>=%x41-5A</programlisting>
+                                    <programlisting>= %x41-5A</programlisting>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -2545,7 +2480,7 @@ attribute      = (attribute-id) *("." attribute-id)
 attribute-id   = tag *("." tag) / keyword *("." keyword)
 tag            = 8HEXDIG
 ]]></programlisting>
-                    <programlisting>keyword= ;A keyword from <olink targetdoc="PS3.6" targetptr="table_6-1" xrefstyle="template:Table %n “%t” in PS3.6"/>.</programlisting>
+                    <programlisting>keyword = ; A keyword from <olink targetdoc="PS3.6" targetptr="table_6-1" xrefstyle="template:Table %n %t in PS3.6"/>.</programlisting>
                     <para xml:id="para_1977e49c-c679-44f7-a0c4-ac8a7d420542">One or more DICOM Attribute/Values pairs specify the matching criteria for the search.</para>
                     <para xml:id="para_53fdb605-0a86-4ec9-9638-7f7fa92b200e">Each search Transaction defines which Attributes are required or permitted.</para>
                     <note>
@@ -3295,7 +3230,7 @@ tag            = 8HEXDIG
                     </section>
                 </section>
                 <section label="8.3.5.2" status="4" xml:id="sect_8.3.5.2">
-                    <title>Query Parameters For Thumbnails</title>
+                    <title>Query Parameters for Thumbnails</title>
                     <para xml:id="para_b516e4c0-99a3-494e-a263-0d6c55e6aac1">
                         <xref linkend="table_8.3.5-2" xrefstyle="select: label"/> shows the Query Parameters that may be used when requesting a Thumbnail representation.</para>
                     <table frame="box" label="8.3.5-2" rules="all" xml:id="table_8.3.5-2">
@@ -3370,7 +3305,7 @@ tag            = 8HEXDIG
                     <para xml:id="para_24f254e7-3447-4274-93bd-365d321e6f46">The Viewport parameter only has width and height values. If no viewport parameter is provided the origin server will determine the size of the Thumbnail.</para>
                 </section>
                 <section label="8.3.5.3" status="4" xml:id="sect_8.3.5.3">
-                    <title>Query Parameters For Rendered MPR Volume Resources and Rendered 3D Volume Resources</title>
+                    <title>Query Parameters for Rendered MPR Volume Resources and Rendered 3D Volume Resources</title>
                     <para xml:id="para_f01c7e7c-185e-4c77-8ec7-4e1ea4a1cd98">Query parameters defined in this section control the creation of new 3D or MPR images based on Volume Data resampled from the Target Resource.</para>
                     <para xml:id="para_58c62690-3c63-4359-8d35-45569745421c">The following rules pertain to all parameters defined in this section:</para>
                     <orderedlist>
@@ -4168,8 +4103,13 @@ tag            = 8HEXDIG
             <section label="8.4.1" status="3" xml:id="sect_8.4.1">
                 <title>Content Negotiation Header Fields</title>
                 <para xml:id="para_da081c81-ea62-48f8-9b49-f2b43a64baae">HTTP uses the Accept and Content-Type Header Fields for content negotiation and data typing. The Media Types in the Accept Header Field of a request define the Media Types that the user agent would find acceptable in the response. The Media Type in the Content-Type Header Field of a message, or payload part, describes the format of the representation contained in the message payload or payload part.</para>
-                <para xml:id="para_15a13b9b-04e8-4081-9979-42eb43c50611">Content Negotiation Header Fields in requests allow the user agent to specify acceptable representations for the response. <xref linkend="table_8.4.1-1" xrefstyle="select: label"/> lists the Content Negotiation Header Fields. The values in these fields apply to any content in the response, including representations of the Target Resource, representations of error or processing status, and potentially even the miscellaneous text strings that might appear within the HTTP protocol. See <xref linkend="biblio_RFC_7231"/>
-                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3">Section 5.3</link>.</para>
+                <para xml:id="para_15a13b9b-04e8-4081-9979-42eb43c50611">Content Negotiation Header Fields in requests allow the user agent to specify acceptable representations for the response.
+                    <xref linkend="table_8.4.1-1" xrefstyle="select: label"/> lists the Content Negotiation Header Fields.
+                    The values in these fields apply to any content in the response, including representations of the Target Resource,
+                    representations of error or processing status,
+                    and potentially even the miscellaneous text strings that might appear within the HTTP protocol.
+                    See <xref linkend="biblio_RFC_9110"/>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12">Section 12</link>.</para>
                 <table frame="box" label="8.4.1-1" rules="all" xml:id="table_8.4.1-1">
                     <caption>Content Negotiation Header Fields</caption>
                     <thead>
@@ -4214,8 +4154,9 @@ tag            = 8HEXDIG
                                 <para xml:id="para_135f25db-e626-4ee3-aafe-9cb66c9cc7b6">O</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_7cc00a00-7123-4ebe-ac10-8c71c36eae70">The Accept-Charset Header Field may be sent by a user agent to indicate what charsets are acceptable in response content. See <xref linkend="biblio_RFC_7231"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.3">Section 5.3.3</link>.</para>
+                                <para xml:id="para_7cc00a00-7123-4ebe-ac10-8c71c36eae70">The Accept-Charset Header Field may be sent by a user agent to indicate what charsets are acceptable in response content.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.5.2">Section 12.5.2</link>.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -4229,9 +4170,11 @@ tag            = 8HEXDIG
                                 <para xml:id="para_43cb74e9-8701-4bb5-8248-ca1dc29c4f1a">O</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_976dc672-cf2c-49e7-b7f0-a6c02457a292">The Accept-Encoding Header Field may be used to indicate the content-codings (see <xref linkend="biblio_RFC_7231"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-3.1.2.1">Section 3.1.2.1</link>) acceptable in the response. See <xref linkend="biblio_RFC_7231"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.4">Section 5.3.4</link>.</para>
+                                <para xml:id="para_976dc672-cf2c-49e7-b7f0-a6c02457a292">The Accept-Encoding Header Field may be used to indicate the content-codings
+                                    (see <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.4">Section 8.4</link>) acceptable in the response.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.5.3">Section 12.5.3</link>.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -4245,12 +4188,19 @@ tag            = 8HEXDIG
                                 <para xml:id="para_b4740d73-7c62-44e7-8f0e-66c4cc2b9ef0">O</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_0ea0e873-3f00-4b69-b960-f38c3151b62d">The Accept-Language Header Field may be used by user agents to indicate the set of natural languages that are preferred in the response. See <xref linkend="biblio_RFC_7231"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.5">Section 5.3.5</link>.</para>
+                                <para xml:id="para_0ea0e873-3f00-4b69-b960-f38c3151b62d">The Accept-Language Header Field may be used by user agents to indicate the set of natural languages that are preferred in the response.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.5.4">Section 12.5.4</link>.</para>
                             </td>
                         </tr>
                     </tbody>
                 </table>
+                <note>
+                    <para xml:id="para_4fe49646-1061-4660-a341-f746d15633ac">The Accept-Charset Header Field is deprecated by <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.5.2">Section 12.5.2</link>.
+                        Its use in this Part of the Standard is retained for historical reasons, primarily for rendered textual representations whose character set is not otherwise determined by the Selected Media Type.
+                        When present, it is one of the sources used by an origin server to determine the Selected Character Set, as specified in <xref linkend="sect_8.8.5" xrefstyle="select: label"/>.</para>
+                </note>
                 <section label="8.4.1.1" status="4" xml:id="sect_8.4.1.1">
                     <title>Accept</title>
                     <para xml:id="para_bca9c6ea-a14e-4411-9f0c-29bc2d8fa096">User agents use the Accept Header Field to specify Acceptable Media Types for the response payload. The Accept Header Field can be used to indicate that the response payload is specifically limited to a set of desired Media Types. It has the following syntax:</para>
@@ -4262,8 +4212,10 @@ media-range = ("*/*"
               ) *(OWS ";" OWS accept-params)
 accept-params = weight *(accept-ext)
 ]]></programlisting>
-                    <para xml:id="para_ab9fe16f-69d3-4c3a-ae3d-c448eb9c73ef">Most requests have an Accept Header Field that contains a comma-separated list of one or more media ranges. A media-range extends media-type with wildcards (*/* or type/*) and parameters that are not defined for media-types. See <xref linkend="biblio_RFC_7231"/>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.2">Section 5.3.2</link> for details.</para>
+                    <para xml:id="para_ab9fe16f-69d3-4c3a-ae3d-c448eb9c73ef">Most requests have an Accept Header Field that contains a comma-separated list of one or more media ranges.
+                        A media-range extends media-type with wildcards (*/* or type/*) and parameters that are not defined for media-types.
+                        See <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.5.1">Section 12.5.1</link> for details.</para>
                     <para xml:id="para_91866644-5df1-45f4-8c9c-3226c2433182">For example, if the user agent is willing to accept any Media Type in the response it should include */* as a value of the Accept Header Field.</para>
                     <para xml:id="para_3ffc46a2-4b75-4f34-ac13-c98154bc2fd4">Many of the Content Negotiation Header Fields use a weight parameter, named "q" (case-insensitive), to assign a relative "weight" to the preference for that associated kind of content.</para>
                     <para xml:id="para_9be4ead8-1cc3-4b57-8acc-219841768e47">The Media Types in the Accept header can be given a priority ordering by using weights.</para>
@@ -4272,14 +4224,16 @@ weight = OWS ";" OWS "q=" qvalue
 qvalue = ("0" ["." 0*3DIGIT]) 
        / ("1" ["." 0*3("0")])
 ]]></programlisting>
-                    <para xml:id="para_4108c5cf-bfd9-4f11-81e5-b7a578d061e1">This weight is often referred to as "quality value" or "qvalue". See <xref linkend="biblio_RFC_7231"/>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.1">Section 5.3.1</link>.</para>
+                    <para xml:id="para_4108c5cf-bfd9-4f11-81e5-b7a578d061e1">This weight is often referred to as "quality value" or "qvalue".
+                        See <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.4.2">Section 12.4.2</link>.</para>
                     <para xml:id="para_b5950d8f-0fc0-4d2e-a461-28daad0334ac">All requests that might have a response containing a payload shall provide an Accept Header Field.</para>
                     <para xml:id="para_e9735708-776b-489d-b4cf-efa5f100648e">See <xref linkend="sect_8.7.5" xrefstyle="select: label"/> for Acceptable Media Types.</para>
                     <section label="8.4.1.1.1" status="5" xml:id="sect_8.4.1.1.1">
                         <title>Charset Media Type Parameter</title>
-                        <para xml:id="para_6dfdd807-664c-4fe2-9ecc-595667da02ce">Many Media Types, especially text/* types, define a "charset" parameter that specifies the character set for the representation. See <xref linkend="biblio_RFC_7231"/>
-                            <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-3.1.1.2">Section 3.1.1.2</link>.</para>
+                        <para xml:id="para_6dfdd807-664c-4fe2-9ecc-595667da02ce">Many Media Types, especially text/* types, define a "charset" parameter that specifies the character set for the representation.
+                            See <xref linkend="biblio_RFC_9110"/>
+                            <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.3.2">Section 8.3.2</link>.</para>
                         <para xml:id="para_84f76e90-0675-4ea3-9e10-3a45db96bf06">DICOM Media Types define a "charset" parameter. See <xref linkend="sect_8.7.3.5.3" xrefstyle="select: label"/>.</para>
                         <para xml:id="para_ef40f84e-be7c-463e-a71b-3b0a7ebad342">For example,</para>
                         <programlisting>application/dicom; charset=ISO-8859-1</programlisting>
@@ -4323,8 +4277,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             </td>
                             <td align="left" colspan="1" rowspan="1">
                                 <para xml:id="para_1ab8847a-8845-4ea6-984f-32944b8625e5">Specifies the Media Type of the representation contained in the payload.</para>
-                                <para xml:id="para_fd4af0b8-ab21-4971-9701-bc17629f61ba">If a message has a payload, it shall have a Content-Type Header Field specifying the Media Type of the payload. See <xref linkend="biblio_RFC_7231"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-3.1.1.5">Section 3.1.1.5</link>.</para>
+                                <para xml:id="para_fd4af0b8-ab21-4971-9701-bc17629f61ba">If a message has a payload, it shall have a Content-Type Header Field specifying the Media Type of the payload.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.3">Section 8.3</link>.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -4338,8 +4293,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                                 <para xml:id="para_449c8959-c931-4311-ab75-3337a1aa3e85">C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_a1f273da-6f55-4223-a08b-21798395fa3b">Specifies any content encodings applied to the representation (beyond those inherent in the Media Type), and thus what decoding to apply to obtain a representation in the Media Type specified by the Content-Type. See <xref linkend="biblio_RFC_7230"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-3.1.2.2">Section 3.1.2.2</link>.</para>
+                                <para xml:id="para_a1f273da-6f55-4223-a08b-21798395fa3b">Specifies any content encodings applied to the representation (beyond those inherent in the Media Type), and thus what decoding to apply to obtain a representation in the Media Type specified by the Content-Type.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.4">Section 8.4</link>.</para>
                                 <para xml:id="para_8aec1d7b-241a-4004-978d-d0b1770183e1">Content-Encoding allows compression, encryption, and/or authentication of representations.</para>
                                 <para xml:id="para_595bde95-1396-4aae-bc9d-df2214094c26">Shall be present if a content encoding has been applied to the representation in the payload.</para>
                             </td>
@@ -4355,7 +4311,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                                 <para xml:id="para_38fcd95e-f673-4fd1-903b-5d5a9c05e909">O</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_5a26362f-4485-49cd-b91a-824fd14234ad">Specifies the natural language(s) of the intended audience used in representation. See [RFC7231] Section 3.1.3.2.</para>
+                                <para xml:id="para_5a26362f-4485-49cd-b91a-824fd14234ad">Specifies the natural language(s) of the intended audience used in representation.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.5">Section 8.5</link>.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -4370,7 +4328,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             </td>
                             <td align="left" colspan="1" rowspan="1">
                                 <para xml:id="para_75be8e71-a1e1-460b-94ac-deed1d8abbf7">Contains a URL that references the specific resource corresponding to the representation in the payload.</para>
-                                <para xml:id="para_c2a15e00-c434-4c93-8ff1-de39e86b8e01">Shall be present if the payload contains a representation of a resource.</para>
+                                <para xml:id="para_c2a15e00-c434-4c93-8ff1-de39e86b8e01">Shall be present if the payload contains a representation of a resource.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.7">Section 8.7</link>.</para>
                             </td>
                         </tr>
                     </tbody>
@@ -4409,7 +4369,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                                 <para xml:id="para_f72f14b2-0441-4f37-88a7-568cd4b52d9a">C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_c4cbace7-b7b1-4cba-be18-3cddb8756987">Specifies the decimal number of octets in the payload.</para>
+                                <para xml:id="para_c4cbace7-b7b1-4cba-be18-3cddb8756987">Specifies the decimal number of octets in the payload.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.6">Section 8.6</link>.</para>
                                 <para xml:id="para_15a9dedc-0bba-4d29-8bf2-485241f0c6f4">If the response message has a payload and does not have a Transfer-Encoding Header Field, it shall have a Content-Length Header Field specifying the length in octets (bytes) of the payload.</para>
                                 <para xml:id="para_edef6d8e-bb70-41c3-aeee-8b8202b25cb4">Shall not be present if the message has a Transfer-Encoding Header Field. Shall be present otherwise, even is the size of the payload is zero.</para>
                             </td>
@@ -4425,8 +4387,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                                 <para xml:id="para_e2f99ca8-8c21-4988-b867-e34ecd7c7117">C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_ea119582-9c03-4f5d-951c-c357e0853a96">Specifies the range of a partial representation contained in a payload. See <xref linkend="biblio_RFC_7233"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7233#section-4.2">Section 4.2</link>.</para>
+                                <para xml:id="para_ea119582-9c03-4f5d-951c-c357e0853a96">Specifies the range of a partial representation contained in a payload.
+                                    See <xref linkend="biblio_RFC_9110"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-14.4">Section 14.4</link>.</para>
                                 <para xml:id="para_1b8c0863-0953-4510-a5c6-c39adbd9a940">The Content-Range Header Field is sent in a single part 206 (Partial Content) response to indicate the partial range of the selected representation enclosed as the message payload.</para>
                                 <para xml:id="para_d4bb2d03-a41c-4fcb-8d17-27ffc6d3ef0b">It is sent in each part of a multipart 206 response to indicate the range enclosed within each body part.</para>
                                 <para xml:id="para_dba6ddcd-74ea-436f-92bc-73ab5304874d">It is sent in 416 (Range Not Satisfiable) responses to provide information about the selected representation.</para>
@@ -4443,8 +4406,8 @@ qvalue = ("0" ["." 0*3DIGIT])
                                 <para xml:id="para_f7950ae2-3c28-4c26-b277-d40e5ddd0c71">C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_b98ecf34-b845-445f-bd29-3b90685988ac">See <xref linkend="biblio_RFC_7230"/>
-                                    <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-3.3.1">Section 3.3.1</link>.</para>
+                                <para xml:id="para_b98ecf34-b845-445f-bd29-3b90685988ac">See <xref linkend="biblio_RFC_9112"/>
+                                    <link xl:href="http://www.rfc-editor.org/info/rfc9112#section-6.1">Section 6.1</link>.</para>
                                 <para xml:id="para_8c32b01c-443d-4f49-9be8-a4c8b7ac652c">Shall be present if transfer-encodings have been applied to the payload.</para>
                             </td>
                         </tr>
@@ -4455,7 +4418,9 @@ qvalue = ("0" ["." 0*3DIGIT])
         <section label="8.5" status="2" xml:id="sect_8.5">
             <title>Status Codes</title>
             <para xml:id="para_d209fba1-2d0b-4dce-8afb-2f557ff806f3">Each response message contains a status-code.</para>
-            <para xml:id="para_d4d121fd-33f4-4647-96a7-cc880be1e06d">The most common HTTP status codes used are listed in <xref linkend="table_8.5-1" xrefstyle="select: label"/> Most of these codes are described in detail in <xref linkend="biblio_RFC_7231"/>. IANA maintains the HTTP Status Code Registry <xref linkend="biblio_IANA_HTTPStatusCodeRegistry"/>, which contains a complete list of registered status codes.</para>
+            <para xml:id="para_d4d121fd-33f4-4647-96a7-cc880be1e06d">The most common HTTP status codes used are listed in <xref linkend="table_8.5-1" xrefstyle="select: label"/>.
+                Most of these codes are described in detail in <xref linkend="biblio_RFC_9110"/>.
+                IANA maintains the HTTP Status Code Registry <xref linkend="biblio_IANA_HTTPStatusCodeRegistry"/>, which contains a complete list of registered status codes.</para>
             <table frame="box" label="8.5-1" rules="all" xml:id="table_8.5-1">
                 <caption>Status Code Meaning</caption>
                 <thead>
@@ -4486,8 +4451,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_62279cb1-bdfe-4cd4-b7a4-96c279a98717">(OK)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_f0cff765-a42b-4ace-ad34-e6048cb2257f">All Target Resource representations are contained in the payload. See <xref linkend="biblio_RFC_7231"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-6.3.1">Section 6.3.1</link>.</para>
+                            <para xml:id="para_f0cff765-a42b-4ace-ad34-e6048cb2257f">All Target Resource representations are contained in the payload.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.3.1">Section 15.3.1</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4496,8 +4462,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_0148e494-b47c-459a-ac70-fa5cd7c2224e">(Created)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_b1c4b789-b63d-4cd9-91bd-ab3bcfbf1395">The request has been fulfilled and has resulted in one or more new resources being created. See <xref linkend="biblio_RFC_7231"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-6.3.2">Section 6.3.2</link>.</para>
+                            <para xml:id="para_b1c4b789-b63d-4cd9-91bd-ab3bcfbf1395">The request has been fulfilled and has resulted in one or more new resources being created.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.3.2">Section 15.3.2</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4506,8 +4473,10 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_c1c727bc-f901-472c-b2da-f1c1091f23b5">(Accepted)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_3fbf3165-b572-4925-af66-c5f2fd1e7896">The request has been accepted for processing, but the processing has not been completed. The payload of this response should contain a Status Report. <xref linkend="biblio_RFC_7231"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-6.3.3">Section 6.3.3</link>.</para>
+                            <para xml:id="para_3fbf3165-b572-4925-af66-c5f2fd1e7896">The request has been accepted for processing, but the processing has not been completed.
+                                The payload of this response should contain a Status Report.
+                                <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.3.3">Section 15.3.3</link>.</para>
                             <para xml:id="para_6f6cb6c4-319e-4c5f-9aa5-758dd562ba5c">The user agent may be able to inspect relevant resources to determine the status at some later time.</para>
                         </td>
                     </tr>
@@ -4517,10 +4486,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_3cc4232e-86eb-40f9-b04d-00cefe44f90a">(Non-Authoritative Information)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_217e071c-0926-46ee-9d32-ed27db06cf67">The request was successful, but the enclosed payload has been modified from that of the origin server's 200 (OK) response by a transforming proxy. See <xref linkend="biblio_RFC_7230"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-5.7.2">Section 5.7.2</link> and <xref linkend="biblio_RFC_7230"/>
-                                <xref linkend="biblio_RFC_7231"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-6.3.4">Section 6.3.4</link>.</para>
+                            <para xml:id="para_217e071c-0926-46ee-9d32-ed27db06cf67">The request was successful, but the enclosed payload has been modified from that of the origin server's 200 (OK) response by a transforming proxy.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.3.4">Section 15.3.4</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4530,8 +4498,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                         </td>
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_cae227a8-8bae-41a3-9bf8-528334e97620">The server has successfully fulfilled the request and there is no additional content to send in the response payload body. This should be the response when content is successfully uploaded, and the response has no payload.</para>
-                            <para xml:id="para_1129a91d-98a9-43e7-bd72-49cf7623c60f">For example, this status code is used in the response to a Conditional Retrieve request), when the Target Resource has not been modified. See <xref linkend="biblio_RFC_7231"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-6.3.5">Section 6.3.5</link>.</para>
+                            <para xml:id="para_1129a91d-98a9-43e7-bd72-49cf7623c60f">For example, this status code is used in the response to a Conditional Retrieve request), when the Target Resource has not been modified.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.3.5">Section 15.3.5</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4540,7 +4509,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_c078bb65-7906-4ef1-aa35-d51098d73427">(Reset Content)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_41935616-aa03-4530-b562-db57380a8332">The server has fulfilled the request and desires that the user agent reset the "document view", which caused the request to be sent, to its original state as received from the origin server.</para>
+                            <para xml:id="para_41935616-aa03-4530-b562-db57380a8332">The server has fulfilled the request and desires that the user agent reset the "document view", which caused the request to be sent, to its original state as received from the origin server.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.3.6">Section 15.3.6</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4558,7 +4529,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                         </td>
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_c8488948-8856-4a83-a971-106cefeb639b">The origin server has assigned the Target Resource to a new permanent URI, indicated in a Location Header Field.</para>
-                            <para xml:id="para_c870760d-c20a-4a6d-8b0f-d288fe0a49e8">This status is typically needed when the resource has been moved from one service to another, for example during a migration.</para>
+                            <para xml:id="para_c870760d-c20a-4a6d-8b0f-d288fe0a49e8">This status is typically needed when the resource has been moved from one service to another, for example during a migration.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.4.2">Section 15.4.2</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4567,7 +4540,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_95df90b8-38b3-4649-b907-a34de547c0c0">(See Other)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_1e84f29f-f616-496e-b6f7-380e04c107f9">The origin server is redirecting the user agent to a different resource, as indicated by a URI in the Location Header Field, which will provide a response to the original request.</para>
+                            <para xml:id="para_1e84f29f-f616-496e-b6f7-380e04c107f9">The origin server is redirecting the user agent to a different resource, as indicated by a URI in the Location Header Field, which will provide a response to the original request.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.4.4">Section 15.4.4</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4576,7 +4551,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_9c4f0823-f1c9-498c-9f4c-9539832b6fe0">(Not Modified)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_aec6cec5-559c-44ea-b7f0-d706a3de2ead">The origin server has received a conditional GET or HEAD request that would have resulted in a 200 (OK) response if it were not for the fact that the condition evaluated to false.</para>
+                            <para xml:id="para_aec6cec5-559c-44ea-b7f0-d706a3de2ead">The origin server has received a conditional GET or HEAD request that would have resulted in a 200 (OK) response if it were not for the fact that the condition evaluated to false.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.4.5">Section 15.4.5</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4594,7 +4571,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_c22c9127-2863-4a84-905d-f650519d350d">(Bad Request)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_931b107d-ca4b-4466-8807-0c130494583a">The server cannot or will not process the request due to something that is perceived to be a client error (e.g., malformed request syntax, invalid request).</para>
+                            <para xml:id="para_931b107d-ca4b-4466-8807-0c130494583a">The server cannot or will not process the request due to something that is perceived to be a client error (e.g., malformed request syntax, invalid request).
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.1">Section 15.5.1</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4603,8 +4582,12 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_2485f0f8-2d2d-45c9-9cd9-893b238c0787">(Unauthorized)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_254e9a63-a4b7-4d7f-949c-e68e3fa617b8">The request has not been fulfilled because it lacks valid authentication credentials for the service or Target Resource. The server generating a 401 response shall send a WWW-Authenticate Header Field (<xref linkend="biblio_RFC_7235"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-4.1">Section 4.1</link>) containing at least one challenge applicable to the server or Target Resource.</para>
+                            <para xml:id="para_254e9a63-a4b7-4d7f-949c-e68e3fa617b8">The request has not been fulfilled because it lacks valid authentication credentials for the service or Target Resource. The server generating a 401 response shall send a WWW-Authenticate Header Field
+                                (<xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-11.6.1">Section 11.6.1</link>)
+                                containing at least one challenge applicable to the server or Target Resource.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.2">Section 15.5.2</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4613,7 +4596,11 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_0a022bbb-98b0-4114-b18c-dc89045a7860">(Forbidden)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_01190cad-88ce-4248-b9ac-036dda1af5b4">The origin server understood the request, but refused to authorize it (e.g., an authorized user with insufficient privileges). If authentication credentials were provided in the request, the server considers them insufficient to grant access. The origin server may respond with a 404 (Not Found) if not permitted to use this status code.</para>
+                            <para xml:id="para_01190cad-88ce-4248-b9ac-036dda1af5b4">The origin server understood the request, but refused to authorize it (e.g., an authorized user with insufficient privileges).
+                                If authentication credentials were provided in the request, the server considers them insufficient to grant access.
+                                The origin server may respond with a 404 (Not Found) if not permitted to use this status code.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.4">Section 15.5.4</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4622,7 +4609,10 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_55d8582a-9942-48fe-8600-72ea4f4a1a93">(Not Found)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_5d7db136-0fe9-48b1-b07c-ab15867011bf">The origin server did not find a representation for the Target Resource or is not willing to disclose that one exists. This might be a temporary condition. If the origin server knows that the resource has been deleted, the 410 (Gone) status code shall be returned rather than 404.</para>
+                            <para xml:id="para_5d7db136-0fe9-48b1-b07c-ab15867011bf">The origin server did not find a representation for the Target Resource or is not willing to disclose that one exists.
+                                This might be a temporary condition. If the origin server knows that the resource has been deleted, the 410 (Gone) status code shall be returned rather than 404.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.5">Section 15.5.5</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4631,7 +4621,10 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_79c0a741-8d95-4444-a1a2-981b56230d2b">(Method Not Allowed)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_5d2fa4df-48a8-404b-839f-23a0e7477384">The method in the request is known by the origin server but not supported by the target service or resource. The origin server shall include an Allow Header Field in a 405 response containing a list of the target service or resource's currently supported methods.</para>
+                            <para xml:id="para_5d2fa4df-48a8-404b-839f-23a0e7477384">The method in the request is known by the origin server but not supported by the target service or resource.
+                                The origin server shall include an Allow Header Field in a 405 response containing a list of the target service or resource's currently supported methods.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.6">Section 15.5.6</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4641,7 +4634,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                         </td>
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_7bd7d655-fc1c-4616-88da-ba44b9c97ac5">The Target Resource does not have a representation that would be acceptable to the user agent, per the Content Negotiation Header Fields in the request, and the server is unwilling to supply a default representation.</para>
-                            <para xml:id="para_fbd29e7c-cc4f-459e-8985-29239a53a36f">The origin server should return a payload that lists the available Media Types and corresponding resource identifiers.</para>
+                            <para xml:id="para_fbd29e7c-cc4f-459e-8985-29239a53a36f">The origin server should return a payload that lists the available Media Types and corresponding resource identifiers.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.7">Section 15.5.7</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4651,7 +4646,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                         </td>
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_8709cb3f-9926-456f-832e-f50265f4e83a">The request could not be completed due to a conflict with the current state of the Target Resource. This code is used in situations where the user agent might be able to resolve the conflict and resubmit the request. The origin server should return a payload containing enough information for the user agent to recognize the source of the conflict.</para>
-                            <para xml:id="para_e344bdc0-f425-4475-a0e1-6d34a193707a">In the DICOM context, this code might indicate that the origin server was unable to store any Instances due to a conflict in the request (e.g., unsupported SOP Class or Instance mismatch).</para>
+                            <para xml:id="para_e344bdc0-f425-4475-a0e1-6d34a193707a">In the DICOM context, this code might indicate that the origin server was unable to store any Instances due to a conflict in the request (e.g., unsupported SOP Class or Instance mismatch).
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.10">Section 15.5.10</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4660,7 +4657,10 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_2e46b3b9-4ef3-4a7c-85b6-e2e5b3d15d3a">(Gone)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_4aa7d9a7-5563-4e3a-a39b-203e18a5dea6">Access to the Target Resource is no longer available at the origin server and this condition is likely to be permanent. If the origin server does not know, or has no facility to determine, whether the condition is permanent, the 404 (Not Found) status code should be used instead.</para>
+                            <para xml:id="para_4aa7d9a7-5563-4e3a-a39b-203e18a5dea6">Access to the Target Resource is no longer available at the origin server and this condition is likely to be permanent.
+                                If the origin server does not know, or has no facility to determine, whether the condition is permanent, the 404 (Not Found) status code should be used instead.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.11">Section 15.5.11</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4669,16 +4669,20 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_4579e0d9-7705-46ea-9459-1b087f30f8b9">(Length Required)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_b95a3756-6a8b-4815-ac1d-c49ec991de2e">The origin server refuses to accept the request because the Content-Length Header Field was not specified.</para>
+                            <para xml:id="para_b95a3756-6a8b-4815-ac1d-c49ec991de2e">The origin server refuses to accept the request because the Content-Length Header Field was not specified.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.12">Section 15.5.12</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_499a918e-63ad-408e-87d0-a24ee33c96d0">413</para>
-                            <para xml:id="para_9d8ee0f0-0769-4f50-b475-ec1417c20cf3">(Payload Too Large)</para>
+                            <para xml:id="para_9d8ee0f0-0769-4f50-b475-ec1417c20cf3">(Content Too Large)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_52011fbc-9265-4211-b0c7-21bd100aa659">The server is refusing to process the request because the request payload is larger than the server is willing or able to process.</para>
+                            <para xml:id="para_52011fbc-9265-4211-b0c7-21bd100aa659">The server is refusing to process the request because the request payload is larger than the server is willing or able to process.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.14">Section 15.5.14</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4687,8 +4691,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_83410280-8534-4000-979c-a0cdf3e56a59">(URI Too Long)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_729cd6f7-665d-4592-8d23-b0fae25070eb">The server is refusing to service the request because the request-target (<xref linkend="biblio_RFC_7230"/>
-                                <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-5.3">Section 5.3</link>) is longer than the server is willing to interpret.</para>
+                            <para xml:id="para_729cd6f7-665d-4592-8d23-b0fae25070eb">The server is refusing to service the request because the target URI is longer than the server is willing to interpret.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.15">Section 15.5.15</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4698,7 +4703,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                         </td>
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_38e42f14-205b-4a97-9325-f56917a145df">The origin server does not support the Content-Type in the request payload. This error typically occurs when the user agent is trying to create or update a resource.</para>
-                            <para xml:id="para_5c8d0360-6a62-4e25-b7d8-635f67492344">The origin server should return a payload that lists the available Media Types and corresponding resource identifiers.</para>
+                            <para xml:id="para_5c8d0360-6a62-4e25-b7d8-635f67492344">The origin server should return a payload that lists the available Media Types and corresponding resource identifiers.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.5.16">Section 15.5.16</link>.</para>
                             <note>
                                 <para xml:id="para_0cd06fa7-6ae7-4f4a-a74e-19a791933f3e">This is different from 406 (Not Acceptable).</para>
                             </note>
@@ -4719,7 +4726,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_f5fbcb52-ca93-4b07-8b31-d6816073a7e3">(Internal Server Error)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_da94c9f1-095b-410e-b884-eed40c9fec67">The server encountered an unexpected condition that prevented it from fulfilling the request.</para>
+                            <para xml:id="para_da94c9f1-095b-410e-b884-eed40c9fec67">The server encountered an unexpected condition that prevented it from fulfilling the request.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.6.1">Section 15.6.1</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4729,7 +4738,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                         </td>
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_0779dd89-4287-4f8e-ac6e-a148043fb1b6">The server does not support the functionality required to fulfill the request.</para>
-                            <para xml:id="para_1f312e49-a886-48aa-b0ab-bb6baabc9917">In the DICOM context, this status code shall be used for SOP Class Not Supported errors.</para>
+                            <para xml:id="para_1f312e49-a886-48aa-b0ab-bb6baabc9917">In the DICOM context, this status code shall be used for SOP Class Not Supported errors.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.6.2">Section 15.6.2</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4738,7 +4749,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_320cb557-f425-4ab5-81f9-0a1513f0471b">(Service Unavailable)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_6ef42095-51fe-4f3c-94a9-6e42fe34eb95">The origin server is currently unable to handle the request due to a temporary overload or scheduled maintenance, which will likely be alleviated after some delay.</para>
+                            <para xml:id="para_6ef42095-51fe-4f3c-94a9-6e42fe34eb95">The origin server is currently unable to handle the request due to a temporary overload or scheduled maintenance, which will likely be alleviated after some delay.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.6.4">Section 15.6.4</link>.</para>
                         </td>
                     </tr>
                     <tr valign="top">
@@ -4747,7 +4760,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                             <para xml:id="para_4b8de16b-660d-4a2b-afcb-b00bfe795d43">(HTTP Version Not Supported)</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_6cc175d9-9dc3-481c-afeb-bd5c65b0d2e9">The origin server does not support, or refuses to support, the major version of HTTP that was used in the request message.</para>
+                            <para xml:id="para_6cc175d9-9dc3-481c-afeb-bd5c65b0d2e9">The origin server does not support, or refuses to support, the major version of HTTP that was used in the request message.
+                                See <xref linkend="biblio_RFC_9110"/>
+                                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-15.6.6">Section 15.6.6</link>.</para>
                         </td>
                     </tr>
                 </tbody>
@@ -4759,12 +4774,21 @@ qvalue = ("0" ["." 0*3DIGIT])
         </section>
         <section label="8.6" status="2" xml:id="sect_8.6">
             <title>Payloads</title>
-            <para xml:id="para_d1462ee4-3013-446c-80e3-48273d048817">Both request and response messages may have message bodies. The message body (if any) of an HTTP message is used to carry the payload of the message. The message body is identical to the payload unless a content coding has been applied, as described in <xref linkend="biblio_RFC_7230"/>
-                <link xl:href="http://www.rfc-editor.org/info/rfc7230#section-3.3.1">Section 3.3.1</link>. This Part of the Standard uses the term "payload" to denote the message body before any content coding has been applied to it.</para>
+            <para xml:id="para_d1462ee4-3013-446c-80e3-48273d048817">Both request and response messages may have message bodies. The message body (if any) of an HTTP message is used to carry the payload of the message. The message body is identical to the payload unless a content coding has been applied, as described in
+                <xref linkend="biblio_RFC_9112"/>
+                <link xl:href="http://www.rfc-editor.org/info/rfc9112#section-6.1">Section 6.1</link>.
+                This Part of the Standard uses the term "payload" to denote the message body before any content coding has been applied to it.</para>
             <para xml:id="para_a033f3a5-7074-41d1-acab-15d7c245fcab">A message may or may not have a payload. A payload may be empty; that is, its length is zero. If a message has no payload, then the message shall have neither Transfer-Encoding nor Content-Length Header Fields. If a message has a payload to which a transfer-coding has been applied, then the message shall have a Transfer-Encoding Header Field. If a message has a payload that has not had a transfer-coding applied, then the message shall have a Content-Length Header Field.</para>
-            <para xml:id="para_2bd90584-4e6b-44d7-9b15-7f025d2f0020">Any message containing a payload shall have appropriate Content Representation <xref linkend="biblio_RFC_7231"/>
-                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-3.1">Section 3.1</link> and Payload Header Fields <xref linkend="biblio_RFC_7231"/>
-                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-3.3">Section 3.3</link>.</para>
+            <para xml:id="para_2bd90584-4e6b-44d7-9b15-7f025d2f0020">Any message containing a payload shall have appropriate Representation
+                <xref linkend="biblio_RFC_9110"/>
+                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-3.2">Section 3.2</link> and Payload Header Fields
+                <xref linkend="biblio_RFC_9110"/>
+                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-6.4.1">Section 6.4.1</link>.</para>
+            <note>
+                <para xml:id="para_3e4d40e9-e30b-4b10-8fdf-4fadbdbbbd03">
+<xref linkend="biblio_RFC_9110"/> replaces the terms "payload" and "payload body" with "content".
+                    This Part of the Standard retains the term "payload" for historical reasons.</para>
+            </note>
             <section label="8.6.1" status="3" xml:id="sect_8.6.1">
                 <title>Payload Structure</title>
                 <para xml:id="para_a469c6ef-5402-4395-a5c2-ea59b1732bfc">Payloads contain representations. Payloads may be single part or multipart.</para>
@@ -4773,7 +4797,12 @@ qvalue = ("0" ["." 0*3DIGIT])
                     <title>Single Part Payload</title>
                     <para xml:id="para_4af86f39-f12e-41c7-96e1-aea1a368833d">A message with a single part payload contains one representation that is described by the Content Representation Header Fields (see <xref linkend="sect_8.4.3" xrefstyle="select: label"/>) contained in the message header.</para>
                     <para xml:id="para_5e9e97a3-e5a6-4d22-bfbc-c147c4e81199">A message with a single part payload shall have a Content-Type Header Field with a single part media-type (see <xref linkend="sect_8.7.3" xrefstyle="select: label"/>).</para>
-                    <para xml:id="para_19c22e5d-c0f3-4346-9e6f-a3975405a3f4">Single part payloads may be requested with an HTTP Range <xref linkend="biblio_RFC_7233"/> request. If supported by the server, the response shall be according to the standard HTTP Range <xref linkend="biblio_RFC_7233"/> response.</para>
+                    <para xml:id="para_19c22e5d-c0f3-4346-9e6f-a3975405a3f4">Single part payloads may be requested with an HTTP Range Request
+                        <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-14">Section 14</link>.
+                        If supported by the server, the response shall be according to the standard HTTP Range response, also specified in
+                        <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-14.4">Section 14.4</link>.</para>
                     <note>
                         <para xml:id="para_e9f022b3-2ef7-4031-a667-1aebb0c64d99">A single part payload is only applicable for requests that return exactly one item. Such responses may also be encoded as a multipart payload with a single item in them, as determined by <xref linkend="table_10.4.4-1" xrefstyle="select: label"/>.</para>
                     </note>
@@ -4790,7 +4819,10 @@ qvalue = ("0" ["." 0*3DIGIT])
                                 <para xml:id="para_de06acf4-77f8-42d1-b7dc-f42c7cb4d24e">Understanding the nature of an encoded Bulk Data resource may depend on the corresponding Metadata reference to the bulkdataURI and is not necessarily implicit in the Content-Type Header Field.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_98a3938d-4200-49d1-95f6-ddb433b7ddad">An HTTP Range <xref linkend="biblio_RFC_7233"/> request may be used with Multipart payloads, but the range applies to the entire response, including the multipart markers. In order for the response to be valid across requests, the ordering of items and the choice of multipart separator must remain the same.</para>
+                                <para xml:id="para_98a3938d-4200-49d1-95f6-ddb433b7ddad">An HTTP Range Request
+                                    <xref linkend="biblio_RFC_9110"/>
+                                    may be used with Multipart payloads, but the range applies to the entire response, including the multipart markers.
+                                    In order for the response to be valid across requests, the ordering of items and the choice of multipart separator must remain the same.</para>
                             </listitem>
                         </orderedlist>
                     </note>
@@ -4862,8 +4894,9 @@ qvalue = ("0" ["." 0*3DIGIT])
                                     <para xml:id="para_efa046ce-d531-40a0-bf91-7026ce6a97cb">C</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_1ae18228-3ee2-4f85-8126-306af64911a5">Shall be present if the response payload contains a representation of a resource. See <xref linkend="biblio_RFC_7231"/>
-                                        <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-3.1.4.2">Section 3.1.4.2</link>.</para>
+                                    <para xml:id="para_1ae18228-3ee2-4f85-8126-306af64911a5">Shall be present if the response payload contains a representation of a resource.
+                                        See <xref linkend="biblio_RFC_9110"/>
+                                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.7">Section 8.7</link>.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -4877,13 +4910,13 @@ qvalue = ("0" ["." 0*3DIGIT])
                                     <para xml:id="para_8031eeb6-6601-43c0-aeb3-f2976a9367f9">C</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_77529650-a73e-4fc2-a047-ddc39958e4c5">See <xref linkend="biblio_RFC_7231"/>
-                                        <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-7.1.2">Section 7.1.2</link>.</para>
+                                    <para xml:id="para_77529650-a73e-4fc2-a047-ddc39958e4c5">See <xref linkend="biblio_RFC_9110"/>
+                                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-10.2.2">Section 10.2.2</link>.</para>
                                 </td>
                             </tr>
                         </tbody>
                     </table>
-                    <para xml:id="para_19fa9969-7f2e-41a7-8fb4-507829875477">See <xref linkend="sect_8.7.1" xrefstyle="select: label"/> and <xref linkend="biblio_RFC_7231"/>.</para>
+                    <para xml:id="para_19fa9969-7f2e-41a7-8fb4-507829875477">See <xref linkend="sect_8.7.1" xrefstyle="select: label"/>.</para>
                     <para xml:id="para_2e61459f-79a8-429c-9737-0aec09c25254">The following is an example template of a multipart request or response message that has a multipart payload:</para>
                     <programlisting>request-line / response-line</programlisting>
                     <programlisting>Content-Type: multipart-media-type CRLF</programlisting>
@@ -5021,7 +5054,14 @@ part-payload = *OCTET
             </section>
             <section label="8.6.3" status="3" xml:id="sect_8.6.3">
                 <title>Status Report</title>
-                <para xml:id="para_523ae665-7a6c-4a47-a32c-ef86df3d6f93">A Status Report is a description of warnings or errors encountered by the origin server in processing a request. The contents should be clear and succinct. If the request does not include an Acceptable Media Type, the Status Report should use the default Media Type for the Text Resource Category, which is text/html.</para>
+                <para xml:id="para_523ae665-7a6c-4a47-a32c-ef86df3d6f93">A Status Report is a description of warnings or errors encountered by the origin server in processing a request.
+                    The contents should be clear and succinct.
+                    If the request does not include an Acceptable Media Type, the Status Report should use the default Media Type for the Text Resource Category, which is text/html.</para>
+                <note>
+                    <para xml:id="para_bcb626c7-05e3-4139-81a3-fbdc9cda24f6">A Status Report might be returned using a Media Type that is not an Acceptable Media Type in the request.
+                        See <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.5.1">Section 12.5.1</link>.</para>
+                </note>
             </section>
         </section>
         <section label="8.7" status="2" xml:id="sect_8.7">
@@ -5043,8 +5083,8 @@ mtp-value    = (token / quoted-string)
             <para xml:id="para_a7f33ed4-ab78-4534-b2e8-97945da3c816">The 'type/subtype' may be followed by parameters in the form of 'name "=" value' pairs.</para>
             <para xml:id="para_77275f13-03e7-4b5f-9acf-0c894de992a1">The type, subtype, and mtp-name tokens are case-insensitive, but the case sensitivity of parameter values depends on the semantics of the parameter name. The presence or absence of a parameter might be significant to the processing of a media-type, depending on its definition within the Media Type registry.</para>
             <para xml:id="para_2bb8c611-6984-4e83-bf53-a99dbafe9d69">An mtp-value can be transmitted either as a token or quoted-string. The quoted and unquoted values are equivalent.</para>
-            <para xml:id="para_a4799850-068a-425c-a1d6-85789ac826ec">Media Types are defined in <xref linkend="biblio_RFC_7231"/>
-                <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-3.1.1.1">Section 3.1.1.1</link>.</para>
+            <para xml:id="para_a4799850-068a-425c-a1d6-85789ac826ec">Media Types are defined in <xref linkend="biblio_RFC_9110"/>
+                <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.3.1">Section 8.3.1</link>.</para>
             <para xml:id="para_01d8fc4b-9c46-4bc5-a71a-bf83b4d2857a">IANA maintains a registry of Media Types <xref linkend="biblio_IANA_MediaTypes"/>.</para>
             <para xml:id="para_6a483ed0-f96b-44df-b6c1-04567be987d3">Many Media Types specify a character set parameter.</para>
             <note>
@@ -6934,7 +6974,10 @@ cid                = token / quoted-string
                             <orderedlist>
                                 <listitem>
                                     <para xml:id="para_b6edd5f2-5ef1-4c01-a2d6-92a913649c04">The resource on the origin server may have been encoded in the Deflated Explicit VR Little Endian (1.2.840.10008.1.2.1.99) Transfer Syntax. If so, the origin server may inflate it, and then convert it into an Acceptable Transfer Syntax. A Content-Encoding header field of 'deflate' cannot be used to transfer the deflated bytes unaltered since the required <olink targetdoc="PS3.10" targetptr="PS3.10" xrefstyle="select: labelnumber"/> File Meta Information is not included in the deflated bytes, and the Content-Encoding applies to the entire multipart stream, not each part within it individually.</para>
-                                    <para xml:id="para_02ecc981-b26c-4afc-a5cc-4610f675b503">The resource on the origin server may have been encoded in the Deflated Image Frame Compression (1.2.840.10008.1.2.8.1) Transfer Syntax. If so, the origin server may return the compressed bit stream if it is an Acceptable Transfer Syntax, or the origin server may inflate it, and then convert it into an Acceptable Transfer Syntax. Alternatively, if the user agent allowed a Content-Encoding header field of 'deflate', then the deflated bytes for a single part response may be transferred after adding a zlib container per <xref linkend="biblio_RFC_7230"/> Section 4.2.2, but the Transfer Syntax parameter in the response should be the Explicit VR Little Endian Transfer Syntax.</para>
+                                    <para xml:id="para_02ecc981-b26c-4afc-a5cc-4610f675b503">The resource on the origin server may have been encoded in the Deflated Image Frame Compression (1.2.840.10008.1.2.8.1) Transfer Syntax. If so, the origin server may return the compressed bit stream if it is an Acceptable Transfer Syntax, or the origin server may inflate it, and then convert it into an Acceptable Transfer Syntax. Alternatively, if the user agent allowed a Content-Encoding header field of 'deflate', then the deflated bytes for a single part response may be transferred after adding a zlib container per
+                                        <xref linkend="biblio_RFC_9110"/>
+                                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-8.4.1.2">Section 8.4.1.2</link>,
+                                        but the Transfer Syntax parameter in the response should be the Explicit VR Little Endian Transfer Syntax.</para>
                                 </listitem>
                                 <listitem>
                                     <para xml:id="para_1dd25561-647c-4831-8daa-4d287120d428">Many of the Media Types used for compressed Pixel Data transferred as Bulk Data values are also used for consumer format Media Types. A web browser may not be able to display the encoded data directly, even though some of the same Media Types are also used for encoding rendered Pixel Data. See <xref linkend="sect_8.7.4" xrefstyle="select: label"/>.</para>
@@ -7324,8 +7367,9 @@ cid                = token / quoted-string
                 </itemizedlist>
                 <para xml:id="para_d0fda614-9eed-46b7-a272-93c830ff8b75">The response to a request without an Accept Header Field shall be 406 (Not Acceptable). The presence of an Accept Query Parameter does not eliminate the need for an Accept Header Field. For details see <xref linkend="sect_8.3.3.1" xrefstyle="select: label"/>.</para>
                 <para xml:id="para_ec284b5f-23bc-478d-9d25-8e5d10d3918e">The Acceptable Media Types shall be either DICOM media-types or Rendered Media Types, but not both. If the Acceptable Media Types contains both DICOM and Rendered Media Types, the origin server shall return 400 (Bad Request).</para>
-                <para xml:id="para_e6dfee5e-4a0a-4e22-9aaa-0d62617d103f">The user agent may specify the relative degree of preference for Media Types, whether in the Accept Query Parameter or the Accept Header Field, using the weight parameter. See <xref linkend="biblio_RFC_7231"/>
-                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.1">Section 5.3.1</link>.</para>
+                <para xml:id="para_e6dfee5e-4a0a-4e22-9aaa-0d62617d103f">The user agent may specify the relative degree of preference for Media Types, whether in the Accept Query Parameter or the Accept Header Field, using the weight parameter.
+                    See <xref linkend="biblio_RFC_9110"/>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.4.2">Section 12.4.2</link>.</para>
                 <programlisting>weight = OWS ";" OWS "q=" qvalue</programlisting>
                 <programlisting>qvalue = ("0" ["." 0*3DIGIT]) / ("1" ["." 0*3("0") ])</programlisting>
                 <para xml:id="para_4e8b2a65-8cb2-40a9-bc47-1939be393459">If no "q" parameter is present, the default qvalue is 1.</para>
@@ -7338,8 +7382,9 @@ cid                = token / quoted-string
                 <title>Accept Header Field</title>
                 <para xml:id="para_874838eb-bad1-4c25-965f-61e66633f5da">The Accept Header Field is used to specify Media Types acceptable to the user agent. It has the following syntax:</para>
                 <programlisting>Accept = 1#(media-range [weight])</programlisting>
-                <para xml:id="para_1eab7d07-79e2-44f1-aac2-123ab5eb1334">The Accept Header Field value shall be a comma-separated list of one or more media ranges acceptable in the response. See <xref linkend="biblio_RFC_7231"/>
-                    <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.2">Section 5.3.2</link>.</para>
+                <para xml:id="para_1eab7d07-79e2-44f1-aac2-123ab5eb1334">The Accept Header Field value shall be a comma-separated list of one or more media ranges acceptable in the response.
+                    See <xref linkend="biblio_RFC_9110"/>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.5.1">Section 12.5.1</link>.</para>
                 <para xml:id="para_7fe328ea-646c-4543-b0bc-a43b2661bf50">A media range is either a media-type or a wildcard. Wildcards use the asterisk ("*") to group Media Types into ranges, with &lt;type&gt;/* indicating all subtypes of that type, and */* indicating all Media Types. For example, the media range image/* matches image/jpeg, which is the default Media Type for the Single Frame Image Resource Category, and text/* matches text/html, which is the default Media Type for the Text Resource Category. DICOM specifies that the */* media range matches the default Media Type for the target's Resource Category. If no default Media Type is defined for a Resource Category, then any Media Type from the Resource Category is acceptable.</para>
                 <para xml:id="para_eba51023-6f88-4595-968d-da29a4b9df56">If the response might contain a payload, an Accept Header Field shall be present in the request.</para>
                 <para xml:id="para_cb962f8a-a535-4acd-ba0b-e17fd7f23be8">If the origin server receives a request without an Accept Header Field, but that might have a response payload, it shall return a 406 (Not Acceptable).</para>
@@ -7350,8 +7395,10 @@ cid                = token / quoted-string
                 <para xml:id="para_d2d438aa-dd55-4e2e-998d-e5fc079fd233">The selection of the Media Type and transfer syntax by the origin server are interrelated.</para>
                 <section label="8.7.8.1" status="4" xml:id="sect_8.7.8.1">
                     <title>Selected Media Type</title>
-                    <para xml:id="para_c731bc98-3e86-4634-94fa-da9d918bcc6f">The Selected Media Type is the Media Type selected by the origin server for the representation in the response payload. The Media Types in the Accept Query Parameter and the media ranges in the Accept Header Field shall each be separately prioritized according to the rules defined in <xref linkend="biblio_RFC_7231"/>
-                        <link xl:href="http://www.rfc-editor.org/info/rfc7231#section-5.3.1">Section 5.3.1</link>.</para>
+                    <para xml:id="para_c731bc98-3e86-4634-94fa-da9d918bcc6f">The Selected Media Type is the Media Type selected by the origin server for the representation in the response payload.
+                        The Media Types in the Accept Query Parameter and the media ranges in the Accept Header Field shall each be separately prioritized according to the rules defined in
+                        <xref linkend="biblio_RFC_9110"/>
+                        <link xl:href="http://www.rfc-editor.org/info/rfc9110#section-12.4.2">Section 12.4.2</link>.</para>
                     <para xml:id="para_bde75e89-a80f-4cb9-afd2-903136e6c200">For multipart payloads, the Selected Media Type is determined independently for each message part in the response.</para>
                     <para xml:id="para_08adee12-529d-495a-8696-9e06d1003aad">The Selected Media Type of each message part depends on the Resource Category of the Instance and the Acceptable Media Types for that Resource Category.</para>
                     <para xml:id="para_5b452ebd-4f9d-41c4-a026-df0dcd707ef8">The Selected Media Type is chosen as follows:</para>
@@ -7380,6 +7427,10 @@ cid                = token / quoted-string
                             </listitem>
                             <listitem>
                                 <para xml:id="para_af94e7af-169c-4ab9-83e9-0ae6bd4b590f">If transcoding to the Explicit VR Little Endian Transfer Syntax, a VR of UN may be needed for the encoding of Data Elements with explicit VR whose value length exceeds 65534 (2<superscript>16</superscript>-2) (FFFEH, the largest even length unsigned 16-bit number) but which are defined to have a 16-bit explicit VR length field. See <olink targetdoc="PS3.5" targetptr="sect_6.2.2" xrefstyle="template:Section %n “%t” in PS3.5"/>.</para>
+                            </listitem>
+                            <listitem>
+                                <para xml:id="para_ca3f30ca-2542-4480-881a-712bfdd9122b">HTTP <xref linkend="biblio_RFC_9110"/> permits an origin server to disregard an Accept Header Field rather than return a 406 (Not Acceptable) response.
+                                    In this Section, DICOM specifies more specific media type selection requirements for resource representations.</para>
                             </listitem>
                         </orderedlist>
                     </note>
@@ -7494,7 +7545,7 @@ cid                = token / quoted-string
                 <section label="8.7.8.2" status="4" xml:id="sect_8.7.8.2">
                     <title>Selected Transfer Syntax</title>
                     <para xml:id="para_b33cf732-c420-4d2c-bbe4-d139d32031e3">The Selected Transfer Syntax is the Transfer Syntax selected by the origin server to encode a single message part in the response.</para>
-                    <para xml:id="para_43c2094f-d773-4c78-87a9-b8963d22de8a">The origin server shall first determine the Selected Media Type as defined in <xref linkend="sect_8.7.8" xrefstyle="select: label"/> and then determine the Selected Transfer Syntax.</para>
+                    <para xml:id="para_43c2094f-d773-4c78-87a9-b8963d22de8a">The origin server shall first determine the Selected Media Type as defined in <xref linkend="sect_8.7.8.1" xrefstyle="select: label"/> and then determine the Selected Transfer Syntax.</para>
                     <para xml:id="para_722be450-3b30-4165-be1c-f13ef688ce04">If the Selected Media Type was contained in the Accept Query Parameter, then the Selected Transfer Syntax is determined as follows:</para>
                     <orderedlist>
                         <listitem>
@@ -12051,7 +12102,7 @@ cid                = token / quoted-string
                                     <para xml:id="para_70dfcc47-5d33-41d9-a42b-1e41693967cc">200 (OK)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_06f969ab-065c-4ebf-8b57-502b3095ddea">The response payload contains representations for all of the Target Resource(s)</para>
+                                    <para xml:id="para_06f969ab-065c-4ebf-8b57-502b3095ddea">The response payload contains representations for all of the Target Resource(s).</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -12070,7 +12121,7 @@ cid                = token / quoted-string
                                     <para xml:id="para_2d68b165-c52b-4548-ab3e-695214745e20">404 (Not Found)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_73556df3-abb2-41c7-bfef-351f35b87b6c">The Target Resource does not exist</para>
+                                    <para xml:id="para_73556df3-abb2-41c7-bfef-351f35b87b6c">The Target Resource does not exist.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -12078,7 +12129,7 @@ cid                = token / quoted-string
                                     <para xml:id="para_9ca2b281-f66c-4a6c-be61-875fe8ae8295">406 (Not Acceptable)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_85127b5e-5cc7-4381-a552-f2e9a3f78c80">The origin server does not support any of the Acceptable Media Types</para>
+                                    <para xml:id="para_85127b5e-5cc7-4381-a552-f2e9a3f78c80">The origin server does not support any of the Acceptable Media Types.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -12086,12 +12137,12 @@ cid                = token / quoted-string
                                     <para xml:id="para_aa8d27d9-82a6-462a-9747-b2cbc5100fbe">410 (Gone)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_d90a42ab-1555-48a0-bb28-91898852bab2">The Target Resource has been deleted</para>
+                                    <para xml:id="para_d90a42ab-1555-48a0-bb28-91898852bab2">The Target Resource has been deleted.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_92d59800-7683-4fe6-9906-90ae50745a2b">413 (Payload Too Large)</para>
+                                    <para xml:id="para_92d59800-7683-4fe6-9906-90ae50745a2b">413 (Content Too Large)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_1a3904c4-6cd9-4c63-bbd0-c3636fae47f9">The Target Resource is too large to be returned by the origin server.</para>
@@ -13045,7 +13096,10 @@ cid                = token / quoted-string
                 </section>
                 <section label="10.5.3.3" status="4" xml:id="sect_10.5.3.3">
                     <title>Response Payload</title>
-                    <para xml:id="para_a9d8cb67-4940-4ae1-9f92-4cd605f4b3f4">A success response payload shall contain a Store Instances Response Module. See <xref linkend="chapter_I" xrefstyle="template:Annex %n"/>.</para>
+                    <para xml:id="para_a9d8cb67-4940-4ae1-9f92-4cd605f4b3f4">A success response payload shall contain a Store Instances Response Module.
+                        See <xref linkend="chapter_I" xrefstyle="template:Annex %n"/>.
+                        This Store Instances Response Module shall reflect the origin server’s storage status of each Instance provided in the Request Payload.
+                        This means that the provided Instances that have not been stored shall be referenced in the Failed SOP Sequence, while the provided Instances that have been stored shall be referenced in the Referenced SOP Sequence.</para>
                     <para xml:id="para_03b4d4d6-ce9a-48e5-bbbd-3f2c3772899a">A failure response payload may contain a Status Report describing any failures, warnings, or other useful information.</para>
                 </section>
             </section>
@@ -13941,9 +13995,7 @@ cid                = token / quoted-string
                                     <para xml:id="para_ff481254-8573-46e8-974e-f74d3708d4f6">200 (OK)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_360db9c6-9a14-4338-bb64-bf3c78edaef6">The search completed successfully, and the results are contained in the payload.
-                                        If there are additional results available or there are warnings the Warning Header Field shall contain a URL referencing a Search Status report.
-                                        This status code is also be used to indicate a successful search that yields zero results, in which case the payload includes an empty list of results.</para>
+                                    <para xml:id="para_360db9c6-9a14-4338-bb64-bf3c78edaef6">The search completed successfully, and the results are contained in the payload. If there are additional results available or there are warnings the Warning Header Field shall contain a URL referencing a Search Status report. This status code is also to be used to indicate a successful search that yields zero results, in which case the payload includes an empty list of results.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -13959,7 +14011,7 @@ cid                = token / quoted-string
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_1502604f-221e-4954-9867-072305741bff">413 (Payload Too Large)</para>
+                                    <para xml:id="para_1502604f-221e-4954-9867-072305741bff">413 (Content Too Large)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_8995b5ac-07eb-45ba-a2f1-04868287e674">The search was too broad, and the body of the response should contain a Status Report with additional information about the failure.</para>
@@ -15878,13 +15930,13 @@ cid                = token / quoted-string
                                     <para xml:id="para_f876e61e-ca57-42e0-90ef-c5b798283ae1">The request cannot be performed for one of the following reasons:</para>
                                     <itemizedlist>
                                         <listitem>
-                                            <para xml:id="para_1b47869d-a4cd-44b9-b79b-5f0f8af8282b">the submitted request is inconsistent with the current state of the Target Workitem</para>
+                                            <para xml:id="para_1b47869d-a4cd-44b9-b79b-5f0f8af8282b">the submitted request is inconsistent with the current state of the Target Workitem,</para>
                                         </listitem>
                                         <listitem>
-                                            <para xml:id="para_e1976f00-393d-44ce-88c9-049bb78014d7">the Transaction UID is missing</para>
+                                            <para xml:id="para_e1976f00-393d-44ce-88c9-049bb78014d7">the Transaction UID is missing, or</para>
                                         </listitem>
                                         <listitem>
-                                            <para xml:id="para_0cda9fdd-ce54-4c92-9bb7-ba6e6269811f">the Transaction UID is incorrect</para>
+                                            <para xml:id="para_0cda9fdd-ce54-4c92-9bb7-ba6e6269811f">the Transaction UID is incorrect.</para>
                                         </listitem>
                                     </itemizedlist>
                                 </td>
@@ -15997,7 +16049,7 @@ cid                = token / quoted-string
             <section label="11.6.1" status="3" xml:id="sect_11.6.1">
                 <title>Request</title>
                 <para xml:id="para_e5e0eaf4-5e39-46f2-95a5-d74dba722893">The request shall have the following syntax:</para>
-                <programlisting>POST SP /workitems/{workitem}?{Transaction-uid} SP version CRLF</programlisting>
+                <programlisting>POST SP /workitems/{workitem}?{TransactionUid} SP version CRLF</programlisting>
                 <programlisting>Content-Type: dicom-media-type CRLF</programlisting>
                 <programlisting>(Content-Length: uint / Transfer-Encoding: encoding) CRLF</programlisting>
                 <programlisting>Content-Location: url CRLF</programlisting>
@@ -16163,16 +16215,16 @@ cid                = token / quoted-string
                                     <para xml:id="para_a48c7447-ca8c-46a8-9358-e174d5705607">There was a problem with the request. For example:</para>
                                     <itemizedlist>
                                         <listitem>
-                                            <para xml:id="para_da88c1a1-58c5-46c1-86d7-b17515c42d1d">the Target Workitem was in the COMPLETED or CANCELED state</para>
+                                            <para xml:id="para_da88c1a1-58c5-46c1-86d7-b17515c42d1d">the Target Workitem was in the COMPLETED or CANCELED state,</para>
                                         </listitem>
                                         <listitem>
-                                            <para xml:id="para_0502e45f-65cf-43b2-943c-926429a66c08">the Transaction UID is missing</para>
+                                            <para xml:id="para_0502e45f-65cf-43b2-943c-926429a66c08">the Transaction UID is missing,</para>
                                         </listitem>
                                         <listitem>
                                             <para xml:id="para_68ee91bd-6ea2-4cd7-a57b-98be28cd2053">the Transaction UID is incorrect, or</para>
                                         </listitem>
                                         <listitem>
-                                            <para xml:id="para_5ea92100-78c6-4e69-bfa7-8bfc36acd0c2">the Data Set did not conform to the requirements</para>
+                                            <para xml:id="para_5ea92100-78c6-4e69-bfa7-8bfc36acd0c2">the Data Set did not conform to the requirements.</para>
                                         </listitem>
                                     </itemizedlist>
                                 </td>
@@ -16190,7 +16242,7 @@ cid                = token / quoted-string
                                     <para xml:id="para_64498d83-5256-4b12-bc8c-ec00a6b47be6">409 (Conflict)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_45fd0c24-3330-4138-b527-798ced43a5bf">The request is inconsistent with the current state of the Target Workitem</para>
+                                    <para xml:id="para_45fd0c24-3330-4138-b527-798ced43a5bf">The request is inconsistent with the current state of the Target Workitem.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -16550,13 +16602,13 @@ cid                = token / quoted-string
                                     <para xml:id="para_b9609335-5c43-4726-8e26-b2d3f2686ec9">The request cannot be performed for one of the following reasons:</para>
                                     <itemizedlist>
                                         <listitem>
-                                            <para xml:id="para_a8649beb-369d-40cd-9e3d-c6cc7b16e04e">the request is invalid given the current state of the Target Workitem</para>
+                                            <para xml:id="para_a8649beb-369d-40cd-9e3d-c6cc7b16e04e">the request is invalid given the current state of the Target Workitem,</para>
                                         </listitem>
                                         <listitem>
-                                            <para xml:id="para_5ced0ee5-e203-46df-885e-c841f6f95f5a">the Transaction UID is missing</para>
+                                            <para xml:id="para_5ced0ee5-e203-46df-885e-c841f6f95f5a">the Transaction UID is missing, or</para>
                                         </listitem>
                                         <listitem>
-                                            <para xml:id="para_c7f7ef3f-ee66-4ab2-a2e1-8b47867c22ca">the Transaction UID is incorrect</para>
+                                            <para xml:id="para_c7f7ef3f-ee66-4ab2-a2e1-8b47867c22ca">the Transaction UID is incorrect.</para>
                                         </listitem>
                                     </itemizedlist>
                                 </td>
@@ -16574,7 +16626,7 @@ cid                = token / quoted-string
                                     <para xml:id="para_007cdc56-4bbf-4dd1-97f6-f44ee4049e54">409 (Conflict)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_40feef1c-bd87-47eb-abf0-873c10ad1e6b">The request is inconsistent with the current state of the Target Workitem</para>
+                                    <para xml:id="para_40feef1c-bd87-47eb-abf0-873c10ad1e6b">The request is inconsistent with the current state of the Target Workitem.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -17151,7 +17203,7 @@ cid                = token / quoted-string
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_ed50368c-4db4-4d06-be98-ba73e7c0bb8c">413 (Payload Too Large)</para>
+                                    <para xml:id="para_ed50368c-4db4-4d06-be98-ba73e7c0bb8c">413 (Content Too Large)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_1fb137cc-4e97-45cb-9c36-ef3475af18c4">The size of the results exceeds the maximum payload size supported by the origin server. The user agent may repeat the request with paging or with a narrower query to reduce the size of the result.</para>
@@ -19479,7 +19531,7 @@ uid         ; is the Unique Identifier of an NPI Instance
                                     <para xml:id="para_8d0a0363-a89f-4e5f-bc45-b84cf747591d">400 (Bad Request)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_4fd50390-68b6-4658-abdd-7721ab61f29e">The request message contained an error. For example, the Query Parameters were invalid</para>
+                                    <para xml:id="para_4fd50390-68b6-4658-abdd-7721ab61f29e">The request message contained an error. For example, the Query Parameters were invalid.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -19492,7 +19544,7 @@ uid         ; is the Unique Identifier of an NPI Instance
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_388e3319-00eb-4244-954a-b1375919ca97">413 (Payload Too Large)</para>
+                                    <para xml:id="para_388e3319-00eb-4244-954a-b1375919ca97">413 (Content Too Large)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_cb411de1-cc80-4e27-a63e-bc9ed15a3f5b">The search was too broad, and the body of the response should contain a Status Report with additional information about the failure.</para>
@@ -20168,7 +20220,11 @@ uid         ; is the Unique Identifier of an NPI Instance
                 </section>
                 <section label="13.4.3.3" status="4" xml:id="sect_13.4.3.3">
                     <title>Response Payload</title>
-                    <para xml:id="para_8a18bbae-ce2e-463c-9f13-0b13efc6ada3">A 200 (OK) success response payload shall contain a Storage Commitment Response Module. See <xref linkend="sect_J.2" xrefstyle="select: label"/>.</para>
+                    <para xml:id="para_8a18bbae-ce2e-463c-9f13-0b13efc6ada3">A 200 (OK) success response payload shall contain a Storage Commitment Response Module.
+                        See <xref linkend="sect_J.2" xrefstyle="select: label"/>.
+                        This Storage Commitment Response Module shall reflect the origin server’s storage commitment status of each Instance referenced in the Request Payload.
+                        This means that referenced Instances given in the Request Payload for which safekeeping has not been guaranteed shall be given in the Failed SOP Sequence or in the Failed Study Sequence.
+                        Furthermore, referenced Instances in the Request Payload for which safekeeping has been guaranteed shall be given in the Referenced SOP Sequence or the Referenced Study Sequence.</para>
                     <para xml:id="para_7052db1f-6c91-424b-84a0-34dfa9d95427">A 202 (Accepted) success response will not contain a payload.</para>
                     <para xml:id="para_129d3fac-d264-40ce-9bf6-ad86f9c24115">Any failure response payload may contain a Status Report describing failures, warnings, or other useful information.</para>
                 </section>
@@ -20849,7 +20905,7 @@ uid         ; is the Unique Identifier of an NPI Instance
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_b9cf1345-fdb4-432a-9b8f-223b7a9adbaf">413 (Payload Too Large)</para>
+                                    <para xml:id="para_b9cf1345-fdb4-432a-9b8f-223b7a9adbaf">413 (Content Too Large)</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_87c6efb1-7a6f-428c-9cdc-61bc37f4c1af">The origin server cannot return the results, as their combined size exceeds the maximum payload size supported. The user agent may repeat the request with paging or with a narrower query to reduce the size.</para>
@@ -22169,7 +22225,7 @@ uid         ; is the Unique Identifier of an NPI Instance
 ]]></programlisting>
         </section>
         <section label="B.3" status="2" xml:id="sect_B.3">
-            <title>Retrieving a Region of A DICOM Image</title>
+            <title>Retrieving a Region of a DICOM Image</title>
             <para xml:id="para_d6fe1e9e-0674-4f5a-8bae-406a0454092e">Retrieving a region of a DICOM image, converted if possible in JPEG2000, with annotations burned into the image containing the patient name and technical information, and mapped into a defined image size:</para>
             <programlisting><![CDATA[https://aspradio/imageaccess.js?requestType=WADO
   &studyUID=1.2.250.1.59.40211.12345678.678910
@@ -22185,7 +22241,7 @@ uid         ; is the Unique Identifier of an NPI Instance
 ]]></programlisting>
         </section>
         <section label="B.4" status="2" xml:id="sect_B.4">
-            <title>Retrieving As A DICOM Media Type</title>
+            <title>Retrieving as a DICOM Media Type</title>
             <para xml:id="para_e0048ced-bdc9-4efb-a04b-581c715b0819">Retrieving a DICOM image object using the baseline 8-bit lossy JPEG transfer syntax, and de-identified:</para>
             <programlisting><![CDATA[http://www.medical-webservice.st/RetrieveDocument?requestType=WADO
   &studyUID=1.2.250.1.59.40211.12345678.678910
@@ -22350,7 +22406,7 @@ Raw binary stream
 ]]></programlisting>
         </section>
         <section label="B.11" status="2" xml:id="sect_B.11">
-            <title>Retrieving a DICOM Image Object Using the Baseline 8-Bit Lossy JPEG Transfer Syntax</title>
+            <title>Retrieving a DICOM Image Object using the Baseline 8-Bit Lossy JPEG Transfer Syntax</title>
             <programlisting><![CDATA[GET /radiology/studies/1.2.250.1.59.40211.12345678.678910
   /series/1.2.250.1.59.40211.789001276.14556172.67789
   /instances/1.2.250.1.59.40211.2678810.87991027.899772.2 HTTP/1.1
@@ -22373,7 +22429,7 @@ Content-Type: application/dicom; transfer-syntax="1.2.840.10008.1.2.4.50"
 ]]></programlisting>
         </section>
         <section label="B.12" status="2" xml:id="sect_B.12">
-            <title>Rendering a Region of a DICOM Image, Converted in JPEG2000, With Annotations Burned Into the Image Containing the Patient Name and Technical Information, and Using a Specific Viewport and Windowing</title>
+            <title>Rendering a Region of a DICOM Image, Converted in JPEG2000, with Annotations Burned Into the Image Containing the Patient Name and Technical Information, and Using a Specific Viewport and Windowing</title>
             <programlisting><![CDATA[GET /radiology/studies/1.2.250.1.59.40211.12345678.678910
   /series/1.2.250.1.59.40211.789001276.14556172.67789
   /instances/1.2.250.1.59.40211.2678810.87991027.899772.2
@@ -22415,7 +22471,7 @@ HTTP/1.1 200 OK
 ]]></programlisting>
         </section>
         <section label="B.16" status="2" xml:id="sect_B.16">
-            <title>Retrieve Metadata as XML Using "accept" Parameter</title>
+            <title>Retrieve Metadata as XML using "accept" Parameter</title>
             <programlisting><![CDATA[GET http://www.hospital-stmarco/radiology/studies/1.2.250.1.59.40211.12345678.678910
   /series/1.2.250.1.59.40211.789001276.14556172.67789/instances/1.2.250.1.59.40211.2678810.87991027.899772.2
   /metadata?charset=UTF-8&accept=multipart/related;type=%22application/dicom+xml%22 HTTP/1.1
@@ -22653,7 +22709,7 @@ Accept: application/dicom+json
             </note>
         </section>
         <section label="B.27" status="2" xml:id="sect_B.27">
-            <title>Request Storage Commitment For Multiple Instances With JSON</title>
+            <title>Request Storage Commitment for Multiple Instances with JSON</title>
             <para xml:id="para_94b63513-1ba4-4650-a6cc-249870dcfce7">This example shows the flow of messages between the user agent and the origin server for the scenario in which 1) the user agent requests storage commitment for two SOP Instances in JSON, 2) the origin server tells the user agent to check for the result of this request later, 3) the user agent checks for the result, and 4) the result provided by the origin server shows that it commits to safely store one of the Instances, while it does not commit to safely store the other Instance.</para>
             <para xml:id="para_b5164680-1508-40e6-aa08-a71d46587a4c">Step 1 of this scenario involves the user agent sending a POST request for the two Instances with Transaction UID 1.1.99999.20220901 in the HTTP header:</para>
             <programlisting><![CDATA[POST/radiology/commitment-requests/1.1.99999.20220901 HTTP/1.1
@@ -22755,7 +22811,7 @@ Content-Type: application/dicom+json; charset=utf-8
             <para xml:id="para_539c5f85-398f-4b34-ba83-96abd0322204">The origin server provided 274 as value of the Failure Reason (0008,1197). This is 0112H and means "No such object Instance" (see <olink targetdoc="PS3.3" targetptr="sect_C.14.1.1" xrefstyle="select: docname label"/>). Apparently, the SOP Instance identified by SOP Instance UID 1.3.12.2.1107.5.99.3.30000012031310075961300000060 is not on the origin server.</para>
         </section>
         <section label="B.28" status="2" xml:id="sect_B.28">
-            <title>Request Storage Commitment For Multiple Instances With XML and Referenced Study and Series Instance UIDs</title>
+            <title>Request Storage Commitment for Multiple Instances with XML and Referenced Study and Series Instance UIDs</title>
             <para xml:id="para_c988cdcf-248b-4516-969f-2f55008ee36f">The intent of this example is the same as presented in <xref linkend="sect_B.27" xrefstyle="select: label"/>, namely the scenario to request storage commitment for two SOP Instances, where for one it succeeds, and for one it fails. The differences are in the synchronicity (in this case it is synchronous), the syntax (in this case using XML), and the structure (in this case using the hierarchical study-series-SOP Class-instance structure, starting with a Referenced Study Sequence (0008,1110); see <xref linkend="table_J.1-1" xrefstyle="select: label"/> for more details on this structure).</para>
             <para xml:id="para_d9dfdbde-c17f-4c8d-b8e9-e2e98adcd245">Step 1:</para>
             <programlisting><![CDATA[POST /radiology/commitment-requests/1.1.99999.20220901 HTTP/1.1
@@ -22871,7 +22927,7 @@ Content-Type: application/dicom+xml
             <para xml:id="para_af6f0232-caf3-4472-9fbc-4341ec39d1a5">The Failed Study Sequence (0008,119B) has the same structure as the Referenced Study Sequence, except that it adds a Failure Reason (0008,1197) to each Referenced SOP Instance UID, indicating why the origin server could not commit to safely store that referenced SOP Instance.</para>
         </section>
         <section label="B.29" status="2" xml:id="sect_B.29">
-            <title>Request Storage Commitment With HTTP Multipart Request For Instances From Multiple Studies</title>
+            <title>Request Storage Commitment with HTTP Multipart Request for Instances from Multiple Studies</title>
             <para xml:id="para_d7134a67-ba5c-4cfc-8c73-726effc1906f">This example has the same intent as <xref linkend="sect_B.28" xrefstyle="select: label"/>, but differs in having a multipart request, and the SOP Instances belonging to different studies.</para>
             <para xml:id="para_ffa7622e-0997-463a-ae9e-1985f682eb83">Step 1:</para>
             <programlisting><![CDATA[POST /radiology/commitment-requests/1.1.99999.20220901 HTTP/1.1
@@ -23184,7 +23240,7 @@ Content-Type: image/jpeg
 <BINARY JPEG DATA>]]></programlisting>
         </section>
         <section label="B.36" status="2" xml:id="sect_B.36">
-            <title>Searching For Modality Scheduled Procedure Steps Using JSON Media Type</title>
+            <title>Searching for Modality Scheduled Procedure Steps using JSON Media Type</title>
             <para xml:id="para_d78bc72c-c5fa-45ab-8f3a-ac3ec4611273">This example illustrates a request to retrieve the scheduled procedure steps for a scheduled station: CTSCANNER, start date: 20250101 and modality: CT, where the results are to be returned in JSON.
                 Also, the number of returned results is limited to 20 and the results are requested to contain all available tags.
                 The offset of the returned results is set to 0.</para>
@@ -23258,7 +23314,7 @@ Content-Type: application/dicom+json; charset=utf-8
             </itemizedlist>
         </section>
         <section label="B.37" status="2" xml:id="sect_B.37">
-            <title>Creating A Modality Performed Procedure Step Using JSON Content Type</title>
+            <title>Creating a Modality Performed Procedure Step using JSON Content Type</title>
             <para xml:id="para_7b99cf95-d2fd-4f75-a673-f04408faecfd">This example illustrates a request to create a modality performed procedure step using JSON.
                 The intention is to mark it in the state: "IN PROGRESS".
                 This is a continuation of the previous example as given in <xref linkend="sect_B.36" xrefstyle="select: label"/>,
@@ -23295,7 +23351,7 @@ Content-Type: application/dicom+json
 ]]></programlisting>
         </section>
         <section label="B.38" status="2" xml:id="sect_B.38">
-            <title>Updating A Modality Performed Procedure Step With Produced Image Data Using JSON Content Type</title>
+            <title>Updating a Modality Performed Procedure Step with Produced Image Data using JSON Content Type</title>
             <para xml:id="para_5d3be140-8aef-4331-bdfc-15172512cdb7">This example illustrates an HTTP request for updating a modality performed procedure step using JSON.
                 The intention is to record the newly created instances as part of the Referenced Image Sequence (0008,1140) during the ongoing acquisition of images on the modality.</para>
             <para xml:id="para_67481f9b-d6dc-43dd-af00-49ee47c7069e">This example is a continuation of the previous example as given in <xref linkend="sect_B.37" xrefstyle="select: label"/>, working on the same MPPS with UID 1.2.250.1.59.40211.12345678.987654.
@@ -23367,7 +23423,7 @@ Content-Type: application/dicom+json
             </note>
         </section>
         <section label="B.39" status="2" xml:id="sect_B.39">
-            <title>Completing A Modality Performed Procedure Step Using JSON Content Type</title>
+            <title>Completing a Modality Performed Procedure Step using JSON Content Type</title>
             <para xml:id="para_c7467367-bdd8-4f2d-8956-8bf84fc1cd4f">This example illustrates an example of an HTTP request for completing a modality performed procedure step.
                 It is a continuation of the previous example as given in <xref linkend="sect_B.38" xrefstyle="select: label"/>, working on the same MPPS with UID 1.2.250.1.59.40211.12345678.987654. Here, the mandatory Performed Procedure Step End Date (0040,0250) and Performed Procedure Step End Time (0040,0251) are added, and the Performed Procedure Step Status (0040,0252) is set to "COMPLETED".</para>
             <programlisting><![CDATA[POST /radiology/modality-performed-procedure-steps/1.2.250.1.59.40211.12345678.987654/update HTTP/1.1
@@ -23388,7 +23444,7 @@ Content-Type: application/dicom+json
 ]]></programlisting>
         </section>
         <section label="B.40" status="2" xml:id="sect_B.40">
-            <title>Retrieving A Modality Performed Procedure Step Using JSON Media and Content Type</title>
+            <title>Retrieving a Modality Performed Procedure Step using JSON Media and Content Type</title>
             <para xml:id="para_2ab53cc1-8e12-4aa3-8ffa-a04cd024be37">Here we have two examples, the first returning all available attributes, and the second returning a specified selection of attributes.</para>
             <section label="B.40.1" status="3" xml:id="sect_B.40.1">
                 <title>Return All Attributes</title>
@@ -23485,7 +23541,7 @@ Content-Type: application/dicom+json; charset=utf-8
             </section>
         </section>
         <section label="B.41" status="2" xml:id="sect_B.41">
-            <title>Bi-directional Proxies For Searching The Modality Scheduled Procedure Steps</title>
+            <title>Bi-directional Proxies for Searching the Modality Scheduled Procedure Steps</title>
             <para xml:id="para_817a8e24-bd9f-42b7-bfd5-0c012630d358">The DICOMweb Modality Scheduled Procedure Step Service may be deployed in a hybrid environment, i.e., an environment in which both DICOMweb and DIMSE are used.
                 In such a hybrid environment, a proxy can broker Transactions from one service to the other, allowing a DICOMweb origin server or a DIMSE SCP to support workflow primitives for a mixed set of DICOMweb user agents and DIMSE SCUs.</para>
             <para xml:id="para_2efae5c8-2764-4526-9ba1-80a461ae501f">DICOM does not require an implementation of proxies; however, since they would be very useful in a hybrid environment, the examples in this section show how this could be done.</para>
@@ -23515,7 +23571,7 @@ Content-Type: application/dicom+json; charset=utf-8
             </para>
         </section>
         <section label="B.42" status="2" xml:id="sect_B.42">
-            <title>Bi-directional Proxies For Managing A Modality Performed Procedure Step</title>
+            <title>Bi-directional Proxies for Managing a Modality Performed Procedure Step</title>
             <para xml:id="para_9a070180-2a53-448f-8c92-d1ae0253f647">The DICOMweb Modality Performed Procedure Step Service may be deployed in a hybrid environment, i.e., an environment in which both DICOMweb and DIMSE are used. In such a hybrid environment, a proxy can broker Transactions from one service to the other, allowing a DICOMweb origin server or a DIMSE SCP to support workflow primitives for a mixed set of DICOMweb user agents and DIMSE SCUs.</para>
             <para xml:id="para_ca485235-ef31-4899-ab9c-c173901262bb">DICOM does not require an implementation of proxies; however, since they would be very useful in a hybrid environment, the examples in this section show how this could be done.</para>
             <section label="B.42.1" status="3" xml:id="sect_B.42.1">
@@ -23599,6 +23655,89 @@ Content-Type: application/dicom+json; charset=utf-8
                 </figure>
             </para>
             </section>
+        </section>
+        <section label="B.43" status="2" xml:id="sect_B.43">
+            <title>Retrieve an Instance with Any Acceptable Media Type</title>
+            <para xml:id="para_5c07a759-4064-46fd-85f1-e7ec85707f18">This example illustrates a request to retrieve an Instance in which the user agent indicates that any Media Type for the Instance Resource Category is acceptable by using the wildcard media range */*.
+                Since the request does not express a preference for a more specific Media Type, the origin server returns the default Media Type for the Instance Resource Category, which is application/dicom.</para>
+            <programlisting><![CDATA[GET /radiology/studies/1.2.250.1.59.40211.12345678.678910
+  /series/1.2.250.1.59.40211.789001276.14556172.67789
+  /instances/1.2.250.1.59.40211.2678810.87991027.899772.2 HTTP/1.1
+Host: www.hospital-stmarco.example
+Accept: */*
+]]></programlisting>
+            <para xml:id="para_23f2a88f-8fca-436c-8e72-9bb81789a666">The response would include:</para>
+            <programlisting><![CDATA[HTTP/1.1 200 OK
+Content-Type: multipart/related; type="application/dicom";
+  boundary="5e3c723b-ad24-42f9-88e0-10d29d87115c"
+
+--5e3c723b-ad24-42f9-88e0-10d29d87115c
+Content-Type: application/dicom; transfer-syntax=1.2.840.10008.1.2.1
+Content-Location: /radiology/studies/1.2.250.1.59.40211.12345678.678910
+                  /series/1.2.250.1.59.40211.789001276.14556172.67789
+                  /instances/1.2.250.1.59.40211.2678810.87991027.899772.2
+
+<BINARY DICOM DATA>
+--5e3c723b-ad24-42f9-88e0-10d29d87115c--
+]]></programlisting>
+        </section>
+        <section label="B.44" status="2" xml:id="sect_B.44">
+            <title>Retrieve an Instance Preferring a Compressed Transfer Syntax</title>
+            <para xml:id="para_5e51b1d6-0a58-47d7-b328-acc1d2065489">This example illustrates a request to retrieve an Instance in which the user agent prefers a JPEG Baseline Transfer Syntax representation, but also indicates that Explicit VR Little Endian is acceptable with lower priority.
+                The origin server returns one of the explicitly acceptable Transfer Syntaxes identified in the Accept Header Field.
+                In this example, the preferred compressed Transfer Syntax is available and is therefore selected for the response.</para>
+            <programlisting><![CDATA[GET /radiology/studies/1.2.250.1.59.40211.12345678.678910
+  /series/1.2.250.1.59.40211.789001276.14556172.67789
+  /instances/1.2.250.1.59.40211.2678810.87991027.899772.2 HTTP/1.1
+Host: www.hospital-stmarco.example
+Accept: multipart/related; type="application/dicom";
+  transfer-syntax=1.2.840.10008.1.2.4.50; q=1.0,
+  multipart/related; type="application/dicom";
+  transfer-syntax=1.2.840.10008.1.2.1; q=0.1
+]]></programlisting>
+            <para xml:id="para_58cef3ec-d629-4f60-9f63-76b2dbfdabb8">The response would include:</para>
+            <programlisting><![CDATA[HTTP/1.1 200 OK
+Content-Type: multipart/related; type="application/dicom";
+boundary="b7e7f9d6-2d4b-4b8c-9e73-0eaa5b8f5d1a"
+
+--b7e7f9d6-2d4b-4b8c-9e73-0eaa5b8f5d1a
+Content-Type: application/dicom;
+transfer-syntax=1.2.840.10008.1.2.4.50
+Content-Location: /radiology/studies/1.2.250.1.59.40211.12345678.678910
+                  /series/1.2.250.1.59.40211.789001276.14556172.67789
+                  /instances/1.2.250.1.59.40211.2678810.87991027.899772.2
+<BINARY DICOM DATA>
+--b7e7f9d6-2d4b-4b8c-9e73-0eaa5b8f5d1a--
+]]></programlisting>
+        </section>
+        <section label="B.45" status="2" xml:id="sect_B.45">
+            <title>Retrieve Frames Accepting Any Compressed Bulk Data Media Type</title>
+            <para xml:id="para_50805f93-3c25-4abd-aa11-e4f4377d0faa">This example illustrates a request to retrieve Frames in which the user agent indicates that any compressed image Media Type is acceptable.
+                The wildcard media range image/* indicates that any supported compressed image Bulk Data Media Type is acceptable, but does not express a preference among the available compressed image encodings.
+                The origin server returns JPEG Baseline compressed pixel data because image/jpeg matches the image/* media range and the wildcard Transfer Syntax parameter permits any compressed Transfer Syntax appropriate to that Media Type.
+                If the origin server cannot provide a supported compressed image representation, it returns 406 (Not Acceptable).</para>
+            <programlisting><![CDATA[GET /radiology/studies/1.2.250.1.59.40211.12345678.678910
+  /series/1.2.250.1.59.40211.789001276.14556172.67789
+  /instances/1.2.250.1.59.40211.2678810.87991027.899772.2
+  /frames/1 HTTP/1.1
+Host: www.hospital-stmarco.example
+Accept: multipart/related; type="image/*"; transfer-syntax=*
+]]></programlisting>
+            <para xml:id="para_2159af29-f0a8-436d-9e3e-6ea0855fa62c">The response would include:</para>
+            <programlisting><![CDATA[HTTP/1.1 200 OK
+Content-Type: multipart/related; type="image/jpeg";
+boundary="a3f1c2d5-8e4b-47a9-b6c3-1f2e3d4c5b6a"
+--a3f1c2d5-8e4b-47a9-b6c3-1f2e3d4c5b6a
+Content-Type: image/jpeg;
+transfer-syntax=1.2.840.10008.1.2.4.50
+Content-Location: /radiology/studies/1.2.250.1.59.40211.12345678.678910
+                  /series/1.2.250.1.59.40211.789001276.14556172.67789
+                  /instances/1.2.250.1.59.40211.2678810.87991027.899772.2
+                  /frames/1
+
+< BINARY JPEG DATA>
+--a3f1c2d5-8e4b-47a9-b6c3-1f2e3d4c5b6a--
+]]></programlisting>
         </section>
     </chapter>
     <chapter label="C" status="1" xml:id="chapter_C">
