@@ -226,16 +226,12 @@ pub(crate) fn render(
     let doc03 = parse(&part03, edition_dir, "part03.xml", edition)?;
     let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
     let value_types = crate::value_type::render(&doc03, edition)?;
-    let mut generator = Generator::new(&doc03);
-    generator.vrs.clone_from(&dict.vrs);
-    let sop_rows = generator.read_sop_tables(&doc04)?;
-    generator.read_iods(&sop_rows);
-    generator.read_functional_groups();
-    let sop_classes = generator.resolve_sop_classes(&sop_rows, dict);
-    let retired = generator.read_retired_sop_classes(&doc04, &sop_rows)?;
-    generator.read_macros();
-    generator.check_module_tables();
-    generator.check_section_lists();
+    let Built {
+        mut generator,
+        sop_classes,
+        retired,
+        ..
+    } = build(&doc03, &doc04, dict)?;
     let tables = generator.render_tables(edition, dict, &sop_classes, &retired)?;
     let report = generator.render_report(edition);
     let (enumerated, defined) = generator.value_list_count();
@@ -261,6 +257,38 @@ pub(crate) fn render(
         report,
         value_types,
         summary,
+    })
+}
+
+/// The generator, run over PS3.3 (`doc03`) and PS3.4 (`doc04`) up to the point where `codegen`
+/// renders its tables, with what it read of PS3.4.
+struct Built<'a, 'input> {
+    generator: Generator<'a, 'input>,
+    /// Each SOP Class UID with the index of its IOD in the generator's IODs, sorted by UID.
+    sop_classes: Vec<(String, usize)>,
+    /// Each retired SOP Class UID with the UID of the class that replaces it, sorted.
+    retired: Vec<(String, String)>,
+}
+
+fn build<'a, 'input>(
+    doc03: &'a Document<'input>,
+    doc04: &Document<'_>,
+    dict: &Dictionary,
+) -> Result<Built<'a, 'input>, String> {
+    let mut generator = Generator::new(doc03);
+    generator.vrs.clone_from(&dict.vrs);
+    let sop_rows = generator.read_sop_tables(doc04)?;
+    generator.read_iods(&sop_rows);
+    generator.read_functional_groups();
+    let sop_classes = generator.resolve_sop_classes(&sop_rows, dict);
+    let retired = generator.read_retired_sop_classes(doc04, &sop_rows)?;
+    generator.read_macros();
+    generator.check_module_tables();
+    generator.check_section_lists();
+    Ok(Built {
+        generator,
+        sop_classes,
+        retired,
     })
 }
 

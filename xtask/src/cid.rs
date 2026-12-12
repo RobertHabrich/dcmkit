@@ -50,6 +50,24 @@ pub(crate) struct Output {
 }
 
 pub(crate) fn render(edition_dir: &Path, edition: &str) -> Result<Output, String> {
+    let groups = read_groups(edition_dir, edition)?;
+    let tables = render_tables(edition, &groups)?;
+    let report = render_report(edition, &groups);
+    let codes: usize = groups.iter().map(|g| g.codes.len()).sum();
+    let findings: usize = groups.iter().map(|g| g.findings.len()).sum();
+    let summary = format!(
+        "{} context group(s) with {codes} code(s); {findings} finding(s) in UNPARSED.md",
+        groups.len()
+    );
+    Ok(Output {
+        tables,
+        report,
+        summary,
+    })
+}
+
+/// Reads the groups of [`CIDS`] from `part16.xml` of `edition_dir`.
+fn read_groups(edition_dir: &Path, edition: &str) -> Result<Vec<Group>, String> {
     let path = edition_dir.join("part16.xml");
     let xml = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let doc = Document::parse(&xml).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -68,19 +86,7 @@ pub(crate) fn render(edition_dir: &Path, edition: &str) -> Result<Output, String
     for &cid in CIDS {
         groups.push(read_group(&doc, cid)?);
     }
-    let tables = render_tables(edition, &groups)?;
-    let report = render_report(edition, &groups);
-    let codes: usize = groups.iter().map(|g| g.codes.len()).sum();
-    let findings: usize = groups.iter().map(|g| g.findings.len()).sum();
-    let summary = format!(
-        "{} context group(s) with {codes} code(s); {findings} finding(s) in UNPARSED.md",
-        groups.len()
-    );
-    Ok(Output {
-        tables,
-        report,
-        summary,
-    })
+    Ok(groups)
 }
 
 /// One context group, as generated.

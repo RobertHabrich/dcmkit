@@ -62,45 +62,11 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         .ok_or("edition directory name is not UTF-8")?
         .to_owned();
     crate::standard::check_subtitles(&edition_dir, &edition)?;
-    let part06 = edition_dir.join("part06.xml");
-    let xml = fs::read_to_string(&part06).map_err(|e| format!("{}: {e}", part06.display()))?;
-    let doc = Document::parse(&xml).map_err(|e| format!("{}: {e}", part06.display()))?;
-
-    let mut entries = Vec::new();
-    for table_id in ELEMENT_TABLES {
-        let table = find_table(&doc, table_id)?;
-        for row in table_rows(table) {
-            entries.push(parse_element_row(&row, table_id)?);
-        }
-    }
-    // Literal tags form the sorted lookup table; repeating-group patterns (with `x` placeholders)
-    // are kept apart because their zeroed forms can collide with literal tags, e.g. (0028,04x0)
-    // vs the retired (0028,0400).
-    let (mut repeating, mut literal): (Vec<Element>, Vec<Element>) =
-        entries.into_iter().partition(|e| e.mask != u32::MAX);
-    literal.sort_by_key(|e| e.tag);
-    repeating.sort_by_key(|e| e.tag);
-    for pair in literal.windows(2) {
-        if pair[0].tag == pair[1].tag {
-            return Err(format!(
-                "duplicate tag {} ({:?} / {:?})",
-                fmt_tag(pair[0].tag),
-                pair[0].keyword,
-                pair[1].keyword
-            ));
-        }
-    }
-
-    let mut uids = Vec::new();
-    for row in table_rows(find_table(&doc, UID_TABLE)?) {
-        uids.push(parse_uid_row(&row)?);
-    }
-    uids.sort_by(|a, b| a.value.cmp(&b.value));
-    for pair in uids.windows(2) {
-        if pair[0].value == pair[1].value {
-            return Err(format!("duplicate UID {}", pair[0].value));
-        }
-    }
+    let Part06 {
+        literal,
+        repeating,
+        uids,
+    } = read_part06(&edition_dir)?;
 
     let generated_dir = root
         .join("crates")
@@ -200,6 +166,66 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         cid.summary,
     );
     Ok(())
+}
+
+/// What `codegen` reads of PS3.6: the data elements of [`ELEMENT_TABLES`] and the UIDs of
+/// [`UID_TABLE`].
+pub(crate) struct Part06 {
+    /// The literal tags, sorted by tag, each once.
+    literal: Vec<Element>,
+    /// The repeating-group entries (tags with `x` placeholders), sorted by their zeroed tag.
+    repeating: Vec<Element>,
+    /// The UIDs, sorted by value, each once.
+    uids: Vec<Uid>,
+}
+
+/// Reads `part06.xml` of `edition_dir`: its element tables and its UID table, checked as
+/// `codegen` checks them (a malformed row, a duplicate tag or UID is an error).
+pub(crate) fn read_part06(edition_dir: &Path) -> Result<Part06, String> {
+    let part06 = edition_dir.join("part06.xml");
+    let xml = fs::read_to_string(&part06).map_err(|e| format!("{}: {e}", part06.display()))?;
+    let doc = Document::parse(&xml).map_err(|e| format!("{}: {e}", part06.display()))?;
+
+    let mut entries = Vec::new();
+    for table_id in ELEMENT_TABLES {
+        let table = find_table(&doc, table_id)?;
+        for row in table_rows(table) {
+            entries.push(parse_element_row(&row, table_id)?);
+        }
+    }
+    // Literal tags form the sorted lookup table; repeating-group patterns (with `x` placeholders)
+    // are kept apart because their zeroed forms can collide with literal tags, e.g. (0028,04x0)
+    // vs the retired (0028,0400).
+    let (mut repeating, mut literal): (Vec<Element>, Vec<Element>) =
+        entries.into_iter().partition(|e| e.mask != u32::MAX);
+    literal.sort_by_key(|e| e.tag);
+    repeating.sort_by_key(|e| e.tag);
+    for pair in literal.windows(2) {
+        if pair[0].tag == pair[1].tag {
+            return Err(format!(
+                "duplicate tag {} ({:?} / {:?})",
+                fmt_tag(pair[0].tag),
+                pair[0].keyword,
+                pair[1].keyword
+            ));
+        }
+    }
+
+    let mut uids = Vec::new();
+    for row in table_rows(find_table(&doc, UID_TABLE)?) {
+        uids.push(parse_uid_row(&row)?);
+    }
+    uids.sort_by(|a, b| a.value.cmp(&b.value));
+    for pair in uids.windows(2) {
+        if pair[0].value == pair[1].value {
+            return Err(format!("duplicate UID {}", pair[0].value));
+        }
+    }
+    Ok(Part06 {
+        literal,
+        repeating,
+        uids,
+    })
 }
 
 /// The dictionary's constant names, for the IOD tables to name tags and UIDs by them.
