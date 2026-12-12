@@ -27,7 +27,9 @@ newer and no issue of that title exists. `.github/scripts/check-edition.sh --dry
 what it would do.
 
 ## Fetching an edition
-    cargo xtask standard fetch <edition>    # e.g. 2026c
+    mkdir -p target/old && cp -r standard/2026c target/old/   # the edition vendored now
+    cargo xtask standard fetch <edition>    # e.g. 2026d
+    cargo xtask standard diff target/old/2026c standard/2026d > target/standard-diff.md
     cargo xtask codegen                     # then review the table diff
 
 `standard fetch` downloads every part listed above with the system `curl` (some 100 MB), from the
@@ -39,6 +41,19 @@ vendored part). It then writes `SHA256SUMS` and the source and date in the table
 whose file is unchanged is kept), and replaces the vendored edition. If anything fails,
 `standard/` stays as it was. A part that is new to the list is added in
 `xtask/src/standard/fetch.rs`, with a row in the table.
+
+`standard fetch` replaces the vendored edition, so the old one is copied aside first, into a
+directory named for its edition. `standard diff <old-dir> <new-dir>` reads both with the
+generators of `codegen` and prints, as Markdown, what changed in the tables they read: the data
+elements and Table 9-1, the VRs, the UIDs, the IODs, modules, attributes with their Types and
+conditions, the SOP Classes, the Value Types, the context groups and the tables of PS3.15 Annex
+E. Each table lists the rows added, removed, retired and changed, with old → new, or says it is
+unchanged. It starts with the likely behavior changes (a new VR or transfer syntax, a removed
+row, a changed VR or VM, a changed module usage, Type, condition or value list, a SOP Class of
+another IOD, a changed Annex E action), each of which gets its own issue
+([ADR 0004](../docs/decisions/0004-standard-editions.md), point 4). The summary is the review
+text of the bump PR; the generated-code diff is the proof behind it. An edition the generators
+cannot read is an error, and the generators change first.
 
 ## Unicode mapping files (`standard/unicode-mappings/`)
 Not the DICOM standard, but the same idea: the Unicode Consortium's byte-to-code-point mapping
