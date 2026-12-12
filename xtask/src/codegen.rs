@@ -1,6 +1,7 @@
 //! `cargo xtask codegen [--check]` — generate Rust tables from the vendored DICOM standard.
 //!
-//! Input: the single edition directory under `standard/` (e.g. `standard/2026c/part06.xml`).
+//! Input: the single edition directory under `standard/` (e.g. `standard/2026c/part06.xml`), each
+//! of whose parts must have a subtitle naming it and the edition (see [`crate::standard`]).
 //! Output, under `crates/dcmkit-dictionary/src/generated/`:
 //! - `data_elements.rs` / `tags.rs` — PS3.6 Tables 6-1 (data elements), 7-1 (File Meta
 //!   Information elements), 8-1 (directory structuring elements) and 9-1 (Dynamic RTP Payload
@@ -60,16 +61,10 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         .and_then(|n| n.to_str())
         .ok_or("edition directory name is not UTF-8")?
         .to_owned();
+    crate::standard::check_subtitles(&edition_dir, &edition)?;
     let part06 = edition_dir.join("part06.xml");
     let xml = fs::read_to_string(&part06).map_err(|e| format!("{}: {e}", part06.display()))?;
     let doc = Document::parse(&xml).map_err(|e| format!("{}: {e}", part06.display()))?;
-
-    let subtitle = subtitle(&doc)?;
-    if !subtitle.contains(&edition) {
-        return Err(format!(
-            "edition mismatch: directory says {edition:?} but the document subtitle is {subtitle:?}"
-        ));
-    }
 
     let mut entries = Vec::new();
     for table_id in ELEMENT_TABLES {
@@ -297,13 +292,6 @@ fn find_edition_dir(standard: &Path) -> Result<PathBuf, String> {
             many.len()
         )),
     }
-}
-
-fn subtitle(doc: &Document<'_>) -> Result<String, String> {
-    doc.descendants()
-        .find(|n| n.has_tag_name("subtitle"))
-        .map(text_of)
-        .ok_or_else(|| "document has no <subtitle>".to_owned())
 }
 
 fn find_table<'a, 'input>(doc: &'a Document<'input>, id: &str) -> Result<Node<'a, 'input>, String> {
