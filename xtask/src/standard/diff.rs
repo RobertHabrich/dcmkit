@@ -759,7 +759,9 @@ mod tests {
         let dir = copy("2026a", "unparsable", "2026a");
         let path = dir.join("part03.xml");
         let xml = fs::read_to_string(&path).expect("part03.xml");
-        fs::write(&path, xml.replace("</appendix>\n</book>", "</book>")).expect("written");
+        let broken = xml.replacen("</appendix>", "", 1);
+        assert_ne!(broken, xml, "the fixture closes an appendix");
+        fs::write(&path, broken).expect("written");
         let error = diff(&dir, &fixtures().join("2026a")).expect_err("broken XML");
         assert!(matches!(error, DiffError::Unreadable { .. }), "{error:?}");
         assert!(error.to_string().contains("part03.xml"), "{error}");
