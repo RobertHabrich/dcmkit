@@ -46,13 +46,16 @@ tooling to make that cheap and safe:
    generated-code diff is the proof behind it.
 4. **Each change is tabular or a behavior change.**
    - *Tabular* changes are new or changed table rows that the existing code already handles:
-     new tags, UIDs, IODs, modules or codes, and changed keywords or names. Codegen absorbs them
-     and they merge with the bump.
+     new tags, UIDs, IODs, modules or codes, new attributes of an existing module with their
+     conditions, and changed keywords or names. Codegen absorbs them and they merge with the bump.
    - *Behavior changes* need code or a decision: a new VR, a new transfer syntax, a changed VR or
      VM of an existing tag, a changed condition, a new encoding rule. Each one gets its own issue
      and, where it adds or changes a requirement, its own REQ-ID. A bump never folds one in
      silently: the bump either lands with the tables and leaves the old behavior in place, or
-     waits for that issue.
+     waits for that issue. A behavior change that codegen absorbs in full, needing no code and
+     changing no corpus expectation (a changed VM or Type the existing checks already read), lands
+     with the bump instead: the bump names it in its summary and closes its issue (amended in
+     #521).
 5. **Retired items stay in the tables, marked retired,** because old data must still read. What
    the validator says about them is decided per rule (ADR 0002, ADR 0003, V0205).
 6. **Citations are checked against the pinned edition** (`cargo xtask lint-citations`, #509). A
