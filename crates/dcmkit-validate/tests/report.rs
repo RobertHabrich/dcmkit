@@ -87,10 +87,6 @@ fn a_sop_class_without_an_iod_is_reported() {
             "1.2.826.0.1.3680043.9.9999.3\0",
             "no SOP Class of the standard",
         ),
-        (
-            uids::ULTRASOUND_IMAGE_STORAGE_RETIRED,
-            "the retired SOP Class",
-        ),
         (uids::VERIFICATION, "stores no composite IOD"),
     ] {
         let report = validate(&with_sop_class(uid(value)));
@@ -201,4 +197,40 @@ fn a_finding_displays_rule_severity_path_and_message() {
         report.findings[0].to_string(),
         "V0001 error (0008,0016): SOP Class UID (0008,0016) is absent: no IOD to validate against"
     );
+}
+
+#[test]
+fn a_retired_sop_class_is_reported_with_its_replacement() {
+    // Covers: REQ-VAL-0002
+    // PS3.4 Table B.6-1: replaced by the class of Table B.5-1 of the same name; Hardcopy Color
+    // Image Storage is retired too, but not in that table: no replacement.
+    let ultrasound = format!(
+        "SOP Class UID (0008,0016) {} is the retired SOP Class Ultrasound Image Storage \
+         (Retired), replaced by Ultrasound Image Storage {} (PS3.4 Table B.6-1): no IOD of \
+         PS3.3 {} to validate against",
+        uids::ULTRASOUND_IMAGE_STORAGE_RETIRED,
+        uids::ULTRASOUND_IMAGE_STORAGE,
+        dcmkit_dictionary::EDITION
+    );
+    let hardcopy = format!(
+        "SOP Class UID (0008,0016) {} is the retired SOP Class Hardcopy Color Image Storage SOP \
+         Class (Retired): no IOD of PS3.3 {} to validate against",
+        uids::HARDCOPY_COLOR_IMAGE_STORAGE,
+        dcmkit_dictionary::EDITION
+    );
+    for (uid, message) in [
+        (uids::ULTRASOUND_IMAGE_STORAGE_RETIRED, ultrasound),
+        (uids::HARDCOPY_COLOR_IMAGE_STORAGE, hardcopy),
+    ] {
+        let element = DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, uid.as_bytes().to_vec());
+        let report = validate(&with_sop_class(Some(element)));
+        // Never validated against the replacement's IOD.
+        let finding = only_finding(&report);
+        assert_eq!(finding.rule, Rule::RetiredSopClass);
+        assert_eq!(finding.rule.to_string(), "V0009");
+        assert_eq!(finding.severity, Severity::Warning);
+        assert_eq!(finding.clause, "PS3.4 §B.6");
+        assert_eq!(finding.path, TagPath::element(tags::SOP_CLASS_UID));
+        assert_eq!(finding.message, message);
+    }
 }

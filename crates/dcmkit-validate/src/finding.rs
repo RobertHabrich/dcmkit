@@ -111,8 +111,9 @@ pub enum Rule {
     /// it claims to conform to is unknown (PS3.3 §C.12.1, where the attribute is Type 1).
     NoSopClass = 1,
     /// The SOP Class UID (0008,0016) names no IOD of the tables: not a storage SOP Class of the
-    /// pinned edition (PS3.4 §B.5), but a retired, private or other SOP Class. A warning: such a
-    /// data set may well be valid, there is just nothing to validate it against.
+    /// pinned edition (PS3.4 §B.5), but a private UID, or a SOP Class of the standard that stores
+    /// no composite IOD. A warning: such a data set may well be valid, there is just nothing to
+    /// validate it against. A retired SOP Class is a [`Rule::RetiredSopClass`] instead.
     UnknownSopClass = 2,
     /// The report was cut short: it holds
     /// [`ValidateOptions::max_findings`](crate::ValidateOptions::max_findings) findings, and the
@@ -170,6 +171,17 @@ pub enum Rule {
     /// Group Length of a File Meta Information read in Implicit VR Little Endian, which is a
     /// [`Rule::FileMetaNotExplicitVrLittleEndian`].
     FileMetaGroupLengthMismatch = 8,
+    /// The SOP Class UID (0008,0016) is a retired SOP Class of the standard (PS3.6 Annex A marks
+    /// it retired) that names no IOD of the tables: the pinned edition keeps only a stub of its
+    /// IOD ("Retired. See PS3.3-1993"). A warning: PS3.4 §B.6 permits the retired storage SOP
+    /// Classes, but no IOD was checked; only the checks that need no IOD follow. The message
+    /// names the SOP Class that replaced it per PS3.4 Table B.6-1, where there is one
+    /// ([`dcmkit_iod::replacement_sop_class`]); the data set is never validated against that
+    /// class's IOD, which postdates it (ADR 0003): [`validate_against`](crate::validate_against)
+    /// does so on request. Reported, like [`Rule::UnknownSopClass`], about (0002,0002) in the
+    /// [File Meta Information](Part::FileMeta) when [`validate_file`](crate::validate_file) took
+    /// the SOP Class from there.
+    RetiredSopClass = 9,
 
     /// A Type 1 attribute is absent (PS3.5 §7.4.1); or a Type 1C attribute whose condition
     /// holds, which then has the requirements of Type 1 (PS3.5 §7.4.2). An attribute of a
@@ -431,6 +443,7 @@ impl Rule {
         Self::NoPart10Header,
         Self::FileMetaNotExplicitVrLittleEndian,
         Self::FileMetaGroupLengthMismatch,
+        Self::RetiredSopClass,
         Self::TypeOneAbsent,
         Self::TypeOneEmpty,
         Self::TypeTwoAbsent,
@@ -480,6 +493,7 @@ impl Rule {
         match self {
             Self::NoSopClass => "PS3.3 §C.12.1",
             Self::UnknownSopClass => "PS3.4 §B.5",
+            Self::RetiredSopClass => "PS3.4 §B.6",
             Self::Truncated => "",
             Self::SopClassMismatch
             | Self::FileMetaVersion
@@ -528,7 +542,7 @@ impl Rule {
             Self::NoPart10Header => Severity::Error,
             Self::FileMetaNotExplicitVrLittleEndian => Severity::Error,
             Self::FileMetaGroupLengthMismatch => Severity::Error,
-            Self::UnknownSopClass | Self::Truncated => Severity::Warning,
+            Self::UnknownSopClass | Self::RetiredSopClass | Self::Truncated => Severity::Warning,
             Self::UnverifiedCondition | Self::UnverifiedModuleCondition => Severity::Info,
             Self::NotInIod => Severity::Info,
             Self::TypeThreeEmptySequence => Severity::Error,
@@ -570,8 +584,8 @@ impl fmt::Display for Rule {
 /// [`Rule::FileMetaGroupLengthMismatch`], those of the presence rules about its elements by their types in
 /// PS3.10 Table 7.1-1 ([`Rule::TypeOneAbsent`], [`Rule::TypeOneEmpty`],
 /// [`Rule::PresentConditionFalse`]), of the VR and VM rules (V02xx) and the value-format rules
-/// (V03xx) about its elements, and [`Rule::UnknownSopClass`] when the Media Storage SOP Class UID
-/// (0002,0002) is what named no IOD. A finding about the report as a whole,
+/// (V03xx) about its elements, and [`Rule::UnknownSopClass`] or [`Rule::RetiredSopClass`] when the
+/// Media Storage SOP Class UID (0002,0002) is what named no IOD. A finding about the report as a whole,
 /// [`Rule::Truncated`], is always in [`Part::Dataset`], with the empty path; so is a
 /// [`Rule::FileMetaElementInDataset`], about an element of group 0002 that is in the data set,
 /// where it does not belong, and a [`Rule::ForbiddenGroupInItem`].
@@ -921,6 +935,7 @@ mod tests {
             (Rule::NoPart10Header, 6),
             (Rule::FileMetaNotExplicitVrLittleEndian, 7),
             (Rule::FileMetaGroupLengthMismatch, 8),
+            (Rule::RetiredSopClass, 9),
             (Rule::TypeOneAbsent, 101),
             (Rule::TypeOneEmpty, 102),
             (Rule::TypeTwoAbsent, 103),

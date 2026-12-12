@@ -1098,3 +1098,56 @@ proptest! {
         prop_assert_eq!(found, expected);
     }
 }
+
+#[test]
+fn a_retired_sop_class_is_in_the_part_that_named_it() {
+    // Covers: REQ-VAL-0002
+    let retired = uids::NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED;
+    // From the File Meta Information, the data set having no (0008,0016).
+    let file = DicomFile::new(
+        meta(vec![element(
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            Vr::Ui,
+            retired.as_bytes(),
+        )]),
+        Dataset::new(),
+    );
+    let report = validate_file(&file);
+    assert_eq!(report.iod, None);
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.rule == Rule::RetiredSopClass)
+        .expect("reported");
+    assert_eq!(finding.part, Part::FileMeta);
+    assert_eq!(
+        finding.path,
+        TagPath::element(tags::MEDIA_STORAGE_SOP_CLASS_UID)
+    );
+    assert!(finding.element_in(&file).is_some());
+    assert!(
+        finding.message.contains(&format!(
+            "Media Storage SOP Class UID (0002,0002) {retired} of the File Meta Information is \
+             the retired SOP Class Nuclear Medicine Image Storage (Retired), replaced by Nuclear \
+             Medicine Image Storage {}",
+            uids::NUCLEAR_MEDICINE_IMAGE_STORAGE
+        )),
+        "{}",
+        finding.message
+    );
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.rule == Rule::UnknownSopClass)
+    );
+
+    // From the data set.
+    let mut dataset = Dataset::new();
+    dataset
+        .set_str(tags::SOP_CLASS_UID, retired)
+        .expect("a UID");
+    let report = validate(&dataset);
+    assert_eq!(report.findings[0].rule, Rule::RetiredSopClass);
+    assert_eq!(report.findings[0].part, Part::Dataset);
+}
