@@ -1,6 +1,6 @@
 # The value-format findings of severity error or warning the validator reports on the conformance
 # corpus: V0301, V0302 and V0303 (errors) and V0304 (warnings, legacy forms), one per line: file
-# (its SHA-256 name in the corpus cache), rule, path, and why, each checked against PS3.5 2026c
+# (its SHA-256 name in the corpus cache), rule, path, and why, each checked against PS3.5 2026e
 # (Table 6.2-1, §6.1.2, §9.1). A finding in the File Meta Information (PS3.10 §7.1), whose values
 # are checked under the Default Character Repertoire, has `meta ` before its path, as its text
 # form writes it. Info findings (V0305, a value under a character set the library does not

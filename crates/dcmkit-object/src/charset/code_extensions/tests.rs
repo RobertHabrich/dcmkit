@@ -1,7 +1,7 @@
 //! ISO 2022 code extensions against the examples of PS3.5 Annexes H, I, J and K, and the rules
 //! of PS3.5 §6.1.2.5.
 //!
-//! The example bytes are copied from `standard/2026c/part05.xml`, the "Encoded representation"
+//! The example bytes are copied from `standard/2026e/part05.xml`, the "Encoded representation"
 //! of each example (column/row notation in Annexes H and I, hexadecimal in J and K).
 
 use std::borrow::Cow;

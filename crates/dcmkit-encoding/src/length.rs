@@ -6,7 +6,7 @@ use dcmkit_core::Vr;
 ///
 /// PS3.5 §7.1.2 lists the VRs of the short form: AE, AS, AT, CS, DA, DS, DT, FL, FD, IS, LO, LT,
 /// PN, SH, SL, SS, ST, TM, UI, UL and US. All other VRs use the long form: OB, OD, OF, OL, OV, OW,
-/// SQ, SV, UC, UN, UR, UT and UV in the 2026c edition, and any VR a later edition adds (PS3.5
+/// SQ, SV, UC, UN, UR, UT and UV in the 2026e edition, and any VR a later edition adds (PS3.5
 /// §6.2), so the function names the short form and answers `true` for everything else.
 #[must_use]
 pub const fn uses_long_length_form(vr: Vr) -> bool {
@@ -66,7 +66,7 @@ mod tests {
         Vr::Us,
     ];
 
-    /// "All other VRs" of PS3.5 §7.1.2 in the 2026c edition: reserved bytes and a 32-bit Value
+    /// "All other VRs" of PS3.5 §7.1.2 in the 2026e edition: reserved bytes and a 32-bit Value
     /// Length Field (Table 7.1-1).
     const LONG: [Vr; 13] = [
         Vr::Ob,

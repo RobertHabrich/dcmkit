@@ -1,5 +1,5 @@
 //! The functional group macros of the enhanced multi-frame IODs (REQ-VAL-0001): each IOD's
-//! Functional Group Macros table of PS3.3 2026c (§C.7.6.16, e.g. Table A.38-2), with the usage
+//! Functional Group Macros table of PS3.3 2026e (§C.7.6.16, e.g. Table A.38-2), with the usage
 //! and the placement of each macro, and the modules that hold the functional group sequences.
 
 use dcmkit_core::{Tag, Vr};
@@ -228,7 +228,7 @@ fn the_real_time_audio_waveform_iod_has_its_current_frame_functional_group() {
 }
 
 /// An IOD has functional groups exactly when it uses a module that holds functional group
-/// sequences; 33 IODs in PS3.3 2026c.
+/// sequences; 33 IODs in PS3.3 2026e.
 #[test]
 fn every_iod_with_a_functional_groups_module_has_its_macros() {
     // Covers: REQ-VAL-0001

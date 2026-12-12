@@ -1,7 +1,7 @@
 # The Enumerated Value and Defined Term findings the validator reports on the conformance corpus:
 # V0401 (errors, a value none of an attribute's Enumerated Values) and V0402 (warnings, none of its
 # Defined Terms), one per line: file (its SHA-256 name in the corpus cache), rule, path, and why:
-# the value, the list it is not in with the module or macro of PS3.3 2026c that gives it, and the
+# the value, the list it is not in with the module or macro of PS3.3 2026e that gives it, and the
 # IOD. Each list was checked against PS3.3 (the module's or macro's table, or the section its
 # description refers to). tests/corpus.rs asserts that the findings are these, file by file: a
 # finding added or gone fails it. Fields are separated by TAB; lines starting with # are comments.

@@ -439,7 +439,7 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
-    /// PS3.5 2026c Table 6.2-1, transcribed row by row: (VR, repertoire, length, padding).
+    /// PS3.5 2026e Table 6.2-1, transcribed row by row: (VR, repertoire, length, padding).
     #[test]
     fn property_table_matches_ps35_table_6_2_1() {
         // Covers: REQ-CORE-0001

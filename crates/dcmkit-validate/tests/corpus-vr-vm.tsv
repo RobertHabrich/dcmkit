@@ -1,7 +1,7 @@
 # The VR and VM findings of severity error or warning the validator reports on the conformance
 # corpus: V0201, V0202, V0203 and V0208 (errors) and V0205 (warnings, retired elements), one per
 # line: file (its SHA-256 name in the corpus cache), rule, path, and why, each checked against
-# PS3.6 2026c (and PS3.5 for Private Creators; PS3.5 Annex A and PS3.3 for V0208, the VR the
+# PS3.6 2026e (and PS3.5 for Private Creators; PS3.5 Annex A and PS3.3 for V0208, the VR the
 # standard selects, and against DCMTK's dcmdump). Info findings (V0204, a known tag encoded as
 # UN) are not listed. tests/corpus.rs asserts that the error and warning findings are these, file
 # by file: a finding added or gone fails it. Fields are separated by TAB; lines starting with #

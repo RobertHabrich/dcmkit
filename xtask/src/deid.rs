@@ -886,9 +886,9 @@ mod tests {
 
     #[test]
     fn the_report_head_names_the_edition() {
-        let head = render_report_head("2026c");
+        let head = render_report_head("2026e");
         assert!(head.starts_with("<!-- @generated"), "{head}");
-        assert!(head.contains("PS3.15 2026c tables"), "{head}");
+        assert!(head.contains("PS3.15 2026e tables"), "{head}");
     }
 
     fn kinds(generator: &Generator) -> Vec<Kind> {

@@ -79,6 +79,14 @@ const EXEMPT: &[(&str, &str)] = &[
         "xtask/src/standard/mod.rs",
         "its tests give documents the subtitles of other editions",
     ),
+    (
+        "docs/decisions/0002-retired-enumerated-values.md",
+        "a historical record: the ADR states the edition (2026c) its decision was made on",
+    ),
+    (
+        "docs/decisions/0003-retired-storage-sop-classes.md",
+        "a historical record: the ADR states the edition (2026c) its decision was made on",
+    ),
 ];
 
 pub fn run(root: &Path) -> ExitCode {

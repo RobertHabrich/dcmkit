@@ -1,6 +1,6 @@
 //! The generated IOD, module and macro tables (REQ-VAL-0001) and the SOP Class → IOD mapping
 //! (REQ-VAL-0002), with the Enumerated Values and Defined Terms of the attributes (REQ-VAL-0006):
-//! known entries of PS3.3 and PS3.4 2026c, and invariants over every table.
+//! known entries of PS3.3 and PS3.4 2026e, and invariants over every table.
 
 use std::collections::HashSet;
 
@@ -148,7 +148,7 @@ fn every_storage_sop_class_of_the_registry_has_its_iod() {
     for entry in uid_entries().iter().filter(|e| e.kind == UidType::SopClass) {
         let iod = iod_for_sop_class(entry.value);
         if entry.retired {
-            assert!(iod.is_none(), "{}: retired, no IOD in 2026c", entry.name);
+            assert!(iod.is_none(), "{}: retired, no IOD in 2026e", entry.name);
             continue;
         }
         if elsewhere.contains(&entry.value) {
@@ -259,7 +259,7 @@ fn every_module_flattens_to_well_formed_attributes() {
                 );
             }
             if attribute.kind.is_conditional() {
-                // Every 1C and 2C attribute of PS3.3 2026c has its condition: UNPARSED.md lists
+                // Every 1C and 2C attribute of PS3.3 2026e has its condition: UNPARSED.md lists
                 // none whose condition the generator could not find.
                 assert!(
                     attribute.condition.is_some(),
@@ -478,7 +478,7 @@ fn conditional_inclusions() -> Vec<(String, &'static str)> {
     out
 }
 
-/// The conditional inclusions of PS3.3 2026c are these 16: an invocation note of a later
+/// The conditional inclusions of PS3.3 2026e are these 16: an invocation note of a later
 /// edition taken for a condition, or a condition lost, fails here.
 #[test]
 fn the_conditional_inclusions_are_the_standards() {

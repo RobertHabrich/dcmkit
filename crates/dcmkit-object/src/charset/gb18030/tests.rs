@@ -1,7 +1,7 @@
 //! GB18030 and GBK against the examples of PS3.5 Annex J and the rules of PS3.5 §6.1.2.3 and
 //! §6.1.2.5.4.
 //!
-//! The example bytes are copied from `standard/2026c/part05.xml`, the "Character encoded
+//! The example bytes are copied from `standard/2026e/part05.xml`, the "Character encoded
 //! representation" of Examples J.3-1 and J.4-1. The other expected codes are GB 18030-2022's.
 //! GNU libiconv 1.18 (GB18030, probed) gives the same codes, except for the 18 characters
 //! GB 18030-2022 gave two-byte codes: libiconv decodes their four-byte codes to the same
