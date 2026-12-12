@@ -1127,6 +1127,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "roxmltree",
+ "sha2",
 ]
 
 [[package]]

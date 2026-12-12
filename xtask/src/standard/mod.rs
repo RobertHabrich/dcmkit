@@ -1,10 +1,42 @@
-//! The vendored standard under `standard/<edition>/` (ADR 0004): the check that a vendored file
-//! is the part and edition its place says it is.
+//! `cargo xtask standard <command>`: the vendored standard under `standard/<edition>/`
+//! (ADR 0004), and what `codegen` shares with it: the check that a vendored file is the part and
+//! edition its place says it is.
+//!
+//! Commands:
+//! - `fetch <edition>` — vendor one edition (`fetch.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use roxmltree::Document;
+
+mod fetch;
+
+const USAGE: &str = "usage: cargo xtask standard fetch <edition>  (e.g. 2026c)";
+
+/// Runs `cargo xtask standard` with the arguments after `standard`.
+pub(crate) fn run(root: &Path, args: &[String]) -> ExitCode {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["fetch", edition] => fetch::run(root, edition),
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Whether `text` has the form of an edition's name: four digits and a lowercase letter.
+fn is_edition(text: &str) -> bool {
+    matches!(text.as_bytes(), [a, b, c, d, letter]
+        if [a, b, c, d].iter().all(|b| b.is_ascii_digit()) && letter.is_ascii_lowercase())
+}
+
+/// The file name of a part of the standard, e.g. `part06.xml`.
+fn part_file(part: u8) -> String {
+    format!("part{part:02}.xml")
+}
 
 /// The part number of a file named `partNN.xml`.
 fn part_number(file_name: &str) -> Option<u8> {
@@ -70,13 +102,23 @@ pub(crate) fn check_subtitles(edition_dir: &Path, edition: &str) -> Result<(), S
 
 #[cfg(test)]
 mod tests {
-    use super::{check_subtitle, check_subtitles, part_number};
+    use super::{check_subtitle, check_subtitles, is_edition, part_number};
 
     fn book(subtitle: &str) -> String {
         format!(
             "<?xml version=\"1.0\"?>\n<book xmlns=\"http://docbook.org/ns/docbook\">\n\
              <title>PS3.6</title>\n<subtitle>{subtitle}</subtitle>\n<info/>\n</book>\n"
         )
+    }
+
+    #[test]
+    fn editions_are_four_digits_and_a_letter() {
+        assert!(is_edition("2026c"));
+        for bad in [
+            "", "2026", "2026C", "26c", "2026cc", "2026c/..", "../26c", "202éc",
+        ] {
+            assert!(!is_edition(bad), "{bad}");
+        }
     }
 
     #[test]
