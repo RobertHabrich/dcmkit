@@ -4016,7 +4016,7 @@ mod tests {
         assert_eq!(kinds, [Kind::UnderDroppedRow, Kind::NestingSkipped]);
     }
 
-    /// Where a functional group macro may be used, in the wordings of PS3.3 2026c's tables; other
+    /// Where a functional group macro may be used, in the wordings of PS3.3 2026e's tables; other
     /// wordings of it are not read.
     #[test]
     fn reads_the_placement_of_a_functional_group_macro() {

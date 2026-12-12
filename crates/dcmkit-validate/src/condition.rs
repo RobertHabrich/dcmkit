@@ -114,7 +114,7 @@
 //! read does not keep its words, and "X or Y is non-zero" is any of them while "X or Y is not
 //! zero" may be none, as "X or Y is not present" is; `is non-zero length` and `has a Value` are
 //! read as any of them. PS3.3 has
-//! no such text (in 2026c, each condition that uses these tests has one subject), so leaving
+//! no such text (in 2026e, each condition that uses these tests has one subject), so leaving
 //! them unread costs nothing, and a text that has one changes the counts of the texts read.
 //!
 //! A list of values of VR AT ends where its tags do: "Frame Increment Pointer (0028,0009) is

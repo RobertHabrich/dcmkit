@@ -1,6 +1,6 @@
 //! `cargo xtask codegen [--check]` — generate Rust tables from the vendored DICOM standard.
 //!
-//! Input: the single edition directory under `standard/` (e.g. `standard/2026c/part06.xml`), each
+//! Input: the single edition directory under `standard/` (e.g. `standard/2026e/part06.xml`), each
 //! of whose parts must have a subtitle naming it and the edition (see [`crate::standard`]).
 //! Output, under `crates/dcmkit-dictionary/src/generated/`:
 //! - `data_elements.rs` / `tags.rs` — PS3.6 Tables 6-1 (data elements), 7-1 (File Meta

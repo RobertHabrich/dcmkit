@@ -1663,9 +1663,9 @@ fn the_multiple_results_example_of_f_2_1_1_2_decodes() {
     );
 }
 
-/// PS3.18 §F.4 (2026d), with two adjustments that make it JSON: the `//` comments are removed,
-/// and the line break inside each Retrieve URL (0008,1190) string — a control character, which
-/// RFC 8259 §7 does not allow unescaped — is joined.
+/// The example of PS3.18 §F.4, with two adjustments that make it JSON: the `//` comments are
+/// removed, and the line break inside each Retrieve URL (0008,1190) string — a control character,
+/// which RFC 8259 §7 does not allow unescaped — is joined.
 const F_4_EXAMPLE: &str = r#"
 [
     {

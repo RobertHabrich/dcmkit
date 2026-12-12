@@ -685,7 +685,7 @@ excused nothing, so that fixing a gap of ours forces removing its exemption.
   0005 is no private group, PS3.5 §7.1, so its encoded VR stands); breaches of ours that all lie
   in a value's trailing run of NULs, spaces, CRs and LFs of more than one byte, which dicom3tools
   drops as it reads (a single trailing NULL or SPACE it keeps, and dciodvfy flags); a DA
-  or DT whose month or day is off the calendar, which dciodvfy does not check; lists PS3.3 2026c
+  or DT whose month or day is off the calendar, which dciodvfy does not check; lists PS3.3 2026e
   does not give or does not apply there: Coding Scheme Designator (§8.2), CT Image Type value 4
   outside multi-energy CT (§C.8.2.1.1.1), a zero-length optional Image Type value
   (§C.7.6.1.1.2), Number of Frames in an IOD without the Multi-frame Module (we report V0106),

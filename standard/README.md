@@ -27,11 +27,14 @@ newer and no issue of that title exists. `.github/scripts/check-edition.sh --dry
 what it would do.
 
 ## Fetching an edition
-    mkdir -p target/old && cp -r standard/2026c target/old/   # the edition vendored now
-    cargo xtask standard fetch <edition>    # e.g. 2026d
-    cargo xtask standard diff target/old/2026c standard/2026d > target/standard-diff.md
+    mkdir -p target/old && cp -r standard/<vendored> target/old/   # the edition vendored now
+    cargo xtask standard fetch <new>
+    cargo xtask standard diff target/old/<vendored> standard/<new> > target/standard-diff.md
     cargo xtask codegen                     # then review the table diff
     cargo xtask lint-citations              # fix the citations the edition moved
+
+`<vendored>` is the edition under `standard/` now and `<new>` the one to bump to: for example,
+`2026e` and `2027a`.
 
 `standard fetch` downloads every part listed above with the system `curl` (some 100 MB), from the
 edition's own folder, `https://dicom.nema.org/medical/dicom/<edition>/`. NEMA serves the newest

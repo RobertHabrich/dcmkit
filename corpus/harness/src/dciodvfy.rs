@@ -21,7 +21,7 @@
 //! classified as well; they are of three kinds (`corpus/README.md`):
 //! - not seen: one side never saw the element (dciodvfy crashed or stopped reading, or found no
 //!   IOD; our read stopped; we hold the element as UN);
-//! - dciodvfy only: a rule of dciodvfy that PS3 2026c does not make, or one dciodvfy cannot apply
+//! - dciodvfy only: a rule of dciodvfy that PS3 2026e does not make, or one dciodvfy cannot apply
 //!   to what it reads, each with the clause that shows it;
 //! - tracked gaps of this validator, each with its issue.
 //!

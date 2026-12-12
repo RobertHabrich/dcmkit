@@ -1,4 +1,4 @@
-//! The rows of the attribute tables of PS3.3 2026c that name no single attribute
+//! The rows of the attribute tables of PS3.3 2026e that name no single attribute
 //! (REQ-VAL-0001): the rows that stand for any number of attributes of a kind ([`Entry::Any`],
 //! Tables C.12.1.1.9-1, C.19-1, C.36.23-1, C.38.2-1), the Record Selection Keys of the Basic
 //! Directory IOD ([`Entry::Select`], Table F.3-3, §F.5), and the subheadings of Tables 8.8-1 and
