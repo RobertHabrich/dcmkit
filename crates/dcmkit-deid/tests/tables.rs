@@ -28,12 +28,12 @@ fn rule(tag: Tag) -> &'static Rule {
 // Covers: REQ-DEID-0001
 #[test]
 fn every_row_of_table_e_1_1_is_generated() {
-    assert_eq!(rules().len(), 656);
+    assert_eq!(rules().len(), 657);
     let tagged = rules()
         .iter()
         .filter(|r| matches!(r.target, Target::Tag(_)))
         .count();
-    assert_eq!(tagged, 652);
+    assert_eq!(tagged, 653);
     assert_eq!(rules()[0].name, "Accession Number", "the standard's order");
 }
 
