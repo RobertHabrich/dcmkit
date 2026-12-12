@@ -10,3 +10,4 @@ earlier one supersedes it with a new record and marks the old one `superseded by
 | [0002](0002-retired-enumerated-values.md) | Retired Enumerated Values stay errors (V0401) | accepted |
 | [0003](0003-retired-storage-sop-classes.md) | Retired storage SOP Classes without an IOD in the pinned edition: reported (V0009), replacement as data | accepted |
 | [0004](0004-standard-editions.md) | Following the DICOM standard's editions: one pinned edition, bumps reviewed by what changed, behavior changes as own issues | accepted |
+| [0005](0005-private-dictionary-findings.md) | Findings from a caller's private dictionary are warnings (V0209); in-band definitions stay errors | accepted |
