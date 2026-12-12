@@ -5,4 +5,4 @@
 #[rustfmt::skip]
 mod iod_tables;
 
-pub(crate) use iod_tables::{IODS, MODULES, SOP_CLASSES};
+pub(crate) use iod_tables::{IODS, MODULES, RETIRED_SOP_CLASSES, SOP_CLASSES};

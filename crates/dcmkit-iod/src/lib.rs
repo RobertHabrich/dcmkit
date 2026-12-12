@@ -1,7 +1,8 @@
 //! The Information Object Definitions of DICOM: every composite IOD's modules with their usage
 //! (PS3.3 Annex A), each module's and macro's attributes with their type and nesting (PS3.3
-//! Annex C, Section 10, Annex F), and the IOD each storage SOP Class stores (PS3.4 Table B.5-1,
-//! with Tables GG.3-1 and I.4-1).
+//! Annex C, Section 10, Annex F), the IOD each storage SOP Class stores (PS3.4 Table B.5-1,
+//! with Tables GG.3-1 and I.4-1), and the SOP Class that replaces each retired one of PS3.4
+//! Table B.6-1 ([`replacement_sop_class`]).
 //!
 //! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
 //! `dcmkit::iod`. These are the tables a validator checks a data set against; checking is not
@@ -754,7 +755,8 @@ pub fn iods() -> &'static [Iod] {
 /// The IOD that instances of the storage SOP Class `uid` conform to, per PS3.4 Table B.5-1
 /// (Storage), Table GG.3-1 (Non-Patient Object Storage) and Table I.4-1 (Media Storage Directory
 /// Storage). `None` for any other UID, retired SOP Classes included: the pinned edition no longer
-/// defines their IODs.
+/// defines their IODs. For a retired SOP Class that PS3.4 Table B.6-1 lists,
+/// [`replacement_sop_class`] gives the SOP Class that replaced it.
 ///
 /// `uid` is compared exactly: strip the padding of a stored value first.
 #[must_use]
@@ -765,6 +767,39 @@ pub fn iod_for_sop_class(uid: &str) -> Option<&'static Iod> {
         .ok()?;
     let (_, iod) = sop_classes.get(index)?;
     generated::IODS.get(usize::from(*iod))
+}
+
+/// The UID of the SOP Class that replaces the retired storage SOP Class `uid`, per PS3.4 §B.6
+/// (Table B.6-1): the SOP Class of Table B.5-1 of the same name. `None` for any other UID,
+/// retired SOP Classes that Table B.6-1 does not list (Hardcopy Color Image Storage) or whose
+/// name no class of Table B.5-1 has (X-Ray Angiographic Bi-plane Image Storage) included.
+///
+/// [`iod_for_sop_class`] of the result gives the IOD of the replacing class. That IOD postdates
+/// instances of the retired class, which PS3.4 §B.6 still permits; validating them against it is
+/// a best-effort check, never the IOD they conform to (ADR 0003).
+///
+/// `uid` is compared exactly: strip the padding of a stored value first.
+///
+/// ```
+/// use dcmkit_dictionary::uids;
+/// use dcmkit_iod::{iod_for_sop_class, replacement_sop_class};
+///
+/// let retired = uids::ULTRASOUND_IMAGE_STORAGE_RETIRED;
+/// assert!(iod_for_sop_class(retired).is_none());
+/// let replacement = replacement_sop_class(retired);
+/// assert_eq!(replacement, Some(uids::ULTRASOUND_IMAGE_STORAGE));
+/// let iod = replacement.and_then(iod_for_sop_class).expect("an IOD");
+/// assert_eq!(iod.name, "Ultrasound Image IOD");
+///
+/// assert_eq!(replacement_sop_class(uids::CT_IMAGE_STORAGE), None);
+/// ```
+#[must_use]
+pub fn replacement_sop_class(uid: &str) -> Option<&'static str> {
+    let retired = &generated::RETIRED_SOP_CLASSES;
+    let index = retired
+        .binary_search_by(|(value, _)| (*value).cmp(uid))
+        .ok()?;
+    retired.get(index).map(|(_, replacement)| *replacement)
 }
 
 /// The module whose PS3.3 section is `section`, e.g. `"C.7.1.1"` for the Patient Module, if an
@@ -780,7 +815,7 @@ pub fn module_by_section(section: &str) -> Option<&'static Module> {
 
 #[cfg(test)]
 mod tests {
-    use super::generated::{IODS, MODULES, SOP_CLASSES};
+    use super::generated::{IODS, MODULES, RETIRED_SOP_CLASSES, SOP_CLASSES};
 
     /// The lookups search the generated indexes by bisection: they must be sorted, without
     /// duplicates, and point at existing IODs.
@@ -793,5 +828,6 @@ mod tests {
                 .all(|(_, iod)| usize::from(*iod) < IODS.len())
         );
         assert!(MODULES.windows(2).all(|w| w[0].section < w[1].section));
+        assert!(RETIRED_SOP_CLASSES.windows(2).all(|w| w[0].0 < w[1].0));
     }
 }
