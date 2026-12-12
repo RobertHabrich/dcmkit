@@ -208,7 +208,7 @@ mod vr_vm;
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{UidType, tags};
-use dcmkit_iod::{Iod, iod_for_sop_class};
+use dcmkit_iod::{Iod, iod_for_sop_class, replacement_sop_class};
 use dcmkit_object::{Dataset, DicomFile, trim_padding};
 
 pub use finding::{Finding, Part, PathStep, Rule, Severity, TagPath};
@@ -221,10 +221,13 @@ use crate::collect::Collector;
 /// ([`dcmkit_iod::iod_for_sop_class`]), with the default [`ValidateOptions`].
 ///
 /// When the data set has no readable SOP Class UID the report has one [`Rule::NoSopClass`]
-/// finding, an error; when the UID names no IOD of the tables (a retired, private or non-storage
-/// SOP Class), one [`Rule::UnknownSopClass`] finding, a warning. Either way the report's `iod` is
-/// `None`, and only the checks that need no IOD follow: the VRs and VMs of the data elements
-/// against the data dictionary, and the formats of their values.
+/// finding, an error; when the UID names no IOD of the tables, one warning: a
+/// [`Rule::RetiredSopClass`] finding for a retired SOP Class of the standard, naming the class
+/// that replaced it (PS3.4 Table B.6-1) where there is one, else (a private or non-storage SOP
+/// Class) a [`Rule::UnknownSopClass`] finding. Either way the report's `iod` is `None`, and only
+/// the checks that need no IOD follow: the VRs and VMs of the data elements against the data
+/// dictionary, and the formats of their values. A retired SOP Class is never validated against
+/// the IOD of its replacement; [`validate_against`] does so on request.
 ///
 /// A data set read from a Part-10 file is better validated with [`validate_file`], which also
 /// finds the IOD of a data set without (0008,0016), such as a DICOMDIR, from the File Meta
@@ -258,8 +261,8 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Re
 /// - Without either UID — no (0008,0016), and no (0002,0002) that reads as a UID — the report
 ///   has the [`Rule::NoSopClass`] finding [`validate`] gives; so it has when (0008,0016) is
 ///   present but empty, or does not read as a UID, whatever (0002,0002) says.
-/// - When the (0002,0002) used in its place names no IOD, the [`Rule::UnknownSopClass`] finding
-///   is about (0002,0002).
+/// - When the (0002,0002) used in its place names no IOD, the [`Rule::UnknownSopClass`] or
+///   [`Rule::RetiredSopClass`] finding is about (0002,0002).
 /// - When both UIDs read and differ, a [`Rule::SopClassMismatch`] finding, an error, comes first,
 ///   and the data set is validated against the IOD of its own (0008,0016).
 ///
@@ -294,8 +297,8 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Re
 /// reader kept the group whole: one a bare data set begins with, or one the file's warnings say
 /// was read damaged. A Transfer Syntax UID (0002,0010) the reader of a bare data set added is
 /// not in the input, and is absent too.
-/// These findings, [`Rule::SopClassMismatch`], and a [`Rule::UnknownSopClass`] about (0002,0002),
-/// are in [`Part::FileMeta`], their paths relative to the File Meta Information
+/// These findings, [`Rule::SopClassMismatch`], and a [`Rule::UnknownSopClass`] or
+/// [`Rule::RetiredSopClass`] about (0002,0002), are in [`Part::FileMeta`], their paths relative to the File Meta Information
 /// ([`Finding::element_in`] looks them up), and come before the findings about the data set.
 ///
 /// # Examples
@@ -395,7 +398,8 @@ enum Source {
 }
 
 /// Validates `dataset` against the IOD the SOP Class `uid` from `source` names, after the
-/// findings in `found`; reports a [`Rule::UnknownSopClass`] when it names none.
+/// findings in `found`; reports a [`Rule::RetiredSopClass`] when it names none and is a retired
+/// SOP Class of the standard, else a [`Rule::UnknownSopClass`] (ADR 0003).
 fn by_sop_class(
     dataset: &Dataset<'_>,
     uid: &str,
@@ -406,13 +410,29 @@ fn by_sop_class(
         return against(dataset, iod, found);
     }
     let known = dcmkit_dictionary::uid(uid).filter(|entry| entry.kind == UidType::SopClass);
-    let what = match known {
-        Some(entry) if entry.retired => format!("the retired SOP Class {}", entry.name),
-        Some(entry) => format!(
-            "the SOP Class {}, which stores no composite IOD",
-            entry.name
+    let (rule, what) = match known {
+        Some(entry) if entry.retired => {
+            // PS3.4 §B.6: permitted, but the pinned edition has no IOD for it.
+            let replaced = replacement_sop_class(uid).map_or_else(String::new, |new| {
+                let name = dcmkit_dictionary::uid(new).map_or(new, |entry| entry.name);
+                format!(", replaced by {name} {new} (PS3.4 Table B.6-1)")
+            });
+            (
+                Rule::RetiredSopClass,
+                format!("the retired SOP Class {}{replaced}", entry.name),
+            )
+        }
+        Some(entry) => (
+            Rule::UnknownSopClass,
+            format!(
+                "the SOP Class {}, which stores no composite IOD",
+                entry.name
+            ),
         ),
-        None => "no SOP Class of the standard".to_owned(),
+        None => (
+            Rule::UnknownSopClass,
+            "no SOP Class of the standard".to_owned(),
+        ),
     };
     let edition = dcmkit_dictionary::EDITION;
     let (tag, message) = match source {
@@ -436,7 +456,7 @@ fn by_sop_class(
         Source::Dataset => Part::Dataset,
         Source::FileMeta => Part::FileMeta,
     };
-    found.push(Finding::new(Rule::UnknownSopClass, TagPath::element(tag), message).in_part(part));
+    found.push(Finding::new(rule, TagPath::element(tag), message).in_part(part));
     without_iod(dataset, found)
 }
 

@@ -163,7 +163,7 @@ fn every_corpus_file_validates() {
 }
 
 /// Whether `finding` is about an element the file holds, in the part it names. A finding in the
-/// File Meta Information (V0004, V0005, V0008, V0002 about (0002,0002), the presence of its
+/// File Meta Information (V0004, V0005, V0008, V0002 or V0009 about (0002,0002), the presence of its
 /// elements, their VRs, VMs and value formats) is, but for an absent one (V0101) and those about
 /// the File Meta Information as a whole: the missing Part-10 header (V0006) and its encoding
 /// (V0007); so is a group-0002 element in the data set (V0109), and one of group 0000, 0002 or

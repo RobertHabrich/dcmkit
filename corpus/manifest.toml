@@ -1289,7 +1289,7 @@ path = "color-pl.dcm"
 sha256 = "16bfc3134e59d789985efddfc70d924420b16e1c6d1f21c960bb4544c9e9dbf9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"] }
 
 [[file]]
 id = "pydicom-data/color-px.dcm"
@@ -1298,7 +1298,7 @@ path = "color-px.dcm"
 sha256 = "bf10a89f277743ea337b7c4741efa0709a086f0161e1ff2b94cff01e428047e4"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"] }
 
 [[file]]
 id = "pydicom-data/color3d_jpeg_baseline.dcm"
@@ -3021,7 +3021,7 @@ path = "HardcopyColor_YBR_RCT_J2K_PC1.dcm"
 sha256 = "6486939b132916b0d29df11a5fdc6f49481974968f4201db49f5c90fb1f3faed"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0303"] }
 
 [[file]]
 id = "gdcm/IM-0001-0066.CommandTag00.dcm"
@@ -3661,7 +3661,7 @@ sha256 = "ded61f92cc464e7f9e40632b71766c2b03b4b64d67711dc5381a648b04a709b6"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Spaces inside the Implementation Class UID (PS3.5 §9.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002", "V0302", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0302", "V0303"] }
 
 [[file]]
 id = "gdcm/PHILIPS_Brilliance_ExtraBytesInOverlay.dcm"
@@ -4087,7 +4087,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0002", "V0006", "V0303"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0006", "V0009", "V0303"] }
 
 [[file]]
 id = "gdcm/US-IRAD-NoPreambleStartWith0005.dcm"
@@ -4098,7 +4098,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0002", "V0006"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0006", "V0009"] }
 
 [[file]]
 id = "gdcm/US-MONO2-8-8x-execho.dcm"
@@ -4107,7 +4107,7 @@ path = "US-MONO2-8-8x-execho.dcm"
 sha256 = "7d3f54806d0315c6cfc8b7371649a242b5ef8f31e0d20221971dd8087f2ff1ea"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"] }
 
 [[file]]
 id = "gdcm/US-PAL-8-10x-echo.dcm"
@@ -4134,7 +4134,7 @@ path = "US-RGB-8-esopecho.dcm"
 sha256 = "ee373ed715da6d7a4d55451126671cd5b4e43d56c785499593aac3e8049c86ab"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"] }
 
 [[file]]
 id = "gdcm/US-YBR_FULL_422-EVRLE.dcm"

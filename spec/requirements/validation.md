@@ -12,8 +12,8 @@ the same way the dictionary is generated from PS3.6.
 ## REQ-VAL-0002 — SOP Class to IOD mapping
 - status: implemented
 - milestone: 0.3
-- reference: PS3.4 Annex B (Table B.5-1), Annex GG (Table GG.3-1), Annex I (Table I.4-1); PS3.6 Annex A; PS3.10 §7.1
-- statement: The library shall map a SOP Class UID to the IOD it stores, for every standard storage SOP Class of the pinned edition, so that a data set can be validated against the IOD implied by its (0008,0016) SOP Class UID, or, for a Part-10 file whose data set has none, by the Media Storage SOP Class UID (0002,0002) of its File Meta Information; a Media Storage SOP Class UID that differs from the data set's SOP Class UID shall be reported.
+- reference: PS3.4 Annex B (Table B.5-1), §B.6 (Table B.6-1), Annex GG (Table GG.3-1), Annex I (Table I.4-1); PS3.6 Annex A; PS3.10 §7.1
+- statement: The library shall map a SOP Class UID to the IOD it stores, for every standard storage SOP Class of the pinned edition, so that a data set can be validated against the IOD implied by its (0008,0016) SOP Class UID, or, for a Part-10 file whose data set has none, by the Media Storage SOP Class UID (0002,0002) of its File Meta Information; a Media Storage SOP Class UID that differs from the data set's SOP Class UID shall be reported. A SOP Class UID that is a retired SOP Class of the standard with no IOD in the pinned edition shall be reported as such, as a warning, naming the SOP Class that replaced it per PS3.4 Table B.6-1 where there is one, and the data set shall not be validated against any IOD.
 
 ## REQ-VAL-0003 — Attribute presence by type
 - status: implemented

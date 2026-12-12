@@ -28,8 +28,12 @@ assert!(report.findings.iter().any(|f| f.rule == Rule::TypeTwoAbsent));
 ```
 
 `validate_against` takes the IOD instead, from `dcmkit::iod`. A SOP Class UID that names no IOD
-of the tables (a retired, private or non-storage SOP Class) gives one warning, `V0002`; only
-the checks that need no IOD follow, those of the VRs and VMs (below).
+of the tables gives one warning: `V0009` for a retired SOP Class of the standard, whose IOD the
+pinned edition keeps only as a stub ("Retired. See PS3.3-1993"), naming the SOP Class that
+replaced it per PS3.4 Table B.6-1 where there is one (`dcmkit::iod::replacement_sop_class`);
+`V0002` for a private or non-storage SOP Class. Only the checks that need no IOD follow, those of
+the VRs and VMs (below): a retired SOP Class is never validated against the IOD of its
+replacement, which postdates it; `validate_against` with that IOD does so on request.
 
 A file read from disk is validated with `validate_file`, which takes the whole `DicomFile`: when
 its data set has no SOP Class UID (0008,0016), as a DICOMDIR has none, the IOD comes from the
@@ -71,9 +75,9 @@ ignored". A file without Part-10 header that does not begin with group 0002 eith
 set: its `V0006` is all that is said of its File Meta Information, and the Transfer Syntax UID the
 reader of a bare data set adds, naming the encoding it inferred, is never checked.
 
-These findings, `V0004`, and a `V0002` about the (0002,0002) that named the IOD are in the File
-Meta Information: their `part` is `Part::FileMeta`, their path relative to it, and they come before
-the findings about the data set.
+These findings, `V0004`, and a `V0002` or `V0009` about the (0002,0002) that named the IOD are in
+the File Meta Information: their `part` is `Part::FileMeta`, their path relative to it, and they
+come before the findings about the data set.
 
 ```rust
 use dcmkit::core::Vr;
