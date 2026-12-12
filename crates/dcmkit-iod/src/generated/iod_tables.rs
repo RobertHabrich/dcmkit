@@ -19548,3 +19548,10 @@ pub(crate) static SOP_CLASSES: [(&str, u16); 183] = [
     (uids::IMPLANT_ASSEMBLY_TEMPLATE_STORAGE, 119),
     (uids::IMPLANT_TEMPLATE_GROUP_STORAGE, 120),
 ];
+
+/// PS3.4 Table B.6-1: retired SOP Class UID → the UID of the SOP Class of Table B.5-1 that replaces it, sorted by the retired UID.
+pub(crate) static RETIRED_SOP_CLASSES: [(&str, &str); 3] = [
+    (uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE_RETIRED, uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE),
+    (uids::NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED, uids::NUCLEAR_MEDICINE_IMAGE_STORAGE),
+    (uids::ULTRASOUND_IMAGE_STORAGE_RETIRED, uids::ULTRASOUND_IMAGE_STORAGE),
+];

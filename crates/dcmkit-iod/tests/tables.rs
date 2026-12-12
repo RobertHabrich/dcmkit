@@ -8,7 +8,7 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{UidType, tags, uid_entries, uids};
 use dcmkit_iod::{
     Attribute, AttributeType, Entry, Inclusion, Iod, Macro, Module, Usage, ValueKind, ValueSet,
-    flatten, iod_for_sop_class, iods, module_by_section,
+    flatten, iod_for_sop_class, iods, module_by_section, replacement_sop_class,
 };
 
 fn module_use<'a>(iod: &'a Iod, section: &str) -> &'a dcmkit_iod::ModuleUse {
@@ -722,6 +722,56 @@ fn every_value_list_has_terms_and_a_position_from_one() {
                 assert!(list.position.is_none_or(|p| p >= 1), "{list:?}");
                 assert!(list.applies_to(list.position.map_or(1, usize::from)));
             }
+        }
+    }
+}
+
+#[test]
+fn retired_storage_sop_classes_name_their_replacement() {
+    // Covers: REQ-VAL-0002
+    // PS3.4 Table B.6-1, each with the class of Table B.5-1 of its name.
+    let replaced = [
+        (
+            uids::NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED,
+            uids::NUCLEAR_MEDICINE_IMAGE_STORAGE,
+        ),
+        (
+            uids::ULTRASOUND_IMAGE_STORAGE_RETIRED,
+            uids::ULTRASOUND_IMAGE_STORAGE,
+        ),
+        (
+            uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE_RETIRED,
+            uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE,
+        ),
+    ];
+    for (retired, replacement) in replaced {
+        assert!(iod_for_sop_class(retired).is_none(), "{retired}");
+        assert_eq!(
+            replacement_sop_class(retired),
+            Some(replacement),
+            "{retired}"
+        );
+        assert!(iod_for_sop_class(replacement).is_some(), "{replacement}");
+    }
+    // Not in Table B.6-1; in it, but no class of Table B.5-1 has its name; not retired.
+    assert_eq!(
+        replacement_sop_class(uids::HARDCOPY_COLOR_IMAGE_STORAGE),
+        None
+    );
+    assert_eq!(
+        replacement_sop_class(uids::X_RAY_ANGIOGRAPHIC_BI_PLANE_IMAGE_STORAGE),
+        None
+    );
+    assert_eq!(replacement_sop_class(uids::ULTRASOUND_IMAGE_STORAGE), None);
+    assert_eq!(replacement_sop_class("1.2.3.4"), None);
+    // Every class that has a replacement is a retired SOP Class of PS3.6.
+    for entry in uid_entries() {
+        if replacement_sop_class(entry.value).is_some() {
+            assert!(
+                entry.kind == UidType::SopClass && entry.retired,
+                "{}",
+                entry.name
+            );
         }
     }
 }

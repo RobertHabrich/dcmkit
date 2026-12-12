@@ -7,7 +7,13 @@ generator of `iod_tables.rs` could not read cleanly, with what it did instead. R
 cell by cell (`|` between cells), a value list by its attribute and title, cross-references
 spelled out, cut at 140 characters.
 
-## Left out (95)
+## Left out (96)
+
+### Retired SOP Classes of Table B.6-1 (PS3.4) whose name no class of Table B.5-1 has: left out of the replacements, the class has none (1)
+
+| Where | What |
+|---|---|
+| Table B.6-1 (PS3.4) | 1.2.840.10008.5.1.4.1.1.12.3 X-Ray Angiographic Bi-plane Image Storage |
 
 ### Value lists that apply under a condition or to one case only ("Enumerated Values if …", "… when …", "Defined Terms for CT"): left out (45)
 

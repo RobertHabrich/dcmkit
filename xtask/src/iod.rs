@@ -54,6 +54,9 @@
 //!   to compare, are left out; so is every list in a section no description ties to an attribute.
 //! - **SOP Classes** — PS3.4 Table B.5-1 (Storage), Table GG.3-1 (Non-Patient Object Storage),
 //!   Table I.4-1 (Media Storage Directory Storage): each UID with the IOD its row references.
+//! - **Retired SOP Classes** — PS3.4 Table B.6-1 (§B.6): each retired SOP Class with the class of
+//!   Table B.5-1 that has its name, which replaces it (ADR 0003); a retired class no class of
+//!   Table B.5-1 has the name of has no replacement.
 //!
 //! Nothing the generator cannot read cleanly is dropped silently: each such IOD table, module,
 //! row or SOP Class is a [`Finding`] of `UNPARSED.md`, with what was done instead.
@@ -86,6 +89,10 @@ const FUNCTIONAL_GROUP_SEQUENCES: &[(&str, u32)] = &[
 ];
 /// The PS3.4 tables that map a SOP Class to the PS3.3 section of its IOD.
 const SOP_TABLES: &[&str] = &["table_B.5-1", "table_GG.3-1", "table_I.4-1"];
+/// The PS3.4 table of the retired storage SOP Classes (§B.6), and the table of the classes that
+/// replace them.
+const RETIRED_SOP_TABLE: &str = "table_B.6-1";
+const REPLACING_SOP_TABLE: &str = "Table B.5-1 (PS3.4)";
 /// How a condition of a type 1C or 2C attribute starts (PS3.5 §7.4.2, §7.4.4).
 const CONDITION_STARTS: &[&str] = &[
     "Required",
@@ -225,16 +232,17 @@ pub(crate) fn render(
     generator.read_iods(&sop_rows);
     generator.read_functional_groups();
     let sop_classes = generator.resolve_sop_classes(&sop_rows, dict);
+    let retired = generator.read_retired_sop_classes(&doc04, &sop_rows)?;
     generator.read_macros();
     generator.check_module_tables();
     generator.check_section_lists();
-    let tables = generator.render_tables(edition, dict, &sop_classes)?;
+    let tables = generator.render_tables(edition, dict, &sop_classes, &retired)?;
     let report = generator.render_report(edition);
     let (enumerated, defined) = generator.value_list_count();
     let summary = format!(
         "{} IODs ({} with functional groups), {} modules, {} macros, {} attributes ({enumerated} \
-         lists of Enumerated Values, {defined} of Defined Terms), {} SOP Classes; {} finding(s) \
-         in UNPARSED.md",
+         lists of Enumerated Values, {defined} of Defined Terms), {} SOP Classes ({} retired with a \
+         replacement); {} finding(s) in UNPARSED.md",
         generator.iods.len(),
         generator
             .iods
@@ -245,6 +253,7 @@ pub(crate) fn render(
         generator.included.len(),
         generator.attribute_count(),
         sop_classes.len(),
+        retired.len(),
         generator.findings.len()
     );
     Ok(Output {
@@ -496,6 +505,7 @@ enum Kind {
     UnderDroppedRow,
     SopUnresolved,
     SopDuplicate,
+    RetiredWithoutReplacement,
     ValuesConditional,
     ValuesExtend,
     ValuesOtherAttribute,
@@ -561,6 +571,10 @@ impl Kind {
                 "SOP Classes whose IOD reference resolves to no single IOD table: left out"
             }
             Kind::SopDuplicate => "SOP Classes listed twice: the first row is kept",
+            Kind::RetiredWithoutReplacement => {
+                "Retired SOP Classes of Table B.6-1 (PS3.4) whose name no class of Table B.5-1 \
+                 has: left out of the replacements, the class has none"
+            }
             Kind::ValuesConditional => {
                 "Value lists that apply under a condition or to one case only (\"Enumerated Values \
                  if …\", \"… when …\", \"Defined Terms for CT\"): left out"
@@ -921,6 +935,62 @@ impl<'a, 'input> Generator<'a, 'input> {
         }
         out.sort();
         out
+    }
+
+    /// Reads PS3.4 Table B.6-1, the retired storage SOP Classes, and pairs each with the SOP
+    /// Class of Table B.5-1 (in `sop_rows`) of the same name, which replaces it (§B.6: "replaced
+    /// by new Standard SOP Classes shown in Table B.5-1"). A retired class whose name no class
+    /// has is a [`Kind::RetiredWithoutReplacement`] finding; a malformed table, a name two
+    /// classes have, or no pairing at all fails. Returns (retired UID, replacing UID), sorted by
+    /// the retired UID.
+    fn read_retired_sop_classes(
+        &mut self,
+        doc04: &Document<'_>,
+        sop_rows: &[SopRow],
+    ) -> Result<Vec<(String, String)>, String> {
+        let part04 = Generator::new(doc04);
+        let id = RETIRED_SOP_TABLE;
+        let table = part04
+            .ids
+            .get(id)
+            .copied()
+            .filter(|n| n.has_tag_name("table"))
+            .ok_or_else(|| format!("part04.xml: table {id} not found"))?;
+        let header = part04.header(table);
+        let column = |name: &str| {
+            header
+                .iter()
+                .position(|h| h.starts_with(name))
+                .ok_or_else(|| format!("part04.xml: {id} has no column {name:?}: {header:?}"))
+        };
+        let (name_col, uid_col) = (column("SOP Class Name")?, column("SOP Class UID")?);
+        let label = table.attribute("label").unwrap_or_default();
+        let place = format!("Table {label} (PS3.4)");
+        let rows: Vec<(String, String)> = grid(table, header.len())
+            .into_iter()
+            .map(|row| {
+                let cell = |i: usize| row.get(i).copied().flatten();
+                let text = |i: usize| cell(i).map(|c| part04.text(c)).unwrap_or_default();
+                (text(name_col), text(uid_col))
+            })
+            .collect();
+        let pairs = pair_retired(&rows, sop_rows)?;
+        for (name, uid) in &rows {
+            if !pairs.iter().any(|(retired, _)| retired == uid) {
+                self.find(
+                    Kind::RetiredWithoutReplacement,
+                    place.clone(),
+                    format!("{uid} {name}"),
+                );
+            }
+        }
+        if pairs.is_empty() {
+            return Err(format!(
+                "part04.xml: no retired SOP Class of {id} has the name of a class of \
+                 {REPLACING_SOP_TABLE}"
+            ));
+        }
+        Ok(pairs)
     }
 
     // ---- PS3.3 Annex A: the IODs ------------------------------------------------------------
@@ -2120,6 +2190,7 @@ impl<'a, 'input> Generator<'a, 'input> {
         edition: &str,
         dict: &Dictionary,
         sop_classes: &[(String, usize)],
+        retired: &[(String, String)],
     ) -> Result<String, String> {
         // Static names, checked unique.
         let mut names: BTreeMap<String, String> = BTreeMap::new();
@@ -2287,6 +2358,24 @@ impl<'a, 'input> Generator<'a, 'input> {
                 .get(uid)
                 .map_or_else(|| format!("{uid:?}"), |c| format!("uids::{c}"));
             let _ = writeln!(body, "    ({value}, {iod}),");
+        }
+        body.push_str("];\n");
+
+        // The retired SOP Classes and those that replace them.
+        let _ = writeln!(
+            body,
+            "\n/// PS3.4 Table B.6-1: retired SOP Class UID → the UID of the SOP Class of Table B.5-1 \
+             that replaces it, sorted by the retired UID.\n\
+             pub(crate) static RETIRED_SOP_CLASSES: [(&str, &str); {}] = [",
+            retired.len()
+        );
+        let uid_value = |uid: &String| {
+            dict.uids
+                .get(uid)
+                .map_or_else(|| format!("{uid:?}"), |c| format!("uids::{c}"))
+        };
+        for (old, new) in retired {
+            let _ = writeln!(body, "    ({}, {}),", uid_value(old), uid_value(new));
         }
         body.push_str("];\n");
 
@@ -3155,6 +3244,46 @@ fn normalize(raw: &str) -> String {
         .join(" ")
 }
 
+/// Pairs each retired SOP Class `(name, UID)` with the UID of the SOP Class of Table B.5-1 in
+/// `sop_rows` of the same name; a retired class no class has the name of is left out. Fails on a
+/// retired UID that is not a UID, a retired class listed twice, or a name two classes have.
+/// Sorted by the retired UID.
+fn pair_retired(
+    retired: &[(String, String)],
+    sop_rows: &[SopRow],
+) -> Result<Vec<(String, String)>, String> {
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for (name, uid) in retired {
+        if !is_uid(uid) {
+            return Err(format!(
+                "part04.xml: {RETIRED_SOP_TABLE}: {uid:?} ({name}) is not a UID"
+            ));
+        }
+        if !seen.insert(uid) {
+            return Err(format!(
+                "part04.xml: {RETIRED_SOP_TABLE}: {uid} listed twice"
+            ));
+        }
+        let matches: Vec<&SopRow> = sop_rows
+            .iter()
+            .filter(|row| row.table == REPLACING_SOP_TABLE && row.name == *name)
+            .collect();
+        match matches.as_slice() {
+            [] => {}
+            [row] if is_uid(&row.uid) => pairs.push((uid.clone(), row.uid.clone())),
+            _ => {
+                return Err(format!(
+                    "part04.xml: {RETIRED_SOP_TABLE}: {uid} {name}: no single SOP Class of \
+                     {REPLACING_SOP_TABLE} with a UID has that name"
+                ));
+            }
+        }
+    }
+    pairs.sort();
+    Ok(pairs)
+}
+
 fn is_uid(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
@@ -3233,6 +3362,73 @@ mod tests {
         list_scope, merge_lists, olink_label, parse_integer_term, parse_list_title,
         parse_real_term, placement, quote, section_names, selected_by, specializes_type,
     };
+    use super::{SopRow, pair_retired};
+
+    fn sop_row(table: &str, name: &str, uid: &str) -> SopRow {
+        SopRow {
+            table: format!("Table {table} (PS3.4)"),
+            name: name.to_owned(),
+            uid: uid.to_owned(),
+            target: None,
+        }
+    }
+
+    /// PS3.4 §B.6: a retired SOP Class is replaced by the class of Table B.5-1 of its name; one
+    /// no class of that table has the name of has no replacement.
+    #[test]
+    fn pairs_retired_sop_classes_by_name_with_table_b_5_1() {
+        let rows = [
+            sop_row("B.5-1", "Ultrasound Image Storage", "1.2.3.6.1"),
+            sop_row("B.5-1", "Nuclear Medicine Image Storage", "1.2.3.20"),
+            sop_row("GG.3-1", "Bi-plane Storage", "1.2.3.99"),
+        ];
+        let retired = |name: &str, uid: &str| (name.to_owned(), uid.to_owned());
+        let pairs = pair_retired(
+            &[
+                retired("Nuclear Medicine Image Storage", "1.2.3.5"),
+                retired("Ultrasound Image Storage", "1.2.3.4"),
+                retired("Bi-plane Storage", "1.2.3.12.3"),
+            ],
+            &rows,
+        )
+        .expect("paired");
+        assert_eq!(
+            pairs,
+            [
+                ("1.2.3.4".to_owned(), "1.2.3.6.1".to_owned()),
+                ("1.2.3.5".to_owned(), "1.2.3.20".to_owned()),
+            ]
+        );
+
+        // A name two classes have, a malformed UID, a class listed twice: the generator fails.
+        let twice = [
+            sop_row("B.5-1", "Ultrasound Image Storage", "1.2.3.6.1"),
+            sop_row("B.5-1", "Ultrasound Image Storage", "1.2.3.6.2"),
+        ];
+        assert!(pair_retired(&[retired("Ultrasound Image Storage", "1.2.3.4")], &twice).is_err());
+        assert!(pair_retired(&[retired("Ultrasound Image Storage", "1.2.x")], &rows).is_err());
+        assert!(
+            pair_retired(
+                &[
+                    retired("Ultrasound Image Storage", "1.2.3.4"),
+                    retired("Ultrasound Image Storage", "1.2.3.4"),
+                ],
+                &rows
+            )
+            .is_err()
+        );
+        // Listed twice with no class of Table B.5-1 of its name: fails too.
+        assert!(
+            pair_retired(
+                &[
+                    retired("Bi-plane Storage", "1.2.3.12.3"),
+                    retired("Bi-plane Storage", "1.2.3.12.3"),
+                ],
+                &rows
+            )
+            .is_err()
+        );
+    }
 
     /// An unconditional inclusion of the table `id`.
     fn include(id: &str) -> Item {
