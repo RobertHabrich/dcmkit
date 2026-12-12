@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <book xmlns="http://docbook.org/ns/docbook" xmlns:xl="http://www.w3.org/1999/xlink" label="PS3.3" version="5.0" xml:id="PS3.3">
     <title>PS3.3</title>
-    <subtitle>DICOM PS3.3 2026c - Information Object Definitions</subtitle>
+    <subtitle>DICOM PS3.3 2026e - Information Object Definitions</subtitle>
     <info>
         <author>
             <orgname>DICOM Standards Committee</orgname>
@@ -559,7 +559,7 @@
                     <date>1975</date>
                     <title>Registration - The Japanese KATAKANA graphic set of characters</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/013.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/013.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR14">
@@ -570,7 +570,29 @@
                     <date>1975</date>
                     <title>Registration - The Japanese Roman graphic set of characters</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/014.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/014.pdf"/>
+                    </bibliosource>
+                </biblioentry>
+                <biblioentry xml:id="biblio_ISOIR58">
+                    <abbrev>ISO IR 58</abbrev>
+                    <author>
+                        <orgname>ISO</orgname>
+                    </author>
+                    <date>1980</date>
+                    <title>Registration - Chinese Character Set Chinese Standard GB 2312-80</title>
+                    <bibliosource>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/058.pdf"/>
+                    </bibliosource>
+                </biblioentry>
+                <biblioentry xml:id="biblio_ISOIR87">
+                    <abbrev>ISO IR 87</abbrev>
+                    <author>
+                        <orgname>ISO</orgname>
+                    </author>
+                    <date>1984</date>
+                    <title>Registration - Japanese Character Set JIS C 6226-1983</title>
+                    <bibliosource>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/087.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR100">
@@ -581,7 +603,7 @@
                     <date>1986</date>
                     <title>Registration - Right-hand Part of the Latin Alphabet Nr. 1</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/100.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/100.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR101">
@@ -592,7 +614,7 @@
                     <date>1986</date>
                     <title>Registration - Right-hand Part of the Latin Alphabet Nr. 2</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/101.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/101.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR109">
@@ -603,7 +625,7 @@
                     <date>1986</date>
                     <title>Registration - Right-hand Part of the Latin Alphabet Nr. 3</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/109.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/109.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR110">
@@ -614,7 +636,7 @@
                     <date>1986</date>
                     <title>Registration - Right-hand Part of the Latin Alphabet Nr. 4</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/110.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/110.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR126">
@@ -625,7 +647,7 @@
                     <date>1986</date>
                     <title>Registration - Right-hand Part of the Latin/Greek alphabet</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/126.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/126.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR127">
@@ -636,7 +658,7 @@
                     <date>1986</date>
                     <title>Registration - Right-hand Part of Latin/Arabic alphabet</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/127.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/127.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR138">
@@ -647,7 +669,7 @@
                     <date>1987</date>
                     <title>Registration - Latin/Hebrew alphabet</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/138.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/138.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR144">
@@ -658,7 +680,7 @@
                     <date>1988</date>
                     <title>Registration - Cyrillic Part of the Latin/Cyrillic Alphabet</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/144.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/144.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR148">
@@ -669,7 +691,29 @@
                     <date>1988</date>
                     <title>Registration - Right-hand Part of Latin alphabet No. 5</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/148.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/148.pdf"/>
+                    </bibliosource>
+                </biblioentry>
+                <biblioentry xml:id="biblio_ISOIR149">
+                    <abbrev>ISO IR 149</abbrev>
+                    <author>
+                        <orgname>ISO</orgname>
+                    </author>
+                    <date>1988</date>
+                    <title>Registration - Korean Graphic Character Set, Korean Standard KSC 5601-1987</title>
+                    <bibliosource>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/149.pdf"/>
+                    </bibliosource>
+                </biblioentry>
+                <biblioentry xml:id="biblio_ISOIR159">
+                    <abbrev>ISO IR 159</abbrev>
+                    <author>
+                        <orgname>ISO</orgname>
+                    </author>
+                    <date>1991</date>
+                    <title>Registration - Supplementary Japanese Graphic Character Set for Information Interchange</title>
+                    <bibliosource>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/159.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR166">
@@ -680,7 +724,7 @@
                     <date>1992</date>
                     <title>Registration - Thai Character Set</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/166.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/166.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR192">
@@ -691,7 +735,7 @@
                     <date>1996</date>
                     <title>Registration - UCS Transformation Format (UTF-8), implementation level 3, without standard return</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/192.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/192.pdf"/>
                     </bibliosource>
                 </biblioentry>
                 <biblioentry xml:id="biblio_ISOIR203">
@@ -702,7 +746,7 @@
                     <date>1998</date>
                     <title>Registration - European supplementary Latin set ("Latin 9")</title>
                     <bibliosource>
-                        <link xl:href="http://www.itscj.ipsj.or.jp/iso-ir/203.pdf"/>
+                        <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/203.pdf"/>
                     </bibliosource>
                 </biblioentry>
             </bibliodiv>
@@ -1783,6 +1827,13 @@
                             <olink targetdoc="PS3.5" targetptr="glossentry_BasicOffsetTable" xrefstyle="template:See %t in %o"/>.</para>
                     </glossdef>
                 </glossentry>
+                <glossentry xml:id="glossentry_CharacterRepertoire" xreflabel="Character Repertoire">
+                    <glossterm>Character Repertoire</glossterm>
+                    <glossdef>
+                        <para xml:id="para_652f0a82-c709-4372-a361-7dcbebd06538">
+                            <olink targetdoc="PS3.5" targetptr="glossentry_CharacterRepertoire" xrefstyle="template:See %t in %o"/>.</para>
+                    </glossdef>
+                </glossentry>
                 <glossentry xml:id="glossentry_DataElement" xreflabel="Data Element">
                     <glossterm>Data Element</glossterm>
                     <glossdef>
@@ -1809,6 +1860,13 @@
                     <glossdef>
                         <para xml:id="para_4d82575d-6878-4d2a-8c62-9f728ee26595">
                             <olink targetdoc="PS3.5" targetptr="glossentry_DataSet" xrefstyle="template:See %t in %o"/>.</para>
+                    </glossdef>
+                </glossentry>
+                <glossentry xml:id="glossentry_DefaultCharacterRepertoire" xreflabel="Default Character Repertoire">
+                    <glossterm>Default Character Repertoire</glossterm>
+                    <glossdef>
+                        <para xml:id="para_1c479c8a-d05c-4c68-8d10-71a4f5c3bdb5">
+                            <olink targetdoc="PS3.5" targetptr="glossentry_DefaultCharacterRepertoire" xrefstyle="template:See %t in %o"/>.</para>
                     </glossdef>
                 </glossentry>
                 <glossentry xml:id="glossentry_DefinedTerm" xreflabel="Defined Term">
@@ -1855,11 +1913,19 @@
                         </para>
                     </glossdef>
                 </glossentry>
-                <glossentry xml:id="glossentry_NativeFormat" xreflabel="NativeFormat">
+                <glossentry xml:id="glossentry_NativeFormat" xreflabel="Native Format">
                     <glossterm>Native Format</glossterm>
                     <glossdef>
                         <para xml:id="para_464456ad-8872-4b02-b9c4-4216f0878833">
                             <olink targetdoc="PS3.5" targetptr="glossentry_NativeFormat" xrefstyle="template:See %t in %o"/>.
+                        </para>
+                    </glossdef>
+                </glossentry>
+                <glossentry xml:id="glossentry_PixelData" xreflabel="Pixel Data">
+                    <glossterm>Pixel Data</glossterm>
+                    <glossdef>
+                        <para xml:id="para_5afb99eb-5182-48eb-995a-365b620fc211">
+                            <olink targetdoc="PS3.5" targetptr="glossentry_PixelData" xrefstyle="template:See %t in %o"/>.
                         </para>
                     </glossdef>
                 </glossentry>
@@ -2037,6 +2103,12 @@
                         <para xml:id="para_3a6f843b-1daa-4cd9-b772-7ea45fa52f54">An Information Object Definition that represents parts of several entities in the DICOM Application Model. Such an IOD includes Attributes that are not inherent in the Real-World Object that the IOD represents but rather are inherent in related Real-World Objects.</para>
                     </glossdef>
                 </glossentry>
+                <glossentry xml:id="glossentry_Concatenation" xreflabel="Concatenation">
+                    <glossterm>Concatenation</glossterm>
+                    <glossdef>
+                        <para xml:id="para_e6c73768-f538-4ca9-82ae-ccccb7a10539">A Multi-frame Image that has been split into more than one SOP Instance.</para>
+                    </glossdef>
+                </glossentry>
                 <glossentry xml:id="glossentry_DerivedImage" xreflabel="Derived Image">
                     <glossterm>Derived Image</glossterm>
                     <glossdef>
@@ -2067,6 +2139,12 @@
                         <para xml:id="para_4c654385-bb42-4a88-85ab-5213334340c9">A set of logically related Attributes that are likely to vary together. May be used in Multi-frame IODs to describe parameters that change on a per-frame basis.</para>
                     </glossdef>
                 </glossentry>
+                <glossentry xml:id="glossentry_Image" xreflabel="Image">
+                    <glossterm>Image</glossterm>
+                    <glossdef>
+                        <para xml:id="para_ab7ce2b4-c173-4268-bca0-06574597b161">An Information Object that contains Pixel Data as its primary payload (in the top level Data Set), which is generally a visual representation of a real-world object.</para>
+                    </glossdef>
+                </glossentry>
                 <glossentry xml:id="glossentry_InformationEntity" xreflabel="Information Entity">
                     <glossterm>Information Entity</glossterm>
                     <glossdef>
@@ -2095,7 +2173,7 @@
                 <glossentry xml:id="glossentry_MultiFrameImage" xreflabel="Multi-frame Image">
                     <glossterm>Multi-frame Image</glossterm>
                     <glossdef>
-                        <para xml:id="para_97cbf9b3-31cd-4be3-b7be-4aca4c74b783">Image that contains multiple two-dimensional pixel planes.</para>
+                        <para xml:id="para_97cbf9b3-31cd-4be3-b7be-4aca4c74b783">An Image whose pixel data consists of contains multiple two-dimensional pixel planes.</para>
                     </glossdef>
                 </glossentry>
                 <glossentry xml:id="glossentry_NormalizedIOD" xreflabel="Normalized IOD">
@@ -3942,7 +4020,14 @@
             </figure>
             <section label="7.5.1" status="3" xml:id="sect_7.5.1">
                 <title>Concatenation</title>
-                <para xml:id="para_6486fcca-b39a-4e28-998f-aaf419b3a37a">For implementation specific reasons (such as practical limits on the maximum size of an individual SOP Instance) the content of a Multi-frame Image may need to be split into more than one SOP Instance. These SOP Instances together form a Concatenation, which is a group of SOP Instances within a Series that is uniquely identified by Concatenation UID (0020,9161).</para>
+                <para xml:id="para_6486fcca-b39a-4e28-998f-aaf419b3a37a">For implementation specific reasons
+                    (such as practical limits on the maximum size of an individual SOP Instance)
+                    a Multi-frame Image may need to be split into more than one SOP Instance,
+                    each of which is also a Multi-frame Image, and all of which together form a Concatenation.
+                    The SOP Instances that comprise a Concatenation shall be within the same Series.
+                    Multiple different Concatenations can be present in the same Series.
+                    Different source Multi-frame Images shall not be combined into a single Concatenation
+                    (i.e., the Concatenation source shall be a single Multi-frame Image).</para>
             </section>
             <section label="7.5.2" status="3" xml:id="sect_7.5.2">
                 <title>Dimension Organization</title>
@@ -5679,7 +5764,13 @@
             <note>
                 <orderedlist numeration="arabic">
                     <listitem>
-                        <para xml:id="para_929250e1-1057-4869-a809-ca33a0a27f8d">The NUMERIC Value Type of this Macro differs from the NUM Value Type defined in <xref linkend="sect_C.17.3" xrefstyle="select: label"/>, since the encoding of the Concept Value is different.</para>
+                        <para xml:id="para_929250e1-1057-4869-a809-ca33a0a27f8d">The NUMERIC Value Type of this Macro differs from the NUM Value Type defined in <xref linkend="sect_C.17.3" xrefstyle="select: label"/>,
+                            since the encoding of the Concept Value is different,
+                            the content is not nested in a Measured Value Sequence (0040,A300),
+                            and the conditions for inclusion of a Numeric Value Qualifier Code Sequence (0040,A301) are different.
+                            The Numeric Value (0040,A30A) may be empty to convey the concept of a measurement whose Value is unknown or missing,
+                            or a measurement or calculation failure.
+                            Even if the Value is empty, the units will still be sent.</para>
                     </listitem>
                     <listitem>
                         <para xml:id="para_fe5344df-271f-4a9a-8b99-7dbcb03c5a73">The Value Type uses Enumerated Values so as to assure that non-standard Value Types are not used, and to prevent the nefarious use, for example, of a CONTAINER Value Type in an SR-like manner to create nested content, which is not the intent.</para>
@@ -5975,10 +6066,12 @@
                             <para xml:id="para_55084fd7-2a4c-4347-9791-783211607660">(0040,A30A)</para>
                         </td>
                         <td align="center" colspan="1" rowspan="1">
-                            <para xml:id="para_fec34e64-da00-4484-910a-ca0d7a9d07c1">1C</para>
+                            <para xml:id="para_fec34e64-da00-4484-910a-ca0d7a9d07c1">2C</para>
                         </td>
                         <td align="left" colspan="1" rowspan="1">
-                            <para xml:id="para_8ff30b04-69ce-4870-ae35-0e937ac14bc7">Numeric value for this name-value Item. Only a single Value shall be present.</para>
+                            <para xml:id="para_8ff30b04-69ce-4870-ae35-0e937ac14bc7">Numeric value for this name-value Item.</para>
+                            <para xml:id="para_107e4d08-4042-4d76-8b61-8d15730d6337">Zero or one Values shall be present.
+                                May be zero length only if Numeric Value Qualifier Code Sequence (0040,A301) is present.</para>
                             <para xml:id="para_580b1fda-317b-4c76-8a77-cffb08257554">Required if Value Type (0040,A040) is NUMERIC.</para>
                         </td>
                     </tr>
@@ -6053,6 +6146,35 @@
                         <td align="left" colspan="1" rowspan="1">
                             <para xml:id="para_80580a55-23db-4e64-afc6-764dc32fbb8e">
                                 <emphasis role="italic">B<olink targetdoc="PS3.16" targetptr="sect_CID_82" xrefstyle="select: labelnumber quotedtitle"/>.</emphasis>
+                            </para>
+                        </td>
+                    </tr>
+                    <tr valign="top">
+                        <td align="left" colspan="1" rowspan="1">
+                            <para xml:id="para_31a4e227-276e-4bc4-9961-26f8bd588e98">Numeric Value Qualifier Code Sequence</para>
+                        </td>
+                        <td align="center" colspan="1" rowspan="1">
+                            <para xml:id="para_cf7e22cf-61e4-4aef-a0fa-5ce85d4ca684">(0040,A301)</para>
+                        </td>
+                        <td align="center" colspan="1" rowspan="1">
+                            <para xml:id="para_589900a8-4b64-47e5-a699-ce69a99b4b98">1C</para>
+                        </td>
+                        <td align="left" colspan="1" rowspan="1">
+                            <para xml:id="para_4e42f50d-e2d8-417e-9c15-ebbda289690b">Qualification of Numeric Value (0040,A30A), or reason for absence of a value in Numeric Value (0040,A30A).</para>
+                            <para xml:id="para_5d301eef-0baf-48e4-835d-ddb07cb4e756">Only a single Item is permitted in this Sequence.</para>
+                            <para xml:id="para_8ddfcfd3-51fb-40a6-b6bd-4795fcd1724c">Required if Numeric Value (0040,A30A) is zero length.</para>
+                        </td>
+                    </tr>
+                    <tr valign="top">
+                        <td align="left" colspan="3" rowspan="1">
+                            <para xml:id="para_b7ba6450-426f-49ef-a32a-8841b77b0080">
+                                <emphasis role="italic">&gt;Include <xref linkend="table_8.8-1" xrefstyle="select: label quotedtitle"/>
+                                </emphasis>
+                            </para>
+                        </td>
+                        <td align="left" colspan="1" rowspan="1">
+                            <para xml:id="para_5fe5df7f-3520-4712-965e-966d5f6cf667">
+                                <emphasis role="italic">D<olink targetdoc="PS3.16" targetptr="sect_CID_42" xrefstyle="select: labelnumber quotedtitle"/>.</emphasis>
                             </para>
                         </td>
                     </tr>
@@ -47564,7 +47686,7 @@
                 <section label="A.32.8.4" status="4" xml:id="sect_A.32.8.4">
                     <title>VL Whole Slide Microscopy Image Functional Group Macros</title>
                     <para xml:id="para_c6dd0dd8-a562-406c-a95f-7d307b307f1d">
-                        <xref linkend="table_A.32.8-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the VL Whole Slide Microscopy Image IOD.</para>
+                        <xref linkend="table_A.32.8-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.32.8" xrefstyle="select: title"/>.</para>
                     <table frame="box" label="A.32.8-2" rules="all" xml:id="table_A.32.8-2">
                         <caption>VL Whole Slide Microscopy Image Functional Group Macros</caption>
                         <thead>
@@ -67498,7 +67620,7 @@
                 <section label="A.36.3.4" status="4" xml:id="sect_A.36.3.4">
                     <title>MR Spectroscopy Functional Group Macros</title>
                     <para xml:id="para_b65e7800-ed9c-4a6a-b33b-fab175952c8d">
-                        <xref linkend="table_A.36-4" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the MR Spectroscopy IOD.</para>
+                        <xref linkend="table_A.36-4" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.36.3" xrefstyle="select: title"/>.</para>
                     <table frame="box" label="A.36-4" rules="all" xml:id="table_A.36-4">
                         <caption>MR Spectroscopy Functional Group Macros</caption>
                         <thead>
@@ -68253,7 +68375,7 @@
                 <section label="A.36.4.4" status="4" xml:id="sect_A.36.4.4">
                     <title>Enhanced MR Color Image Functional Group Macros</title>
                     <para xml:id="para_1d4ac591-2e51-4f7f-bdf0-d3696de84fa5">
-                        <xref linkend="table_A.36-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Enhanced MR Color Image IOD.</para>
+                        <xref linkend="table_A.36-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.36.4" xrefstyle="select: title"/>.</para>
                 </section>
             </section>
         </section>
@@ -72407,7 +72529,7 @@
             <section label="A.47.4" status="3" xml:id="sect_A.47.4">
                 <title>Enhanced XA Image Functional Group Macros</title>
                 <para xml:id="para_bdebdec7-b5d5-4ddf-b097-6d6c2f44fe10">
-                    <xref linkend="table_A.47-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Enhanced XA Image IOD.</para>
+                    <xref linkend="table_A.47-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.47" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.47-2" rules="all" xml:id="table_A.47-2">
                     <caption>Enhanced XA Image Functional Group Macros</caption>
                     <thead>
@@ -73326,7 +73448,7 @@
             <section label="A.48.4" status="3" xml:id="sect_A.48.4">
                 <title>Enhanced XRF Image Functional Group Macros</title>
                 <para xml:id="para_5e3d4397-f01f-4dcb-84dc-29daa2a72a58">
-                    <xref linkend="table_A.48-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Enhanced XRF Image IOD.</para>
+                    <xref linkend="table_A.48-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.48" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.48-2" rules="all" xml:id="table_A.48-2">
                     <caption>Enhanced XRF Image Functional Group Macros</caption>
                     <thead>
@@ -74286,7 +74408,7 @@
                 <title>Segmentation IOD Description</title>
                 <para xml:id="para_baa57ae2-b0de-4fe3-901d-9ac72408deac">The <xref linkend="sect_A.51" xrefstyle="select: title"/> specifies a Multi-frame Image representing a classification of pixels in one or more referenced images. Segmentations are binary, fractional, or label map. If the referenced images have a defined Frame of Reference, the Segmentation Instance shall have the same Frame of Reference and is not required to have the same spatial sampling or extent as the referenced images. If the referenced image does not have a defined Frame of Reference, the Segmentation Instance shall have the same spatial sampling and extent as the referenced image.</para>
                 <para xml:id="para_a94599e8-4986-4c13-8ef5-65236ee116da">The <xref linkend="sect_A.51" xrefstyle="select: title"/> does not include the full set of acquisition parameters of the referenced images, e.g., cardiac phase. An application rendering or processing the Segmentation Instance may need to access the referenced images for such information.</para>
-                <para xml:id="para_965ad4e0-63e9-4d1f-bb14-2ebc9d132cbd">The Segmentation IOD is used in two SOP Classes as defined in
+                <para xml:id="para_965ad4e0-63e9-4d1f-bb14-2ebc9d132cbd">The <xref linkend="sect_A.51" xrefstyle="select: title"/> is used in two SOP Classes as defined in
                     <olink targetdoc="PS3.4" targetptr="PS3.4" xrefstyle="select: labelnumber"/>
                     Storage Service Class, a SOP Class for storage of BINARY and FRACTIONAL segmentations, and a SOP Class for storage of LABELMAP segmentations. 
                     These are distinguished by their SOP Class UID and by the Enumerated Value of the Segmentation Type (0062,0001) of the
@@ -77820,7 +77942,7 @@
             <section label="A.56.4" status="3" xml:id="sect_A.56.4">
                 <title>Enhanced PET Image Functional Group Macros</title>
                 <para xml:id="para_190e0b33-3b65-4991-b66f-17d60afa9ef5">
-                    <xref linkend="table_A.56-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Enhanced PET Image IOD.</para>
+                    <xref linkend="table_A.56-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.56" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.56-2" rules="all" xml:id="table_A.56-2">
                     <caption>Enhanced PET Image Functional Group Macros</caption>
                     <thead>
@@ -82054,7 +82176,7 @@
             <section label="A.66.4" status="3" xml:id="sect_A.66.4">
                 <title>Intravascular Optical Coherence Tomography Image Functional Group Macros</title>
                 <para xml:id="para_edb0924f-74d7-42b5-bafb-f89a0b6f378f">
-                    <xref linkend="table_A.66.4.3-1" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Intravascular Optical Coherence Tomography Image IOD.</para>
+                    <xref linkend="table_A.66.4.3-1" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.66" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.66.4.3-1" rules="all" xml:id="table_A.66.4.3-1">
                     <caption>Intravascular Optical Coherence Tomography Image Functional Group Macros</caption>
                     <thead>
@@ -84861,7 +84983,7 @@
             <section label="A.72.4" status="3" xml:id="sect_A.72.4">
                 <title>Legacy Converted Enhanced PET Image Functional Group Macros</title>
                 <para xml:id="para_9bd25709-e748-4eb8-9e9a-d5457f013e36">
-                    <xref linkend="table_A.72-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Legacy Converted Enhanced PET Image IOD.</para>
+                    <xref linkend="table_A.72-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.72.4" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.72-2" rules="all" xml:id="table_A.72-2">
                     <caption>Legacy Converted Enhanced PET Image Functional Group Macros</caption>
                     <thead>
@@ -85923,7 +86045,7 @@
             <section label="A.74.4" status="3" xml:id="sect_A.74.4">
                 <title>Breast Projection X-Ray Image Functional Group Macros</title>
                 <para xml:id="para_481ca756-4002-4f73-bd90-fbf3106f8c43">
-                    <xref linkend="table_A.74-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Breast Projection X-Ray Image IOD.</para>
+                    <xref linkend="table_A.74-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.74" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.74-2" rules="all" xml:id="table_A.74-2">
                     <caption>Breast Projection X-Ray Image Functional Group Macros</caption>
                     <thead>
@@ -86777,7 +86899,7 @@
             <section label="A.75.5" status="3" xml:id="sect_A.75.5">
                 <title>Parametric Map Functional Groups</title>
                 <para xml:id="para_05afb1e9-34de-411c-bbe5-41bb41ddf870">
-                    <xref linkend="table_PS3.3_A.75-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Parametric Map IOD.</para>
+                    <xref linkend="table_PS3.3_A.75-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.75" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.75-2" rules="all" xml:id="table_PS3.3_A.75-2">
                     <caption>Parametric Map Functional Group Macros</caption>
                     <thead>
@@ -91448,7 +91570,7 @@
                 <section label="A.84.3.2" status="4" xml:id="sect_A.84.3.2">
                     <title>Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Functional Group Macros</title>
                     <para xml:id="para_e8a2ddc3-87d7-40b9-b446-dd816b6f34c0">
-                        <xref linkend="table_A.84.3.2-1" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the Multi-frame Functional Groups Module for the Ophthalmic Optical Coherence Tomography B-scan Volume Analysis IOD.</para>
+                        <xref linkend="table_A.84.3.2-1" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.84" xrefstyle="select: title"/>.</para>
                     <table frame="box" label="A.84.3.2-1" rules="all" xml:id="table_A.84.3.2-1">
                         <caption>Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Functional Group Macros</caption>
                         <thead>
@@ -96425,7 +96547,7 @@
                         </section>
                         <section label="A.86.1.12.4.2" status="6" xml:id="sect_A.86.1.12.4.2">
                             <title>RT Delivery Device Common Module</title>
-                            <para xml:id="para_0a34e2b5-6bcd-4200-bf1c-b98922b49134">The Equipment Frame of Reference UID (300A,0675) shall be 1.2.840.10008.1.4..3.2, which identifies the Standard Robotic-Arm Coordinate System Frame of Reference, see <xref linkend="sect_C.36.12.2.2" xrefstyle="select: label"/>.</para>
+                            <para xml:id="para_0a34e2b5-6bcd-4200-bf1c-b98922b49134">The Equipment Frame of Reference UID (300A,0675) shall be 1.2.840.10008.1.4.3.2, which identifies the Standard Robotic-Arm Coordinate System Frame of Reference, see <xref linkend="sect_C.36.12.2.2" xrefstyle="select: label"/>.</para>
                             <para xml:id="para_c363730c-5b5a-4859-963b-855680f9734e">The following Code Sequence Attributes shall have Coded Entry Values from the specified CIDs:</para>
                             <informaltable frame="box" rules="all">
                                 <thead>
@@ -97463,7 +97585,7 @@
                     <section label="A.86.1.15.5" status="5" xml:id="sect_A.86.1.15.5">
                         <title>Enhanced RT Image Functional Group Macros</title>
                         <para xml:id="para_55a953f0-cd81-4f87-a487-d384248a7906">
-                            <xref linkend="table_A.86.1.15-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the Multi-frame Functional Groups Module for the Enhanced RT Image IOD.</para>
+                            <xref linkend="table_A.86.1.15-2" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.86.1.15" xrefstyle="select: title"/>.</para>
                         <table frame="box" label="A.86.1.15-2" rules="all" xml:id="table_A.86.1.15-2">
                             <caption>Enhanced RT Image Functional Group Macros</caption>
                             <thead>
@@ -99430,7 +99552,7 @@
             <section label="A.89.4" status="3" xml:id="sect_A.89.4">
                 <title>Photoacoustic Image Functional Group Macros</title>
                 <para xml:id="para_19658d9d-71b8-4fa3-a473-51ed666d6a58">
-                    <xref linkend="table_A.89.4-1" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the Photoacoustic IOD.</para>
+                    <xref linkend="table_A.89.4-1" xrefstyle="select: label"/> specifies the use of the Functional Group Macros used in the <xref linkend="sect_C.7.6.16" xrefstyle="select: title"/> for the <xref linkend="sect_A.89" xrefstyle="select: title"/>.</para>
                 <table frame="box" label="A.89.4-1" rules="all" xml:id="table_A.89.4-1">
                     <caption>Photoacoustic Image Functional Group Macros</caption>
                     <thead>
@@ -114982,8 +115104,41 @@
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_2a17b207-6000-48d1-b9d0-5c6a2f6df718">Institution where the equipment that produced the Composite Instances is located.</para>
                                     <note>
-                                        <para xml:id="para_fc0f37e8-0687-4019-9ad0-8d8760eb0c98">This Attribute represents the organizational context only for the Equipment IE, and should not be construed to be a substitute for Issuer of Patient ID (0010,0021) or Issuer of Accession Number (0008,0051).</para>
+                                        <para xml:id="para_fc0f37e8-0687-4019-9ad0-8d8760eb0c98">This Attribute represents the organizational context only for the Equipment IE, and should not be construed to be a substitute for
+                                            Issuer of Patient ID (0010,0021), Issuer of Patient ID Qualifiers Sequence (0010,0024), or Issuer of Accession Number Sequence (0008,0051).</para>
                                     </note>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_8d3f328e-969f-46fa-87f8-f3662ce4f6dd">Institution Code Sequence</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_624144e5-40f5-4e5c-b450-374b45c59a44">(0008,0082)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_5f26ec70-5781-4d60-832a-e25c86024cb3">3</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_fe081bfd-04d8-456a-b66f-06c05c4eea2f">Coded identifier of the institution or organization responsible or accountable for the equipment that produced the Composite Instances, typically the Institution where that equipment is located.</para>
+                                    <note>
+                                        <para xml:id="para_45c539bc-725b-4f38-afdb-ef5798b502e1">This Attribute represents the organizational context only for the Equipment IE, and should not be construed to be a substitute for
+                                            Issuer of Patient ID (0010,0021), Issuer of Patient ID Qualifiers Sequence (0010,0024), or Issuer of Accession Number Sequence (0008,0051).</para>
+                                    </note>
+                                    <para xml:id="para_c2ed7a52-8b46-437d-956e-ea3551b3bc56">Zero or one Item shall be included in this Sequence.</para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="3" rowspan="1">
+                                    <para xml:id="para_11083364-8dcb-4f41-934e-8366fc21552b">
+                                        <emphasis role="italic">&gt;Include <xref linkend="table_8.8-1" xrefstyle="select: label quotedtitle"/>
+                                        </emphasis>
+                                    </para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_ed02bd4e-aaf7-449c-86ac-7d53653e892c">
+                                        <emphasis role="italic">No Baseline CID is defined.</emphasis>
+                                    </para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -117570,7 +117725,7 @@
                             </note>
                             <para xml:id="para_eb14e4e9-2ca8-43b6-9296-3d3c1479a1a5">When the Red, Green, or Blue Palette Color Lookup Table Descriptor (0028,1101-1103) are used as part of the <xref linkend="sect_C.7.9" xrefstyle="select: title"/> or the <xref linkend="sect_C.7.6.19" xrefstyle="select: title"/> in an Image or Presentation State IOD, the third Value shall be equal to 16. When the Alpha Palette Color Lookup Table Descriptor (0028,1104) is used, the third Value shall be equal to 8.</para>
                             <para xml:id="para_a614c81f-e874-4f62-a0e2-916d3c153311">When the Red, Green, or Blue Palette Color Lookup Table Descriptor (0028,1101-1103) are used as part of the <xref linkend="sect_C.7.9" xrefstyle="select: title"/> in a <xref linkend="sect_A.58" xrefstyle="select: title"/>, the 3<superscript>rd</superscript> Value of Palette Color Lookup Table Descriptor (0028,1101-1103) (i.e, the number of bits for each entry in the Lookup Table Data) shall be 8.</para>
-                            <para xml:id="para_b5fa854d-da59-4c81-9c32-ece1f401f0b3">When the Red, Green, or Blue Palette Color Lookup Table Descriptor (0028,1101-1103) are used as part of the <xref linkend="sect_C.7.9" xrefstyle="select: title"/> in the Segmentation IOD, the 3<superscript>rd</superscript> Value of Palette Color Lookup Table Descriptor (0028,1101-1103) (i.e, the number of bits for each entry in the Lookup Table Data) shall be 8 or 16.</para>
+                            <para xml:id="para_b5fa854d-da59-4c81-9c32-ece1f401f0b3">When the Red, Green, or Blue Palette Color Lookup Table Descriptor (0028,1101-1103) are used as part of the <xref linkend="sect_C.7.9" xrefstyle="select: title"/> in the <xref linkend="sect_A.51" xrefstyle="select: title"/>, the 3<superscript>rd</superscript> Value of Palette Color Lookup Table Descriptor (0028,1101-1103) (i.e, the number of bits for each entry in the Lookup Table Data) shall be 8 or 16.</para>
                             <note>
                                 <orderedlist numeration="arabic">
                                     <listitem>
@@ -119012,7 +119167,7 @@
                 <section label="C.7.6.6" status="4" xml:id="sect_C.7.6.6">
                     <title>Multi-frame Module</title>
                     <para xml:id="para_a3ab971a-a8b7-4205-b3a4-dae6fab9a931">
-                        <xref linkend="table_C.7-14" xrefstyle="select: label"/> specifies the Attributes of the <xref linkend="sect_C.7.6.6" xrefstyle="select: title"/>, which describe a Multi-frame pixel data Image.</para>
+                        <xref linkend="table_C.7-14" xrefstyle="select: label"/> specifies the Attributes of the <xref linkend="sect_C.7.6.6" xrefstyle="select: title"/>, which describe a Multi-frame Image.</para>
                     <table frame="box" label="C.7-14" rules="all" xml:id="table_C.7-14">
                         <caption>Multi-frame Module Attributes</caption>
                         <thead>
@@ -119043,7 +119198,7 @@
                                     <para xml:id="para_db393087-b151-4f48-976c-ccf996e74fc5">1</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_cf13eb17-5479-4d78-bc50-1918596fd8f3">Number of Frames in a Multi-frame Image. See <xref linkend="sect_C.7.6.6.1.1" xrefstyle="select: label"/> for further explanation.</para>
+                                    <para xml:id="para_cf13eb17-5479-4d78-bc50-1918596fd8f3">Number of Frames in the Multi-frame Image in this SOP Instance. See <xref linkend="sect_C.7.6.6.1.1" xrefstyle="select: label"/> for further explanation.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -119112,9 +119267,8 @@
                         <title>Multi-frame Module Attribute Descriptions</title>
                         <section label="C.7.6.6.1.1" status="6" xml:id="sect_C.7.6.6.1.1">
                             <title>Number of Frames</title>
-                            <para xml:id="para_d3d36f49-02b9-40f8-bce7-c52aa298a3d3">A Multi-frame Image is defined as a Image whose pixel data consists of a sequential set of individual Image Pixel Frames. A Multi-frame Image is transmitted as a single contiguous stream of pixels. Frame headers do not exist within the data stream.</para>
                             <para xml:id="para_9f634dd5-ee84-4c51-8b3b-3f8ce3fa43b6">Each individual Frame shall be defined (and thus can be identified) by the Attributes in the <xref linkend="sect_C.7.6.3" xrefstyle="select: title"/> (see <xref linkend="sect_C.7.6.3" xrefstyle="select: label"/>). All Image IE Attributes shall be related to the first Frame in the Multi-frame Image.</para>
-                            <para xml:id="para_1d5f78ad-b288-49f7-87e7-9dcf7c9e3ad0">The total number of Frames contained within a Multi-frame Image is conveyed in the Number of Frames (0028,0008). Number of Frames (0028,0008) shall have a Value greater than zero.</para>
+                            <para xml:id="para_1d5f78ad-b288-49f7-87e7-9dcf7c9e3ad0">The total number of Frames contained within a SOP Instance of a Multi-frame Image is conveyed in the Number of Frames (0028,0008). Number of Frames (0028,0008) shall have a Value greater than zero.</para>
                         </section>
                         <section label="C.7.6.6.1.2" status="6" xml:id="sect_C.7.6.6.1.2">
                             <title>Frame Increment Pointer</title>
@@ -120702,7 +120856,7 @@
                                     <para xml:id="para_00ba676a-0947-4fdb-b4cb-fabfd51a7f6b">1</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_0e0f6da7-1fac-4eba-81e1-48c472fd359b">Number of Frames in a Multi-frame Image. See <xref linkend="sect_C.7.6.6.1.1" xrefstyle="select: label"/> for further explanation.</para>
+                                    <para xml:id="para_0e0f6da7-1fac-4eba-81e1-48c472fd359b">Number of Frames in the Multi-frame Image in this SOP Instance. See <xref linkend="sect_C.7.6.6.1.1" xrefstyle="select: label"/> for further explanation.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -120824,6 +120978,21 @@
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_613f3530-5308-453b-8bb8-fc6897b0fa46">The number of SOP Instances sharing the same Concatenation UID.</para>
                                     <para xml:id="para_1df40183-93b4-407d-9521-607f9dfb4313">If present, shall have a Value greater than one, unless an IOD overrides this constraint to enumerate a Value of 1 to prevent the use of Concatenations (e.g., see <xref linkend="sect_C.8.17.7" xrefstyle="select: label"/> and <xref linkend="sect_C.8.17.16" xrefstyle="select: label"/>).</para>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td align="left" colspan="1">
+                                    <para xml:id="para_22cfafcf-04e3-4499-bb58-36ca315eb8be">Total Number of Frames in Concatenation</para>
+                                </td>
+                                <td align="center" colspan="1">
+                                    <para xml:id="para_48fe2aa9-eeea-46db-9c2b-880a3be10240">(0020,9168)</para>
+                                </td>
+                                <td align="center" colspan="1">
+                                    <para xml:id="para_1d2f1964-5869-424b-a816-49cc9f8be472">3</para>
+                                </td>
+                                <td align="left" colspan="1">
+                                    <para xml:id="para_0f98a13a-f8fb-498b-b394-3bd5c5f1ff58">Total number of Frames in all SOP Instances that comprise the Concatenation that is a Multi-frame Image.</para>
+                                    <para xml:id="para_e345b64c-391d-490c-865a-9c72214bee3b">If present, shall have a value greater than zero.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -121422,7 +121591,7 @@
                             </section>
                             <section label="C.7.6.16.2.2.4" status="7" xml:id="sect_C.7.6.16.2.2.4">
                                 <title>Concatenations and Stacks</title>
-                                <para xml:id="para_75d22358-2aea-4b78-a0be-410561efc3c8">Due to implementation specific reasons (such as maximum object size) the information of a Multi-frame Image may be split into more than one SOP Instance. These SOP Instances form together a Concatenation. This is a group of SOP Instances within a Series that is uniquely identified by Concatenation UID (0020,9161).</para>
+                                <para xml:id="para_75d22358-2aea-4b78-a0be-410561efc3c8">The SOP Instances that comprise a Concatenation shall be uniquely identified by the same Value of Concatenation UID (0020,9161).</para>
                                 <para xml:id="para_408673e1-ec6d-4bbc-b3ea-b75d3db0d9f1">The Dimension Index Sequence (0020,9222) for each SOP Instance with the same Concatenation UID (0020,9161) shall contain exactly the same Attributes and Values.</para>
                                 <para xml:id="para_5d9639a2-43ae-4380-a978-aa9223bd8168">In a Concatenation all of the Items of the Shared Functional Groups Sequence (5200,9229) shall be identical and have the same Values for all individual SOP Instances.
                                     The Items of the Per-Frame Functional Groups Sequence (5200,9230) shall be identical for all individual SOP Instances but the Values may change per Frame.
@@ -121454,7 +121623,21 @@
                                     </listitem>
                                 </itemizedlist>
                                 <note>
-                                    <para xml:id="para_25fede90-cda3-4b8f-a677-96f133a55abd">The intent of Concatenations is to split what might have been encoded in a single SOP Instance into smaller fragments for more convenient storage or transmission. All the multiple SOP Instances of a Concatenation should be able to be assembled into a valid single SOP Instance. Hence it is not permitted to change such Attributes as Photometric Interpretation (0028,0004), Rows (0028,0010), Columns (0028,0011), etc. When multiple SOP Instances of a Concatenation are combined into a single SOP Instance, the Basic Offset Table, if populated, and the Extended Offset Table (7FE0,0001) and Extended Offset Table Lengths (7FE0,0002), if present, need to be regenerated to match the new content of the Pixel Data attribute.</para>
+                                    <orderedlist>
+                                        <listitem>
+                                            <para xml:id="para_25fede90-cda3-4b8f-a677-96f133a55abd">The intent of Concatenations is to split what might have been encoded in a single SOP Instance into smaller fragments for more convenient storage or transmission.
+                                                All the multiple SOP Instances of a Concatenation should be able to be assembled into a valid single SOP Instance.
+                                                Hence it is not permitted to change such Attributes as Photometric Interpretation (0028,0004), Rows (0028,0010), Columns (0028,0011), etc.</para>
+                                        </listitem>
+                                        <listitem>
+                                            <para xml:id="para_990f826c-038c-4808-830d-3e424b554a43">Within each SOP Instance that comprises the Concatenation, the Number of Frames (0028,0008) Value is the number of Frames within that SOP Instance,
+                                                not the total number of Frames in the Concatenation,
+                                                which may be described in Total Number of Frames in Concatenation (0020,9168).</para>
+                                        </listitem>
+                                        <listitem>
+                                            <para xml:id="para_cd82939b-e12e-4a09-af4b-8230c65a4e89">When multiple SOP Instances of a Concatenation are combined into a single SOP Instance, the Basic Offset Table, if populated, and the Extended Offset Table (7FE0,0001) and Extended Offset Table Lengths (7FE0,0002), if present, need to be regenerated to match the new content of the Pixel Data Attribute.</para>
+                                        </listitem>
+                                    </orderedlist>
                                 </note>
                                 <para xml:id="para_61473bf0-d40d-42ad-a8ee-9035a0ca7036">Stacks describe application-specific groups of Frames that have a geometric relationship. Stacks have a Stack ID (0020,9056) that contains a descriptive name that identifies the stack. A Stack ID (0020,9056) may be re-used in another SOP Instance even outside a Concatenation. The Value of Stack ID (0020,9056) is unique within the scope of a particular Dimension Organization UID (0020,9164) if present, otherwise it is unique within the scope of a particular Concatenation UID (0020,9161). See <xref linkend="figure_C.7.6.16-3" xrefstyle="select: label"/> for an example.</para>
                                 <para xml:id="para_034a74d6-008a-4f1d-8004-1b993d8d1983">
@@ -128736,7 +128919,7 @@
                                     <para xml:id="para_ce10435b-a50c-4928-83f8-d39974bfb710">1</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_e3dec03d-a5e2-40eb-90f9-59053f93dfab">Number of Frames in a Multi-frame Image. See <xref linkend="sect_C.7.6.6.1.1" xrefstyle="select: label"/> for further explanation.</para>
+                                    <para xml:id="para_e3dec03d-a5e2-40eb-90f9-59053f93dfab">Number of Frames in the Multi-frame Image in this SOP Instance. See <xref linkend="sect_C.7.6.6.1.1" xrefstyle="select: label"/> for further explanation.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -128781,6 +128964,21 @@
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_c39a9ec7-4d50-4a3b-9079-f6915faddcb8">Offset of the first Frame in a Multi-frame Image of a Concatenation. Logical Frame numbers in a Concatenation can be used across all its SOP Instances. This offset can be applied to the implicit Frame number to find the logical Frame number in a Concatenation. The offset is numbered from zero; i.e., the instance of a Concatenation that begins with the first Frame of the Concatenation has a Concatenation Frame Offset Number (0020,9228) of zero.</para>
                                     <para xml:id="para_6bb05670-7bbe-4763-9900-c96d8d81b820">Required if Concatenation UID (0020,9161) is present.</para>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td align="left" colspan="1">
+                                    <para xml:id="para_ced15030-22db-4a11-bd35-fdf8d058ca98">Total Number of Frames in Concatenation</para>
+                                </td>
+                                <td align="center" colspan="1">
+                                    <para xml:id="para_c558c4ca-96e5-42f5-81b9-e422f8d8bee5">(0020,9168)</para>
+                                </td>
+                                <td align="center" colspan="1">
+                                    <para xml:id="para_abed6fcd-ae74-432a-a02a-bf5fd5169e38">3</para>
+                                </td>
+                                <td align="left" colspan="1">
+                                    <para xml:id="para_c8191c1b-a3a7-4bdb-8133-13bebcba2144">Total number of Frames in all SOP Instances that comprise the Concatenation that is a Multi-frame Image.</para>
+                                    <para xml:id="para_db446dee-fe15-444b-8f08-1a905dbac78e">If present, shall have a value greater than zero.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -129339,7 +129537,7 @@
                                 <para xml:id="para_9064b619-dba1-4bcf-adca-c388f857c48c">1C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_5b4ff6e4-f797-4161-ad59-6b30e8c2ccd4">Red Palette Color Lookup Table Data. Required if segmented data is NOT used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>, or if the IOD is a Presentation State IOD or Segmentation IOD. See <xref linkend="sect_C.7.6.3.1.6" xrefstyle="select: label"/> for further explanation.</para>
+                                <para xml:id="para_5b4ff6e4-f797-4161-ad59-6b30e8c2ccd4">Red Palette Color Lookup Table Data. Required if segmented data is NOT used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>, or if the IOD is a Presentation State IOD or a Segmentation IOD. See <xref linkend="sect_C.7.6.3.1.6" xrefstyle="select: label"/> for further explanation.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -129353,7 +129551,7 @@
                                 <para xml:id="para_3936d05f-19cf-4d13-9006-22f302aa5325">1C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_103d12c2-b21c-4f1f-a0da-fa4aa39f47eb">Green Palette Color Lookup Table Data. Required if segmented data is NOT used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>, or if the IOD is a Presentation State IOD or Segmentation IOD. See <xref linkend="sect_C.7.6.3.1.6" xrefstyle="select: label"/> for further explanation.</para>
+                                <para xml:id="para_103d12c2-b21c-4f1f-a0da-fa4aa39f47eb">Green Palette Color Lookup Table Data. Required if segmented data is NOT used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>, or if the IOD is a Presentation State IOD or a Segmentation IOD. See <xref linkend="sect_C.7.6.3.1.6" xrefstyle="select: label"/> for further explanation.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -129367,7 +129565,7 @@
                                 <para xml:id="para_b06032da-e11f-4ce0-a12b-93de37ab733a">1C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_7a7b4b13-0be6-45e9-8ab2-76adcd717232">Blue Palette Color Lookup Table Data. Required if segmented data is NOT used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>, or if the IOD is a Presentation State IOD or Segmentation IOD. See <xref linkend="sect_C.7.6.3.1.6" xrefstyle="select: label"/> for further explanation.</para>
+                                <para xml:id="para_7a7b4b13-0be6-45e9-8ab2-76adcd717232">Blue Palette Color Lookup Table Data. Required if segmented data is NOT used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>, or if the IOD is a Presentation State IOD or a Segmentation IOD. See <xref linkend="sect_C.7.6.3.1.6" xrefstyle="select: label"/> for further explanation.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -129381,7 +129579,7 @@
                                 <para xml:id="para_5a268220-5c17-4eee-92ec-c6301c2fe257">1C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_4bb50d53-a9b5-40e2-9b5b-b26d3cb5e333">Segmented Red Palette Color Lookup Table Data. Required if segmented data is used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>; shall not be present in a Presentation State IOD or Segmentation IOD. See <xref linkend="sect_C.7.9.2" xrefstyle="select: label"/> for further explanation.</para>
+                                <para xml:id="para_4bb50d53-a9b5-40e2-9b5b-b26d3cb5e333">Segmented Red Palette Color Lookup Table Data. Required if segmented data is used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>; shall not be present in a Presentation State IOD or a Segmentation IOD. See <xref linkend="sect_C.7.9.2" xrefstyle="select: label"/> for further explanation.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -129395,7 +129593,7 @@
                                 <para xml:id="para_cd11bc94-f14b-4098-ac75-8de8d0fadcd1">1C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_7dde8e4c-ef72-4fb9-acda-6f6cdc1d67ca">Segmented Green Palette Color Lookup Table Data. Required if segmented data is used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>; shall not be present in a Presentation State IOD or Segmentation IOD. See <xref linkend="sect_C.7.9.2" xrefstyle="select: label"/> for further explanation.</para>
+                                <para xml:id="para_7dde8e4c-ef72-4fb9-acda-6f6cdc1d67ca">Segmented Green Palette Color Lookup Table Data. Required if segmented data is used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>; shall not be present in a Presentation State IOD or a Segmentation IOD. See <xref linkend="sect_C.7.9.2" xrefstyle="select: label"/> for further explanation.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -129409,7 +129607,7 @@
                                 <para xml:id="para_669d621e-2fb9-4c2c-95ea-4a69070c13a6">1C</para>
                             </td>
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_a6dd4dad-719b-482d-a237-093741ad8200">Segmented Blue Palette Color Lookup Table Data. Required if segmented data is used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>; shall not be present in a Presentation State IOD or Segmentation IOD. See <xref linkend="sect_C.7.9.2" xrefstyle="select: label"/> for further explanation.</para>
+                                <para xml:id="para_a6dd4dad-719b-482d-a237-093741ad8200">Segmented Blue Palette Color Lookup Table Data. Required if segmented data is used in an Image IOD or <xref linkend="sect_A.58" xrefstyle="select: title"/>; shall not be present in a Presentation State IOD or a Segmentation IOD. See <xref linkend="sect_C.7.9.2" xrefstyle="select: label"/> for further explanation.</para>
                             </td>
                         </tr>
                     </tbody>
@@ -130646,7 +130844,7 @@
                                                 <para xml:id="para_7faa5564-0494-4454-af89-7eb9ac97897a">Nominal energy level associated with the image – if applicable - see Monoenergetic Energy Equivalent (0018,937C) in <xref linkend="table_C.8.15.3.12-1" xrefstyle="select: label title"/>.</para>
                                             </listitem>
                                         </orderedlist>
-                                        <para xml:id="para_2e23c163-9a34-4432-87c4-774d822554db">In case there is only one KVP value for a Multi-energy acquisition (for example, Twin Beam, Photon-Counting, Dual-Layer-Detectors), the effective energies contributing to the image might be derived from the information in <xref linkend="table_C.8.2.2-3" xrefstyle="select: label title"/>..</para>
+                                        <para xml:id="para_2e23c163-9a34-4432-87c4-774d822554db">In case there is only one KVP value for a Multi-energy acquisition (for example, Twin Beam, Photon-Counting, Dual-Layer-Detectors), the effective energies contributing to the image might be derived from the information in <xref linkend="table_C.8.2.2-3" xrefstyle="select: label title"/>.</para>
                                     </note>
                                 </td>
                             </tr>
@@ -148747,6 +148945,92 @@
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_7dc9b8ee-e786-41fb-a1a6-20385a94d5f5">RT Assertions Sequence</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_1f932ae9-af9e-4a82-babf-7ac7b319ca14">(0044,0110)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_ba40811f-1b5b-4465-8e9d-47738fe117cb">3</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_f4cd5e11-262c-4f81-a172-a015dea9e1c5">Assertions made for this Structure Set and the referenced Series or Instances identified within this Sequence.</para>
+                                    <para xml:id="para_2854af86-e1d2-45b0-9df1-e2591f827b0c">One or more Items are permitted in this Sequence.</para>
+                                    <para xml:id="para_898b50fb-4b11-48c7-8de8-f7cccda4ca26">See <xref linkend="sect_C.8.8.5.5" xrefstyle="select: label"/>.</para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="3" rowspan="1">
+                                    <para xml:id="para_0eb708af-5951-49d8-994c-d3b63dab4015">
+                                        <emphasis role="italic">&gt;Include <xref linkend="table_10.30-1" xrefstyle="select: label quotedtitle"/>
+                                        </emphasis>
+                                    </para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_7f0dace6-e617-446f-bb15-a9e43ed2fee1">
+                                        <emphasis role="italic">Assertion Code Sequence (0044,0101) B<olink targetdoc="PS3.16" targetptr="sect_CID_9590" xrefstyle="select: labelnumber quotedtitle"/>.</emphasis>
+                                    </para>
+                                    <para xml:id="para_ef6ce1df-9fdc-42cd-b4f0-810f85830232">
+                                        <emphasis role="italic">Asserter Identification Sequence (0044,0103) B<olink targetdoc="PS3.16" targetptr="sect_CID_9592" xrefstyle="select: labelnumber quotedtitle"/>.</emphasis>
+                                    </para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_359c9917-abfc-4fd2-aada-f76969caf57a">&gt;Referenced Series Sequence</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_79755fc7-b4d0-4c2a-82b8-081ef6aab62e">(0008,1115)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_e397d50f-fc0a-4ad9-9910-4888e097fd39">1C</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_cbc31db3-4c45-4e1e-9a13-a3e008b6355d">Referenced Series contributing to the creation of ROIs in Structure Set ROI Sequence (3006,0020).</para>
+                                    <para xml:id="para_cbe80e7d-2ff8-4a9e-851b-b875bef23aef">Required if the Assertion applies to the referenced Instances or Series, in addition to this SOP Instance .</para>
+                                    <para xml:id="para_bc4aab51-aba8-4599-a2bc-86a0ebba4b87">One or more Items shall be included in this Sequence.</para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_6ebefcf9-eff4-4839-9957-8f5c6a4862ff">&gt;&gt;Series Instance UID</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_ee203c63-2551-4769-a206-573cfded7a26">(0020,000E)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_2f88c3e7-edaf-4708-a1df-6aac86a665e4">1</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_bdb0ada1-369f-40aa-a538-3d6eccd369cd">Unique identifier of the Series.</para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_06a4796e-676a-4846-bd38-dea7a412f17f">&gt;&gt;Referenced Instance Sequence</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_ee22c565-cfff-46f1-a970-f72c210585cb">(0008,114A)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_1c55333b-408d-4671-93ad-6da11e6086a9">1C</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_bd033464-ddd1-466a-bed4-6e11ee7d0bdc">Referenced Instances contributing to the creation of ROIs in this Instance.</para>
+                                    <para xml:id="para_31b21985-5f2f-4bde-a604-af98f90dcf39">Required if the Assertion applies to the referenced Instances and not the entire Series, in addition to this SOP Instance.</para>
+                                    <para xml:id="para_5b0046c6-8ffd-4474-a523-a76a60a93c85">One or more Items shall be included in this Sequence.</para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="4" rowspan="1">
+                                    <para xml:id="para_957634fb-957f-4c1f-ba8e-f689ef28987f">
+                                        <emphasis role="italic">&gt;&gt;&gt;Include <xref linkend="table_10-11" xrefstyle="select: label quotedtitle"/>
+                                        </emphasis>
+                                    </para>
+                                </td>
+                            </tr>                            
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_46c42527-30b5-4019-8b64-87704fe57b45">Referenced Frame of Reference Sequence</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
@@ -149006,6 +149290,65 @@
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_e1331cdd-b263-47e1-8b68-59be5d72490c">&gt;Tracking ID</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_47aac561-b4c5-47ea-a03f-2dd2ed431298">(0062,0020)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_9b903a2a-a250-4f1f-8050-02306bed00a4">1C</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_4536a6fc-da17-4410-9e93-805fcd08d1f0">A text label used for tracking a finding or feature, potentially across multiple reporting objects, over time.
+                                        This label shall be unique within the domain in which it is used.</para>
+                                    <para xml:id="para_ad5df7dc-ed70-4b23-8ca6-de5e057e4a48">Required if Tracking UID (0062,0021) is present.</para>
+                                    <note>
+                                        <orderedlist>
+                                            <listitem>
+                                                <para xml:id="para_fa016843-4215-4867-bc82-8993df699433">Related SR Instances may exist, for example, to record measurements related to this ROI,
+                                                    but need not exist for this Attribute to be used.</para>
+                                            </listitem>
+                                            <listitem>
+                                                <para xml:id="para_d69d1c31-f47f-43bc-b3ad-b24a56497120">This Attribute will have the same Value as the value of the <olink targetdoc="PS3.16" targetptr="DCM_112039" xrefstyle="select: nopage">(112039, DCM, "Tracking Identifier")</olink> Content Item in SR Instances that reference this ROI in this Structure Set Instance.</para>
+                                            </listitem>
+                                            <listitem>
+                                                <para xml:id="para_02e628cf-799c-4ea3-8e9e-4411367cab1a">These Attributes have identical semantics to those in the Segment Description Macro and allow alignment between RTSTRUCT, SEG, and SR objects.</para>
+                                            </listitem>
+                                        </orderedlist>
+                                    </note>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_47ec66f3-1380-4e72-b908-052f977efff9">&gt;Tracking UID</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_4f73a869-424d-4bbe-aa65-b6e33fcd3ca8">(0062,0021)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_fed60a9d-0283-46da-93b0-5d9db6fca076">1C</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_6d55e426-8036-4b42-89e1-8f845cc55f0c">A unique identifier used for tracking a finding or feature, potentially across multiple reporting objects, over time.</para>
+                                    <para xml:id="para_b8b8fd30-f7ab-4a4b-b423-53b0ee79db7e">Required if Tracking ID (0062,0020) is present.</para>
+                                    <note>
+                                        <orderedlist>
+                                            <listitem>
+                                                <para xml:id="para_981d7ead-e468-4914-83d5-402fcbb182ed">Related SR Instances may exist, for example, to record measurements related to this ROI,
+                                                    but need not exist for this Attribute to be used.</para>
+                                            </listitem>
+                                            <listitem>
+                                                <para xml:id="para_ca8bc16c-dbb6-4fc5-b0cf-2668ee97cd14">This Attribute will have the same Value as the value of the <olink targetdoc="PS3.16" targetptr="DCM_112039" xrefstyle="select: nopage">(112039, DCM, "Tracking Identifier")</olink> Content Item in SR Instances that reference this ROI in this Structure Set Instance.</para>
+                                            </listitem>
+                                            <listitem>
+                                                <para xml:id="para_ac175fe6-a610-4177-9a83-0feaebc37325">These Attributes have identical semantics to those in the Segment Description Macro and allow alignment between RTSTRUCT, SEG, and SR objects.</para>
+                                            </listitem>
+                                        </orderedlist>
+                                    </note>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_ffa4c3bf-fc2f-45b3-8e15-60058df20951">&gt;Referenced Frame of Reference UID</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
@@ -149182,6 +149525,38 @@
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_1214347f-f66d-42f5-b508-572c1ba7ea57">&gt;RT Assertions Sequence</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_d656c6ba-9280-4184-8518-e66cab8296d9">(0044,0110)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_fd351e05-d022-45fc-939a-dd3258f61445">3</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_1cc3be4b-840e-4a90-82ea-f7c3479670cc">Assertions made for this ROI.</para>
+                                    <para xml:id="para_76d350ae-f325-463d-b23d-cf4978b524f3">One or more Items are permitted in this Sequence.</para>
+                                    <para xml:id="para_482ab104-3baa-430a-b8c9-db37149deda4">See <xref linkend="sect_C.8.8.5.5" xrefstyle="select: label"/>.</para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="3" rowspan="1">
+                                    <para xml:id="para_09c24e26-6000-47f3-a7fb-6513523ef684">
+                                        <emphasis role="italic">&gt;&gt;Include <xref linkend="table_10.30-1" xrefstyle="select: label quotedtitle"/>
+                                        </emphasis>
+                                    </para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_f161a768-6ea8-4957-bab8-e24072729e1d">
+                                        <emphasis role="italic">Assertion Code Sequence (0044,0101) B<olink targetdoc="PS3.16" targetptr="sect_CID_9591" xrefstyle="select: labelnumber quotedtitle"/>.</emphasis>
+                                    </para>
+                                    <para xml:id="para_73374b2d-cb14-4bb9-bfcf-f7aa26576b51">
+                                        <emphasis role="italic">Asserter Identification Sequence (0044,0103) B<olink targetdoc="PS3.16" targetptr="sect_CID_9592" xrefstyle="select: labelnumber quotedtitle"/>.</emphasis>
+                                    </para>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_32f83dd5-6578-4a9e-89d3-05553bf9dae7">&gt;ROI Derivation Algorithm Identification Sequence</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
@@ -149338,6 +149713,13 @@
                         <note>
                             <para xml:id="para_394f9477-32d1-4713-8988-ebe27fe0d65b">The SOP Class of an Instance (e.g., of one of the images within the referenced Study) is not used, even if all of the Instances within the Study are of the same Instance SOP Class.</para>
                         </note>
+                    </section>
+                    <section label="C.8.8.5.5" status="5" xml:id="sect_C.8.8.5.5">
+                        <title>RT Assertions</title>
+                        <para xml:id="para_dea54f90-a631-4720-8637-54b21bd5862c">Assertions defined in this Structure Set Instance are only valid in the context of this Structure Set. Other Structure Set Instances may define different Assertions on the same referenced content. Specific Image Series or Registration Instances referenced by the Referenced Series Sequence (0008,1115) may be referenced within the scope of the assertion, in addition to the containing Structure Set Instance itself.</para>
+                        <para xml:id="para_843a5a31-1a37-42e7-bb6a-8bf08a603a99">The Referenced Series Sequence (0008,1115) and the Referenced Instance Sequence (0008,114A) may include Image Series (as referenced in the Source Series Information Sequence (3006,004C)),
+                            Registration Instances between Image Series (referenced in the Referenced Instance Sequence (0008,114A) of the <xref linkend="sect_C.12.4" xrefstyle="select: title"/>),
+                            or Segmentation Instances (referenced from the Referenced Image Sequence (0008,1140) of the <xref linkend="sect_C.12.4" xrefstyle="select: title"/>).</para>
                     </section>
                 </section>
                 <section label="C.8.8.6" status="4" xml:id="sect_C.8.8.6">
@@ -176770,7 +177152,7 @@
                                         see <olink targetdoc="PS3.4" targetptr="PS3.4" xrefstyle="select: labelnumber"/>)
                                         containing Beams previously delivered either completely or partially for the fraction specified in Current Fraction Number (3008,0022).</para>
                                     <para xml:id="para_346a250d-b9a3-488a-b2f8-fd447445a710">Shall not be present if Treatment Delivery Type (300A,00CE) is TREATMENT.</para>
-                                    <para xml:id="para_f79781b4-fade-4cec-a2c8-6e9949faffdb">One or more Items are permitted in this Sequence..</para>
+                                    <para xml:id="para_f79781b4-fade-4cec-a2c8-6e9949faffdb">One or more Items are permitted in this Sequence.</para>
                                 </td>
                             </tr>
                             <tr valign="top">
@@ -185849,7 +186231,7 @@
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_4a64887d-cd99-4c9c-9eea-f4f93834ff18">
-                                        <emphasis role="italic">D<olink targetdoc="PS3.16" targetptr="sect_CID_4040" xrefstyle="select: labelnumber quotedtitle"/> for the Video Endoscopic IOD.</emphasis>
+                                        <emphasis role="italic">D<olink targetdoc="PS3.16" targetptr="sect_CID_4040" xrefstyle="select: labelnumber quotedtitle"/> for the <xref linkend="sect_A.32.5" xrefstyle="select: title"/>.</emphasis>
                                     </para>
                                     <para xml:id="para_9d934e7d-7a63-45f1-9452-50141852a2ab">
                                         <emphasis role="italic">B<olink targetdoc="PS3.16" targetptr="sect_CID_4029" xrefstyle="select: labelnumber quotedtitle"/> for the <xref linkend="sect_A.32.4" xrefstyle="select: title"/> and <xref linkend="sect_A.32.11" xrefstyle="select: title"/> for dermatology applications.</emphasis>
@@ -186609,7 +186991,7 @@
                                     <para xml:id="para_df7f6e9c-de29-4a8a-8fc0-c33eeb2a82d3">1</para>
                                 </td>
                                 <td align="left" colspan="1" rowspan="1">
-                                    <para xml:id="para_60b26676-3382-4932-b4fc-fdf092f8966d">Number of Frames in a Multi-frame Image.</para>
+                                    <para xml:id="para_60b26676-3382-4932-b4fc-fdf092f8966d">Number of Frames in the Multi-frame Image in this SOP Instance.</para>
                                     <variablelist spacing="compact">
                                         <title>Enumerated Values if Image Type (0008,0008) Value 3 is THUMBNAIL, LABEL or OVERVIEW:</title>
                                         <varlistentry>
@@ -204376,6 +204758,26 @@
                             </tr>
                             <tr valign="top">
                                 <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_4aeca57b-a8a9-40b2-ad20-8a7e573f0ba2">Pupil Size</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_71148d7b-51fa-474f-b962-36fba17b5d99">(0046,0044)</para>
+                                </td>
+                                <td align="center" colspan="1" rowspan="1">
+                                    <para xml:id="para_276a5bff-f8c4-4bba-844c-105c31b36938">3</para>
+                                </td>
+                                <td align="left" colspan="1" rowspan="1">
+                                    <para xml:id="para_bb566b1e-b1ac-4d0b-acc7-0955763342bb">The horizontal diameter measurement of the pupil, in mm.</para>
+                                    <note>
+                                        <para xml:id="para_62d56cbb-f703-4bb1-81f0-a954c11052d5">Since the size of the pupil can be influenced by the mydriatic agent applied or the type of illumination used during acquisition,
+                                            it is beneficial to provide the information with corresponding Attributes,
+                                            i.e., Pupil Dilated (0022,000D), Mydriatic Agent Sequence (0022,0058), Degree of Dilation (0022,000E),
+                                            or Illumination Type Code Sequence (0022,0016), respectively.</para>
+                                    </note>
+                                </td>
+                            </tr>
+                            <tr valign="top">
+                                <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_2d6f82ba-cc70-4ce7-abb8-393182a89c92">Pupil Dilated</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
@@ -212156,7 +212558,7 @@
             </section>
             <section label="C.8.20" status="3" xml:id="sect_C.8.20">
                 <title>Segmentation</title>
-                <para xml:id="para_9f68ac61-5fe1-4c52-a493-b58faf91e6c7">This section describes the specific Modules for the Segmentation IOD.</para>
+                <para xml:id="para_9f68ac61-5fe1-4c52-a493-b58faf91e6c7">This section describes the specific Modules for the <xref linkend="sect_A.51" xrefstyle="select: title"/>.</para>
                 <section label="C.8.20.1" status="4" xml:id="sect_C.8.20.1">
                     <title>Segmentation Series Module</title>
                     <para xml:id="para_fcfb1b1a-7130-40ad-b650-ec6a22f77c91">
@@ -212877,7 +213279,7 @@
                 </section>
                 <section label="C.8.20.3" status="4" xml:id="sect_C.8.20.3">
                     <title>Segmentation Functional Group Macros</title>
-                    <para xml:id="para_376c9129-7639-41d0-948b-db2cbc078149">The following sections contain Functional Group Macros specific to the Segmentation IOD.</para>
+                    <para xml:id="para_376c9129-7639-41d0-948b-db2cbc078149">The following sections contain Functional Group Macros specific to the <xref linkend="sect_A.51" xrefstyle="select: title"/>.</para>
                     <note>
                         <para xml:id="para_7d603a8c-dfe7-4ebf-8721-f8730ada4a76">The Attribute descriptions in the Functional Group Macros are written as if they were applicable to a single Frame (i.e., the Macro is part of the Per-Frame Functional Groups Sequence). If an Attribute is applicable to all Frames (i.e., the Macro is part of the Shared Functional Groups Sequence) the phrase "this Frame" in the Attribute description shall be interpreted to mean "for all Frames".</para>
                     </note>
@@ -212939,7 +213341,7 @@
                 </section>
                 <section label="C.8.20.4" status="4" xml:id="sect_C.8.20.4">
                     <title>Segmentation Macros</title>
-                    <para xml:id="para_d39448f7-fe6b-427a-ac75-7fb75b810827">The following sections contain Macros specific to the Segmentation IOD.</para>
+                    <para xml:id="para_d39448f7-fe6b-427a-ac75-7fb75b810827">The following sections contain Macros specific to the <xref linkend="sect_A.51" xrefstyle="select: title"/>.</para>
                     <section label="C.8.20.4.1" status="5" xml:id="sect_C.8.20.4.1">
                         <title>Segment Description Macro</title>
                         <para xml:id="para_7b517577-d1cc-43a6-bade-d98a4f5c85d7">
@@ -213199,6 +213601,31 @@
                                                 </listitem>
                                             </orderedlist>
                                         </note>
+                                    </td>
+                                </tr>
+                                <tr valign="top">
+                                    <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_0d01ce68-2bf1-4e7c-a8fd-132c229dfcb7">Conceptual Volume Identification Sequence</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_c42b8fef-c6a9-4547-80ae-7addb391b032">(3010,00A0)</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_9e03a7c2-0020-45af-8e00-71569bbaa67c">3</para>
+                                    </td>
+                                    <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_5af0ec90-d491-4e4f-bcab-b3b37370d4a7">Identifies the Conceptual Volume which is represented by this Segment.</para>
+                                        <para xml:id="para_85ee8481-67c2-4892-91f3-5401a2273c45">Only a single Item is permitted in this Sequence.</para>
+                                    </td>
+                                </tr>
+                                <tr valign="top">
+                                    <td align="left" colspan="3" rowspan="1">
+                                        <para xml:id="para_58c0ecca-4de9-4e59-8e8a-52dfd49276fb">
+                                            <emphasis role="italic">&gt;Include <xref linkend="table_10.33-1" xrefstyle="select: label quotedtitle"/>.</emphasis>
+                                        </para>
+                                    </td>
+                                    <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_237ffbd0-03b1-468e-a494-a8aa9ac7cb26"/>
                                     </td>
                                 </tr>
                                 <tr valign="top">
@@ -258200,9 +258627,6 @@
                                         <para xml:id="para_ad60e4e5-4567-4984-af9c-93d5495d9ce3">ISO Registration Number</para>
                                     </th>
                                     <th align="center" colspan="1" rowspan="1">
-                                        <para xml:id="para_e4118a5a-32e5-43fb-83e0-86bbdce85518">Number of Characters</para>
-                                    </th>
-                                    <th align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_7e15f8b8-3e38-4248-abe6-11c4584edd6e">Code Element</para>
                                     </th>
                                     <th align="center" colspan="1" rowspan="1">
@@ -258213,16 +258637,13 @@
                             <tbody>
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_ecd2ec6d-d31d-4595-adaf-7ac9e3f45cb6">Default repertoire</para>
+                                        <para xml:id="para_ecd2ec6d-d31d-4595-adaf-7ac9e3f45cb6">Default Character Repertoire</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_b055df2e-cf16-4769-95dc-e1fd599d2647">none</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_f11ab6e4-05b3-4687-bafe-6f73bf5ba7cc">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_ec255b2e-2c30-4db1-950f-6c4c1bc8f703">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_680f3430-8129-44ea-a961-8bb63f40ae21">G0</para>
@@ -258244,9 +258665,6 @@
                                         <para xml:id="para_d3ae30fc-b020-475a-a012-ee8e1419e848">ISO-IR 100</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_39a9f63b-8fca-4287-8bb6-af392f829df2">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_605aa196-0bb9-4101-86c5-495990ca0484">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258261,9 +258679,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_9762272a-eaca-4561-b47a-7b438e3acf23">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_620f35c0-4955-4a30-8d1d-53c9542f1814">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_4b2e6c5f-c5a4-4811-9387-d9482822021e">G0</para>
@@ -258285,9 +258700,6 @@
                                         <para xml:id="para_6220b53f-0543-40ba-8259-0bdaac08fc2d">ISO-IR 101</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_656359db-706f-4b94-8b0e-f087313e8ef1">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_2b9b2822-2883-4c0f-8848-52e7f6e85c62">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258302,9 +258714,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_bb476415-3d22-4550-872c-3e455e5e954b">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_db9b357a-0df0-408a-aa38-dd1f17c146af">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_637b9ee2-004f-4e56-b249-cf7dd4c3de76">G0</para>
@@ -258326,9 +258735,6 @@
                                         <para xml:id="para_719b4ac0-3ed0-4202-8bda-e383697b1e17">ISO-IR 109</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_84559039-9c4a-4256-b58c-8a4bab752bdc">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_0461d62c-9052-41a9-825d-953089a1cc59">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258343,9 +258749,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_b639c795-7520-4a36-8b88-e75a361a1f46">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_4168fefb-9c66-4aae-99b0-b3300187bd22">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_d666575a-a4e2-4c1f-be78-695c288bd521">G0</para>
@@ -258367,9 +258770,6 @@
                                         <para xml:id="para_cd3798e6-abba-43b6-920c-540d286987ea">ISO-IR 110</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_90371aef-f762-419c-a16d-edf69cca70f9">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_7c2c2d66-430b-4790-9c01-424c2add5ebf">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258384,9 +258784,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_215d649f-6b67-4d08-8f77-7aaf37f1e608">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_2923d2ca-7973-4176-8c60-4478d0e0a9e1">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_71ac76c8-024a-42ea-afde-34673da36299">G0</para>
@@ -258408,9 +258805,6 @@
                                         <para xml:id="para_c613b9e6-dfdb-4f45-a0ce-b9fff2a147ea">ISO-IR 144</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_07292032-581c-402b-9325-2660b087b6be">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_fb73a805-72fc-4aa9-89c4-aa1e8e371d8d">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258425,9 +258819,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_9cad868e-9960-4a3c-bb98-367f44a33c0a">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_1926ceb7-19f3-41c3-bda7-8725153addb3">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_8e05004a-29d5-44e4-9738-f79e5faa74cd">G0</para>
@@ -258449,9 +258840,6 @@
                                         <para xml:id="para_beac1eb3-56a8-49a5-9c2c-1ab56e1117df">ISO-IR 127</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_6bf77400-fe97-475f-8946-5f5262d8dc98">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_6c51d5ce-e750-42d4-9e85-ea9f2cfea757">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258466,9 +258854,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_54ceb3b0-7428-4726-ac7a-ac3dd126ddd5">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_76fd2263-e365-499d-a105-b16f94de006c">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_f9f646e2-4298-4bb8-852d-44dc30aafb08">G0</para>
@@ -258490,9 +258875,6 @@
                                         <para xml:id="para_4d5a76bb-bada-4292-a45e-6f17d3aca047">ISO-IR 126</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_58cc825e-c39c-42d9-809d-76fe16cfb115">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_fa3c0ae0-4773-429d-9c1f-75a03ab21032">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258507,9 +258889,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_4f9ce1ba-4b24-4782-902a-82e4c13050a0">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_724ea69a-5105-421d-a44a-f2c9f8667821">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_6fb93850-248b-453f-84ae-cf0bd86e5602">G0</para>
@@ -258531,9 +258910,6 @@
                                         <para xml:id="para_ecdfa132-11ef-4004-bc63-bccf2233cb7d">ISO-IR 138</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_d39a7e7e-b0fd-4bf1-8392-637a54c0f95a">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_1e2db721-6bd8-4ecb-8fa8-2967afdfead1">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258548,9 +258924,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_a05a5362-29fe-4c50-b463-7bb829aa42ce">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_0e6eb45f-a70e-4efb-88e0-593353e4d940">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_1580b852-3a45-46af-9f55-d25280bd91bc">G0</para>
@@ -258572,9 +258945,6 @@
                                         <para xml:id="para_bf8dc76a-1ad3-4513-b152-19ef63158eda">ISO-IR 148</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_6539683a-aaef-4cc3-ba91-d2b6b3982f7e">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_3d13bd77-5c81-407f-87dd-0ba2322f2a55">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258589,9 +258959,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_a59a38ba-1192-48df-b9fb-bdf86f26cf51">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_25683c39-6f99-4a48-a098-81573dfaea6d">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_28e4b1a1-04ab-41d1-b95b-8e072f09fe57">G0</para>
@@ -258613,9 +258980,6 @@
                                         <para xml:id="para_62609cbd-fb21-40f0-adfe-88f76490a239">ISO-IR 203</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_ec457ae8-a626-4202-ab1d-fac8f622fe18">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_209bc3a6-7104-4081-826c-23c7681d7da2">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258630,9 +258994,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_98e10ef7-99f0-444d-9d3c-25015fd2e2b4">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_6e1cd0d8-50dd-4bd8-b530-025c34153f6b">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_40be070f-9610-475a-8cec-5724bd7d93bd">G0</para>
@@ -258654,9 +259015,6 @@
                                         <para xml:id="para_5703ae48-a8da-422e-b432-f0acd0ad7425">ISO-IR 13</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_c9156b71-3430-4e91-a062-916e173030a3">94</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_4136266c-f723-4fce-887b-8c75db800f89">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258670,9 +259028,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_6e10d2ac-a663-4b74-a284-712cdd7a5303">ISO-IR 14</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_29d6ec12-98de-4947-bf64-1e5aab001c64">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_0b25dc1e-a1fb-4756-a5e8-0b1c1b0cb92e">G0</para>
@@ -258696,9 +259051,6 @@
                                         <para xml:id="para_9dc097a2-72e4-4fce-ab10-49838269acd4">ISO-IR 166</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_f1e4e095-35fe-4bed-8dac-37d4ae40b52e">88</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_cd55d7ad-cf13-45fa-8527-ad915dc8a1b0">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258713,9 +259065,6 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_553f341c-235a-46e5-926c-91a68f789915">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_89eb7efd-5e86-4350-93e0-11b4288c9cf8">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_c4f1454b-2598-48c7-b4c8-ac1e610dffb3">G0</para>
@@ -258760,9 +259109,6 @@
                                         <para xml:id="para_ce51e194-ebfb-4a03-953f-218c8d23f0fa">ISO Registration Number</para>
                                     </th>
                                     <th align="center" colspan="1" rowspan="1">
-                                        <para xml:id="para_3288bd8f-9308-4fde-8f91-4dacbc26c4a7">Number of Characters</para>
-                                    </th>
-                                    <th align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_ac334212-8967-4093-a897-27a081997091">Code Element</para>
                                     </th>
                                     <th align="center" colspan="1" rowspan="1">
@@ -258773,7 +259119,7 @@
                             <tbody>
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_0fde3fc2-89f4-4551-bb27-98e69fd2d4ae">Default repertoire</para>
+                                        <para xml:id="para_0fde3fc2-89f4-4551-bb27-98e69fd2d4ae">Default Character Repertoire</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_2d555a21-abf3-433d-9507-f6e19238464a">ISO 2022 IR 6</para>
@@ -258786,9 +259132,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_8834ea0a-f4cf-4559-a820-6788602b3d70">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_10051c1d-0b28-452f-9a41-967542241dc0">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_5215873f-e4bb-4212-8be3-3d502fc6cbfa">G0</para>
@@ -258816,9 +259159,6 @@
                                         <para xml:id="para_b8c9e87d-719a-4f8e-b955-915b1a040ef9">ISO-IR 100</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_34a097c3-6342-4270-b79e-30bf21f45d1e">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_16025925-268a-49f9-bcaa-b9156fa26087">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258839,9 +259179,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_8ad2288b-461c-4a29-883c-ed805fbd65f5">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_750d08ad-9478-42a6-a850-bb93ebba36c6">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_a691bcb8-40e0-4e14-92f8-c1ba3f9d1986">G0</para>
@@ -258869,9 +259206,6 @@
                                         <para xml:id="para_c9fe3650-0be1-4731-acd2-0bb771c28e46">ISO-IR 101</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_556bd02b-7f01-43df-a236-ad7d7f347837">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_3d00c98a-f587-46c5-b638-f9aa1930d117">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258892,9 +259226,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_9fa4c355-c7f6-41a6-8729-d3aa92a49535">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_47d352b3-6d78-4b7f-85c7-92737427bf6e">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_5047dd77-ac9c-4cf3-8ca5-099233deb3fa">G0</para>
@@ -258922,9 +259253,6 @@
                                         <para xml:id="para_5c17db33-cd2e-4021-85f2-aa962b4ee59f">ISO-IR 109</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_625b0963-bbe5-4340-b74a-0856dcb12293">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_f7b362ca-64ce-4a3c-8b4e-e51314a5e72e">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258945,9 +259273,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_7b1ad185-708f-4838-8808-87da0bc14eda">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_c7de7fd4-382f-45eb-aacb-9419f6a1e79f">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_282af93f-6ecd-40ab-8eed-515237d4fe9e">G0</para>
@@ -258975,9 +259300,6 @@
                                         <para xml:id="para_5a0426d8-82f4-4410-95e5-d15944a340d8">ISO-IR 110</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_d742a1aa-11b1-4587-8d92-a67e4db47f75">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_934be39c-155b-4cec-b776-cf5fc52af68c">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -258998,9 +259320,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_9533648d-3378-412f-9ca7-70ad767193a9">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_3587fa17-8dd9-494e-aaef-70e290a7612e">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_fc3ec669-1907-459c-bdfb-6e967582dd8d">G0</para>
@@ -259028,9 +259347,6 @@
                                         <para xml:id="para_a779564b-e23b-42bd-b64d-5bd59354d27a">ISO-IR 144</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_ec81d07e-b1da-4e33-88b0-7418f01bc404">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_a1ab7380-388b-430c-a8ea-0ee1bf207e93">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259051,9 +259367,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_00e51b3e-3639-478d-979a-2ae61dcf5b08">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_8e3ca3d2-12a0-4969-ae38-2bee245bcc7c">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_9770c2a4-4dc7-41f3-8068-f06bdf345b02">G0</para>
@@ -259081,9 +259394,6 @@
                                         <para xml:id="para_b09406c5-1bb4-4ccf-84cb-635829e98d0a">ISO-IR 127</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_2643d619-5eda-4fc2-b3a3-161933311203">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_f61c1e12-e0ea-452d-b551-f3c6fd6834df">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259104,9 +259414,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_525160c4-8260-48b2-a333-73fda02aad02">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_99826f43-974c-4abe-97c9-fb70049ac2d7">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_4d22c3b0-1fe6-4ff8-8e40-cbae88aed240">G0</para>
@@ -259134,9 +259441,6 @@
                                         <para xml:id="para_33c41ca2-aaf8-49d3-952f-07b601d27140">ISO-IR 126</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_25f6137d-6e3e-40d7-b384-d7ad94a20bbb">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_7fac6c05-d34b-41ab-b7fe-11911358b23f">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259157,9 +259461,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_22a07e18-40f8-4139-a8cf-75c68d94cc65">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_5911a55f-1d40-40a6-b94b-fce6256ff323">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_16b29bdc-da9d-4031-9e8c-8f9cee950ab6">G0</para>
@@ -259187,9 +259488,6 @@
                                         <para xml:id="para_52e0e0fc-e21a-4857-9b8d-93b89d0b34b5">ISO-IR 138</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_591b975a-a504-433e-829c-a7c07d274a20">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_f1756fd6-3bd3-4cb3-a131-e439bc5358ae">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259210,9 +259508,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_f11ae34a-3ecf-4e8c-9d99-7937f04b37d4">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_cb3ced28-4363-482c-868d-898a454bdf36">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_e6bb35b2-7f4b-46d3-9dbf-218093dd73b8">G0</para>
@@ -259240,9 +259535,6 @@
                                         <para xml:id="para_febf4b05-c5be-4772-bdca-61929eba7542">ISO-IR 148</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_abf2ea03-ba17-4d5f-b258-e40d446f4f84">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_2c997f0f-ae6b-437c-9c3a-fe2002aac3d4">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259263,9 +259555,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_80c75fee-ebf5-4c1a-b917-a9631259fe70">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_fa8f3146-a9ec-48e4-b16e-1b74a13d5ced">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_161f494c-818f-47c0-a07f-2f2e74f70940">G0</para>
@@ -259293,9 +259582,6 @@
                                         <para xml:id="para_b1ca9acc-6a05-4eb5-80bf-ebefb8d411b9">ISO-IR 203</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_c9ab413c-2304-4fbf-a6f5-c71a73afe0e3">96</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_c16a3edf-83e1-42ba-8626-102fdaf3e253">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259316,9 +259602,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_8f400579-0bc1-4953-9ebd-b2eefea2b9aa">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_17998aad-028d-41bf-9677-54367df3f9a6">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_4bf38ea1-6258-4e3d-a13d-34206d03db53">G0</para>
@@ -259346,9 +259629,6 @@
                                         <para xml:id="para_7a1c8270-fadd-4180-ae5c-8578d09a99b4">ISO-IR 13</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_c901ba66-d07a-48f4-84b2-82472e11f7d5">94</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_b816bce5-0f77-4ad2-997c-168e3ac0beaa">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259368,9 +259648,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_8465324c-e611-414d-8fc7-ebecc9897f23">ISO-IR 14</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_5a162fb1-d7ef-4a0d-8071-8a2ab8d090cd">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_19a6ca62-2b88-436c-ad2a-5914f7e2231d">G0</para>
@@ -259400,9 +259677,6 @@
                                         <para xml:id="para_41a9588d-971b-4adb-bdb0-0a28f9ec2a1f">ISO-IR 166</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_6c7d7936-be3e-482f-8223-d03288a64c7f">88</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_a9423959-6567-43db-a95c-707e065122f3">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -259423,9 +259697,6 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_0379bdf6-d1b7-42db-ae13-8be7b2bc825f">ISO-IR 6</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_bece1810-2fa1-42e9-9464-6f7bc715eb22">94</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_6b48f0d3-69a7-41a9-9b74-cf6b8d468441">G0</para>
@@ -259461,9 +259732,6 @@
                                         <para xml:id="para_a5e267b4-51f2-4c5c-89e5-1b3dea156cf7">ISO Registration Number</para>
                                     </th>
                                     <th align="center" colspan="1" rowspan="1">
-                                        <para xml:id="para_be4cd978-d871-40a3-a2fe-da6bd32a80b2">Number of Characters</para>
-                                    </th>
-                                    <th align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_db7b15a1-76a1-4c8e-b364-4107b02d8676">Code Element</para>
                                     </th>
                                     <th align="center" colspan="1" rowspan="1">
@@ -259489,12 +259757,12 @@
                                         <para xml:id="para_f7df8306-7b1a-4188-ad25-669572d2b9ee">ISO-IR 87</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_3da01275-17f8-4f39-adde-1d03148e0d1d">942</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_7ae9c1dd-0592-44a1-a9d4-6ca688df447b">G0</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_81220529-a6e6-4901-8dae-aecf2b560236">
+<xref linkend="biblio_ISOIR87"/>
+</para>
                                         <para xml:id="para_07d79b9e-694a-4bb4-8cc3-cad76a378982">
                                             <xref linkend="biblio_JIS_X_0208"/>: Kanji</para>
                                     </td>
@@ -259513,12 +259781,12 @@
                                         <para xml:id="para_986f16c6-4164-4d8f-b643-69ef615da4d6">ISO-IR 159</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_b8bf49a1-7ead-4b85-8b64-b2ea8ddcb949">942</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_92efad2c-3af3-4142-888b-b719ee3b778d">G0</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_470ad750-d4f0-4267-884f-00d1e533448f">
+<xref linkend="biblio_ISOIR159"/>
+</para>
                                         <para xml:id="para_d2481e31-b91f-481a-a4de-d2737c3101d7">
                                             <xref linkend="biblio_JIS_X_0212"/>: Supplementary Kanji set</para>
                                     </td>
@@ -259540,12 +259808,12 @@
                                         <para xml:id="para_014d3fb2-2518-4dee-908c-5965ee897ffb">ISO-IR 149</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_8635fef4-6a22-4160-b556-6f56e157a131">942</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_9a13f016-9e97-406e-836a-972264cbdc74">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_3eee8d12-f116-465b-8522-ff865ecb5c7f">
+<xref linkend="biblio_ISOIR149"/>
+</para>
                                         <para xml:id="para_a562e31d-1bab-46e2-831e-0734f32dfab4">
                                             <xref linkend="biblio_KS_X_1001"/>: Hangul and Hanja</para>
                                     </td>
@@ -259567,12 +259835,12 @@
                                         <para xml:id="para_cc1fc344-424e-4be8-a29d-d3f1af72972f">ISO-IR 58</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_7a471d22-9caa-4a78-abd1-0b336e7b3038">6,763</para>
-                                    </td>
-                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_2abdba2f-bb31-4e99-a1da-552d72c32c85">G1</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_8bc9f33f-388f-4c81-871a-eed2825ec882">
+<xref linkend="biblio_ISOIR58"/>
+</para>
                                         <para xml:id="para_3525dc2e-07cd-4357-859c-e04165034af4">
                                             <xref linkend="biblio_GB2312"/>
                                         </para>
@@ -269406,7 +269674,10 @@
                         </note>
                         <para xml:id="para_74f5f9b9-f6d2-4065-8de6-0ab8f4304ee8">An SR Document consists of a Root CONTAINER Content Item with nested content, and as such may be defined by a Template specifying a single CONTAINER with nested content. Sub-trees of an SR Document Content Tree may similarly be defined by a Template specifying a single CONTAINER with nested content. If created using such a Template, the Root and/or sub-tree shall identify the Template in the CONTAINER Content Item. When a Template invokes (includes) another Template, the outermost invoking Template is the one identified as the defining Template for the CONTAINER in the Content Template Sequence (0040,A504).</para>
                         <para xml:id="para_f89de6fb-d3a9-4023-9446-1184c3bae36b">The Content Template Sequence (0040,A504) identifies the Template that was used in the creation of the associated Content Item and its subsidiary Content Items. A Template is identified by a Mapping Resource (0008,0105) (the entity that manages or registers the Template), and an identifier of the Template. DICOM Standard Templates are identified in Template Identifier (0040,DB00) using the CS Value Representation.</para>
-                        <para xml:id="para_c84095c8-680c-48f1-8add-fb84f5b3c715">The DICOM Template Identifier (0040,DB00) is a string of digits, without leading zeroes, and does not include the string "TID".</para>
+                        <para xml:id="para_c84095c8-680c-48f1-8add-fb84f5b3c715">The Template Identifier (0040,DB00) for Templates defined in <olink targetdoc="PS3.16" targetptr="PS3.16" xrefstyle="select: labelnumber"/> is a string of digits, without leading zeroes, which can optionally be extended by a letter suffix, and does not include the string "TID".</para>
+                        <note>
+                            <para xml:id="para_1e99f7ee-736e-495b-97cb-c9093ffed710">Example Values for this Attribute are "2000" and "10003A", though the latter cannot be used in the Content Template Sequence (0040,A504) because TID 10003A is not specified by a single CONTAINER with nested content.</para>
+                        </note>
                     </section>
                 </section>
             </section>
@@ -280136,7 +280407,7 @@
                     <tbody>
                         <tr valign="top">
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_72a40fdd-ff7a-4e25-a68c-c23f3385a59a">Number Of Surface Points</para>
+                                <para xml:id="para_72a40fdd-ff7a-4e25-a68c-c23f3385a59a">Number of Surface Points</para>
                             </td>
                             <td align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_b0f36394-60ec-4a4e-a51c-66299e2900ed">(0066,0015)</para>
@@ -280714,7 +280985,7 @@
                             </td>
                             <td align="left" colspan="1" rowspan="1">
                                 <para xml:id="para_89e60d26-185f-4535-b0a5-6b807dcda592">Contains a vector of P-Values to assign a gray value to each point.</para>
-                                <para xml:id="para_edb435af-b947-4a4f-a614-fbd9324e2d69">The number of values shall be equal to the Value of Number Of Surface Points (0066,0015) in the <xref linkend="sect_C.27.2" xrefstyle="select: title"/>.</para>
+                                <para xml:id="para_edb435af-b947-4a4f-a614-fbd9324e2d69">The number of values shall be equal to the Value of Number of Surface Points (0066,0015) in the <xref linkend="sect_C.27.2" xrefstyle="select: title"/>.</para>
                                 <para xml:id="para_80b83712-5d82-4e6b-91f7-77a799407e86">Each value shall correspond to the respective point in the Point Coordinates Data (0066,0016).</para>
                             </td>
                         </tr>
@@ -280730,7 +281001,7 @@
                             </td>
                             <td align="left" colspan="1" rowspan="1">
                                 <para xml:id="para_4aa5ecf6-ed77-443a-aa26-f170383e02ff">Contains a vector of color triplets to assign colors to each point.</para>
-                                <para xml:id="para_fac54b7e-a186-4f35-a3a0-3e4185ccce4f">The number of triplets shall be equal to the Value of Number Of Surface Points (0066,0015) in the <xref linkend="sect_C.27.2" xrefstyle="select: title"/>.</para>
+                                <para xml:id="para_fac54b7e-a186-4f35-a3a0-3e4185ccce4f">The number of triplets shall be equal to the Value of Number of Surface Points (0066,0015) in the <xref linkend="sect_C.27.2" xrefstyle="select: title"/>.</para>
                                 <para xml:id="para_3808cfd5-7072-4202-9a6f-44b9aa157367">The units are PCS-Values, and the value is encoded as CIELab. See <xref linkend="sect_C.10.7.1.1" xrefstyle="select: label"/>.</para>
                                 <para xml:id="para_e881f039-d93e-43d0-a470-ddd71939b33a">Each triplet shall correspond to the respective point in the Point Coordinates Data (0066,0016).</para>
                             </td>
@@ -294824,7 +295095,6 @@
                                         <para xml:id="para_6441190d-7efa-4eb0-92d6-a3051543cae2">Source Acquisition Protocol Element Number (0018,9938) is present and only some of the beams in the Acquisition Protocol Element are to be stored.</para>
                                     </listitem>
                                 </itemizedlist>
-                                <para xml:id="para_9e1292bc-c430-4483-80df-5b75f6659d2c">SOP Class UID (0008,0016) has a Value of "1.2.840.10008.5.1.4.1.1.200.2" (CT Performed Procedure Protocol Storage) or "1.2.840.10008.5.1.4.1.1.200.8" (XA Performed Procedure Protocol Storage), and Source Acquisition Protocol Element Number (0018,9938) is present and only some of the beams in the Acquisition Protocol Element are to be stored.</para>
                             </td>
                         </tr>
                         <tr valign="top">
@@ -297734,7 +298004,7 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_c41da901-96d0-4a5e-9b40-536ab0260cc3">Reference to the SOP Instance that contains the original definition of this Dosimetric Objective identified by Dosimetric Objective UID (3010,006E).</para>
-                                        <para xml:id="para_228f2d00-4b86-4bd2-8bd1-b634ba6015d2">Required when the Dosimetric Objective UID (3010,0948) was not issued in the current SOP Instance, but read from another SOP Instance..</para>
+                                        <para xml:id="para_228f2d00-4b86-4bd2-8bd1-b634ba6015d2">Required when the Dosimetric Objective UID (3010,0948) was not issued in the current SOP Instance, but read from another SOP Instance.</para>
                                         <para xml:id="para_28ed83e2-34bd-4a98-865b-6dd32b33407a">Only a single Item shall be included in this Sequence.</para>
                                     </td>
                                 </tr>
@@ -301340,7 +301610,7 @@
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_ac375241-f14b-45a1-92fb-33bcde7b1381">Slots being available in this Accessory Holder.</para>
-                                        <para xml:id="para_b09b4b1a-8e74-43d8-877a-011d8a2f4c65">Required if RT Radiation Physical and Geometric Content Detail Flag (300A,0638) equals FULL and RT Accessory Holder Slot Existence Flag (300A,060F) has the Value YES..</para>
+                                        <para xml:id="para_b09b4b1a-8e74-43d8-877a-011d8a2f4c65">Required if RT Radiation Physical and Geometric Content Detail Flag (300A,0638) equals FULL and RT Accessory Holder Slot Existence Flag (300A,060F) has the Value YES.</para>
                                         <para xml:id="para_d0a6eb9a-729e-4fc4-9648-b16ac8d87d28">May be present if RT Accessory Holder Slot Existence Flag (300A,060F) has the Value YES.</para>
                                         <para xml:id="para_ca9f48b5-4c3d-4f12-872b-1c7d46385c5a">One or more Items shall be included in this Sequence.</para>
                                     </td>
@@ -303069,7 +303339,7 @@
                                         <para xml:id="para_aee67595-71c3-4e78-ac3d-7027ca2e6bfc">1C</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_5e6ecad2-c479-45fd-b0dd-95d3038d123d">A collection of RT Radiation Sets for which the positioning parameters apply..</para>
+                                        <para xml:id="para_5e6ecad2-c479-45fd-b0dd-95d3038d123d">A collection of RT Radiation Sets for which the positioning parameters apply.</para>
                                         <para xml:id="para_00bfd18e-1293-4e39-ad4d-735965fbedaa">Required if Referenced RT Radiation Sequence (300A,0630) is absent.</para>
                                         <para xml:id="para_476bb1fd-2fc2-45ea-b5ca-165176d5825f">One or more Items shall be included in this Sequence.</para>
                                     </td>
@@ -305773,6 +306043,20 @@
                             <tbody>
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_643e996c-36ff-44f7-8de1-59381b8680a1">Dose Calculation Model Name</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_459b45b2-461e-47f4-b4f9-e3516be0c9b2">(3004,007F)</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_370dfefa-475b-423b-8d91-f88255ab5be4">3</para>
+                                    </td>
+                                    <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_5ed4f6b8-5e02-426c-8351-6d9e9c0a5146">Name of the dose calculation model.</para>
+                                    </td>
+                                </tr>
+                                <tr valign="top">
+                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_2d30605a-c689-4150-b4fc-c2e424a0a308">Dose Calculation Algorithm Sequence</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
@@ -307546,7 +307830,7 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_573c844f-c47e-47ce-90f0-031aadcb2540">
-                                            <link xl:href="http://snomed.info/id/123037004" xl:show="new">(123037004, SCT, "Anatomical Structure")</link>
+                                            <link xl:href="http://snomed.info/id/91723000" xl:show="new">(91723000, SCT, "Anatomical Structure")</link>
                                         </para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
@@ -314694,7 +314978,7 @@
                                 <td align="left" colspan="1" rowspan="1">
                                     <para xml:id="para_7d92ad16-27f4-48fe-ab9e-f0c02b2016d4">The algorithms used to create the Annotations in this group.</para>
                                     <para xml:id="para_a9714888-ce12-4d27-833f-1df1f6bfe90e">One or more Items shall be included in this Sequence.</para>
-                                    <para xml:id="para_5fc91ca3-62cd-4cc9-bf90-ed51a5a3b4d4">Required if Annotation Generation Type (006A,0007) is AUTOMATIC or SEMIAUTOMATIC.</para>
+                                    <para xml:id="para_5fc91ca3-62cd-4cc9-bf90-ed51a5a3b4d4">Required if Annotation Group Generation Type (006A,0007) is AUTOMATIC or SEMIAUTOMATIC.</para>
                                 </td>
                             </tr>
                             <tr valign="top">

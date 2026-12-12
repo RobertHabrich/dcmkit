@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <book xmlns="http://docbook.org/ns/docbook" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:xl="http://www.w3.org/1999/xlink" label="PS3.5" version="5.0" xml:id="PS3.5">
   <title>PS3.5</title>
-  <subtitle>DICOM PS3.5 2026c - Data Structures and Encoding</subtitle>
+  <subtitle>DICOM PS3.5 2026e - Data Structures and Encoding</subtitle>
   <info>
     <author>
       <orgname>DICOM Standards Committee</orgname>
@@ -104,654 +104,708 @@
   <chapter label="2" status="1" xml:id="chapter_2">
     <title>Normative References</title>
     <para xml:id="para_d61da3a1-0191-4b41-b1c2-873f49cb9d53">The following standards contain provisions that, through references in this text, constitute provisions of this Standard. At the time of publication, the editions indicated were valid. All standards are subject to revision, and parties to agreements based on this Standard are encouraged to investigate the possibilities of applying the most recent editions of the standards indicated below.</para>
-    <bibliography>
-      <title/>
-        <biblioentry xml:id="biblio_ANSIHISPPMSDS">
-          <abbrev>ANSI HISPP MSDS</abbrev>
-          <author>
-            <orgname>ANSI</orgname>
-          </author>
-          <date>1993</date>
-          <title>Healthcare Informatics Standards Planning Panel Message Standard Developers Subcommittee Proposal on Common Data Types</title>
-          <bibliosource>
-            <link xl:href="http://www.meb.uni-bonn.de/standards/HISPP/MSDS/CommonDataType1102.ps"/>
-          </bibliosource>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ANSIX3.4">
-          <abbrev>ANSI X3.4</abbrev>
-          <author>
-            <orgname>ANSI</orgname>
-          </author>
-          <date>1986</date>
-          <title>Coded Character Set - 7-Bit American National Standard Code for Information Interchange</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ANSIX3.9">
-          <abbrev>ANSI X3.9</abbrev>
-          <author>
-            <orgname>ANSI</orgname>
-          </author>
-          <date>1978</date>
-          <title>Programming Language FORTRAN</title>
-          <bibliosource>
-            <link xl:href="http://www.fortran.com/F77_std/rjcnf-0.html"/>
-          </bibliosource>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ASTM_E-1238-91">
-          <abbrev>ASTM E-1238-91</abbrev>
-          <author>
-            <orgname>ASTM</orgname>
-          </author>
-          <date>1991</date>
-          <title>Standard Specification for Transferring Clinical Observations Between Independent Computer Systems; Draft Revision 4.2.1</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_BDRWP_2.B">
-          <abbrev>BDRWP 2.B</abbrev>
-          <author>
-            <orgname>Blu-ray Disc™ Association</orgname>
-          </author>
-          <date>March 2005</date>
-          <title>White Paper Blu-ray Disc™ Format 2.B Audio Visual Application Format Specifications for BD-ROM</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ECMA_TR-098">
-          <abbrev>ECMA TR-098</abbrev>
-          <author>
-            <orgname>European Computer Manufacturers Association</orgname>
-           </author>
-           <date>2009</date>
-            <title>JPEG File Interchange Format (JFIF)</title>
-           <bibliosource>
-            <link xl:href="http://www.ecma-international.org/publications/techreports/E-TR-098.htm"/>
-           </bibliosource>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ETSI_TS_102_366">
-          <abbrev>ETSI TS 102 366</abbrev>
-          <author>
-            <orgname>ETSI</orgname>
-          </author>
-          <date>Feb. 2005</date>
-          <title>Audio Compression (AC-3, Enhanced AC-3) Standard</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_GBK">
-            <abbrev>GBK</abbrev>
-            <author>
-                <orgname>China National Information Technology Standardization Technical Committee</orgname>
-            </author>
-            <date>1995</date>
-            <title>Chinese Internal Code Extension Specification</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_GB2312">
-            <abbrev>GB 2312</abbrev>
-            <author>
-                <orgname>National Standard Administration of China</orgname>
-            </author>
-            <date>1981</date>
-            <title>GB/T 2312 Simplified Chinese Characters Coding Specification</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_GB18030">
-            <abbrev>GB 18030</abbrev>
-            <author>
-                <orgname>Standards Administration of China</orgname>
-            </author>
-            <title>Information Technology - Chinese Coded character set</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_IEEE754">
-          <abbrev>IEEE 754</abbrev>
-          <author>
-            <orgname>IEEE</orgname>
-          </author>
-          <date>2019</date>
-            <title>IEEE Standard for Floating Point Arithmetic</title>
-            <bibliosource>
-                <link xl:href="http://dx.doi.org/10.1109/IEEESTD.2019.8766229"/>
-            </bibliosource>
-        </biblioentry>
-      <biblioentry xml:id="biblio_ISODirectives2">
-        <abbrev>ISO/IEC Directives, Part 2</abbrev>
-        <author>
-          <orgname>ISO/IEC</orgname>
-        </author>
-        <date>2021</date>
-        <edition>9.0</edition>
-        <title>Rules for the structure and drafting of International Standards</title>
-        <bibliosource>
-          <link xl:href="http://www.iso.org/sites/directives/current/part2/index.xhtml"/>
-        </bibliosource>
-      </biblioentry>
-      <biblioentry xml:id="biblio_ISO646">
-          <abbrev>ISO 646</abbrev>
-          <author>
-            <orgname>ISO</orgname>
-          </author>
-          <date>1990</date>
-          <title>Information Processing - ISO 7-bit coded character set for information interchange</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC2022">
-          <abbrev>ISO/IEC 2022</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1994</date>
-          <title>Information technology - Character code structure and extension techniques</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISO2375">
-          <abbrev>ISO 2375</abbrev>
-          <author>
-            <orgname>ISO</orgname>
-          </author>
-          <date>1986</date>
-          <title>Data Processing - Procedure for the registration of escape sequences</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC6429">
-          <abbrev>ISO/IEC 6429</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1990</date>
-          <title>Information Processing - Control functions for 7-bit and 8-bit coded character sets</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISO6523">
-          <abbrev>ISO 6523</abbrev>
-          <author>
-            <orgname>ISO</orgname>
-          </author>
-          <date>1984</date>
-          <title>Data interchange - Structures for identification of organizations</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISO7498">
-          <abbrev>ISO 7498</abbrev>
-          <author>
-            <orgname>ISO</orgname>
-          </author>
-          <date>1984</date>
-          <title>Information processing systems - Open System Interconnection - Basic Reference Model</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISO7498-4">
-          <abbrev>ISO 7498-4</abbrev>
-          <author>
-            <orgname>ISO</orgname>
-          </author>
-          <date>1989</date>
-          <title>Information processing systems - Open Systems Interconnection - Part 4: Management Framework</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISO8649">
-          <abbrev>ISO 8649</abbrev>
-          <author>
-            <orgname>ISO</orgname>
-          </author>
-          <date>1988</date>
-          <title>Information processing systems - Open Systems Interconnection - Service definition for the Association Control Service Element (ACSE)</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISO8822">
-          <abbrev>ISO 8822</abbrev>
-          <author>
-            <orgname>ISO</orgname>
-          </author>
-          <date>1988</date>
-          <title>Information processing systems - Open Systems Interconnection - Connection oriented presentation service definition</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8824">
-          <abbrev>ISO/IEC 8824</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1990</date>
-          <title>Information processing systems - Open Systems Interconnection - Specification of Abstract Syntax Notation One (ASN.1)</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859">
-            <abbrev>ISO/IEC 8859</abbrev>
-            <author>
-                <orgname>ISO/IEC</orgname>
-            </author>
-            <title>Information processing - 8-bit single-byte coded graphic character sets</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-1">
-          <abbrev>ISO/IEC 8859-1</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1987</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 1: Latin alphabet No. 1</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-2">
-          <abbrev>ISO/IEC 8859-2</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1987</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 2: Latin alphabet No. 2</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-3">
-          <abbrev>ISO/IEC 8859-3</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1988</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 3: Latin alphabet No. 3</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-4">
-          <abbrev>ISO/IEC 8859-4</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1988</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 4: Latin alphabet No. 4</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-5">
-          <abbrev>ISO/IEC 8859-5</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1988</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 5: Latin/Cyrillic alphabet</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-6">
-          <abbrev>ISO/IEC 8859-6</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1987</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 6: Latin/Arabic alphabet</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-7">
-          <abbrev>ISO/IEC 8859-7</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1987</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 7: Latin/Greek alphabet</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-8">
-          <abbrev>ISO/IEC 8859-8</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1988</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 8: Latin/Hebrew alphabet</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-9">
-          <abbrev>ISO/IEC 8859-9</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1989</date>
-          <title>Information processing - 8-bit single-byte coded graphic character sets - Part 9: Latin alphabet No. 5</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC8859-15">
-            <abbrev>ISO/IEC 8859-15</abbrev>
-            <author>
-                <orgname>ISO/IEC</orgname>
-            </author>
-            <date>1999</date>
-            <title>Information technology — 8-bit single-byte coded graphic character sets — Part 15: Latin alphabet No. 9</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC9834-1">
-          <abbrev>ISO/IEC 9834-1</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2005</date>
-          <title>Information technology - Open Systems Interconnection - Procedures for the operation of OSI Registration Authorities: General procedures and top arcs of the ASN.1 Object Identifier tree</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC9834-8">
-          <abbrev>ISO/IEC 9834-8</abbrev>
-          <author>
-           <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2014</date>
-          <title>Information technology - Open Systems Interconnection - Procedures for the operation of OSI Registration Authorities: Generation of universally unique identifiers (UUIDs) and their use in object identifiers</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC10646">
-            <abbrev>ISO/IEC 10646</abbrev>
-            <author>
-                <orgname>ISO/IEC</orgname>
-            </author>
-            <date>2020</date>
-            <title>Information Technology - Universal Coded Character Set (UCS)</title>
-            <releaseinfo>
-                <remark>ISO/IEC 10646-2020 is the same as Unicode Version 13.0, available at 
-                    <link xl:href="http://unicode.org"/>
-                </remark>
-            </releaseinfo>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC10918-1">
-          <abbrev>ISO/IEC 10918-1</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1994</date>
-          <title>JPEG Standard for digital compression and encoding of continuous-tone still images. Part 1 - Requirements and implementation guidelines</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC10918-2">
-          <abbrev>ISO/IEC 10918-2</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1995</date>
-          <title>JPEG Standard for digital compression and encoding of continuous-tone still images. Part 2 - Testing</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC10918-5">
-          <abbrev>ISO/IEC 10918-5</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2013</date>
-          <title>JPEG Standard for digital compression and encoding of continuous-tone still images. Part 5 - JPEG File Interchange Format (JFIF)</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC11172-3">
-          <abbrev>ISO/IEC 11172-3</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1993</date>
-          <title>Information technology -- Coding of moving pictures and associated audio for digital storage media at up to about 1,5 Mbit/s -- Part 3: Audio</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC13818-1">
-          <abbrev>ISO/IEC 13818-1</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2000</date>
-          <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 1: Systems</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC13818-2">
-          <abbrev>ISO/IEC 13818-2</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2000</date>
-          <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 2: Video</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC13818-3">
-          <abbrev>ISO/IEC 13818-3</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1998</date>
-          <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 3: Audio</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC13818-4">
-          <abbrev>ISO/IEC 13818-4</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1998</date>
-          <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 4: Conformance testing</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC13818-7">
-          <abbrev>ISO/IEC 13818-7</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1997</date>
-          <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 7: Advanced Audio Coding (AAC)</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC14495-1">
-          <abbrev>ISO/IEC 14495-1</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>1997</date>
-          <title>Lossless and near-lossless coding of continuous tone still images (JPEG-LS)</title>
-        </biblioentry>      
-        <biblioentry xml:id="biblio_ISOIEC14496-3">
-          <abbrev>ISO/IEC 14496-3</abbrev>
-          <author>
-           <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2009</date>
-          <title>Information technology - Coding of audio-visual objects - Part 3: Audio</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC14496-10">
-          <abbrev>ISO/IEC 14496-10</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2009</date>
-          <title>Information technology - Coding of audio-visual objects - Part 10: Advanced Video Coding</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC14496-12">
-          <abbrev>ISO/IEC 14496-12</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2003</date>
-          <title>Information technology - Coding of audio-visual objects - Part 12: ISO base media file format</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC14496-14">
-          <abbrev>ISO/IEC 14496-14</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2003</date>
-          <title>Information technology - Coding of audio-visual objects - Part 14: MP4 file format</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC15076-1">
-            <abbrev>ISO 15076-1</abbrev>
-            <author>
-                <orgname>ISO</orgname>
-            </author>
-            <date>2005</date>
-            <title>Image technology <foreignphrase xml:lang="en-GB">colour</foreignphrase> management - Architecture, profile format, and data structure</title>
-            <releaseinfo>
-                <remark>Also available as ICC.1:2004-10 (Profile version 4.2.0.0), International Color Consortium, available at <link xl:href="http://www.color.org/v4spec.xalter"/>
-                </remark>
-            </releaseinfo>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC15444-1">
-          <abbrev>ISO/IEC 15444-1</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2004</date>
-          <title>JPEG 2000 Image Coding System</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC15444-2">
-          <abbrev>ISO/IEC 15444-2</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2004</date>
-          <title>JPEG 2000 Image Coding System: Extensions</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC15444-9">
-          <abbrev>ISO/IEC 15444-9</abbrev>
-          <author>
-            <orgname>ISO/IEC</orgname>
-          </author>
-          <date>2005</date>
-          <title>Information technology - JPEG 2000 image coding system: Interactivity tools, APIs and protocols</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC15444-15">
-            <abbrev>ISO/IEC 15444-15</abbrev>
-            <author>
-                <orgname>ISO/IEC</orgname>
-            </author>
-            <date>2019</date>
-            <title>Information technology - JPEG 2000 image coding system — Part 15: High-Throughput JPEG 2000</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC18181-1">
-            <abbrev>ISO/IEC 18181-1</abbrev>
-            <author>
-                <orgname>ISO/IEC</orgname>
-            </author>
-            <date>2022</date>
-            <title>Information technology - JPEG XL Image Coding System - Part 1 Core Coding System</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ISOIEC23008-2">
-        <abbrev>ISO/IEC 23008-2</abbrev>
-        <author>
-          <orgname>ISO/IEC</orgname>
-        </author>
-        <title>Information technology - High efficiency coding and media delivery in heterogeneous environments - Part 2: High efficiency video coding</title>
-        <bibliosource>
-          <link xl:href="http://​www.iso.org/​iso/​iso_catalogue/​catalogue_tc/​catalogue_detail.htm?​csnumber=67660"/>
-        </bibliosource>
-      </biblioentry>
-      <biblioentry xml:id="biblio_ITU-T_X.667">
-        <abbrev>ITU-T X.667</abbrev>
-        <author>
-          <orgname>ITU</orgname>
-        </author>
-        <date>2012</date>
-        <title>Information technology - Procedures for the operation of object identifier registration authorities: Generation of universally unique identifiers and their use in object identifiers</title>
-        <bibliosource>
-          <link xl:href="http://www.itu.int/rec/T-REC-X.667/en"/>
-        </bibliosource>
-      </biblioentry>
-      <biblioentry xml:id="biblio_ENV_41_503">
-          <abbrev>ENV 41 503</abbrev>
-          <author>
-            <orgname>ENV</orgname>
-          </author>
-          <date>1990</date>
-          <title>Information systems interconnection - European graphic character repertoires and their coding</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_ENV_41_508">
-          <abbrev>ENV 41 508</abbrev>
-          <author>
-            <orgname>ENV</orgname>
-          </author>
-          <date>1990</date>
-          <title>Information systems interconnection - East European graphic character repertoires and their coding</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_JIS_X_0201">
-          <abbrev>JIS X 0201</abbrev>
-          <author>
-            <orgname>JIS</orgname>
-          </author>
-          <date>1976</date>
-          <title>Code for Information Interchange</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_JIS_X_0208">
-          <abbrev>JIS X 0208</abbrev>
-          <author>
-            <orgname>JIS</orgname>
-          </author>
-          <date>1990</date>
-          <title>Code for the Japanese Graphic Character set for information interchange</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_JIS_X_0212">
-          <abbrev>JIS X 0212</abbrev>
-          <author>
-            <orgname>JIS</orgname>
-          </author>
-          <date>1990</date>
-          <title>Code of the supplementary Japanese Graphic Character set for information interchange</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_KS_X_1001">
-          <abbrev>KS X 1001</abbrev>
-          <author>
-            <orgname>KS</orgname>
-          </author>
-          <date>1997</date>
-          <title>Code for Information Interchange (Hangul and Hanja)</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_RFC_1468">
-          <abbrev>RFC1468</abbrev>
-          <author>
-            <orgname>IETF</orgname>
-          </author>
-          <title>Japanese Character Encoding for Internet Messages</title>
-          <bibliosource>
-            <link xl:href="http://www.rfc-editor.org/info/rfc1468"/>
-          </bibliosource>
-        </biblioentry>
-        <biblioentry xml:id="biblio_RFC_1554">
-          <abbrev>RFC1554</abbrev>
-          <author>
-            <orgname>IETF</orgname>
-          </author>
-          <title>ISO-2022-JP-2: Multilingual Extension of ISO-2022-JP</title>
-          <bibliosource>
-            <link xl:href="http://www.rfc-editor.org/info/rfc1554"/>
-          </bibliosource>
-        </biblioentry>
-        <biblioentry xml:id="biblio_RFC_1951">
-          <abbrev>RFC1951</abbrev>
-          <author>
-            <orgname>IETF</orgname>
-          </author>
-          <title>DEFLATE Compressed Data Format Specification version 1.3</title>
-          <bibliosource>
-            <link xl:href="http://www.rfc-editor.org/info/rfc1951"/>
-          </bibliosource>
-        </biblioentry>
-      <biblioentry xml:id="biblio_RFC_3986">
-        <abbrev>RFC3986</abbrev>
-          <author>
-            <orgname>IETF</orgname>
-          </author>
-          <title>Uniform Resource Identifiers (URI) : Generic Syntax</title>
-          <bibliosource>
-            <link xl:href="http://www.rfc-editor.org/info/rfc3986"/>
-          </bibliosource>
-        </biblioentry>
-      <biblioentry xml:id="biblio_RFC_3987">
-        <abbrev>RFC3987</abbrev>
-        <author>
-          <orgname>IETF</orgname>
-        </author>
-        <title>Internationalized Resource Identifiers (IRIs)</title>
-        <bibliosource>
-          <link xl:href="http://www.rfc-editor.org/info/rfc3987"/>
-        </bibliosource>
-      </biblioentry>
-      <biblioentry xml:id="biblio_RFC_5890">
-        <abbrev>RFC5890</abbrev>
-        <author>
-          <orgname>IETF</orgname>
-        </author>
-        <title>Internationalized Domain Names for Applications (IDNA): Definitions and Document Framework</title>
-        <bibliosource>
-          <link xl:href="http://www.rfc-editor.org/info/rfc5890"/>
-        </bibliosource>
-      </biblioentry>
-      <biblioentry xml:id="biblio_RFC_5891">
-        <abbrev>RFC5891</abbrev>
-        <author>
-          <orgname>IETF</orgname>
-        </author>
-        <title>Internationalized Domain Names in Applications (IDNA): Protocol</title>
-        <bibliosource>
-          <link xl:href="http://www.rfc-editor.org/info/rfc5891"/>
-        </bibliosource>
-      </biblioentry>
-        <biblioentry xml:id="biblio_SMPTE_ST2110-10">
-            <abbrev>SMPTE ST 2110-10</abbrev>
-            <author>
-                <orgname>Society of Motion Picture and Television Engineers (SMPTE)</orgname>
-            </author>
-            <date>2017</date>
-            <title>Professional Media over IP Networks: System Timing and Definitions</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_SMPTE_ST2110-20">
-            <abbrev>SMPTE ST 2110-20</abbrev>
-            <author>
-                <orgname>Society of Motion Picture and Television Engineers (SMPTE)</orgname>
-            </author>
-            <date>2017</date>
-            <title>Professional Media over IP Networks: Uncompressed Active Video</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_SMPTE_ST2110-30">
-            <abbrev>SMPTE ST 2110-30</abbrev>
-            <author>
-                <orgname>Society of Motion Picture and Television Engineers (SMPTE)</orgname>
-            </author>
-            <date>2017</date>
-            <title>Professional Media over IP Networks: PCM Digital Audio</title>
-        </biblioentry>
-        <biblioentry xml:id="biblio_TIS_620-2533">
-            <abbrev>TIS 620-2533</abbrev>
-            <author>
-                <orgname>Thai Industrial Standards Institute</orgname>
-            </author>
-            <date>1990</date>
-            <title>Thai Characters Code for Information Interchange</title>
-            <bibliosource>
-                <link xl:href="http://www.nectec.or.th/it-standards/std620/std620.html"/>
-            </bibliosource>
-        </biblioentry>
-    </bibliography>
+        <bibliography>
+            <title/>
+            <biblioentry xml:id="biblio_ANSIHISPPMSDS">
+                <abbrev>ANSI HISPP MSDS</abbrev>
+                <author>
+                    <orgname>ANSI</orgname>
+                </author>
+                <date>1993</date>
+                <title>Healthcare Informatics Standards Planning Panel Message Standard Developers Subcommittee Proposal on Common Data Types</title>
+                <bibliosource>
+                    <link xl:href="http://www.meb.uni-bonn.de/standards/HISPP/MSDS/CommonDataType1102.ps"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ANSIX3.4">
+                <abbrev>ANSI X3.4</abbrev>
+                <author>
+                    <orgname>ANSI</orgname>
+                </author>
+                <date>1986</date>
+                <title>Coded Character Set - 7-Bit American National Standard Code for Information Interchange</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ANSIX3.9">
+                <abbrev>ANSI X3.9</abbrev>
+                <author>
+                    <orgname>ANSI</orgname>
+                </author>
+                <date>1978</date>
+                <title>Programming Language FORTRAN</title>
+                <bibliosource>
+                    <link xl:href="http://www.fortran.com/F77_std/rjcnf-0.html"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ASTM_E-1238-91">
+                <abbrev>ASTM E-1238-91</abbrev>
+                <author>
+                    <orgname>ASTM</orgname>
+                </author>
+                <date>1991</date>
+                <title>Standard Specification for Transferring Clinical Observations Between Independent Computer Systems; Draft Revision 4.2.1</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_BDRWP_2.B">
+                <abbrev>BDRWP 2.B</abbrev>
+                <author>
+                    <orgname>Blu-ray Disc™ Association</orgname>
+                </author>
+                <date>March 2005</date>
+                <title>White Paper Blu-ray Disc™ Format 2.B Audio Visual Application Format Specifications for BD-ROM</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ECMA_TR-098">
+                <abbrev>ECMA TR-098</abbrev>
+                <author>
+                    <orgname>European Computer Manufacturers Association</orgname>
+                </author>
+                <date>2009</date>
+                <title>JPEG File Interchange Format (JFIF)</title>
+                <bibliosource>
+                    <link xl:href="http://www.ecma-international.org/publications/techreports/E-TR-098.htm"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ETSI_TS_102_366">
+                <abbrev>ETSI TS 102 366</abbrev>
+                <author>
+                    <orgname>ETSI</orgname>
+                </author>
+                <date>Feb. 2005</date>
+                <title>Audio Compression (AC-3, Enhanced AC-3) Standard</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_GBK">
+                <abbrev>GBK</abbrev>
+                <author>
+                    <orgname>China National Information Technology Standardization Technical Committee</orgname>
+                </author>
+                <date>1995</date>
+                <title>Chinese Internal Code Extension Specification</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_GB2312">
+                <abbrev>GB 2312</abbrev>
+                <author>
+                    <orgname>National Standard Administration of China</orgname>
+                </author>
+                <date>1981</date>
+                <title>GB/T 2312 Simplified Chinese Characters Coding Specification</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_GB18030">
+                <abbrev>GB 18030</abbrev>
+                <author>
+                    <orgname>Standards Administration of China</orgname>
+                </author>
+                <title>Information Technology - Chinese Coded character set</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_IEEE754">
+                <abbrev>IEEE 754</abbrev>
+                <author>
+                    <orgname>IEEE</orgname>
+                </author>
+                <date>2019</date>
+                <title>IEEE Standard for Floating Point Arithmetic</title>
+                <bibliosource>
+                    <link xl:href="http://dx.doi.org/10.1109/IEEESTD.2019.8766229"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISODirectives2">
+                <abbrev>ISO/IEC Directives, Part 2</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2021</date>
+                <edition>9.0</edition>
+                <title>Rules for the structure and drafting of International Standards</title>
+                <bibliosource>
+                    <link xl:href="http://www.iso.org/sites/directives/current/part2/index.xhtml"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISO646">
+                <abbrev>ISO 646</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1990</date>
+                <title>Information Processing - ISO 7-bit coded character set for information interchange</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC2022">
+                <abbrev>ISO/IEC 2022</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1994</date>
+                <title>Information technology - Character code structure and extension techniques</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISO2375">
+                <abbrev>ISO 2375</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1986</date>
+                <title>Data Processing - Procedure for the registration of escape sequences</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC6429">
+                <abbrev>ISO/IEC 6429</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1990</date>
+                <title>Information Processing - Control functions for 7-bit and 8-bit coded character sets</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISO6523">
+                <abbrev>ISO 6523</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1984</date>
+                <title>Data interchange - Structures for identification of organizations</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISO7498">
+                <abbrev>ISO 7498</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1984</date>
+                <title>Information processing systems - Open System Interconnection - Basic Reference Model</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISO7498-4">
+                <abbrev>ISO 7498-4</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1989</date>
+                <title>Information processing systems - Open Systems Interconnection - Part 4: Management Framework</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISO8649">
+                <abbrev>ISO 8649</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1988</date>
+                <title>Information processing systems - Open Systems Interconnection - Service definition for the Association Control Service Element (ACSE)</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISO8822">
+                <abbrev>ISO 8822</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1988</date>
+                <title>Information processing systems - Open Systems Interconnection - Connection oriented presentation service definition</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8824">
+                <abbrev>ISO/IEC 8824</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1990</date>
+                <title>Information processing systems - Open Systems Interconnection - Specification of Abstract Syntax Notation One (ASN.1)</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859">
+                <abbrev>ISO/IEC 8859</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <title>Information processing - 8-bit single-byte coded graphic character sets</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-1">
+                <abbrev>ISO/IEC 8859-1</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1987</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 1: Latin alphabet No. 1</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-2">
+                <abbrev>ISO/IEC 8859-2</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1987</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 2: Latin alphabet No. 2</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-3">
+                <abbrev>ISO/IEC 8859-3</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1988</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 3: Latin alphabet No. 3</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-4">
+                <abbrev>ISO/IEC 8859-4</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1988</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 4: Latin alphabet No. 4</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-5">
+                <abbrev>ISO/IEC 8859-5</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1988</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 5: Latin/Cyrillic alphabet</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-6">
+                <abbrev>ISO/IEC 8859-6</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1987</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 6: Latin/Arabic alphabet</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-7">
+                <abbrev>ISO/IEC 8859-7</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1987</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 7: Latin/Greek alphabet</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-8">
+                <abbrev>ISO/IEC 8859-8</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1988</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 8: Latin/Hebrew alphabet</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-9">
+                <abbrev>ISO/IEC 8859-9</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1989</date>
+                <title>Information processing - 8-bit single-byte coded graphic character sets - Part 9: Latin alphabet No. 5</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC8859-15">
+                <abbrev>ISO/IEC 8859-15</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1999</date>
+                <title>Information technology — 8-bit single-byte coded graphic character sets — Part 15: Latin alphabet No. 9</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC9834-1">
+                <abbrev>ISO/IEC 9834-1</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2005</date>
+                <title>Information technology - Open Systems Interconnection - Procedures for the operation of OSI Registration Authorities: General procedures and top arcs of the ASN.1 Object Identifier tree</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC9834-8">
+                <abbrev>ISO/IEC 9834-8</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2014</date>
+                <title>Information technology - Open Systems Interconnection - Procedures for the operation of OSI Registration Authorities: Generation of universally unique identifiers (UUIDs) and their use in object identifiers</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC10646">
+                <abbrev>ISO/IEC 10646</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2020</date>
+                <title>Information Technology - Universal Coded Character Set (UCS)</title>
+                <releaseinfo>
+                    <remark>ISO/IEC 10646-2020 is the same as Unicode Version 13.0, available at <link xl:href="http://unicode.org"/>
+                    </remark>
+                </releaseinfo>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC10918-1">
+                <abbrev>ISO/IEC 10918-1</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1994</date>
+                <title>JPEG Standard for digital compression and encoding of continuous-tone still images. Part 1 - Requirements and implementation guidelines</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC10918-2">
+                <abbrev>ISO/IEC 10918-2</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1995</date>
+                <title>JPEG Standard for digital compression and encoding of continuous-tone still images. Part 2 - Testing</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC10918-5">
+                <abbrev>ISO/IEC 10918-5</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2013</date>
+                <title>JPEG Standard for digital compression and encoding of continuous-tone still images. Part 5 - JPEG File Interchange Format (JFIF)</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC11172-3">
+                <abbrev>ISO/IEC 11172-3</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1993</date>
+                <title>Information technology -- Coding of moving pictures and associated audio for digital storage media at up to about 1,5 Mbit/s -- Part 3: Audio</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC13818-1">
+                <abbrev>ISO/IEC 13818-1</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2000</date>
+                <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 1: Systems</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC13818-2">
+                <abbrev>ISO/IEC 13818-2</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2000</date>
+                <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 2: Video</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC13818-3">
+                <abbrev>ISO/IEC 13818-3</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1998</date>
+                <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 3: Audio</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC13818-4">
+                <abbrev>ISO/IEC 13818-4</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1998</date>
+                <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 4: Conformance testing</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC13818-7">
+                <abbrev>ISO/IEC 13818-7</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1997</date>
+                <title>Information technology -- Generic coding of moving pictures and associated audio information - Part 7: Advanced Audio Coding (AAC)</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC14495-1">
+                <abbrev>ISO/IEC 14495-1</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>1997</date>
+                <title>Lossless and near-lossless coding of continuous tone still images (JPEG-LS)</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC14496-3">
+                <abbrev>ISO/IEC 14496-3</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2009</date>
+                <title>Information technology - Coding of audio-visual objects - Part 3: Audio</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC14496-10">
+                <abbrev>ISO/IEC 14496-10</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2009</date>
+                <title>Information technology - Coding of audio-visual objects - Part 10: Advanced Video Coding</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC14496-12">
+                <abbrev>ISO/IEC 14496-12</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2003</date>
+                <title>Information technology - Coding of audio-visual objects - Part 12: ISO base media file format</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC14496-14">
+                <abbrev>ISO/IEC 14496-14</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2003</date>
+                <title>Information technology - Coding of audio-visual objects - Part 14: MP4 file format</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC15076-1">
+                <abbrev>ISO 15076-1</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>2005</date>
+                <title>Image technology <foreignphrase xml:lang="en-GB">colour</foreignphrase> management - Architecture, profile format, and data structure</title>
+                <releaseinfo>
+                    <remark>Also available as ICC.1:2004-10 (Profile version 4.2.0.0), International Color Consortium, available at <link xl:href="http://www.color.org/v4spec.xalter"/>
+                    </remark>
+                </releaseinfo>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC15444-1">
+                <abbrev>ISO/IEC 15444-1</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2004</date>
+                <title>JPEG 2000 Image Coding System</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC15444-2">
+                <abbrev>ISO/IEC 15444-2</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2004</date>
+                <title>JPEG 2000 Image Coding System: Extensions</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC15444-9">
+                <abbrev>ISO/IEC 15444-9</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2005</date>
+                <title>Information technology - JPEG 2000 image coding system: Interactivity tools, APIs and protocols</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC15444-15">
+                <abbrev>ISO/IEC 15444-15</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2019</date>
+                <title>Information technology - JPEG 2000 image coding system — Part 15: High-Throughput JPEG 2000</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC18181-1">
+                <abbrev>ISO/IEC 18181-1</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <date>2022</date>
+                <title>Information technology - JPEG XL Image Coding System - Part 1 Core Coding System</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIEC23008-2">
+                <abbrev>ISO/IEC 23008-2</abbrev>
+                <author>
+                    <orgname>ISO/IEC</orgname>
+                </author>
+                <title>Information technology - High efficiency coding and media delivery in heterogeneous environments - Part 2: High efficiency video coding</title>
+                <bibliosource>
+                    <link xl:href="http://​www.iso.org/​iso/​iso_catalogue/​catalogue_tc/​catalogue_detail.htm?​csnumber=67660"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIR1">
+                <abbrev>ISO IR 1</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1975</date>
+                <title>Registration – The set of control characters of the ISO 646</title>
+                <bibliosource>
+                    <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/001.pdf"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIR6">
+                <abbrev>ISO IR 6</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1975</date>
+                <title>Registration - ISO 646, USA Version X3.4 - 1968</title>
+                <bibliosource>
+                    <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/006.pdf"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIR58">
+                <abbrev>ISO IR 58</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1980</date>
+                <title>Registration - Chinese Character Set Chinese Standard GB 2312-80</title>
+                <bibliosource>
+                    <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/058.pdf"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIR87">
+                <abbrev>ISO IR 87</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1984</date>
+                <title>Registration - Japanese Character Set JIS C 6226-1983</title>
+                <bibliosource>
+                    <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/087.pdf"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ISOIR149">
+                <abbrev>ISO IR 149</abbrev>
+                <author>
+                    <orgname>ISO</orgname>
+                </author>
+                <date>1988</date>
+                <title>Registration - Korean Graphic Character Set, Korean Standard KSC 5601-1987</title>
+                <bibliosource>
+                    <link xl:href="http://standards.iso.org/iso-iec/tr/2375/ed-1/en/149.pdf"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ITU-T_X.667">
+                <abbrev>ITU-T X.667</abbrev>
+                <author>
+                    <orgname>ITU</orgname>
+                </author>
+                <date>2012</date>
+                <title>Information technology - Procedures for the operation of object identifier registration authorities: Generation of universally unique identifiers and their use in object identifiers</title>
+                <bibliosource>
+                    <link xl:href="http://www.itu.int/rec/T-REC-X.667/en"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ENV_41_503">
+                <abbrev>ENV 41 503</abbrev>
+                <author>
+                    <orgname>ENV</orgname>
+                </author>
+                <date>1990</date>
+                <title>Information systems interconnection - European graphic character repertoires and their coding</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_ENV_41_508">
+                <abbrev>ENV 41 508</abbrev>
+                <author>
+                    <orgname>ENV</orgname>
+                </author>
+                <date>1990</date>
+                <title>Information systems interconnection - East European graphic character repertoires and their coding</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_JIS_X_0201">
+                <abbrev>JIS X 0201</abbrev>
+                <author>
+                    <orgname>JIS</orgname>
+                </author>
+                <date>1976</date>
+                <title>Code for Information Interchange</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_JIS_X_0208">
+                <abbrev>JIS X 0208</abbrev>
+                <author>
+                    <orgname>JIS</orgname>
+                </author>
+                <date>1990</date>
+                <title>Code for the Japanese Graphic Character set for information interchange</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_JIS_X_0212">
+                <abbrev>JIS X 0212</abbrev>
+                <author>
+                    <orgname>JIS</orgname>
+                </author>
+                <date>1990</date>
+                <title>Code of the supplementary Japanese Graphic Character set for information interchange</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_KS_X_1001">
+                <abbrev>KS X 1001</abbrev>
+                <author>
+                    <orgname>KS</orgname>
+                </author>
+                <date>1997</date>
+                <title>Code for Information Interchange (Hangul and Hanja)</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_RFC_1468">
+                <abbrev>RFC1468</abbrev>
+                <author>
+                    <orgname>IETF</orgname>
+                </author>
+                <title>Japanese Character Encoding for Internet Messages</title>
+                <bibliosource>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc1468"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_RFC_1554">
+                <abbrev>RFC1554</abbrev>
+                <author>
+                    <orgname>IETF</orgname>
+                </author>
+                <title>ISO-2022-JP-2: Multilingual Extension of ISO-2022-JP</title>
+                <bibliosource>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc1554"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_RFC_1951">
+                <abbrev>RFC1951</abbrev>
+                <author>
+                    <orgname>IETF</orgname>
+                </author>
+                <title>DEFLATE Compressed Data Format Specification version 1.3</title>
+                <bibliosource>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc1951"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_RFC_3986">
+                <abbrev>RFC3986</abbrev>
+                <author>
+                    <orgname>IETF</orgname>
+                </author>
+                <title>Uniform Resource Identifiers (URI) : Generic Syntax</title>
+                <bibliosource>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc3986"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_RFC_3987">
+                <abbrev>RFC3987</abbrev>
+                <author>
+                    <orgname>IETF</orgname>
+                </author>
+                <title>Internationalized Resource Identifiers (IRIs)</title>
+                <bibliosource>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc3987"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_RFC_5890">
+                <abbrev>RFC5890</abbrev>
+                <author>
+                    <orgname>IETF</orgname>
+                </author>
+                <title>Internationalized Domain Names for Applications (IDNA): Definitions and Document Framework</title>
+                <bibliosource>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc5890"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_RFC_5891">
+                <abbrev>RFC5891</abbrev>
+                <author>
+                    <orgname>IETF</orgname>
+                </author>
+                <title>Internationalized Domain Names in Applications (IDNA): Protocol</title>
+                <bibliosource>
+                    <link xl:href="http://www.rfc-editor.org/info/rfc5891"/>
+                </bibliosource>
+            </biblioentry>
+            <biblioentry xml:id="biblio_SMPTE_ST2110-10">
+                <abbrev>SMPTE ST 2110-10</abbrev>
+                <author>
+                    <orgname>Society of Motion Picture and Television Engineers (SMPTE)</orgname>
+                </author>
+                <date>2017</date>
+                <title>Professional Media over IP Networks: System Timing and Definitions</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_SMPTE_ST2110-20">
+                <abbrev>SMPTE ST 2110-20</abbrev>
+                <author>
+                    <orgname>Society of Motion Picture and Television Engineers (SMPTE)</orgname>
+                </author>
+                <date>2017</date>
+                <title>Professional Media over IP Networks: Uncompressed Active Video</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_SMPTE_ST2110-30">
+                <abbrev>SMPTE ST 2110-30</abbrev>
+                <author>
+                    <orgname>Society of Motion Picture and Television Engineers (SMPTE)</orgname>
+                </author>
+                <date>2017</date>
+                <title>Professional Media over IP Networks: PCM Digital Audio</title>
+            </biblioentry>
+            <biblioentry xml:id="biblio_TIS_620-2533">
+                <abbrev>TIS 620-2533</abbrev>
+                <author>
+                    <orgname>Thai Industrial Standards Institute</orgname>
+                </author>
+                <date>1990</date>
+                <title>Thai Characters Code for Information Interchange</title>
+                <bibliosource>
+                    <link xl:href="http://www.nectec.or.th/it-standards/std620/std620.html"/>
+                </bibliosource>
+            </biblioentry>
+        </bibliography>
   </chapter>
     <chapter label="3" status="1" xml:id="chapter_3">
         <title>Definitions</title>
@@ -992,7 +1046,7 @@
                 <glossentry xml:id="glossentry_DefaultCharacterRepertoire" xreflabel="Default Character Repertoire">
                     <glossterm>Default Character Repertoire</glossterm>
                     <glossdef>
-                        <para xml:id="para_f1b1ec3f-054d-4994-8b9e-5b0ee94d6177">The Basic G0 Set of the International Reference Version of <xref linkend="biblio_ISO646"/> (ISO-IR 6) used as the default repertoire for character strings in DICOM.</para>
+                        <para xml:id="para_f1b1ec3f-054d-4994-8b9e-5b0ee94d6177">The Basic G0 Set of the International Reference Version of <xref linkend="biblio_ISO646"/> (ISO-IR 6) used as the default Character Repertoire for character strings in DICOM.</para>
                     </glossdef>
                 </glossentry>
                 <glossentry xml:id="glossentry_DefinedTerm" xreflabel="Defined Term">
@@ -1451,8 +1505,15 @@
     <para xml:id="para_351a7bfe-e22e-43ab-a186-05dc7dc8e2b3">Throughout this Part, as well as other parts of the DICOM Standard, Tags are used to identify both specific Attributes and their corresponding Data Elements.</para>
     <section label="6.1" status="2" xml:id="sect_6.1">
       <title>Support of Character Repertoires</title>
-      <para xml:id="para_3cd1f8d9-034d-4df6-874d-177034e29bcc">Values that are text or character strings can be composed of Graphic and Control Characters. The Graphic Character set, independent of its encoding, is referred to as a Character Repertoire. Depending on the native language context in which Application Entities wish to exchange data using the DICOM Standard, different Character Repertoires will be used. The Character Repertoires supported by DICOM are:</para>
+      <para xml:id="para_3cd1f8d9-034d-4df6-874d-177034e29bcc">Values that are text or character strings can be composed of Graphic and Control Characters.
+          The Graphic Character set, independent of its encoding, is referred to as a Character Repertoire.
+          Depending on the native language context in which Application Entities wish to exchange data using the DICOM Standard, different Character Repertoires will be used.
+          The Character Repertoires supported by DICOM are:</para>
       <itemizedlist>
+          <listitem>
+              <para xml:id="para_aaa06776-336f-4ec6-adaf-000a26e2067d">
+<xref linkend="biblio_ISO646"/> 7-bit code character set</para>
+          </listitem>
         <listitem>
             <para xml:id="para_134d93aa-8d26-448f-990f-49f047e59e62">
 <xref linkend="biblio_ISOIEC8859"/> 8-bit single-byte coded graphic character sets</para>
@@ -1544,10 +1605,12 @@
       </section>
       <section label="6.1.2" status="3" xml:id="sect_6.1.2">
         <title>Graphic Characters</title>
-        <para xml:id="para_564ceec1-4c3a-42dd-aadc-32facd03a211">A Character Repertoire, or character set, is a collection of Graphic Characters specified independently of their encoding.</para>
+        <para xml:id="para_564ceec1-4c3a-42dd-aadc-32facd03a211">A Character Repertoire, or character set, is a defined collection of Graphic Characters.
+            It specifies the characters that may be used, independently of the encoding used to represent them.</para>
         <section label="6.1.2.1" status="4" xml:id="sect_6.1.2.1">
           <title>Default Character Repertoire</title>
-          <para xml:id="para_ec110671-7166-421a-ac69-5f470dde14bb">The default repertoire for character strings in DICOM shall be the Basic G0 Set of the International Reference Version of <xref linkend="biblio_ISO646"/> (ISO-IR 6). See <xref linkend="chapter_E" xrefstyle="template:Annex %n"/> for a table of the DICOM default repertoire and its encoding.</para>
+          <para xml:id="para_ec110671-7166-421a-ac69-5f470dde14bb">The Default Character Repertoire for character strings in DICOM shall be the Basic G0 Set of the International Reference Version of <xref linkend="biblio_ISO646"/> (ISO-IR 6).
+              See <xref linkend="chapter_E" xrefstyle="template:Annex %n"/> for a table of the DICOM Default Character Repertoire and Permissible Control Characters.</para>
           <note>
             <para xml:id="para_33641363-f31e-40ef-ac59-99c9caa222bd">This Basic G0 Set is identical with the common character set of <xref linkend="biblio_ISOIEC8859"/>.</para>
           </note>
@@ -1572,7 +1635,7 @@
         </section>
         <section label="6.1.2.3" status="4" xml:id="sect_6.1.2.3">
           <title>Encoding of Character Repertoires</title>
-          <para xml:id="para_c113f89f-d9e3-414d-a25f-0cabf019722e">The 7-bit Default Character Repertoire can be replaced for use in Value Representations SH, LO, ST, LT, PN, UC and UT with one of the single-byte codes defined in <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>.</para>
+            <para xml:id="para_c113f89f-d9e3-414d-a25f-0cabf019722e">The 7-bit Default Character Repertoire can be replaced for use in Value Representations SH, LO, ST, LT, PN, UC and UT with one of the Single-Byte Character Sets defined in <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>.</para>
           <note>
             <para xml:id="para_663f1d83-3f68-45bd-9c3b-e42a6a41b2ef">This replacement character repertoire does not apply to other textual Value Representations (AE and CS).</para>
           </note>
@@ -1733,7 +1796,17 @@
                     <para xml:id="para_cf09abd2-5f20-4bc4-96ed-b56b0d5466be">Implementation level: <xref linkend="biblio_ISOIEC2022"/> Level 1 - Elementary 7-bit code (code-level identifier 1)</para>
                   </listitem>
                   <listitem>
-                    <para xml:id="para_fa92bfb9-cdfb-4ba7-9f90-56f830a3316a">Initial designation: ISO-IR 6 (ASCII) as G0.</para>
+                      <para xml:id="para_fa92bfb9-cdfb-4ba7-9f90-56f830a3316a">Initial designation:</para>
+                      <itemizedlist>
+                          <listitem>
+                              <para xml:id="para_f0c626ca-12e3-43af-826d-eff2a7cbab34">
+<xref linkend="biblio_ISOIR6"/> (ASCII) as G0.</para>
+                          </listitem>
+                          <listitem>
+                              <para xml:id="para_60a0f99a-e01e-48ea-b718-c0cf33d65790">
+<xref linkend="biblio_ISOIR1"/> (C0 set from <xref linkend="biblio_ISO646"/>) as C0.</para>
+                          </listitem>
+                      </itemizedlist>
                   </listitem>
                   <listitem>
                     <para xml:id="para_afd591c2-c7a7-4862-b027-308d8fc09277">Code Extension shall not be used.</para>
@@ -1750,7 +1823,16 @@
                     <para xml:id="para_3c0db8d8-7b17-4917-9524-e85bcc5fe53e">Implementation level: <xref linkend="biblio_ISOIEC2022"/> Level 1 - Elementary 8-bit code (code-level identifier 11)</para>
                   </listitem>
                   <listitem>
-                      <para xml:id="para_c1548bb1-f1f2-410d-b072-07a2fe403589">Initial designation: One of the <xref linkend="biblio_ISOIEC8859"/> defined character sets, the 8-bit code table <xref linkend="biblio_TIS_620-2533"/>, or the 8-bit code table of <xref linkend="biblio_JIS_X_0201"/> specified by Value 1 of Specific Character Set (0008,0005), as G0 and G1.</para>
+                      <para xml:id="para_c1548bb1-f1f2-410d-b072-07a2fe403589">Initial designation:</para>
+                      <itemizedlist>
+                          <listitem>
+                              <para xml:id="para_914143fc-d833-4113-9f77-36cdb2a1e1d3">One of the <xref linkend="biblio_ISOIEC8859"/> defined character sets, the 8-bit code table <xref linkend="biblio_TIS_620-2533"/>, or the 8-bit code table of <xref linkend="biblio_JIS_X_0201"/> specified by Value 1 of Specific Character Set (0008,0005), as G0 and G1.</para>
+                          </listitem>
+                          <listitem>
+                              <para xml:id="para_ff17cac8-af14-4e04-a156-ce89021f215c">
+<xref linkend="biblio_ISOIR1"/> (C0 set from <xref linkend="biblio_ISO646"/>) as C0.</para>
+                          </listitem>
+                      </itemizedlist>
                   </listitem>
                   <listitem>
                     <para xml:id="para_822cd316-9195-4cfb-8255-827404458f9e">Code Extension shall not be used.</para>
@@ -1767,7 +1849,17 @@
                     <para xml:id="para_0a9ef5c0-16ee-41e6-8fde-d65b9cd68688">Implementation level: <xref linkend="biblio_ISOIEC2022"/> Level 4 - Redesignation of Graphic Character Sets within a Code (code-level identifier 14)</para>
                   </listitem>
                   <listitem>
-                      <para xml:id="para_e33bc74a-a7a4-4c86-98ef-9de3ce442887">Initial designation: One of the <xref linkend="biblio_ISOIEC8859"/> defined character sets, the 8-bit code table <xref linkend="biblio_TIS_620-2533"/>, or the 8-bit code table of <xref linkend="biblio_JIS_X_0201"/> specified by Value 1 of Specific Character Set (0008,0005), as G0 and G1. If Value 1 of Specific Character Set (0008,0005) is empty, ISO-IR 6 (ASCII) is assumed as G0, and G1 is undefined.</para>
+                      <para xml:id="para_e33bc74a-a7a4-4c86-98ef-9de3ce442887">Initial designation:</para>
+                      <itemizedlist>
+                          <listitem>
+                              <para xml:id="para_b566e092-9725-42ac-92a9-c83686a5d2c6">One of the <xref linkend="biblio_ISOIEC8859"/> defined character sets, the 8-bit code table <xref linkend="biblio_TIS_620-2533"/>, or the 8-bit code table of <xref linkend="biblio_JIS_X_0201"/> specified by Value 1 of Specific Character Set (0008,0005), as G0 and G1.
+                                  If Value 1 of Specific Character Set (0008,0005) is empty, <xref linkend="biblio_ISOIR6"/> (ASCII) is assumed as G0, and G1 is undefined.</para>
+                          </listitem>
+                          <listitem>
+                              <para xml:id="para_5c9a7ba3-304e-4c10-9002-fd14262b65fc">
+<xref linkend="biblio_ISOIR1"/> (C0 set from <xref linkend="biblio_ISO646"/>) as C0.</para>
+                          </listitem>
+                      </itemizedlist>
                   </listitem>
                   <listitem>
                     <para xml:id="para_20fa16a2-c2cd-416a-8aa4-a55dbdde65dc">All character sets specified in the various Values of Attribute Specific Character Set (0008,0005), including Value 1, may participate in Code Extension.</para>
@@ -1887,6 +1979,12 @@
             <listitem>
                 <para xml:id="para_e2a0259b-1610-4fbb-b3d2-58d83671c11c">In previous editions of the Standard (see <link xl:href="http://dicom.nema.org/MEDICAL/Dicom/2015a/output/pdf/part05.pdf">PS3.5-2015a</link>), the TAB character was not listed as a Control Character.</para>
             </listitem>
+              <listitem>
+                  <para xml:id="para_aea678da-6b4b-4964-b177-e5441b3baa02">Control Characters are not part of the Default Character Repertoire defined in <xref linkend="sect_6.1.2.1" xrefstyle="select: label"/>,
+                      because a Character Repertoire contains only Graphic Characters.
+                      The DICOM Default Character Repertoire is the Basic G0 Set of <xref linkend="biblio_ISO646"/>/<xref linkend="biblio_ISOIR6"/>.
+                      Their permitted use in text strings is specified by the applicable Value Representation.</para>
+              </listitem>
           </orderedlist>
         </note>
       </section>
@@ -5137,57 +5235,127 @@
                     </orderedlist>
                 </note>
                 <para xml:id="para_6572622d-e549-4279-9ff6-b1c29e90d98c">The Value of Planar Configuration (0028,0006) is irrelevant since the manner of encoding components is specified in the MPEG2 Main Profile / Main Level standard, hence it shall be set to 0.</para>
-                <para xml:id="para_c52e14b1-3f92-476c-be1f-21528a35ce09">In summary:</para>
-                <itemizedlist>
-                    <listitem>
-                        <para xml:id="para_08e7f576-d52b-48c5-8b1c-b98d0f33a040">Samples per Pixel (0028,0002) shall be 3</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_d4dfb074-7f84-49c0-a087-e6076c3985f5">Photometric Interpretation (0028,0004) shall be YBR_PARTIAL_420</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_d9d8a93a-8456-4796-9b59-4fd175d26ef6">Bits Allocated (0028,0100) shall be 8</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_f84dcdf0-217a-4004-bb83-eeffd64aa049">Bits Stored (0028,0101) shall be 8</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_5d0902d5-9c2d-4a80-8131-a35062b83e92">High Bit (0028,0102) shall be 7</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_89c83e3d-a690-412a-8525-d485f6d3254f">Pixel Representation (0028,0103) shall be 0</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_79bedcd7-f3d4-43a8-97df-ce86d89600e9">Planar Configuration (0028,0006) shall be 0</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_9af789da-aa17-43e7-91c3-2a122dd06ad3">Rows (0028,0010), Columns (0028,0011), Cine Rate (0018,0040) and Frame Time (0018,1063) or Frame Time Vector (0018,1065) shall be consistent with the limitations of Main Profile / Main Level, as specified in <xref linkend="table_8-1" xrefstyle="select: label"/>.</para>
-                    </listitem>
-                </itemizedlist>
+                <para xml:id="para_c52e14b1-3f92-476c-be1f-21528a35ce09">The DICOM Attributes shall have the Values defined in <xref linkend="table_8.2.5-1" xrefstyle="select: label"/>.</para>
+                <table frame="box" label="8.2.5-1" rules="all" xml:id="table_8.2.5-1">
+                    <caption>MPEG2 Main Profile / Main Level Attribute Values for Single and Multi-component</caption>
+                    <thead>
+                        <tr valign="top">
+                            <th align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_aa7a3ce5-42be-429c-8568-2544ccda0593">Attribute</para>
+                            </th>
+                            <th align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_65fe7507-17f6-4c50-b6a4-1dd194adc9f2">Multi-component</para>
+                            </th>
+                            <th align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_1d56851d-9514-4954-85d0-8d67cc6c4b52">Single Component</para>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_08e7f576-d52b-48c5-8b1c-b98d0f33a040">Samples per Pixel (0028,0002)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_206adea2-547e-4951-a4ec-86aded3c65ea">3</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_a8792a8c-1ea7-4f02-957b-131b94375dda">1</para>
+                            </td>
+                        </tr>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_d4dfb074-7f84-49c0-a087-e6076c3985f5">Photometric Interpretation (0028,0004)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_6778f291-9a55-4b60-8add-f8605f8530a4">YBR_PARTIAL_420</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_bf1bef3e-7b08-410b-b08b-305914ce7883">MONOCHROME2</para>
+                            </td>
+                        </tr>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_d9d8a93a-8456-4796-9b59-4fd175d26ef6">Bits Allocated (0028,0100)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_0098d57c-7809-4f70-8e42-90238385f07f">8</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_41e730b6-04fc-4f95-802d-9490ecdc1712">8</para>
+                            </td>
+                        </tr>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_f84dcdf0-217a-4004-bb83-eeffd64aa049">Bits Stored (0028,0101)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_750bb027-892e-4649-a993-7a12d63c21a8">8</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_900f3eca-32c7-45e4-8a8e-2a8fa2f6fc67">8</para>
+                            </td>
+                        </tr>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_5d0902d5-9c2d-4a80-8131-a35062b83e92">High Bit (0028,0102)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_55ccf5b0-4ab1-47a6-97c4-d48b84e5f877">7</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_54638ace-323e-4756-a688-179448f94376">7</para>
+                            </td>
+                        </tr>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_89c83e3d-a690-412a-8525-d485f6d3254f">Pixel Representation (0028,0103)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_ea04b5e5-b594-4fbb-9374-d02f41252744">0</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_9eaff709-2f3b-4037-b1c0-726855befd13">0</para>
+                            </td>
+                        </tr>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_79bedcd7-f3d4-43a8-97df-ce86d89600e9">Planar Configuration (0028,0006)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_e0f47a04-9cd6-4a31-9ab4-6fb5db036c4c">0</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_eb054996-71e2-4134-8f19-8b2060a01adb">absent</para>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <para xml:id="para_9af789da-aa17-43e7-91c3-2a122dd06ad3">Rows (0028,0010), Columns (0028,0011), Cine Rate (0018,0040) and Frame Time (0018,1063) or Frame Time Vector (0018,1065) shall be consistent with the limitations of Main Profile / Main Level, as specified in <xref linkend="table_8-1" xrefstyle="select: label"/>.</para>
                 <table frame="box" label="8-1" rules="all" xml:id="table_8-1">
                     <caption>MPEG2 Main Profile / Main Level Image Transfer Syntax Rows and Columns Attributes</caption>
                     <thead>
                         <tr valign="top">
-                            <td align="center" colspan="1" rowspan="1">
+                            <th align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_1ef0cebb-2fa0-4896-91db-5cb0bf7c80c8">Video Type</para>
-                            </td>
-                            <td align="center" colspan="1" rowspan="1">
+                            </th>
+                            <th align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_f24b2066-5570-4e98-82ed-c4d32adc6dad">Spatial resolution</para>
-                            </td>
-                            <td align="center" colspan="1" rowspan="1">
+                            </th>
+                            <th align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_4a2c3f2b-8156-4483-a112-3ee86967503c">Frame Rate</para>
                                 <para xml:id="para_e1ce6a70-efb8-4795-96ae-a0e246c36ad5">(see Note 4)</para>
-                            </td>
-                            <td align="center" colspan="1" rowspan="1">
+                            </th>
+                            <th align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_17461efb-7aa4-4328-90c2-a05bc6801867">Frame Time</para>
                                 <para xml:id="para_f5f0393e-8e66-4429-b8bc-8836cdb6110d">(see Note 5)</para>
-                            </td>
-                            <td align="center" colspan="1" rowspan="1">
+                            </th>
+                            <th align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_91087dc1-b91f-4af0-9583-8e7ce7063ec6">Maximum Rows</para>
-                            </td>
-                            <td align="center" colspan="1" rowspan="1">
+                            </th>
+                            <th align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_b671efea-8e62-4fdd-b3bd-c079d4b2662a">Maximum Columns</para>
-                            </td>
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
@@ -5306,35 +5474,13 @@
                     <para xml:id="para_49d5c0fa-e261-4974-8d53-d8428ad857b0">These requirements are specified in terms of consistency with what is encapsulated, rather than in terms of the uncompressed Pixel Data from which the compressed data stream may have been derived.</para>
                 </note>
                 <para xml:id="para_550767c3-9efa-4014-be77-38e3779c1b6b">When decompressing, should the characteristics explicitly specified in the compressed data stream be inconsistent with those specified in the DICOM Data Elements, those explicitly specified in the compressed data stream should be used to control the decompression. The DICOM Data Elements, if inconsistent, can be regarded as suggestions as to the form in which an uncompressed Data Set might be encoded, subject to the general and IOD-specific rules for uncompressed Photometric Interpretation and Planar Configuration, which may require that decompressed data be converted to one of the permitted forms.</para>
+                <para xml:id="para_3ce1f0ee-59c3-4b9f-b0c5-6319d00fe6b3">The MPEG2 Main Profile / High Level bit stream specifies whether or not a reversible or irreversible multi-component (color) transformation, if any, has been applied. If no multi-component transformation has been applied, then the components shall correspond to those specified by the DICOM Attribute Photometric Interpretation (0028,0004). MPEG2 Main Profile / High Level applies an irreversible multi-component transformation, so DICOM Attribute Photometric Interpretation (0028,0004) shall be YBR_PARTIAL_420 in the case of multi-component data, and MONOCHROME2 in the case of single component data (even though the MPEG2 bit stream itself is always encoded as three components, one luminance and two chrominance).</para>
                 <note>
                     <para xml:id="para_893ba67a-05cf-46bd-ad44-72ec2989f1e3">If MPEG2 Compressed Pixel Data is decompressed and re-encoded in Native (uncompressed) form, then the Data Elements that are related to the Pixel Data encoding are updated accordingly. If color components are converted from YBR_PARTIAL_420 to RGB during decompression and Native re-encoding, the Photometric Interpretation will be changed to RGB in the Data Set with the Native encoding.</para>
                 </note>
-                <para xml:id="para_39989b63-b4d8-46ee-ab01-0f10be3905b3">The requirements are:</para>
+                <para xml:id="para_50957842-4ae0-4504-a2b3-1e2eda2bb578">The DICOM Attributes shall have the Values defined in <xref linkend="table_8.2.5-1" xrefstyle="select: label"/> for MPEG2 Main Profile / Main Level.</para>
+                <para xml:id="para_39989b63-b4d8-46ee-ab01-0f10be3905b3">The other requirements are:</para>
                 <itemizedlist>
-                    <listitem>
-                        <para xml:id="para_5901446e-9730-4bab-b6e0-c24def204714">Planar Configuration (0028,0006) shall be 0</para>
-                        <note>
-                            <para xml:id="para_5f4e2958-bb4e-46e7-b3ba-3e5cf5ee3980">The Value of Planar Configuration (0028,0006) is irrelevant since the manner of encoding components is specified in the MPEG2 standard, hence it is set to 0.</para>
-                        </note>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_6ec13661-b33d-4064-a74a-a46268699647">Samples per Pixel (0028,0002) shall be 3</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_fe60ba81-e0d8-4097-a998-470a8a156835">Photometric Interpretation (0028,0004) shall be YBR_PARTIAL_420 or MONOCHROME2</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_2eab63a8-e0da-4b56-ad07-efa8d8b65ee5">Bits Allocated (0028,0100) shall be 8</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_5cf26856-81c3-4dc1-8ea7-98157fc23a38">Bits Stored (0028,0101) shall be 8</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_8084b705-3cb4-4372-8d5f-82624aebd6fa">High Bit (0028,0102) shall be 7</para>
-                    </listitem>
-                    <listitem>
-                        <para xml:id="para_48974a0b-0c63-40eb-9712-c6455bdf7bad">Pixel Representation (0028,0103) shall be 0</para>
-                    </listitem>
                     <listitem>
                         <para xml:id="para_8978cac2-9467-4516-b17a-fa1fa359b009">Rows (0028,0010) shall be either 720 or 1080</para>
                     </listitem>
@@ -8691,7 +8837,10 @@
         <note>
           <para xml:id="para_7e177ec0-1d10-4178-9781-10569107c160">This refers to the <xref linkend="biblio_ISOIEC10918-1"/> "interchange format", not the <xref linkend="biblio_ISOIEC10918-5"/> JPEG File Interchange Format (JFIF).</para>
         </note>
-        <para xml:id="para_822bfd5b-306d-43cf-95fe-9123126b697d">If images with Photometric Interpretation (0028,0004) YBR_FULL_422 or YBR_PARTIAL_422, are encoded with JPEG coding Process 1 (non hierarchical with Huffman coding), identified by DICOM Transfer Syntax UID "1.2.840.10008.1.2.4.50" the minimum compressible unit is YYCBCR, where Y, CB, and CR are 8 by 8 blocks of pixel values. The data stream encodes two Y blocks followed by the corresponding CB and CR blocks.</para>
+        <para xml:id="para_822bfd5b-306d-43cf-95fe-9123126b697d">If images with Photometric Interpretation (0028,0004) YBR_FULL_422 are encoded with JPEG coding Process 1 (non hierarchical with Huffman coding), identified by DICOM Transfer Syntax UID "1.2.840.10008.1.2.4.50", the minimum compressible unit is YYCBCR, where Y, CB, and CR are 8 by 8 blocks of pixel values. The data stream encodes two Y blocks followed by the corresponding CB and CR blocks.</para>
+          <note>
+              <para xml:id="para_e7e5cc20-e970-419c-af5d-1167610b7187">The Photometric Interpretation (0028,0004) of YBR_PARTIAL_422 was previously described similarly, but has been retired (see <link xl:href="http://dicom.nema.org/medical/dicom/2017b/output/pdf/part05.pdf">PS3.5-2017b</link>).</para>
+          </note>
       </section>
       <section label="A.4.2" status="3" xml:id="sect_A.4.2">
         <title>RLE Image Compression</title>
@@ -9868,11 +10017,14 @@
     </section>
   </chapter>
   <chapter label="E" status="1" xml:id="chapter_E">
-    <title>DICOM Default Character Repertoire (Normative)</title>
-    <para xml:id="para_fcee0f24-a472-439c-9cde-ef9984ce13c8">The default repertoire for character strings in DICOM is the Basic G0 Set of the International Reference Version of <xref linkend="biblio_ISO646"/> (ISO IR-6). In addition, the Control Characters LF, FF, CR, TAB and ESC are supported. These control characters are a subset of the C0 set defined in <xref linkend="biblio_ISO646"/> and ISO 6429:1990.</para>
+      <title>DICOM Default Character Repertoire and Permissible Control Characters (Normative)</title>
+    <para xml:id="para_fcee0f24-a472-439c-9cde-ef9984ce13c8">The Default Character Repertoire for character strings in DICOM is the Basic G0 Set of the
+        International Reference Version of <xref linkend="biblio_ISO646"/> (<xref linkend="biblio_ISOIR6"/>).
+        In addition, the Control Characters LF, FF, CR, TAB and ESC are supported.
+        These Control Characters are a subset of the C0 set defined in <xref linkend="biblio_ISO646"/> and <xref linkend="biblio_ISOIEC6429"/>.</para>
     <para xml:id="para_d122af03-09da-43f0-8ffd-408f95215e67">The byte encoding of the Default Character Repertoire is pictured in Table E-1. This table can be used to derive both ISO column/row byte values and hex values for encoded representations (see <xref linkend="sect_6.1.1" xrefstyle="select: label"/>).</para>
     <table frame="box" label="E-1" rules="all" xml:id="table_E-1">
-      <caption>DICOM Default Character Repertoire Encoding</caption>
+        <caption>DICOM Default Character Repertoire Encoding and Permissible Control Characters</caption>
       <thead>
         <tr valign="top">
           <th align="center" colspan="1" rowspan="1"/>
@@ -11664,56 +11816,48 @@
 <xref linkend="biblio_JIS_X_0201"/> defines a 7-bit romaji code table (ISO-IR 14), a 7-bit katakana code table (ISO-IR 13), and the combination of romaji and katakana as an 8-bit code table (ISO-IR 14 as G0, ISO-IR 13 as G1).</para>
         <para xml:id="para_43eeab74-8f1e-4359-a630-fe25b1b3270c">The 7-bit romaji (ISO-IR 14) is identical to ASCII (ISO-IR 6) except that bit combination 05/12 represents a YEN SIGN and bit combination 07/14 represents an over-line. These are national Graphic Character allocations in <xref linkend="biblio_ISO646"/>.</para>
         <para xml:id="para_f550ad84-2c78-4a07-a199-1e35c6001cd4">The Escape Sequence for ISO/IEC 2022 is shown for reference in <xref linkend="table_H.1-1" xrefstyle="select: label"/> (for the Defined Terms, see <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>).</para>
-        <table frame="box" label="H.1-1" rules="all" xml:id="table_H.1-1">
-          <caption>ISO/IEC 2022 Escape Sequence for ISO-IR 13 and ISO-IR 14</caption>
-          <thead>
-            <tr valign="top">
-              <th align="center" colspan="1" rowspan="1"/>
-              <th align="center" colspan="1" rowspan="1">
-                <para xml:id="para_912fc873-e97e-4ccd-92e9-f60add159bcc">
-                  <emphasis role="bold">ISO-IR 14</emphasis>
-                </para>
-              </th>
-              <th align="center" colspan="1" rowspan="1">
-                <para xml:id="para_8f9de4fc-ed14-43f5-bfc2-30c05af91606">
-                  <emphasis role="bold">ISO-IR 13</emphasis>
-                </para>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr valign="top">
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_bf6a6af1-e7cd-497f-b406-1694800f7f66">G0 set</para>
-              </td>
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_0be8de4a-4eb6-4e55-99e5-0b41bfe65003">
-                  <emphasis role="bold">
-                    <emphasis role="italic">ESC 02/08 04/10</emphasis>
-                  </emphasis>
-                </para>
-              </td>
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_e6dd7150-fae5-4f38-904d-a94daf3839a4">ESC 02/08 04/09</para>
-              </td>
-            </tr>
-            <tr valign="top">
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_8a99a2de-71d9-4cd2-bbe0-3b0605066643">G1 set</para>
-              </td>
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_fb6ece9f-3173-4e8b-a549-103323911bc7">ESC 02/09 04/10</para>
-              </td>
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_e8f2a191-9b60-409e-9f22-a7109194d36f">
-                  <emphasis role="bold">
-                    <emphasis role="italic">ESC 02/09 04/09</emphasis>
-                  </emphasis>
-                </para>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+          <table frame="box" label="H.1-1" rules="all" xml:id="table_H.1-1">
+              <caption>ISO/IEC 2022 Escape Sequence for ISO-IR 13 and ISO-IR 14</caption>
+              <thead>
+                  <tr valign="top">
+                      <th align="center" colspan="1" rowspan="1"/>
+                      <th align="center" colspan="1" rowspan="1">
+                          <para xml:id="para_912fc873-e97e-4ccd-92e9-f60add159bcc">
+                              <emphasis role="bold">ISO-IR 14</emphasis>
+                          </para>
+                      </th>
+                      <th align="center" colspan="1" rowspan="1">
+                          <para xml:id="para_8f9de4fc-ed14-43f5-bfc2-30c05af91606">
+                              <emphasis role="bold">ISO-IR 13</emphasis>
+                          </para>
+                      </th>
+                  </tr>
+              </thead>
+              <tbody>
+                  <tr valign="top">
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_bf6a6af1-e7cd-497f-b406-1694800f7f66">G0 set</para>
+                      </td>
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_0be8de4a-4eb6-4e55-99e5-0b41bfe65003">ESC 02/08 04/10</para>
+                      </td>
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_e6dd7150-fae5-4f38-904d-a94daf3839a4"/>
+                      </td>
+                  </tr>
+                  <tr valign="top">
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_8a99a2de-71d9-4cd2-bbe0-3b0605066643">G1 set</para>
+                      </td>
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_fb6ece9f-3173-4e8b-a549-103323911bc7"/>
+                      </td>
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_e8f2a191-9b60-409e-9f22-a7109194d36f">ESC 02/09 04/09</para>
+                      </td>
+                  </tr>
+              </tbody>
+          </table>
         <note>
           <orderedlist numeration="arabic">
             <listitem>
@@ -11739,6 +11883,41 @@
             <para xml:id="para_d956e4de-0f92-47a0-9d4e-fee48884b431">ISO-IR 87: Japanese kanji (ideographic), hiragana (phonetic), and katakana (phonetic) characters (94<superscript>2</superscript> characters, 2-byte).</para>
           </listitem>
         </itemizedlist>
+          <para xml:id="para_6002a66e-abcb-4fb3-bff0-6d4fdd12bb59">The Escape Sequence for ISO/IEC 2022 is shown for reference in <xref linkend="table_H.1.2-1" xrefstyle="select: label"/> (for the Defined Terms, see <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>).</para>
+          <table frame="box" label="H.1.2-1" rules="all" xml:id="table_H.1.2-1">
+              <caption>ISO/IEC 2022 Escape Sequence for ISO-IR 87</caption>
+              <thead>
+                  <tr valign="top">
+                      <th align="center" colspan="1" rowspan="1"/>
+                      <th align="center" colspan="1" rowspan="1">
+                          <para xml:id="para_d838f8df-d470-4409-82d9-b47e8b0b5c9f">ISO-IR 87</para>
+                      </th>
+                  </tr>
+              </thead>
+              <tbody>
+                  <tr valign="top">
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_9039db96-e713-4dac-ba4e-63ae56ba97af">G0 set</para>
+                      </td>
+                      <td align="left" colspan="1" rowspan="1">
+                          <para xml:id="para_35478e55-101b-41e5-ae06-08706ad942e5">ESC 02/04 04/02</para>
+                      </td>
+                  </tr>
+              </tbody>
+          </table>
+          <note>
+              <orderedlist>
+                  <listitem>
+                      <para xml:id="para_77c65583-9261-4600-85ad-350d1ba42866">The Escape Sequence for the designation function G0-DESIGNATE 94-SET, has first I byte 02/04 and second I byte 02/08.
+                          There is an exception to this: The second I byte 02/08 is omitted if the Final Byte is 04/00, 04/01 or 04/02.
+                          See <xref linkend="biblio_ISOIEC2022"/>.</para>
+                  </listitem>
+                  <listitem>
+                      <para xml:id="para_01d8351e-2724-406f-9623-f0e845e3b3b3">Defined Term ISO 2022 IR 87 for the Value of the Specific Character Set (0008,0005) only supports the G0 set for ISO-IR 87.
+                          See <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>.</para>
+                  </listitem>
+              </orderedlist>
+          </note>
       </section>
       <section label="H.1.3" status="3" xml:id="sect_H.1.3">
         <title>JIS X 0212</title>
@@ -11751,15 +11930,10 @@
         </itemizedlist>
         <para xml:id="para_1c946008-cf8e-4b0a-8d62-af4310c374a7">The Escape Sequence for ISO/IEC 2022 is shown for reference in <xref linkend="table_H.1-2" xrefstyle="select: label"/> (for the Defined Terms, see <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>)</para>
         <table frame="box" label="H.1-2" rules="all" xml:id="table_H.1-2">
-          <caption>ISO/IEC 2022 Escape Sequence for ISO-IR 87 and ISO-IR 159</caption>
+          <caption>ISO/IEC 2022 Escape Sequence for ISO-IR 159</caption>
           <thead>
             <tr valign="top">
               <th align="center" colspan="1" rowspan="1"/>
-              <th align="center" colspan="1" rowspan="1">
-                <para xml:id="para_c145ec50-6d96-4826-a7a4-cc3fc83bb38f">
-                  <emphasis role="bold">ISO-IR 87</emphasis>
-                </para>
-              </th>
               <th align="center" colspan="1" rowspan="1">
                 <para xml:id="para_f9e62345-2a28-4238-a5be-276b04227aa5">
                   <emphasis role="bold">ISO-IR 159</emphasis>
@@ -11773,13 +11947,6 @@
                 <para xml:id="para_757307c6-b804-4bab-a55e-2dbe2e38a3a7">G0 set</para>
               </td>
               <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_321f45de-70fd-42a8-b99e-ffbb7a035f71">
-                  <emphasis role="bold">
-                    <emphasis role="italic">ESC 02/04 04/02</emphasis>
-                  </emphasis>
-                </para>
-              </td>
-              <td align="left" colspan="1" rowspan="1">
                 <para xml:id="para_0bda0b7f-cddf-474a-8583-d86ca0bdbade">
                   <emphasis role="bold">
                     <emphasis role="italic">ESC 02/04 02/08 04/04</emphasis>
@@ -11787,29 +11954,17 @@
                 </para>
               </td>
             </tr>
-            <tr valign="top">
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_4c0ab987-ada8-46a7-bcca-e1a736f74014">G1 set</para>
-              </td>
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_e675ecce-0e9a-461b-85c5-7aabf9dc706b">ESC 02/04 02/09 04/02</para>
-              </td>
-              <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_8f3efa65-61c5-45f1-b7ec-813e7d45d8bb">ESC 02/04 02/09 04/04</para>
-              </td>
-            </tr>
           </tbody>
         </table>
         <note>
           <orderedlist numeration="arabic">
             <listitem>
-              <para xml:id="para_77c65583-9261-4600-85ad-350d1ba42866">The Escape Sequence for the designation function G0-DESIGNATE 94-SET, has first I byte 02/04 and second I byte 02/08. There is an exception to this: The second I byte 02/08 is omitted if the Final Byte is 04/00, 04/01 or 04/02. See ISO/IEC 2022.</para>
+              <para xml:id="para_cf2f3134-1e82-49e2-92b0-15a7283f787a">The table does not include the G2 and G3 sets that are not used in DICOM.
+                  See <xref linkend="sect_6.1.2.5.1" xrefstyle="select: label"/>.</para>
             </listitem>
             <listitem>
-              <para xml:id="para_cf2f3134-1e82-49e2-92b0-15a7283f787a">The table does not include the G2 and G3 sets that are not used in DICOM. See <xref linkend="sect_6.1.2.5.1" xrefstyle="select: label"/>.</para>
-            </listitem>
-            <listitem>
-              <para xml:id="para_7825b734-2a1c-472e-a884-14d575af8002">Defined Term ISO 2022 IR 87 for the Value of the Specific Character Set (0008,0005) supports the G0 set for ISO-IR 87, and Defined Term ISO 2022 IR 159 supports the G0 set for ISO-IR 159. See <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>.</para>
+              <para xml:id="para_7825b734-2a1c-472e-a884-14d575af8002">Defined Term ISO 2022 IR 159 for the Value of the Specific Character Set (0008,0005) only supports the G0 set for ISO-IR 159.
+                  See <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>.</para>
             </listitem>
           </orderedlist>
         </note>
@@ -12064,6 +12219,9 @@
                 <para xml:id="para_80c6ba3f-7e84-45d3-964b-ef4dfbbbc34c">GL</para>
               </td>
               <td align="left" colspan="1" rowspan="1">
+                  <para xml:id="para_aa82d89d-91f4-4327-b90e-da3de05bc082">
+<xref linkend="biblio_ISOIR87"/>
+</para>
                 <para xml:id="para_8710b86c-afcf-4c4c-baee-f43dc4e8e3b4">
 <xref linkend="biblio_JIS_X_0208"/>:</para>
               <para xml:id="para_3e406f30-160c-437a-94f5-445ccf9e756f">Japanese kanji, hiragana, katakana</para>
@@ -12118,7 +12276,10 @@
                 <para xml:id="para_a2a8c1a3-b367-4042-a5d5-92a8f8c947b2">GL</para>
               </td>
               <td align="left" colspan="1" rowspan="1">
-                <para xml:id="para_8ba6c9b9-2fa4-44a7-a7e7-ce30c0a2b16b">
+                  <para xml:id="para_7a4edf47-cfbc-4808-a1e7-67ac766c474b">
+<xref linkend="biblio_ISOIR87"/>
+</para>
+                  <para xml:id="para_8ba6c9b9-2fa4-44a7-a7e7-ce30c0a2b16b">
 <xref linkend="biblio_JIS_X_0208"/>:</para>
               <para xml:id="para_fa4d481d-93ea-4ac2-bdf6-3a3f6f96618f">Japanese hiragana, and katakana</para>
               </td>
@@ -12405,9 +12566,11 @@
   <chapter label="I" status="1" xml:id="chapter_I">
     <title>Character Sets and Person Name Value Representation in the Korean Language (Informative)</title>
     <section label="I.1" status="2" xml:id="sect_I.1">
-      <title>Character Sets For The Korean Language in DICOM</title>
+      <title>Character Sets for the Korean Language in DICOM</title>
       <para xml:id="para_df09c585-291b-48e9-93eb-eb5e59bbfbbb">
-<xref linkend="biblio_KS_X_1001"/> (registered as ISO-IR 149) is used as a Korean character set in DICOM. This character set is the one most broadly used for the representation of Korean characters. It can be encoded by <xref linkend="biblio_ISOIEC2022"/> code extension techniques, and is registered in <xref linkend="biblio_ISO2375"/>.</para>
+<xref linkend="biblio_KS_X_1001"/> (registered as ISO-IR 149) is used as a Korean character set in DICOM.
+          This character set is the one most broadly used for the representation of Korean characters.
+          It can be encoded by <xref linkend="biblio_ISOIEC2022"/> code extension techniques, and is registered in <xref linkend="biblio_ISO2375"/> as <xref linkend="biblio_ISOIR149"/>.</para>
       <para xml:id="para_c234339e-de20-4623-b1b4-3e42fbe24d7d">The Escape Sequence is shown for reference in <xref linkend="table_I.1-1" xrefstyle="select: label"/> (see <olink targetdoc="PS3.3" targetptr="PS3.3" xrefstyle="select: labelnumber"/>)</para>
       <table frame="box" label="I.1-1" rules="all" xml:id="table_I.1-1">
         <caption>ISO/IEC 2022 Escape Sequence for ISO-IR 149</caption>
@@ -12420,14 +12583,6 @@
           </tr>
         </thead>
         <tbody>
-          <tr valign="top">
-            <td align="left" colspan="1" rowspan="1">
-              <para xml:id="para_eeaafeb1-e73b-4eeb-84e1-f4ca2bbd22a9">G0 set</para>
-            </td>
-            <td align="left" colspan="1" rowspan="1">
-              <para xml:id="para_cfeb6f5f-f2b2-44f4-a2ad-542e24ad289e">ESC 02/04 02/08 04/03</para>
-            </td>
-          </tr>
           <tr valign="top">
             <td align="left" colspan="1" rowspan="1">
               <para xml:id="para_1cdf80ac-1876-4958-93c0-2eaf0635dda0">G1 set</para>
@@ -12653,6 +12808,9 @@
               <para xml:id="para_620bdcc9-db29-43d9-985b-7d4720163c91">GR</para>
             </td>
             <td align="left" colspan="1" rowspan="1">
+                <para xml:id="para_5f578d2a-74af-4b6d-80ae-d16549a3485f">
+<xref linkend="biblio_ISOIR149"/>
+</para>
               <para xml:id="para_0c65ec50-989a-45bb-9f01-d760c6b224f8">
 <xref linkend="biblio_KS_X_1001"/>:</para>
               <para xml:id="para_e1a79152-8dae-4fb0-9385-2eb2840da208">Hangul and Hanja</para>
@@ -12702,7 +12860,10 @@
               <para xml:id="para_c78dba0a-6943-4011-95d8-14ec5296a41b">GR</para>
             </td>
             <td align="left" colspan="1" rowspan="1">
-              <para xml:id="para_74505c79-0b65-4129-83f3-33100321bf96">
+                <para xml:id="para_21806a81-1da0-44b2-bf24-8b1d6e74f29c">
+<xref linkend="biblio_ISOIR149"/>
+</para>
+                <para xml:id="para_74505c79-0b65-4129-83f3-33100321bf96">
 <xref linkend="biblio_KS_X_1001"/>:</para>
               <para xml:id="para_c82b326e-1c90-46a0-a1c0-cbae7cac72fb">Hangul and Hanja</para>
             </td>
@@ -12713,7 +12874,12 @@
   </chapter>
   <chapter label="J" status="1" xml:id="chapter_J">
     <title>Character Sets and Person Name Value Representation using Unicode UTF-8, GB18030 and GBK (Informative)</title>
-    <para xml:id="para_35aebb24-6954-4714-9fff-b59baee9160b">The Unicode UTF-8 character set and the <xref linkend="biblio_GB18030"/> character set may be used for multiple languages. Some of these languages may also be encoded using other character sets that are defined elsewhere in the DICOM Standard. As Unicode UTF-8 and <xref linkend="biblio_GB18030"/> encodings do not allow <xref linkend="biblio_ISOIEC2022"/> character set replacement, these must be used for all strings in a single SOP Instance. This may have implications for the character set selected for the encoding of the SOP Instance.</para>
+      <para xml:id="para_35aebb24-6954-4714-9fff-b59baee9160b">The Unicode UTF-8 character set <xref linkend="biblio_ISOIEC10646"/>
+          and the <xref linkend="biblio_GB18030"/> character set may be used for multiple languages.
+          Some of these languages may also be encoded using other character sets that are defined elsewhere in the DICOM Standard.
+          As Unicode UTF-8, <xref linkend="biblio_GB18030"/>, and <xref linkend="biblio_GBK"/> encodings do not allow <xref linkend="biblio_ISOIEC2022"/> character set replacement,
+          these must be used for all strings in a single SOP Instance.
+          This may have implications for the character set selected for the encoding of the SOP Instance.</para>
     <para xml:id="para_0185c0db-57bf-43ab-8659-27e011560f0a">Since the <xref linkend="biblio_GBK"/> character set is fully code point compatible to the larger character set of <xref linkend="biblio_GB18030"/>, and the specific examples of <xref linkend="biblio_GB18030"/> encoding this in Annex (J.3 and J.4) include only the Chinese characters falling in the common coding area between the two standards, these examples are used to demonstrate the person name and text encoding in both standards. Examples specific to <xref linkend="biblio_GBK"/> are not necessary.</para>
     <section label="J.1" status="2" xml:id="sect_J.1">
       <title>Example of Person Name Value Representation in the Chinese Language Using Unicode</title>
@@ -12987,14 +13153,6 @@
         <tbody>
           <tr valign="top">
             <td align="left" colspan="1" rowspan="1">
-              <para xml:id="para_0a6488c4-839f-4e8b-bcc5-e8ddc6982029">G0 set(ASCII)</para>
-            </td>
-            <td align="left" colspan="1" rowspan="1">
-              <para xml:id="para_af4ac9c8-a530-4221-bf73-32fe4428efe0">ESC 02/08 04/02</para>
-            </td>
-          </tr>
-          <tr valign="top">
-            <td align="left" colspan="1" rowspan="1">
               <para xml:id="para_c3d6320c-0627-4b08-9dd6-4d6c45fa5e18">G1 set</para>
             </td>
             <td align="left" colspan="1" rowspan="1">
@@ -13003,6 +13161,10 @@
           </tr>
         </tbody>
       </table>
+        <note>
+            <para xml:id="para_c77c0e79-0ea1-4143-a5a3-153358aae319">
+<xref linkend="biblio_ISOIR58"/> is only used as a G1 set in DICOM.</para>
+        </note>
     </section>
     <section label="K.2" status="2" xml:id="sect_K.2">
       <title>Example of Person Name Value Representation in the Chinese Language</title>
@@ -13230,7 +13392,7 @@
               <para xml:id="para_bd14ceac-a820-4217-9e6c-feda96797de3">ISO 2022 IR 58</para>
             </td>
             <td align="left" colspan="1" rowspan="1">
-              <para xml:id="para_e7d7de43-d1ce-46f4-b931-fe079cd36147">ISO-IR58</para>
+              <para xml:id="para_e7d7de43-d1ce-46f4-b931-fe079cd36147">ISO-IR 58</para>
             </td>
             <td align="left" colspan="1" rowspan="1">
               <para xml:id="para_ad39b00a-6c87-43f9-8168-531d22fae442">ISO 2022</para>
@@ -13242,7 +13404,12 @@
               <para xml:id="para_1ecc7fcd-185f-4177-8380-589d136affa4">G1</para>
             </td>
             <td align="left" colspan="1" rowspan="1">
-              <para xml:id="para_b28aec2d-1330-44e7-a6ba-af974c3910f8">ISO 2022 CN:</para>
+                <para xml:id="para_b28aec2d-1330-44e7-a6ba-af974c3910f8">
+<xref linkend="biblio_ISOIR58"/>
+</para>
+                <para xml:id="para_f1481046-daed-4197-9be4-c0eaafdd7ec9">
+<xref linkend="biblio_GB2312"/>
+</para>
               <para xml:id="para_bdfaa295-7e02-4d7f-a8f3-38a891f5e87a">Chinese</para>
             </td>
           </tr>

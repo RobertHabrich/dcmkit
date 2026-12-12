@@ -8,14 +8,14 @@ change ([below](#fetching-an-edition)), under the policy of
 
 | Edition | File | Source |
 |---------|------|--------|
-| 2026c | `part03.xml` (PS3.3 Information Object Definitions) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part03/part03.xml` (fetched 2026-12-06) |
-| 2026c | `part04.xml` (PS3.4 Service Class Specifications) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part04/part04.xml` (fetched 2026-12-06) |
-| 2026c | `part05.xml` (PS3.5 Data Structures and Encoding) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part05/part05.xml` (fetched 2026-11-11) |
-| 2026c | `part06.xml` (PS3.6 Data Dictionary) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part06/part06.xml` (fetched 2026-09-15 from `/current/`) |
-| 2026c | `part10.xml` (PS3.10 Media Storage and File Format; §7.1, the File Meta Information) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part10/part10.xml` (fetched 2026-12-11) |
-| 2026c | `part15.xml` (PS3.15 Security and System Management Profiles; Annex E, de-identification) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part15/part15.xml` (fetched 2026-12-07) |
-| 2026c | `part16.xml` (PS3.16 Content Mapping Resource; the context groups, CID 7050) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part16/part16.xml` (fetched 2026-12-07) |
-| 2026c | `part18.xml` (PS3.18 Web Services; Annex F, the DICOM JSON Model) | `https://dicom.nema.org/medical/dicom/2026c/source/docbook/part18/part18.xml` (fetched 2026-11-04) |
+| 2026e | `part03.xml` (PS3.3 Information Object Definitions) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part03/part03.xml` (fetched 2026-12-12) |
+| 2026e | `part04.xml` (PS3.4 Service Class Specifications) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part04/part04.xml` (fetched 2026-12-12) |
+| 2026e | `part05.xml` (PS3.5 Data Structures and Encoding) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part05/part05.xml` (fetched 2026-12-12) |
+| 2026e | `part06.xml` (PS3.6 Data Dictionary) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part06/part06.xml` (fetched 2026-12-12) |
+| 2026e | `part10.xml` (PS3.10 Media Storage and File Format; §7.1, the File Meta Information) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part10/part10.xml` (fetched 2026-12-12) |
+| 2026e | `part15.xml` (PS3.15 Security and System Management Profiles; Annex E, de-identification) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part15/part15.xml` (fetched 2026-12-12) |
+| 2026e | `part16.xml` (PS3.16 Content Mapping Resource; the context groups, CID 7050) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part16/part16.xml` (fetched 2026-12-12) |
+| 2026e | `part18.xml` (PS3.18 Web Services; Annex F, the DICOM JSON Model) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part18/part18.xml` (fetched 2026-12-12) |
 
 Integrity: `sha256sum -c standard/<edition>/SHA256SUMS` (run in CI). `.gitattributes` marks the
 vendored files `-text`, so that git never converts their line endings.

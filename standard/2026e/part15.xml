@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <book xmlns="http://docbook.org/ns/docbook" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:xl="http://www.w3.org/1999/xlink" label="PS3.15" version="5.0" xml:id="PS3.15">
   <title>PS3.15</title>
-  <subtitle>DICOM PS3.15 2026c - Security and System Management Profiles</subtitle>
+  <subtitle>DICOM PS3.15 2026e - Security and System Management Profiles</subtitle>
   <info>
     <author>
       <orgname>DICOM Standards Committee</orgname>
@@ -685,6 +685,16 @@
             <releaseinfo>BCP 195. RFC 9325</releaseinfo>
             <bibliosource>
                 <link xl:href="http://www.rfc-editor.org/info/rfc9325"/>
+            </bibliosource>
+        </biblioentry>
+        <biblioentry xml:id="biblio_RFC_9662">
+            <abbrev>RFC 9662</abbrev>
+            <author>
+                <orgname>IETF</orgname>
+            </author>
+            <title>Updates to the Cipher Suites in Secure Syslog</title>
+            <bibliosource>
+                <link xl:href="http://www.rfc-editor.org/info/rfc9662"/>
             </bibliosource>
         </biblioentry>
         <biblioentry xml:id="biblio_BCP_195">
@@ -1813,10 +1823,18 @@
             </note>
             <section label="A.5.1" status="3" xml:id="sect_A.5.1">
                 <title>DICOM Audit Message Schema</title>
-                <para xml:id="para_ab1c570c-b825-4c01-8cc7-2f5991feb846">Implementations claiming conformance to this profile shall use the following XML schema to format audit trail messages. This schema is derived from the schema specified in <xref linkend="biblio_RFC_3881"/>, according to W3C Recommendation "XML Schema Part 1: Structures," version 1.0, May 2001, and incorporates the DICOM extensions and restrictions outlined in <xref linkend="sect_A.5.2" xrefstyle="select: label"/>.</para>
+                <para xml:id="para_ab1c570c-b825-4c01-8cc7-2f5991feb846">Implementations claiming conformance to this profile shall use the following XML schema to format audit trail messages.
+                    This schema is derived from the deprecated schema specified in <xref linkend="biblio_RFC_3881"/>, according to W3C Recommendation "XML Schema Part 1: Structures," version 1.0, May 2001, and incorporates the DICOM extensions and restrictions outlined in <xref linkend="sect_A.5.2" xrefstyle="select: label"/>.</para>
                 <para xml:id="para_5fad4d2b-2b02-40d1-8aa9-6b5013d39042">This schema is provided in Relax NG Compact format.</para>
                 <note>
-                    <para xml:id="para_f7aec1d3-858b-4a0b-af2c-d497a108517a">This schema can be converted into an equivalent XML Schema or other electronic format. It includes some modifications to the <xref linkend="biblio_RFC_3881"/> schema that reflect field experience with audit message requirements. It extends the <xref linkend="biblio_RFC_3881"/> schema.</para>
+                    <orderedlist>
+                        <listitem>
+                            <para xml:id="para_f7aec1d3-858b-4a0b-af2c-d497a108517a">This schema can be converted into an equivalent XML Schema or other electronic format.</para>
+                        </listitem>
+                        <listitem>
+                            <para xml:id="para_33862088-1071-4106-82a3-5d509325bcd1">DICOM does not mandate the version of the schema used, or the manner in which the schema is identified in a message.</para>
+                        </listitem>
+                    </orderedlist>
                 </note>
                 <section label="A.5.1.1" xml:id="sect_A.5.1.1">
                     <title>Audit Message Schema</title>
@@ -11083,11 +11101,16 @@ start = message
         <section label="A.6" status="2" xml:id="sect_A.6">
             <title>Audit Trail Message Transmission Profile - SYSLOG-TLS</title>
 
-            <para xml:id="para_09d57897-eca4-4316-bb9d-d5c890d65d2a">This profile defines the transmission of audit trail messages. <xref linkend="biblio_RFC_5425"/> provides the mechanisms for reliable transport, buffering, acknowledgement, authentication, identification, and encryption. <xref linkend="biblio_RFC_5424"/> states that the TLS used MUST be TLS version 1.2. For this DICOM profile TLS MUST be used, and version 1.2 or later is RECOMMENDED.</para>
-            <note>
-                <para xml:id="para_5664cfde-d7c4-423e-84e0-afdd7ae8f847">The words MUST and RECOMMENDED are used in accordance with the IETF specification for normative requirements.</para>
-            </note>
-            <para xml:id="para_23569c75-5e1a-49fb-845a-2fba1ee28d70">Any implementation that claims conformance to this profile shall also conform to the Audit Trail Message Format Profile. XML audit trail messages created using the format defined in Audit Trail Message Format Profile shall be transmitted to a collection point using the syslog over TLS mechanism, defined in <xref linkend="biblio_RFC_5425"/>. Systems that comply with this profile shall support message sizes of at least 32768 octets.</para>
+            <para xml:id="para_09d57897-eca4-4316-bb9d-d5c890d65d2a">This profile defines the transmission of audit trail messages. <xref linkend="biblio_RFC_5425"/>
+                provides the mechanisms for reliable transport, buffering, acknowledgement, authentication, identification, and encryption
+                for syslog messages over TLS.
+                <xref linkend="biblio_RFC_9662"/> updates <xref linkend="biblio_RFC_5425"/>
+</para>
+            <para xml:id="para_23569c75-5e1a-49fb-845a-2fba1ee28d70">Any implementation that claims conformance to this profile shall also conform to the Audit Trail Message Format Profile.
+                XML audit trail messages created using the format defined in Audit Trail Message Format Profile shall be transmitted to a collection point using the syslog over TLS mechanism, defined in <xref linkend="biblio_RFC_5425"/>.
+                Implementations may claim conformance to the SYSLOG-TLS profile by implementing <xref linkend="biblio_RFC_5425"/>.
+                Implementations may additionally claim support for the updates specified in <xref linkend="biblio_RFC_9662"/>. 
+                Systems that comply with this profile shall support message sizes of at least 32768 octets.</para>
             <note>
                 <orderedlist numeration="arabic">
                     <listitem>
@@ -11113,7 +11136,10 @@ start = message
             <para xml:id="para_682c6207-727e-46af-8fb6-94cc1fc9bc26">Any implementation that claims conformance to this Security Profile shall describe in its conformance statement:</para>
             <orderedlist numeration="loweralpha">
                 <listitem>
-                    <para xml:id="para_ca8c0157-48f9-4e56-9d31-c273de126ea8">any configuration parameters relevant to <xref linkend="biblio_RFC_5424"/> and <xref linkend="biblio_RFC_5425"/>.</para>
+                    <para xml:id="para_ca8c0157-48f9-4e56-9d31-c273de126ea8">any configuration parameters relevant to
+                        <xref linkend="biblio_RFC_5424"/>,
+                        <xref linkend="biblio_RFC_5425"/>, and, where applicable, support for the updates specified in
+                        <xref linkend="biblio_RFC_9662"/>.</para>
                 </listitem>
                 <listitem>
                     <para xml:id="para_fd6e8ac2-e309-4405-83fd-45cb819770da">Any STRUCTURED-DATA that is generated or processed.</para>
@@ -11654,7 +11680,7 @@ start = message
                 <para xml:id="para_748cef4a-594e-4f27-a88e-14fe0854fe65">TLS_DHE_RSA_WITH_AES_256_CCM</para>
             </listitem>
             <listitem>
-                <para xml:id="para_37b35aad-0cd7-4f3b-a208-a04a9f6d614e">TLS_DHE_RSA_WITH_AES_256_GCM_CCM_8</para>
+                <para xml:id="para_37b35aad-0cd7-4f3b-a208-a04a9f6d614e">TLS_DHE_RSA_WITH_AES_256_CCM_8</para>
             </listitem>
             <listitem>
                 <para xml:id="para_690dc78e-1c97-440f-8649-a374ebe287ac">TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256</para>
@@ -11755,76 +11781,78 @@ start = message
           <para xml:id="para_133939f2-47f2-42d4-9c2b-9639267d79fc">the Study and Series Instance UIDs</para>
         </listitem>
         <listitem>
-          <para xml:id="para_ae9dfe8a-983d-4eda-9b03-205bc63f6ba4">any Attributes of the General Equipment Module that are present</para>
+            <para xml:id="para_ae9dfe8a-983d-4eda-9b03-205bc63f6ba4">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.7.5.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_9d22aab4-e0d4-4875-9a9c-fa6085f4773d">any Attributes of the Overlay Plane Module, Curve Module or Graphic Annotation Module that are present</para>
+            <para xml:id="para_9d22aab4-e0d4-4875-9a9c-fa6085f4773d">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.9.2" xrefstyle="template:%t"/>, <olink targetdoc="PS3.3" targetptr="sect_C.10.2" xrefstyle="template:%t"/> or <olink targetdoc="PS3.3" targetptr="sect_C.10.5" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
           <para xml:id="para_476761af-62ba-4bfa-b7ad-08ab067b67de">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.7.6.1" xrefstyle="template:%t"/> and <olink targetdoc="PS3.3" targetptr="sect_C.7.6.3" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_322f28a4-807c-4b6d-9099-4547894de4ff">any Attributes of the SR Document General Module and SR Document Content Module that are present</para>
+            <para xml:id="para_322f28a4-807c-4b6d-9099-4547894de4ff">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.17.2" xrefstyle="template:%t"/> and <olink targetdoc="PS3.3" targetptr="sect_C.17.3" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_add5b511-fe18-4c05-b677-74342c49f55b">any Attributes of the Waveform Module and Waveform Annotation Module that are present</para>
+            <para xml:id="para_add5b511-fe18-4c05-b677-74342c49f55b">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.10.9" xrefstyle="template:%t"/> and <olink targetdoc="PS3.3" targetptr="sect_C.10.10" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_fa6ddeed-6cdc-43d7-adc1-a3c57685d7e6">any Attributes of the Multi-frame Functional Groups Module that are present</para>
+            <para xml:id="para_fa6ddeed-6cdc-43d7-adc1-a3c57685d7e6">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.7.6.16" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_b35cc0cd-2288-4ba2-981f-87fc4d3f14b7">any Attributes of the Enhanced MR Image Module that are present</para>
+            <para xml:id="para_b35cc0cd-2288-4ba2-981f-87fc4d3f14b7">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.13.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_b6f52a61-2d5f-40f9-b8d9-044a9f424614">any Attributes of the MR Spectroscopy Module that are present</para>
+            <para xml:id="para_b6f52a61-2d5f-40f9-b8d9-044a9f424614">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.14" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_bec58aec-305e-49d7-9d20-bb54095715e3">any Attributes of the Raw Data Module that are present</para>
+            <para xml:id="para_bec58aec-305e-49d7-9d20-bb54095715e3">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.19.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_5ffdf4b4-13e8-42d5-873d-e47b29494025">any Attributes of the Enhanced CT Image Module that are present</para>
+            <para xml:id="para_5ffdf4b4-13e8-42d5-873d-e47b29494025">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.15.2" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_3b39049c-ed60-4565-b27a-ae90330c2df1">any Attributes of the Enhanced XA/XRF Image Module that are present</para>
+            <para xml:id="para_3b39049c-ed60-4565-b27a-ae90330c2df1">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.19.2" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_23723a25-6beb-4919-ba07-b44db69ddbec">any Attributes of the Segmentation Image Module that are present</para>
+            <para xml:id="para_23723a25-6beb-4919-ba07-b44db69ddbec">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.20.2" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
           <para xml:id="para_9baad955-20b6-45f8-8eb0-796f40ffedd1">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.24.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_138209ad-6af8-4655-bf9c-f612ecf08603">any Attributes of the X-Ray 3D Image Module that are present</para>
+            <para xml:id="para_138209ad-6af8-4655-bf9c-f612ecf08603">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.21.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_177ef893-16b2-4175-845a-d313ce2f2bff">any Attributes of the Enhanced PET Image Module that are present</para>
+            <para xml:id="para_177ef893-16b2-4175-845a-d313ce2f2bff">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.22.3" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_5638c408-8513-48b0-92a9-d527ebcc9609">any Attributes of the Enhanced US Image Module that are present</para>
+            <para xml:id="para_5638c408-8513-48b0-92a9-d527ebcc9609">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.24.3" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_49f40b13-c3cc-49b5-98a6-391129896cb8">any Attributes of the Surface Segmentation Module that are present</para>
+            <para xml:id="para_49f40b13-c3cc-49b5-98a6-391129896cb8">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.23.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_34c65a16-eb53-40d8-8be7-5cab846fcf9f">any Attributes of the Surface Mesh Module that are present</para>
+            <para xml:id="para_34c65a16-eb53-40d8-8be7-5cab846fcf9f">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.27.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_8951789e-452a-4822-af6f-93a9925829e9">any Attributes of the Structured Display Module, Structured Display Annotation Module, and Structured Display Image Box Module that are present</para>
+            <para xml:id="para_8951789e-452a-4822-af6f-93a9925829e9">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.11.16" xrefstyle="template:%t"/>,
+                <olink targetdoc="PS3.3" targetptr="sect_C.11.18" xrefstyle="template:%t"/>, and
+                <olink targetdoc="PS3.3" targetptr="sect_C.11.17" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_2bc0e80c-e81f-44e7-ab92-36c32ccf1e94">any Attributes of the Implant Template Module that are present</para>
+            <para xml:id="para_2bc0e80c-e81f-44e7-ab92-36c32ccf1e94">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.29.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_dfae80f6-f413-4f1e-b374-9fe19f9806e8">any Attributes of the Implant Assembly Template Module that are present</para>
+            <para xml:id="para_dfae80f6-f413-4f1e-b374-9fe19f9806e8">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.29.2.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_0ae7da20-1242-42ed-8f19-dccd8641b848">any Attributes of the Implant Template Group Module that are present</para>
+            <para xml:id="para_0ae7da20-1242-42ed-8f19-dccd8641b848">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.29.3" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_63759b2e-3dc0-40a5-80eb-2e61df0054ab">any Attributes of the Point Cloud Module that are present</para>
+            <para xml:id="para_63759b2e-3dc0-40a5-80eb-2e61df0054ab">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.27.5" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
-          <para xml:id="para_d5533c9d-1e14-43b4-9ab2-0c0cbf514200">any Attributes of the Enhanced Mammography Image Module that are present</para>
+            <para xml:id="para_d5533c9d-1e14-43b4-9ab2-0c0cbf514200">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.31.1" xrefstyle="template:%t"/> that are present</para>
         </listitem>
         <listitem>
           <para xml:id="para_a6c1eede-c6dc-4de6-9f45-dfbe0bb2f47a">any Attributes of the <olink targetdoc="PS3.3" targetptr="sect_C.8.33" xrefstyle="template:%t"/> that are present</para>
@@ -12635,7 +12663,7 @@ start = message
                         </tr>
                         <tr valign="top">
                             <td align="left" colspan="1" rowspan="1">
-                                <para xml:id="para_8498afbf-e026-4116-97bd-85689b0fc096">Acquisition Field Of View Label</para>
+                                <para xml:id="para_8498afbf-e026-4116-97bd-85689b0fc096">Acquisition Field of View Label</para>
                             </td>
                             <td align="center" colspan="1" rowspan="1">
                                 <para xml:id="para_9782965a-b755-482d-a2da-b48dd30581de">(0018,11BB)</para>
@@ -16107,6 +16135,35 @@ start = message
                             <td align="center" colspan="1" rowspan="1"/>
                             <td align="center" colspan="1" rowspan="1"/>
                             <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                        </tr>
+                        <tr valign="top">
+                            <td align="left" colspan="1" rowspan="1">
+                                <para xml:id="para_e105539d-375f-4801-b2e3-10aca4802b33">Dose Calculation Model Name</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_01b4adb4-42f6-4eb1-b406-ebad5c28c0bc">(3004,007F)</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_743fb036-a449-4d17-a947-5b0bffddc7c9">N</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_5ce86e55-5ea8-41b5-9b45-489c10efb4cb">Y</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_ec23988b-9080-4119-8406-85fa2e7851ad">X</para>
+                            </td>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1"/>
+                            <td align="center" colspan="1" rowspan="1">
+                                <para xml:id="para_02b8b80b-16a7-49a4-b257-6b64c4388406">C</para>
+                            </td>
                             <td align="center" colspan="1" rowspan="1"/>
                             <td align="center" colspan="1" rowspan="1"/>
                         </tr>

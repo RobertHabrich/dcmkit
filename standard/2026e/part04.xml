@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <book xmlns="http://docbook.org/ns/docbook" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:xl="http://www.w3.org/1999/xlink" label="PS3.4" version="5.0" xml:id="PS3.4">
     <title>PS3.4</title>
-    <subtitle>DICOM PS3.4 2026c - Service Class Specifications</subtitle>
+    <subtitle>DICOM PS3.4 2026e - Service Class Specifications</subtitle>
     <info>
         <author>
             <orgname>DICOM Standards Committee</orgname>
@@ -375,6 +375,13 @@
                             <olink targetdoc="PS3.3" targetptr="glossentry_FunctionalGroup" xrefstyle="template:See %t in %o"/>.</para>
                     </glossdef>
                 </glossentry>
+                <glossentry xml:id="glossentry_Image" xreflabel="Image">
+                    <glossterm>Image</glossterm>
+                    <glossdef>
+                        <para xml:id="para_e907faeb-bf29-4929-91de-e03f17ac2860">
+                            <olink targetdoc="PS3.3" targetptr="glossentry_Image" xrefstyle="template:See %t in %o"/>.</para>
+                    </glossdef>
+                </glossentry>
                 <glossentry xml:id="glossentry_InformationObjectDefinition" xreflabel="Information Object Definition">
                     <glossterm>Information Object Definition</glossterm>
                     <acronym>IOD</acronym>
@@ -521,6 +528,12 @@
                         <para xml:id="para_f0c2a17f-8d65-49b7-b102-f42bce4fdda8">An Image Storage SOP Class that is defined by an IOD that stores multiple frames and defines the majority of the Attributes in Functional Group Sequences.</para>
                     </glossdef>
                 </glossentry>
+                <glossentry xml:id="glossentry_ImageStorageSOPClass" xreflabel="Image Storage SOP Class">
+                    <glossterm>Image Storage SOP Class</glossterm>
+                    <glossdef>
+                        <para xml:id="para_c6a9b28d-7e56-47f1-b0d8-c71bb9116071">A Storage SOP Class that is defined by an IOD that stores an Image.</para>
+                    </glossdef>
+                </glossentry>
                 <glossentry xml:id="glossentry_LegacyConvertedEnhancedImageStorageSOPClass" xreflabel="Legacy Converted Enhanced Image Storage SOP Class">
                     <glossterm>Legacy Converted Enhanced Image Storage SOP Class</glossterm>
                     <glossdef>
@@ -608,6 +621,12 @@
                     <acronym>SOP Instance</acronym>
                     <glossdef>
                         <para xml:id="para_a5031f74-f80e-4dcd-b9fe-3859a8ead823">A concrete occurrence of an Information Object that is managed by a DICOM Application Entity and may be operated upon in a communication context defined by a specific set of DIMSE Services (on a network or interchange media). A SOP Instance is persistent beyond the context of its communication.</para>
+                    </glossdef>
+                </glossentry>
+                <glossentry xml:id="glossentry_StorageSOPClass" xreflabel="Storage SOP Class">
+                    <glossterm>Storage SOP Class</glossterm>
+                    <glossdef>
+                        <para xml:id="para_d2a1b794-3db5-4e0d-b7cb-f6ef5813afa5">A SOP Class of the Storage Class Service, which is defined in <xref linkend="chapter_B" xrefstyle="template:Annex %n"/>.</para>
                     </glossdef>
                 </glossentry>
                 <glossentry xml:id="glossentry_TrueEnhancedImageStorageSOPClass" xreflabel="True Enhanced Image Storage SOP Class">
@@ -995,7 +1014,7 @@
                             </listitem>
                         </varlistentry>
                         <varlistentry>
-                            <term>Permitted</term>
+                            <term>Not Permitted</term>
                             <listitem>
                                 <para xml:id="para_42e44915-9065-4a29-bc49-4486f2ff4f84">An Attribute with zero length is not permitted.</para>
                             </listitem>
@@ -1028,8 +1047,9 @@
                             </listitem>
                         </varlistentry>
                     </variablelist>
-                    <informaltable>
-                        <thead>
+                    <table frame="box" label="5.4.2-1" rules="all" xml:id="table_5.4.2-1">
+                        <caption>SCU and SCP Attribute Usage and Zero-Length Encoding Requirements for DIMSE N-CREATE, N-SET, and N-ACTION</caption>
+                            <thead>
                             <tr valign="top">
                                 <th align="center" colspan="1" rowspan="1">
                                     <para xml:id="para_49f2a9a0-5850-40a5-a25f-fefc1794b481"/>
@@ -1121,7 +1141,7 @@
                                     <para xml:id="para_24c9d018-8d51-4702-8197-e8db427cc9b6">Optional</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
-                                    <para xml:id="para_ceb1536e-051c-4bf6-bc6a-021bdb9ce1ce">Not Permitted</para>
+                                    <para xml:id="para_ceb1536e-051c-4bf6-bc6a-021bdb9ce1ce">Permitted</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
                                     <para xml:id="para_bc1dc6c5-e120-4348-8fe4-f1e39643610e">Optional</para>
@@ -1135,7 +1155,7 @@
                                     <para xml:id="para_2cc048c2-d27d-49ad-8dca-2059e5db3fa7">Optional</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
-                                    <para xml:id="para_c272ea31-698a-4a1d-9194-cb22a76be92b">Not Permitted</para>
+                                    <para xml:id="para_c272ea31-698a-4a1d-9194-cb22a76be92b">Permitted</para>
                                 </td>
                                 <td align="center" colspan="1" rowspan="1">
                                     <para xml:id="para_3a289bb2-c2a1-4c1d-b743-47a7067e117b">Optional</para>
@@ -1156,9 +1176,16 @@
                                 </td>
                             </tr>
                         </tbody>
-                    </informaltable>
+                    </table>
                     <para xml:id="para_288e6e25-cd1c-417b-a81f-df10b81d0bb4">If the SCU does not provide an Attribute that is Mandatory for the SCU, the SCP shall respond with a Failure Status Code of 0120H "Missing Attribute".</para>
                     <para xml:id="para_5be0051c-80e1-4954-b2b2-de6914404d02">If the SCU provides a zero-length value for a Mandatory Attribute when zero length is not permitted, the SCP shall respond with a Failure Status Code of 0121H "Missing Attribute Value".</para>
+                    <para xml:id="para_da85472d-a86a-4382-b4d1-11fdbad96895">Only Attributes that are specified as top level Attributes in a SOP Instance during an N-CREATE operation can later be updated through an N-SET operation.</para>
+                    <note>
+                        <para xml:id="para_72933509-00d8-4ddb-9820-13fab21cb486">For example, the Performed Procedure Step Discontinuation Reason Code Sequence (0040,0281) needs to be present in the N-CREATE operation (with a zero-length value) to allow a discontinuation code to be provided later.
+                            This is an exception to the general Type 3 Optional Data Element encoding requirements specified in <olink targetdoc="PS3.5" targetptr="sect_7.4.5" xrefstyle="select: docname label"/>.</para>
+                    </note>
+                    <para xml:id="para_9cb87890-dc2c-4344-af2a-8220e52cf253">A top level Sequence Attribute can be replaced using an N-SET operation.
+                        Modification of the contents of the Sequence requires providing the complete new Sequence Value.</para>
                 </section>
                 <section label="5.4.2.2" status="4" xml:id="sect_5.4.2.2">
                     <title>DIMSE Service N-GET, N-EVENT-REPORT</title>
@@ -1213,7 +1240,8 @@
                             </listitem>
                         </varlistentry>
                     </variablelist>
-                    <informaltable>
+                    <table frame="box" label="5.4.2-2" rules="all" xml:id="table_5.4.2-2">
+                        <caption>SCU and SCP Attribute Usage and Zero-Length Encoding Requirements for DIMSE N-GET, N-EVENT-REPORT</caption>
                         <thead>
                             <tr valign="top">
                                 <th align="center" colspan="1" rowspan="1">
@@ -1327,7 +1355,7 @@
                                 </td>
                             </tr>
                         </tbody>
-                    </informaltable>
+                    </table>
                     <para xml:id="para_73f532aa-8b80-496f-89a9-ba3036dda5f0">If support of an Attribute by the SCP is optional and the SCP does not support the Attribute and the Attribute is requested by the SCU, the SCP shall respond with a Failure Status Code of 0106H "Invalid Attribute Value" or 0116H "Attribute Value out of range".</para>
                 </section>
                 <section label="5.4.2.3" status="4" xml:id="sect_5.4.2.3">
@@ -8517,15 +8545,20 @@
                         </section>
                         <section label="C.4.2.1.4.2" status="6" xml:id="sect_C.4.2.1.4.2">
                             <title>Response Identifier Structure</title>
-                            <para xml:id="para_a3be6679-565a-4810-890d-e48a071f96eb">The Failed SOP Instance UID List (0008,0058) specifies a list of UIDs of the C-STORE sub-operation SOP Instances for which this C-MOVE operation has failed. An Identifier in a C-MOVE response shall conditionally contain the Failed SOP Instance UID List (0008,0058) based on the C-MOVE response status value. If no C-STORE sub-operation failed, Failed SOP Instance UID List (0008,0058) is absent and therefore no Data Set shall be sent in the C-MOVE response.</para>
+                            <para xml:id="para_a3be6679-565a-4810-890d-e48a071f96eb">The Failed SOP Instance UID List (0008,0058) specifies a list of UIDs of the C-STORE sub-operation SOP Instances for which this C-MOVE operation has failed.
+                                An Identifier in a C-MOVE response shall conditionally contain the Failed SOP Instance UID List (0008,0058) based on the C-MOVE response status value.
+                                If no C-STORE sub-operation failed, the Failed SOP Instance UID List (0008,0058) is absent and therefore no Data Set shall be sent in the C-MOVE response.</para>
                             <para xml:id="para_709412ab-4710-4272-82fa-6e75bc3210d2">Specific Character Set (0008,0005) shall not be present.</para>
                             <para xml:id="para_72da7675-21fa-49a5-9e1a-64b14b5b28de">The Identifier in a C-MOVE response with a status of:</para>
                             <itemizedlist>
                                 <listitem>
-                                    <para xml:id="para_1a3e3aeb-0da3-4bfc-b07a-32f8edaea6de">Cancel, Failure, or Warning shall contain the Failed SOP Instance UID List Attribute</para>
+                                    <para xml:id="para_1a3e3aeb-0da3-4bfc-b07a-32f8edaea6de">Failure shall contain the Failed SOP Instance UID List (0008,0058) Attribute.</para>
                                 </listitem>
                                 <listitem>
-                                    <para xml:id="para_64e582d9-facf-4b87-ad43-f6a3f2416ec9">Success or Pending shall not contain the Failed SOP Instance UID List Attribute (no Data Set)</para>
+                                    <para xml:id="para_b502dfee-b33c-49de-9221-6f591ed97185">Cancel or Warning shall contain the Failed SOP Instance UID List (0008,0058) Attribute if the execution of at least one associated C-STORE sub-operation failed; otherwise, it shall be absent.</para>
+                                </listitem>
+                                <listitem>
+                                    <para xml:id="para_64e582d9-facf-4b87-ad43-f6a3f2416ec9">Success or Pending shall not contain the Failed SOP Instance UID List Attribute (no Data Set).</para>
                                 </listitem>
                             </itemizedlist>
                         </section>
@@ -8606,6 +8639,7 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_519e5666-d412-4ce4-bdf1-bb53af290a1e">Failed: Unable to process</para>
+                                        <para xml:id="para_2b21b7a0-eb68-414a-8dd2-dea56cf130a3">Failed: Sub-operations Complete - All yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_712ccd68-2f30-4475-bf44-cfb03853b465">Cxxx</para>
@@ -8637,7 +8671,7 @@
                                         <para xml:id="para_cc974541-9937-450d-ba94-7bf6bc4642b3">Warning</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_decc4806-42d6-4293-8df1-d41b8281260a">Sub-operations Complete - One or more Failures</para>
+                                        <para xml:id="para_decc4806-42d6-4293-8df1-d41b8281260a">Sub-operations Complete - Some or all yielding Warning and/or some (but not all) yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_b4e0deb8-9752-471b-8bf9-18002a3845b9">B000</para>
@@ -8653,7 +8687,7 @@
                                         <para xml:id="para_c7e77aca-a6e6-4cdb-9237-06135ef98d66">Success</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_ddbb3345-624b-46cc-9412-08e674127094">Sub-operations Complete - No Failures</para>
+                                        <para xml:id="para_ddbb3345-624b-46cc-9412-08e674127094">Sub-operations Complete - All yielding Success</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_b6fd8e62-1153-47c6-9ae3-0c1c9e323c31">0000</para>
@@ -8693,54 +8727,41 @@
                         <para xml:id="para_e5d6e322-294e-4384-89ab-3578ee6b5678">A C-MOVE response with a status of:</para>
                         <itemizedlist>
                             <listitem>
-                                <para xml:id="para_b09879a3-4bc5-48a1-b13b-0b3cb0ffc5f6">Pending shall contain the Number of Remaining Sub-operations Attribute</para>
+                                <para xml:id="para_b09879a3-4bc5-48a1-b13b-0b3cb0ffc5f6">Pending shall contain the Number of Remaining Sub-operations Attribute.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_3b6f58a5-218a-4ec0-ad1d-5fa018c71ac3">Cancel may contain the Number of Remaining Sub-operations Attribute</para>
+                                <para xml:id="para_3b6f58a5-218a-4ec0-ad1d-5fa018c71ac3">Cancel may contain the Number of Remaining Sub-operations Attribute.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_545228b6-f95e-4de0-8286-24712a48c777">Warning, Failure, or Success shall not contain the Number of Remaining Sub-operations Attribute</para>
+                                <para xml:id="para_545228b6-f95e-4de0-8286-24712a48c777">Warning, Failure, or Success shall not contain the Number of Remaining Sub-operations Attribute.</para>
                             </listitem>
                         </itemizedlist>
                     </section>
                     <section label="C.4.2.1.7" status="5" xml:id="sect_C.4.2.1.7">
                         <title>Number of Completed Sub-Operations</title>
-                        <para xml:id="para_e200fb86-ab2e-4a50-946f-4caa68397cc5">Inclusion of the Number of Completed Sub-operations is conditional based upon the status in the C-MOVE response. The Number of Completed sub-operations specifies the number of C-STORE sub-operations generated by the requested transfer that have completed successfully.</para>
+                        <para xml:id="para_e200fb86-ab2e-4a50-946f-4caa68397cc5">Inclusion of the Number of Completed Sub-operations is conditional based upon the status in the C-MOVE response.
+                            The Number of Completed sub-operations specifies the number of C-STORE sub-operations associated with the requested transfer that yielded a Success status.</para>
                         <para xml:id="para_dec25f13-d5f8-4a38-829e-6dc96eab9c0b">A C-MOVE response with a status of:</para>
                         <itemizedlist>
                             <listitem>
-                                <para xml:id="para_635e1f36-27a6-425b-b39f-229a3c8ffa0a">Pending shall contain the Number of Completed Sub-operations Attribute</para>
+                                <para xml:id="para_635e1f36-27a6-425b-b39f-229a3c8ffa0a">Pending, Warning, Failure, or Success shall contain the Number of Completed Sub-operations Attribute</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_8ed49d06-b15a-4a3b-b17a-7f75ba7b9f2b">Cancel, Warning, Failure, or Success may contain the Number of Completed Sub-operations Attribute</para>
+                                <para xml:id="para_8ed49d06-b15a-4a3b-b17a-7f75ba7b9f2b">Cancel may contain the Number of Completed Sub-operations Attribute</para>
                             </listitem>
                         </itemizedlist>
                     </section>
                     <section label="C.4.2.1.8" status="5" xml:id="sect_C.4.2.1.8">
                         <title>Number of Failed Sub-Operations</title>
-                        <para xml:id="para_8912aa4e-d30a-49d8-abaf-ee075e9f0946">Inclusion of the Number of Failed Sub-operations is conditional based upon the status in the C-MOVE response. The Number of Failed sub-operations specifies the number of C-STORE sub-operations generated by the requested transfer that have failed.</para>
-                        <para xml:id="para_835cc380-6740-4d2e-8283-6a0a06a08f03">A C-MOVE response with a status of:</para>
-                        <itemizedlist>
-                            <listitem>
-                                <para xml:id="para_6e323eae-403b-4b4e-a51c-0f68d58ad92f">Pending shall contain the Number of Failed Sub-operations Attribute</para>
-                            </listitem>
-                            <listitem>
-                                <para xml:id="para_4e49e5d5-e4ef-4096-b869-d1a6a1a884e1">Cancel, Warning, Failure, or Success may contain the Number of Failed Sub-operations Attribute</para>
-                            </listitem>
-                        </itemizedlist>
+                        <para xml:id="para_8912aa4e-d30a-49d8-abaf-ee075e9f0946">Inclusion of the Number of Failed Sub-operations is conditional based upon the status in the C-MOVE response.
+                            The Number of Failed sub-operations specifies the number of C-STORE sub-operations associated with the requested transfer that yielded a Failure status.</para>
+                        <para xml:id="para_835cc380-6740-4d2e-8283-6a0a06a08f03">A C-MOVE response shall contain the Number of Failed Sub-operations Attribute.</para>
                     </section>
                     <section label="C.4.2.1.9" status="5" xml:id="sect_C.4.2.1.9">
                         <title>Number of Warning Sub-Operations</title>
-                        <para xml:id="para_e1169373-bf35-43d7-89e4-97ed8348d971">Inclusion of the Number of Warning Sub-operations is conditional based upon the status in the C-MOVE response. The Number of Warning sub-operations specifies the number of C-STORE sub-operations generated by the requested transfer that had a status of warning.</para>
-                        <para xml:id="para_e6627e63-9fd3-4ed2-aede-9cacc60beb8b">A C-MOVE response with a status of:</para>
-                        <itemizedlist>
-                            <listitem>
-                                <para xml:id="para_a8fce660-5c1e-49e9-9853-554dfaef4a06">Pending shall contain the Number of Warnings Sub-operations Attribute</para>
-                            </listitem>
-                            <listitem>
-                                <para xml:id="para_937630f9-72e1-4f28-b6f2-7f31a192a63a">Cancel, Warning, Failure, or Success may contain the Number of Warning Sub-operations Attribute</para>
-                            </listitem>
-                        </itemizedlist>
+                        <para xml:id="para_e1169373-bf35-43d7-89e4-97ed8348d971">Inclusion of the Number of Warning Sub-operations is conditional based upon the status in the C-MOVE response.
+                            The Number of Warning sub-operations specifies the number of C-STORE sub-operations associated with the requested transfer that yielded a Warning status.</para>
+                        <para xml:id="para_e6627e63-9fd3-4ed2-aede-9cacc60beb8b">A C-MOVE response shall contain the Number of Warnings Sub-operations Attribute.</para>
                     </section>
                 </section>
                 <section label="C.4.2.2" status="4" xml:id="sect_C.4.2.2">
@@ -8839,22 +8860,26 @@
                                 <para xml:id="para_4172d250-662a-4bfd-b2e1-d125bc08efea">The SCP shall either reuse an established and compatible Association or establish a new Association for the C-STORE sub-operations. The SCP shall initiate C-STORE sub-operations over that Association for all stored SOP Instances related to the Patient ID, List of Study Instance UIDs, List of Series Instance UIDs, or List of SOP Instance UIDs depending on the Query/Retrieve level specified in the C-MOVE request. A sub-operation is considered a Failure if the SCP is unable to negotiate an appropriate presentation context for a given stored SOP Instance.</para>
                             </listitem>
                             <listitem>
+                                <para xml:id="para_6e013976-fc64-47b1-8012-2a4725f71717">If the SCP is unable to initiate a C-STORE sub-operation, e.g., because it cannot open an Association with the destination or the Storage SCU did not offer an appropriate presentation context for a given stored SOP Instance, consider the sub-operation a Failure.</para>
+                            </listitem>
+                            <listitem>
                                 <para xml:id="para_cac054fc-24ce-4be4-b4b7-a52bb2534069">Optionally, the SCP may generate responses to the C-MOVE with status equal to Pending during the processing of the C-STORE sub-operations. These responses shall indicate the Remaining, Completed, Failed, and Warning C-STORE sub-operations.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_a53b41b0-808f-4299-9c37-d3d482e913ff">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure. This response shall indicate the number of Completed sub-operations, the number of Failed sub-operations, and the number of sub-operations with Warning Status. The status contained in the C-MOVE response shall contain:</para>
+                                <para xml:id="para_a53b41b0-808f-4299-9c37-d3d482e913ff">When the number of Remaining sub-operations reaches zero,
+                                    the SCP shall generate a final response with a status equal to Success, Warning or Failure.
+                                    This response shall indicate the number of Completed sub-operations, i.e., those with Success status,
+                                    the number of sub-operations with Failure status, and the number of sub-operations with Warning status.
+                                    The status contained in the C-MOVE response shall contain:</para>
                                 <itemizedlist>
                                     <listitem>
-                                        <para xml:id="para_b2128ff9-31c7-4b81-8049-9d2dfbed8bc5">Success if all sub-operations were successfully completed</para>
+                                        <para xml:id="para_b2128ff9-31c7-4b81-8049-9d2dfbed8bc5">Success if all sub-operations yielded a Success status.</para>
                                     </listitem>
                                     <listitem>
-                                        <para xml:id="para_43220804-7f25-41d0-a94f-65e8d2b820f6">Warning if one or more sub-operations were successfully completed and one or more sub-operations were unsuccessful or had a warning status</para>
+                                        <para xml:id="para_2b76e83a-e17a-46e8-9fda-dea699047b45">Failure if all sub-operations yielded a Failure status.</para>
                                     </listitem>
                                     <listitem>
-                                        <para xml:id="para_2d80dd38-c791-4e47-aa06-f5ae9060a405">Warning if all sub-operations had a warning status</para>
-                                    </listitem>
-                                    <listitem>
-                                        <para xml:id="para_2b76e83a-e17a-46e8-9fda-dea699047b45">Failure if all sub-operations were unsuccessful</para>
+                                        <para xml:id="para_2d80dd38-c791-4e47-aa06-f5ae9060a405">Warning in all other cases.</para>
                                     </listitem>
                                 </itemizedlist>
                             </listitem>
@@ -8977,15 +9002,20 @@
                         </section>
                         <section label="C.4.3.1.3.2" status="6" xml:id="sect_C.4.3.1.3.2">
                             <title>Response Identifier Structure</title>
-                            <para xml:id="para_038da2d2-19be-412f-9d2c-8bb2ccef4305">The Failed SOP Instance UID List (0008,0058) specifies a list of UIDs of the C-STORE sub-operation SOP Instances for which this C-GET operation has failed. An Identifier in a C-GET response shall conditionally contain the Failed SOP Instance UID List (0008,0058) based on the C-GET response. If no C-STORE sub-operation failed, Failed SOP Instance UID List (0008,0058) is absent and therefore no Data Set shall be sent in the C-GET response.</para>
+                            <para xml:id="para_038da2d2-19be-412f-9d2c-8bb2ccef4305">The Failed SOP Instance UID List (0008,0058) specifies a list of UIDs of the C-STORE sub-operation SOP Instances for which this C-GET operation has failed.
+                                An Identifier in a C-GET response shall conditionally contain the Failed SOP Instance UID List (0008,0058) based on the C-GET response status value.
+                                If no C-STORE sub-operation failed, the Failed SOP Instance UID List (0008,0058) is absent and therefore no Data Set shall be sent in the C-GET response.</para>
                             <para xml:id="para_8e737b4b-d9b1-421f-bdd4-5edba7f541b2">Specific Character Set (0008,0005) shall not be present.</para>
                             <para xml:id="para_a1a4bc03-aa70-430a-a1b9-a9242b6ccb72">The Identifier in a C-GET response with a status of:</para>
                             <itemizedlist>
                                 <listitem>
-                                    <para xml:id="para_54a2211a-df26-420c-92bd-3effbd38c787">Cancel, Failure or Warning shall contain the Failed SOP Instance UID List Attribute</para>
+                                    <para xml:id="para_54a2211a-df26-420c-92bd-3effbd38c787">Failure shall contain the Failed SOP Instance UID List (0008,0058) Attribute.</para>
                                 </listitem>
                                 <listitem>
-                                    <para xml:id="para_0cefb494-22ce-44e2-bf60-e9aa902787eb">Success or Pending shall not contain the Failed SOP Instance UID List Attribute (no Data Set)</para>
+                                    <para xml:id="para_61bd0370-0674-4b83-bd13-6d565159793f">Cancel or Warning shall contain the Failed SOP Instance UID List (0008,0058) Attribute if the execution of at least one associated C-STORE sub-operation failed; otherwise, it shall be absent.</para>
+                                </listitem>
+                                <listitem>
+                                    <para xml:id="para_0cefb494-22ce-44e2-bf60-e9aa902787eb">Success or Pending shall not contain the Failed SOP Instance UID List Attribute (no Data Set).</para>
                                 </listitem>
                             </itemizedlist>
                         </section>
@@ -9055,6 +9085,7 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_5c595123-1d34-409e-b9f2-4832895cac51">Failed: Unable to process</para>
+                                        <para xml:id="para_4db066d5-d5cf-4769-b3d2-ee3b731df645">Failed: Sub-operations Complete - All yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_13dc81e5-b933-4fdd-bd2b-4c1bb924149e">Cxxx</para>
@@ -9086,7 +9117,7 @@
                                         <para xml:id="para_eb452b8f-72ad-41f4-a06f-6c5f516761c7">Warning</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_c3b5ec0b-4b51-4c7b-ae18-7c8d8931845c">Sub-operations Complete - One or more Failures or Warnings</para>
+                                        <para xml:id="para_c3b5ec0b-4b51-4c7b-ae18-7c8d8931845c">Sub-operations Complete - Some or all yielding Warning and/or some (but not all) yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_ad978d13-9855-4cf2-a101-3eaca9f04083">B000</para>
@@ -9102,7 +9133,7 @@
                                         <para xml:id="para_fe91333c-2e0f-4413-86ab-946e532639cd">Success</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_7144dc5e-7b10-44c6-81e3-cc7233f130f9">Sub-operations Complete - No Failures or Warnings</para>
+                                        <para xml:id="para_7144dc5e-7b10-44c6-81e3-cc7233f130f9">Sub-operations Complete - All yielding Success</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_04cac8fb-71cd-430c-a301-f62774b6f038">0000</para>
@@ -9142,10 +9173,10 @@
                         <para xml:id="para_6d94d69e-7ae7-4123-839c-23d6e2b32c55">A C-GET response with a status of:</para>
                         <itemizedlist>
                             <listitem>
-                                <para xml:id="para_caa87e66-d1b4-4270-aff1-655f55299dcc">Pending shall contain the Number of Remaining Sub-operations Attribute</para>
+                                <para xml:id="para_caa87e66-d1b4-4270-aff1-655f55299dcc">Pending shall contain the Number of Remaining Sub-operations Attribute.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_f19d0447-f73c-4e11-9ee8-c04c90e120bf">Cancel may contain the Number of Remaining Sub-operations Attribute</para>
+                                <para xml:id="para_f19d0447-f73c-4e11-9ee8-c04c90e120bf">Cancel may contain the Number of Remaining Sub-operations Attribute.</para>
                             </listitem>
                             <listitem>
                                 <para xml:id="para_e76be030-b488-45d8-a591-d4041cbe5856">Warning, Failure, or Success shall not contain the Number of Remaining Sub-operations Attribute.</para>
@@ -9154,42 +9185,29 @@
                     </section>
                     <section label="C.4.3.1.6" status="5" xml:id="sect_C.4.3.1.6">
                         <title>Number of Completed Sub-Operations</title>
-                        <para xml:id="para_17f271eb-6060-4d4d-9b33-9ae888b9c353">Inclusion of the Number of Completed Sub-operations is conditional based upon the status in the C-GET response. The Number of Completed Sub-operations specifies the number of C-STORE sub-operations generated by the requested transfer that have completed successfully.</para>
+                        <para xml:id="para_17f271eb-6060-4d4d-9b33-9ae888b9c353">Inclusion of the Number of Completed Sub-operations is conditional based upon the status in the C-GET response.
+                            The Number of Completed Sub-operations specifies the number of C-STORE sub-operations associated with  the requested transfer that have yielded a Success status.</para>
                         <para xml:id="para_eea96562-c756-4559-8520-583065b11318">A C-GET response with a status of:</para>
                         <itemizedlist>
                             <listitem>
-                                <para xml:id="para_395a0966-221d-4ea3-bc45-b0fa9187bee0">Pending shall contain the Number of Completed Sub-operations Attribute</para>
+                                <para xml:id="para_395a0966-221d-4ea3-bc45-b0fa9187bee0">Pending, Warning, Failure, or Success shall contain the Number of Completed Sub-operations Attribute.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_4fec0180-d69a-481b-ad18-e014d8465f70">Cancel, Warning, Failure, or Success may contain the Number of Completed Sub-operations Attribute</para>
+                                <para xml:id="para_4fec0180-d69a-481b-ad18-e014d8465f70">Cancel may contain the Number of Completed Sub-operations Attribute.</para>
                             </listitem>
                         </itemizedlist>
                     </section>
                     <section label="C.4.3.1.7" status="5" xml:id="sect_C.4.3.1.7">
                         <title>Number of Failed Sub-Operations</title>
-                        <para xml:id="para_b19aa165-633a-4652-89c1-cd40d6f69fe1">Inclusion of the Number of Failed Sub-operations is conditional based upon the status in the C-GET response. The Number of Failed Sub-operations specifies the number of C-STORE sub-operations generated by the requested transfer that have failed.</para>
-                        <para xml:id="para_29930df7-ccf3-45ee-9dcd-34c21df0c375">A C-GET response with a status of:</para>
-                        <itemizedlist>
-                            <listitem>
-                                <para xml:id="para_00c8e127-02ac-4fcd-9689-2c1b7a539bbd">Pending shall contain the Number of Failed Sub-operations Attribute</para>
-                            </listitem>
-                            <listitem>
-                                <para xml:id="para_a2ea8df9-b78e-4df9-b096-fc9f779327f9">Cancel, Warning, Failure, or Success may contain the Number of Failed Sub-operations Attribute</para>
-                            </listitem>
-                        </itemizedlist>
+                        <para xml:id="para_b19aa165-633a-4652-89c1-cd40d6f69fe1">Inclusion of the Number of Failed Sub-operations is conditional based upon the status in the C-GET response.
+                            The Number of Failed Sub-operations specifies the number of C-STORE sub-operations associated with the requested transfer that yielded a Failure status.</para>
+                        <para xml:id="para_29930df7-ccf3-45ee-9dcd-34c21df0c375">A C-GET responseshall contain the Number of Failed Sub-operations Attribute.</para>
                     </section>
                     <section label="C.4.3.1.8" status="5" xml:id="sect_C.4.3.1.8">
                         <title>Number of Warning Sub-Operations</title>
-                        <para xml:id="para_f98ed4cf-f69f-4bea-aa47-d47feab4360b">Inclusion of the Number of Warning Sub-operations is conditional based upon the status in the C-GET response. The Number of Warning Sub-operations specifies the number of C-STORE sub-operations generated by the requested transfer that had a status of Warning.</para>
-                        <para xml:id="para_e0cbf0ea-d602-43ac-826e-8373b4944fa1">A C-GET response with a status of:</para>
-                        <itemizedlist>
-                            <listitem>
-                                <para xml:id="para_2668d654-dacf-4404-ab77-5b959bebde25">Pending shall contain the Number of Warning Sub-operations Attribute</para>
-                            </listitem>
-                            <listitem>
-                                <para xml:id="para_d9e59b13-9325-4efb-ac27-b0c89fb917ca">Cancel, Warning, Failure, or Success may contain the Number of Warning Sub-operations Attribute</para>
-                            </listitem>
-                        </itemizedlist>
+                        <para xml:id="para_f98ed4cf-f69f-4bea-aa47-d47feab4360b">Inclusion of the Number of Warning Sub-operations is conditional based upon the status in the C-GET response.
+                            The Number of Warning Sub-operations specifies the number of C-STORE sub-operations associated with the requested transfer that had yielded a Warning status.</para>
+                        <para xml:id="para_e0cbf0ea-d602-43ac-826e-8373b4944fa1">A C-GET response shall contain the Number of Warning Sub-operations Attribute.</para>
                     </section>
                 </section>
                 <section label="C.4.3.2" status="4" xml:id="sect_C.4.3.2">
@@ -9294,25 +9312,24 @@
                                 <para xml:id="para_ccf8686a-2798-4d48-b74a-e8c4346957ca">The SCP shall initiate C-STORE sub-operations over the same Association for all stored SOP Instances related to the Patient ID, List of Study Instance UIDs, List of Series Instance UIDs, or List of SOP Instance UIDs depending on the Query/Retrieve level specified in the C-GET request</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_b35eb4a4-71e1-4fb1-928d-51771bc01320">A sub-operation is considered a Failure if the SCP is unable to initiate a C-STORE sub-operation because the Query/Retrieve SCU did not offer an appropriate presentation context for a given stored SOP Instance.</para>
+                                <para xml:id="para_b35eb4a4-71e1-4fb1-928d-51771bc01320">If the SCP is unable to initiate a C-STORE sub-operation because the Query/Retrieve SCU did not offer an appropriate presentation context for a given stored SOP Instance, consider the sub-operation a Failure.</para>
                             </listitem>
                             <listitem>
                                 <para xml:id="para_5d237868-cee2-417f-b673-6d14de3b8460">Optionally, the SCP may generate responses to the C-GET with status equal to Pending during the processing of the C-STORE sub-operations. These responses shall indicate the number of Remaining, Completed, Failure, and Warning C-STORE sub-operations.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_9237148f-a0fa-4094-a532-10cd4707eb71">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure. The status contained in the C-GET response shall contain:</para>
+                                <para xml:id="para_9237148f-a0fa-4094-a532-10cd4707eb71">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure.
+                                    This response shall indicate the number of Completed sub-operations, i.e., those with Success status, the number of sub-operations with Failure status, and the number of sub-operations with Warning status. 
+                                    The status contained in the C-GET response shall contain:</para>
                                 <itemizedlist>
                                     <listitem>
-                                        <para xml:id="para_7b9aefd3-40b3-4f7b-885d-deb79977f4eb">Success if all sub-operations were successfully completed</para>
+                                        <para xml:id="para_7b9aefd3-40b3-4f7b-885d-deb79977f4eb">Success if all sub-operations yielded a Success status.</para>
                                     </listitem>
                                     <listitem>
-                                        <para xml:id="para_a26b677e-540a-4043-8d81-4a11918e0afd">Warning if one or more sub-operations were successfully completed and one or more sub-operations were unsuccessful or had a status of warning</para>
+                                        <para xml:id="para_45a7b0d2-821d-46c4-8322-dde5d78483ef">Failure if all sub-operations yielded a Failure status.</para>
                                     </listitem>
                                     <listitem>
-                                        <para xml:id="para_49356f30-4470-4e85-ab37-1d69cdc63858">Warning if all sub-operations had a status of Warning</para>
-                                    </listitem>
-                                    <listitem>
-                                        <para xml:id="para_45a7b0d2-821d-46c4-8322-dde5d78483ef">Failure if all sub-operations were unsuccessful</para>
+                                        <para xml:id="para_49356f30-4470-4e85-ab37-1d69cdc63858">Warning in all other cases.</para>
                                     </listitem>
                                 </itemizedlist>
                             </listitem>
@@ -16338,7 +16355,11 @@
                                     <para xml:id="para_a8a94640-ac78-41cd-8350-4105884b812b">Attributes (0040,2006) and (0040,2007) were previously defined in DICOM. They have been retired (see PS3.3-1998).</para>
                                 </listitem>
                                 <listitem>
-                                    <para xml:id="para_900335a8-3b3a-40f7-b1f6-829ff9774694">Only Attributes that are specified in a SOP Instance at N-CREATE may later be updated through the N-SET. If an SCU wishes to use the PPS Discontinuation Reason Code Sequence (0040,0281), it must create that Attribute (zero-length) during N-CREATE.</para>
+                                    <para xml:id="para_900335a8-3b3a-40f7-b1f6-829ff9774694">If an SCU wishes to use the PPS Discontinuation Reason Code Sequence (0040,0281),
+                                        it will need to create that Attribute (zero-length) during the N-CREATE operation.
+                                        If Performed Procedure Step Status (0040,0252) is finally N-SET to a value other than DISCONTINUED,
+                                        the Performed Procedure Step Discontinuation Reason Code Sequence (0040,0281) remains empty (with a zero-length value),
+                                        since top-level Attributes, once set, cannot be deleted later.</para>
                                 </listitem>
                                 <listitem>
                                     <para xml:id="para_32c89c64-76ba-4651-b0d9-3eeebf6eab2a">The Radiation Dose Module was previously defined in DICOM. This has been retired (see PS3.3-2017c).</para>
@@ -33377,6 +33398,7 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_2e79fea8-57a4-44de-bd73-18e0ea6d8a5a">Failed: Unable to process</para>
+                                        <para xml:id="para_afb79ab1-8125-4bde-9f95-4f0ef30c03ea">Failed: Sub-operations Complete - All yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_5490a4e0-9683-4d13-ac2a-ff4580135172">Cxxx</para>
@@ -33464,7 +33486,7 @@
                                         <para xml:id="para_50598d69-fc7e-4b0e-bc4b-2d0bb2018ab8">Warning</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_f1d05af0-1f26-41f7-80b2-9ee0b23b1cf1">Sub-operations Complete - One or more Failures or Warnings</para>
+                                        <para xml:id="para_f1d05af0-1f26-41f7-80b2-9ee0b23b1cf1">Sub-operations Complete - Some or all yielding Warning and/or some (but not all) yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_e96db3be-e8f0-4027-9653-43fb51ef04eb">B000</para>
@@ -33481,7 +33503,7 @@
                                         <para xml:id="para_3e8b0fe8-7745-4945-9bc0-476229e94fbe">Success</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_f3543468-2cb4-4f4b-980e-5bc338e7fca0">Sub-operations Complete - No Failures or Warnings</para>
+                                        <para xml:id="para_f3543468-2cb4-4f4b-980e-5bc338e7fca0">Sub-operations Complete - All yielding Success</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_af6eb4a8-be99-4a0e-9419-d18557bdc4c5">0000</para>
@@ -33518,17 +33540,17 @@
                     </section>
                     <section label="Y.4.1.1.5" status="5" xml:id="sect_Y.4.1.1.5">
                         <title>Number of Remaining Sub-Operations</title>
-                        <para xml:id="para_86698a09-1fc3-4822-97fb-0cab26506b7b">Inclusion of the Number of Remaining Sub-operations shall be as specified in <xref linkend="sect_C.4.2.1.6" xrefstyle="select: label"/>
+                        <para xml:id="para_86698a09-1fc3-4822-97fb-0cab26506b7b">Inclusion of the Number of Remaining Sub-operations shall be as specified in <xref linkend="sect_C.4.2.1.6" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Y.4.1.1.6" status="5" xml:id="sect_Y.4.1.1.6">
                         <title>Number of Completed Sub-Operations</title>
-                        <para xml:id="para_54cd194a-dc45-4762-93b3-cb517047cb1e">Inclusion of the Number of Completed Sub-operations shall be as specified in <xref linkend="sect_C.4.2.1.7" xrefstyle="select: label"/>
+                        <para xml:id="para_54cd194a-dc45-4762-93b3-cb517047cb1e">Inclusion of the Number of Completed Sub-operations shall be as specified in <xref linkend="sect_C.4.2.1.7" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Y.4.1.1.7" status="5" xml:id="sect_Y.4.1.1.7">
                         <title>Number of Failed Sub-Operations</title>
-                        <para xml:id="para_33233dc5-4a7d-45b0-9409-d7d421866d58">Inclusion of the Number of Failed Sub-operations shall be as specified in <xref linkend="sect_C.4.2.1.8" xrefstyle="select: label"/>
+                        <para xml:id="para_33233dc5-4a7d-45b0-9409-d7d421866d58">Inclusion of the Number of Failed Sub-operations shall be as specified in <xref linkend="sect_C.4.2.1.8" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Y.4.1.1.8" status="5" xml:id="sect_Y.4.1.1.8">
@@ -33600,16 +33622,21 @@
                                 <para xml:id="para_6b77386f-bf0d-4a70-a779-263e25424c5d">A sub-operation is considered a Failure if the SCP is required to create new SOP Instance, but is unable to do so due to inconsistencies in the Frame Range Keys, or if the resulting SOP Instance would not be valid.</para>
                             </listitem>
                             <listitem>
+                                <para xml:id="para_73205b1b-ee85-4e7e-933d-5d98f7ab42eb">If the SCP is unable to initiate a C-STORE sub-operation, e.g., because it cannot open an Association with the destination or the Storage SCU did not offer an appropriate presentation context for a given stored SOP Instance, consider the sub-operation a Failure.</para>
+                            </listitem>
+                            <listitem>
                                 <para xml:id="para_584971c3-d4d1-450b-8e86-f016801ae255">Optionally, the SCP may generate responses to the C-MOVE with status equal to Pending during the processing of the C-STORE sub-operations. These responses shall indicate the number of Remaining, Completed, Failure, and Warning C-STORE sub-operations.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_29d1afc0-43e1-4ce7-ad03-f7b36ed4e69a">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure. The status contained in the C-MOVE response shall contain:</para>
+                                <para xml:id="para_29d1afc0-43e1-4ce7-ad03-f7b36ed4e69a">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure.
+                                    This response shall indicate the number of Completed sub-operations, i.e., those with Success status, the number of sub-operations with Failure status, and the number of sub-operations with Warning status. 
+                                    The status contained in the C-MOVE response shall contain:</para>
                                 <itemizedlist>
                                     <listitem>
-                                        <para xml:id="para_728df5c9-2af0-494f-a8d0-562f9b2b7279">Success if all sub-operations were successfully completed</para>
+                                        <para xml:id="para_728df5c9-2af0-494f-a8d0-562f9b2b7279">Success if all sub-operations yielded a Success status.</para>
                                     </listitem>
                                     <listitem>
-                                        <para xml:id="para_2802e80b-e541-4f68-8f05-208e359fe32d">Failure if all sub-operations were unsuccessful</para>
+                                        <para xml:id="para_2802e80b-e541-4f68-8f05-208e359fe32d">Failure if all sub-operations yielded a Failure status.</para>
                                     </listitem>
                                     <listitem>
                                         <para xml:id="para_abe26338-3aa6-45ac-a0ed-a00b9c030cea">Warning in all other cases.</para>
@@ -33741,6 +33768,7 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_e92860b1-f016-4f34-ab07-911bc8d109bf">Failed: Unable to process</para>
+                                        <para xml:id="para_8011ca06-c516-4b23-99e8-354d9bf59d2e">Failed: Sub-operations Complete - All yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_eeb2fc5e-6d66-4880-aeac-df43747b1ca7">Cxxx</para>
@@ -33828,7 +33856,7 @@
                                         <para xml:id="para_efaa420d-bdb3-40e5-8af4-b9b3be40d6c8">Warning</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_29b58ab7-0dd2-4a6c-a78f-8b9b249bea54">Sub-operations Complete - One or more Failures or Warnings</para>
+                                        <para xml:id="para_29b58ab7-0dd2-4a6c-a78f-8b9b249bea54">Sub-operations Complete - Some or all yielding Warning and/or some (but not all) yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_1f1c5e1c-8677-4a38-a579-ccd9267016a7">B000</para>
@@ -33845,7 +33873,7 @@
                                         <para xml:id="para_83775dbe-caae-4048-a648-01a56f6fba07">Success</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_d5e0074d-e963-4aed-a38e-1e1db43c410f">Sub-operations Complete - No Failures or Warnings</para>
+                                        <para xml:id="para_d5e0074d-e963-4aed-a38e-1e1db43c410f">Sub-operations Complete - All yielding Success</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_9b83b213-6412-4eb9-b503-51cf0efb4aa8">0000</para>
@@ -33879,17 +33907,17 @@
                     </section>
                     <section label="Y.4.2.1.5" status="5" xml:id="sect_Y.4.2.1.5">
                         <title>Number of Remaining Sub-Operations</title>
-                        <para xml:id="para_cb37429d-afe6-4a4f-981d-25230b81aba6">Inclusion of the Number of Remaining Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.5" xrefstyle="select: label"/>
+                        <para xml:id="para_cb37429d-afe6-4a4f-981d-25230b81aba6">Inclusion of the Number of Remaining Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.5" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Y.4.2.1.6" status="5" xml:id="sect_Y.4.2.1.6">
                         <title>Number of Completed Sub-Operations</title>
-                        <para xml:id="para_ac36345a-69b7-4f35-8699-138a49490554">Inclusion of the Number of Completed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.6" xrefstyle="select: label"/>
+                        <para xml:id="para_ac36345a-69b7-4f35-8699-138a49490554">Inclusion of the Number of Completed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.6" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Y.4.2.1.7" status="5" xml:id="sect_Y.4.2.1.7">
                         <title>Number of Failed Sub-Operations</title>
-                        <para xml:id="para_92c787bb-b6e0-4edb-9949-3c4332b43d0f">Inclusion of the Number of Failed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.7" xrefstyle="select: label"/>
+                        <para xml:id="para_92c787bb-b6e0-4edb-9949-3c4332b43d0f">Inclusion of the Number of Failed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.7" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Y.4.2.1.8" status="5" xml:id="sect_Y.4.2.1.8">
@@ -33958,22 +33986,24 @@
                                 <para xml:id="para_3dd0d4f1-14b6-4550-b598-b96f467faf12">The SCP shall initiate C-STORE sub-operations over the same Association for all identified or newly created SOP Instances specified in the C-GET request.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_f45b690e-6bfd-40db-afe6-3c15043f1577">A sub-operation is considered a Failure if the SCP is required to create new SOP Instance, but is unable to do so due to inconsistencies in the Frame Range Keys, or if the resulting SOP Instance would not be valid.</para>
+                                <para xml:id="para_f45b690e-6bfd-40db-afe6-3c15043f1577">If the SCP is required to create new SOP Instance, but is unable to do so due to inconsistencies in the Frame Range Keys, or if the resulting SOP Instance would not be valid, consider the sub-operation a Failure.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_f9134039-10e6-4d37-aaa9-14d2a029ea34">A sub-operation is considered a Failure if the SCP is unable to initiate a C-STORE sub-operation because the Query/Retrieve SCU did not offer an appropriate presentation context for a given stored SOP Instance.</para>
+                                <para xml:id="para_f9134039-10e6-4d37-aaa9-14d2a029ea34">If the SCP is unable to initiate a C-STORE sub-operation because the Query/Retrieve SCU did not offer an appropriate presentation context for a given stored SOP Instance, consider the sub-operation a Failure.</para>
                             </listitem>
                             <listitem>
                                 <para xml:id="para_5674165d-bafb-442b-b34a-a53a135d8311">Optionally, the SCP may generate responses to the C-GET with status equal to Pending during the processing of the C-STORE sub-operations. These responses shall indicate the number of Remaining, Completed, Failure, and Warning C-STORE sub-operations.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_a4d03b40-bf6b-49a6-b853-6c261e14af47">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure. The status contained in the C-GET response shall contain:</para>
+                                <para xml:id="para_a4d03b40-bf6b-49a6-b853-6c261e14af47">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure.
+                                    This response shall indicate the number of Completed sub-operations, i.e., those with Success status, the number of sub-operations with Failure status, and the number of sub-operations with Warning status. 
+                                    The status contained in the C-GET response shall contain:</para>
                                 <itemizedlist>
                                     <listitem>
-                                        <para xml:id="para_e933a861-e431-4a42-88ba-067da6ef2cf0">Success if all sub-operations were successfully completed</para>
+                                        <para xml:id="para_e933a861-e431-4a42-88ba-067da6ef2cf0">Success if all sub-operations yielded a Success status.</para>
                                     </listitem>
                                     <listitem>
-                                        <para xml:id="para_e1778dbd-ef27-4c89-a171-8e35e9a34350">Failure if all sub-operations were unsuccessful</para>
+                                        <para xml:id="para_e1778dbd-ef27-4c89-a171-8e35e9a34350">Failure if all sub-operations yielded a Failure status.</para>
                                     </listitem>
                                     <listitem>
                                         <para xml:id="para_9f783899-f9fe-45d7-88af-f85b892ae5ae">Warning in all other cases.</para>
@@ -34667,6 +34697,7 @@
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_aaca8faf-b3da-4f4b-86e5-787802dffcc7">Failed: Unable to process</para>
+                                        <para xml:id="para_c89f42a5-ac70-4052-8bc3-de5dd53c9cb0">Failed: Sub-operations Complete - All yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_11430438-3fdf-4056-bf35-225434d37402">Cxxx</para>
@@ -34698,7 +34729,7 @@
                                         <para xml:id="para_b8f5b1d1-2e1e-4f26-96c8-8cdd75af7982">Warning</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_af6211e6-d83a-4e91-b19b-da7d51eac1e2">Sub-operations Complete - One or more Failures or Warnings</para>
+                                        <para xml:id="para_af6211e6-d83a-4e91-b19b-da7d51eac1e2">Sub-operations Complete - Some or all yielding Warning and/or some (but not all) yielding Failure</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_ef1084d9-0405-4938-901e-fec4c907503b">B000</para>
@@ -34715,7 +34746,7 @@
                                         <para xml:id="para_ee770154-1568-4862-9dfa-c9f5cc78492f">Success</para>
                                     </td>
                                     <td align="left" colspan="1" rowspan="1">
-                                        <para xml:id="para_882e3918-a2bc-4647-aedc-8c40be9dadcf">Sub-operations Complete - No Failures or Warnings</para>
+                                        <para xml:id="para_882e3918-a2bc-4647-aedc-8c40be9dadcf">Sub-operations Complete - All yielding Success</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
                                         <para xml:id="para_fbf84e0c-3fea-454b-b616-cfb1b5e1856b">0000</para>
@@ -34752,17 +34783,17 @@
                     </section>
                     <section label="Z.4.2.1.5" status="5" xml:id="sect_Z.4.2.1.5">
                         <title>Number of Remaining Sub-Operations</title>
-                        <para xml:id="para_6ec7f04e-f61d-42ab-8eb3-8a70992c4d78">Inclusion of the Number of Remaining Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.5" xrefstyle="select: label"/>
+                        <para xml:id="para_6ec7f04e-f61d-42ab-8eb3-8a70992c4d78">Inclusion of the Number of Remaining Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.5" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Z.4.2.1.6" status="5" xml:id="sect_Z.4.2.1.6">
                         <title>Number of Completed Sub-Operations</title>
-                        <para xml:id="para_a63f4aa1-6613-46ad-a4e2-8d620269295d">Inclusion of the Number of Completed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.6" xrefstyle="select: label"/>
+                        <para xml:id="para_a63f4aa1-6613-46ad-a4e2-8d620269295d">Inclusion of the Number of Completed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.6" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Z.4.2.1.7" status="5" xml:id="sect_Z.4.2.1.7">
                         <title>Number of Failed Sub-Operations</title>
-                        <para xml:id="para_802ef154-adcb-4e35-a39b-664862b4fc2e">Inclusion of the Number of Failed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.7" xrefstyle="select: label"/>
+                        <para xml:id="para_802ef154-adcb-4e35-a39b-664862b4fc2e">Inclusion of the Number of Failed Sub-operations shall be as specified in <xref linkend="sect_C.4.3.1.7" xrefstyle="select: label"/>.
                         </para>
                     </section>
                     <section label="Z.4.2.1.8" status="5" xml:id="sect_Z.4.2.1.8">
@@ -34839,19 +34870,21 @@
                                 <para xml:id="para_0f1e72b9-7689-49c0-abd5-002b512eea57">The SCP shall initiate C-STORE sub-operations over the same Association for all SOP Instances specified in the C-GET request.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_79fec6d9-ea9a-4200-8fc3-4aec892b80b8">A sub-operation is considered a Failure if the SCP is unable to initiate a C-STORE sub-operation because the Query/Retrieve SCU did not offer an appropriate presentation context for a given stored SOP Instance.</para>
+                                <para xml:id="para_79fec6d9-ea9a-4200-8fc3-4aec892b80b8">If the SCP is unable to initiate a C-STORE sub-operation because the Query/Retrieve SCU did not offer an appropriate presentation context for a given stored SOP Instance, consider the sub-operation a Failure.</para>
                             </listitem>
                             <listitem>
                                 <para xml:id="para_ab910dae-16ef-4311-b425-1a37215eb70f">Optionally, the SCP may generate responses to the C-GET with status equal to Pending during the processing of the C-STORE sub-operations. These responses shall indicate the number of Remaining, Completed, Failure, and Warning C-STORE sub-operations.</para>
                             </listitem>
                             <listitem>
-                                <para xml:id="para_53388996-96c4-4ca6-b656-96e7d252c3ce">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure. The status contained in the C-GET response shall contain:</para>
+                                <para xml:id="para_53388996-96c4-4ca6-b656-96e7d252c3ce">When the number of Remaining sub-operations reaches zero, the SCP shall generate a final response with a status equal to Success, Warning or Failure.
+                                    This response shall indicate the number of Completed sub-operations, i.e., those with Success status, the number of sub-operations with Failure status, and the number of sub-operations with Warning status. 
+                                    The status contained in the C-GET response shall contain:</para>
                                 <itemizedlist>
                                     <listitem>
-                                        <para xml:id="para_0f196227-b039-4674-845c-d1da8be54dec">Success if all sub-operations were successfully completed</para>
+                                        <para xml:id="para_0f196227-b039-4674-845c-d1da8be54dec">Success if all sub-operations were yielded a Success status.</para>
                                     </listitem>
                                     <listitem>
-                                        <para xml:id="para_1afe4a82-c200-4a7e-b666-c8cb36f9f744">Failure if all sub-operations were unsuccessful</para>
+                                        <para xml:id="para_1afe4a82-c200-4a7e-b666-c8cb36f9f744">Failure if all sub-operations yielded a Failure status.</para>
                                     </listitem>
                                     <listitem>
                                         <para xml:id="para_044ab613-17aa-44a7-997c-6016dcaeb55f">Warning in all other cases.</para>
@@ -40691,6 +40724,43 @@
                                 </tr>
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_42c4986d-83c7-4d25-839e-2919be7027bd">&gt;Content Item Modifier Sequence</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_d8346473-b4a7-4dea-a7b4-9158765c9564">(0040,0441)</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_07627245-560f-4537-9741-971c6760f148">3/3</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_b06ba99f-2470-4db4-ba83-b039ab47e19f">3/3</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_cee1354a-2a03-4a7d-b894-4afe4c6bd441">O</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_f8b43eea-abf4-476b-a583-4000bb6c2536">3/3</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">   
+                                        <para xml:id="para_0d9ae2b2-3142-46f4-befa-136d35d10d44">O</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_297c87b4-2d69-4774-a778-3d1a3680718c">3</para>
+                                    </td>
+                                    <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_7a6b0ad2-348d-47b6-bd23-3c54e37a8b04">The Attributes of the Content Item Modifier Sequence shall only be retrieved with Sequence Matching.</para>
+                                    </td>
+                                </tr>
+                                <tr valign="top">
+                                    <td align="left" colspan="9" rowspan="1">
+                                        <para xml:id="para_5595b03f-6d23-4b8d-ac6c-3f0d6338f21b">
+                                            <emphasis role="italic">&gt;&gt;Include <xref linkend="table_CC.2.5-2b" xrefstyle="select: label quotedtitle"/>
+                                            </emphasis>
+                                        </para>
+                                    </td>
+                                </tr>
+                                <tr valign="top">
+                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_7f3e0613-edfa-4292-8506-bb2c1c85f180">Scheduled Station Name Code Sequence</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
@@ -44162,6 +44232,43 @@
                                 </tr>
                                 <tr valign="top">
                                     <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_13d19407-5bd0-4ccf-9365-d58a5f470be5">&gt;&gt;Content Item Modifier Sequence</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_e3e6dfac-0876-4359-803e-ec6b0a27244d">(0040,0441)</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_83d2ab33-f640-4d89-a878-a3dc56a73d26">3/3</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_69a4bda7-e6d6-41ba-abf8-bd12897496fb">3/3</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_fc576be2-7771-4e00-970f-34ae0c44a3de">O</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_21a98102-33b4-49ee-892d-1bd97d7f62e2">3/3</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">   
+                                        <para xml:id="para_e0e65f2d-40f1-4260-9970-e0cb56dd8841">O</para>
+                                    </td>
+                                    <td align="center" colspan="1" rowspan="1">
+                                        <para xml:id="para_a565d686-2a1e-4271-9281-86fe8e1048b1">3</para>
+                                    </td>
+                                    <td align="left" colspan="1" rowspan="1">
+                                        <para xml:id="para_56a45513-fea8-435b-919e-de5261d38061">The Attributes of the Content Item Modifier Sequence shall only be retrieved with Sequence Matching.</para>
+                                    </td>
+                                </tr>
+                                <tr valign="top">
+                                    <td align="left" colspan="9" rowspan="1">
+                                        <para xml:id="para_cf234b57-7a4b-4514-b420-c2f5e15902ce">
+                                            <emphasis role="italic">&gt;&gt;&gt;Include <xref linkend="table_CC.2.5-2b" xrefstyle="select: label quotedtitle"/>
+                                            </emphasis>
+                                        </para>
+                                    </td>
+                                </tr>
+                                <tr valign="top">
+                                    <td align="left" colspan="1" rowspan="1">
                                         <para xml:id="para_9e7a497a-d4be-43da-8242-66f78fd03289">&gt;Performed Procedure Step End DateTime</para>
                                     </td>
                                     <td align="center" colspan="1" rowspan="1">
@@ -44221,7 +44328,7 @@
                                 <tr valign="top">
                                     <td align="left" colspan="9" rowspan="1">
                                         <para xml:id="para_9e74be16-66a8-44dc-b20b-491b62008e92">
-                                            <emphasis role="italic">&gt;Include <xref linkend="table_CC.2.5-2c" xrefstyle="select: label quotedtitle"/>
+                                            <emphasis role="italic">&gt;&gt;Include <xref linkend="table_CC.2.5-2c" xrefstyle="select: label quotedtitle"/>
                                             </emphasis>
                                         </para>
                                     </td>
