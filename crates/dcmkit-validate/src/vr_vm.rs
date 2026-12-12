@@ -399,7 +399,9 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
             ) {
                 continue;
             }
-            let (items, tag) = problem.path();
+            let Some((items, tag)) = problem.path().element_path() else {
+                continue;
+            };
             let path: TagPath = items
                 .into_iter()
                 .map(|(sequence, index)| PathStep::item(sequence, index))

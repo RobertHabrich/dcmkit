@@ -8,7 +8,7 @@ use std::collections::hash_map::Entry;
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{PrivateDictionary, PrivateEntry, Vm, tags};
 
-use crate::{DataElement, Dataset, trim_padding};
+use crate::{DataElement, Dataset, PathStep, TagPath, trim_padding};
 
 /// A [`PrivateDictionary`] read from the Private Data Element Characteristics Sequence
 /// (0008,0300) of a data set: the description of its own private data elements that the SOP
@@ -258,18 +258,22 @@ impl PrivateDefinitionProblem {
         self.error.tag()
     }
 
-    /// The path of the [attribute](Self::tag) from the top level, as
-    /// [`Dataset::get_path`] takes it: the `(sequence, item)` steps and the tag.
+    /// The path of the [attribute](Self::tag) from the top level, which
+    /// [`Dataset::get_path`](crate::Dataset::get_path) looks up.
     #[must_use]
-    pub fn path(&self) -> (Vec<(Tag, usize)>, Tag) {
-        let mut items = vec![(
+    pub fn path(&self) -> TagPath {
+        let mut path = TagPath::new(vec![PathStep::item(
             tags::PRIVATE_DATA_ELEMENT_CHARACTERISTICS_SEQUENCE,
             self.characteristics_item,
-        )];
+        )]);
         if let Some(index) = self.definition_item {
-            items.push((tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE, index));
+            path.push(PathStep::item(
+                tags::PRIVATE_DATA_ELEMENT_DEFINITION_SEQUENCE,
+                index,
+            ));
         }
-        (items, self.tag())
+        path.push(PathStep::element(self.tag()));
+        path
     }
 }
 
@@ -352,7 +356,7 @@ pub enum PrivateDefinitionError {
     #[error(
         "element {offset:02X} in group {group:04X} of the block's Private Creator Reference \
          (0008,0302) is defined with another VR, VM, number of items or keyword in \
-         (0008,0300)[{}]/(0008,0310)[{}]",
+         (0008,0300)[{}].(0008,0310)[{}]",
         earlier.0,
         earlier.1
     )]

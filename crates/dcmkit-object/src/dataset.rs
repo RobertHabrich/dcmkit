@@ -8,6 +8,7 @@ use dcmkit_encoding::SequenceLength;
 
 use crate::charset::SpecificCharacterSet;
 use crate::element::{DataElement, Value};
+use crate::tag_path::TagPath;
 
 mod mutate;
 
@@ -280,10 +281,12 @@ impl<'a> Dataset<'a> {
         self.get(tag)?.items()?.get(index)
     }
 
-    /// Returns the element `tag` inside the nested item reached by following `path`: each step
-    /// `(sequence_tag, item_index)` descends into one item of one sequence (PS3.5 §7.5).
+    /// Returns the data element `path` names: each step but the last descends into one item of
+    /// one sequence (PS3.5 §7.5), and the last names the element in the item reached.
     ///
-    /// An empty `path` is the same as [`get`](Self::get).
+    /// `None` when the element is not there, and for a path that names no data element (see
+    /// [`TagPath::element_path`]): the empty path, one that names an item as a whole, or one with
+    /// an inner step that goes into no item. A path of one step is the same as [`get`](Self::get).
     ///
     /// # Examples
     /// ```
@@ -291,7 +294,7 @@ impl<'a> Dataset<'a> {
     /// use dcmkit_dictionary::tags::{
     ///     REFERENCED_INSTANCE_SEQUENCE, REFERENCED_SERIES_SEQUENCE, REFERENCED_SOP_INSTANCE_UID,
     /// };
-    /// use dcmkit_object::{DataElement, Dataset};
+    /// use dcmkit_object::{DataElement, Dataset, PathStep, TagPath};
     ///
     /// let mut instance = Dataset::new();
     /// instance.insert(DataElement::bytes(REFERENCED_SOP_INSTANCE_UID, Vr::Ui, b"1.2.3\0".to_vec()));
@@ -300,17 +303,32 @@ impl<'a> Dataset<'a> {
     /// let mut set = Dataset::new();
     /// set.insert(DataElement::sequence(REFERENCED_SERIES_SEQUENCE, vec![series]));
     ///
-    /// let path = [(REFERENCED_SERIES_SEQUENCE, 0), (REFERENCED_INSTANCE_SEQUENCE, 1)];
-    /// let uid = set.get_path(&path, REFERENCED_SOP_INSTANCE_UID);
+    /// let path = TagPath::new(vec![
+    ///     PathStep::item(REFERENCED_SERIES_SEQUENCE, 0),
+    ///     PathStep::item(REFERENCED_INSTANCE_SEQUENCE, 1),
+    ///     PathStep::element(REFERENCED_SOP_INSTANCE_UID),
+    /// ]);
+    /// let uid = set.get_path(&path);
     /// assert_eq!(uid.and_then(|e| e.value_bytes()), Some(&b"1.2.3\0"[..]));
-    /// let empty_item = [(REFERENCED_SERIES_SEQUENCE, 0), (REFERENCED_INSTANCE_SEQUENCE, 0)];
-    /// assert!(set.get_path(&empty_item, REFERENCED_SOP_INSTANCE_UID).is_none());
+    /// let empty_item = TagPath::new(vec![
+    ///     PathStep::item(REFERENCED_SERIES_SEQUENCE, 0),
+    ///     PathStep::item(REFERENCED_INSTANCE_SEQUENCE, 0),
+    ///     PathStep::element(REFERENCED_SOP_INSTANCE_UID),
+    /// ]);
+    /// assert!(set.get_path(&empty_item).is_none());
     /// ```
+    ///
+    /// [`TagPath::element_path`]: crate::TagPath::element_path
     #[must_use]
-    pub fn get_path(&self, path: &[(Tag, usize)], tag: Tag) -> Option<&DataElement<'a>> {
-        path.iter()
-            .try_fold(self, |set, &(sequence, index)| set.item(sequence, index))?
-            .get(tag)
+    pub fn get_path(&self, path: &TagPath) -> Option<&DataElement<'a>> {
+        let (last, inner) = path.steps().split_last()?;
+        if last.item.is_some() {
+            return None;
+        }
+        inner
+            .iter()
+            .try_fold(self, |set, step| set.item(step.tag, step.item?))?
+            .get(last.tag)
     }
 
     /// The number of elements.
@@ -345,6 +363,7 @@ mod tests {
     use super::Dataset;
     use crate::charset::SpecificCharacterSet;
     use crate::element::DataElement;
+    use crate::tag_path::{PathStep, TagPath};
     use dcmkit_core::{Tag, Vr};
     use dcmkit_dictionary::tags;
 
@@ -499,35 +518,48 @@ mod tests {
     fn get_path_follows_tag_and_index_steps() {
         // Covers: REQ-OBJ-0009
         let set = nested_fixture();
-        let path = [
-            (tags::REFERENCED_SERIES_SEQUENCE, 0),
-            (tags::REFERENCED_INSTANCE_SEQUENCE, 1),
-        ];
+        let path = |series: usize, instance: usize, tag: Tag| {
+            TagPath::new(vec![
+                PathStep::item(tags::REFERENCED_SERIES_SEQUENCE, series),
+                PathStep::item(tags::REFERENCED_INSTANCE_SEQUENCE, instance),
+                PathStep::element(tag),
+            ])
+        };
         let uid = set
-            .get_path(&path, tags::REFERENCED_SOP_INSTANCE_UID)
+            .get_path(&path(0, 1, tags::REFERENCED_SOP_INSTANCE_UID))
             .expect("found");
         assert_eq!(uid.value_bytes(), Some(&b"1.2.3\0"[..]));
 
         // Wrong item, wrong index, wrong tag: all None.
-        let wrong_item = [
-            (tags::REFERENCED_SERIES_SEQUENCE, 0),
-            (tags::REFERENCED_INSTANCE_SEQUENCE, 0),
-        ];
         assert!(
-            set.get_path(&wrong_item, tags::REFERENCED_SOP_INSTANCE_UID)
+            set.get_path(&path(0, 0, tags::REFERENCED_SOP_INSTANCE_UID))
                 .is_none()
         );
-        let wrong_index = [(tags::REFERENCED_SERIES_SEQUENCE, 7)];
-        assert!(
-            set.get_path(&wrong_index, tags::REFERENCED_INSTANCE_SEQUENCE)
-                .is_none()
-        );
-        assert!(set.get_path(&path, tags::PATIENT_NAME).is_none());
+        let wrong_index = TagPath::new(vec![
+            PathStep::item(tags::REFERENCED_SERIES_SEQUENCE, 7),
+            PathStep::element(tags::REFERENCED_INSTANCE_SEQUENCE),
+        ]);
+        assert!(set.get_path(&wrong_index).is_none());
+        assert!(set.get_path(&path(0, 1, tags::PATIENT_NAME)).is_none());
 
-        // Empty path is a plain lookup.
+        // A path of one step is a plain lookup.
         assert_eq!(
-            set.get_path(&[], tags::REFERENCED_SERIES_SEQUENCE),
+            set.get_path(&TagPath::element(tags::REFERENCED_SERIES_SEQUENCE)),
             set.get(tags::REFERENCED_SERIES_SEQUENCE)
         );
+    }
+
+    #[test]
+    fn get_path_finds_nothing_for_a_path_that_names_no_element() {
+        // Covers: REQ-OBJ-0009
+        let set = nested_fixture();
+        assert!(set.get_path(&TagPath::root()).is_none(), "the data set");
+        let item = TagPath::new(vec![PathStep::item(tags::REFERENCED_SERIES_SEQUENCE, 0)]);
+        assert!(set.get_path(&item).is_none(), "an item");
+        let gap = TagPath::new(vec![
+            PathStep::element(tags::REFERENCED_SERIES_SEQUENCE),
+            PathStep::element(tags::REFERENCED_INSTANCE_SEQUENCE),
+        ]);
+        assert!(set.get_path(&gap).is_none(), "an inner step into no item");
     }
 }

@@ -9,7 +9,7 @@ use proptest::prelude::*;
 
 use super::super::Json;
 use super::{Base64, DecodeError, JsonDecoder, Malformed, SyntaxError};
-use crate::{DataElement, Dataset};
+use crate::{DataElement, Dataset, TagPath};
 
 /// A reader of `bytes` that returns at most the next of `sizes` bytes per read, cycling through
 /// them, and is interrupted once before every `interrupt`th read if that is not zero.
@@ -348,10 +348,10 @@ fn a_value_before_the_vr_is_kept_and_read_again() {
         .read_dataset(Chunked::new(text.as_bytes(), &[1]))
         .expect("decodes");
     assert_eq!(
-        set.get_path(
+        set.get_path(&TagPath::from_element_path(
             &[(tags::REFERENCED_IMAGE_SEQUENCE, 1)],
             tags::REFERENCED_SOP_INSTANCE_UID
-        )
+        ))
         .and_then(DataElement::value_bytes),
         Some(&b"1.2.3\0"[..])
     );
@@ -496,7 +496,10 @@ fn sequences_read_nest_at_most_max_depth_deep() {
     let set = JsonDecoder::new()
         .read_dataset(nested(JsonDecoder::MAX_DEPTH).as_bytes())
         .expect("decodes");
-    assert!(set.get_path(&at, tags::PATIENT_ID).is_some());
+    assert!(
+        set.get_path(&TagPath::from_element_path(&at, tags::PATIENT_ID))
+            .is_some()
+    );
     match JsonDecoder::new().read_dataset(nested(JsonDecoder::MAX_DEPTH + 1).as_bytes()) {
         Err(DecodeError::Invalid {
             path,
