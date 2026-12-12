@@ -165,6 +165,14 @@ impl<M: Mapping> Deidentifier<M> {
     }
 }
 
+/// Sets which item the last step of `path` goes into: `Some` to go into one, `None` to come back
+/// out to the element.
+fn set_item(path: &mut [PathStep], item: Option<usize>) {
+    if let Some(last) = path.last_mut() {
+        last.item = item;
+    }
+}
+
 /// Adds to `edits` those that turn `before`, the data set or item at `path` (the File Meta
 /// Information if `meta`), into `after`: each element only in `before` removed, each only in
 /// `after` inserted, each that differs replaced under the VR read (a UID replaced under UI, as
@@ -188,7 +196,7 @@ fn changes<'n>(
     {
         let group = length.tag.group;
         if !meta && holds(before, group) && !holds(after, group) {
-            path.push(PathStep::Tag(length.tag));
+            path.push(PathStep::element(length.tag));
             edits.push(Edit::remove(TagPath::new(path.clone())));
             path.pop();
         }
@@ -196,7 +204,7 @@ fn changes<'n>(
     let all: BTreeSet<_> = before.iter().chain(after.iter()).map(|e| e.tag).collect();
     for tag in all.into_iter().filter(|tag| !tag.is_group_length()) {
         let into = TagPath::new(path.clone());
-        path.push(PathStep::Tag(tag));
+        path.push(PathStep::element(tag));
         let at = || TagPath::new(path.clone());
         match (before.get(tag), after.get(tag)) {
             (Some(_), None) => edits.push(if meta {
@@ -215,9 +223,9 @@ fn changes<'n>(
                 {
                     for (index, (old_item, new_item)) in old_items.iter().zip(new_items).enumerate()
                     {
-                        path.push(PathStep::Item(index));
+                        set_item(path, Some(index));
                         changes(old_item, new_item, path, meta, edits);
-                        path.pop();
+                        set_item(path, None);
                     }
                 }
                 (old_value, new_value) if old_value == new_value => {}

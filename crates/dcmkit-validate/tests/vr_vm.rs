@@ -562,9 +562,9 @@ fn nested_items_are_checked_with_their_path() {
     assert_eq!(finding.rule, Rule::VrMismatch, "(0008,1160) is IS 1-n");
     assert_eq!(
         finding.path.to_string(),
-        "(0008,1115)[1]/(0008,1140)[0]/(0008,1160)"
+        "(0008,1115)[1].(0008,1140)[0].(0008,1160)"
     );
-    assert!(finding.path.get(&top).is_some(), "the path resolves");
+    assert!(top.get_path(&finding.path).is_some(), "the path resolves");
 }
 
 #[test]
@@ -839,7 +839,7 @@ fn a_private_binary_values_length_is_checked_in_nested_items() {
     );
     let finding = one(&top);
     assert_eq!(finding.rule, Rule::LengthNotMultiple);
-    assert_eq!(finding.path.to_string(), "(0008,1140)[0]/(0009,1001)");
+    assert_eq!(finding.path.to_string(), "(0008,1140)[0].(0009,1001)");
 }
 
 #[test]

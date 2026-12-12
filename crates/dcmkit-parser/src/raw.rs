@@ -22,13 +22,13 @@ use dcmkit_dictionary::tags;
 use dcmkit_encoding::{ByteOrder, ElementHeader, Length, TransferSyntax};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Origin};
 
-use crate::diagnostic::{PathStep, TagPath};
 use crate::error::{EncodingPart, ParseError, TokenError};
 use crate::materialize::{Stop, Stopped, Stream, StreamKind};
 use crate::meta::MetaExtent;
 use crate::source::Source;
 use crate::token::{Token, Tokens};
 use crate::{Decoder, io_error};
+use dcmkit_object::TagPath;
 
 /// The encodings a bare data set may be in: those of PS3.5 §10 that are not deflated, since the
 /// first elements of a deflated stream are not readable as elements at all.
@@ -85,7 +85,7 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
             if decoder.strict && !decoder.recovering {
                 let error = ParseError::NonConformant(damage);
                 let partial = file(Dataset::new(), Dataset::new(), true, false);
-                let path = TagPath::new(vec![PathStep::Tag(damage.tag)]);
+                let path = TagPath::element(damage.tag);
                 let stop = Stop::new(error, path, damage.offset, input);
                 return Err(Box::new(Stopped::new(partial, stop)));
             }
@@ -136,20 +136,20 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
                 offset: 0,
                 uid: declared.clone(),
             };
-            (error, vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)])
+            (error, TagPath::element(tags::TRANSFER_SYNTAX_UID))
         }),
         None if meta_len == 0 || meta_len == source.end() => Ok(inferred),
         None => match infer(source) {
             Ok(Some(transfer_syntax)) => Ok(transfer_syntax),
-            Ok(None) => Err((unrecognized_dataset(meta_len), Vec::new())),
-            Err(error) => Err((error, Vec::new())),
+            Ok(None) => Err((unrecognized_dataset(meta_len), TagPath::root())),
+            Err(error) => Err((error, TagPath::root())),
         },
     };
     let transfer_syntax = match transfer_syntax {
         Ok(transfer_syntax) => transfer_syntax,
         Err((error, path)) => {
             let partial = file(meta, Dataset::new(), meta_len > 0, declared.is_some());
-            let stop = Stop::new(error, TagPath::new(path), meta_len, input);
+            let stop = Stop::new(error, path, meta_len, input);
             return Err(Box::new(Stopped::new(partial, stop)));
         }
     };

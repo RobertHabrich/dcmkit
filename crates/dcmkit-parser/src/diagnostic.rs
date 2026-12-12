@@ -6,7 +6,7 @@ use std::fmt;
 use dcmkit_core::Tag;
 use dcmkit_dictionary::tags::{ITEM, ITEM_DELIMITATION_ITEM, SEQUENCE_DELIMITATION_ITEM};
 use dcmkit_encoding::{DecodeError, WarningKind};
-use dcmkit_object::DicomFile;
+use dcmkit_object::{DicomFile, PathStep, TagPath};
 
 use crate::error::{ParseError, TokenError};
 use crate::materialize::{Stream, StreamKind};
@@ -284,95 +284,53 @@ impl TokenError {
     }
 }
 
-/// Where in a data set's tree of sequences and items something is: the steps from the top level
-/// down to it, written as DCMTK writes paths — `(0008,1140)[1].(0008,1155)` is Referenced SOP
-/// Instance UID in the second item of Referenced Image Sequence. Items count from zero. The
-/// items of encapsulated Pixel Data are its Basic Offset Table, item 0, and then its fragments
-/// (PS3.5 Annex A.4).
-///
-/// A [`Diagnostic`]'s path names what was being decoded. That is usually a data element, but may
-/// be an item (a path ending in `[n]`), a stray item or delimitation tag (a path ending in
-/// `(FFFE,E000)` or the like), or, where the input ended before a tag, the sequence or item it
-/// ended in. The empty path is the data set as a whole.
-///
-/// # Examples
-/// ```
-/// use dcmkit_dictionary::tags;
-/// use dcmkit_parser::{PathStep, TagPath};
-///
-/// let path = TagPath::new(vec![
-///     PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-///     PathStep::Item(1),
-///     PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
-/// ]);
-/// assert_eq!(path.to_string(), "(0008,1140)[1].(0008,1155)");
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
-pub struct TagPath {
-    steps: Vec<PathStep>,
-}
-
-/// One step of a [`TagPath`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PathStep {
-    /// The data element with this tag, in the data set or item the steps before lead to.
+/// One step of the walk the reader keeps of where it is, which [`path_of`] turns into a
+/// [`TagPath`]: a sequence, encapsulated Pixel Data or other data element by its tag, or an item
+/// of the one the step before opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// The data element, item or delimiter with this tag.
     Tag(Tag),
     /// The item with this index, from zero, of the sequence or encapsulated Pixel Data the step
     /// before names.
     Item(usize),
 }
 
-impl TagPath {
-    /// The path of `steps`, outermost first.
-    #[must_use]
-    pub const fn new(steps: Vec<PathStep>) -> Self {
-        Self { steps }
-    }
-
-    /// The steps, outermost first.
-    #[must_use]
-    pub fn steps(&self) -> &[PathStep] {
-        &self.steps
-    }
-
-    /// Whether the path has no steps: the data set as a whole.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.steps.is_empty()
-    }
-
-    /// What the last step names, for a diagnostic's message.
-    fn innermost(&self) -> String {
-        match self.steps.last() {
-            Some(PathStep::Tag(tag)) if *tag == ITEM => "an item".to_owned(),
-            Some(PathStep::Tag(tag))
-                if *tag == ITEM_DELIMITATION_ITEM || *tag == SEQUENCE_DELIMITATION_ITEM =>
-            {
-                "a delimitation item".to_owned()
-            }
-            Some(PathStep::Tag(tag)) => format!("data element {tag}"),
-            Some(PathStep::Item(_)) => "an item".to_owned(),
-            None => "an element".to_owned(),
+/// The path of `steps`, outermost first: an item step goes into an item of the element step
+/// before it. The reader opens items only inside a sequence or encapsulated Pixel Data, so an
+/// item step always has one; were it not so, the item would be named by the Item tag
+/// (FFFE,E000).
+pub(crate) fn path_of(steps: impl IntoIterator<Item = Step>) -> TagPath {
+    let mut path = TagPath::root();
+    for step in steps {
+        match step {
+            Step::Tag(tag) => path.push(PathStep::element(tag)),
+            Step::Item(index) => match path.pop() {
+                Some(PathStep { tag, item: None }) => path.push(PathStep::item(tag, index)),
+                other => {
+                    if let Some(other) = other {
+                        path.push(other);
+                    }
+                    path.push(PathStep::item(ITEM, index));
+                }
+            },
         }
     }
+    path
 }
 
-impl FromIterator<PathStep> for TagPath {
-    fn from_iter<I: IntoIterator<Item = PathStep>>(steps: I) -> Self {
-        Self::new(steps.into_iter().collect())
-    }
-}
-
-impl fmt::Display for TagPath {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, step) in self.steps.iter().enumerate() {
-            match step {
-                PathStep::Tag(tag) if index == 0 => write!(f, "{tag}")?,
-                PathStep::Tag(tag) => write!(f, ".{tag}")?,
-                PathStep::Item(item) => write!(f, "[{item}]")?,
-            }
+/// What the last step of `path` names, for a diagnostic's message.
+fn innermost(path: &TagPath) -> String {
+    match path.steps().last() {
+        Some(PathStep { item: Some(_), .. }) => "an item".to_owned(),
+        Some(PathStep { tag, .. }) if *tag == ITEM => "an item".to_owned(),
+        Some(PathStep { tag, .. })
+            if *tag == ITEM_DELIMITATION_ITEM || *tag == SEQUENCE_DELIMITATION_ITEM =>
+        {
+            "a delimitation item".to_owned()
         }
-        Ok(())
+        Some(PathStep { tag, .. }) => format!("data element {tag}"),
+        None => "an element".to_owned(),
     }
 }
 
@@ -391,7 +349,16 @@ pub struct Diagnostic {
     /// follows the deflated stream ([`ErrorCode::MissingDeflatePad`],
     /// [`ErrorCode::DataAfterDeflateStream`]), located where the stream ends in the input.
     pub offset: u64,
-    /// What was being decoded.
+    /// What was being decoded, written as [`TagPath`] writes it:
+    /// `(0008,1140)[1].(0008,1155)` is Referenced SOP Instance UID (0008,1155) in the second item
+    /// of Referenced Image Sequence (0008,1140), items counting from zero.
+    ///
+    /// That is usually a data element, but may be an item (a path ending in `[n]`), a stray item
+    /// or delimitation tag (a path ending in `(FFFE,E000)` or the like), a data element met
+    /// directly inside a sequence, without an item (`(0008,1140).(0009,1001)`), or, where the
+    /// input ended before a tag, the sequence or item it ended in. The items of encapsulated
+    /// Pixel Data are its Basic Offset Table, item 0, and then its fragments (PS3.5 Annex A.4).
+    /// The empty path is the data set as a whole.
     pub path: TagPath,
     /// A description for people, naming the offsets involved. Its wording may change; the
     /// `code` is what to match on.
@@ -443,10 +410,7 @@ fn message(error: &ParseError, path: &TagPath, stream: Stream) -> String {
         } => format!("{ends}, inside the deflated data set at byte offset {offset}"),
         ParseError::Decode { offset, .. }
         | ParseError::Token(TokenError::Decode { offset, .. }) => {
-            format!(
-                "{ends}, inside {} at byte offset {offset}",
-                path.innermost()
-            )
+            format!("{ends}, inside {} at byte offset {offset}", innermost(path))
         }
         ParseError::Token(TokenError::UnterminatedSequence { opened_at }) => format!(
             "{ends}, inside the undefined-length sequence opened at byte offset {opened_at}"
@@ -513,8 +477,9 @@ impl RecoveredFile<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ErrorCode, PathStep, TagPath};
+    use super::{Diagnostic, ErrorCode, Step, innermost, path_of};
     use crate::error::{EncodingPart, ParseError, TokenError};
+    use crate::materialize::Stream;
     use dcmkit_core::Tag;
     use dcmkit_dictionary::tags;
     use dcmkit_encoding::{ConformanceWarning, DecodeError, WarningKind};
@@ -690,33 +655,69 @@ mod tests {
     fn paths_are_written_as_dcmtk_writes_them() {
         // Covers: REQ-PARSE-0012
         let sequence = tags::REFERENCED_IMAGE_SEQUENCE;
-        let path: TagPath = [
-            PathStep::Tag(sequence),
-            PathStep::Item(0),
-            PathStep::Tag(sequence),
-            PathStep::Item(12),
-            PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
-        ]
-        .into_iter()
-        .collect();
+        let path = path_of([
+            Step::Tag(sequence),
+            Step::Item(0),
+            Step::Tag(sequence),
+            Step::Item(12),
+            Step::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+        ]);
         assert_eq!(
             path.to_string(),
             "(0008,1140)[0].(0008,1140)[12].(0008,1155)"
         );
         assert_eq!(
-            TagPath::new(vec![PathStep::Tag(tags::PIXEL_DATA), PathStep::Item(0)]).to_string(),
+            path_of([Step::Tag(tags::PIXEL_DATA), Step::Item(0)]).to_string(),
             "(7FE0,0010)[0]"
         );
         assert_eq!(
-            TagPath::new(vec![
-                PathStep::Tag(sequence),
-                PathStep::Tag(Tag::new(0x0009, 0x1001))
-            ])
-            .to_string(),
+            path_of([Step::Tag(sequence), Step::Tag(Tag::new(0x0009, 0x1001))]).to_string(),
             "(0008,1140).(0009,1001)",
             "an element found directly inside a sequence"
         );
-        assert_eq!(TagPath::default().to_string(), "");
-        assert!(TagPath::default().is_empty());
+        assert_eq!(
+            path_of([Step::Item(3)]).to_string(),
+            "(FFFE,E000)[3]",
+            "an item outside an element"
+        );
+        assert_eq!(path_of([]).to_string(), "");
+        assert!(path_of([]).is_empty());
+    }
+
+    #[test]
+    fn a_diagnostic_writes_its_path_as_dcmtk_does() {
+        // Covers: REQ-PARSE-0012
+        let error = ParseError::Token(TokenError::ExceedsEnclosingLength {
+            offset: 40,
+            end: 48,
+        });
+        let path = path_of([
+            Step::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
+            Step::Item(1),
+            Step::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+        ]);
+        let diagnostic = Diagnostic::of(&error, path, Stream::input(100));
+        assert!(
+            diagnostic
+                .to_string()
+                .starts_with("P0208 (0008,1140)[1].(0008,1155): "),
+            "{diagnostic}"
+        );
+    }
+
+    #[test]
+    fn the_innermost_step_names_what_was_decoded() {
+        let at = |steps: &[Step]| innermost(&path_of(steps.iter().copied()));
+        assert_eq!(at(&[]), "an element");
+        assert_eq!(
+            at(&[Step::Tag(tags::PATIENT_ID)]),
+            "data element (0010,0020)"
+        );
+        assert_eq!(at(&[Step::Tag(tags::PIXEL_DATA), Step::Item(2)]), "an item");
+        assert_eq!(at(&[Step::Tag(tags::ITEM)]), "an item");
+        assert_eq!(
+            at(&[Step::Tag(tags::SEQUENCE_DELIMITATION_ITEM)]),
+            "a delimitation item"
+        );
     }
 }

@@ -160,9 +160,10 @@ Each finding has:
   finding of `validate_file` in the File Meta Information (PS3.10 §7.1). Its text form writes
   `meta` after the severity for the latter: `V0303 error meta (0002,0016): …`;
 - `path`: the attribute concerned in that part, into nested sequence items:
-  `(0008,1110)[1]/(0008,1150)` is Referenced SOP Class UID in the second item of Referenced Study
-  Sequence. The empty path is the part as a whole. `TagPath::get` looks a path up in a data set,
-  `Finding::element_in` a finding's in a file, in the part it is in;
+  `(0008,1110)[1].(0008,1150)` is Referenced SOP Class UID in the second item of Referenced Study
+  Sequence, written as DCMTK writes paths and as the parser's diagnostics do. The empty path is
+  the part as a whole. `Dataset::get_path` looks a path up in a data set, `Finding::element_in` a
+  finding's in a file, in the part it is in;
 - `message`: a description for people;
 - `clause`: the clause of the standard the rule enforces, such as `PS3.5 §7.4.1`;
 - `module`: the module of the IOD whose table the requirement is in.

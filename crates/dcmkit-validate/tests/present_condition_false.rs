@@ -180,7 +180,7 @@ fn an_attribute_that_may_be_present_otherwise_is_no_finding() {
         vec![item],
     ));
     let report = validate(&dataset);
-    assert_eq!(rules_at(&report, "(0072,000C)[0]/(0008,0060)"), []);
+    assert_eq!(rules_at(&report, "(0072,000C)[0].(0008,0060)"), []);
     assert_eq!(forbidden(&report), Vec::<String>::new());
 }
 
@@ -221,7 +221,7 @@ fn either_one_or_both_allows_both() {
         vec![annotation],
     ));
     let report = validate(&dataset);
-    for path in ["(0070,0001)[0]/(0070,0008)", "(0070,0001)[0]/(0070,0009)"] {
+    for path in ["(0070,0001)[0].(0070,0008)", "(0070,0001)[0].(0070,0009)"] {
         assert_eq!(rules_at(&report, path), [], "{path}");
     }
     assert_eq!(forbidden(&report), Vec::<String>::new());
@@ -301,7 +301,7 @@ fn an_attribute_of_a_sequence_item_is_checked_in_its_item() {
         validate(&dataset)
     };
     let gray = icon(1);
-    let path = "(0088,0200)[0]/(0028,0006)";
+    let path = "(0088,0200)[0].(0028,0006)";
     assert_eq!(rules_at(&gray, path), [Rule::PresentConditionFalse]);
     assert_eq!(rules_at(&icon(3), path), []);
 }
@@ -339,7 +339,7 @@ fn an_attribute_under_a_macro_of_unknown_condition_is_checked_by_its_own() {
     dataset.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, vec![item]));
     let report = validate(&dataset);
     assert_eq!(
-        rules_at(&report, "(0040,A730)[0]/(0040,A301)"),
+        rules_at(&report, "(0040,A730)[0].(0040,A301)"),
         [Rule::PresentConditionFalse]
     );
 }

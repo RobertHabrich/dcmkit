@@ -144,7 +144,7 @@ fn an_attribute_of_a_sequence_item_is_read_whatever_its_tag() {
     let finding = read
         .findings
         .iter()
-        .find(|f| f.path.to_string() == "(0008,1140)[0]/(0008,1150)")
+        .find(|f| f.path.to_string() == "(0008,1140)[0].(0008,1150)")
         .expect("reported");
     assert_eq!(finding.rule, Rule::TypeOneAbsent, "{read:#?}");
     // At the top level, it would be unread.

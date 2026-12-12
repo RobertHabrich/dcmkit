@@ -17,7 +17,8 @@ use dcmkit_dictionary::tags;
 use dcmkit_object::Dataset;
 
 use crate::collect::Collector;
-use crate::finding::{Finding, PathStep, Rule, TagPath};
+use crate::finding::{Finding, Rule};
+use dcmkit_object::{PathStep, TagPath};
 
 /// How deep in sequence items the walk goes, as the VR and VM checks do
 /// ([`vr_vm`](crate::vr_vm)): items nested deeper are not checked.

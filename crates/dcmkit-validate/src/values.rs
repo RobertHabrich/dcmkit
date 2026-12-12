@@ -63,7 +63,8 @@ use dcmkit_object::{
 };
 
 use crate::collect::Collector;
-use crate::finding::{Finding, Part, PathStep, Rule, TagPath};
+use crate::finding::{Finding, Part, Rule};
+use dcmkit_object::{PathStep, TagPath};
 
 /// How deep in sequence items the walk goes; as the presence checks do
 /// ([`presence`](crate::presence)): items nested deeper are not checked.

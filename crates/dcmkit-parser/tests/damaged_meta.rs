@@ -341,7 +341,7 @@ fn a_recovering_read_reads_on_reporting_the_damage_only_when_strict() {
         assert_eq!(diagnostic.offset, META_START, "{damage:?}");
         assert_eq!(
             diagnostic.path,
-            TagPath::new(vec![PathStep::Tag(expected.tag)])
+            TagPath::new(vec![PathStep::element(expected.tag)])
         );
         assert_eq!(
             diagnostic.message,
@@ -693,7 +693,7 @@ fn a_bare_data_set_led_by_a_damaged_file_meta_information_is_strict_as_a_part10_
         assert_eq!(diagnostic.offset, 0, "{damage:?}");
         assert_eq!(
             diagnostic.path,
-            TagPath::new(vec![PathStep::Tag(expected.tag)])
+            TagPath::new(vec![PathStep::element(expected.tag)])
         );
     }
 }

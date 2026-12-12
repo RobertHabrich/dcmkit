@@ -362,8 +362,8 @@ fn the_items_of_sequences_are_checked_with_their_path() {
         panic!("one finding: {found:#?}");
     };
     assert_eq!(finding.rule, Rule::NotDefinedTerm);
-    assert_eq!(finding.path.to_string(), "(0010,1002)[1]/(0010,0022)");
-    assert!(finding.path.get(&dataset).is_some());
+    assert_eq!(finding.path.to_string(), "(0010,1002)[1].(0010,0022)");
+    assert!(dataset.get_path(&finding.path).is_some());
 }
 
 /// A Comprehensive SR content item of Value Type `value_type` (none if `None`) with Graphic
@@ -419,7 +419,7 @@ fn an_sr_content_item_is_checked_against_the_macro_of_its_value_type() {
             panic!("one finding: {found:#?}");
         };
         assert_eq!(finding.rule, Rule::NotEnumeratedValue);
-        assert_eq!(finding.path.to_string(), "(0040,A730)[0]/(0070,0023)");
+        assert_eq!(finding.path.to_string(), "(0040,A730)[0].(0070,0023)");
         assert!(finding.message.contains(table), "{}", finding.message);
     }
     // Neither macro applies to a TEXT content item.
@@ -439,7 +439,7 @@ fn alternative_macros_of_an_sr_content_item_of_unknown_value_type_accept_a_value
         panic!("one finding: {found:#?}");
     };
     assert_eq!(finding.rule, Rule::NotEnumeratedValue);
-    assert_eq!(finding.path.to_string(), "(0040,A730)[0]/(0070,0023)");
+    assert_eq!(finding.path.to_string(), "(0040,A730)[0].(0070,0023)");
 }
 
 #[test]
@@ -592,7 +592,7 @@ fn many_items_are_checked_in_linear_time() {
     let elapsed = start.elapsed();
     // The walk reached the last item.
     let paths: Vec<String> = found.iter().map(|f| f.path.to_string()).collect();
-    assert_eq!(paths, [format!("(0010,1002)[{}]/(0010,0022)", count - 1)]);
+    assert_eq!(paths, [format!("(0010,1002)[{}].(0010,0022)", count - 1)]);
     assert!(
         elapsed < std::time::Duration::from_secs(30),
         "{count} items took {elapsed:?}"

@@ -122,7 +122,7 @@ fn deidentify_bytes_rewrites_only_the_uid_element_as_ui() {
                 !ts.is_explicit_vr(),
                 "{ts:?} {vr}"
             );
-            let at = |tag| TagPath::new(vec![PathStep::Tag(tag)]);
+            let at = |tag| TagPath::new(vec![PathStep::element(tag)]);
             assert!(
                 found.iter().any(|c| !c.meta
                     && c.path == at(tags::FRAME_OF_REFERENCE_UID)

@@ -203,7 +203,7 @@ fn a_group_0002_element_in_a_sequence_item_is_an_error_of_ps3_5_alone() {
     assert_eq!(finding.module, None);
     assert_eq!(
         finding.to_string(),
-        "V0110 error (0008,1110)[0]/(0002,0010): Transfer Syntax UID (0002,0010), of group 0002, \
+        "V0110 error (0008,1110)[0].(0002,0010): Transfer Syntax UID (0002,0010), of group 0002, \
          is in a sequence item, where PS3.5 §7.5.1 forbids data elements of groups 0000, 0002 \
          and 0006"
     );
@@ -211,7 +211,7 @@ fn a_group_0002_element_in_a_sequence_item_is_an_error_of_ps3_5_alone() {
     assert_eq!(Rule::ForbiddenGroupInItem.severity(), Severity::Error);
     assert_eq!(Rule::from_number(110), Some(Rule::ForbiddenGroupInItem));
     for finding in in_items(&report) {
-        assert!(finding.path.get(&dataset).is_some(), "{finding}");
+        assert!(dataset.get_path(&finding.path).is_some(), "{finding}");
     }
 }
 
@@ -522,6 +522,6 @@ proptest! {
         prop_assert_eq!(&found[0].path, &TagPath::new(steps));
         let clause = if depth == 0 { TOP_LEVEL } else { IN_ITEM };
         prop_assert_eq!(found[0].clause, clause);
-        prop_assert!(found[0].path.get(&dataset).is_some());
+        prop_assert!(dataset.get_path(&found[0].path).is_some());
     }
 }

@@ -70,20 +70,20 @@ fn a_code_content_item_is_checked_against_the_code_macro_only() {
     // PS3.3 Table C.17-5: "Include Table C.18.2-1 … if and only if Value Type (0040,A040) is
     // CODE.", and Table C.18.1-1 (Measured Value Sequence (0040,A300), Type 2) if it is NUM.
     let report = validate(&sr(content_item(Some("CODE"))));
-    let code = at(&report, "(0040,A730)[0]/(0040,A168)");
+    let code = at(&report, "(0040,A730)[0].(0040,A168)");
     let [code] = &code[..] else {
         panic!("one finding about Concept Code Sequence: {code:#?}");
     };
     assert_eq!(code.rule, Rule::TypeOneAbsent);
     assert_eq!(code.severity, Severity::Error);
     assert_eq!(
-        at(&report, "(0040,A730)[0]/(0040,A300)"),
+        at(&report, "(0040,A730)[0].(0040,A300)"),
         Vec::<&Finding>::new()
     );
     // The macros of the other value types give nothing either: the only error in the item is
     // Concept Code Sequence's. (The Type 1C attributes of the Document Content Macro itself,
     // whose conditions are not evaluated, are unverified conditions.)
-    let errors: Vec<&Finding> = under(&report, "(0040,A730)[0]/")
+    let errors: Vec<&Finding> = under(&report, "(0040,A730)[0].")
         .into_iter()
         .filter(|f| f.severity >= Severity::Warning)
         .collect();
@@ -92,10 +92,10 @@ fn a_code_content_item_is_checked_against_the_code_macro_only() {
     // A NUM content item, the other way round.
     let report = validate(&sr(content_item(Some("NUM"))));
     assert_eq!(
-        at(&report, "(0040,A730)[0]/(0040,A168)"),
+        at(&report, "(0040,A730)[0].(0040,A168)"),
         Vec::<&Finding>::new()
     );
-    let measured = at(&report, "(0040,A730)[0]/(0040,A300)");
+    let measured = at(&report, "(0040,A730)[0].(0040,A300)");
     assert_eq!(
         measured.iter().map(|f| f.rule).collect::<Vec<_>>(),
         [Rule::TypeTwoAbsent]
@@ -111,7 +111,7 @@ fn a_by_value_content_item_is_checked_against_the_content_macro() {
     let mut item = Dataset::new();
     set(&mut item, tags::RELATIONSHIP_TYPE, "CONTAINS");
     let report = validate(&sr(item));
-    let value_type = at(&report, "(0040,A730)[0]/(0040,A040)");
+    let value_type = at(&report, "(0040,A730)[0].(0040,A040)");
     assert_eq!(
         value_type.iter().map(|f| f.rule).collect::<Vec<_>>(),
         [Rule::TypeOneAbsent]
@@ -133,7 +133,7 @@ fn a_by_reference_content_item_is_not_checked_against_the_content_macro() {
     ));
     let report = validate(&sr(item));
     assert_eq!(
-        under(&report, "(0040,A730)[0]/"),
+        under(&report, "(0040,A730)[0]."),
         Vec::<&Finding>::new(),
         "no Value Type, Concept Name or value-type attributes are required"
     );
@@ -146,7 +146,7 @@ fn a_content_item_of_unknown_value_type_has_unverified_conditions() {
     // absent attributes are unverified conditions, quoting the inclusion's condition.
     let report = validate(&sr(content_item(None)));
     assert_eq!(
-        at(&report, "(0040,A730)[0]/(0040,A040)")
+        at(&report, "(0040,A730)[0].(0040,A040)")
             .iter()
             .map(|f| f.rule)
             .collect::<Vec<_>>(),
@@ -154,11 +154,11 @@ fn a_content_item_of_unknown_value_type_has_unverified_conditions() {
     );
     for (path, condition) in [
         (
-            "(0040,A730)[0]/(0040,A168)",
+            "(0040,A730)[0].(0040,A168)",
             "if and only if Value Type (0040,A040) is CODE.",
         ),
         (
-            "(0040,A730)[0]/(0040,A300)",
+            "(0040,A730)[0].(0040,A300)",
             "if and only if Value Type (0040,A040) is NUM.",
         ),
     ] {
@@ -176,7 +176,7 @@ fn a_content_item_of_unknown_value_type_has_unverified_conditions() {
         );
     }
     // A Type 1C attribute of such a macro quotes its own condition too.
-    let qualifier = at(&report, "(0040,A730)[0]/(0040,A301)");
+    let qualifier = at(&report, "(0040,A730)[0].(0040,A301)");
     let [qualifier] = &qualifier[..] else {
         panic!("one finding: {qualifier:#?}");
     };
@@ -202,11 +202,11 @@ fn a_present_attribute_under_an_unknown_condition_is_checked() {
     ));
     let report = validate(&sr(item));
     assert_eq!(
-        at(&report, "(0040,A730)[0]/(0040,A168)"),
+        at(&report, "(0040,A730)[0].(0040,A168)"),
         Vec::<&Finding>::new()
     );
     assert_eq!(
-        at(&report, "(0040,A730)[0]/(0040,A168)[0]/(0008,0104)")
+        at(&report, "(0040,A730)[0].(0040,A168)[0].(0008,0104)")
             .iter()
             .map(|f| f.rule)
             .collect::<Vec<_>>(),
@@ -221,7 +221,7 @@ fn a_present_attribute_under_an_unknown_condition_is_checked() {
     ));
     let report = validate(&sr(item));
     assert_eq!(
-        at(&report, "(0040,A730)[0]/(0040,A168)")
+        at(&report, "(0040,A730)[0].(0040,A168)")
             .iter()
             .map(|f| f.rule)
             .collect::<Vec<_>>(),
@@ -266,7 +266,7 @@ fn the_fill_style_macro_is_checked_if_the_graphic_is_filled() {
     // Covers: REQ-VAL-0003
     // PS3.3 Table C.10-5 includes the Fill Style Sequence Macro (Table C.10-5c) in an item of
     // Compound Graphic Sequence (0070,0209): "Required if Graphic Filled (0070,0024) equals Y."
-    let fill = "(0070,0001)[0]/(0070,0209)[0]/(0070,0233)[0]/";
+    let fill = "(0070,0001)[0].(0070,0209)[0].(0070,0233)[0].";
     let filled = validate(&presentation_state(Some("Y")));
     let rules: Vec<Rule> = under(&filled, fill).iter().map(|f| f.rule).collect();
     assert!(rules.contains(&Rule::TypeOneAbsent), "{rules:?}");
@@ -385,24 +385,24 @@ fn a_type_2c_attribute_whose_condition_holds_is_required() {
     ));
     let report = definition(item);
     assert_eq!(
-        rules_at(&report, "(0072,000C)[0]/(0020,0060)"),
+        rules_at(&report, "(0072,000C)[0].(0020,0060)"),
         [Rule::TypeTwoAbsent]
     );
     assert_eq!(
-        rules_at(&report, "(0072,000C)[0]/(0008,0060)"),
+        rules_at(&report, "(0072,000C)[0].(0008,0060)"),
         [],
         "Modality is not required with an Anatomic Region Sequence"
     );
 
     // With neither, each of the two is required; Laterality is not.
     let report = definition(Dataset::new());
-    assert_eq!(rules_at(&report, "(0072,000C)[0]/(0020,0060)"), []);
+    assert_eq!(rules_at(&report, "(0072,000C)[0].(0020,0060)"), []);
     assert_eq!(
-        rules_at(&report, "(0072,000C)[0]/(0008,0060)"),
+        rules_at(&report, "(0072,000C)[0].(0008,0060)"),
         [Rule::TypeOneAbsent]
     );
     assert_eq!(
-        rules_at(&report, "(0072,000C)[0]/(0008,2218)"),
+        rules_at(&report, "(0072,000C)[0].(0008,2218)"),
         [Rule::TypeOneAbsent]
     );
 }
@@ -556,7 +556,7 @@ fn a_condition_in_an_item_on_a_top_level_attribute_is_read_at_the_top_level() {
         vec![region],
     ));
     let report = validate(&dataset);
-    let found = at(&report, "(0008,2218)[0]/(0008,2220)");
+    let found = at(&report, "(0008,2218)[0].(0008,2220)");
     let [finding] = &found[..] else {
         panic!("one finding about Anatomic Region Modifier Sequence: {found:#?}");
     };
@@ -582,7 +582,7 @@ fn a_condition_in_an_item_on_a_top_level_attribute_is_read_at_the_top_level() {
     ));
     let report = validate(&dataset);
     assert_eq!(
-        at(&report, "(0008,2218)[0]/(0008,2220)"),
+        at(&report, "(0008,2218)[0].(0008,2220)"),
         Vec::<&Finding>::new()
     );
 }
@@ -637,7 +637,7 @@ fn a_name_without_a_tag_in_an_item_is_the_one_of_the_item() {
     // (003A,0200), Channel Time Skew (003A,0214), Type 1C, "Required if Channel Sample Skew is
     // not present." Channel Sample Skew (003A,0215) is the one attribute of that name of the
     // item's rows: read on the item, and not at the top level of the data set.
-    let path = "(5400,0100)[0]/(003A,0200)[0]/(003A,0214)";
+    let path = "(5400,0100)[0].(003A,0200)[0].(003A,0214)";
     let build = |item: Dataset<'static>, top: Option<&str>| {
         let mut waveform = Dataset::new();
         waveform.insert(DataElement::sequence(
@@ -724,11 +724,11 @@ fn a_condition_for_the_first_item_of_a_sequence_is_read_at_the_item() {
     // states an angle, so none states a change, and the others do not.
     let report = validate(&rt_plan(2));
     assert_eq!(
-        rules_at(&report, "(300A,00B0)[0]/(300A,0111)[0]/(300A,011E)"),
+        rules_at(&report, "(300A,00B0)[0].(300A,0111)[0].(300A,011E)"),
         [Rule::TypeOneAbsent]
     );
     assert_eq!(
-        rules_at(&report, "(300A,00B0)[0]/(300A,0111)[1]/(300A,011E)"),
+        rules_at(&report, "(300A,00B0)[0].(300A,0111)[1].(300A,011E)"),
         Vec::<Rule>::new()
     );
 }
@@ -741,7 +741,7 @@ fn an_attribute_that_changes_during_the_beam_is_required_at_every_control_point(
     // parameters that change at any control point of a given beam shall be specified explicitly
     // at all control points (including those preceding the change)". The angle changes where the
     // values the control points state of it differ.
-    let path = |index: usize| format!("(300A,00B0)[0]/(300A,0111)[{index}]/(300A,011E)");
+    let path = |index: usize| format!("(300A,00B0)[0].(300A,0111)[{index}].(300A,011E)");
     let none = Vec::<Rule>::new();
     let gantry =
         |values: &[Option<&[u8]>]| plan(control_points(tags::GANTRY_ANGLE, Vr::Ds, values));
@@ -805,7 +805,7 @@ fn a_table_top_angle_is_required_where_the_beams_control_points_state_it() {
     // shall be present for first Item of Control Point Sequence (300A,0111). If required by
     // treatment delivery device and if Table Top Pitch Angle changes during Beam, shall be
     // present in all subsequent Items of Control Point Sequence (300A,0111). …"; §C.8.8.14.5.
-    let path = |index: usize| format!("(300A,00B0)[0]/(300A,0111)[{index}]/(300A,0140)");
+    let path = |index: usize| format!("(300A,00B0)[0].(300A,0111)[{index}].(300A,0140)");
     let none = Vec::<Rule>::new();
 
     // Differing angles at the first and the last control point: the beam changes it, and the
@@ -873,7 +873,7 @@ fn a_table_top_angle_is_required_where_the_delivered_control_points_state_it() {
     // Pitch Angle changes during Beam, shall be present in all subsequent Items of Control Point
     // Sequence. …": the untagged sequence is the item's own; §C.8.8.21.1; PS3.5 §7.4.2.
     for tag in [tags::TABLE_TOP_PITCH_ANGLE, tags::TABLE_TOP_ROLL_ANGLE] {
-        let path = |index: usize| format!("(3008,0020)[0]/(3008,0040)[{index}]/{tag}");
+        let path = |index: usize| format!("(3008,0020)[0].(3008,0040)[{index}].{tag}");
         let none = Vec::<Rule>::new();
 
         // Differing angles at the first and the last control point: the beam changes it, and the
@@ -941,7 +941,7 @@ fn a_table_top_angle_of_an_ion_beam_is_required_where_its_control_points_change_
     // items of Ion Control Point Sequence (300A,03A8), Type 2C, "Required for first Item of
     // Control Point Sequence, or if Table Top Pitch Angle changes during Beam.": the untagged
     // sequence is the item's own.
-    let path = |index: usize| format!("(300A,03A2)[0]/(300A,03A8)[{index}]/(300A,0140)");
+    let path = |index: usize| format!("(300A,03A2)[0].(300A,03A8)[{index}].(300A,0140)");
     let none = Vec::<Rule>::new();
 
     let changed = ion_plan(&[Some(0.0), None, Some(5.0)]);
@@ -989,7 +989,7 @@ fn a_condition_on_the_number_of_items_of_a_sequence_is_read_in_the_item() {
     // Treatment Tolerance Violation Sequence (300A,0731), Treatment Tolerance Violation
     // Identification (300A,0735) is Type 1C, "Required if Treatment Tolerance Violation Attribute
     // Sequence (300A,0733) is not present or has zero Items. May be present otherwise."
-    let path = "(300A,0731)[0]/(300A,0735)";
+    let path = "(300A,0731)[0].(300A,0735)";
     for attributes in [None, Some(0)] {
         assert_eq!(
             rules_at(&violation(attributes), path),
@@ -1038,7 +1038,7 @@ fn a_graphic_annotation_needs_a_text_or_a_graphic_object() {
     // Sequence (0070,0008) and Graphic Object Sequence (0070,0009) are Type 1C, "Either one or
     // both of Text Object Sequence (0070,0008) or Graphic Object Sequence (0070,0009) are
     // required."
-    let (text, graphic) = ("(0070,0001)[0]/(0070,0008)", "(0070,0001)[0]/(0070,0009)");
+    let (text, graphic) = ("(0070,0001)[0].(0070,0008)", "(0070,0001)[0].(0070,0009)");
     let neither = validate(&annotated(false));
     assert_eq!(rules_at(&neither, text), [Rule::TypeOneAbsent]);
     assert_eq!(rules_at(&neither, graphic), [Rule::TypeOneAbsent]);
@@ -1086,7 +1086,7 @@ fn a_resumed_delivery_has_no_control_point_0() {
     // Point Delivery Sequence (3008,0040) or if Gantry Angle changes during beam
     // administration.": Control Point 0 is the delivered control point whose Referenced Control
     // Point Index (300C,00F0) is 0, not the first delivered one.
-    let path = |index: usize| format!("(3008,0020)[0]/(3008,0040)[{index}]/(300A,011E)");
+    let path = |index: usize| format!("(3008,0020)[0].(3008,0040)[{index}].(300A,011E)");
     let none = Vec::<Rule>::new();
     let resumed = resumed_record(&["5", "6"]);
     assert_eq!(rules_at(&resumed, &path(0)), none);

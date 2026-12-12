@@ -726,7 +726,7 @@ fn places(set: &Set) -> Vec<Place<'_>> {
             }
             for (index, item) in node.items.iter().flatten().enumerate() {
                 let mut path = path.clone();
-                path.extend([PathStep::Tag(node.tag), PathStep::Item(index)]);
+                path.push(PathStep::item(node.tag, index));
                 let mut levels = levels.clone();
                 levels.push((current, node, item));
                 out.push(Place {
@@ -992,7 +992,7 @@ fn aim<'t>(draw: &Draw, stream: &[u8], set: &'t Set, meta: bool) -> Option<Aimed
     let (p, e) = elements[index(draw.target, elements.len())];
     let mut place = all.swap_remove(p);
     let node = &place.set.elements[e];
-    place.path.push(PathStep::Tag(node.tag));
+    place.path.push(PathStep::element(node.tag));
     let path = TagPath::new(place.path.clone());
     let span = (node.start, node.end?);
     let read_le = || {
@@ -1888,7 +1888,7 @@ pub fn no_edit(bytes: &[u8], form: Form) -> Result<Outcome, String> {
 fn no_meta(subject: &Subject, draw: &Draw) -> Result<Outcome, String> {
     let (tag, vr) = META_TAGS[index(draw.tag, META_TAGS.len())];
     let element = DataElement::bytes(tag, vr, value_for(vr, &draw.value));
-    let at = TagPath::new(vec![PathStep::Tag(tag)]);
+    let at = TagPath::element(tag);
     let edit = match draw.kind {
         2 => Edit::insert_meta(TagPath::default(), element),
         0 | 3 => Edit::replace_meta(at, element),
@@ -2074,7 +2074,7 @@ fn check_paths(
         }
         let mut steps = aimed.edit.path().steps().to_vec();
         if aimed.node.is_none() {
-            steps.push(PathStep::Tag(aimed.tag));
+            steps.push(PathStep::element(aimed.tag));
         }
         let found = find(&set, &steps);
         ensure!(
@@ -2091,15 +2091,12 @@ fn check_paths(
 fn find<'t>(set: &'t Set, steps: &[PathStep]) -> Option<&'t Node> {
     let (last, init) = steps.split_last()?;
     let mut set = set;
-    for pair in init.chunks(2) {
-        let [PathStep::Tag(tag), PathStep::Item(index)] = pair else {
-            return None;
-        };
-        set = &set.get(*tag)?.items.as_ref()?.get(*index)?.set;
+    for step in init {
+        set = &set.get(step.tag)?.items.as_ref()?.get(step.item?)?.set;
     }
-    match last {
-        PathStep::Tag(tag) => set.get(*tag),
-        PathStep::Item(_) => None,
+    match last.item {
+        None => set.get(last.tag),
+        Some(_) => None,
     }
 }
 

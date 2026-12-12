@@ -4,9 +4,8 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use dcmkit_core::Tag;
 use dcmkit_iod::Module;
-use dcmkit_object::{DataElement, Dataset, DicomFile};
+use dcmkit_object::{DataElement, Dataset, DicomFile, TagPath};
 
 /// How serious a [`Finding`] is.
 ///
@@ -636,141 +635,6 @@ impl fmt::Display for Part {
     }
 }
 
-/// One step of a [`TagPath`]: a data element, and, unless it is the last step, which item of
-/// that sequence the path goes on in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PathStep {
-    /// The tag of the data element, in the data set or item the steps before lead to.
-    pub tag: Tag,
-    /// The index, from zero, of the item of the sequence `tag` that the path goes on in. `None`
-    /// on the last step when the path names the data element itself; `Some` on the last step
-    /// names that item as a whole.
-    pub item: Option<usize>,
-}
-
-impl PathStep {
-    /// The step to the data element `tag` itself.
-    #[must_use]
-    pub const fn element(tag: Tag) -> Self {
-        Self { tag, item: None }
-    }
-
-    /// The step into item `index` (from zero) of the sequence `tag`.
-    #[must_use]
-    pub const fn item(tag: Tag, index: usize) -> Self {
-        Self {
-            tag,
-            item: Some(index),
-        }
-    }
-}
-
-/// Where in a data set's tree of sequences and items a [`Finding`] is: the steps from the top
-/// level down, in the [`Part`] of the file the finding is in. `(0040,A730)[2]/(0008,0100)` is
-/// Code Value in the third item of Content Sequence; items count from zero.
-///
-/// The empty path is the data set as a whole, which a finding about a module has.
-/// [`element_path`](Self::element_path) gives the form [`Dataset::get_path`] takes, and
-/// [`get`](Self::get) looks the path up directly; [`Finding::element_in`] looks a finding's path
-/// up in a file, in the data set or the File Meta Information as its part says.
-///
-/// # Examples
-/// ```
-/// use dcmkit_dictionary::tags;
-/// use dcmkit_validate::{PathStep, TagPath};
-///
-/// let path = TagPath::new(vec![
-///     PathStep::item(tags::CONTENT_SEQUENCE, 2),
-///     PathStep::element(tags::CODE_VALUE),
-/// ]);
-/// assert_eq!(path.to_string(), "(0040,A730)[2]/(0008,0100)");
-/// assert_eq!(
-///     path.element_path(),
-///     Some((vec![(tags::CONTENT_SEQUENCE, 2)], tags::CODE_VALUE))
-/// );
-/// assert!(TagPath::root().is_empty());
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
-pub struct TagPath(Vec<PathStep>);
-
-impl TagPath {
-    /// The path of `steps`, outermost first.
-    #[must_use]
-    pub const fn new(steps: Vec<PathStep>) -> Self {
-        Self(steps)
-    }
-
-    /// The empty path: the data set as a whole.
-    #[must_use]
-    pub const fn root() -> Self {
-        Self(Vec::new())
-    }
-
-    /// The path of the top-level data element `tag`.
-    #[must_use]
-    pub fn element(tag: Tag) -> Self {
-        Self(vec![PathStep::element(tag)])
-    }
-
-    /// The steps, outermost first.
-    #[must_use]
-    pub fn steps(&self) -> &[PathStep] {
-        &self.0
-    }
-
-    /// Whether the path has no steps: the data set as a whole.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The path as [`Dataset::get_path`] takes it: the `(sequence, item)` steps down to the item
-    /// the element is in, and the element's tag. `None` for a path that names no data element:
-    /// the empty path, a path that names an item as a whole, or one with an inner step that
-    /// names no item.
-    #[must_use]
-    pub fn element_path(&self) -> Option<(Vec<(Tag, usize)>, Tag)> {
-        let (last, inner) = self.0.split_last()?;
-        if last.item.is_some() {
-            return None;
-        }
-        let items = inner
-            .iter()
-            .map(|step| step.item.map(|index| (step.tag, index)))
-            .collect::<Option<Vec<_>>>()?;
-        Some((items, last.tag))
-    }
-
-    /// The data element the path names in `dataset`, if it is there (see
-    /// [`element_path`](Self::element_path)).
-    #[must_use]
-    pub fn get<'d, 'a>(&self, dataset: &'d Dataset<'a>) -> Option<&'d DataElement<'a>> {
-        let (items, tag) = self.element_path()?;
-        dataset.get_path(&dcmkit_object::TagPath::from_element_path(&items, tag))
-    }
-}
-
-impl FromIterator<PathStep> for TagPath {
-    fn from_iter<I: IntoIterator<Item = PathStep>>(steps: I) -> Self {
-        Self(steps.into_iter().collect())
-    }
-}
-
-impl fmt::Display for TagPath {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, step) in self.0.iter().enumerate() {
-            if index > 0 {
-                f.write_str("/")?;
-            }
-            write!(f, "{}", step.tag)?;
-            if let Some(item) = step.item {
-                write!(f, "[{item}]")?;
-            }
-        }
-        Ok(())
-    }
-}
-
 /// One thing the validator found: which [`Rule`] it breaches and how seriously, where, what, and
 /// the clause of the standard the rule enforces (REQ-VAL-0007).
 ///
@@ -820,7 +684,8 @@ pub struct Finding {
     /// [`validate_file`](crate::validate_file).
     pub part: Part,
     /// Where in the [part](Self::part): the attribute concerned, or the empty path for the part
-    /// as a whole.
+    /// as a whole. Its text form is DCMTK's: `(0040,A730)[2].(0008,0100)` is Code Value in the
+    /// third item of Content Sequence, items counting from zero.
     pub path: TagPath,
     /// A description for people. Its wording may change; the `rule` is what to match on.
     pub message: String,
@@ -870,14 +735,14 @@ impl Finding {
     }
 
     /// The data element the finding is about in `file`, if it is there: its
-    /// [path](Self::path) looked up ([`TagPath::get`]) in the [part](Self::part) of `file` the
+    /// [path](Self::path) looked up ([`Dataset::get_path`]) in the [part](Self::part) of `file` the
     /// finding is in ([`Part::of`]). `None` for a finding about a part as a whole, a module or a
     /// sequence item, and for one about an absent attribute, but for a [`Rule::TypeOneAbsent`]
     /// about the Transfer Syntax UID (0002,0010) of a bare data set's File Meta Information that
     /// the reader added, not being in the input: that added element.
     #[must_use]
     pub fn element_in<'d, 'a>(&self, file: &'d DicomFile<'a>) -> Option<&'d DataElement<'a>> {
-        self.path.get(self.part.of(file))
+        self.part.of(file).get_path(&self.path)
     }
 }
 
@@ -896,8 +761,9 @@ impl fmt::Display for Finding {
 
 #[cfg(test)]
 mod tests {
-    use super::{PathStep, Rule, Severity, TagPath};
+    use super::{Finding, Rule, Severity};
     use dcmkit_dictionary::tags;
+    use dcmkit_object::{PathStep, TagPath};
 
     #[test]
     fn rules_are_numbered_once_and_spelled_with_four_digits() {
@@ -982,23 +848,20 @@ mod tests {
     }
 
     #[test]
-    fn paths_display_and_resolve() {
+    fn a_finding_writes_its_path_as_dcmtk_does() {
         // Covers: REQ-VAL-0007
-        let element = TagPath::element(tags::PATIENT_ID);
-        assert_eq!(element.to_string(), "(0010,0020)");
-        assert_eq!(element.element_path(), Some((vec![], tags::PATIENT_ID)));
-
-        assert_eq!(TagPath::root().to_string(), "");
-        assert_eq!(TagPath::root().element_path(), None);
-
-        let item = TagPath::new(vec![PathStep::item(tags::REFERENCED_STUDY_SEQUENCE, 0)]);
-        assert_eq!(item.to_string(), "(0008,1110)[0]");
-        assert_eq!(item.element_path(), None, "names an item");
-
-        let gap = TagPath::new(vec![
-            PathStep::element(tags::REFERENCED_STUDY_SEQUENCE),
-            PathStep::element(tags::REFERENCED_SOP_CLASS_UID),
+        let path = TagPath::new(vec![
+            PathStep::item(tags::CONTENT_SEQUENCE, 2),
+            PathStep::element(tags::CODE_VALUE),
         ]);
-        assert_eq!(gap.element_path(), None, "no item on an inner step");
+        let finding = Finding::new(Rule::TypeOneAbsent, path, "Code Value is absent");
+        assert_eq!(
+            finding.to_string(),
+            "V0101 error (0040,A730)[2].(0008,0100): Code Value is absent"
+        );
+        assert_eq!(
+            Finding::new(Rule::Truncated, TagPath::root(), "stopped").to_string(),
+            "V0003 warning: stopped"
+        );
     }
 }

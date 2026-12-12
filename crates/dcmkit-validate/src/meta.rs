@@ -52,9 +52,10 @@ use dcmkit_encoding::WarningKind;
 use dcmkit_object::{DataElement, Dataset, DicomFile, Origin};
 
 use crate::collect::Collector;
-use crate::finding::{Finding, Part, Rule, TagPath};
+use crate::finding::{Finding, Part, Rule};
 use crate::presence::emptiness;
 use crate::{values, vr_vm};
+use dcmkit_object::TagPath;
 
 /// The clause of the File Meta Information's types (Table 7.1-1).
 const CLAUSE: &str = "PS3.10 §7.1";

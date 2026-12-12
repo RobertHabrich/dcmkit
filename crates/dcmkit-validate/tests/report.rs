@@ -157,7 +157,7 @@ fn a_report_writes_json_with_every_field() {
 
     let nested = findings
         .iter()
-        .find(|f| f["path"] == "(0008,1110)[1]/(0008,1150)")
+        .find(|f| f["path"] == "(0008,1110)[1].(0008,1150)")
         .expect("Referenced SOP Class UID is Type 1 in the item");
     assert_eq!(nested["rule"], "V0101");
     assert_eq!(nested["severity"], "error");

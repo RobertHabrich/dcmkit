@@ -137,7 +137,7 @@ fn fold(rule: &str, part: Part, path: &TagPath, module: Option<&str>) -> String 
     };
     for (index, step) in steps.iter().enumerate() {
         if index > 0 {
-            text.push('/');
+            text.push('.');
         }
         text.push_str(&step.tag.to_string());
         if step.item.is_some() {
@@ -463,7 +463,7 @@ mod tests {
         let folded = super::fold("V0301", Part::Dataset, &nested(0), None);
         assert_eq!(
             folded,
-            "V0301 (0040,A730)[n]/(0040,A043)[n]/(0008,0100) CodeValue"
+            "V0301 (0040,A730)[n].(0040,A043)[n].(0008,0100) CodeValue"
         );
         assert_eq!(
             super::fold("V0301", Part::Dataset, &nested(7), None),

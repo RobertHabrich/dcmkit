@@ -62,7 +62,7 @@ pub struct EditView<'a> {
 /// use dcmkit_dictionary::tags;
 /// use dcmkit_encoding::{EncodeOptions, TransferSyntax};
 /// use dcmkit_object::{DataElement, Dataset};
-/// use dcmkit_parser::{EditOptions, PathStep, ReadOptions, TagPath, encode_dataset, read_for_edit};
+/// use dcmkit_parser::{EditOptions, ReadOptions, TagPath, encode_dataset, read_for_edit};
 ///
 /// let mut set = Dataset::new();
 /// set.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]));
@@ -77,7 +77,7 @@ pub struct EditView<'a> {
 /// let given = EditOptions::new().with_transfer_syntax(implicit);
 /// let view = read_for_edit(&bytes, &raw, &given)?;
 /// assert_eq!(view.file.stopped_at, None, "read to the end");
-/// assert_eq!(view.hidden, [TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)])]);
+/// assert_eq!(view.hidden, [TagPath::element(tags::PATIENT_NAME)]);
 ///
 /// bytes.truncate(bytes.len() - 2);
 /// let view = read_for_edit(&bytes, &raw, &given)?;
@@ -94,7 +94,7 @@ pub fn read_for_edit<'a>(
     let transfer_syntax = layout.transfer_syntax(bytes, meta_tree.as_ref())?;
     let mut hidden = Vec::new();
     if let Some(meta) = &meta_tree {
-        hidden_in(&meta.top, &mut Vec::new(), &mut hidden);
+        hidden_in(&meta.top, &mut TagPath::root(), &mut hidden);
     }
 
     let whole = ReadOptions {
@@ -145,7 +145,7 @@ pub fn read_for_edit<'a>(
         };
         // A deflated data set that does not inflate stopped the decoding where it starts.
         if let Some(tree) = tree {
-            hidden_in(&tree.top, &mut Vec::new(), &mut hidden);
+            hidden_in(&tree.top, &mut TagPath::root(), &mut hidden);
             stopped_at = match (stopped_at, tree.defect_offset()) {
                 (Some(read), Some(walked)) => Some(read.min(walked)),
                 (read, walked) => read.or(walked),
@@ -188,19 +188,19 @@ pub fn read_for_edit<'a>(
 
 /// Adds to `hidden` the path of each element of `set`, at `path`, whose tag an earlier one has,
 /// and looks into the items of the first sequence of each tag.
-fn hidden_in(set: &Set, path: &mut Vec<PathStep>, hidden: &mut Vec<TagPath>) {
+fn hidden_in(set: &Set, path: &mut TagPath, hidden: &mut Vec<TagPath>) {
     let mut seen = HashSet::new();
     for node in &set.elements {
-        path.push(PathStep::Tag(node.tag));
         if !seen.insert(node.tag) {
-            hidden.push(path.iter().copied().collect());
+            path.push(PathStep::element(node.tag));
+            hidden.push(path.clone());
+            path.pop();
         } else if let super::Content::Items(items) = &node.content {
             for (number, item) in items.iter().enumerate() {
-                path.push(PathStep::Item(number));
+                path.push(PathStep::item(node.tag, number));
                 hidden_in(&item.set, path, hidden);
                 path.pop();
             }
         }
-        path.pop();
     }
 }

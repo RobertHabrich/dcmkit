@@ -15,10 +15,11 @@ use dcmkit_object::{
     SpecificCharacterSet, Value,
 };
 
-use crate::diagnostic::{Diagnostic, PathStep, TagPath};
+use crate::diagnostic::{Diagnostic, Step, path_of};
 use crate::error::{ParseError, TokenError};
 use crate::source::Source;
 use crate::token::{self, Token, Tokens};
+use dcmkit_object::TagPath;
 
 /// A byte stream reading met a defect in: what it is, for the diagnostic's wording, and where it
 /// ends, where a diagnostic of input that ends too soon is located.
@@ -125,7 +126,7 @@ pub(crate) struct Walk<'d> {
     /// The stream's kind and end, for the diagnostics of defects in it.
     stream: Stream,
     /// The steps to the innermost open sequence, item or encapsulated Pixel Data.
-    path: Vec<PathStep>,
+    path: Vec<Step>,
     /// Where defects read past are recorded; `None` to stop at every defect.
     read_past: Option<&'d mut Vec<Diagnostic>>,
     /// Whether departures from the encoding rules are defects read past, recorded with the rest,
@@ -170,12 +171,12 @@ impl<'d> Walk<'d> {
     }
 
     /// The path to the innermost open structure, and on to `step` if given.
-    fn path_with(&self, step: Option<PathStep>) -> TagPath {
-        self.path.iter().copied().chain(step).collect()
+    fn path_with(&self, step: Option<Step>) -> TagPath {
+        path_of(self.path.iter().copied().chain(step))
     }
 
     /// Runs `f` with `step` — a sequence or encapsulated Pixel Data, or an item of one — open.
-    fn within<T>(&mut self, step: PathStep, f: impl FnOnce(&mut Self) -> T) -> T {
+    fn within<T>(&mut self, step: Step, f: impl FnOnce(&mut Self) -> T) -> T {
         self.path.push(step);
         let result = f(self);
         self.path.pop();
@@ -189,17 +190,17 @@ impl<'d> Walk<'d> {
         tokens: &mut Tokens<S>,
         offset: u64,
         next_item: Option<usize>,
-    ) -> Option<PathStep> {
+    ) -> Option<Step> {
         let tag = tokens.tag_at(offset)?;
         Some(match next_item {
-            Some(index) if tag == ITEM => PathStep::Item(index),
-            _ => PathStep::Tag(tag),
+            Some(index) if tag == ITEM => Step::Item(index),
+            _ => Step::Tag(tag),
         })
     }
 
     /// The stop at `error`, met decoding `step` and leaving the input from `stopped_at` on
     /// undecoded.
-    fn stop(&self, error: ParseError, step: Option<PathStep>, stopped_at: u64) -> Stop {
+    fn stop(&self, error: ParseError, step: Option<Step>, stopped_at: u64) -> Stop {
         Stop::new(error, self.path_with(step), stopped_at, self.stream)
     }
 
@@ -232,7 +233,7 @@ impl<'d> Walk<'d> {
 
     /// Reads past `error`, a defect confined to the value of `step` that starts at `at`, by
     /// recording it — or, without anywhere to record it, stops at it.
-    fn read_past(&mut self, error: ParseError, step: PathStep, at: u64) -> Result<(), Stop> {
+    fn read_past(&mut self, error: ParseError, step: Step, at: u64) -> Result<(), Stop> {
         let defect = self.stop(error, Some(step), at);
         match self.read_past.as_deref_mut() {
             Some(diagnostics) => {
@@ -245,7 +246,7 @@ impl<'d> Walk<'d> {
 
     /// Records the departures from the encoding rules that `tokens` accepted in yielding `step`,
     /// if they are defects here.
-    fn take_warnings<S>(&mut self, tokens: &mut Tokens<S>, step: PathStep) {
+    fn take_warnings<S>(&mut self, tokens: &mut Tokens<S>, step: Step) {
         if !self.conformance_defects || tokens.warnings().is_empty() {
             return;
         }
@@ -297,7 +298,7 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                 // Items inherit this data set's Specific Character Set (PS3.3 §C.12.1.1.2);
                 // (0008,0005) sorts before any sequence a data set can hold, so it is in `set`.
                 let character_set = set.character_set();
-                let (items, stop) = split(walk.within(PathStep::Tag(header.tag), |walk| {
+                let (items, stop) = split(walk.within(Step::Tag(header.tag), |walk| {
                     read_items(tokens, character_set, walk)
                 }));
                 // Every insert here is `insert_as_read`: items are built in step, and input may
@@ -313,7 +314,7 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
             }
             Token::Element { header, .. } if header.length == Length::Undefined => {
                 // The reader admits undefined length only for sequences and Pixel Data.
-                let here = PathStep::Tag(header.tag);
+                let here = Step::Tag(header.tag);
                 let (value, stop) = if walk.unread.defer_above.is_some() {
                     let read = walk.within(here, |walk| read_encapsulated(tokens, walk));
                     let (data, stop) = split(read);
@@ -329,7 +330,7 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                 }
             }
             Token::Element { offset, header } => {
-                let here = PathStep::Tag(header.tag);
+                let here = Step::Tag(header.tag);
                 walk.take_warnings(tokens, here);
                 let value = match walk.deferred_length(&header) {
                     Some(length) => {
@@ -465,7 +466,7 @@ fn read_encapsulated<'a, S: Source<'a>, P: PixelData<'a>>(
         };
         match token {
             Token::OffsetTable { offset, length } => {
-                let here = PathStep::Item(items);
+                let here = Step::Item(items);
                 walk.take_warnings(tokens, here);
                 items += 1;
                 if let Err(error) = data.offset_table(tokens, length) {
@@ -482,7 +483,7 @@ fn read_encapsulated<'a, S: Source<'a>, P: PixelData<'a>>(
                 }
             }
             Token::Fragment { offset, length } => {
-                let here = PathStep::Item(items);
+                let here = Step::Item(items);
                 walk.take_warnings(tokens, here);
                 items += 1;
                 if let Err(error) = data.fragment(tokens, length) {
@@ -517,7 +518,7 @@ fn read_items<'a, S: Source<'a>>(
         };
         match token {
             Token::ItemStart { offset, length } => {
-                let (mut item, stop) = split(walk.within(PathStep::Item(items.len()), |walk| {
+                let (mut item, stop) = split(walk.within(Step::Item(items.len()), |walk| {
                     read_dataset(tokens, Some(character_set), walk)
                 }));
                 item.set_item_length(Some(length_form(length)));

@@ -269,7 +269,7 @@ but in the edit. Only the lengths enclosing an edit change, by its change in siz
 defined-length sequences and items, and a Group Length of the group concerned where there is one.
 
 ```rust
-let at = |tag| TagPath::new(vec![PathStep::Tag(tag)]);
+let at = TagPath::element;
 let anonymous = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANONYMOUS "[..]);
 let removed = DataElement::bytes(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, &b"YES "[..]);
 let edits = [

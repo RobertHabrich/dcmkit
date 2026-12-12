@@ -154,7 +154,7 @@ fn a_type_1_person_name_of_delimiters_alone_is_empty() {
             vec![item],
         ));
         let report = validate_against(&dataset, iod);
-        let found = at(&report, "(0040,A073)[0]/(0040,A075)");
+        let found = at(&report, "(0040,A073)[0].(0040,A075)");
         if empty {
             assert_eq!(found.len(), 1, "{value:?}: {found:#?}");
             assert_eq!(found[0].rule, Rule::TypeOneEmpty);
@@ -185,7 +185,7 @@ fn a_type_1_sequence_without_items_is_an_error() {
         vec![item],
     ));
     let report = validate(&dataset);
-    let finding = one_at(&report, "(0008,1049)[0]/(0040,1101)");
+    let finding = one_at(&report, "(0008,1049)[0].(0040,1101)");
     assert_eq!(finding.rule, Rule::TypeOneEmpty);
     assert!(
         finding.message.contains("sequence without items"),
@@ -544,14 +544,14 @@ fn the_items_of_a_present_sequence_are_checked_with_their_path() {
         })
         .map(|finding| format!("{} {}", finding.rule, finding.path))
         .collect();
-    assert_eq!(in_items, ["V0101 (0008,1110)[1]/(0008,1150)"]);
+    assert_eq!(in_items, ["V0101 (0008,1110)[1].(0008,1150)"]);
 
-    let finding = one_at(&report, "(0008,1110)[1]/(0008,1150)");
+    let finding = one_at(&report, "(0008,1110)[1].(0008,1150)");
     let (items, tag) = finding.path.element_path().expect("an element");
     assert_eq!(items, [(tags::REFERENCED_STUDY_SEQUENCE, 1)]);
     assert_eq!(tag, tags::REFERENCED_SOP_CLASS_UID);
     assert!(dataset.item(tags::REFERENCED_STUDY_SEQUENCE, 1).is_some());
-    assert!(finding.path.get(&dataset).is_none(), "absent");
+    assert!(dataset.get_path(&finding.path).is_none(), "absent");
 }
 
 #[test]
@@ -702,7 +702,7 @@ fn a_recursive_content_tree_is_walked_by_its_items() {
         .collect();
     assert_eq!(
         value_types,
-        ["V0101 (0040,A730)[0]/(0040,A730)[0]/(0040,A040)"]
+        ["V0101 (0040,A730)[0].(0040,A730)[0].(0040,A040)"]
     );
 }
 
@@ -749,7 +749,7 @@ proptest! {
         for finding in &report.findings {
             prop_assert_eq!(finding.severity, finding.rule.severity());
             prop_assert_eq!(finding.clause, finding.rule.clause());
-            let element = finding.path.get(&dataset);
+            let element = dataset.get_path(&finding.path);
             // UN is a VR finding of its own (V0204), or, in group 0002, a mismatch (V0201); its
             // value, counted by the dictionary VR, may be no whole number of values (V0203) or
             // too many (V0202, or V0205 if retired).
@@ -941,7 +941,7 @@ fn a_type_3_sequence_present_without_items_is_an_error() {
     let report = validate(&dataset);
     assert_eq!(
         paths_of(&report, Rule::TypeThreeEmptySequence),
-        ["(0008,2218)[0]/(0008,2220)"]
+        ["(0008,2218)[0].(0008,2220)"]
     );
 
     // With an item, nothing.
