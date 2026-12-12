@@ -219,7 +219,7 @@ fn reads_with_stream_warning(file: &[u8], set: &Dataset<'_>, warning: Conformanc
 }
 
 fn patient_name_path() -> TagPath {
-    TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)])
+    TagPath::new(vec![PathStep::element(tags::PATIENT_NAME)])
 }
 
 #[test]
@@ -440,7 +440,10 @@ fn the_stream_warning_follows_the_data_set_warnings() {
         &file,
         &set,
         &[odd_length, stream_warning],
-        &[TagPath::new(vec![PathStep::Tag(id)]), TagPath::default()],
+        &[
+            TagPath::new(vec![PathStep::element(id)]),
+            TagPath::default(),
+        ],
     );
 }
 

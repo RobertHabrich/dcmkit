@@ -150,7 +150,7 @@ fn top_level_pixel_data_of_an_encapsulated_syntax_is_ob_whatever_its_value_form(
     assert!(selected_in(&icon(Vr::Ow), jpeg).is_empty());
     assert_eq!(
         paths(&selected_in(&icon(Vr::Ob), jpeg)),
-        ["(0088,0200)[0]/(7FE0,0010)"]
+        ["(0088,0200)[0].(7FE0,0010)"]
     );
     // Where the transfer syntax is native, the form of the value decides.
     assert_eq!(selected(&native(Vr::Ob, Some(16))).len(), 1);
@@ -172,7 +172,7 @@ fn the_nearest_data_set_holding_the_selector_selects() {
         tags::ICON_IMAGE_SEQUENCE,
         vec![native(Vr::Ob, None)],
     ));
-    assert_eq!(paths(&selected(&top)), ["(0088,0200)[0]/(7FE0,0010)"]);
+    assert_eq!(paths(&selected(&top)), ["(0088,0200)[0].(7FE0,0010)"]);
     // An item whose own is not valid: nothing selects there, the image's not looked at.
     let mut icon = native(Vr::Ob, None);
     icon.insert(element(tags::BITS_ALLOCATED, Vr::Us, &[0; 4]));
@@ -295,7 +295,7 @@ fn histogram_bins_take_the_pixel_representation_of_the_data_set() {
         DataElement::sequence(tags::HISTOGRAM_SEQUENCE, vec![item]),
     );
     let found = selected(&top);
-    assert_eq!(paths(&found), ["(0060,3000)[0]/(0060,3004)"]);
+    assert_eq!(paths(&found), ["(0060,3000)[0].(0060,3004)"]);
     assert!(found[0].message.ends_with("(PS3.3 §C.11.5)"));
 }
 
@@ -318,7 +318,7 @@ fn real_world_values_mapped_are_ss_for_floating_point_pixel_data() {
     let found = selected(&float);
     assert_eq!(
         paths(&found),
-        ["(0040,9096)[0]/(0040,9211)", "(0040,9096)[0]/(0040,9216)"]
+        ["(0040,9096)[0].(0040,9211)", "(0040,9096)[0].(0040,9216)"]
     );
     assert_eq!(
         found[1].message,
@@ -358,7 +358,7 @@ fn the_lut_descriptor_is_selected_by_its_sequence() {
         &us(1),
         lut(tags::MODALITY_LUT_SEQUENCE, Vr::Us),
     ));
-    assert_eq!(paths(&found), ["(0028,3000)[0]/(0028,3002)"]);
+    assert_eq!(paths(&found), ["(0028,3000)[0].(0028,3002)"]);
     assert!(
         found[0]
             .message
@@ -423,7 +423,7 @@ fn waveform(bits: u16, data: Vr, others: Vec<DataElement<'static>>) -> Dataset<'
 fn waveform_data_is_ob_for_8_bits_and_ow_otherwise() {
     // Covers: REQ-VAL-0004
     let found = selected(&waveform(16, Vr::Ob, vec![]));
-    assert_eq!(paths(&found), ["(5400,0100)[0]/(5400,1010)"]);
+    assert_eq!(paths(&found), ["(5400,0100)[0].(5400,1010)"]);
     assert_eq!(
         found[0].message,
         "Waveform Data (5400,1010) is encoded with VR OB; Waveform Bits Allocated (5400,1004) of \
@@ -454,8 +454,8 @@ fn channel_limits_and_padding_take_the_vr_of_the_waveform_data() {
     assert_eq!(
         paths(&found),
         [
-            "(5400,0100)[0]/(003A,0200)[0]/(5400,0110)",
-            "(5400,0100)[0]/(5400,100A)",
+            "(5400,0100)[0].(003A,0200)[0].(5400,0110)",
+            "(5400,0100)[0].(5400,100A)",
         ]
     );
     assert_eq!(
@@ -564,7 +564,7 @@ fn an_attribute_a_stopped_parse_may_have_left_unread_selects_nothing() {
     )]);
     assert_eq!(
         paths(&selected_stopped(&top, tags::BITS_ALLOCATED)),
-        ["(0088,0200)[0]/(7FE0,0010)"]
+        ["(0088,0200)[0].(7FE0,0010)"]
     );
     // An icon without Bits Allocated of its own, under an image whose is unread: none.
     top.insert(DataElement::sequence(tags::ICON_IMAGE_SEQUENCE, vec![icon]));

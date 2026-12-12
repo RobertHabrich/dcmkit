@@ -145,25 +145,24 @@ fn the_edit_path_gives_the_in_memory_data_set() {
         let found =
             changes(&bytes, &out, &read(), &edit()).unwrap_or_else(|e| panic!("{ts:?}: {e}"));
         let at = |steps: &[PathStep]| TagPath::new(steps.to_vec());
-        let name = at(&[PathStep::Tag(tags::PATIENT_NAME)]);
+        let name = at(&[PathStep::element(tags::PATIENT_NAME)]);
         assert!(
             found
                 .iter()
                 .any(|c| c.path == name && c.kind == ChangeKind::Replaced)
         );
         let nested = at(&[
-            PathStep::Tag(tags::ANATOMIC_REGION_SEQUENCE),
-            PathStep::Item(0),
-            PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+            PathStep::item(tags::ANATOMIC_REGION_SEQUENCE, 0),
+            PathStep::element(tags::REFERENCED_SOP_INSTANCE_UID),
         ]);
         assert!(found.iter().any(|c| c.path == nested), "{found:?}");
-        let private = at(&[PathStep::Tag(Tag::new(0x0009, 0x1001))]);
+        let private = at(&[PathStep::element(Tag::new(0x0009, 0x1001))]);
         assert!(
             found
                 .iter()
                 .any(|c| c.path == private && c.kind == ChangeKind::Removed)
         );
-        let removed = at(&[PathStep::Tag(tags::PATIENT_IDENTITY_REMOVED)]);
+        let removed = at(&[PathStep::element(tags::PATIENT_IDENTITY_REMOVED)]);
         assert!(
             found
                 .iter()
@@ -177,7 +176,7 @@ fn the_edit_path_gives_the_in_memory_data_set() {
         assert!(
             !found
                 .iter()
-                .any(|c| c.path.steps()[0] == PathStep::Tag(tags::PIXEL_DATA))
+                .any(|c| c.path.steps()[0].tag == tags::PIXEL_DATA)
         );
     }
 }
@@ -195,7 +194,7 @@ fn the_oracle_finds_a_byte_changed_outside_the_changes() {
     let last = tampered.len() - 1;
     tampered[last] ^= 0xFF;
     let found = changes(&bytes, &tampered, &read(), &edit()).unwrap();
-    let pixels = TagPath::new(vec![PathStep::Tag(tags::PIXEL_DATA)]);
+    let pixels = TagPath::new(vec![PathStep::element(tags::PIXEL_DATA)]);
     assert!(
         found
             .iter()
@@ -366,7 +365,7 @@ fn an_element_a_data_set_cannot_hold_is_refused() {
     ]
     .concat();
     let refused = deidentifier.deidentify_bytes(&bytes, &raw, &given);
-    let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+    let name = TagPath::new(vec![PathStep::element(tags::PATIENT_NAME)]);
     assert!(
         matches!(&refused, Err(DeidError::Unrepresented { path }) if *path == name),
         "{refused:?}"
@@ -394,9 +393,8 @@ fn an_element_a_data_set_cannot_hold_is_refused() {
     let bytes = [implicit(tags::PATIENT_ID, b"PAT-0001"), sequence].concat();
     let refused = deidentifier.deidentify_bytes(&bytes, &raw, &given);
     let nested = TagPath::new(vec![
-        PathStep::Tag(tags::REFERENCED_PATIENT_SEQUENCE),
-        PathStep::Item(0),
-        PathStep::Tag(tags::PATIENT_NAME),
+        PathStep::item(tags::REFERENCED_PATIENT_SEQUENCE, 0),
+        PathStep::element(tags::PATIENT_NAME),
     ]);
     assert!(
         matches!(&refused, Err(DeidError::Unrepresented { path }) if *path == nested),
@@ -499,7 +497,7 @@ fn a_wrong_group_length_stays_as_wrong() {
         .unwrap();
     // The oracle checks (0010,0000) is adjusted by the change in size, as wrong as before.
     let found = changes(&bytes, &out, &read(), &edit()).unwrap();
-    let private = TagPath::new(vec![PathStep::Tag(Tag::new(0x0009, 0x0000))]);
+    let private = TagPath::new(vec![PathStep::element(Tag::new(0x0009, 0x0000))]);
     assert!(
         found
             .iter()

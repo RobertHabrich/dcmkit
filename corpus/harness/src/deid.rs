@@ -396,7 +396,7 @@ impl Run {
         let edited: BTreeSet<(bool, String)> = found
             .iter()
             .filter(|change| {
-                !matches!(change.path.steps().last(), Some(PathStep::Tag(tag)) if tag.is_group_length())
+                !matches!(change.path.steps().last(), Some(step) if step.tag.is_group_length())
             })
             .map(|change| (change.meta, change.path.to_string()))
             .collect();
@@ -552,16 +552,16 @@ fn changed(
 ) {
     let tags: BTreeSet<_> = before.iter().chain(after.iter()).map(|e| e.tag).collect();
     for tag in tags.into_iter().filter(|tag| !tag.is_group_length()) {
-        path.push(PathStep::Tag(tag));
+        path.push(PathStep::element(tag));
         match (
             before.get(tag).map(|e| &e.value),
             after.get(tag).map(|e| &e.value),
         ) {
             (Some(Value::Sequence(old)), Some(Value::Sequence(new))) if old.len() == new.len() => {
                 for (index, (old, new)) in old.iter().zip(new).enumerate() {
-                    path.push(PathStep::Item(index));
+                    set_item(path, Some(index));
                     changed(old, new, path, meta, paths);
-                    path.pop();
+                    set_item(path, None);
                 }
             }
             (old, new) if old == new => {}
@@ -607,7 +607,7 @@ fn same_values(
         .map(|e| e.tag)
         .collect();
     for tag in tags.into_iter().filter(|tag| !tag.is_group_length()) {
-        path.push(PathStep::Tag(tag));
+        path.push(PathStep::element(tag));
         let at = || TagPath::new(path.clone());
         match (expected.get(tag), actual.get(tag)) {
             (Some(old), Some(new)) => match (&old.value, &new.value) {
@@ -616,9 +616,9 @@ fn same_values(
                 {
                     for (index, (old_item, new_item)) in old_items.iter().zip(new_items).enumerate()
                     {
-                        path.push(PathStep::Item(index));
+                        set_item(path, Some(index));
                         same_values(old_item, new_item, path, meta, problems);
-                        path.pop();
+                        set_item(path, None);
                     }
                 }
                 _ if same_value(old, new) => {}
@@ -715,7 +715,7 @@ fn by_rule_in(
     problems: &mut Vec<String>,
 ) {
     for element in after.iter().filter(|e| !e.tag.is_group_length()) {
-        path.push(PathStep::Tag(element.tag));
+        path.push(PathStep::element(element.tag));
         let original = before.get(element.tag);
         let action = action_for(element.tag, options);
         let gone_through = match action {
@@ -759,9 +759,9 @@ fn by_rule_in(
                 }
                 let empty = Dataset::new();
                 for (index, (item, old)) in items.iter().zip(originals).enumerate() {
-                    path.push(PathStep::Item(index));
+                    set_item(path, Some(index));
                     by_rule_in(old.unwrap_or(&empty), item, options, path, problems);
-                    path.pop();
+                    set_item(path, None);
                 }
             }
             (None | Some(Action::Keep), _) => {}
@@ -1042,7 +1042,7 @@ impl ContentCheck {
             } else {
                 CONTENT_TREES.contains(&tag) && action_for(tag, self.options) == Some(Action::Clean)
             };
-            path.push(PathStep::Tag(tag));
+            path.push(PathStep::element(tag));
             let Some(pairs) = paired(items, Some(after), tag) else {
                 if content {
                     self.problems.push(format!(
@@ -1059,14 +1059,14 @@ impl ContentCheck {
                     Some(references) => references.get(index).copied().flatten(),
                     None => Some(item),
                 };
-                path.push(PathStep::Item(index));
+                set_item(path, Some(index));
                 if content {
                     self.content_item(item, pair, reference, path);
                 }
                 if let Some(pair) = pair {
                     self.by_content_rule(item, pair, reference, tree || content, path);
                 }
-                path.pop();
+                set_item(path, None);
             }
             path.pop();
         }
@@ -1209,20 +1209,23 @@ fn element_text(element: &DataElement<'_>, out: &mut Vec<u8>) {
     }
 }
 
-/// The element `steps` lead to in `set`.
-fn find<'s, 'a>(set: &'s Dataset<'a>, steps: &[PathStep]) -> Option<&'s DataElement<'a>> {
-    let (PathStep::Tag(tag), rest) = steps.split_first()? else {
-        return None;
-    };
-    let element = set.get(*tag)?;
-    match rest {
-        [] => Some(element),
-        [PathStep::Item(index), rest @ ..] => match &element.value {
-            Value::Sequence(items) => find(items.get(*index)?, rest),
-            _ => None,
-        },
-        _ => None,
+/// Sets which item the last step of `path` goes into: `Some` to go into one, `None` to come back
+/// out to the element.
+fn set_item(path: &mut [PathStep], item: Option<usize>) {
+    if let Some(last) = path.last_mut() {
+        last.item = item;
     }
+}
+
+/// Whether `path` is the element `outer` names, or inside it: `outer`'s steps lead to it, the
+/// last into any of its items.
+fn within(path: &[PathStep], outer: &[PathStep]) -> bool {
+    let Some((last, inner)) = outer.split_last() else {
+        return true;
+    };
+    path.get(inner.len())
+        .is_some_and(|step| step.tag == last.tag && (last.item.is_none() || step.item == last.item))
+        && path.starts_with(inner)
 }
 
 /// The top-level attributes in which a de-identification records itself, with values the
@@ -1242,7 +1245,9 @@ const RECORDED: &[Tag] = &[
 
 /// Whether `steps` lead to one of the attributes in [`RECORDED`], or into one.
 fn recorded(steps: &[PathStep]) -> bool {
-    matches!(steps.first(), Some(PathStep::Tag(tag)) if RECORDED.contains(tag))
+    steps
+        .first()
+        .is_some_and(|step| RECORDED.contains(&step.tag))
 }
 
 /// The elements `found` names (in the File Meta Information if `meta`), as paths: those removed
@@ -1268,20 +1273,22 @@ fn refine(
         match change.kind {
             ChangeKind::Removed => gone.push(change.path.clone()),
             ChangeKind::Inserted => written.push(change.path.clone()),
-            ChangeKind::Replaced => match (find(input, steps), find(output, steps)) {
-                (Some(old), Some(new)) => diff_elements(
-                    old,
-                    new,
-                    &mut steps.to_vec(),
-                    &mut steps.to_vec(),
-                    &mut gone,
-                    &mut written,
-                ),
-                _ => {
-                    gone.push(change.path.clone());
-                    written.push(change.path.clone());
+            ChangeKind::Replaced => {
+                match (input.get_path(&change.path), output.get_path(&change.path)) {
+                    (Some(old), Some(new)) => diff_elements(
+                        old,
+                        new,
+                        &mut steps.to_vec(),
+                        &mut steps.to_vec(),
+                        &mut gone,
+                        &mut written,
+                    ),
+                    _ => {
+                        gone.push(change.path.clone());
+                        written.push(change.path.clone());
+                    }
                 }
-            },
+            }
         }
     }
     gone.retain(|path| !recorded(path.steps()));
@@ -1314,18 +1321,18 @@ fn diff_elements(
         return;
     };
     for (index, (old_item, pair)) in old_items.iter().zip(pairs).enumerate() {
-        in_path.push(PathStep::Item(index));
+        set_item(in_path, Some(index));
         match pair.and_then(|i| Some((i, new_items.get(i)?))) {
             Some((pair, new_item)) => {
-                out_path.push(PathStep::Item(pair));
+                set_item(out_path, Some(pair));
                 let tags: BTreeSet<Tag> = old_item
                     .iter()
                     .chain(new_item.iter())
                     .map(|e| e.tag)
                     .collect();
                 for tag in tags {
-                    in_path.push(PathStep::Tag(tag));
-                    out_path.push(PathStep::Tag(tag));
+                    in_path.push(PathStep::element(tag));
+                    out_path.push(PathStep::element(tag));
                     match (old_item.get(tag), new_item.get(tag)) {
                         (Some(old), Some(new)) => {
                             diff_elements(old, new, in_path, out_path, gone, written);
@@ -1337,17 +1344,17 @@ fn diff_elements(
                     in_path.pop();
                     out_path.pop();
                 }
-                out_path.pop();
+                set_item(out_path, None);
             }
             None => {
                 for element in old_item {
-                    in_path.push(PathStep::Tag(element.tag));
+                    in_path.push(PathStep::element(element.tag));
                     gone.push(TagPath::new(in_path.clone()));
                     in_path.pop();
                 }
             }
         }
-        in_path.pop();
+        set_item(in_path, None);
     }
 }
 
@@ -1360,7 +1367,7 @@ fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'
     let (gone, written) = refine(found, meta, input, output);
     let mut originals = Vec::new();
     for path in &gone {
-        if let Some(element) = find(input, path.steps()) {
+        if let Some(element) = input.get_path(path) {
             let mut values = Vec::new();
             element_text(element, &mut values);
             originals.extend(
@@ -1381,7 +1388,7 @@ fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'
     // What the edit wrote, value by value: a replacement must not be an original.
     let mut new_values = BTreeSet::new();
     for path in &written {
-        if let Some(element) = find(output, path.steps()) {
+        if let Some(element) = output.get_path(path) {
             let mut values = Vec::new();
             element_text(element, &mut values);
             for value in values.split(|&b| b == 0) {
@@ -1417,13 +1424,13 @@ fn remains(found: &[Change], meta: bool, input: &Dataset<'_>, output: &Dataset<'
 /// The values of `set`, at `path`, of the elements not among `gone`, nor inside one.
 fn kept_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, gone: &[TagPath], out: &mut Vec<u8>) {
     for element in set {
-        path.push(PathStep::Tag(element.tag));
+        path.push(PathStep::element(element.tag));
         if !gone.iter().any(|gone| gone.steps() == path.as_slice()) {
             if let Value::Sequence(items) = &element.value {
                 for (index, item) in items.iter().enumerate() {
-                    path.push(PathStep::Item(index));
+                    set_item(path, Some(index));
                     kept_text(item, path, gone, out);
-                    path.pop();
+                    set_item(path, None);
                 }
             } else if let Some(value) = text(element) {
                 out.extend_from_slice(value);
@@ -1440,19 +1447,17 @@ fn kept_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, gone: &[TagPath], out:
 /// de-identification records itself ([`RECORDED`]), whether written or kept from an earlier one.
 fn left_text(set: &Dataset<'_>, path: &mut Vec<PathStep>, written: &[TagPath], out: &mut Vec<u8>) {
     for element in set {
-        path.push(PathStep::Tag(element.tag));
+        path.push(PathStep::element(element.tag));
         if recorded(path) {
             path.pop();
             continue;
         }
-        let new = written
-            .iter()
-            .any(|written| path.starts_with(written.steps()));
+        let new = written.iter().any(|written| within(path, written.steps()));
         if let Value::Sequence(items) = &element.value {
             for (index, item) in items.iter().enumerate() {
-                path.push(PathStep::Item(index));
+                set_item(path, Some(index));
                 left_text(item, path, written, out);
-                path.pop();
+                set_item(path, None);
             }
         } else if let Some(value) = text(element).filter(|_| !new) {
             out.extend_from_slice(value);
@@ -1742,7 +1747,7 @@ mod tests {
         let uid = "1.2.826.0.1.3680043.2.1125.9";
         let input = tree(vec![subject_uid(uid), note("kept as it was")]);
         let found = [Change {
-            path: TagPath::new(vec![PathStep::Tag(tags::CONTENT_SEQUENCE)]),
+            path: TagPath::new(vec![PathStep::element(tags::CONTENT_SEQUENCE)]),
             meta: false,
             kind: ChangeKind::Replaced,
         }];
@@ -1763,7 +1768,7 @@ mod tests {
     #[test]
     fn an_original_the_record_holds_is_not_left() {
         let changed = |tag| Change {
-            path: TagPath::new(vec![PathStep::Tag(tag)]),
+            path: TagPath::new(vec![PathStep::element(tag)]),
             meta: false,
             kind: ChangeKind::Replaced,
         };

@@ -31,7 +31,7 @@ fn path(steps: &[PathStep]) -> TagPath {
 }
 
 fn at(tag: Tag) -> TagPath {
-    path(&[PathStep::Tag(tag)])
+    path(&[PathStep::element(tag)])
 }
 
 fn bytes(tag: Tag, vr: Vr, value: &[u8]) -> DataElement<'static> {
@@ -354,9 +354,8 @@ fn a_replacement_of_another_vr_in_items_adjusts_the_lengths_enclosing_it() {
     );
     let in_item = |sequence: Tag, index: usize| {
         path(&[
-            PathStep::Tag(sequence),
-            PathStep::Item(index),
-            PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+            PathStep::item(sequence, index),
+            PathStep::element(tags::REFERENCED_SOP_INSTANCE_UID),
         ])
     };
     let ui = |value: &[u8]| bytes(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, value);
@@ -492,11 +491,7 @@ fn nested(enc: Enc, implicit_items: Option<Enc>) -> Vec<u8> {
 
 /// The path of Rows (0028,0010) in the first item of the sequence of [`nested`].
 fn rows_in_first_item(sequence: Tag) -> TagPath {
-    path(&[
-        PathStep::Tag(sequence),
-        PathStep::Item(0),
-        PathStep::Tag(tags::ROWS),
-    ])
+    path(&[PathStep::item(sequence, 0), PathStep::element(tags::ROWS)])
 }
 
 /// The value of the 4-byte field at `offset` of `bytes`, in `order`.
@@ -620,7 +615,7 @@ fn a_new_element_in_an_item_is_encoded_in_the_item_s_syntax() {
     // Covers: REQ-PARSE-0014
     let dataset = nested(BE, Some(IM));
     let (file, start) = part10(BIG_ENDIAN, &dataset);
-    let item = path(&[PathStep::Tag(PRIVATE_UN), PathStep::Item(1)]);
+    let item = path(&[PathStep::item(PRIVATE_UN, 1)]);
     let edits = [Edit::insert(
         item,
         bytes(tags::COLUMNS, Vr::Us, &[0x00, 0x01]),
@@ -682,7 +677,7 @@ fn removing_encapsulated_pixel_data_is_allowed_and_its_fragments_are_not_items()
     let edited = edit(&file, &[Edit::remove(at(tags::PIXEL_DATA))]).expect("edits");
     assert_eq!(&edited[start..], &name[..]);
 
-    let fragment = path(&[PathStep::Tag(tags::PIXEL_DATA), PathStep::Item(1)]);
+    let fragment = path(&[PathStep::item(tags::PIXEL_DATA, 1)]);
     let edits = [Edit::insert(
         fragment.clone(),
         bytes(tags::ROWS, Vr::Us, &[1, 0]),
@@ -708,14 +703,10 @@ fn deltas_of_edits_in_the_same_item_add_up() {
     // Covers: REQ-PARSE-0014
     let dataset = nested(LE, None);
     let (file, start) = part10(EXPLICIT, &dataset);
-    let item = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-    ]);
+    let item = path(&[PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0)]);
     let uid = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-        PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+        PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+        PathStep::element(tags::REFERENCED_SOP_INSTANCE_UID),
     ]);
     let edits = [
         Edit::replace(
@@ -917,9 +908,8 @@ fn a_damaged_file_is_edited_up_to_the_defect_and_copied_from_there() {
     .concat();
     let (file, start) = part10(EXPLICIT, &dataset);
     let uid_path = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-        PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+        PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+        PathStep::element(tags::REFERENCED_SOP_INSTANCE_UID),
     ]);
     let edits = [Edit::replace(
         uid_path,
@@ -1042,10 +1032,7 @@ fn edits_of_what_is_not_there_or_not_reachable_are_refused() {
         edit(&file, &[Edit::remove(missing.clone())]),
         Err(EditError::NotFound { path: missing })
     );
-    let in_item = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-    ]);
+    let in_item = path(&[PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0)]);
     assert_eq!(
         edit(&file, &[Edit::insert(in_item.clone(), pn(b"X "))]),
         Err(EditError::NotFound { path: in_item })
@@ -1063,19 +1050,15 @@ fn edits_of_what_is_not_there_or_not_reachable_are_refused() {
             tag: tags::ROWS
         })
     );
-    let through_blob = path(&[
-        PathStep::Tag(PRIVATE_UN),
-        PathStep::Item(0),
-        PathStep::Tag(tags::ROWS),
-    ]);
+    let through_blob = path(&[PathStep::item(PRIVATE_UN, 0), PathStep::element(tags::ROWS)]);
     assert_eq!(
         edit(&file, &[Edit::remove(through_blob.clone())]),
         Err(EditError::NotAnItem { path: through_blob })
     );
     for invalid in [
         TagPath::default(),
-        path(&[PathStep::Item(0)]),
-        path(&[PathStep::Tag(PRIVATE_UN), PathStep::Tag(tags::ROWS)]),
+        path(&[PathStep::item(PRIVATE_UN, 0)]),
+        path(&[PathStep::element(PRIVATE_UN), PathStep::element(tags::ROWS)]),
     ] {
         assert_eq!(
             edit(&file, &[Edit::remove(invalid.clone())]),
@@ -1282,9 +1265,8 @@ fn a_replacement_shrinking_more_than_a_short_group_length_holds_is_refused() {
         let dataset = [enc.group_length(0x0008, 12), sequence].concat();
         let (file, start) = part10(ts, &dataset);
         let pixels = path(&[
-            PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-            PathStep::Item(0),
-            PathStep::Tag(tags::PIXEL_DATA),
+            PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+            PathStep::element(tags::PIXEL_DATA),
         ]);
         let base = if deflated { 0 } else { start };
         let group_length = base + 8;
@@ -1329,10 +1311,7 @@ fn edits_inside_what_another_edit_replaces_or_removes_conflict() {
     let dataset = nested(LE, None);
     let (file, _) = part10(EXPLICIT, &dataset);
     let sequence = at(tags::REFERENCED_IMAGE_SEQUENCE);
-    let item = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-    ]);
+    let item = path(&[PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0)]);
     let rows = rows_in_first_item(tags::REFERENCED_IMAGE_SEQUENCE);
     let columns = || bytes(tags::COLUMNS, Vr::Us, &[1, 0]);
     let cases = [
@@ -1355,10 +1334,7 @@ fn edits_inside_what_another_edit_replaces_or_removes_conflict() {
         );
     }
     // Inserting into one item while removing an element of another is fine.
-    let other = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(1),
-    ]);
+    let other = path(&[PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 1)]);
     assert!(edit(&file, &[Edit::remove(rows), Edit::insert(other, columns())]).is_ok());
 }
 
@@ -1389,10 +1365,7 @@ fn insertions_where_a_defined_length_item_ends_and_the_next_element_starts_stay_
     };
     let name = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
     let (file, start) = part10(EXPLICIT, &[sequence(&uid_element()), name.clone()].concat());
-    let item = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-    ]);
+    let item = path(&[PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0)]);
     let class = bytes(tags::REFERENCED_SOP_CLASS_UID, Vr::Ui, b"1.2\0");
     // In either order.
     for edits in [
@@ -1435,16 +1408,10 @@ fn insertions_where_nested_items_end_together_go_in_from_the_innermost_out() {
         [outer_sequence, top_extra.to_vec()].concat()
     };
     let (file, start) = part10(EXPLICIT, &file_of(&uid_element(), &[], &[]));
-    let outer = [
-        PathStep::Tag(tags::REFERENCED_STUDY_SEQUENCE),
-        PathStep::Item(0),
-    ];
+    let outer = [PathStep::item(tags::REFERENCED_STUDY_SEQUENCE, 0)];
     let inner = [
         &outer[..],
-        &[
-            PathStep::Tag(tags::REFERENCED_SERIES_SEQUENCE),
-            PathStep::Item(0),
-        ],
+        &[PathStep::item(tags::REFERENCED_SERIES_SEQUENCE, 0)],
     ]
     .concat();
     let name = bytes(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
@@ -1476,10 +1443,7 @@ fn an_append_after_a_trailing_defined_length_sequence_goes_after_its_last_item()
         )
     };
     let (file, start) = part10(EXPLICIT, &sequence(&uid_element()));
-    let item = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-    ]);
+    let item = path(&[PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0)]);
     let edits = [
         Edit::insert(
             TagPath::default(),
@@ -1542,10 +1506,7 @@ fn group_0002_goes_into_the_file_meta_information_only() {
     let dataset = nested(LE, None);
     let (file, _) = part10(EXPLICIT, &dataset);
     let source = || bytes(tags::SOURCE_APPLICATION_ENTITY_TITLE, Vr::Ae, b"EDITOR");
-    let item = path(&[
-        PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-    ]);
+    let item = path(&[PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0)]);
     for path in [TagPath::default(), item] {
         assert_eq!(
             edit(&file, &[Edit::insert(path.clone(), source())]),

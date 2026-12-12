@@ -38,7 +38,9 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_object::{DataElement, Dataset, DicomFile, Value};
 use dcmkit_parser::{ErrorCode, read_file_recovering_from};
-use dcmkit_validate::{Finding, Part, Report, Rule, Severity, TagPath, validate, validate_file};
+use dcmkit_validate::{
+    Finding, Part, PathStep, Report, Rule, Severity, TagPath, validate, validate_file,
+};
 
 use crate::interop;
 
@@ -87,19 +89,12 @@ type ElementPath = Vec<(Tag, Option<usize>)>;
 /// What a finding is keyed by.
 type Key = (Kind, ElementPath);
 
-/// `path` as the report writes it: `(0040,A730)[4]/(0008,1155)`.
+/// `path` as the report writes it ([`TagPath`]'s text form): `(0040,A730)[4].(0008,1155)`.
 fn show(path: &[(Tag, Option<usize>)]) -> String {
-    let mut text = String::new();
-    for (index, (tag, item)) in path.iter().enumerate() {
-        if index > 0 {
-            text.push('/');
-        }
-        let _ = write!(text, "{tag}");
-        if let Some(item) = item {
-            let _ = write!(text, "[{item}]");
-        }
-    }
-    text
+    path.iter()
+        .map(|&(tag, item)| PathStep { tag, item })
+        .collect::<TagPath>()
+        .to_string()
 }
 
 /// One step of a dciodvfy path.

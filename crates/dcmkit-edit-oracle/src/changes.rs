@@ -342,7 +342,7 @@ impl Streams<'_> {
         let tags: BTreeSet<Tag> = before.keys().chain(after.keys()).copied().collect();
         for tag in tags.into_iter().filter(|tag| !tag.is_group_length()) {
             let mut path = place.path.clone();
-            path.push(PathStep::Tag(tag));
+            path.push(PathStep::element(tag));
             let change = |kind| Change {
                 path: TagPath::new(path.clone()),
                 meta: self.meta,
@@ -389,8 +389,8 @@ impl Streams<'_> {
                         {
                             let mut levels = place.levels.clone();
                             levels.push((ins, *old, old_item));
-                            let mut item_path = path.clone();
-                            item_path.push(PathStep::Item(index));
+                            let mut item_path = place.path.clone();
+                            item_path.push(PathStep::item(tag, index));
                             let inner = Place {
                                 path: item_path,
                                 levels,
@@ -461,7 +461,7 @@ impl Streams<'_> {
                 order: (true, Reverse(0), tag),
             });
             let mut path = place.path.clone();
-            path.push(PathStep::Tag(tag));
+            path.push(PathStep::element(tag));
             found.changes.push(Change {
                 path: TagPath::new(path),
                 meta: self.meta,

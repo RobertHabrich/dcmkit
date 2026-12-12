@@ -132,7 +132,7 @@ VR, it is a Type 1C attribute present where its condition does not hold, `V0108`
 presence checks report:
 
 ```text
-  V0206 error (0008,0300)[0]/(0008,0310)[1]/(0008,030A): Private Data Element Value Representation (0008,030A) "QQ" is no VR: the definition is not used
+  V0206 error (0008,0300)[0].(0008,0310)[1].(0008,030A): Private Data Element Value Representation (0008,030A) "QQ" is no VR: the definition is not used
 ```
 
 `--no-in-band-private-dictionary` turns this off: the file's (0008,0300) then describes nothing,

@@ -59,13 +59,13 @@ const META_GROUP: u16 = 0x0002;
 /// use dcmkit_core::Vr;
 /// use dcmkit_dictionary::tags;
 /// use dcmkit_object::DataElement;
-/// use dcmkit_parser::{Edit, PathStep, TagPath};
+/// use dcmkit_parser::{Edit, TagPath};
 ///
-/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let name = TagPath::element(tags::PATIENT_NAME);
 /// let anonymous = DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANONYMOUS"[..]);
 /// let edits = [
 ///     Edit::replace(name, anonymous),
-///     Edit::remove(TagPath::new(vec![PathStep::Tag(tags::PATIENT_BIRTH_DATE)])),
+///     Edit::remove(TagPath::element(tags::PATIENT_BIRTH_DATE)),
 ///     Edit::insert(
 ///         TagPath::default(),
 ///         DataElement::bytes(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, &b"YES "[..]),
@@ -286,10 +286,11 @@ pub enum EditError {
         path: TagPath,
     },
 
-    /// The path is not of the form the edit needs: tag and item steps alternating, starting with
-    /// a tag, ending with a tag for a replacement or removal — the replacement's own — and with an
-    /// item, or empty, for an insertion. Also an insertion into the File Meta Information of an
-    /// element outside group 0002, or into the main data set of one inside it.
+    /// The path is not of the form the edit needs: every step going into an item but, for a
+    /// replacement or removal, the last, which names the element — the replacement's own tag;
+    /// for an insertion, every step going into an item, or none. Also an insertion into the File
+    /// Meta Information of an element outside group 0002, or into the main data set of one inside
+    /// it.
     #[error("'{path}' is not a path the edit can take")]
     InvalidPath {
         /// The edit's path.
@@ -461,7 +462,7 @@ pub enum EditError {
 /// use dcmkit_encoding::TransferSyntax;
 /// use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 /// use dcmkit_parser::{
-///     Edit, PathStep, ReadOptions, TagPath, WriteOptions, edit_file, read_file, write_file,
+///     Edit, ReadOptions, TagPath, WriteOptions, edit_file, read_file, write_file,
 /// };
 ///
 /// let mut dataset = Dataset::new();
@@ -471,7 +472,7 @@ pub enum EditError {
 /// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
 /// let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
 ///
-/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let name = TagPath::element(tags::PATIENT_NAME);
 /// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
 /// let edited = edit_file(&bytes, &[edit], &ReadOptions::new())?;
 ///
@@ -607,7 +608,7 @@ impl Default for EditOptions {
 /// use dcmkit_encoding::{DeflateLevel, EncodeOptions, TransferSyntax};
 /// use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 /// use dcmkit_parser::{
-///     Edit, EditError, EditOptions, ParseError, PathStep, ReadOptions, TagPath, WriteOptions,
+///     Edit, EditError, EditOptions, ParseError, ReadOptions, TagPath, WriteOptions,
 ///     edit_file_with, encode_dataset, read_file, write_file,
 /// };
 ///
@@ -619,7 +620,7 @@ impl Default for EditOptions {
 /// let deflated = TransferSyntax::DeflatedExplicitVrLittleEndian;
 /// let bytes = write_file(&file, deflated, WriteOptions::new())?;
 ///
-/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let name = TagPath::element(tags::PATIENT_NAME);
 /// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
 /// let stored = EditOptions::new().with_deflate_level(DeflateLevel::NONE);
 /// let edited = edit_file_with(&bytes, &[edit], &ReadOptions::new(), &stored)?;
@@ -637,7 +638,7 @@ impl Default for EditOptions {
 /// let mut bytes = Vec::new();
 /// encode_dataset(&bare, explicit, EncodeOptions::new(), &mut bytes)?;
 /// let raw = ReadOptions::new().with_allow_raw(true);
-/// let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+/// let name = TagPath::element(tags::PATIENT_NAME);
 /// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
 /// let refused = edit_file_with(&bytes, &[edit.clone()], &raw, &EditOptions::new());
 /// assert!(matches!(refused, Err(EditError::Read(ParseError::UnrecognizedEncoding { .. }))));
@@ -692,7 +693,7 @@ fn edit_laid_out(
     let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
         edits.iter().partition(|edit| edit.is_meta());
     for edit in &meta_edits {
-        if let Some(PathStep::Tag(tag)) = edit.path.steps().first()
+        if let Some(PathStep { tag, .. }) = edit.path.steps().first()
             && (*tag == tags::FILE_META_INFORMATION_GROUP_LENGTH
                 || *tag == tags::TRANSFER_SYNTAX_UID)
         {
@@ -1498,18 +1499,19 @@ fn locate<'t, 'e>(tree: &'t Tree, edit: &'e Edit<'e>) -> Result<Located<'t, 'e>,
     let (set_steps, last) = match edit.operation {
         Operation::Insert(_) => (steps, None),
         Operation::Replace(_) | Operation::Remove => match steps.split_last() {
-            Some((PathStep::Tag(tag), init)) => (init, Some(*tag)),
+            Some((PathStep { tag, item: None }, init)) => (init, Some(*tag)),
             _ => return Err(invalid()),
         },
     };
-    if !set_steps.len().is_multiple_of(2) {
-        return Err(invalid());
-    }
 
     let mut set = &tree.top;
     let mut levels = Vec::new();
-    for pair in set_steps.chunks_exact(2) {
-        let [PathStep::Tag(tag), PathStep::Item(index)] = pair else {
+    for step in set_steps {
+        let PathStep {
+            tag,
+            item: Some(index),
+        } = step
+        else {
             return Err(invalid());
         };
         let Some(sequence) = set.get(*tag) else {

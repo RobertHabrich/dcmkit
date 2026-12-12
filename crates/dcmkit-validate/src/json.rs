@@ -3,8 +3,9 @@
 
 use std::fmt::Write as _;
 
-use crate::finding::{Finding, TagPath};
+use crate::finding::Finding;
 use crate::report::Report;
+use dcmkit_object::TagPath;
 
 /// Appends `value` to `out` as a JSON string: quoted, with `"`, `\` and the control characters
 /// escaped (RFC 8259 §7). Everything else is written as it is, in UTF-8.

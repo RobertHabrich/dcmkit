@@ -164,8 +164,9 @@ use crate::condition::{
     self, Context, FrameGroups, ItemPosition, ModuleRef, Modules, SequenceItems, Truth,
 };
 use crate::enumerated::{self, Breach};
-use crate::finding::{Finding, PathStep, Rule, TagPath};
+use crate::finding::{Finding, Rule};
 use crate::placement;
+use dcmkit_object::{PathStep, TagPath};
 
 /// How deep in sequence items the walk goes: as deep as the parser reads
 /// (`dcmkit_parser::TokenReader::MAX_DEPTH`). Items nested deeper, which only a data set built in

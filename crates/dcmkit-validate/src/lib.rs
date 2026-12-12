@@ -211,7 +211,8 @@ use dcmkit_dictionary::{UidType, tags};
 use dcmkit_iod::{Iod, iod_for_sop_class, replacement_sop_class};
 use dcmkit_object::{Dataset, DicomFile, trim_padding};
 
-pub use finding::{Finding, Part, PathStep, Rule, Severity, TagPath};
+pub use dcmkit_object::{PathStep, TagPath};
+pub use finding::{Finding, Part, Rule, Severity};
 pub use options::ValidateOptions;
 pub use report::Report;
 

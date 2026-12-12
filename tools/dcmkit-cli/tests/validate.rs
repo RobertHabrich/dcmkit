@@ -828,7 +828,7 @@ fn a_files_own_private_definitions_are_read_unless_turned_off() {
     assert_eq!(with.status.code(), Some(1), "{with:?}");
     let stdout = text(&with.stdout);
     assert!(
-        stdout.contains("\n  V0206 error (0008,0300)[0]/(0008,0310)[1]/(0008,030A): "),
+        stdout.contains("\n  V0206 error (0008,0300)[0].(0008,0310)[1].(0008,030A): "),
         "{stdout}"
     );
     assert!(stdout.contains("\n  V0201 error (0009,1001): "), "{stdout}");

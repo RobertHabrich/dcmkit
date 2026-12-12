@@ -160,12 +160,11 @@ use dcmkit::parser::{Edit, PathStep, ReadOptions, TagPath, edit_file, read_file}
 #     .set_uid(tags::REFERENCED_SOP_INSTANCE_UID, "1.2.3.5")?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
 # let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
-let at = |tag| TagPath::new(vec![PathStep::Tag(tag)]);
+let at = TagPath::element;
 // (0008,1140)[0].(0008,1155): in the first item of Referenced Image Sequence.
 let nested = TagPath::new(vec![
-    PathStep::Tag(tags::REFERENCED_IMAGE_SEQUENCE),
-    PathStep::Item(0),
-    PathStep::Tag(tags::REFERENCED_SOP_INSTANCE_UID),
+    PathStep::item(tags::REFERENCED_IMAGE_SEQUENCE, 0),
+    PathStep::element(tags::REFERENCED_SOP_INSTANCE_UID),
 ]);
 let edits = [
     Edit::replace(at(tags::PATIENT_NAME), DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANONYMOUS "[..])),
@@ -215,7 +214,7 @@ A deflated data set is edited inflated and compressed again; `edit_file_with` ta
 # use dcmkit::core::Vr;
 # use dcmkit::dictionary::{tags, uids};
 # use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
-# use dcmkit::parser::{Edit, PathStep, ReadOptions, TagPath, WriteOptions, write_file};
+# use dcmkit::parser::{Edit, ReadOptions, TagPath, WriteOptions, write_file};
 use dcmkit::encoding::{DeflateLevel, TransferSyntax};
 use dcmkit::parser::{EditOptions, edit_file_with};
 
@@ -226,7 +225,7 @@ use dcmkit::parser::{EditOptions, edit_file_with};
 #     .build()?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
 # let bytes = write_file(&file, TransferSyntax::DeflatedExplicitVrLittleEndian, WriteOptions::new())?;
-# let name = TagPath::new(vec![PathStep::Tag(tags::PATIENT_NAME)]);
+# let name = TagPath::element(tags::PATIENT_NAME);
 # let edits = [Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]))];
 let options = EditOptions::new().with_deflate_level(DeflateLevel::BEST);
 let edited = edit_file_with(&bytes, &edits, &ReadOptions::new(), &options)?;

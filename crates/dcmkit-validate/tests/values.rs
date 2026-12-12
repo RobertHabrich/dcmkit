@@ -415,7 +415,7 @@ fn the_character_set_is_inherited_into_items() {
     ascii.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, vec![item]));
     let found = values(&ascii);
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].path.to_string(), "(0040,A730)[0]/(0040,A123)");
+    assert_eq!(found[0].path.to_string(), "(0040,A730)[0].(0040,A123)");
 }
 
 #[test]

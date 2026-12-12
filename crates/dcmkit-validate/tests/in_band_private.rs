@@ -269,7 +269,7 @@ fn a_definition_the_standard_does_not_allow_is_reported_and_not_used() {
     assert_eq!(found[2].path, at(3, tags::PRIVATE_DATA_ELEMENT));
     assert_eq!(
         found[2].path.to_string(),
-        "(0008,0300)[0]/(0008,0310)[3]/(0008,0308)"
+        "(0008,0300)[0].(0008,0310)[3].(0008,0308)"
     );
 }
 
@@ -292,7 +292,7 @@ fn a_group_that_is_not_private_is_reported_at_the_item() {
     let found = vr_vm(&data, &ValidateOptions::new());
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0].rule, Rule::UnusablePrivateDefinition);
-    assert_eq!(found[0].path.to_string(), "(0008,0300)[0]/(0008,0301)");
+    assert_eq!(found[0].path.to_string(), "(0008,0300)[0].(0008,0301)");
 }
 
 #[test]
@@ -533,7 +533,7 @@ fn a_wrong_number_of_items_definition_is_reported_and_the_rest_used() {
     );
     assert_eq!(
         found[3].path.to_string(),
-        "(0008,0300)[0]/(0008,0310)[1]/(0008,030B)"
+        "(0008,0300)[0].(0008,0310)[1].(0008,030B)"
     );
     for (index, finding) in found[..3].iter().enumerate() {
         assert_eq!(

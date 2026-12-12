@@ -9,8 +9,9 @@ use dcmkit_dictionary::PrivateDictionary;
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_iod::Module;
 
-use crate::finding::{Finding, Rule, TagPath};
+use crate::finding::{Finding, Rule};
 use crate::options::ValidateOptions;
+use dcmkit_object::TagPath;
 
 /// Where an attribute is, compactly: the interned item it is in (`None` at the top level) and its
 /// tag.

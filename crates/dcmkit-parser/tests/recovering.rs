@@ -186,8 +186,9 @@ proptest! {
         prop_assert!(diagnostic.code.is_end_of_input(), "{}: {}", name, diagnostic);
         let cut_through = file.containing(at);
         // Its tag, unless the input ends before the whole tag.
-        let tag = (at >= cut_through.start + 4).then_some(PathStep::Tag(cut_through.tag));
-        prop_assert_eq!(diagnostic.path.steps().first(), tag.as_ref(), "{}: {}", name, diagnostic);
+        let tag = (at >= cut_through.start + 4).then_some(cut_through.tag);
+        let first = diagnostic.path.steps().first().map(|step| step.tag);
+        prop_assert_eq!(first, tag, "{}: {}", name, diagnostic);
         let stopped_at = read.stopped_at.expect("stopped");
         prop_assert!(cut_through.start <= stopped_at && stopped_at <= at, "{name}: stopped at {stopped_at}");
 
@@ -288,7 +289,10 @@ fn a_file_cut_short_inside_pixel_data_keeps_every_other_element() {
     let diagnostic = &read.diagnostics[0];
     assert_eq!(diagnostic.code, ErrorCode::UnexpectedEof);
     assert_eq!(diagnostic.offset, offset(cut), "located at the cut");
-    assert_eq!(diagnostic.path, path(&[PathStep::Tag(tags::PIXEL_DATA)]));
+    assert_eq!(
+        diagnostic.path,
+        path(&[PathStep::element(tags::PIXEL_DATA)])
+    );
     assert_eq!(
         diagnostic.message,
         format!(
@@ -444,7 +448,10 @@ fn a_header_that_does_not_decode_stops_reading_at_its_element() {
     let element = offset(start + name_at);
     assert_eq!(diagnostic.code, ErrorCode::UnknownVr);
     assert_eq!(diagnostic.offset, element, "at the element, not the end");
-    assert_eq!(diagnostic.path, path(&[PathStep::Tag(tags::PATIENT_NAME)]));
+    assert_eq!(
+        diagnostic.path,
+        path(&[PathStep::element(tags::PATIENT_NAME)])
+    );
     assert_eq!(
         diagnostic.message,
         format!("unknown VR code [63, 63] at byte offset {element}")
@@ -498,7 +505,7 @@ fn an_sv_or_uv_in_the_short_length_form_stops_reading_at_its_element() {
         };
         assert_eq!(diagnostic.code, ErrorCode::UnexpectedEof, "{tag}");
         assert_eq!(diagnostic.offset, offset(bytes.len()), "{tag}");
-        assert_eq!(diagnostic.path, path(&[PathStep::Tag(tag)]), "{tag}");
+        assert_eq!(diagnostic.path, path(&[PathStep::element(tag)]), "{tag}");
         assert_eq!(read.stopped_at, Some(element), "{tag}");
         assert_eq!(read.file.dataset.len(), 2, "{tag}: only what precedes it");
         assert!(read.file.dataset.get(tags::PATIENT_NAME).is_some(), "{tag}");
@@ -575,7 +582,13 @@ fn reading_strictly_records_each_departure_from_the_encoding_rules_and_reads_on(
     let expected: Vec<(ErrorCode, u64, Option<PathStep>)> = lenient
         .warnings
         .iter()
-        .map(|w| (ErrorCode::OddLength, w.offset, Some(PathStep::Tag(w.tag))))
+        .map(|w| {
+            (
+                ErrorCode::OddLength,
+                w.offset,
+                Some(PathStep::element(w.tag)),
+            )
+        })
         .collect();
     assert_eq!(found, expected);
     let first =
@@ -730,7 +743,7 @@ fn a_bare_data_set_cut_short_reads_up_to_the_cut() {
         assert_eq!(diagnostic.offset, offset(cut), "{name}");
         assert_eq!(
             diagnostic.path,
-            path(&[PathStep::Tag(tags::PIXEL_DATA)]),
+            path(&[PathStep::element(tags::PIXEL_DATA)]),
             "{name}"
         );
         assert_eq!(

@@ -338,17 +338,17 @@ fn a_directory_record_requires_the_reference_attributes_when_it_references_an_in
             .collect()
     };
     // The first record references an instance: the absent two of the four are required.
-    assert_eq!(at("(0004,1220)[0]/(0004,1510)"), [Rule::TypeOneAbsent]);
-    assert_eq!(at("(0004,1220)[0]/(0004,1512)"), [Rule::TypeOneAbsent]);
-    assert_eq!(at("(0004,1220)[0]/(0004,1500)"), []);
-    assert_eq!(at("(0004,1220)[0]/(0004,1511)"), []);
+    assert_eq!(at("(0004,1220)[0].(0004,1510)"), [Rule::TypeOneAbsent]);
+    assert_eq!(at("(0004,1220)[0].(0004,1512)"), [Rule::TypeOneAbsent]);
+    assert_eq!(at("(0004,1220)[0].(0004,1500)"), []);
+    assert_eq!(at("(0004,1220)[0].(0004,1511)"), []);
     // Whether the instance encodes (0008,001A) is in its file.
     assert_eq!(
-        at("(0004,1220)[0]/(0004,151A)"),
+        at("(0004,1220)[0].(0004,151A)"),
         [Rule::UnverifiedCondition]
     );
     // The second references none: none of the five is required.
     for tag in ["1500", "1510", "1511", "1512", "151A"] {
-        assert_eq!(at(&format!("(0004,1220)[1]/(0004,{tag})")), [], "{tag}");
+        assert_eq!(at(&format!("(0004,1220)[1].(0004,{tag})")), [], "{tag}");
     }
 }

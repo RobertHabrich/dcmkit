@@ -90,7 +90,8 @@ mod token;
 mod transcode;
 mod writer;
 
-pub use diagnostic::{Diagnostic, ErrorCode, PathStep, RecoveredFile, TagPath};
+pub use dcmkit_object::{PathStep, TagPath};
+pub use diagnostic::{Diagnostic, ErrorCode, RecoveredFile};
 pub use edit::{Edit, EditError, EditOptions, EditView, edit_file, edit_file_with, read_for_edit};
 pub use error::{EncodingPart, ParseError, TokenError, WriteError};
 pub use implementation::{
@@ -376,7 +377,7 @@ fn read_source<'a, S: Source<'a>>(
 /// use dcmkit_encoding::TransferSyntax;
 /// use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 /// use dcmkit_parser::{
-///     ErrorCode, PathStep, ReadOptions, TagPath, WriteOptions, read_file_recovering, write_file,
+///     ErrorCode, ReadOptions, TagPath, WriteOptions, read_file_recovering, write_file,
 /// };
 ///
 /// // A file whose Pixel Data is cut short, as an interrupted transfer leaves it.
@@ -397,7 +398,7 @@ fn read_source<'a, S: Source<'a>>(
 /// let cut = u64::try_from(bytes.len())?;
 /// assert_eq!(diagnostic.code, ErrorCode::UnexpectedEof);
 /// assert_eq!(diagnostic.offset, cut, "where the file was cut");
-/// assert_eq!(diagnostic.path, TagPath::new(vec![PathStep::Tag(tags::PIXEL_DATA)]));
+/// assert_eq!(diagnostic.path, TagPath::element(tags::PIXEL_DATA));
 /// // Pixel Data starts 12 header bytes and 1024 - 100 value bytes before the cut.
 /// assert_eq!(read.stopped_at, Some(cut - (12 + 1024 - 100)), "at Pixel Data");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -551,7 +552,7 @@ fn read_part10<'a, S: Source<'a>>(
             offset: META_START,
             uid: meta.transfer_syntax_uid().map(str::to_owned),
         };
-        let path = TagPath::new(vec![PathStep::Tag(tags::TRANSFER_SYNTAX_UID)]);
+        let path = TagPath::element(tags::TRANSFER_SYNTAX_UID);
         let stop = Stop::new(error, path, meta_end, input);
         return Err(Box::new(Stopped::new(file(meta, Dataset::new()), stop)));
     };
@@ -632,10 +633,11 @@ fn read_declared_meta<'a, S: Source<'a>>(
     let tag_read = source.read_at(META_START, &mut tag_bytes);
     let tag_there = matches!(tag_read, Ok(true));
     let at_group_length = |error| {
-        let path = tag_there
-            .then(|| PathStep::Tag(token::tag_of(tag_bytes, META_TRANSFER_SYNTAX.byte_order())))
-            .into_iter()
-            .collect();
+        let path = if tag_there {
+            TagPath::element(token::tag_of(tag_bytes, META_TRANSFER_SYNTAX.byte_order()))
+        } else {
+            TagPath::root()
+        };
         no_meta(Stop::new(error, path, META_START, input))
     };
     tag_read.map_err(|error| at_group_length(io_error(META_START, &error)))?;
@@ -737,7 +739,7 @@ impl Decoder {
     /// warning, or with [`ReadOptions::strict`] a diagnostic of the recovering read.
     fn meta_damage(&mut self, damage: ConformanceWarning, input: Stream) {
         if self.strict {
-            let path = TagPath::new(vec![PathStep::Tag(damage.tag)]);
+            let path = TagPath::element(damage.tag);
             let error = ParseError::NonConformant(damage);
             self.diagnostics.push(Diagnostic::of(&error, path, input));
         } else {

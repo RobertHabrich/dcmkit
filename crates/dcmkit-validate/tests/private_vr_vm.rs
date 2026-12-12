@@ -336,7 +336,7 @@ fn private_un_in_the_items_of_a_un_sequence_is_skipped_under_explicit_vr() {
         &options(Some(TransferSyntax::ExplicitVrLittleEndian)),
     );
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].path.to_string(), "(0040,A730)[0]/(0009,1001)");
+    assert_eq!(found[0].path.to_string(), "(0040,A730)[0].(0009,1001)");
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn private_un_in_an_item_is_found_under_explicit_vr() {
     let found = vr_vm(&top, &options(Some(TransferSyntax::ExplicitVrLittleEndian)));
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0].rule, Rule::KnownTagAsUn);
-    assert_eq!(found[0].path.to_string(), "(0040,A730)[0]/(0009,1001)");
+    assert_eq!(found[0].path.to_string(), "(0040,A730)[0].(0009,1001)");
     assert!(vr_vm(&top, &options(None)).is_empty());
 }
 

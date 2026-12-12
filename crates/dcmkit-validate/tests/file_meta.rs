@@ -139,7 +139,7 @@ fn file_meta_values_are_checked_against_their_vrs() {
         assert_eq!(finding.severity, Severity::Error);
         assert!(finding.element_in(&file).is_some(), "{finding}");
         assert!(
-            finding.path.get(&file.dataset).is_none(),
+            file.dataset.get_path(&finding.path).is_none(),
             "a group 0002 path is not in the data set: {finding}"
         );
         assert_eq!(finding.module, None);

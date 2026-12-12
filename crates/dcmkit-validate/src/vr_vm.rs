@@ -103,7 +103,8 @@ use dcmkit_object::{
 };
 
 use crate::collect::Collector;
-use crate::finding::{Finding, Part, PathStep, Rule, TagPath};
+use crate::finding::{Finding, Part, Rule};
+use dcmkit_object::{PathStep, TagPath};
 
 /// How deep in sequence items the walk goes; as the presence checks do
 /// ([`presence`](crate::presence)): items nested deeper are not checked.
@@ -399,14 +400,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
             ) {
                 continue;
             }
-            let Some((items, tag)) = problem.path().element_path() else {
-                continue;
-            };
-            let path: TagPath = items
-                .into_iter()
-                .map(|(sequence, index)| PathStep::item(sequence, index))
-                .chain(std::iter::once(PathStep::element(tag)))
-                .collect();
+            let path = problem.path();
             let message = if problem.error.drops_definition() {
                 format!("{}: the definition is not used", problem.error)
             } else {

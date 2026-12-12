@@ -235,7 +235,7 @@ fn the_private_ge_syntax_transcodes_to_and_from_the_standard_ones() {
 fn an_edit_of_pixel_data_in_the_private_ge_syntax_writes_big_endian_words() {
     // Covers: REQ-ENC-0017, REQ-PARSE-0014
     let bytes = ge_file();
-    let path = TagPath::new(vec![PathStep::Tag(tags::PIXEL_DATA)]);
+    let path = TagPath::new(vec![PathStep::element(tags::PIXEL_DATA)]);
     let new = [0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8];
     let edit = Edit::replace(
         path,
@@ -250,9 +250,8 @@ fn an_edit_of_pixel_data_in_the_private_ge_syntax_writes_big_endian_words() {
 
     // The value it has, given again, changes nothing.
     let icon = TagPath::new(vec![
-        PathStep::Tag(tags::ICON_IMAGE_SEQUENCE),
-        PathStep::Item(0),
-        PathStep::Tag(tags::PIXEL_DATA),
+        PathStep::item(tags::ICON_IMAGE_SEQUENCE, 0),
+        PathStep::element(tags::PIXEL_DATA),
     ]);
     let same = Edit::replace(
         icon,
