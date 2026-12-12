@@ -1,6 +1,8 @@
 //! Source lints (`cargo xtask lint-tags`, `cargo xtask lint-uids`): the crates above
 //! `dcmkit-dictionary` name standard tags and UIDs through its generated constants, never as
-//! literals. And [`todo`] (`cargo xtask lint-todo`): deferred-work markers name their issue.
+//! literals. And [`todo`] (`cargo xtask lint-todo`): deferred-work markers name their issue; and
+//! [`citations`] (`cargo xtask lint-citations`): citations of the standard resolve in the vendored
+//! edition.
 //!
 //! The tag and UID lints scan every crate of the repository, by its directory: those under
 //! `crates/` and `tools/` — present and future — and the others by their path (the corpus harness,
@@ -10,6 +12,7 @@
 //! reason. The lints read the generated tables textually, so they have no dependency on the crate
 //! they police.
 
+pub mod citations;
 mod markdown;
 pub mod tags;
 pub mod todo;
