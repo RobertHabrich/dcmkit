@@ -1,0 +1,48 @@
+# A new edition of the DICOM standard (#510, ADR 0004 point 7): opens the issue
+# "Bump the standard to <edition>" when NEMA's /current/ serves a newer edition than the vendored
+# one.
+#
+# Design:
+#   - Monthly and on demand: NEMA publishes about five editions a year, and a bump is not urgent.
+#     One small Linux job with no toolchain: it reads the first 4 KiB of PS3.1 and the repository.
+#   - The logic is .github/scripts/check-edition.sh; `--dry-run` runs it locally without creating
+#     anything.
+#   - A workflow of its own, not a job of hardening.yml: it alone writes issues.
+#   - It opens one issue per edition: none if an issue of that title exists, open or closed.
+#   - What it cannot fetch or parse fails the run, and GitHub notifies of a failed scheduled run.
+#   - GitHub disables the schedules of a public repository after 60 days without activity: enable
+#     the workflow again (Actions tab) after such a pause.
+#   - Actions are pinned to a full commit SHA, as in ci.yml.
+
+name: Edition
+
+on:
+  schedule:
+    - cron: "23 5 3 * *" # the 3rd of each month, 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# One group, so that two runs cannot both find no issue and open one each.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  edition:
+    name: new edition check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts
+            crates/dcmkit-dictionary/src/generated
+          persist-credentials: false
+      - name: Compare the current edition with the vendored one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-edition.sh
