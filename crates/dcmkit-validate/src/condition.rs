@@ -5897,9 +5897,11 @@ mod tests {
     #[test]
     fn the_number_of_items_of_a_sequence_is_read() {
         // Covers: REQ-VAL-0003
-        // PS3.3 Table C.8.8.1-1 style conditions: "has more than one Item", "is present and
+        // The wordings of PS3.3's conditions on a number of Items (PS3.3 Tables C.8-39, C.27.6-1,
+        // C.11.27-1 and C.36.22-1), all on one sequence: "has more than one Item", "is present and
         // contains more than one Item", "the number of Items in … is greater than 1", and "is not
-        // present or has zero Items".
+        // present or has zero Items"; and "has multiple Items", a variant the reader also accepts
+        // of "contains multiple Items" (PS3.3 Table C.8.17.5-1).
         let more = [
             "Required if Prescription Overview Sequence (300C,0114) has more than one Item. May \
              be present otherwise.",

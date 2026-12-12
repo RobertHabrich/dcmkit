@@ -136,15 +136,15 @@ the DICOM XML is (owner decision on #41, 2026-11-12).
   (M, C with its condition, U); the attribute table of each module those tables reference (Annex
   C, Annex F) and of each macro an attribute table includes (Section 10, Annex C, …), with each
   attribute's tag, type (1, 1C, 2, 2C, 3), the condition of a 1C/2C attribute, and the nesting of
-  sequence items. From PS3.4: Table B.5-1 (Storage), Table GG.3-1 (Non-Patient Object Storage) and
-  Table I.4-1 (Media Storage Directory Storage), SOP Class UID → IOD.
+  sequence items. From PS3.4: Tables B.5-1, GG.3-1 and I.4-1 (Storage, Non-Patient Object Storage
+  and Media Storage Directory Storage), SOP Class UID → IOD.
 - `crates/dcmkit-iod/src/generated/UNPARSED.md` — every IOD table, module, row and SOP Class of
   those that the generator could not read cleanly, with what it did instead: generated beside the
   tables, so that nothing is dropped silently.
 - `crates/dcmkit-deid/src/generated/profile_tables.rs` — from PS3.15: Table E.1-1 (Application
   Level Confidentiality Profile Attributes), each row's attribute name, tag (one tag, a repeating
   group, or the private attributes), Retd. and In Std. Comp. IOD flags, and the action code
-  (Table E.1-1a) of the Basic Profile and of each option column that has one.
+  (PS3.15 Table E.1-1a) of the Basic Profile and of each option column that has one.
 - `crates/dcmkit-deid/src/generated/UNPARSED.md` — every row of Table E.1-1 that the generator
   could not read cleanly, or that does not match the dictionary (a tag it does not name, a name
   or retired flag that differs), with what it did instead.
