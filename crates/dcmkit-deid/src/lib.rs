@@ -6,8 +6,8 @@
 //!
 //! A [`Deidentifier`] applies a [`Profile`] (the Basic Profile with a set of the options of §E.3
 //! that act on attributes) to data sets, nested sequence items and private elements included,
-//! and records what it did (PS3.15 §E.1.1, CID 7050). Inside a sequence that is `D`, such as
-//! Content Sequence, the attributes the table does not list get dummies too, unless coded or
+//! and records what it did (PS3.15 §E.1.1, PS3.16 CID 7050). Inside a sequence that is `D`, such
+//! as Content Sequence, the attributes the table does not list get dummies too, unless coded or
 //! numeric; a sequence that was not read as items is removed rather than kept unseen. A file
 //! also gets its preamble zeroed and its File Meta Information reduced to what describes the
 //! file and names this library as the de-identifying application
