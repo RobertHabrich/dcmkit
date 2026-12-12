@@ -39,12 +39,12 @@ fn is_edition(text: &str) -> bool {
 }
 
 /// The file name of a part of the standard, e.g. `part06.xml`.
-fn part_file(part: u8) -> String {
+pub(crate) fn part_file(part: u8) -> String {
     format!("part{part:02}.xml")
 }
 
 /// The part number of a file named `partNN.xml`.
-fn part_number(file_name: &str) -> Option<u8> {
+pub(crate) fn part_number(file_name: &str) -> Option<u8> {
     let digits = file_name.strip_prefix("part")?.strip_suffix(".xml")?;
     if digits.len() != 2 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;

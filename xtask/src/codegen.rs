@@ -405,7 +405,7 @@ fn write_or_check(target: &Path, output: &str, check: bool) -> Result<(), String
 
 /// Exactly one edition directory — one holding `part06.xml` — must exist under `standard/`.
 /// Other directories there (the Unicode mapping files) are not editions.
-fn find_edition_dir(standard: &Path) -> Result<PathBuf, String> {
+pub(crate) fn find_edition_dir(standard: &Path) -> Result<PathBuf, String> {
     let mut dirs: Vec<PathBuf> = fs::read_dir(standard)
         .map_err(|e| format!("{}: {e}", standard.display()))?
         .flatten()
