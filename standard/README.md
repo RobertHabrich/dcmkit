@@ -3,7 +3,8 @@
 The DocBook XML sources of the DICOM standard that our tables are **generated** from, and the parts
 the code cites without generating anything from them (PS3.5, PS3.10, PS3.18). One edition
 is vendored at a time, under `standard/<edition>/`; bumping the edition is a deliberate, reviewed
-change (replace the files, update `SHA256SUMS`, run `cargo xtask codegen`, review the table diff).
+change (replace the files, update `SHA256SUMS`, run `cargo xtask codegen`, review the table diff),
+under the policy of [ADR 0004](../docs/decisions/0004-standard-editions.md).
 
 | Edition | File | Source |
 |---------|------|--------|
