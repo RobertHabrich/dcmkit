@@ -3,8 +3,8 @@
 The DocBook XML sources of the DICOM standard that our tables are **generated** from, and the parts
 the code cites without generating anything from them (PS3.5, PS3.10, PS3.18). One edition
 is vendored at a time, under `standard/<edition>/`; bumping the edition is a deliberate, reviewed
-change (replace the files, update `SHA256SUMS`, run `cargo xtask codegen`, review the table diff),
-under the policy of [ADR 0004](../docs/decisions/0004-standard-editions.md).
+change ([below](#fetching-an-edition)), under the policy of
+[ADR 0004](../docs/decisions/0004-standard-editions.md).
 
 | Edition | File | Source |
 |---------|------|--------|
@@ -25,6 +25,20 @@ the edition that `https://dicom.nema.org/medical/dicom/current/` serves with
 `dcmkit_dictionary::EDITION`, and opens the issue "Bump the standard to <edition>" if the former is
 newer and no issue of that title exists. `.github/scripts/check-edition.sh --dry-run` shows locally
 what it would do.
+
+## Fetching an edition
+    cargo xtask standard fetch <edition>    # e.g. 2026c
+    cargo xtask codegen                     # then review the table diff
+
+`standard fetch` downloads every part listed above with the system `curl` (some 100 MB), from the
+edition's own folder, `https://dicom.nema.org/medical/dicom/<edition>/`. NEMA serves the newest
+edition only under `/medical/dicom/current/`, until a newer one is out: where the numbered folder
+answers 404, and only then, the part is taken from there. Either way, a file is accepted only if
+its subtitle names the part and the requested edition (`codegen` checks the same of every
+vendored part). It then writes `SHA256SUMS` and the source and date in the table above (a row
+whose file is unchanged is kept), and replaces the vendored edition. If anything fails,
+`standard/` stays as it was. A part that is new to the list is added in
+`xtask/src/standard/fetch.rs`, with a row in the table.
 
 ## Unicode mapping files (`standard/unicode-mappings/`)
 Not the DICOM standard, but the same idea: the Unicode Consortium's byte-to-code-point mapping

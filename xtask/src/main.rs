@@ -6,6 +6,9 @@
 //!   de-identification tables from the vendored standard under `standard/`, and
 //!   `dcmkit-object`'s character-set tables from the vendored Unicode mapping files. With
 //!   `--check`, fails if the checked-in output is not what would be generated.
+//! - `standard fetch <edition>` — vendor the parts of one edition of the standard under
+//!   `standard/`, with their `SHA256SUMS` and the table of `standard/README.md` (`standard/`,
+//!   ADR 0004).
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
 //!   and the `REQ-…` references in `crates/`, `tools/` and `corpus/harness/src`. With `--check`,
 //!   exits non-zero if an `accepted`/`implemented` requirement has no covering reference, or a
@@ -49,6 +52,7 @@ fn main() -> ExitCode {
         Some("check") => check::run(&repo_root()),
         Some("trace") => run_trace(check),
         Some("codegen") => codegen::run(&repo_root(), check),
+        Some("standard") => standard::run(&repo_root(), &args[1..]),
         Some("lint-tags") => lint::tags::run(&repo_root()),
         Some("lint-uids") => lint::uids::run(&repo_root()),
         Some("lint-todo") => lint::todo::run(&repo_root()),
@@ -57,7 +61,8 @@ fn main() -> ExitCode {
         _ => {
             eprintln!(
                 "usage: cargo xtask \
-                 <check|trace|codegen|lint-tags|lint-uids|lint-todo|corpus|fuzz-seeds> [--check]"
+                 <check|trace|codegen|standard|lint-tags|lint-uids|lint-todo|corpus|fuzz-seeds> \
+                 [--check]"
             );
             ExitCode::FAILURE
         }
