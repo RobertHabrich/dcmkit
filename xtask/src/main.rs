@@ -39,6 +39,7 @@ mod gb18030;
 mod iod;
 mod lint;
 mod multibyte;
+mod standard;
 mod value_type;
 
 fn main() -> ExitCode {
