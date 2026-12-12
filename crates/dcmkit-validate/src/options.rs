@@ -37,7 +37,9 @@ pub struct ValidateOptions<'a> {
     /// The dictionary of private data elements to check their VR and VM against (REQ-VAL-0004;
     /// PS3.5 §7.8.1), or `None` (the default) to leave private elements unchecked. Each private
     /// element is resolved through the Private Creator of its block, in the same data set or
-    /// item.
+    /// item. A mismatch against its entries is a
+    /// [`Rule::PrivateDictionaryMismatch`](crate::Rule::PrivateDictionaryMismatch), a warning:
+    /// the dictionary is no part of the standard.
     pub private_dictionary: Option<&'a dyn PrivateDictionary>,
     /// Whether to check private data elements also against the description the data set gives
     /// of them, its Private Data Element Characteristics Sequence (0008,0300) (PS3.3
@@ -112,8 +114,14 @@ impl<'a> ValidateOptions<'a> {
     }
 
     /// The options with [`private_dictionary`](Self::private_dictionary) set to `dictionary`:
-    /// private data elements are then checked for VR and VM (rules V0201 to V0204) as standard
-    /// ones are, against the entry `dictionary` has for their creator, group and offset. An
+    /// private data elements are then checked for VR and VM as standard ones are, against the
+    /// entry `dictionary` has for their creator, group and offset. A VR or VM mismatch, and a
+    /// value encoded as UN that is no whole number of values of the entry's VR, is reported as
+    /// [`Rule::PrivateDictionaryMismatch`](crate::Rule::PrivateDictionaryMismatch) (V0209), a
+    /// warning, not as the error V0201 to V0203 would be: the dictionary is a third party's
+    /// description, no part of the standard (PS3.5 §7.8.1). A binary value of the encoded VR
+    /// that is no whole number of values stays
+    /// [`Rule::LengthNotMultiple`](crate::Rule::LengthNotMultiple). An
     /// element whose creator is absent or unreadable, or which the dictionary does not know, is
     /// not checked; nor is the part (VR or VM) an entry leaves empty. An element encoded as UN
     /// is reported as [`Rule::KnownTagAsUn`](crate::Rule::KnownTagAsUn) only when the

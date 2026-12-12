@@ -30,10 +30,12 @@
 //! With a private dictionary, a private data element `(gggg,xxyy)` in a reservable block (PS3.5
 //! §7.8.1) is looked up by the value of the Private Creator `(gggg,00xx)` of the same data set or
 //! item, its padding removed, and the offset `yy`; the rules below then apply with the entry's
-//! VRs and VM, [`Rule::VmMismatch`] and [`Rule::VrMismatch`] never the retired variants. An
-//! element is skipped whose Private Creator is absent, has no text value, is empty or has more
-//! than one value, or which the dictionary does not know. An element encoded as UN is reported
-//! as [`Rule::KnownTagAsUn`] when its entry gives VRs (UN not among them) and the [transfer
+//! VRs and VM, never [`Rule::RetiredMismatch`]. A mismatch against an entry of the given
+//! dictionary is a [`Rule::PrivateDictionaryMismatch`] (below); against one of the data set's
+//! own (0008,0300), the rule a standard element's would be. An element is skipped whose Private
+//! Creator is absent, has no text value, is empty or has more than one value, or which the
+//! dictionary does not know. An element encoded as UN is reported as [`Rule::KnownTagAsUn`] when
+//! its entry gives VRs (UN not among them) and the [transfer
 //! syntax](crate::ValidateOptions::transfer_syntax) is known to be explicit VR (PS3.5 §7.1.2),
 //! and is not reported otherwise: in implicit VR (PS3.5 §7.1.3) the parser can give a private
 //! element no other VR, so UN says nothing about what the file's encoder wrote. The items of a
@@ -79,7 +81,13 @@
 //!   [`Rule::VmMismatch`] for an entry PS3.6 marks retired. PS3.6 §6 gives the VR and VM of the
 //!   retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that
 //!   to every retired entry is a policy of this validator, not the standard's. The other rules
-//!   apply to retired entries as to the others.
+//!   apply to retired entries as to the others;
+//! - [`Rule::PrivateDictionaryMismatch`], a warning, in the place of [`Rule::VrMismatch`] and
+//!   [`Rule::VmMismatch`] for an entry of the private dictionary the caller gives, and of
+//!   [`Rule::LengthNotMultiple`] where the values are counted by the entry's VR, the element
+//!   being encoded as UN. Such a dictionary is no part of the standard (PS3.5 §7.8.1): that its
+//!   mismatches are warnings is a policy of this validator. A binary value of the encoded VR
+//!   that is no whole number of values stays [`Rule::LengthNotMultiple`].
 //!
 //! Counting values (PS3.5 §6.4):
 //! - the character-string VRs other than LT, ST, UR and UT: the values between backslashes,
@@ -123,16 +131,53 @@ struct Expected<'e> {
     /// Whether UN may stand for the VR (PS3.5 §6.2.2): not for a Private Creator, nor for an
     /// element of the File Meta Information, group 0002.
     un_allowed: bool,
-    /// Whether PS3.6 marks the entry retired: a mismatch is then [`Rule::RetiredMismatch`]. PS3.6
-    /// §6 makes VR and VM a recommendation only for the retired elements of ACR-NEMA 1.0 and 2.0;
-    /// applying that to every retired entry is this validator's policy.
-    retired: bool,
+    /// Who gives `vrs` and `vm`, which decides the rule a mismatch is reported as.
+    authority: Authority,
     /// Whether this is a private data element described by a private dictionary: UN is then
     /// skipped silently unless the transfer syntax is known to be explicit VR.
     private: bool,
     /// The number of items a sequence allows, from the data set's own (0008,0300) (PS3.3
     /// §C.12.1.1.7.2), `None` for no check.
     items: Option<ItemCount>,
+}
+
+/// Who gives the VRs and VM an element is checked against, which decides the rule a mismatch is
+/// reported as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Authority {
+    /// The standard, or the data set's own Private Data Element Characteristics Sequence
+    /// (0008,0300), its implementer's statement (PS3.3 §C.12.1.1.7): [`Rule::VrMismatch`],
+    /// [`Rule::VmMismatch`] and [`Rule::LengthNotMultiple`].
+    Normative,
+    /// An entry PS3.6 marks retired: a VR or VM mismatch is a [`Rule::RetiredMismatch`]. PS3.6 §6
+    /// makes VR and VM a recommendation only for the retired elements of ACR-NEMA 1.0 and 2.0;
+    /// applying that to every retired entry is this validator's policy.
+    Retired,
+    /// An entry of the private dictionary the caller gives, no part of the standard (PS3.5
+    /// §7.8.1): a VR or VM mismatch, and a value no whole number of values of the entry's VR, is
+    /// a [`Rule::PrivateDictionaryMismatch`], by this validator's policy.
+    GivenDictionary,
+}
+
+impl Authority {
+    /// The rule to report a VR or VM mismatch as, `rule` being [`Rule::VrMismatch`] or
+    /// [`Rule::VmMismatch`].
+    const fn mismatch(self, rule: Rule) -> Rule {
+        match self {
+            Self::Normative => rule,
+            Self::Retired => Rule::RetiredMismatch,
+            Self::GivenDictionary => Rule::PrivateDictionaryMismatch,
+        }
+    }
+
+    /// The rule to report a value as that is no whole number of values of the entry's VR,
+    /// counted by it rather than by the encoded VR (an element encoded as UN, PS3.5 §6.2.2).
+    const fn counted_length(self) -> Rule {
+        match self {
+            Self::Normative | Self::Retired => Rule::LengthNotMultiple,
+            Self::GivenDictionary => Rule::PrivateDictionaryMismatch,
+        }
+    }
 }
 
 /// The Group Length VR, as a slice.
@@ -155,7 +200,7 @@ fn expected(tag: Tag) -> Option<Expected<'static>> {
             vm: Some(Vm::fixed(1)),
             source: "PS3.5 §7.2",
             un_allowed,
-            retired: false,
+            authority: Authority::Normative,
             private: false,
             items: None,
         });
@@ -169,7 +214,7 @@ fn expected(tag: Tag) -> Option<Expected<'static>> {
             vm: Some(Vm::fixed(1)),
             source: "PS3.5 §7.8.1",
             un_allowed: false,
-            retired: false,
+            authority: Authority::Normative,
             private: false,
             items: None,
         });
@@ -180,7 +225,11 @@ fn expected(tag: Tag) -> Option<Expected<'static>> {
         vm: entry.vm,
         source: "the dictionary",
         un_allowed,
-        retired: entry.retired,
+        authority: if entry.retired {
+            Authority::Retired
+        } else {
+            Authority::Normative
+        },
         private: false,
         items: None,
     })
@@ -211,12 +260,22 @@ fn private_expected<'e>(
     }
     // A whole entry from one dictionary: the given one wins, and states no number of items.
     let given = given.and_then(|given| given.get_tag(creator, tag));
-    let (entry, source, items) = if let Some(entry) = given {
-        (entry, "the private dictionary", None)
+    let (entry, source, authority, items) = if let Some(entry) = given {
+        (
+            entry,
+            "the given private dictionary",
+            Authority::GivenDictionary,
+            None,
+        )
     } else {
         let in_band = in_band?;
         let entry = in_band.get_tag(creator, tag)?;
-        (entry, IN_BAND, in_band.item_count(creator, tag))
+        (
+            entry,
+            IN_BAND,
+            Authority::Normative,
+            in_band.item_count(creator, tag),
+        )
     };
     Some(Expected {
         name: if entry.name.is_empty() {
@@ -228,7 +287,7 @@ fn private_expected<'e>(
         vm: entry.vm,
         source,
         un_allowed: true,
-        retired: false,
+        authority,
         private: true,
         items,
     })
@@ -548,7 +607,7 @@ impl Walk<'_, '_, '_> {
         // The element's name and tag, built only for a finding.
         let what = || {
             let what = describe(expected.name, element.tag);
-            if expected.retired {
+            if expected.authority == Authority::Retired {
                 format!("{what}, retired,")
             } else {
                 what
@@ -560,11 +619,7 @@ impl Walk<'_, '_, '_> {
             return;
         }
         if vr_mismatch {
-            let mismatch = if expected.retired {
-                Rule::RetiredMismatch
-            } else {
-                Rule::VrMismatch
-            };
+            let mismatch = expected.authority.mismatch(Rule::VrMismatch);
             let message = format!(
                 "{} is encoded with VR {vr}; {source} gives {}",
                 what(),
@@ -718,10 +773,11 @@ impl Walk<'_, '_, '_> {
             if element.items().is_none() && !length.is_multiple_of(size) {
                 let message = format!(
                     "{}, encoded with VR UN, has a value length of {length}, not a multiple of \
-                     {size}, the size of one {counting_vr} value",
-                    what()
+                     {size}, the size of one {counting_vr} value, the VR {} gives",
+                    what(),
+                    expected.source
                 );
-                self.report(Rule::LengthNotMultiple, element.tag, message);
+                self.report(expected.authority.counted_length(), element.tag, message);
                 return;
             }
         }
@@ -758,12 +814,7 @@ impl Walk<'_, '_, '_> {
             what(),
             expected.source
         );
-        let rule = if expected.retired {
-            Rule::RetiredMismatch
-        } else {
-            Rule::VmMismatch
-        };
-        self.report(rule, tag, message);
+        self.report(expected.authority.mismatch(Rule::VmMismatch), tag, message);
     }
 
     /// The VR the standard selects for `element`, a standard data element of the item the walk

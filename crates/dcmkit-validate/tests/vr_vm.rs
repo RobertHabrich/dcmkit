@@ -358,7 +358,7 @@ fn the_values_of_a_known_tag_encoded_as_un_are_counted_by_the_dictionary_vr() {
     assert_eq!(
         found[1].message,
         "Rows (0028,0010), encoded with VR UN, has a value length of 3, not a multiple of 2, the \
-         size of one US value"
+         size of one US value, the VR the dictionary gives"
     );
     // "US or SS" count alike, by the first.
     let found = vr_vm(&dataset(&[(tags::PIXEL_PADDING_VALUE, Vr::Un, &[0; 4])]));

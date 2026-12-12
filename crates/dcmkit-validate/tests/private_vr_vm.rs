@@ -3,10 +3,12 @@
 //! transfer syntax (PS3.5 §6.2.2, §7.1.2, §7.1.3).
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{PrivateDictionary, PrivateEntry, Vm, tags, uids};
+use dcmkit_dictionary::{DicPrivateDictionary, PrivateDictionary, PrivateEntry, Vm, tags, uids};
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
-use dcmkit_validate::{Finding, Rule, ValidateOptions, validate_file_with, validate_with};
+use dcmkit_validate::{
+    Finding, Rule, Severity, ValidateOptions, validate_file_with, validate_with,
+};
 
 /// A dictionary of one creator, `"ACME 1.0"`, in group 0009: offset 0x01 is US with VM 1, 0x02 is
 /// DS with VM 1-2, 0x03 has neither VRs nor VM, 0x04 is OB or OW, 0x05 is US or UN with VM 1.
@@ -48,6 +50,9 @@ fn dataset(creator: &[u8], elements: &[(u16, Vr, &[u8])]) -> Dataset<'static> {
     dataset
 }
 
+/// The private elements of a test case: offset in group 0009, VR and value.
+type Elements = &'static [(u16, Vr, &'static [u8])];
+
 fn vr_vm(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Vec<Finding> {
     validate_with(dataset, options)
         .findings
@@ -84,34 +89,105 @@ fn options_stay_copy_and_debug_hides_the_dictionary() {
 }
 
 #[test]
-fn a_private_vr_the_dictionary_does_not_give_is_an_error() {
+fn a_private_vr_the_dictionary_does_not_give_is_a_warning() {
     // Covers: REQ-VAL-0004
+    // ADR 0005: a given private dictionary is no part of the standard (PS3.5 §7.8.1).
     let found = with_dictionary(&dataset(b"ACME 1.0 ", &[(0x1001, Vr::Ss, &[0, 0])]));
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].rule, Rule::VrMismatch);
-    assert!(found[0].message.contains("the private dictionary"));
+    assert_eq!(found[0].rule, Rule::PrivateDictionaryMismatch);
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert_eq!(
+        found[0].message,
+        "Acme thing (0009,1001) is encoded with VR SS; the given private dictionary gives US"
+    );
 }
 
 #[test]
-fn a_private_vm_outside_the_range_is_an_error() {
+fn a_private_vm_outside_the_range_is_a_warning() {
     // Covers: REQ-VAL-0004
     let found = with_dictionary(&dataset(b"ACME 1.0", &[(0x1001, Vr::Us, &[0, 0, 1, 0])]));
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].rule, Rule::VmMismatch);
+    assert_eq!(found[0].rule, Rule::PrivateDictionaryMismatch);
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert_eq!(
+        found[0].message,
+        "Acme thing (0009,1001) has 2 values; the given private dictionary gives VM 1"
+    );
     let ok = dataset(
         b"ACME 1.0",
         &[(0x1002, Vr::Ds, b"1\\2"), (0x1001, Vr::Us, &[1, 0])],
     );
     assert!(with_dictionary(&ok).is_empty());
     let many = dataset(b"ACME 1.0", &[(0x1002, Vr::Ds, b"1\\2\\3 ")]);
-    assert_eq!(with_dictionary(&many)[0].rule, Rule::VmMismatch);
+    assert_eq!(
+        with_dictionary(&many)[0].rule,
+        Rule::PrivateDictionaryMismatch
+    );
 }
 
 #[test]
 fn a_binary_length_that_is_not_whole_is_found() {
     // Covers: REQ-VAL-0004
+    // A value of the encoded VR that is no whole number of values does not depend on the
+    // dictionary: V0203, an error, whatever the entry says.
     let found = with_dictionary(&dataset(b"ACME 1.0", &[(0x1001, Vr::Us, &[0, 0, 1])]));
+    assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0].rule, Rule::LengthNotMultiple);
+    assert_eq!(found[0].severity, Severity::Error);
+    // Encoded with a VR the entry does not give: the VR mismatch is the dictionary's, the
+    // length of the encoded VR's values is not.
+    let found = with_dictionary(&dataset(b"ACME 1.0", &[(0x1002, Vr::Ul, &[0, 0, 1])]));
+    assert_eq!(
+        found.iter().map(|f| f.rule).collect::<Vec<_>>(),
+        [Rule::PrivateDictionaryMismatch, Rule::LengthNotMultiple],
+        "{found:#?}"
+    );
+}
+
+/// A private dictionary in DCMTK's `.dic` format: `"ACME 1.0"` in group 0009, offset 01 is US
+/// with VM 1, 02 DS with VM 1-2.
+const ACME_DIC: &str = "# A test dictionary\n\
+    (0009,\"ACME 1.0\",01)\tUS\tAcmeCount\t1\tPrivate\n\
+    (0009,\"ACME 1.0\",02)\tDS\tAcmeSizes\t1-2\tPrivate\n";
+
+#[test]
+fn mismatches_against_a_dic_file_are_warnings() {
+    // Covers: REQ-VAL-0004
+    // ADR 0005: VR, VM, and a UN value counted by the entry's VR, against a given dictionary:
+    // V0209, a warning, where the data set's own (0008,0300) would give V0201 to V0203.
+    let dic = DicPrivateDictionary::parse(ACME_DIC).expect("a valid .dic text");
+    let options = ValidateOptions::new().with_private_dictionary(&dic);
+    let cases: [(Elements, &str); 4] = [
+        (&[(0x1001, Vr::Ss, &[0, 0])], "gives US"),
+        (&[(0x1001, Vr::Us, &[0, 0, 1, 0])], "gives VM 1"),
+        (&[(0x1002, Vr::Ds, b"1\\2\\3 ")], "gives VM 1-2"),
+        // Read as UN under Implicit VR, counted as US: 3 bytes.
+        (&[(0x1001, Vr::Un, &[0, 0, 1])], "the size of one US value"),
+    ];
+    for (elements, says) in cases {
+        let found = vr_vm(&dataset(b"ACME 1.0", elements), &options);
+        assert_eq!(found.len(), 1, "{elements:?}: {found:#?}");
+        assert_eq!(
+            found[0].rule,
+            Rule::PrivateDictionaryMismatch,
+            "{elements:?}"
+        );
+        assert_eq!(found[0].severity, Severity::Warning, "{elements:?}");
+        assert_eq!(found[0].rule.to_string(), "V0209");
+        assert!(found[0].message.contains(says), "{}", found[0].message);
+    }
+    // The value length of the encoded VR stays V0203, an error.
+    let found = vr_vm(
+        &dataset(b"ACME 1.0", &[(0x1001, Vr::Us, &[0, 0, 1])]),
+        &options,
+    );
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::LengthNotMultiple);
+    assert_eq!(found[0].severity, Severity::Error);
+    // A Private Creator is checked as LO, VM 1 (PS3.5 §7.8.1) whatever the dictionary: V0202.
+    let found = vr_vm(&dataset(b"ACME 1.0\\ACME 2.0", &[]), &options);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule, Rule::VmMismatch);
 }
 
 #[test]
@@ -126,7 +202,10 @@ fn an_empty_part_of_the_entry_is_skipped() {
     let data = dataset(b"ACME 1.0", &[(0x1004, Vr::Ob, &[0; 8])]);
     assert!(with_dictionary(&data).is_empty(), "OB or OW");
     let data = dataset(b"ACME 1.0", &[(0x1004, Vr::Lo, b"ab")]);
-    assert_eq!(with_dictionary(&data)[0].rule, Rule::VrMismatch);
+    assert_eq!(
+        with_dictionary(&data)[0].rule,
+        Rule::PrivateDictionaryMismatch
+    );
 }
 
 #[test]
@@ -162,7 +241,10 @@ fn unresolvable_elements_are_skipped() {
     let mut data = Dataset::new();
     data.insert(bytes(Tag::new(0x0009, 0x00FF), Vr::Lo, b"ACME 1.0"));
     data.insert(bytes(Tag::new(0x0009, 0xFF01), Vr::Ss, &[0, 0]));
-    assert_eq!(with_dictionary(&data)[0].rule, Rule::VrMismatch);
+    assert_eq!(
+        with_dictionary(&data)[0].rule,
+        Rule::PrivateDictionaryMismatch
+    );
 }
 
 #[test]
@@ -180,7 +262,7 @@ fn creators_are_per_item() {
     ));
     let found = with_dictionary(&top);
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].rule, Rule::VrMismatch);
+    assert_eq!(found[0].rule, Rule::PrivateDictionaryMismatch);
 }
 
 /// The options with the private dictionary and, if any, `transfer_syntax`.
@@ -227,8 +309,8 @@ fn private_un_is_known_tag_as_un_under_explicit_vr() {
         assert_eq!(found[0].rule, Rule::KnownTagAsUn);
         assert_eq!(
             found[0].message,
-            "Acme thing (0009,1001) is encoded with VR UN; the private dictionary gives US: its \
-             values are counted as US"
+            "Acme thing (0009,1001) is encoded with VR UN; the given private dictionary gives US: \
+             its values are counted as US"
         );
     }
 }
@@ -261,24 +343,30 @@ fn private_un_is_counted_by_the_entrys_vr_under_any_transfer_syntax() {
                 .map(|f| f.rule)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(rules(&two), [Rule::VmMismatch], "{syntax:?}");
-        assert_eq!(rules(&odd), [Rule::LengthNotMultiple], "{syntax:?}");
-        assert_eq!(rules(&text), [Rule::VmMismatch], "{syntax:?}");
+        // Counted by the entry's VR: V0209, the dictionary's (ADR 0005).
+        assert_eq!(rules(&two), [Rule::PrivateDictionaryMismatch], "{syntax:?}");
+        assert_eq!(rules(&odd), [Rule::PrivateDictionaryMismatch], "{syntax:?}");
+        assert_eq!(
+            rules(&text),
+            [Rule::PrivateDictionaryMismatch],
+            "{syntax:?}"
+        );
     }
     let found = vr_vm(&two, &options(Some(TransferSyntax::ExplicitVrLittleEndian)));
     assert_eq!(
         found.iter().map(|f| f.rule).collect::<Vec<_>>(),
-        [Rule::KnownTagAsUn, Rule::VmMismatch]
+        [Rule::KnownTagAsUn, Rule::PrivateDictionaryMismatch]
     );
     assert_eq!(
         found[1].message,
-        "Acme thing (0009,1001) has 2 values, counted as US; the private dictionary gives VM 1"
+        "Acme thing (0009,1001) has 2 values, counted as US; the given private dictionary gives \
+         VM 1"
     );
     let found = vr_vm(&odd, &options(None));
     assert_eq!(
         found[0].message,
         "Acme thing (0009,1001), encoded with VR UN, has a value length of 3, not a multiple of 2, \
-         the size of one US value"
+         the size of one US value, the VR the given private dictionary gives"
     );
     // An entry of several VRs that count differently ("OB or OW" here) gives nothing to count by.
     let stream = dataset(b"ACME 1.0", &[(0x1004, Vr::Un, &[0; 3])]);

@@ -34,7 +34,8 @@
 //! `--private-dictionary FILE` reads a private dictionary in DCMTK's dictionary format (`.dic`,
 //! `dcmkit_dictionary::DicPrivateDictionary`), with which the VR and VM of the private data
 //! elements it describes are checked as those of standard ones are
-//! (`ValidateOptions::with_private_dictionary`; PS3.5 §7.8.1). It may be given more than once:
+//! (`ValidateOptions::with_private_dictionary`; PS3.5 §7.8.1), a mismatch reported as a `V0209`
+//! warning: such a dictionary is no part of the standard. It may be given more than once:
 //! the files are read in the order given into one dictionary, an entry of a later file replacing
 //! that of an earlier one for the same element. A dictionary that cannot be read, or holds a line
 //! in error, is reported with its path (and the line) before any file is validated, with exit
@@ -97,8 +98,9 @@ prints one JSON array of an object per file.
                      default); a report cut short ends with a V0003 warning
   --private-dictionary FILE
                      check the VR and VM of the private data elements FILE describes, a
-                     private dictionary in DCMTK's dictionary format (.dic); repeatable, the
-                     files read in the order given, an entry of a later one winning
+                     private dictionary in DCMTK's dictionary format (.dic), a mismatch a
+                     V0209 warning; repeatable, the files read in the order given, an entry
+                     of a later one winning
   --no-in-band-private-dictionary
                      do not read the description a file gives of its private data
                      elements, its Private Data Element Characteristics Sequence

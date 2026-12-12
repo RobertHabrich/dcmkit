@@ -62,6 +62,9 @@ fn dataset(definitions: Vec<Dataset<'static>>, elements: &[(u16, Vr, &[u8])]) ->
     dataset
 }
 
+/// The private elements of a test case: offset in group 0009, VR and value.
+type Elements = &'static [(u16, Vr, &'static [u8])];
+
 /// The findings of the V02xx rules.
 fn vr_vm(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Vec<Finding> {
     validate_with(dataset, options)
@@ -155,7 +158,9 @@ fn the_definitions_apply_in_nested_items() {
 #[test]
 fn a_given_dictionary_wins_and_the_data_set_fills_in() {
     // Covers: REQ-VAL-0004
-    // The given dictionary says 0x01 is SS, the data set US; 0x02 only the data set knows.
+    // The given dictionary says 0x01 is SS, the data set US; 0x02 only the data set knows. The
+    // given entry's mismatch is a warning (V0209), the data set's own an error (V0201).
+
     let data = dataset(
         vec![definition(0x01, "US", &[1]), definition(0x02, "US", &[1])],
         &[(0x1001, Vr::Us, &[0, 0]), (0x1002, Vr::Ss, &[0, 0])],
@@ -166,11 +171,15 @@ fn a_given_dictionary_wins_and_the_data_set_fills_in() {
     );
     assert_eq!(found.len(), 2, "{found:#?}");
     assert_eq!(found[0].path, TagPath::element(Tag::new(0x0009, 0x1001)));
+    assert_eq!(found[0].rule, Rule::PrivateDictionaryMismatch);
+    assert_eq!(found[0].severity, Severity::Warning);
     assert_eq!(
         found[0].message,
-        "Acme Given Thing (0009,1001) is encoded with VR US; the private dictionary gives SS"
+        "Acme Given Thing (0009,1001) is encoded with VR US; the given private dictionary gives SS"
     );
     assert_eq!(found[1].path, TagPath::element(Tag::new(0x0009, 0x1002)));
+    assert_eq!(found[1].rule, Rule::VrMismatch);
+    assert_eq!(found[1].severity, Severity::Error);
     assert!(
         found[1]
             .message
@@ -193,16 +202,47 @@ fn a_whole_entry_comes_from_one_dictionary() {
         &ValidateOptions::new().with_private_dictionary(&Given),
     );
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].rule, Rule::VmMismatch);
+    assert_eq!(found[0].rule, Rule::PrivateDictionaryMismatch);
     assert!(
         found[0]
             .message
-            .contains("the private dictionary gives VM 1")
+            .contains("the given private dictionary gives VM 1")
     );
     assert!(
         vr_vm(&data, &ValidateOptions::new()).is_empty(),
         "1-n alone"
     );
+}
+
+#[test]
+fn a_mismatch_against_the_data_sets_own_definitions_is_an_error() {
+    // Covers: REQ-VAL-0004
+    // ADR 0005: the data set's (0008,0300) is its implementer's own statement (PS3.3
+    // §C.12.1.1.7), so its mismatches stay V0201 to V0203, errors; the same against a given
+    // dictionary are V0209 warnings (tests/private_vr_vm.rs).
+    let definitions = || {
+        vec![
+            definition(0x01, "US", &[1]),
+            definition(0x02, "DS", &[1, 2]),
+        ]
+    };
+    let cases: [(Elements, Rule); 4] = [
+        (&[(0x1001, Vr::Ss, &[0, 0])], Rule::VrMismatch),
+        (&[(0x1001, Vr::Us, &[0, 0, 1, 0])], Rule::VmMismatch),
+        (&[(0x1002, Vr::Ds, b"1\\2\\3 ")], Rule::VmMismatch),
+        // Read as UN under Implicit VR, counted by the definition's US: 3 bytes.
+        (&[(0x1001, Vr::Un, &[0, 0, 1])], Rule::LengthNotMultiple),
+    ];
+    for (elements, rule) in cases {
+        let found = vr_vm(&dataset(definitions(), elements), &ValidateOptions::new());
+        assert_eq!(rules(&found), [rule], "{elements:?}: {found:#?}");
+        assert_eq!(found[0].severity, Severity::Error, "{elements:?}");
+        assert!(
+            found[0].message.contains("(0008,0300)"),
+            "{}",
+            found[0].message
+        );
+    }
 }
 
 #[test]
