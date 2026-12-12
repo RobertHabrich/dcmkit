@@ -35,9 +35,12 @@ tooling to make that cheap and safe:
    to months away. A user who needs a new tag before then adds it at run time (private and in-band
    dictionaries, #423 and #433).
 2. **One edition is vendored at a time, all from that edition.** A bump is one PR that replaces
-   every vendored part with that edition's own files (`/medical/dicom/<edition>/`, never
-   `/current/`), checks each document's subtitle, updates `SHA256SUMS` and the README table, and
-   runs `cargo xtask codegen` (#507).
+   every vendored part with that edition's own files, checks each document's subtitle, updates
+   `SHA256SUMS` and the README table, and runs `cargo xtask codegen` (#507). The files come from
+   the edition's folder (`/medical/dicom/<edition>/`). NEMA fills that folder only once a newer
+   edition is out, and serves the newest one under `/current/` alone. So only when the edition's
+   folder answers 404 is a file taken from `/current/`, and only if its subtitle names the
+   requested edition (amended in #507; `SHA256SUMS` pins the bytes either way).
 3. **The review text of a bump is a summary of what changed** in the tables the library uses:
    elements, UIDs, IODs and conditions, context groups, de-identification tables (#508). The
    generated-code diff is the proof behind it.
