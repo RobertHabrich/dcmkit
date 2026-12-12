@@ -30,12 +30,15 @@
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
 
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use roxmltree::{Document, Node};
+
+use crate::standard::diff::Record;
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 /// The DocBook tables to extract, in order. All share the column layout
@@ -228,6 +231,106 @@ pub(crate) fn read_part06(edition_dir: &Path) -> Result<Part06, String> {
     })
 }
 
+impl Part06 {
+    /// The dictionary the IOD tables need (see [`iod_dictionary`]).
+    pub(crate) fn iod_dictionary(&self) -> crate::iod::Dictionary {
+        iod_dictionary(&self.literal, &self.repeating, &self.uids)
+    }
+
+    /// The dictionary the de-identification tables need (see [`deid_dictionary`]).
+    pub(crate) fn deid_dictionary(&self) -> crate::deid::Dictionary {
+        deid_dictionary(&self.literal, &self.repeating)
+    }
+
+    /// The name of each tag and repeating-group pattern, by tag and mask (`u32::MAX` for a
+    /// literal tag): to name the attributes of the IOD tables in `standard diff`.
+    pub(crate) fn names(&self) -> HashMap<(u32, u32), String> {
+        self.literal
+            .iter()
+            .chain(&self.repeating)
+            .map(|e| ((e.tag, e.mask), e.name.clone()))
+            .collect()
+    }
+
+    /// The name of each UID, by value: to name the retired SOP Classes in `standard diff`.
+    pub(crate) fn uid_names(&self) -> HashMap<String, String> {
+        self.uids
+            .iter()
+            .map(|u| (u.value.clone(), u.name.clone()))
+            .collect()
+    }
+
+    /// The data elements as `standard diff` compares them: one record per tag or pattern, with
+    /// its table, name, keyword, VR and VM; VR and VM changes are behavior changes (ADR 0004).
+    pub(crate) fn element_records(&self) -> Vec<Record> {
+        let mut entries: Vec<&Element> = self.literal.iter().chain(&self.repeating).collect();
+        entries.sort_by_key(|e| (e.tag, e.mask));
+        entries
+            .into_iter()
+            .map(|e| {
+                let tag = fmt_pattern(e.tag, e.mask);
+                let label = if e.keyword.is_empty() {
+                    format!("{tag} {}", e.name)
+                } else {
+                    format!("{tag} {}", e.keyword)
+                };
+                Record::new(tag, label)
+                    .retired(e.retired)
+                    .field("table", e.table.trim_start_matches("table_"))
+                    .field("name", &e.name)
+                    .field("keyword", &e.keyword)
+                    .behavior_field("VR", e.vrs.join(" or "))
+                    .behavior_field("VM", vm_text(e.vm))
+            })
+            .collect()
+    }
+
+    /// The VRs the data elements have, one record each: a new one is a behavior change (ADR
+    /// 0004), as `dcmkit_core::Vr` has no variant for it.
+    pub(crate) fn vr_records(&self) -> Vec<Record> {
+        let vrs: BTreeSet<&str> = self
+            .literal
+            .iter()
+            .chain(&self.repeating)
+            .flat_map(|e| e.vrs.iter().map(String::as_str))
+            .collect();
+        vrs.into_iter()
+            .map(|vr| Record::new(vr, vr).added_is_behavior("a new VR"))
+            .collect()
+    }
+
+    /// The UIDs as `standard diff` compares them: one record per UID, with its name, keyword and
+    /// type; a new transfer syntax is a behavior change (ADR 0004).
+    pub(crate) fn uid_records(&self) -> Vec<Record> {
+        self.uids
+            .iter()
+            .map(|u| {
+                let record = Record::new(&u.value, format!("{} {}", u.value, u.name))
+                    .retired(u.retired)
+                    .field("name", &u.name)
+                    .field("keyword", &u.keyword)
+                    .field("type", u.kind_name());
+                if u.kind_variant() == "TransferSyntax" {
+                    record.added_is_behavior("a new transfer syntax")
+                } else {
+                    record
+                }
+            })
+            .collect()
+    }
+}
+
+/// A VM as PS3.6 writes it: `1`, `1-3`, `1-n`, `2-2n`; empty for none.
+pub(crate) fn vm_text(vm: Option<Vm>) -> String {
+    match vm {
+        None => String::new(),
+        Some(Vm::Fixed(n)) => n.to_string(),
+        Some(Vm::Range(a, b)) => format!("{a}-{b}"),
+        Some(Vm::Unbounded { min, step: 1 }) => format!("{min}-n"),
+        Some(Vm::Unbounded { min, step }) => format!("{min}-{step}n"),
+    }
+}
+
 /// The dictionary's constant names, for the IOD tables to name tags and UIDs by them.
 fn iod_dictionary(
     literal: &[Element],
@@ -361,6 +464,8 @@ struct Element {
     tag: u32,
     /// Significant-digit mask: `0xFFFF_FFFF` for a literal tag.
     mask: u32,
+    /// The `xml:id` of the table it is from, one of [`ELEMENT_TABLES`].
+    table: &'static str,
     name: String,
     keyword: String,
     vrs: Vec<String>,
@@ -375,7 +480,7 @@ pub(crate) enum Vm {
     Unbounded { min: u32, step: u32 },
 }
 
-fn parse_element_row(cells: &[String], table_id: &str) -> Result<Element, String> {
+fn parse_element_row(cells: &[String], table_id: &'static str) -> Result<Element, String> {
     // A few rows omit the trailing note column; anything shorter is not an element row.
     let [tag, name, keyword, vr, vm, rest @ ..] = cells else {
         return Err(format!(
@@ -390,6 +495,7 @@ fn parse_element_row(cells: &[String], table_id: &str) -> Result<Element, String
     Ok(Element {
         tag,
         mask,
+        table: table_id,
         name: name.clone(),
         keyword: keyword.clone(),
         vrs,

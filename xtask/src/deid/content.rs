@@ -25,7 +25,11 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::{Finding, FindingKind, OPTION_COLUMNS, Row, action, quote, render_findings, yes_no};
+use super::{
+    Finding, FindingKind, OPTION_COLUMNS, Row, action, action_fields, quote, render_findings, y_n,
+    yes_no,
+};
+use crate::standard::diff::Record;
 use crate::value_type::VARIANTS as VALUE_TYPES;
 
 /// PS3.15 Table E.3.4-1, the concept names of the Clean Structured Content Option.
@@ -231,6 +235,26 @@ impl Generator {
             }
         }
         self.rules = kept;
+    }
+
+    /// The records of `Records::content`, in the table's order.
+    pub(super) fn records(&self) -> Vec<Record> {
+        self.rules
+            .iter()
+            .map(|rule| {
+                let code = VALUE_TYPES
+                    .iter()
+                    .find(|(_, variant)| *variant == rule.value_type)
+                    .map_or(rule.value_type, |(code, _)| *code);
+                let key = format!("({}, {}) {code}", rule.scheme, rule.value);
+                let record = Record::new(&key, format!("{key} {}", rule.meaning))
+                    .retired(rule.retired)
+                    .field("meaning", &rule.meaning)
+                    .field("version", rule.version.clone().unwrap_or_default())
+                    .field(LEADING_HEADER[5], y_n(rule.in_template));
+                action_fields(record, rule.basic, &rule.options)
+            })
+            .collect()
     }
 
     /// `content_rules.rs`.

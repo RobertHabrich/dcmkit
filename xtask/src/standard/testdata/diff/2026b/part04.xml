@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixture of `cargo xtask standard diff` (xtask/src/standard/diff.rs): the least of PS3.4
+     the generators read, not the standard's text. -->
+<book xmlns="http://docbook.org/ns/docbook">
+<title>PS3.4</title>
+<subtitle>DICOM PS3.4 2026b - Service Class Specifications</subtitle>
+<table label="B.5-1" xml:id="table_B.5-1">
+<caption>Standard SOP Classes</caption>
+<thead><tr><th>SOP Class Name</th><th>SOP Class UID</th><th>IOD Specification (defined in PS3.3)</th></tr></thead>
+<tbody>
+<tr><td>Enhanced CT Image Storage</td><td>1.2.840.10008.5.1.4.1.1.2.1</td><td><olink targetdoc="PS3.3" targetptr="sect_A.38"/></td></tr>
+<tr><td>CT Image Storage</td><td>1.2.840.10008.5.1.4.1.1.2</td><td><olink targetdoc="PS3.3" targetptr="sect_A.3"/></td></tr>
+</tbody>
+</table>
+<table label="B.6-1" xml:id="table_B.6-1">
+<caption>Retired Standard SOP Classes</caption>
+<thead><tr><th>SOP Class Name</th><th>SOP Class UID</th><th>IOD Specification</th></tr></thead>
+<tbody>
+<tr><td>CT Image Storage</td><td>1.2.3.4.5.6</td><td/></tr>
+</tbody>
+</table>
+<table label="GG.3-1" xml:id="table_GG.3-1">
+<caption>Standard SOP Classes</caption>
+<thead><tr><th>SOP Class Name</th><th>SOP Class UID</th><th>IOD Specification (defined in PS3.3)</th></tr></thead>
+<tbody/>
+</table>
+<table label="I.4-1" xml:id="table_I.4-1">
+<caption>Media Storage Standard SOP Classes</caption>
+<thead><tr><th>SOP Class Name</th><th>SOP Class UID</th><th>IOD Specification (defined in PS3.3)</th></tr></thead>
+<tbody/>
+</table>
+</book>

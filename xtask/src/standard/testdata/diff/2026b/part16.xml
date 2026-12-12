@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixture of `cargo xtask standard diff` (xtask/src/standard/diff.rs): the least of PS3.16
+     the generators read, not the standard's text. -->
+<book xmlns="http://docbook.org/ns/docbook">
+<title>PS3.16</title>
+<subtitle>DICOM PS3.16 2026b - Content Mapping Resource</subtitle>
+<section label="CID 7050" xml:id="sect_CID_7050">
+<title>De-identification Method</title>
+<variablelist>
+<varlistentry><term><emphasis role="bold">Keyword:</emphasis></term><listitem><para>DeidentificationMethod</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="bold">Type:</emphasis></term><listitem><para>Extensible</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="bold">Version:</emphasis></term><listitem><para>20250101</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="bold">UID:</emphasis></term><listitem><para>1.2.840.10008.6.1.925</para></listitem></varlistentry>
+</variablelist>
+<table label="CID 7050" xml:id="table_CID_7050">
+<caption>De-identification Method</caption>
+<thead><tr><th>Coding Scheme Designator</th><th>Code Value</th><th>Code Meaning</th></tr></thead>
+<tbody>
+<tr><td>DCM</td><td>113100</td><td>Basic Application Confidentiality Profile</td></tr>
+<tr><td>DCM</td><td>113101</td><td>Clean Pixel Data Option</td></tr>
+</tbody>
+</table>
+</section>
+</book>

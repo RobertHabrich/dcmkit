@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixture of `cargo xtask standard diff` (xtask/src/standard/diff.rs): the least of PS3.3
+     the generators read, not the standard's text. -->
+<book xmlns="http://docbook.org/ns/docbook">
+<title>PS3.3</title>
+<subtitle>DICOM PS3.3 2026b - Information Object Definitions</subtitle>
+<chapter label="10" xml:id="chapter_10">
+<title>Miscellaneous Macros</title>
+<section label="10.15" xml:id="sect_10.15">
+<title>Issuer of Patient ID Macro</title>
+<table label="10-18" xml:id="table_10-18">
+<caption>Issuer of Patient ID Macro Attributes</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th><th>Attribute Description</th></tr></thead>
+<tbody>
+<tr><td><para>Issuer of Patient ID</para></td><td><para>(0010,0021)</para></td><td><para>3</para></td><td><para>Identifier of the Assigning Authority.</para></td></tr>
+</tbody>
+</table>
+</section>
+</chapter>
+<appendix label="A" xml:id="chapter_A">
+<title>Composite Information Object Definitions (Normative)</title>
+<section label="A.3" xml:id="sect_A.3">
+<title>CT Image IOD</title>
+<table label="A.3-1" xml:id="table_A.3-1">
+<caption>CT Image IOD Modules</caption>
+<thead><tr><th>IE</th><th>Module</th><th>Reference</th><th>Usage</th></tr></thead>
+<tbody>
+<tr><td><para>Patient</para></td><td><para>Patient</para></td><td><para><xref linkend="sect_C.7.1.1"/></para></td><td><para>M</para></td></tr>
+<tr><td><para>Patient</para></td><td><para>Clinical Trial Subject</para></td><td><para><xref linkend="sect_C.7.1.3"/></para></td><td><para>C - Required if the Patient is a subject of a clinical trial.</para></td></tr>
+</tbody>
+</table>
+</section>
+<section label="A.38" xml:id="sect_A.38">
+<title>Enhanced CT Image IOD</title>
+<table label="A.38-1" xml:id="table_A.38-1">
+<caption>Enhanced CT Image IOD Modules</caption>
+<thead><tr><th>IE</th><th>Module</th><th>Reference</th><th>Usage</th></tr></thead>
+<tbody>
+<tr><td><para>Patient</para></td><td><para>Patient</para></td><td><para><xref linkend="sect_C.7.1.1"/></para></td><td><para>M</para></td></tr>
+</tbody>
+</table>
+</section>
+</appendix>
+<appendix label="C" xml:id="chapter_C">
+<title>Information Module Definitions (Normative)</title>
+<section label="C.7.1.1" xml:id="sect_C.7.1.1">
+<title>Patient Module</title>
+<table label="C.7-1" xml:id="table_C.7-1">
+<caption>Patient Module Attributes</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th><th>Attribute Description</th></tr></thead>
+<tbody>
+<tr><td><para>Patient's Name</para></td><td><para>(0010,0010)</para></td><td><para>2</para></td><td><para>Patient's full name.</para></td></tr>
+<tr><td><para>Patient ID</para></td><td><para>(0010,0020)</para></td><td><para>1</para></td><td><para>Primary identifier for the Patient.</para></td></tr>
+<tr><td><para>Patient's Sex</para></td><td><para>(0010,0040)</para></td><td><para>2</para></td><td><para>Sex of the named Patient.</para><variablelist><title>Enumerated Values:</title><varlistentry><term>M</term><listitem><para/></listitem></varlistentry><varlistentry><term>F</term><listitem><para/></listitem></varlistentry></variablelist></td></tr>
+<tr><td colspan="3"><para>Include <xref linkend="table_10-18"/></para></td><td><para/></td></tr>
+</tbody>
+</table>
+</section>
+<section label="C.7.1.3" xml:id="sect_C.7.1.3">
+<title>Clinical Trial Subject Module</title>
+<table label="C.7-2b" xml:id="table_C.7-2b">
+<caption>Clinical Trial Subject Module Attributes</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th><th>Attribute Description</th></tr></thead>
+<tbody>
+<tr><td><para>Clinical Trial Sponsor Name</para></td><td><para>(0012,0010)</para></td><td><para>1</para></td><td><para>The name of the clinical trial sponsor.</para></td></tr>
+</tbody>
+</table>
+</section>
+<section label="C.17.3.2.1" xml:id="sect_C.17.3.2.1">
+<title>Value Type</title>
+<table label="C.17.3-7" xml:id="table_C.17.3-7">
+<caption>Value Type Definitions</caption>
+<thead><tr><th>Value Type</th><th>Concept Name</th><th>Concept Value</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td>TEXT</td><td/><td/><td>Free text, unformatted.</td></tr>
+<tr><td>NUM</td><td/><td/><td>Numeric value.</td></tr>
+<tr><td>CODE</td><td/><td/><td>Coded value.</td></tr>
+<tr><td>DATETIME</td><td/><td/><td>Date and time.</td></tr>
+<tr><td>DATE</td><td/><td/><td>Date.</td></tr>
+<tr><td>TIME</td><td/><td/><td>Time.</td></tr>
+<tr><td>UIDREF</td><td/><td/><td>UID.</td></tr>
+<tr><td>PNAME</td><td/><td/><td>Person name.</td></tr>
+<tr><td>COMPOSITE</td><td/><td/><td>Composite reference.</td></tr>
+<tr><td>IMAGE</td><td/><td/><td>Image reference.</td></tr>
+<tr><td>WAVEFORM</td><td/><td/><td>Waveform reference.</td></tr>
+<tr><td>SCOORD</td><td/><td/><td>Spatial coordinates.</td></tr>
+<tr><td>SCOORD3D</td><td/><td/><td>3D spatial coordinates.</td></tr>
+<tr><td>TCOORD</td><td/><td/><td>Temporal coordinates.</td></tr>
+<tr><td>CONTAINER</td><td/><td/><td>Container.</td></tr>
+<tr><td>TABLE</td><td/><td/><td>Table.</td></tr>
+</tbody>
+</table>
+</section>
+</appendix>
+</book>

@@ -15,7 +15,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use super::{Finding, FindingKind, Row, quote, render_findings};
-use crate::codegen::{Vm, parse_vm, vm_expr, vr_variant};
+use crate::codegen::{Vm, parse_vm, vm_expr, vm_text, vr_variant};
+use crate::standard::diff::Record;
 
 /// PS3.15 Table E.3.10-1, the safe private attributes.
 pub(super) const TABLE: &str = "table_E.3.10-1";
@@ -191,6 +192,20 @@ impl Generator {
             }
         }
         self.rows = kept;
+    }
+
+    /// The records of `Records::safe_private`, in the table's order.
+    pub(super) fn records(&self) -> Vec<Record> {
+        self.rows
+            .iter()
+            .map(|row| {
+                let key = format!("({:04X},xx{:02X}) {}", row.group, row.element, row.creator);
+                Record::new(&key, format!("{key} {}", row.meaning))
+                    .field("VR", row.vrs.join(" or "))
+                    .field("VM", vm_text(row.vm))
+                    .field("meaning", &row.meaning)
+            })
+            .collect()
     }
 
     /// `safe_private.rs`.
