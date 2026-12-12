@@ -31,6 +31,7 @@ what it would do.
     cargo xtask standard fetch <edition>    # e.g. 2026d
     cargo xtask standard diff target/old/2026c standard/2026d > target/standard-diff.md
     cargo xtask codegen                     # then review the table diff
+    cargo xtask lint-citations              # fix the citations the edition moved
 
 `standard fetch` downloads every part listed above with the system `curl` (some 100 MB), from the
 edition's own folder, `https://dicom.nema.org/medical/dicom/<edition>/`. NEMA serves the newest

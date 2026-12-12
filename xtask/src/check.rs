@@ -120,6 +120,7 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     gate.step(machine, "generated tables", Task::Codegen)?;
     gate.step(machine, "standard tags", Task::Tags)?;
     gate.step(machine, "standard UIDs", Task::Uids)?;
+    gate.step(machine, "citations of the standard", Task::Citations)?;
     gate.step(machine, "API docs", Task::ApiDocs)?;
     if machine.has(Need::Mdbook) {
         gate.step(machine, "user guide", Task::Book)?;
@@ -209,6 +210,8 @@ enum Task {
     Codegen,
     Tags,
     Uids,
+    /// `lint-citations`: the PS3.x citations against the vendored edition.
+    Citations,
     /// `cargo doc` of [`API_CRATES`], without their dependencies, with rustdoc's warnings denied.
     ApiDocs,
     /// `mdbook build` of the user guide, `docs/book`.
@@ -262,6 +265,7 @@ impl Machine for Local<'_> {
             Task::Codegen => codegen::run(self.root, true),
             Task::Tags => lint::tags::run(self.root),
             Task::Uids => lint::uids::run(self.root),
+            Task::Citations => lint::citations::run(self.root),
             Task::ApiDocs => api_docs(self.root),
             Task::Book => build_book(self.root),
             Task::Corpus(args) => run_corpus(args),
@@ -537,7 +541,13 @@ mod tests {
             assert!(!editions.is_empty(), "no edition under standard/");
             tasks.extend(editions.into_iter().map(Task::Checksums));
         }
-        tasks.extend([Task::Codegen, Task::Tags, Task::Uids, Task::ApiDocs]);
+        tasks.extend([
+            Task::Codegen,
+            Task::Tags,
+            Task::Uids,
+            Task::Citations,
+            Task::ApiDocs,
+        ]);
         if book {
             tasks.push(Task::Book);
         }
