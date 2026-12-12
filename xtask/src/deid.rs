@@ -116,6 +116,46 @@ pub(crate) fn render(
     edition: &str,
     dict: &Dictionary,
 ) -> Result<Output, String> {
+    let Tables {
+        rules: generator,
+        content,
+        safe,
+    } = read_tables(edition_dir, edition, dict)?;
+    let tables = generator.render_tables(edition, dict)?;
+    let content_rules = content.render(edition);
+    let safe_private = safe.render(edition)?;
+
+    let mut report = render_report_head(edition);
+    generator.render_report(&mut report);
+    content.render_report(&mut report);
+    safe.render_report(&mut report);
+    let summary = format!(
+        "{} de-identification rules, {} content rules and {} safe private attributes; {} \
+         finding(s) in UNPARSED.md",
+        generator.rules.len(),
+        content.rules.len(),
+        safe.rows.len(),
+        generator.findings.len() + content.findings.len() + safe.findings.len()
+    );
+    Ok(Output {
+        tables,
+        content_rules,
+        safe_private,
+        report,
+        summary,
+    })
+}
+
+/// The three tables, read.
+struct Tables {
+    rules: Generator,
+    content: content::Generator,
+    safe: safe_private::Generator,
+}
+
+/// Reads Tables E.1-1, E.3.4-1 and E.3.10-1 of `part15.xml` of `edition_dir`, after checking its
+/// edition and Table E.1-1a.
+fn read_tables(edition_dir: &Path, edition: &str, dict: &Dictionary) -> Result<Tables, String> {
     let path = edition_dir.join("part15.xml");
     let xml = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let doc = Document::parse(&xml).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -138,7 +178,6 @@ pub(crate) fn render(
         generator.read_row(&row, dict);
     }
     generator.check_unique();
-    let tables = generator.render_tables(edition, dict)?;
 
     let content_table = find_table(&doc, content::TABLE)?;
     let columns = content::check_header(&header(content_table))?;
@@ -147,7 +186,6 @@ pub(crate) fn render(
         content.read_row(&row, &columns);
     }
     content.check_unique();
-    let content_rules = content.render(edition);
 
     let safe_table = find_table(&doc, safe_private::TABLE)?;
     safe_private::check_header(&header(safe_table))?;
@@ -156,26 +194,10 @@ pub(crate) fn render(
         safe.read_row(&row);
     }
     safe.check_unique();
-    let safe_private = safe.render(edition)?;
-
-    let mut report = render_report_head(edition);
-    generator.render_report(&mut report);
-    content.render_report(&mut report);
-    safe.render_report(&mut report);
-    let summary = format!(
-        "{} de-identification rules, {} content rules and {} safe private attributes; {} \
-         finding(s) in UNPARSED.md",
-        generator.rules.len(),
-        content.rules.len(),
-        safe.rows.len(),
-        generator.findings.len() + content.findings.len() + safe.findings.len()
-    );
-    Ok(Output {
-        tables,
-        content_rules,
-        safe_private,
-        report,
-        summary,
+    Ok(Tables {
+        rules: generator,
+        content,
+        safe,
     })
 }
 

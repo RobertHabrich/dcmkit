@@ -52,11 +52,13 @@ struct ValueType {
 
 /// `value_types.rs`, from PS3.3 (`doc`, already checked to be of `edition`).
 pub(crate) fn render(doc: &Document<'_>, edition: &str) -> Result<String, String> {
-    let table = doc
-        .descendants()
+    Ok(render_types(edition, &read(find(doc)?)?))
+}
+
+fn find<'a, 'input>(doc: &'a Document<'input>) -> Result<Node<'a, 'input>, String> {
+    doc.descendants()
         .find(|n| n.has_tag_name("table") && n.attribute((XML_NS, "id")) == Some(TABLE))
-        .ok_or_else(|| format!("part03.xml: table {TABLE} not found"))?;
-    Ok(render_types(edition, &read(table)?))
+        .ok_or_else(|| format!("part03.xml: table {TABLE} not found"))
 }
 
 /// The rows of Table C.17.3-7: every one must be read, and name each of [`VARIANTS`] once.
