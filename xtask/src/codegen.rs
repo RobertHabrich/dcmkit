@@ -300,7 +300,10 @@ impl Part06 {
     }
 
     /// The UIDs as `standard diff` compares them: one record per UID, with its name, keyword and
-    /// type; a new transfer syntax is a behavior change (ADR 0004).
+    /// type as the UID Type column writes it. A new transfer syntax is a behavior change (ADR
+    /// 0004), and so is a changed type: it changes `UidEntry::kind` and what the `UidEntry`
+    /// predicates cover (`is_transfer_syntax`, `is_sop_class`, `is_storage_sop_class`, ...;
+    /// ADR 0006).
     pub(crate) fn uid_records(&self) -> Vec<Record> {
         self.uids
             .iter()
@@ -309,7 +312,7 @@ impl Part06 {
                     .retired(u.retired)
                     .field("name", &u.name)
                     .field("keyword", &u.keyword)
-                    .field("type", u.kind_name());
+                    .behavior_field("type", u.kind_name());
                 if u.kind_variant() == "TransferSyntax" {
                     record.added_is_behavior("a new transfer syntax")
                 } else {

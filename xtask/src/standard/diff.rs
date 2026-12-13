@@ -15,8 +15,9 @@
 //! The report starts with the changes that are likely behavior changes (ADR 0004, point 4): a
 //! record whose addition needs code (a new VR, a new transfer syntax), a removed record of any
 //! table, and a change of a value that the library's behavior depends on (the VR or VM of a data
-//! element; the usage of a module, the Type, condition or value lists of an attribute; the IOD of
-//! a SOP Class; an action of PS3.15 Annex E). Each one is meant to get its own issue.
+//! element; the type of a UID, as the UID Type column of PS3.6 Table A-1 writes it (ADR 0006);
+//! the usage of a module, the Type, condition or value lists of an attribute; the IOD of a SOP
+//! Class; an action of PS3.15 Annex E). Each one is meant to get its own issue.
 //!
 //! An edition that `codegen` itself cannot read (a missing part or table, an unknown UID type, a
 //! new action code of Table E.1-1a) is an error, with `codegen`'s message: the generators have to
@@ -630,8 +631,10 @@ mod tests {
 
     use super::{DiffError, Record, code, compare, diff, read_edition};
 
-    /// The fixture editions: `2026b` differs from `2026a` in one row of each section, and
-    /// `expected.md` is the report of the change.
+    /// The fixture editions: `2026b` differs from `2026a` in one row of each section, in two of
+    /// the UIDs' (an added transfer syntax, and CT Image Storage retyped `SOP Class` → `Image
+    /// Storage SOP Class` as PS3.6 2026e did, ADR 0006), and `expected.md` is the report of the
+    /// changes.
     fn fixtures() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src")
@@ -662,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_one_change_per_section_of_the_fixture_editions() {
+    fn reports_the_changes_of_the_fixture_editions() {
         let report = diff(&fixtures().join("2026a"), &fixtures().join("2026b")).expect("a report");
         let expected = fs::read_to_string(fixtures().join("expected.md")).expect("expected.md");
         assert_eq!(report, expected.replace("\r\n", "\n"));

@@ -43,7 +43,7 @@
 <tbody>
 <tr><td>1.2.840.10008.1.2</td><td>Implicit VR Little Endian: Default Transfer Syntax for DICOM</td><td>ImplicitVRLittleEndian</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
 <tr><td>1.2.840.10008.1.2.4.999</td><td>Made-up Lossless Transfer Syntax</td><td>MadeUpLossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
-<tr><td>1.2.840.10008.5.1.4.1.1.2</td><td>CT Image Storage</td><td>CTImageStorage</td><td>SOP Class</td><td>PS3.4</td></tr>
+<tr><td>1.2.840.10008.5.1.4.1.1.2</td><td>CT Image Storage</td><td>CTImageStorage</td><td>Image Storage SOP Class</td><td>PS3.4</td></tr>
 </tbody>
 </table>
 </book>
