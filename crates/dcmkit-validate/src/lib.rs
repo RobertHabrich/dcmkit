@@ -211,7 +211,7 @@ mod values;
 mod vr_vm;
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{UidType, tags};
+use dcmkit_dictionary::tags;
 use dcmkit_iod::{Iod, iod_for_sop_class, replacement_sop_class};
 use dcmkit_object::{Dataset, DicomFile, trim_padding};
 
@@ -414,7 +414,7 @@ fn by_sop_class(
     if let Some(iod) = iod_for_sop_class(uid) {
         return against(dataset, iod, found);
     }
-    let known = dcmkit_dictionary::uid(uid).filter(|entry| entry.kind == UidType::SopClass);
+    let known = dcmkit_dictionary::uid(uid).filter(|entry| entry.is_sop_class());
     let (rule, what) = match known {
         Some(entry) if entry.retired => {
             // PS3.4 §B.6: permitted, but the pinned edition has no IOD for it.

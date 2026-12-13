@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{UidType, tags, uid_entries, uids};
+use dcmkit_dictionary::{tags, uid_entries, uids};
 use dcmkit_iod::{
     Attribute, AttributeType, Entry, Inclusion, Iod, Macro, Module, Usage, ValueKind, ValueSet,
     flatten, iod_for_sop_class, iods, module_by_section, replacement_sop_class,
@@ -145,7 +145,7 @@ fn every_storage_sop_class_of_the_registry_has_its_iod() {
     }
     let mut mapped = 0;
     let mut missing = Vec::new();
-    for entry in uid_entries().iter().filter(|e| e.kind == UidType::SopClass) {
+    for entry in uid_entries().iter().filter(|e| e.is_sop_class()) {
         let iod = iod_for_sop_class(entry.value);
         if entry.retired {
             assert!(iod.is_none(), "{}: retired, no IOD in 2026e", entry.name);
@@ -767,11 +767,7 @@ fn retired_storage_sop_classes_name_their_replacement() {
     // Every class that has a replacement is a retired SOP Class of PS3.6.
     for entry in uid_entries() {
         if replacement_sop_class(entry.value).is_some() {
-            assert!(
-                entry.kind == UidType::SopClass && entry.retired,
-                "{}",
-                entry.name
-            );
+            assert!(entry.is_sop_class() && entry.retired, "{}", entry.name);
         }
     }
 }

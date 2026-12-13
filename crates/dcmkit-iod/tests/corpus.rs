@@ -10,7 +10,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{UidType, tags, uid};
+use dcmkit_dictionary::{tags, uid};
 use dcmkit_iod::iod_for_sop_class;
 use dcmkit_object::{Dataset, trim_padding};
 use dcmkit_parser::{ReadOptions, read_file_recovering_from};
@@ -80,7 +80,7 @@ fn every_corpus_file_has_the_iod_of_its_sop_class() {
                 continue;
             }
         };
-        let registered = uid(&sop_class).filter(|e| e.kind == UidType::SopClass);
+        let registered = uid(&sop_class).filter(|e| e.is_sop_class());
         let iod = iod_for_sop_class(&sop_class);
         match (registered, iod) {
             (Some(entry), Some(_)) if !entry.retired => mapped += 1,
