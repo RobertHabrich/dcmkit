@@ -34,7 +34,7 @@
 //! ```
 //!
 //! ```
-//! use dcmkit_dictionary::{UidType, transfer_syntax, uid, uids};
+//! use dcmkit_dictionary::{UidType, sop_class, sop_classes, transfer_syntax, uid, uids};
 //!
 //! let ts = uid(uids::EXPLICIT_VR_LITTLE_ENDIAN).expect("registered");
 //! assert_eq!(ts.name, "Explicit VR Little Endian");
@@ -42,6 +42,13 @@
 //!
 //! assert!(uid("1.2.840.10008.1.2.2").is_some_and(|e| e.retired), "Explicit VR Big Endian");
 //! assert!(transfer_syntax(uids::CT_IMAGE_STORAGE).is_none(), "a SOP Class, not a transfer syntax");
+//!
+//! // `kind` is the UID Type column; the predicates follow its nesting (PS3.4 §3).
+//! let ct = sop_class(uids::CT_IMAGE_STORAGE).expect("a SOP Class");
+//! assert_eq!(ct.kind, UidType::ImageStorageSopClass);
+//! assert!(ct.is_sop_class() && ct.is_storage_sop_class() && ct.is_image_storage_sop_class());
+//! let storage = sop_classes().filter(|e| e.is_storage_sop_class());
+//! assert!(storage.count() > 200);
 //! ```
 
 pub mod cid;

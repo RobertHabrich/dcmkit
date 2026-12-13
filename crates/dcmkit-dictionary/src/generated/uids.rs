@@ -135,22 +135,10 @@ pub const SMPTEST211030PCM_DIGITAL_AUDIO: &str = "1.2.840.10008.1.2.7.3";
 /// `1.2.840.10008.1.2.6.2` XML Encoding (Retired) — Transfer Syntax. Retired.
 pub const XML_ENCODING: &str = "1.2.840.10008.1.2.6.2";
 
-// ---- SOP Class (312) ----
+// ---- SOP Class (100) ----
 
-/// `1.2.840.10008.5.1.4.1.1.88.71` Acquisition Context SR Storage — SOP Class.
-pub const ACQUISITION_CONTEXT_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.71";
-/// `1.2.840.10008.5.1.4.1.1.11.8` Advanced Blending Presentation State Storage — SOP Class.
-pub const ADVANCED_BLENDING_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.8";
-/// `1.2.840.10008.5.1.4.1.1.9.1.3` Ambulatory ECG Waveform Storage — SOP Class.
-pub const AMBULATORY_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.3";
-/// `1.2.840.10008.5.1.4.1.1.9.5.1` Arterial Pulse Waveform Storage — SOP Class.
-pub const ARTERIAL_PULSE_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.5.1";
-/// `1.2.840.10008.5.1.4.1.1.88.2` Audio SR Storage - Trial (Retired) — SOP Class. Retired.
-pub const AUDIO_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.2";
 /// `1.2.840.10008.10.3` Audio Waveform Real-Time Communication — SOP Class.
 pub const AUDIO_WAVEFORM_REAL_TIME_COMMUNICATION: &str = "1.2.840.10008.10.3";
-/// `1.2.840.10008.5.1.4.1.1.78.2` Autorefraction Measurements Storage — SOP Class.
-pub const AUTOREFRACTION_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.2";
 /// `1.2.840.10008.5.1.1.15` Basic Annotation Box SOP Class — SOP Class.
 pub const BASIC_ANNOTATION_BOX: &str = "1.2.840.10008.5.1.1.15";
 /// `1.2.840.10008.5.1.1.4.1` Basic Color Image Box SOP Class — SOP Class.
@@ -163,90 +151,30 @@ pub const BASIC_FILM_SESSION: &str = "1.2.840.10008.5.1.1.1";
 pub const BASIC_GRAYSCALE_IMAGE_BOX: &str = "1.2.840.10008.5.1.1.4";
 /// `1.2.840.10008.5.1.1.24.1` Basic Print Image Overlay Box SOP Class (Retired) — SOP Class. Retired.
 pub const BASIC_PRINT_IMAGE_OVERLAY_BOX: &str = "1.2.840.10008.5.1.1.24.1";
-/// `1.2.840.10008.5.1.4.1.1.131` Basic Structured Display Storage — SOP Class.
-pub const BASIC_STRUCTURED_DISPLAY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.131";
 /// `1.2.840.10008.1.9` Basic Study Content Notification SOP Class (Retired) — SOP Class. Retired.
 pub const BASIC_STUDY_CONTENT_NOTIFICATION: &str = "1.2.840.10008.1.9";
-/// `1.2.840.10008.5.1.4.1.1.88.11` Basic Text SR Storage — SOP Class.
-pub const BASIC_TEXT_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.11";
-/// `1.2.840.10008.5.1.4.1.1.9.4.1` Basic Voice Audio Waveform Storage — SOP Class.
-pub const BASIC_VOICE_AUDIO_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.4.1";
-/// `1.2.840.10008.5.1.4.1.1.11.4` Blending Softcopy Presentation State Storage — SOP Class.
-pub const BLENDING_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.4";
-/// `1.2.840.10008.5.1.4.1.1.9.8.1` Body Position Waveform Storage — SOP Class.
-pub const BODY_POSITION_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.8.1";
 /// `1.2.840.10008.5.1.4.37.2` Breast Imaging Relevant Patient Information Query — SOP Class.
 pub const BREAST_IMAGING_RELEVANT_PATIENT_INFORMATION_QUERY: &str = "1.2.840.10008.5.1.4.37.2";
-/// `1.2.840.10008.5.1.4.1.1.13.1.4` Breast Projection X-Ray Image Storage - For Presentation — SOP Class.
-pub const BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.13.1.4";
-/// `1.2.840.10008.5.1.4.1.1.13.1.5` Breast Projection X-Ray Image Storage - For Processing — SOP Class.
-pub const BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.13.1.5";
-/// `1.2.840.10008.5.1.4.1.1.13.1.3` Breast Tomosynthesis Image Storage — SOP Class.
-pub const BREAST_TOMOSYNTHESIS_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.13.1.3";
-/// `1.2.840.10008.5.1.4.1.1.9.3.1` Cardiac Electrophysiology Waveform Storage — SOP Class.
-pub const CARDIAC_ELECTROPHYSIOLOGY_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.3.1";
 /// `1.2.840.10008.5.1.4.37.3` Cardiac Relevant Patient Information Query — SOP Class.
 pub const CARDIAC_RELEVANT_PATIENT_INFORMATION_QUERY: &str = "1.2.840.10008.5.1.4.37.3";
-/// `1.2.840.10008.5.1.4.1.1.88.65` Chest CAD SR Storage — SOP Class.
-pub const CHEST_CADSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.65";
-/// `1.2.840.10008.5.1.4.1.1.88.69` Colon CAD SR Storage — SOP Class.
-pub const COLON_CADSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.69";
 /// `1.2.840.10008.5.1.4.39.2` Color Palette Query/Retrieve Information Model - FIND — SOP Class.
 pub const COLOR_PALETTE_QUERY_RETRIEVE_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.39.2";
 /// `1.2.840.10008.5.1.4.39.4` Color Palette Query/Retrieve Information Model - GET — SOP Class.
 pub const COLOR_PALETTE_QUERY_RETRIEVE_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.39.4";
 /// `1.2.840.10008.5.1.4.39.3` Color Palette Query/Retrieve Information Model - MOVE — SOP Class.
 pub const COLOR_PALETTE_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.39.3";
-/// `1.2.840.10008.5.1.4.39.1` Color Palette Storage — SOP Class.
-pub const COLOR_PALETTE_STORAGE: &str = "1.2.840.10008.5.1.4.39.1";
-/// `1.2.840.10008.5.1.4.1.1.11.2` Color Softcopy Presentation State Storage — SOP Class.
-pub const COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.2";
 /// `1.2.840.10008.5.1.4.1.2.5.3` Composite Instance Retrieve Without Bulk Data - GET — SOP Class.
 pub const COMPOSITE_INSTANCE_RETRIEVE_WITHOUT_BULK_DATA_GET: &str = "1.2.840.10008.5.1.4.1.2.5.3";
 /// `1.2.840.10008.5.1.4.1.2.4.3` Composite Instance Root Retrieve - GET — SOP Class.
 pub const COMPOSITE_INSTANCE_ROOT_RETRIEVE_GET: &str = "1.2.840.10008.5.1.4.1.2.4.3";
 /// `1.2.840.10008.5.1.4.1.2.4.2` Composite Instance Root Retrieve - MOVE — SOP Class.
 pub const COMPOSITE_INSTANCE_ROOT_RETRIEVE_MOVE: &str = "1.2.840.10008.5.1.4.1.2.4.2";
-/// `1.2.840.10008.5.1.4.1.1.11.7` Compositing Planar MPR Volumetric Presentation State Storage — SOP Class.
-pub const COMPOSITING_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.7";
-/// `1.2.840.10008.5.1.4.1.1.88.34` Comprehensive 3D SR Storage — SOP Class.
-pub const COMPREHENSIVE3DSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.34";
-/// `1.2.840.10008.5.1.4.1.1.88.33` Comprehensive SR Storage — SOP Class.
-pub const COMPREHENSIVE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.33";
-/// `1.2.840.10008.5.1.4.1.1.88.4` Comprehensive SR Storage - Trial (Retired) — SOP Class. Retired.
-pub const COMPREHENSIVE_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.4";
-/// `1.2.840.10008.5.1.4.1.1.1` Computed Radiography Image Storage — SOP Class.
-pub const COMPUTED_RADIOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.1";
-/// `1.2.840.10008.5.1.4.1.1.77.1.8` Confocal Microscopy Image Storage — SOP Class.
-pub const CONFOCAL_MICROSCOPY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.8";
-/// `1.2.840.10008.5.1.4.1.1.77.1.9` Confocal Microscopy Tiled Pyramidal Image Storage — SOP Class.
-pub const CONFOCAL_MICROSCOPY_TILED_PYRAMIDAL_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.9";
-/// `1.2.840.10008.5.1.4.1.1.90.1` Content Assessment Results Storage — SOP Class.
-pub const CONTENT_ASSESSMENT_RESULTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.90.1";
-/// `1.2.840.10008.5.1.4.1.1.82.1` Corneal Topography Map Storage — SOP Class.
-pub const CORNEAL_TOPOGRAPHY_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.82.1";
-/// `1.2.840.10008.5.1.4.1.1.200.1` CT Defined Procedure Protocol Storage — SOP Class.
-pub const CT_DEFINED_PROCEDURE_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.1";
-/// `1.2.840.10008.5.1.4.1.1.2` CT Image Storage — SOP Class.
-pub const CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2";
-/// `1.2.840.10008.5.1.4.1.1.2.3` CT Image Storage - For Processing — SOP Class.
-pub const CT_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.2.3";
-/// `1.2.840.10008.5.1.4.1.1.200.2` CT Performed Procedure Protocol Storage — SOP Class.
-pub const CT_PERFORMED_PROCEDURE_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.2";
-/// `1.2.840.10008.5.1.4.1.1.481.19` C-Arm Photon-Electron Radiation Record Storage — SOP Class.
-pub const C_ARM_PHOTON_ELECTRON_RADIATION_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.19";
-/// `1.2.840.10008.5.1.4.1.1.481.13` C-Arm Photon-Electron Radiation Storage — SOP Class.
-pub const C_ARM_PHOTON_ELECTRON_RADIATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.13";
 /// `1.2.840.10008.5.1.4.20.1` Defined Procedure Protocol Information Model - FIND — SOP Class.
 pub const DEFINED_PROCEDURE_PROTOCOL_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.20.1";
 /// `1.2.840.10008.5.1.4.20.3` Defined Procedure Protocol Information Model - GET — SOP Class.
 pub const DEFINED_PROCEDURE_PROTOCOL_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.20.3";
 /// `1.2.840.10008.5.1.4.20.2` Defined Procedure Protocol Information Model - MOVE — SOP Class.
 pub const DEFINED_PROCEDURE_PROTOCOL_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.20.2";
-/// `1.2.840.10008.5.1.4.1.1.66.3` Deformable Spatial Registration Storage — SOP Class.
-pub const DEFORMABLE_SPATIAL_REGISTRATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.3";
-/// `1.2.840.10008.5.1.4.1.1.77.1.7` Dermoscopic Photography Image Storage — SOP Class.
-pub const DERMOSCOPIC_PHOTOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.7";
 /// `1.2.840.10008.3.1.2.6.1` Detached Interpretation Management SOP Class (Retired) — SOP Class. Retired.
 pub const DETACHED_INTERPRETATION_MANAGEMENT: &str = "1.2.840.10008.3.1.2.6.1";
 /// `1.2.840.10008.3.1.2.1.1` Detached Patient Management SOP Class (Retired) — SOP Class. Retired.
@@ -257,86 +185,8 @@ pub const DETACHED_RESULTS_MANAGEMENT: &str = "1.2.840.10008.3.1.2.5.1";
 pub const DETACHED_STUDY_MANAGEMENT: &str = "1.2.840.10008.3.1.2.3.1";
 /// `1.2.840.10008.3.1.2.2.1` Detached Visit Management SOP Class (Retired) — SOP Class. Retired.
 pub const DETACHED_VISIT_MANAGEMENT: &str = "1.2.840.10008.3.1.2.2.1";
-/// `1.2.840.10008.5.1.4.1.1.88.3` Detail SR Storage - Trial (Retired) — SOP Class. Retired.
-pub const DETAIL_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.3";
-/// `1.2.840.10008.5.1.4.1.1.501.4` DICOS 2D AIT Storage — SOP Class.
-pub const DICOS2DAIT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.4";
-/// `1.2.840.10008.5.1.4.1.1.501.5` DICOS 3D AIT Storage — SOP Class.
-pub const DICOS3DAIT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.5";
-/// `1.2.840.10008.5.1.4.1.1.501.1` DICOS CT Image Storage — SOP Class.
-pub const DICOSCT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.1";
-/// `1.2.840.10008.5.1.4.1.1.501.2.1` DICOS Digital X-Ray Image Storage - For Presentation — SOP Class.
-pub const DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.501.2.1";
-/// `1.2.840.10008.5.1.4.1.1.501.2.2` DICOS Digital X-Ray Image Storage - For Processing — SOP Class.
-pub const DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.501.2.2";
-/// `1.2.840.10008.5.1.4.1.1.501.6` DICOS Quadrupole Resonance (QR) Storage — SOP Class.
-pub const DICOS_QUADRUPOLE_RESONANCE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.6";
-/// `1.2.840.10008.5.1.4.1.1.501.3` DICOS Threat Detection Report Storage — SOP Class.
-pub const DICOS_THREAT_DETECTION_REPORT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.3";
-/// `1.2.840.10008.5.1.4.1.1.1.3` Digital Intra-Oral X-Ray Image Storage - For Presentation — SOP Class.
-pub const DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.1.3";
-/// `1.2.840.10008.5.1.4.1.1.1.3.1` Digital Intra-Oral X-Ray Image Storage - For Processing — SOP Class.
-pub const DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.1.3.1";
-/// `1.2.840.10008.5.1.4.1.1.1.2` Digital Mammography X-Ray Image Storage - For Presentation — SOP Class.
-pub const DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.1.2";
-/// `1.2.840.10008.5.1.4.1.1.1.2.1` Digital Mammography X-Ray Image Storage - For Processing — SOP Class.
-pub const DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.1.2.1";
-/// `1.2.840.10008.5.1.4.1.1.1.1` Digital X-Ray Image Storage - For Presentation — SOP Class.
-pub const DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.1.1";
-/// `1.2.840.10008.5.1.4.1.1.1.1.1` Digital X-Ray Image Storage - For Processing — SOP Class.
-pub const DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.1.1.1";
 /// `1.2.840.10008.5.1.1.40` Display System SOP Class — SOP Class.
 pub const DISPLAY_SYSTEM: &str = "1.2.840.10008.5.1.1.40";
-/// `1.2.840.10008.5.1.4.1.1.601.1` Eddy Current Image Storage — SOP Class.
-pub const EDDY_CURRENT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.1";
-/// `1.2.840.10008.5.1.4.1.1.601.2` Eddy Current Multi-frame Image Storage — SOP Class.
-pub const EDDY_CURRENT_MULTI_FRAME_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.2";
-/// `1.2.840.10008.5.1.4.1.1.9.7.2` Electromyogram Waveform Storage — SOP Class.
-pub const ELECTROMYOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.2";
-/// `1.2.840.10008.5.1.4.1.1.9.7.3` Electrooculogram Waveform Storage — SOP Class.
-pub const ELECTROOCULOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.3";
-/// `1.2.840.10008.5.1.4.1.1.104.2` Encapsulated CDA Storage — SOP Class.
-pub const ENCAPSULATED_CDA_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.2";
-/// `1.2.840.10008.5.1.4.1.1.104.5` Encapsulated MTL Storage — SOP Class.
-pub const ENCAPSULATED_MTL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.5";
-/// `1.2.840.10008.5.1.4.1.1.104.4` Encapsulated OBJ Storage — SOP Class.
-pub const ENCAPSULATED_OBJ_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.4";
-/// `1.2.840.10008.5.1.4.1.1.104.1` Encapsulated PDF Storage — SOP Class.
-pub const ENCAPSULATED_PDF_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.1";
-/// `1.2.840.10008.5.1.4.1.1.104.3` Encapsulated STL Storage — SOP Class.
-pub const ENCAPSULATED_STL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.3";
-/// `1.2.840.10008.5.1.4.1.1.481.24` Enhanced Continuous RT Image Storage — SOP Class.
-pub const ENHANCED_CONTINUOUS_RT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.24";
-/// `1.2.840.10008.5.1.4.1.1.2.1` Enhanced CT Image Storage — SOP Class.
-pub const ENHANCED_CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2.1";
-/// `1.2.840.10008.5.1.4.1.1.2.4` Enhanced CT Image Storage - For Processing — SOP Class.
-pub const ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.2.4";
-/// `1.2.840.10008.5.1.4.1.1.4.3` Enhanced MR Color Image Storage — SOP Class.
-pub const ENHANCED_MR_COLOR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.3";
-/// `1.2.840.10008.5.1.4.1.1.4.1` Enhanced MR Image Storage — SOP Class.
-pub const ENHANCED_MR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.1";
-/// `1.2.840.10008.5.1.4.1.1.130` Enhanced PET Image Storage — SOP Class.
-pub const ENHANCED_PET_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.130";
-/// `1.2.840.10008.5.1.4.1.1.481.23` Enhanced RT Image Storage — SOP Class.
-pub const ENHANCED_RT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.23";
-/// `1.2.840.10008.5.1.4.1.1.88.22` Enhanced SR Storage — SOP Class.
-pub const ENHANCED_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.22";
-/// `1.2.840.10008.5.1.4.1.1.6.2` Enhanced US Volume Storage — SOP Class.
-pub const ENHANCED_US_VOLUME_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.6.2";
-/// `1.2.840.10008.5.1.4.1.1.12.1.1` Enhanced XA Image Storage — SOP Class.
-pub const ENHANCED_XA_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.1.1";
-/// `1.2.840.10008.5.1.4.1.1.12.2.1` Enhanced XRF Image Storage — SOP Class.
-pub const ENHANCED_XRF_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.2.1";
-/// `1.2.840.10008.5.1.4.1.1.88.76` Enhanced X-Ray Radiation Dose SR Storage — SOP Class.
-pub const ENHANCED_X_RAY_RADIATION_DOSE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.76";
-/// `1.2.840.10008.5.1.4.1.1.88.35` Extensible SR Storage — SOP Class.
-pub const EXTENSIBLE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.35";
-/// `1.2.840.10008.5.1.4.1.1.9.1.4` General 32-bit ECG Waveform Storage — SOP Class.
-pub const GENERAL32BIT_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.4";
-/// `1.2.840.10008.5.1.4.1.1.9.4.2` General Audio Waveform Storage — SOP Class.
-pub const GENERAL_AUDIO_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.4.2";
-/// `1.2.840.10008.5.1.4.1.1.9.1.2` General ECG Waveform Storage — SOP Class.
-pub const GENERAL_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.2";
 /// `1.2.840.10008.5.1.4.32.3` General Purpose Performed Procedure Step SOP Class (Retired) — SOP Class. Retired.
 pub const GENERAL_PURPOSE_PERFORMED_PROCEDURE_STEP: &str = "1.2.840.10008.5.1.4.32.3";
 /// `1.2.840.10008.5.1.4.32.2` General Purpose Scheduled Procedure Step SOP Class (Retired) — SOP Class. Retired.
@@ -351,56 +201,28 @@ pub const GENERIC_IMPLANT_TEMPLATE_INFORMATION_MODEL_FIND: &str = "1.2.840.10008
 pub const GENERIC_IMPLANT_TEMPLATE_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.43.4";
 /// `1.2.840.10008.5.1.4.43.3` Generic Implant Template Information Model - MOVE — SOP Class.
 pub const GENERIC_IMPLANT_TEMPLATE_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.43.3";
-/// `1.2.840.10008.5.1.4.43.1` Generic Implant Template Storage — SOP Class.
-pub const GENERIC_IMPLANT_TEMPLATE_STORAGE: &str = "1.2.840.10008.5.1.4.43.1";
-/// `1.2.840.10008.5.1.4.1.1.11.6` Grayscale Planar MPR Volumetric Presentation State Storage — SOP Class.
-pub const GRAYSCALE_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.6";
-/// `1.2.840.10008.5.1.4.1.1.11.1` Grayscale Softcopy Presentation State Storage — SOP Class.
-pub const GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.1";
 /// `1.2.840.10008.5.1.4.38.2` Hanging Protocol Information Model - FIND — SOP Class.
 pub const HANGING_PROTOCOL_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.38.2";
 /// `1.2.840.10008.5.1.4.38.4` Hanging Protocol Information Model - GET — SOP Class.
 pub const HANGING_PROTOCOL_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.38.4";
 /// `1.2.840.10008.5.1.4.38.3` Hanging Protocol Information Model - MOVE — SOP Class.
 pub const HANGING_PROTOCOL_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.38.3";
-/// `1.2.840.10008.5.1.4.38.1` Hanging Protocol Storage — SOP Class.
-pub const HANGING_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.38.1";
-/// `1.2.840.10008.5.1.1.30` Hardcopy Color Image Storage SOP Class (Retired) — SOP Class. Retired.
-pub const HARDCOPY_COLOR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.1.30";
-/// `1.2.840.10008.5.1.1.29` Hardcopy Grayscale Image Storage SOP Class (Retired) — SOP Class. Retired.
-pub const HARDCOPY_GRAYSCALE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.1.29";
-/// `1.2.840.10008.5.1.4.1.1.66.8` Height Map Segmentation Storage — SOP Class.
-pub const HEIGHT_MAP_SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.8";
-/// `1.2.840.10008.5.1.4.1.1.9.2.1` Hemodynamic Waveform Storage — SOP Class.
-pub const HEMODYNAMIC_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.2.1";
 /// `1.2.840.10008.5.1.1.24` Image Overlay Box SOP Class (Retired) — SOP Class. Retired.
 pub const IMAGE_OVERLAY_BOX: &str = "1.2.840.10008.5.1.1.24";
-/// `1.2.840.10008.5.1.4.1.1.88.70` Implantation Plan SR Storage — SOP Class.
-pub const IMPLANTATION_PLAN_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.70";
 /// `1.2.840.10008.5.1.4.44.2` Implant Assembly Template Information Model - FIND — SOP Class.
 pub const IMPLANT_ASSEMBLY_TEMPLATE_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.44.2";
 /// `1.2.840.10008.5.1.4.44.4` Implant Assembly Template Information Model - GET — SOP Class.
 pub const IMPLANT_ASSEMBLY_TEMPLATE_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.44.4";
 /// `1.2.840.10008.5.1.4.44.3` Implant Assembly Template Information Model - MOVE — SOP Class.
 pub const IMPLANT_ASSEMBLY_TEMPLATE_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.44.3";
-/// `1.2.840.10008.5.1.4.44.1` Implant Assembly Template Storage — SOP Class.
-pub const IMPLANT_ASSEMBLY_TEMPLATE_STORAGE: &str = "1.2.840.10008.5.1.4.44.1";
 /// `1.2.840.10008.5.1.4.45.2` Implant Template Group Information Model - FIND — SOP Class.
 pub const IMPLANT_TEMPLATE_GROUP_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.45.2";
 /// `1.2.840.10008.5.1.4.45.4` Implant Template Group Information Model - GET — SOP Class.
 pub const IMPLANT_TEMPLATE_GROUP_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.45.4";
 /// `1.2.840.10008.5.1.4.45.3` Implant Template Group Information Model - MOVE — SOP Class.
 pub const IMPLANT_TEMPLATE_GROUP_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.45.3";
-/// `1.2.840.10008.5.1.4.45.1` Implant Template Group Storage — SOP Class.
-pub const IMPLANT_TEMPLATE_GROUP_STORAGE: &str = "1.2.840.10008.5.1.4.45.1";
 /// `1.2.840.10008.5.1.4.33` Instance Availability Notification SOP Class — SOP Class.
 pub const INSTANCE_AVAILABILITY_NOTIFICATION: &str = "1.2.840.10008.5.1.4.33";
-/// `1.2.840.10008.5.1.4.1.1.78.8` Intraocular Lens Calculations Storage — SOP Class.
-pub const INTRAOCULAR_LENS_CALCULATIONS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.8";
-/// `1.2.840.10008.5.1.4.1.1.14.1` Intravascular Optical Coherence Tomography Image Storage - For Presentation — SOP Class.
-pub const INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.14.1";
-/// `1.2.840.10008.5.1.4.1.1.14.2` Intravascular Optical Coherence Tomography Image Storage - For Processing — SOP Class.
-pub const INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.14.2";
 /// `1.2.840.10008.5.1.4.1.1.201.5` Inventory Creation — SOP Class.
 pub const INVENTORY_CREATION: &str = "1.2.840.10008.5.1.4.1.1.201.5";
 /// `1.2.840.10008.5.1.4.1.1.201.2` Inventory - FIND — SOP Class.
@@ -409,34 +231,10 @@ pub const INVENTORY_FIND: &str = "1.2.840.10008.5.1.4.1.1.201.2";
 pub const INVENTORY_GET: &str = "1.2.840.10008.5.1.4.1.1.201.4";
 /// `1.2.840.10008.5.1.4.1.1.201.3` Inventory - MOVE — SOP Class.
 pub const INVENTORY_MOVE: &str = "1.2.840.10008.5.1.4.1.1.201.3";
-/// `1.2.840.10008.5.1.4.1.1.201.1` Inventory Storage — SOP Class.
-pub const INVENTORY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.201.1";
-/// `1.2.840.10008.5.1.4.1.1.78.3` Keratometry Measurements Storage — SOP Class.
-pub const KERATOMETRY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.3";
-/// `1.2.840.10008.5.1.4.1.1.88.59` Key Object Selection Document Storage — SOP Class.
-pub const KEY_OBJECT_SELECTION_DOCUMENT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.59";
-/// `1.2.840.10008.5.1.4.1.1.66.7` Label Map Segmentation Storage — SOP Class.
-pub const LABEL_MAP_SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.7";
-/// `1.2.840.10008.5.1.4.1.1.2.2` Legacy Converted Enhanced CT Image Storage — SOP Class.
-pub const LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2.2";
-/// `1.2.840.10008.5.1.4.1.1.2.5` Legacy Converted Enhanced CT Image Storage - For Processing — SOP Class.
-pub const LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.2.5";
-/// `1.2.840.10008.5.1.4.1.1.4.4` Legacy Converted Enhanced MR Image Storage — SOP Class.
-pub const LEGACY_CONVERTED_ENHANCED_MR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.4";
-/// `1.2.840.10008.5.1.4.1.1.128.1` Legacy Converted Enhanced PET Image Storage — SOP Class.
-pub const LEGACY_CONVERTED_ENHANCED_PET_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.128.1";
-/// `1.2.840.10008.5.1.4.1.1.78.1` Lensometry Measurements Storage — SOP Class.
-pub const LENSOMETRY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.1";
-/// `1.2.840.10008.5.1.4.1.1.79.1` Macular Grid Thickness and Volume Report Storage — SOP Class.
-pub const MACULAR_GRID_THICKNESS_AND_VOLUME_REPORT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.79.1";
-/// `1.2.840.10008.5.1.4.1.1.88.50` Mammography CAD SR Storage — SOP Class.
-pub const MAMMOGRAPHY_CADSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.50";
 /// `1.2.840.10008.5.1.1.33` Media Creation Management SOP Class UID — SOP Class.
 pub const MEDIA_CREATION_MANAGEMENT: &str = "1.2.840.10008.5.1.1.33";
 /// `1.2.840.10008.1.3.10` Media Storage Directory Storage — SOP Class.
 pub const MEDIA_STORAGE_DIRECTORY_STORAGE: &str = "1.2.840.10008.1.3.10";
-/// `1.2.840.10008.5.1.4.1.1.91.1` Microscopy Bulk Simple Annotations Storage — SOP Class.
-pub const MICROSCOPY_BULK_SIMPLE_ANNOTATIONS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.91.1";
 /// `1.2.840.10008.3.1.2.3.3` Modality Performed Procedure Step SOP Class — SOP Class.
 pub const MODALITY_PERFORMED_PROCEDURE_STEP: &str = "1.2.840.10008.3.1.2.3.3";
 /// `1.2.840.10008.3.1.2.3.5` Modality Performed Procedure Step Notification SOP Class — SOP Class.
@@ -445,46 +243,6 @@ pub const MODALITY_PERFORMED_PROCEDURE_STEP_NOTIFICATION: &str = "1.2.840.10008.
 pub const MODALITY_PERFORMED_PROCEDURE_STEP_RETRIEVE: &str = "1.2.840.10008.3.1.2.3.4";
 /// `1.2.840.10008.5.1.4.31` Modality Worklist Information Model - FIND — SOP Class.
 pub const MODALITY_WORKLIST_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.31";
-/// `1.2.840.10008.5.1.4.1.1.4` MR Image Storage — SOP Class.
-pub const MR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4";
-/// `1.2.840.10008.5.1.4.1.1.4.2` MR Spectroscopy Storage — SOP Class.
-pub const MR_SPECTROSCOPY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.2";
-/// `1.2.840.10008.5.1.4.1.1.9.6.2` Multi-channel Respiratory Waveform Storage — SOP Class.
-pub const MULTICHANNEL_RESPIRATORY_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.6.2";
-/// `1.2.840.10008.5.1.4.1.1.11.11` Multiple Volume Rendering Volumetric Presentation State Storage — SOP Class.
-pub const MULTIPLE_VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.11";
-/// `1.2.840.10008.5.1.4.1.1.7.2` Multi-frame Grayscale Byte Secondary Capture Image Storage — SOP Class.
-pub const MULTI_FRAME_GRAYSCALE_BYTE_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.2";
-/// `1.2.840.10008.5.1.4.1.1.7.3` Multi-frame Grayscale Word Secondary Capture Image Storage — SOP Class.
-pub const MULTI_FRAME_GRAYSCALE_WORD_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.3";
-/// `1.2.840.10008.5.1.4.1.1.7.1` Multi-frame Single Bit Secondary Capture Image Storage — SOP Class.
-pub const MULTI_FRAME_SINGLE_BIT_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.1";
-/// `1.2.840.10008.5.1.4.1.1.7.4` Multi-frame True Color Secondary Capture Image Storage — SOP Class.
-pub const MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.4";
-/// `1.2.840.10008.5.1.4.1.1.20` Nuclear Medicine Image Storage — SOP Class.
-pub const NUCLEAR_MEDICINE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.20";
-/// `1.2.840.10008.5.1.4.1.1.5` Nuclear Medicine Image Storage (Retired) — SOP Class. Retired.
-pub const NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED: &str = "1.2.840.10008.5.1.4.1.1.5";
-/// `1.2.840.10008.5.1.4.1.1.78.7` Ophthalmic Axial Measurements Storage — SOP Class.
-pub const OPHTHALMIC_AXIAL_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.7";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.8` Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Storage — SOP Class.
-pub const OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_BSCAN_VOLUME_ANALYSIS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.8";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.7` Ophthalmic Optical Coherence Tomography En Face Image Storage — SOP Class.
-pub const OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_EN_FACE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.7";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.2` Ophthalmic Photography 16 Bit Image Storage — SOP Class.
-pub const OPHTHALMIC_PHOTOGRAPHY16_BIT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.2";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.1` Ophthalmic Photography 8 Bit Image Storage — SOP Class.
-pub const OPHTHALMIC_PHOTOGRAPHY8_BIT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.1";
-/// `1.2.840.10008.5.1.4.1.1.81.1` Ophthalmic Thickness Map Storage — SOP Class.
-pub const OPHTHALMIC_THICKNESS_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.81.1";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.4` Ophthalmic Tomography Image Storage — SOP Class.
-pub const OPHTHALMIC_TOMOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.4";
-/// `1.2.840.10008.5.1.4.1.1.80.1` Ophthalmic Visual Field Static Perimetry Measurements Storage — SOP Class.
-pub const OPHTHALMIC_VISUAL_FIELD_STATIC_PERIMETRY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.80.1";
-/// `1.2.840.10008.5.1.4.1.1.30` Parametric Map Storage — SOP Class.
-pub const PARAMETRIC_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.30";
-/// `1.2.840.10008.5.1.4.1.1.88.73` Patient Radiation Dose SR Storage — SOP Class.
-pub const PATIENT_RADIATION_DOSE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.73";
 /// `1.2.840.10008.5.1.4.1.2.1.1` Patient Root Query/Retrieve Information Model - FIND — SOP Class.
 pub const PATIENT_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.1.2.1.1";
 /// `1.2.840.10008.5.1.4.1.2.1.3` Patient Root Query/Retrieve Information Model - GET — SOP Class.
@@ -497,14 +255,6 @@ pub const PATIENT_STUDY_ONLY_QUERY_RETRIEVE_INFORMATION_MODEL_FIND: &str = "1.2.
 pub const PATIENT_STUDY_ONLY_QUERY_RETRIEVE_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.1.2.3.3";
 /// `1.2.840.10008.5.1.4.1.2.3.2` Patient/Study Only Query/Retrieve Information Model - MOVE (Retired) — SOP Class. Retired.
 pub const PATIENT_STUDY_ONLY_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.1.2.3.2";
-/// `1.2.840.10008.5.1.4.1.1.88.75` Performed Imaging Agent Administration SR Storage — SOP Class.
-pub const PERFORMED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.75";
-/// `1.2.840.10008.5.1.4.1.1.6.3` Photoacoustic Image Storage — SOP Class.
-pub const PHOTOACOUSTIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.6.3";
-/// `1.2.840.10008.5.1.4.1.1.88.74` Planned Imaging Agent Administration SR Storage — SOP Class.
-pub const PLANNED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.74";
-/// `1.2.840.10008.5.1.4.1.1.128` Positron Emission Tomography Image Storage — SOP Class.
-pub const POSITRON_EMISSION_TOMOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.128";
 /// `1.2.840.10008.5.1.1.23` Presentation LUT SOP Class — SOP Class.
 pub const PRESENTATION_LUT: &str = "1.2.840.10008.5.1.1.23";
 /// `1.2.840.10008.5.1.1.16` Printer SOP Class — SOP Class.
@@ -517,8 +267,6 @@ pub const PRINT_JOB: &str = "1.2.840.10008.5.1.1.14";
 pub const PRINT_QUEUE_MANAGEMENT: &str = "1.2.840.10008.5.1.1.26";
 /// `1.2.840.10008.1.40` Procedural Event Logging SOP Class — SOP Class.
 pub const PROCEDURAL_EVENT_LOGGING: &str = "1.2.840.10008.1.40";
-/// `1.2.840.10008.5.1.4.1.1.88.40` Procedure Log Storage — SOP Class.
-pub const PROCEDURE_LOG_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.40";
 /// `1.2.840.10008.5.1.4.41` Product Characteristics Query SOP Class — SOP Class.
 pub const PRODUCT_CHARACTERISTICS_QUERY: &str = "1.2.840.10008.5.1.4.41";
 /// `1.2.840.10008.5.1.4.1.1.200.4` Protocol Approval Information Model - FIND — SOP Class.
@@ -527,108 +275,24 @@ pub const PROTOCOL_APPROVAL_INFORMATION_MODEL_FIND: &str = "1.2.840.10008.5.1.4.
 pub const PROTOCOL_APPROVAL_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.1.1.200.6";
 /// `1.2.840.10008.5.1.4.1.1.200.5` Protocol Approval Information Model - MOVE — SOP Class.
 pub const PROTOCOL_APPROVAL_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.1.1.200.5";
-/// `1.2.840.10008.5.1.4.1.1.200.3` Protocol Approval Storage — SOP Class.
-pub const PROTOCOL_APPROVAL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.3";
-/// `1.2.840.10008.5.1.4.1.1.11.3` Pseudo-Color Softcopy Presentation State Storage — SOP Class.
-pub const PSEUDO_COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.3";
 /// `1.2.840.10008.5.1.1.31` Pull Print Request SOP Class (Retired) — SOP Class. Retired.
 pub const PULL_PRINT_REQUEST: &str = "1.2.840.10008.5.1.1.31";
-/// `1.2.840.10008.5.1.4.1.1.88.68` Radiopharmaceutical Radiation Dose SR Storage — SOP Class.
-pub const RADIOPHARMACEUTICAL_RADIATION_DOSE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.68";
-/// `1.2.840.10008.5.1.4.1.1.66` Raw Data Storage — SOP Class.
-pub const RAW_DATA_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66";
-/// `1.2.840.10008.5.1.4.1.1.67` Real World Value Mapping Storage — SOP Class.
-pub const REAL_WORLD_VALUE_MAPPING_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.67";
 /// `1.2.840.10008.5.1.1.4.2` Referenced Image Box SOP Class (Retired) — SOP Class. Retired.
 pub const REFERENCED_IMAGE_BOX: &str = "1.2.840.10008.5.1.1.4.2";
 /// `1.2.840.10008.10.4` Rendition Selection Document Real-Time Communication — SOP Class.
 pub const RENDITION_SELECTION_DOCUMENT_REAL_TIME_COMMUNICATION: &str = "1.2.840.10008.10.4";
 /// `1.2.840.10008.5.1.4.1.1.201.6` Repository Query — SOP Class.
 pub const REPOSITORY_QUERY: &str = "1.2.840.10008.5.1.4.1.1.201.6";
-/// `1.2.840.10008.5.1.4.1.1.9.6.1` Respiratory Waveform Storage — SOP Class.
-pub const RESPIRATORY_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.6.1";
-/// `1.2.840.10008.5.1.4.1.1.481.15` Robotic-Arm Radiation Storage — SOP Class.
-pub const ROBOTIC_ARM_RADIATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.15";
-/// `1.2.840.10008.5.1.4.1.1.481.20` Robotic Radiation Record Storage — SOP Class.
-pub const ROBOTIC_RADIATION_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.20";
-/// `1.2.840.10008.5.1.4.1.1.9.7.1` Routine Scalp Electroencephalogram Waveform Storage — SOP Class.
-pub const ROUTINE_SCALP_ELECTROENCEPHALOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.1";
-/// `1.2.840.10008.5.1.4.34.7` RT Beams Delivery Instruction Storage — SOP Class.
-pub const RT_BEAMS_DELIVERY_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.34.7";
 /// `1.2.840.10008.5.1.4.34.1` RT Beams Delivery Instruction Storage - Trial (Retired) — SOP Class. Retired.
 pub const RT_BEAMS_DELIVERY_INSTRUCTION_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.34.1";
-/// `1.2.840.10008.5.1.4.1.1.481.4` RT Beams Treatment Record Storage — SOP Class.
-pub const RT_BEAMS_TREATMENT_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.4";
-/// `1.2.840.10008.5.1.4.34.10` RT Brachy Application Setup Delivery Instruction Storage — SOP Class.
-pub const RT_BRACHY_APPLICATION_SETUP_DELIVERY_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.34.10";
-/// `1.2.840.10008.5.1.4.1.1.481.6` RT Brachy Treatment Record Storage — SOP Class.
-pub const RT_BRACHY_TREATMENT_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.6";
 /// `1.2.840.10008.5.1.4.34.8` RT Conventional Machine Verification — SOP Class.
 pub const RT_CONVENTIONAL_MACHINE_VERIFICATION: &str = "1.2.840.10008.5.1.4.34.8";
 /// `1.2.840.10008.5.1.4.34.2` RT Conventional Machine Verification - Trial (Retired) — SOP Class. Retired.
 pub const RT_CONVENTIONAL_MACHINE_VERIFICATION_TRIAL: &str = "1.2.840.10008.5.1.4.34.2";
-/// `1.2.840.10008.5.1.4.1.1.481.2` RT Dose Storage — SOP Class.
-pub const RT_DOSE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.2";
-/// `1.2.840.10008.5.1.4.1.1.481.1` RT Image Storage — SOP Class.
-pub const RT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.1";
-/// `1.2.840.10008.5.1.4.1.1.481.9` RT Ion Beams Treatment Record Storage — SOP Class.
-pub const RT_ION_BEAMS_TREATMENT_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.9";
 /// `1.2.840.10008.5.1.4.34.9` RT Ion Machine Verification — SOP Class.
 pub const RT_ION_MACHINE_VERIFICATION: &str = "1.2.840.10008.5.1.4.34.9";
 /// `1.2.840.10008.5.1.4.34.3` RT Ion Machine Verification - Trial (Retired) — SOP Class. Retired.
 pub const RT_ION_MACHINE_VERIFICATION_TRIAL: &str = "1.2.840.10008.5.1.4.34.3";
-/// `1.2.840.10008.5.1.4.1.1.481.8` RT Ion Plan Storage — SOP Class.
-pub const RT_ION_PLAN_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.8";
-/// `1.2.840.10008.5.1.4.1.1.481.25` RT Patient Position Acquisition Instruction Storage — SOP Class.
-pub const RT_PATIENT_POSITION_ACQUISITION_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.25";
-/// `1.2.840.10008.5.1.4.1.1.481.10` RT Physician Intent Storage — SOP Class.
-pub const RT_PHYSICIAN_INTENT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.10";
-/// `1.2.840.10008.5.1.4.1.1.481.5` RT Plan Storage — SOP Class.
-pub const RT_PLAN_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.5";
-/// `1.2.840.10008.5.1.4.1.1.481.16` RT Radiation Record Set Storage — SOP Class.
-pub const RT_RADIATION_RECORD_SET_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.16";
-/// `1.2.840.10008.5.1.4.1.1.481.17` RT Radiation Salvage Record Storage — SOP Class.
-pub const RT_RADIATION_SALVAGE_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.17";
-/// `1.2.840.10008.5.1.4.1.1.481.21` RT Radiation Set Delivery Instruction Storage — SOP Class.
-pub const RT_RADIATION_SET_DELIVERY_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.21";
-/// `1.2.840.10008.5.1.4.1.1.481.12` RT Radiation Set Storage — SOP Class.
-pub const RT_RADIATION_SET_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.12";
-/// `1.2.840.10008.5.1.4.1.1.481.11` RT Segment Annotation Storage — SOP Class.
-pub const RT_SEGMENT_ANNOTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.11";
-/// `1.2.840.10008.5.1.4.1.1.481.3` RT Structure Set Storage — SOP Class.
-pub const RT_STRUCTURE_SET_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.3";
-/// `1.2.840.10008.5.1.4.1.1.481.22` RT Treatment Preparation Storage — SOP Class.
-pub const RT_TREATMENT_PREPARATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.22";
-/// `1.2.840.10008.5.1.4.1.1.481.7` RT Treatment Summary Record Storage — SOP Class.
-pub const RT_TREATMENT_SUMMARY_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.7";
-/// `1.2.840.10008.5.1.4.1.1.7` Secondary Capture Image Storage — SOP Class.
-pub const SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7";
-/// `1.2.840.10008.5.1.4.1.1.66.4` Segmentation Storage — SOP Class.
-pub const SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.4";
-/// `1.2.840.10008.5.1.4.1.1.11.10` Segmented Volume Rendering Volumetric Presentation State Storage — SOP Class.
-pub const SEGMENTED_VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.10";
-/// `1.2.840.10008.5.1.4.1.1.88.72` Simplified Adult Echo SR Storage — SOP Class.
-pub const SIMPLIFIED_ADULT_ECHO_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.72";
-/// `1.2.840.10008.5.1.4.1.1.9.7.4` Sleep Electroencephalogram Waveform Storage — SOP Class.
-pub const SLEEP_ELECTROENCEPHALOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.4";
-/// `1.2.840.10008.5.1.4.1.1.66.2` Spatial Fiducials Storage — SOP Class.
-pub const SPATIAL_FIDUCIALS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.2";
-/// `1.2.840.10008.5.1.4.1.1.66.1` Spatial Registration Storage — SOP Class.
-pub const SPATIAL_REGISTRATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.1";
-/// `1.2.840.10008.5.1.4.1.1.78.6` Spectacle Prescription Report Storage — SOP Class.
-pub const SPECTACLE_PRESCRIPTION_REPORT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.6";
-/// `1.2.840.10008.5.1.4.1.1.9` Standalone Curve Storage (Retired) — SOP Class. Retired.
-pub const STANDALONE_CURVE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9";
-/// `1.2.840.10008.5.1.4.1.1.10` Standalone Modality LUT Storage (Retired) — SOP Class. Retired.
-pub const STANDALONE_MODALITY_LUT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.10";
-/// `1.2.840.10008.5.1.4.1.1.8` Standalone Overlay Storage (Retired) — SOP Class. Retired.
-pub const STANDALONE_OVERLAY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.8";
-/// `1.2.840.10008.5.1.4.1.1.129` Standalone PET Curve Storage (Retired) — SOP Class. Retired.
-pub const STANDALONE_PET_CURVE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.129";
-/// `1.2.840.10008.5.1.4.1.1.11` Standalone VOI LUT Storage (Retired) — SOP Class. Retired.
-pub const STANDALONE_VOILUT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.3` Stereometric Relationship Storage — SOP Class.
-pub const STEREOMETRIC_RELATIONSHIP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.3";
 /// `1.2.840.10008.1.20.2` Storage Commitment Pull Model SOP Class (Retired) — SOP Class. Retired.
 pub const STORAGE_COMMITMENT_PULL_MODEL: &str = "1.2.840.10008.1.20.2";
 /// `1.2.840.10008.1.20.1` Storage Commitment Push Model SOP Class — SOP Class.
@@ -643,42 +307,10 @@ pub const STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_FIND: &str = "1.2.840.1000
 pub const STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_GET: &str = "1.2.840.10008.5.1.4.1.2.2.3";
 /// `1.2.840.10008.5.1.4.1.2.2.2` Study Root Query/Retrieve Information Model - MOVE — SOP Class.
 pub const STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE: &str = "1.2.840.10008.5.1.4.1.2.2.2";
-/// `1.2.840.10008.5.1.4.1.1.78.4` Subjective Refraction Measurements Storage — SOP Class.
-pub const SUBJECTIVE_REFRACTION_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.4";
 /// `1.2.840.10008.1.42` Substance Administration Logging SOP Class — SOP Class.
 pub const SUBSTANCE_ADMINISTRATION_LOGGING: &str = "1.2.840.10008.1.42";
 /// `1.2.840.10008.5.1.4.42` Substance Approval Query SOP Class — SOP Class.
 pub const SUBSTANCE_APPROVAL_QUERY: &str = "1.2.840.10008.5.1.4.42";
-/// `1.2.840.10008.5.1.4.1.1.68.1` Surface Scan Mesh Storage — SOP Class.
-pub const SURFACE_SCAN_MESH_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.68.1";
-/// `1.2.840.10008.5.1.4.1.1.68.2` Surface Scan Point Cloud Storage — SOP Class.
-pub const SURFACE_SCAN_POINT_CLOUD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.68.2";
-/// `1.2.840.10008.5.1.4.1.1.66.5` Surface Segmentation Storage — SOP Class.
-pub const SURFACE_SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.5";
-/// `1.2.840.10008.5.1.4.1.1.88.1` Text SR Storage - Trial (Retired) — SOP Class. Retired.
-pub const TEXT_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.1";
-/// `1.2.840.10008.5.1.4.1.1.601.3` Thermography Image Storage — SOP Class.
-pub const THERMOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.3";
-/// `1.2.840.10008.5.1.4.1.1.601.4` Thermography Multi-frame Image Storage — SOP Class.
-pub const THERMOGRAPHY_MULTI_FRAME_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.4";
-/// `1.2.840.10008.5.1.4.1.1.481.18` Tomotherapeutic Radiation Record Storage — SOP Class.
-pub const TOMOTHERAPEUTIC_RADIATION_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.18";
-/// `1.2.840.10008.5.1.4.1.1.481.14` Tomotherapeutic Radiation Storage — SOP Class.
-pub const TOMOTHERAPEUTIC_RADIATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.14";
-/// `1.2.840.10008.5.1.4.1.1.66.6` Tractography Results Storage — SOP Class.
-pub const TRACTOGRAPHY_RESULTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.6";
-/// `1.2.840.10008.5.1.4.1.1.9.1.1` 12-lead ECG Waveform Storage — SOP Class.
-pub const TWELVE_LEAD_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.1";
-/// `1.2.840.10008.5.1.4.1.1.6.1` Ultrasound Image Storage — SOP Class.
-pub const ULTRASOUND_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.6.1";
-/// `1.2.840.10008.5.1.4.1.1.6` Ultrasound Image Storage (Retired) — SOP Class. Retired.
-pub const ULTRASOUND_IMAGE_STORAGE_RETIRED: &str = "1.2.840.10008.5.1.4.1.1.6";
-/// `1.2.840.10008.5.1.4.1.1.3.1` Ultrasound Multi-frame Image Storage — SOP Class.
-pub const ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.3.1";
-/// `1.2.840.10008.5.1.4.1.1.3` Ultrasound Multi-frame Image Storage (Retired) — SOP Class. Retired.
-pub const ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE_RETIRED: &str = "1.2.840.10008.5.1.4.1.1.3";
-/// `1.2.840.10008.5.1.4.1.1.601.5` Ultrasound Waveform Storage — SOP Class.
-pub const ULTRASOUND_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.5";
 /// `1.2.840.10008.5.1.4.34.6.4` Unified Procedure Step - Event SOP Class — SOP Class.
 pub const UNIFIED_PROCEDURE_STEP_EVENT: &str = "1.2.840.10008.5.1.4.34.6.4";
 /// `1.2.840.10008.5.1.4.34.4.4` Unified Procedure Step - Event SOP Class - Trial (Retired) — SOP Class. Retired.
@@ -697,69 +329,443 @@ pub const UNIFIED_PROCEDURE_STEP_QUERY: &str = "1.2.840.10008.5.1.4.34.6.5";
 pub const UNIFIED_PROCEDURE_STEP_WATCH: &str = "1.2.840.10008.5.1.4.34.6.2";
 /// `1.2.840.10008.5.1.4.34.4.2` Unified Procedure Step - Watch SOP Class - Trial (Retired) — SOP Class. Retired.
 pub const UNIFIED_PROCEDURE_STEP_WATCH_TRIAL: &str = "1.2.840.10008.5.1.4.34.4.2";
-/// `1.2.840.10008.5.1.4.1.1.11.12` Variable Modality LUT Softcopy Presentation State Storage — SOP Class.
-pub const VARIABLE_MODALITY_LUT_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.12";
 /// `1.2.840.10008.1.1` Verification SOP Class — SOP Class.
 pub const VERIFICATION: &str = "1.2.840.10008.1.1";
 /// `1.2.840.10008.10.1` Video Endoscopic Image Real-Time Communication — SOP Class.
 pub const VIDEO_ENDOSCOPIC_IMAGE_REAL_TIME_COMMUNICATION: &str = "1.2.840.10008.10.1";
-/// `1.2.840.10008.5.1.4.1.1.77.1.1.1` Video Endoscopic Image Storage — SOP Class.
-pub const VIDEO_ENDOSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.1.1";
-/// `1.2.840.10008.5.1.4.1.1.77.1.2.1` Video Microscopic Image Storage — SOP Class.
-pub const VIDEO_MICROSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.2.1";
 /// `1.2.840.10008.10.2` Video Photographic Image Real-Time Communication — SOP Class.
 pub const VIDEO_PHOTOGRAPHIC_IMAGE_REAL_TIME_COMMUNICATION: &str = "1.2.840.10008.10.2";
-/// `1.2.840.10008.5.1.4.1.1.77.1.4.1` Video Photographic Image Storage — SOP Class.
-pub const VIDEO_PHOTOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.4.1";
-/// `1.2.840.10008.5.1.4.1.1.78.5` Visual Acuity Measurements Storage — SOP Class.
-pub const VISUAL_ACUITY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.5";
-/// `1.2.840.10008.5.1.4.1.1.77.1.1` VL Endoscopic Image Storage — SOP Class.
-pub const VL_ENDOSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.1";
-/// `1.2.840.10008.5.1.4.1.1.77.1` VL Image Storage - Trial (Retired) — SOP Class. Retired.
-pub const VL_IMAGE_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.77.1";
-/// `1.2.840.10008.5.1.4.1.1.77.1.2` VL Microscopic Image Storage — SOP Class.
-pub const VL_MICROSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.2";
-/// `1.2.840.10008.5.1.4.1.1.77.2` VL Multi-frame Image Storage - Trial (Retired) — SOP Class. Retired.
-pub const VL_MULTI_FRAME_IMAGE_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.77.2";
-/// `1.2.840.10008.5.1.4.1.1.77.1.4` VL Photographic Image Storage — SOP Class.
-pub const VL_PHOTOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.4";
-/// `1.2.840.10008.5.1.4.1.1.77.1.3` VL Slide-Coordinates Microscopic Image Storage — SOP Class.
-pub const VL_SLIDE_COORDINATES_MICROSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.3";
-/// `1.2.840.10008.5.1.4.1.1.77.1.6` VL Whole Slide Microscopy Image Storage — SOP Class.
-pub const VL_WHOLE_SLIDE_MICROSCOPY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.6";
 /// `1.2.840.10008.5.1.1.22` VOI LUT Box SOP Class — SOP Class.
 pub const VOILUT_BOX: &str = "1.2.840.10008.5.1.1.22";
-/// `1.2.840.10008.5.1.4.1.1.11.9` Volume Rendering Volumetric Presentation State Storage — SOP Class.
+
+// ---- Storage SOP Class (124) ----
+
+/// `1.2.840.10008.5.1.4.1.1.88.71` Acquisition Context SR Storage — Storage SOP Class.
+pub const ACQUISITION_CONTEXT_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.71";
+/// `1.2.840.10008.5.1.4.1.1.11.8` Advanced Blending Presentation State Storage — Storage SOP Class.
+pub const ADVANCED_BLENDING_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.8";
+/// `1.2.840.10008.5.1.4.1.1.9.1.3` Ambulatory ECG Waveform Storage — Storage SOP Class.
+pub const AMBULATORY_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.3";
+/// `1.2.840.10008.5.1.4.1.1.9.5.1` Arterial Pulse Waveform Storage — Storage SOP Class.
+pub const ARTERIAL_PULSE_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.5.1";
+/// `1.2.840.10008.5.1.4.1.1.88.2` Audio SR Storage - Trial (Retired) — Storage SOP Class. Retired.
+pub const AUDIO_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.2";
+/// `1.2.840.10008.5.1.4.1.1.78.2` Autorefraction Measurements Storage — Storage SOP Class.
+pub const AUTOREFRACTION_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.2";
+/// `1.2.840.10008.5.1.4.1.1.131` Basic Structured Display Storage — Storage SOP Class.
+pub const BASIC_STRUCTURED_DISPLAY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.131";
+/// `1.2.840.10008.5.1.4.1.1.88.11` Basic Text SR Storage — Storage SOP Class.
+pub const BASIC_TEXT_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.11";
+/// `1.2.840.10008.5.1.4.1.1.9.4.1` Basic Voice Audio Waveform Storage — Storage SOP Class.
+pub const BASIC_VOICE_AUDIO_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.4.1";
+/// `1.2.840.10008.5.1.4.1.1.11.4` Blending Softcopy Presentation State Storage — Storage SOP Class.
+pub const BLENDING_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.4";
+/// `1.2.840.10008.5.1.4.1.1.9.8.1` Body Position Waveform Storage — Storage SOP Class.
+pub const BODY_POSITION_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.8.1";
+/// `1.2.840.10008.5.1.4.1.1.9.3.1` Cardiac Electrophysiology Waveform Storage — Storage SOP Class.
+pub const CARDIAC_ELECTROPHYSIOLOGY_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.3.1";
+/// `1.2.840.10008.5.1.4.1.1.88.65` Chest CAD SR Storage — Storage SOP Class.
+pub const CHEST_CADSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.65";
+/// `1.2.840.10008.5.1.4.1.1.88.69` Colon CAD SR Storage — Storage SOP Class.
+pub const COLON_CADSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.69";
+/// `1.2.840.10008.5.1.4.39.1` Color Palette Storage — Storage SOP Class.
+pub const COLOR_PALETTE_STORAGE: &str = "1.2.840.10008.5.1.4.39.1";
+/// `1.2.840.10008.5.1.4.1.1.11.2` Color Softcopy Presentation State Storage — Storage SOP Class.
+pub const COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.2";
+/// `1.2.840.10008.5.1.4.1.1.11.7` Compositing Planar MPR Volumetric Presentation State Storage — Storage SOP Class.
+pub const COMPOSITING_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.7";
+/// `1.2.840.10008.5.1.4.1.1.88.34` Comprehensive 3D SR Storage — Storage SOP Class.
+pub const COMPREHENSIVE3DSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.34";
+/// `1.2.840.10008.5.1.4.1.1.88.33` Comprehensive SR Storage — Storage SOP Class.
+pub const COMPREHENSIVE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.33";
+/// `1.2.840.10008.5.1.4.1.1.88.4` Comprehensive SR Storage - Trial (Retired) — Storage SOP Class. Retired.
+pub const COMPREHENSIVE_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.4";
+/// `1.2.840.10008.5.1.4.1.1.90.1` Content Assessment Results Storage — Storage SOP Class.
+pub const CONTENT_ASSESSMENT_RESULTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.90.1";
+/// `1.2.840.10008.5.1.4.1.1.200.1` CT Defined Procedure Protocol Storage — Storage SOP Class.
+pub const CT_DEFINED_PROCEDURE_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.1";
+/// `1.2.840.10008.5.1.4.1.1.200.2` CT Performed Procedure Protocol Storage — Storage SOP Class.
+pub const CT_PERFORMED_PROCEDURE_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.2";
+/// `1.2.840.10008.5.1.4.1.1.481.19` C-Arm Photon-Electron Radiation Record Storage — Storage SOP Class.
+pub const C_ARM_PHOTON_ELECTRON_RADIATION_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.19";
+/// `1.2.840.10008.5.1.4.1.1.481.13` C-Arm Photon-Electron Radiation Storage — Storage SOP Class.
+pub const C_ARM_PHOTON_ELECTRON_RADIATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.13";
+/// `1.2.840.10008.5.1.4.1.1.66.3` Deformable Spatial Registration Storage — Storage SOP Class.
+pub const DEFORMABLE_SPATIAL_REGISTRATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.3";
+/// `1.2.840.10008.5.1.4.1.1.88.3` Detail SR Storage - Trial (Retired) — Storage SOP Class. Retired.
+pub const DETAIL_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.3";
+/// `1.2.840.10008.5.1.4.1.1.501.3` DICOS Threat Detection Report Storage — Storage SOP Class.
+pub const DICOS_THREAT_DETECTION_REPORT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.3";
+/// `1.2.840.10008.5.1.4.1.1.9.7.2` Electromyogram Waveform Storage — Storage SOP Class.
+pub const ELECTROMYOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.2";
+/// `1.2.840.10008.5.1.4.1.1.9.7.3` Electrooculogram Waveform Storage — Storage SOP Class.
+pub const ELECTROOCULOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.3";
+/// `1.2.840.10008.5.1.4.1.1.104.2` Encapsulated CDA Storage — Storage SOP Class.
+pub const ENCAPSULATED_CDA_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.2";
+/// `1.2.840.10008.5.1.4.1.1.104.5` Encapsulated MTL Storage — Storage SOP Class.
+pub const ENCAPSULATED_MTL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.5";
+/// `1.2.840.10008.5.1.4.1.1.104.4` Encapsulated OBJ Storage — Storage SOP Class.
+pub const ENCAPSULATED_OBJ_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.4";
+/// `1.2.840.10008.5.1.4.1.1.104.1` Encapsulated PDF Storage — Storage SOP Class.
+pub const ENCAPSULATED_PDF_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.1";
+/// `1.2.840.10008.5.1.4.1.1.104.3` Encapsulated STL Storage — Storage SOP Class.
+pub const ENCAPSULATED_STL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.104.3";
+/// `1.2.840.10008.5.1.4.1.1.88.22` Enhanced SR Storage — Storage SOP Class.
+pub const ENHANCED_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.22";
+/// `1.2.840.10008.5.1.4.1.1.88.76` Enhanced X-Ray Radiation Dose SR Storage — Storage SOP Class.
+pub const ENHANCED_X_RAY_RADIATION_DOSE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.76";
+/// `1.2.840.10008.5.1.4.1.1.88.35` Extensible SR Storage — Storage SOP Class.
+pub const EXTENSIBLE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.35";
+/// `1.2.840.10008.5.1.4.1.1.9.1.4` General 32-bit ECG Waveform Storage — Storage SOP Class.
+pub const GENERAL32BIT_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.4";
+/// `1.2.840.10008.5.1.4.1.1.9.4.2` General Audio Waveform Storage — Storage SOP Class.
+pub const GENERAL_AUDIO_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.4.2";
+/// `1.2.840.10008.5.1.4.1.1.9.1.2` General ECG Waveform Storage — Storage SOP Class.
+pub const GENERAL_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.2";
+/// `1.2.840.10008.5.1.4.43.1` Generic Implant Template Storage — Storage SOP Class.
+pub const GENERIC_IMPLANT_TEMPLATE_STORAGE: &str = "1.2.840.10008.5.1.4.43.1";
+/// `1.2.840.10008.5.1.4.1.1.11.6` Grayscale Planar MPR Volumetric Presentation State Storage — Storage SOP Class.
+pub const GRAYSCALE_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.6";
+/// `1.2.840.10008.5.1.4.1.1.11.1` Grayscale Softcopy Presentation State Storage — Storage SOP Class.
+pub const GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.1";
+/// `1.2.840.10008.5.1.4.38.1` Hanging Protocol Storage — Storage SOP Class.
+pub const HANGING_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.38.1";
+/// `1.2.840.10008.5.1.4.1.1.9.2.1` Hemodynamic Waveform Storage — Storage SOP Class.
+pub const HEMODYNAMIC_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.2.1";
+/// `1.2.840.10008.5.1.4.1.1.88.70` Implantation Plan SR Storage — Storage SOP Class.
+pub const IMPLANTATION_PLAN_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.70";
+/// `1.2.840.10008.5.1.4.44.1` Implant Assembly Template Storage — Storage SOP Class.
+pub const IMPLANT_ASSEMBLY_TEMPLATE_STORAGE: &str = "1.2.840.10008.5.1.4.44.1";
+/// `1.2.840.10008.5.1.4.45.1` Implant Template Group Storage — Storage SOP Class.
+pub const IMPLANT_TEMPLATE_GROUP_STORAGE: &str = "1.2.840.10008.5.1.4.45.1";
+/// `1.2.840.10008.5.1.4.1.1.78.8` Intraocular Lens Calculations Storage — Storage SOP Class.
+pub const INTRAOCULAR_LENS_CALCULATIONS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.8";
+/// `1.2.840.10008.5.1.4.1.1.201.1` Inventory Storage — Storage SOP Class.
+pub const INVENTORY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.201.1";
+/// `1.2.840.10008.5.1.4.1.1.78.3` Keratometry Measurements Storage — Storage SOP Class.
+pub const KERATOMETRY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.3";
+/// `1.2.840.10008.5.1.4.1.1.88.59` Key Object Selection Document Storage — Storage SOP Class.
+pub const KEY_OBJECT_SELECTION_DOCUMENT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.59";
+/// `1.2.840.10008.5.1.4.1.1.78.1` Lensometry Measurements Storage — Storage SOP Class.
+pub const LENSOMETRY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.1";
+/// `1.2.840.10008.5.1.4.1.1.79.1` Macular Grid Thickness and Volume Report Storage — Storage SOP Class.
+pub const MACULAR_GRID_THICKNESS_AND_VOLUME_REPORT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.79.1";
+/// `1.2.840.10008.5.1.4.1.1.88.50` Mammography CAD SR Storage — Storage SOP Class.
+pub const MAMMOGRAPHY_CADSR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.50";
+/// `1.2.840.10008.5.1.4.1.1.91.1` Microscopy Bulk Simple Annotations Storage — Storage SOP Class.
+pub const MICROSCOPY_BULK_SIMPLE_ANNOTATIONS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.91.1";
+/// `1.2.840.10008.5.1.4.1.1.9.6.2` Multi-channel Respiratory Waveform Storage — Storage SOP Class.
+pub const MULTICHANNEL_RESPIRATORY_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.6.2";
+/// `1.2.840.10008.5.1.4.1.1.11.11` Multiple Volume Rendering Volumetric Presentation State Storage — Storage SOP Class.
+pub const MULTIPLE_VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.11";
+/// `1.2.840.10008.5.1.4.1.1.78.7` Ophthalmic Axial Measurements Storage — Storage SOP Class.
+pub const OPHTHALMIC_AXIAL_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.7";
+/// `1.2.840.10008.5.1.4.1.1.80.1` Ophthalmic Visual Field Static Perimetry Measurements Storage — Storage SOP Class.
+pub const OPHTHALMIC_VISUAL_FIELD_STATIC_PERIMETRY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.80.1";
+/// `1.2.840.10008.5.1.4.1.1.88.73` Patient Radiation Dose SR Storage — Storage SOP Class.
+pub const PATIENT_RADIATION_DOSE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.73";
+/// `1.2.840.10008.5.1.4.1.1.88.75` Performed Imaging Agent Administration SR Storage — Storage SOP Class.
+pub const PERFORMED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.75";
+/// `1.2.840.10008.5.1.4.1.1.88.74` Planned Imaging Agent Administration SR Storage — Storage SOP Class.
+pub const PLANNED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.74";
+/// `1.2.840.10008.5.1.4.1.1.88.40` Procedure Log Storage — Storage SOP Class.
+pub const PROCEDURE_LOG_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.40";
+/// `1.2.840.10008.5.1.4.1.1.200.3` Protocol Approval Storage — Storage SOP Class.
+pub const PROTOCOL_APPROVAL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.3";
+/// `1.2.840.10008.5.1.4.1.1.11.3` Pseudo-Color Softcopy Presentation State Storage — Storage SOP Class.
+pub const PSEUDO_COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.3";
+/// `1.2.840.10008.5.1.4.1.1.88.68` Radiopharmaceutical Radiation Dose SR Storage — Storage SOP Class.
+pub const RADIOPHARMACEUTICAL_RADIATION_DOSE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.68";
+/// `1.2.840.10008.5.1.4.1.1.66` Raw Data Storage — Storage SOP Class.
+pub const RAW_DATA_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66";
+/// `1.2.840.10008.5.1.4.1.1.67` Real World Value Mapping Storage — Storage SOP Class.
+pub const REAL_WORLD_VALUE_MAPPING_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.67";
+/// `1.2.840.10008.5.1.4.1.1.9.6.1` Respiratory Waveform Storage — Storage SOP Class.
+pub const RESPIRATORY_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.6.1";
+/// `1.2.840.10008.5.1.4.1.1.481.15` Robotic-Arm Radiation Storage — Storage SOP Class.
+pub const ROBOTIC_ARM_RADIATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.15";
+/// `1.2.840.10008.5.1.4.1.1.481.20` Robotic Radiation Record Storage — Storage SOP Class.
+pub const ROBOTIC_RADIATION_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.20";
+/// `1.2.840.10008.5.1.4.1.1.9.7.1` Routine Scalp Electroencephalogram Waveform Storage — Storage SOP Class.
+pub const ROUTINE_SCALP_ELECTROENCEPHALOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.1";
+/// `1.2.840.10008.5.1.4.34.7` RT Beams Delivery Instruction Storage — Storage SOP Class.
+pub const RT_BEAMS_DELIVERY_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.34.7";
+/// `1.2.840.10008.5.1.4.1.1.481.4` RT Beams Treatment Record Storage — Storage SOP Class.
+pub const RT_BEAMS_TREATMENT_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.4";
+/// `1.2.840.10008.5.1.4.34.10` RT Brachy Application Setup Delivery Instruction Storage — Storage SOP Class.
+pub const RT_BRACHY_APPLICATION_SETUP_DELIVERY_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.34.10";
+/// `1.2.840.10008.5.1.4.1.1.481.6` RT Brachy Treatment Record Storage — Storage SOP Class.
+pub const RT_BRACHY_TREATMENT_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.6";
+/// `1.2.840.10008.5.1.4.1.1.481.9` RT Ion Beams Treatment Record Storage — Storage SOP Class.
+pub const RT_ION_BEAMS_TREATMENT_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.9";
+/// `1.2.840.10008.5.1.4.1.1.481.8` RT Ion Plan Storage — Storage SOP Class.
+pub const RT_ION_PLAN_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.8";
+/// `1.2.840.10008.5.1.4.1.1.481.25` RT Patient Position Acquisition Instruction Storage — Storage SOP Class.
+pub const RT_PATIENT_POSITION_ACQUISITION_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.25";
+/// `1.2.840.10008.5.1.4.1.1.481.10` RT Physician Intent Storage — Storage SOP Class.
+pub const RT_PHYSICIAN_INTENT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.10";
+/// `1.2.840.10008.5.1.4.1.1.481.5` RT Plan Storage — Storage SOP Class.
+pub const RT_PLAN_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.5";
+/// `1.2.840.10008.5.1.4.1.1.481.16` RT Radiation Record Set Storage — Storage SOP Class.
+pub const RT_RADIATION_RECORD_SET_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.16";
+/// `1.2.840.10008.5.1.4.1.1.481.17` RT Radiation Salvage Record Storage — Storage SOP Class.
+pub const RT_RADIATION_SALVAGE_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.17";
+/// `1.2.840.10008.5.1.4.1.1.481.21` RT Radiation Set Delivery Instruction Storage — Storage SOP Class.
+pub const RT_RADIATION_SET_DELIVERY_INSTRUCTION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.21";
+/// `1.2.840.10008.5.1.4.1.1.481.12` RT Radiation Set Storage — Storage SOP Class.
+pub const RT_RADIATION_SET_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.12";
+/// `1.2.840.10008.5.1.4.1.1.481.11` RT Segment Annotation Storage — Storage SOP Class.
+pub const RT_SEGMENT_ANNOTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.11";
+/// `1.2.840.10008.5.1.4.1.1.481.3` RT Structure Set Storage — Storage SOP Class.
+pub const RT_STRUCTURE_SET_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.3";
+/// `1.2.840.10008.5.1.4.1.1.481.22` RT Treatment Preparation Storage — Storage SOP Class.
+pub const RT_TREATMENT_PREPARATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.22";
+/// `1.2.840.10008.5.1.4.1.1.481.7` RT Treatment Summary Record Storage — Storage SOP Class.
+pub const RT_TREATMENT_SUMMARY_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.7";
+/// `1.2.840.10008.5.1.4.1.1.11.10` Segmented Volume Rendering Volumetric Presentation State Storage — Storage SOP Class.
+pub const SEGMENTED_VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.10";
+/// `1.2.840.10008.5.1.4.1.1.88.72` Simplified Adult Echo SR Storage — Storage SOP Class.
+pub const SIMPLIFIED_ADULT_ECHO_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.72";
+/// `1.2.840.10008.5.1.4.1.1.9.7.4` Sleep Electroencephalogram Waveform Storage — Storage SOP Class.
+pub const SLEEP_ELECTROENCEPHALOGRAM_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.7.4";
+/// `1.2.840.10008.5.1.4.1.1.66.2` Spatial Fiducials Storage — Storage SOP Class.
+pub const SPATIAL_FIDUCIALS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.2";
+/// `1.2.840.10008.5.1.4.1.1.66.1` Spatial Registration Storage — Storage SOP Class.
+pub const SPATIAL_REGISTRATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.1";
+/// `1.2.840.10008.5.1.4.1.1.78.6` Spectacle Prescription Report Storage — Storage SOP Class.
+pub const SPECTACLE_PRESCRIPTION_REPORT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.6";
+/// `1.2.840.10008.5.1.4.1.1.9` Standalone Curve Storage (Retired) — Storage SOP Class. Retired.
+pub const STANDALONE_CURVE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9";
+/// `1.2.840.10008.5.1.4.1.1.10` Standalone Modality LUT Storage (Retired) — Storage SOP Class. Retired.
+pub const STANDALONE_MODALITY_LUT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.10";
+/// `1.2.840.10008.5.1.4.1.1.8` Standalone Overlay Storage (Retired) — Storage SOP Class. Retired.
+pub const STANDALONE_OVERLAY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.8";
+/// `1.2.840.10008.5.1.4.1.1.129` Standalone PET Curve Storage (Retired) — Storage SOP Class. Retired.
+pub const STANDALONE_PET_CURVE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.129";
+/// `1.2.840.10008.5.1.4.1.1.11` Standalone VOI LUT Storage (Retired) — Storage SOP Class. Retired.
+pub const STANDALONE_VOILUT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.3` Stereometric Relationship Storage — Storage SOP Class.
+pub const STEREOMETRIC_RELATIONSHIP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.3";
+/// `1.2.840.10008.5.1.4.1.1.78.4` Subjective Refraction Measurements Storage — Storage SOP Class.
+pub const SUBJECTIVE_REFRACTION_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.4";
+/// `1.2.840.10008.5.1.4.1.1.68.1` Surface Scan Mesh Storage — Storage SOP Class.
+pub const SURFACE_SCAN_MESH_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.68.1";
+/// `1.2.840.10008.5.1.4.1.1.68.2` Surface Scan Point Cloud Storage — Storage SOP Class.
+pub const SURFACE_SCAN_POINT_CLOUD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.68.2";
+/// `1.2.840.10008.5.1.4.1.1.66.5` Surface Segmentation Storage — Storage SOP Class.
+pub const SURFACE_SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.5";
+/// `1.2.840.10008.5.1.4.1.1.88.1` Text SR Storage - Trial (Retired) — Storage SOP Class. Retired.
+pub const TEXT_SR_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.88.1";
+/// `1.2.840.10008.5.1.4.1.1.481.18` Tomotherapeutic Radiation Record Storage — Storage SOP Class.
+pub const TOMOTHERAPEUTIC_RADIATION_RECORD_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.18";
+/// `1.2.840.10008.5.1.4.1.1.481.14` Tomotherapeutic Radiation Storage — Storage SOP Class.
+pub const TOMOTHERAPEUTIC_RADIATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.14";
+/// `1.2.840.10008.5.1.4.1.1.66.6` Tractography Results Storage — Storage SOP Class.
+pub const TRACTOGRAPHY_RESULTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.6";
+/// `1.2.840.10008.5.1.4.1.1.9.1.1` 12-lead ECG Waveform Storage — Storage SOP Class.
+pub const TWELVE_LEAD_ECG_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.1.1";
+/// `1.2.840.10008.5.1.4.1.1.601.5` Ultrasound Waveform Storage — Storage SOP Class.
+pub const ULTRASOUND_WAVEFORM_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.5";
+/// `1.2.840.10008.5.1.4.1.1.11.12` Variable Modality LUT Softcopy Presentation State Storage — Storage SOP Class.
+pub const VARIABLE_MODALITY_LUT_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.12";
+/// `1.2.840.10008.5.1.4.1.1.78.5` Visual Acuity Measurements Storage — Storage SOP Class.
+pub const VISUAL_ACUITY_MEASUREMENTS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.78.5";
+/// `1.2.840.10008.5.1.4.1.1.11.9` Volume Rendering Volumetric Presentation State Storage — Storage SOP Class.
 pub const VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.9";
-/// `1.2.840.10008.5.1.4.1.1.9.100.2` Waveform Acquisition Presentation State Storage — SOP Class.
+/// `1.2.840.10008.5.1.4.1.1.9.100.2` Waveform Acquisition Presentation State Storage — Storage SOP Class.
 pub const WAVEFORM_ACQUISITION_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.100.2";
-/// `1.2.840.10008.5.1.4.1.1.88.77` Waveform Annotation SR Storage — SOP Class.
+/// `1.2.840.10008.5.1.4.1.1.88.77` Waveform Annotation SR Storage — Storage SOP Class.
 pub const WAVEFORM_ANNOTATION_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.77";
-/// `1.2.840.10008.5.1.4.1.1.9.100.1` Waveform Presentation State Storage — SOP Class.
+/// `1.2.840.10008.5.1.4.1.1.9.100.1` Waveform Presentation State Storage — Storage SOP Class.
 pub const WAVEFORM_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.9.100.1";
-/// `1.2.840.10008.5.1.4.1.1.9.1` Waveform Storage - Trial (Retired) — SOP Class. Retired.
+/// `1.2.840.10008.5.1.4.1.1.9.1` Waveform Storage - Trial (Retired) — Storage SOP Class. Retired.
 pub const WAVEFORM_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.9.1";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.6` Wide Field Ophthalmic Photography 3D Coordinates Image Storage — SOP Class.
-pub const WIDE_FIELD_OPHTHALMIC_PHOTOGRAPHY3D_COORDINATES_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.6";
-/// `1.2.840.10008.5.1.4.1.1.77.1.5.5` Wide Field Ophthalmic Photography Stereographic Projection Image Storage — SOP Class.
-pub const WIDE_FIELD_OPHTHALMIC_PHOTOGRAPHY_STEREOGRAPHIC_PROJECTION_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.5";
-/// `1.2.840.10008.5.1.4.1.1.11.5` XA/XRF Grayscale Softcopy Presentation State Storage — SOP Class.
+/// `1.2.840.10008.5.1.4.1.1.11.5` XA/XRF Grayscale Softcopy Presentation State Storage — Storage SOP Class.
 pub const XAXRF_GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.5";
-/// `1.2.840.10008.5.1.4.1.1.200.7` XA Defined Procedure Protocol Storage — SOP Class.
+/// `1.2.840.10008.5.1.4.1.1.200.7` XA Defined Procedure Protocol Storage — Storage SOP Class.
 pub const XA_DEFINED_PROCEDURE_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.7";
-/// `1.2.840.10008.5.1.4.1.1.200.8` XA Performed Procedure Protocol Storage — SOP Class.
+/// `1.2.840.10008.5.1.4.1.1.200.8` XA Performed Procedure Protocol Storage — Storage SOP Class.
 pub const XA_PERFORMED_PROCEDURE_PROTOCOL_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.200.8";
-/// `1.2.840.10008.5.1.4.1.1.13.1.1` X-Ray 3D Angiographic Image Storage — SOP Class.
-pub const X_RAY3D_ANGIOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.13.1.1";
-/// `1.2.840.10008.5.1.4.1.1.13.1.2` X-Ray 3D Craniofacial Image Storage — SOP Class.
-pub const X_RAY3D_CRANIOFACIAL_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.13.1.2";
-/// `1.2.840.10008.5.1.4.1.1.12.3` X-Ray Angiographic Bi-Plane Image Storage (Retired) — SOP Class. Retired.
-pub const X_RAY_ANGIOGRAPHIC_BI_PLANE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.3";
-/// `1.2.840.10008.5.1.4.1.1.12.1` X-Ray Angiographic Image Storage — SOP Class.
-pub const X_RAY_ANGIOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.1";
-/// `1.2.840.10008.5.1.4.1.1.88.67` X-Ray Radiation Dose SR Storage — SOP Class.
+/// `1.2.840.10008.5.1.4.1.1.88.67` X-Ray Radiation Dose SR Storage — Storage SOP Class.
 pub const X_RAY_RADIATION_DOSE_SR_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.88.67";
-/// `1.2.840.10008.5.1.4.1.1.12.2` X-Ray Radiofluoroscopic Image Storage — SOP Class.
+
+// ---- Image Storage SOP Class (88) ----
+
+/// `1.2.840.10008.5.1.4.1.1.13.1.4` Breast Projection X-Ray Image Storage - For Presentation — Image Storage SOP Class.
+pub const BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.13.1.4";
+/// `1.2.840.10008.5.1.4.1.1.13.1.5` Breast Projection X-Ray Image Storage - For Processing — Image Storage SOP Class.
+pub const BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.13.1.5";
+/// `1.2.840.10008.5.1.4.1.1.13.1.3` Breast Tomosynthesis Image Storage — Image Storage SOP Class.
+pub const BREAST_TOMOSYNTHESIS_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.13.1.3";
+/// `1.2.840.10008.5.1.4.1.1.1` Computed Radiography Image Storage — Image Storage SOP Class.
+pub const COMPUTED_RADIOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.1";
+/// `1.2.840.10008.5.1.4.1.1.77.1.8` Confocal Microscopy Image Storage — Image Storage SOP Class.
+pub const CONFOCAL_MICROSCOPY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.8";
+/// `1.2.840.10008.5.1.4.1.1.77.1.9` Confocal Microscopy Tiled Pyramidal Image Storage — Image Storage SOP Class.
+pub const CONFOCAL_MICROSCOPY_TILED_PYRAMIDAL_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.9";
+/// `1.2.840.10008.5.1.4.1.1.82.1` Corneal Topography Map Storage — Image Storage SOP Class.
+pub const CORNEAL_TOPOGRAPHY_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.82.1";
+/// `1.2.840.10008.5.1.4.1.1.2` CT Image Storage — Image Storage SOP Class.
+pub const CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2";
+/// `1.2.840.10008.5.1.4.1.1.2.3` CT Image Storage - For Processing — Image Storage SOP Class.
+pub const CT_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.2.3";
+/// `1.2.840.10008.5.1.4.1.1.77.1.7` Dermoscopic Photography Image Storage — Image Storage SOP Class.
+pub const DERMOSCOPIC_PHOTOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.7";
+/// `1.2.840.10008.5.1.4.1.1.501.4` DICOS 2D AIT Storage — Image Storage SOP Class.
+pub const DICOS2DAIT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.4";
+/// `1.2.840.10008.5.1.4.1.1.501.5` DICOS 3D AIT Storage — Image Storage SOP Class.
+pub const DICOS3DAIT_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.5";
+/// `1.2.840.10008.5.1.4.1.1.501.1` DICOS CT Image Storage — Image Storage SOP Class.
+pub const DICOSCT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.1";
+/// `1.2.840.10008.5.1.4.1.1.501.2.1` DICOS Digital X-Ray Image Storage - For Presentation — Image Storage SOP Class.
+pub const DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.501.2.1";
+/// `1.2.840.10008.5.1.4.1.1.501.2.2` DICOS Digital X-Ray Image Storage - For Processing — Image Storage SOP Class.
+pub const DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.501.2.2";
+/// `1.2.840.10008.5.1.4.1.1.501.6` DICOS Quadrupole Resonance (QR) Storage — Image Storage SOP Class.
+pub const DICOS_QUADRUPOLE_RESONANCE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.501.6";
+/// `1.2.840.10008.5.1.4.1.1.1.3` Digital Intra-Oral X-Ray Image Storage - For Presentation — Image Storage SOP Class.
+pub const DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.1.3";
+/// `1.2.840.10008.5.1.4.1.1.1.3.1` Digital Intra-Oral X-Ray Image Storage - For Processing — Image Storage SOP Class.
+pub const DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.1.3.1";
+/// `1.2.840.10008.5.1.4.1.1.1.2` Digital Mammography X-Ray Image Storage - For Presentation — Image Storage SOP Class.
+pub const DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.1.2";
+/// `1.2.840.10008.5.1.4.1.1.1.2.1` Digital Mammography X-Ray Image Storage - For Processing — Image Storage SOP Class.
+pub const DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.1.2.1";
+/// `1.2.840.10008.5.1.4.1.1.1.1` Digital X-Ray Image Storage - For Presentation — Image Storage SOP Class.
+pub const DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.1.1";
+/// `1.2.840.10008.5.1.4.1.1.1.1.1` Digital X-Ray Image Storage - For Processing — Image Storage SOP Class.
+pub const DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.1.1.1";
+/// `1.2.840.10008.5.1.4.1.1.601.1` Eddy Current Image Storage — Image Storage SOP Class.
+pub const EDDY_CURRENT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.1";
+/// `1.2.840.10008.5.1.4.1.1.601.2` Eddy Current Multi-frame Image Storage — Image Storage SOP Class.
+pub const EDDY_CURRENT_MULTI_FRAME_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.2";
+/// `1.2.840.10008.5.1.4.1.1.481.24` Enhanced Continuous RT Image Storage — Image Storage SOP Class.
+pub const ENHANCED_CONTINUOUS_RT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.24";
+/// `1.2.840.10008.5.1.4.1.1.2.1` Enhanced CT Image Storage — Image Storage SOP Class.
+pub const ENHANCED_CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2.1";
+/// `1.2.840.10008.5.1.4.1.1.2.4` Enhanced CT Image Storage - For Processing — Image Storage SOP Class.
+pub const ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.2.4";
+/// `1.2.840.10008.5.1.4.1.1.4.3` Enhanced MR Color Image Storage — Image Storage SOP Class.
+pub const ENHANCED_MR_COLOR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.3";
+/// `1.2.840.10008.5.1.4.1.1.4.1` Enhanced MR Image Storage — Image Storage SOP Class.
+pub const ENHANCED_MR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.1";
+/// `1.2.840.10008.5.1.4.1.1.130` Enhanced PET Image Storage — Image Storage SOP Class.
+pub const ENHANCED_PET_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.130";
+/// `1.2.840.10008.5.1.4.1.1.481.23` Enhanced RT Image Storage — Image Storage SOP Class.
+pub const ENHANCED_RT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.23";
+/// `1.2.840.10008.5.1.4.1.1.6.2` Enhanced US Volume Storage — Image Storage SOP Class.
+pub const ENHANCED_US_VOLUME_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.6.2";
+/// `1.2.840.10008.5.1.4.1.1.12.1.1` Enhanced XA Image Storage — Image Storage SOP Class.
+pub const ENHANCED_XA_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.1.1";
+/// `1.2.840.10008.5.1.4.1.1.12.2.1` Enhanced XRF Image Storage — Image Storage SOP Class.
+pub const ENHANCED_XRF_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.2.1";
+/// `1.2.840.10008.5.1.1.30` Hardcopy Color Image Storage SOP Class (Retired) — Image Storage SOP Class. Retired.
+pub const HARDCOPY_COLOR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.1.30";
+/// `1.2.840.10008.5.1.1.29` Hardcopy Grayscale Image Storage SOP Class (Retired) — Image Storage SOP Class. Retired.
+pub const HARDCOPY_GRAYSCALE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.1.29";
+/// `1.2.840.10008.5.1.4.1.1.66.8` Height Map Segmentation Storage — Image Storage SOP Class.
+pub const HEIGHT_MAP_SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.8";
+/// `1.2.840.10008.5.1.4.1.1.14.1` Intravascular Optical Coherence Tomography Image Storage - For Presentation — Image Storage SOP Class.
+pub const INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PRESENTATION: &str = "1.2.840.10008.5.1.4.1.1.14.1";
+/// `1.2.840.10008.5.1.4.1.1.14.2` Intravascular Optical Coherence Tomography Image Storage - For Processing — Image Storage SOP Class.
+pub const INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.14.2";
+/// `1.2.840.10008.5.1.4.1.1.66.7` Label Map Segmentation Storage — Image Storage SOP Class.
+pub const LABEL_MAP_SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.7";
+/// `1.2.840.10008.5.1.4.1.1.2.2` Legacy Converted Enhanced CT Image Storage — Image Storage SOP Class.
+pub const LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2.2";
+/// `1.2.840.10008.5.1.4.1.1.2.5` Legacy Converted Enhanced CT Image Storage - For Processing — Image Storage SOP Class.
+pub const LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING: &str = "1.2.840.10008.5.1.4.1.1.2.5";
+/// `1.2.840.10008.5.1.4.1.1.4.4` Legacy Converted Enhanced MR Image Storage — Image Storage SOP Class.
+pub const LEGACY_CONVERTED_ENHANCED_MR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.4";
+/// `1.2.840.10008.5.1.4.1.1.128.1` Legacy Converted Enhanced PET Image Storage — Image Storage SOP Class.
+pub const LEGACY_CONVERTED_ENHANCED_PET_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.128.1";
+/// `1.2.840.10008.5.1.4.1.1.4` MR Image Storage — Image Storage SOP Class.
+pub const MR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4";
+/// `1.2.840.10008.5.1.4.1.1.4.2` MR Spectroscopy Storage — Image Storage SOP Class.
+pub const MR_SPECTROSCOPY_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4.2";
+/// `1.2.840.10008.5.1.4.1.1.7.2` Multi-frame Grayscale Byte Secondary Capture Image Storage — Image Storage SOP Class.
+pub const MULTI_FRAME_GRAYSCALE_BYTE_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.2";
+/// `1.2.840.10008.5.1.4.1.1.7.3` Multi-frame Grayscale Word Secondary Capture Image Storage — Image Storage SOP Class.
+pub const MULTI_FRAME_GRAYSCALE_WORD_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.3";
+/// `1.2.840.10008.5.1.4.1.1.7.1` Multi-frame Single Bit Secondary Capture Image Storage — Image Storage SOP Class.
+pub const MULTI_FRAME_SINGLE_BIT_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.1";
+/// `1.2.840.10008.5.1.4.1.1.7.4` Multi-frame True Color Secondary Capture Image Storage — Image Storage SOP Class.
+pub const MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7.4";
+/// `1.2.840.10008.5.1.4.1.1.20` Nuclear Medicine Image Storage — Image Storage SOP Class.
+pub const NUCLEAR_MEDICINE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.20";
+/// `1.2.840.10008.5.1.4.1.1.5` Nuclear Medicine Image Storage (Retired) — Image Storage SOP Class. Retired.
+pub const NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED: &str = "1.2.840.10008.5.1.4.1.1.5";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.8` Ophthalmic Optical Coherence Tomography B-scan Volume Analysis Storage — Image Storage SOP Class.
+pub const OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_BSCAN_VOLUME_ANALYSIS_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.8";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.7` Ophthalmic Optical Coherence Tomography En Face Image Storage — Image Storage SOP Class.
+pub const OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_EN_FACE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.7";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.2` Ophthalmic Photography 16 Bit Image Storage — Image Storage SOP Class.
+pub const OPHTHALMIC_PHOTOGRAPHY16_BIT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.2";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.1` Ophthalmic Photography 8 Bit Image Storage — Image Storage SOP Class.
+pub const OPHTHALMIC_PHOTOGRAPHY8_BIT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.1";
+/// `1.2.840.10008.5.1.4.1.1.81.1` Ophthalmic Thickness Map Storage — Image Storage SOP Class.
+pub const OPHTHALMIC_THICKNESS_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.81.1";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.4` Ophthalmic Tomography Image Storage — Image Storage SOP Class.
+pub const OPHTHALMIC_TOMOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.4";
+/// `1.2.840.10008.5.1.4.1.1.30` Parametric Map Storage — Image Storage SOP Class.
+pub const PARAMETRIC_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.30";
+/// `1.2.840.10008.5.1.4.1.1.6.3` Photoacoustic Image Storage — Image Storage SOP Class.
+pub const PHOTOACOUSTIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.6.3";
+/// `1.2.840.10008.5.1.4.1.1.128` Positron Emission Tomography Image Storage — Image Storage SOP Class.
+pub const POSITRON_EMISSION_TOMOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.128";
+/// `1.2.840.10008.5.1.4.1.1.481.2` RT Dose Storage — Image Storage SOP Class.
+pub const RT_DOSE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.2";
+/// `1.2.840.10008.5.1.4.1.1.481.1` RT Image Storage — Image Storage SOP Class.
+pub const RT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.481.1";
+/// `1.2.840.10008.5.1.4.1.1.7` Secondary Capture Image Storage — Image Storage SOP Class.
+pub const SECONDARY_CAPTURE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.7";
+/// `1.2.840.10008.5.1.4.1.1.66.4` Segmentation Storage — Image Storage SOP Class.
+pub const SEGMENTATION_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.66.4";
+/// `1.2.840.10008.5.1.4.1.1.601.3` Thermography Image Storage — Image Storage SOP Class.
+pub const THERMOGRAPHY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.3";
+/// `1.2.840.10008.5.1.4.1.1.601.4` Thermography Multi-frame Image Storage — Image Storage SOP Class.
+pub const THERMOGRAPHY_MULTI_FRAME_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.601.4";
+/// `1.2.840.10008.5.1.4.1.1.6.1` Ultrasound Image Storage — Image Storage SOP Class.
+pub const ULTRASOUND_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.6.1";
+/// `1.2.840.10008.5.1.4.1.1.6` Ultrasound Image Storage (Retired) — Image Storage SOP Class. Retired.
+pub const ULTRASOUND_IMAGE_STORAGE_RETIRED: &str = "1.2.840.10008.5.1.4.1.1.6";
+/// `1.2.840.10008.5.1.4.1.1.3.1` Ultrasound Multi-frame Image Storage — Image Storage SOP Class.
+pub const ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.3.1";
+/// `1.2.840.10008.5.1.4.1.1.3` Ultrasound Multi-frame Image Storage (Retired) — Image Storage SOP Class. Retired.
+pub const ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE_RETIRED: &str = "1.2.840.10008.5.1.4.1.1.3";
+/// `1.2.840.10008.5.1.4.1.1.77.1.1.1` Video Endoscopic Image Storage — Image Storage SOP Class.
+pub const VIDEO_ENDOSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.1.1";
+/// `1.2.840.10008.5.1.4.1.1.77.1.2.1` Video Microscopic Image Storage — Image Storage SOP Class.
+pub const VIDEO_MICROSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.2.1";
+/// `1.2.840.10008.5.1.4.1.1.77.1.4.1` Video Photographic Image Storage — Image Storage SOP Class.
+pub const VIDEO_PHOTOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.4.1";
+/// `1.2.840.10008.5.1.4.1.1.77.1.1` VL Endoscopic Image Storage — Image Storage SOP Class.
+pub const VL_ENDOSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.1";
+/// `1.2.840.10008.5.1.4.1.1.77.1` VL Image Storage - Trial (Retired) — Image Storage SOP Class. Retired.
+pub const VL_IMAGE_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.77.1";
+/// `1.2.840.10008.5.1.4.1.1.77.1.2` VL Microscopic Image Storage — Image Storage SOP Class.
+pub const VL_MICROSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.2";
+/// `1.2.840.10008.5.1.4.1.1.77.2` VL Multi-frame Image Storage - Trial (Retired) — Image Storage SOP Class. Retired.
+pub const VL_MULTI_FRAME_IMAGE_STORAGE_TRIAL: &str = "1.2.840.10008.5.1.4.1.1.77.2";
+/// `1.2.840.10008.5.1.4.1.1.77.1.4` VL Photographic Image Storage — Image Storage SOP Class.
+pub const VL_PHOTOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.4";
+/// `1.2.840.10008.5.1.4.1.1.77.1.3` VL Slide-Coordinates Microscopic Image Storage — Image Storage SOP Class.
+pub const VL_SLIDE_COORDINATES_MICROSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.3";
+/// `1.2.840.10008.5.1.4.1.1.77.1.6` VL Whole Slide Microscopy Image Storage — Image Storage SOP Class.
+pub const VL_WHOLE_SLIDE_MICROSCOPY_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.6";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.6` Wide Field Ophthalmic Photography 3D Coordinates Image Storage — Image Storage SOP Class.
+pub const WIDE_FIELD_OPHTHALMIC_PHOTOGRAPHY3D_COORDINATES_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.6";
+/// `1.2.840.10008.5.1.4.1.1.77.1.5.5` Wide Field Ophthalmic Photography Stereographic Projection Image Storage — Image Storage SOP Class.
+pub const WIDE_FIELD_OPHTHALMIC_PHOTOGRAPHY_STEREOGRAPHIC_PROJECTION_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.77.1.5.5";
+/// `1.2.840.10008.5.1.4.1.1.13.1.1` X-Ray 3D Angiographic Image Storage — Image Storage SOP Class.
+pub const X_RAY3D_ANGIOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.13.1.1";
+/// `1.2.840.10008.5.1.4.1.1.13.1.2` X-Ray 3D Craniofacial Image Storage — Image Storage SOP Class.
+pub const X_RAY3D_CRANIOFACIAL_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.13.1.2";
+/// `1.2.840.10008.5.1.4.1.1.12.3` X-Ray Angiographic Bi-Plane Image Storage (Retired) — Image Storage SOP Class. Retired.
+pub const X_RAY_ANGIOGRAPHIC_BI_PLANE_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.3";
+/// `1.2.840.10008.5.1.4.1.1.12.1` X-Ray Angiographic Image Storage — Image Storage SOP Class.
+pub const X_RAY_ANGIOGRAPHIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.1";
+/// `1.2.840.10008.5.1.4.1.1.12.2` X-Ray Radiofluoroscopic Image Storage — Image Storage SOP Class.
 pub const X_RAY_RADIOFLUOROSCOPIC_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.12.2";
 
 // ---- Meta SOP Class (9) ----
@@ -1040,106 +1046,31 @@ pub(crate) static ALL: [(&str, &str); 466] = [
     ("SMPTEST211020UncompressedProgressiveActiveVideo", SMPTEST211020_UNCOMPRESSED_PROGRESSIVE_ACTIVE_VIDEO),
     ("SMPTEST211030PCMDigitalAudio", SMPTEST211030PCM_DIGITAL_AUDIO),
     ("XMLEncoding", XML_ENCODING),
-    ("AcquisitionContextSRStorage", ACQUISITION_CONTEXT_SR_STORAGE),
-    ("AdvancedBlendingPresentationStateStorage", ADVANCED_BLENDING_PRESENTATION_STATE_STORAGE),
-    ("AmbulatoryECGWaveformStorage", AMBULATORY_ECG_WAVEFORM_STORAGE),
-    ("ArterialPulseWaveformStorage", ARTERIAL_PULSE_WAVEFORM_STORAGE),
-    ("AudioSRStorageTrial", AUDIO_SR_STORAGE_TRIAL),
     ("AudioWaveformRealTimeCommunication", AUDIO_WAVEFORM_REAL_TIME_COMMUNICATION),
-    ("AutorefractionMeasurementsStorage", AUTOREFRACTION_MEASUREMENTS_STORAGE),
     ("BasicAnnotationBox", BASIC_ANNOTATION_BOX),
     ("BasicColorImageBox", BASIC_COLOR_IMAGE_BOX),
     ("BasicFilmBox", BASIC_FILM_BOX),
     ("BasicFilmSession", BASIC_FILM_SESSION),
     ("BasicGrayscaleImageBox", BASIC_GRAYSCALE_IMAGE_BOX),
     ("BasicPrintImageOverlayBox", BASIC_PRINT_IMAGE_OVERLAY_BOX),
-    ("BasicStructuredDisplayStorage", BASIC_STRUCTURED_DISPLAY_STORAGE),
     ("BasicStudyContentNotification", BASIC_STUDY_CONTENT_NOTIFICATION),
-    ("BasicTextSRStorage", BASIC_TEXT_SR_STORAGE),
-    ("BasicVoiceAudioWaveformStorage", BASIC_VOICE_AUDIO_WAVEFORM_STORAGE),
-    ("BlendingSoftcopyPresentationStateStorage", BLENDING_SOFTCOPY_PRESENTATION_STATE_STORAGE),
-    ("BodyPositionWaveformStorage", BODY_POSITION_WAVEFORM_STORAGE),
     ("BreastImagingRelevantPatientInformationQuery", BREAST_IMAGING_RELEVANT_PATIENT_INFORMATION_QUERY),
-    ("BreastProjectionXRayImageStorageForPresentation", BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
-    ("BreastProjectionXRayImageStorageForProcessing", BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
-    ("BreastTomosynthesisImageStorage", BREAST_TOMOSYNTHESIS_IMAGE_STORAGE),
-    ("CardiacElectrophysiologyWaveformStorage", CARDIAC_ELECTROPHYSIOLOGY_WAVEFORM_STORAGE),
     ("CardiacRelevantPatientInformationQuery", CARDIAC_RELEVANT_PATIENT_INFORMATION_QUERY),
-    ("ChestCADSRStorage", CHEST_CADSR_STORAGE),
-    ("ColonCADSRStorage", COLON_CADSR_STORAGE),
     ("ColorPaletteQueryRetrieveInformationModelFind", COLOR_PALETTE_QUERY_RETRIEVE_INFORMATION_MODEL_FIND),
     ("ColorPaletteQueryRetrieveInformationModelGet", COLOR_PALETTE_QUERY_RETRIEVE_INFORMATION_MODEL_GET),
     ("ColorPaletteQueryRetrieveInformationModelMove", COLOR_PALETTE_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE),
-    ("ColorPaletteStorage", COLOR_PALETTE_STORAGE),
-    ("ColorSoftcopyPresentationStateStorage", COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE),
     ("CompositeInstanceRetrieveWithoutBulkDataGet", COMPOSITE_INSTANCE_RETRIEVE_WITHOUT_BULK_DATA_GET),
     ("CompositeInstanceRootRetrieveGet", COMPOSITE_INSTANCE_ROOT_RETRIEVE_GET),
     ("CompositeInstanceRootRetrieveMove", COMPOSITE_INSTANCE_ROOT_RETRIEVE_MOVE),
-    ("CompositingPlanarMPRVolumetricPresentationStateStorage", COMPOSITING_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
-    ("Comprehensive3DSRStorage", COMPREHENSIVE3DSR_STORAGE),
-    ("ComprehensiveSRStorage", COMPREHENSIVE_SR_STORAGE),
-    ("ComprehensiveSRStorageTrial", COMPREHENSIVE_SR_STORAGE_TRIAL),
-    ("ComputedRadiographyImageStorage", COMPUTED_RADIOGRAPHY_IMAGE_STORAGE),
-    ("ConfocalMicroscopyImageStorage", CONFOCAL_MICROSCOPY_IMAGE_STORAGE),
-    ("ConfocalMicroscopyTiledPyramidalImageStorage", CONFOCAL_MICROSCOPY_TILED_PYRAMIDAL_IMAGE_STORAGE),
-    ("ContentAssessmentResultsStorage", CONTENT_ASSESSMENT_RESULTS_STORAGE),
-    ("CornealTopographyMapStorage", CORNEAL_TOPOGRAPHY_MAP_STORAGE),
-    ("CTDefinedProcedureProtocolStorage", CT_DEFINED_PROCEDURE_PROTOCOL_STORAGE),
-    ("CTImageStorage", CT_IMAGE_STORAGE),
-    ("CTImageStorageForProcessing", CT_IMAGE_STORAGE_FOR_PROCESSING),
-    ("CTPerformedProcedureProtocolStorage", CT_PERFORMED_PROCEDURE_PROTOCOL_STORAGE),
-    ("CArmPhotonElectronRadiationRecordStorage", C_ARM_PHOTON_ELECTRON_RADIATION_RECORD_STORAGE),
-    ("CArmPhotonElectronRadiationStorage", C_ARM_PHOTON_ELECTRON_RADIATION_STORAGE),
     ("DefinedProcedureProtocolInformationModelFind", DEFINED_PROCEDURE_PROTOCOL_INFORMATION_MODEL_FIND),
     ("DefinedProcedureProtocolInformationModelGet", DEFINED_PROCEDURE_PROTOCOL_INFORMATION_MODEL_GET),
     ("DefinedProcedureProtocolInformationModelMove", DEFINED_PROCEDURE_PROTOCOL_INFORMATION_MODEL_MOVE),
-    ("DeformableSpatialRegistrationStorage", DEFORMABLE_SPATIAL_REGISTRATION_STORAGE),
-    ("DermoscopicPhotographyImageStorage", DERMOSCOPIC_PHOTOGRAPHY_IMAGE_STORAGE),
     ("DetachedInterpretationManagement", DETACHED_INTERPRETATION_MANAGEMENT),
     ("DetachedPatientManagement", DETACHED_PATIENT_MANAGEMENT),
     ("DetachedResultsManagement", DETACHED_RESULTS_MANAGEMENT),
     ("DetachedStudyManagement", DETACHED_STUDY_MANAGEMENT),
     ("DetachedVisitManagement", DETACHED_VISIT_MANAGEMENT),
-    ("DetailSRStorageTrial", DETAIL_SR_STORAGE_TRIAL),
-    ("DICOS2DAITStorage", DICOS2DAIT_STORAGE),
-    ("DICOS3DAITStorage", DICOS3DAIT_STORAGE),
-    ("DICOSCTImageStorage", DICOSCT_IMAGE_STORAGE),
-    ("DICOSDigitalXRayImageStorageForPresentation", DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
-    ("DICOSDigitalXRayImageStorageForProcessing", DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
-    ("DICOSQuadrupoleResonanceStorage", DICOS_QUADRUPOLE_RESONANCE_STORAGE),
-    ("DICOSThreatDetectionReportStorage", DICOS_THREAT_DETECTION_REPORT_STORAGE),
-    ("DigitalIntraOralXRayImageStorageForPresentation", DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
-    ("DigitalIntraOralXRayImageStorageForProcessing", DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
-    ("DigitalMammographyXRayImageStorageForPresentation", DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
-    ("DigitalMammographyXRayImageStorageForProcessing", DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
-    ("DigitalXRayImageStorageForPresentation", DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
-    ("DigitalXRayImageStorageForProcessing", DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
     ("DisplaySystem", DISPLAY_SYSTEM),
-    ("EddyCurrentImageStorage", EDDY_CURRENT_IMAGE_STORAGE),
-    ("EddyCurrentMultiFrameImageStorage", EDDY_CURRENT_MULTI_FRAME_IMAGE_STORAGE),
-    ("ElectromyogramWaveformStorage", ELECTROMYOGRAM_WAVEFORM_STORAGE),
-    ("ElectrooculogramWaveformStorage", ELECTROOCULOGRAM_WAVEFORM_STORAGE),
-    ("EncapsulatedCDAStorage", ENCAPSULATED_CDA_STORAGE),
-    ("EncapsulatedMTLStorage", ENCAPSULATED_MTL_STORAGE),
-    ("EncapsulatedOBJStorage", ENCAPSULATED_OBJ_STORAGE),
-    ("EncapsulatedPDFStorage", ENCAPSULATED_PDF_STORAGE),
-    ("EncapsulatedSTLStorage", ENCAPSULATED_STL_STORAGE),
-    ("EnhancedContinuousRTImageStorage", ENHANCED_CONTINUOUS_RT_IMAGE_STORAGE),
-    ("EnhancedCTImageStorage", ENHANCED_CT_IMAGE_STORAGE),
-    ("EnhancedCTImageStorageForProcessing", ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING),
-    ("EnhancedMRColorImageStorage", ENHANCED_MR_COLOR_IMAGE_STORAGE),
-    ("EnhancedMRImageStorage", ENHANCED_MR_IMAGE_STORAGE),
-    ("EnhancedPETImageStorage", ENHANCED_PET_IMAGE_STORAGE),
-    ("EnhancedRTImageStorage", ENHANCED_RT_IMAGE_STORAGE),
-    ("EnhancedSRStorage", ENHANCED_SR_STORAGE),
-    ("EnhancedUSVolumeStorage", ENHANCED_US_VOLUME_STORAGE),
-    ("EnhancedXAImageStorage", ENHANCED_XA_IMAGE_STORAGE),
-    ("EnhancedXRFImageStorage", ENHANCED_XRF_IMAGE_STORAGE),
-    ("EnhancedXRayRadiationDoseSRStorage", ENHANCED_X_RAY_RADIATION_DOSE_SR_STORAGE),
-    ("ExtensibleSRStorage", EXTENSIBLE_SR_STORAGE),
-    ("General32bitECGWaveformStorage", GENERAL32BIT_ECG_WAVEFORM_STORAGE),
-    ("GeneralAudioWaveformStorage", GENERAL_AUDIO_WAVEFORM_STORAGE),
-    ("GeneralECGWaveformStorage", GENERAL_ECG_WAVEFORM_STORAGE),
     ("GeneralPurposePerformedProcedureStep", GENERAL_PURPOSE_PERFORMED_PROCEDURE_STEP),
     ("GeneralPurposeScheduledProcedureStep", GENERAL_PURPOSE_SCHEDULED_PROCEDURE_STEP),
     ("GeneralPurposeWorklistInformationModelFind", GENERAL_PURPOSE_WORKLIST_INFORMATION_MODEL_FIND),
@@ -1147,119 +1078,153 @@ pub(crate) static ALL: [(&str, &str); 466] = [
     ("GenericImplantTemplateInformationModelFind", GENERIC_IMPLANT_TEMPLATE_INFORMATION_MODEL_FIND),
     ("GenericImplantTemplateInformationModelGet", GENERIC_IMPLANT_TEMPLATE_INFORMATION_MODEL_GET),
     ("GenericImplantTemplateInformationModelMove", GENERIC_IMPLANT_TEMPLATE_INFORMATION_MODEL_MOVE),
-    ("GenericImplantTemplateStorage", GENERIC_IMPLANT_TEMPLATE_STORAGE),
-    ("GrayscalePlanarMPRVolumetricPresentationStateStorage", GRAYSCALE_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
-    ("GrayscaleSoftcopyPresentationStateStorage", GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE),
     ("HangingProtocolInformationModelFind", HANGING_PROTOCOL_INFORMATION_MODEL_FIND),
     ("HangingProtocolInformationModelGet", HANGING_PROTOCOL_INFORMATION_MODEL_GET),
     ("HangingProtocolInformationModelMove", HANGING_PROTOCOL_INFORMATION_MODEL_MOVE),
-    ("HangingProtocolStorage", HANGING_PROTOCOL_STORAGE),
-    ("HardcopyColorImageStorage", HARDCOPY_COLOR_IMAGE_STORAGE),
-    ("HardcopyGrayscaleImageStorage", HARDCOPY_GRAYSCALE_IMAGE_STORAGE),
-    ("HeightMapSegmentationStorage", HEIGHT_MAP_SEGMENTATION_STORAGE),
-    ("HemodynamicWaveformStorage", HEMODYNAMIC_WAVEFORM_STORAGE),
     ("ImageOverlayBox", IMAGE_OVERLAY_BOX),
-    ("ImplantationPlanSRStorage", IMPLANTATION_PLAN_SR_STORAGE),
     ("ImplantAssemblyTemplateInformationModelFind", IMPLANT_ASSEMBLY_TEMPLATE_INFORMATION_MODEL_FIND),
     ("ImplantAssemblyTemplateInformationModelGet", IMPLANT_ASSEMBLY_TEMPLATE_INFORMATION_MODEL_GET),
     ("ImplantAssemblyTemplateInformationModelMove", IMPLANT_ASSEMBLY_TEMPLATE_INFORMATION_MODEL_MOVE),
-    ("ImplantAssemblyTemplateStorage", IMPLANT_ASSEMBLY_TEMPLATE_STORAGE),
     ("ImplantTemplateGroupInformationModelFind", IMPLANT_TEMPLATE_GROUP_INFORMATION_MODEL_FIND),
     ("ImplantTemplateGroupInformationModelGet", IMPLANT_TEMPLATE_GROUP_INFORMATION_MODEL_GET),
     ("ImplantTemplateGroupInformationModelMove", IMPLANT_TEMPLATE_GROUP_INFORMATION_MODEL_MOVE),
-    ("ImplantTemplateGroupStorage", IMPLANT_TEMPLATE_GROUP_STORAGE),
     ("InstanceAvailabilityNotification", INSTANCE_AVAILABILITY_NOTIFICATION),
-    ("IntraocularLensCalculationsStorage", INTRAOCULAR_LENS_CALCULATIONS_STORAGE),
-    ("IntravascularOpticalCoherenceTomographyImageStorageForPresentation", INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PRESENTATION),
-    ("IntravascularOpticalCoherenceTomographyImageStorageForProcessing", INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PROCESSING),
     ("InventoryCreation", INVENTORY_CREATION),
     ("InventoryFind", INVENTORY_FIND),
     ("InventoryGet", INVENTORY_GET),
     ("InventoryMove", INVENTORY_MOVE),
-    ("InventoryStorage", INVENTORY_STORAGE),
-    ("KeratometryMeasurementsStorage", KERATOMETRY_MEASUREMENTS_STORAGE),
-    ("KeyObjectSelectionDocumentStorage", KEY_OBJECT_SELECTION_DOCUMENT_STORAGE),
-    ("LabelMapSegmentationStorage", LABEL_MAP_SEGMENTATION_STORAGE),
-    ("LegacyConvertedEnhancedCTImageStorage", LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE),
-    ("LegacyConvertedEnhancedCTImageStorageForProcessing", LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING),
-    ("LegacyConvertedEnhancedMRImageStorage", LEGACY_CONVERTED_ENHANCED_MR_IMAGE_STORAGE),
-    ("LegacyConvertedEnhancedPETImageStorage", LEGACY_CONVERTED_ENHANCED_PET_IMAGE_STORAGE),
-    ("LensometryMeasurementsStorage", LENSOMETRY_MEASUREMENTS_STORAGE),
-    ("MacularGridThicknessAndVolumeReportStorage", MACULAR_GRID_THICKNESS_AND_VOLUME_REPORT_STORAGE),
-    ("MammographyCADSRStorage", MAMMOGRAPHY_CADSR_STORAGE),
     ("MediaCreationManagement", MEDIA_CREATION_MANAGEMENT),
     ("MediaStorageDirectoryStorage", MEDIA_STORAGE_DIRECTORY_STORAGE),
-    ("MicroscopyBulkSimpleAnnotationsStorage", MICROSCOPY_BULK_SIMPLE_ANNOTATIONS_STORAGE),
     ("ModalityPerformedProcedureStep", MODALITY_PERFORMED_PROCEDURE_STEP),
     ("ModalityPerformedProcedureStepNotification", MODALITY_PERFORMED_PROCEDURE_STEP_NOTIFICATION),
     ("ModalityPerformedProcedureStepRetrieve", MODALITY_PERFORMED_PROCEDURE_STEP_RETRIEVE),
     ("ModalityWorklistInformationModelFind", MODALITY_WORKLIST_INFORMATION_MODEL_FIND),
-    ("MRImageStorage", MR_IMAGE_STORAGE),
-    ("MRSpectroscopyStorage", MR_SPECTROSCOPY_STORAGE),
-    ("MultichannelRespiratoryWaveformStorage", MULTICHANNEL_RESPIRATORY_WAVEFORM_STORAGE),
-    ("MultipleVolumeRenderingVolumetricPresentationStateStorage", MULTIPLE_VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
-    ("MultiFrameGrayscaleByteSecondaryCaptureImageStorage", MULTI_FRAME_GRAYSCALE_BYTE_SECONDARY_CAPTURE_IMAGE_STORAGE),
-    ("MultiFrameGrayscaleWordSecondaryCaptureImageStorage", MULTI_FRAME_GRAYSCALE_WORD_SECONDARY_CAPTURE_IMAGE_STORAGE),
-    ("MultiFrameSingleBitSecondaryCaptureImageStorage", MULTI_FRAME_SINGLE_BIT_SECONDARY_CAPTURE_IMAGE_STORAGE),
-    ("MultiFrameTrueColorSecondaryCaptureImageStorage", MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_IMAGE_STORAGE),
-    ("NuclearMedicineImageStorage", NUCLEAR_MEDICINE_IMAGE_STORAGE),
-    ("NuclearMedicineImageStorageRetired", NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED),
-    ("OphthalmicAxialMeasurementsStorage", OPHTHALMIC_AXIAL_MEASUREMENTS_STORAGE),
-    ("OphthalmicOpticalCoherenceTomographyBscanVolumeAnalysisStorage", OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_BSCAN_VOLUME_ANALYSIS_STORAGE),
-    ("OphthalmicOpticalCoherenceTomographyEnFaceImageStorage", OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_EN_FACE_IMAGE_STORAGE),
-    ("OphthalmicPhotography16BitImageStorage", OPHTHALMIC_PHOTOGRAPHY16_BIT_IMAGE_STORAGE),
-    ("OphthalmicPhotography8BitImageStorage", OPHTHALMIC_PHOTOGRAPHY8_BIT_IMAGE_STORAGE),
-    ("OphthalmicThicknessMapStorage", OPHTHALMIC_THICKNESS_MAP_STORAGE),
-    ("OphthalmicTomographyImageStorage", OPHTHALMIC_TOMOGRAPHY_IMAGE_STORAGE),
-    ("OphthalmicVisualFieldStaticPerimetryMeasurementsStorage", OPHTHALMIC_VISUAL_FIELD_STATIC_PERIMETRY_MEASUREMENTS_STORAGE),
-    ("ParametricMapStorage", PARAMETRIC_MAP_STORAGE),
-    ("PatientRadiationDoseSRStorage", PATIENT_RADIATION_DOSE_SR_STORAGE),
     ("PatientRootQueryRetrieveInformationModelFind", PATIENT_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_FIND),
     ("PatientRootQueryRetrieveInformationModelGet", PATIENT_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_GET),
     ("PatientRootQueryRetrieveInformationModelMove", PATIENT_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE),
     ("PatientStudyOnlyQueryRetrieveInformationModelFind", PATIENT_STUDY_ONLY_QUERY_RETRIEVE_INFORMATION_MODEL_FIND),
     ("PatientStudyOnlyQueryRetrieveInformationModelGet", PATIENT_STUDY_ONLY_QUERY_RETRIEVE_INFORMATION_MODEL_GET),
     ("PatientStudyOnlyQueryRetrieveInformationModelMove", PATIENT_STUDY_ONLY_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE),
-    ("PerformedImagingAgentAdministrationSRStorage", PERFORMED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE),
-    ("PhotoacousticImageStorage", PHOTOACOUSTIC_IMAGE_STORAGE),
-    ("PlannedImagingAgentAdministrationSRStorage", PLANNED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE),
-    ("PositronEmissionTomographyImageStorage", POSITRON_EMISSION_TOMOGRAPHY_IMAGE_STORAGE),
     ("PresentationLUT", PRESENTATION_LUT),
     ("Printer", PRINTER),
     ("PrinterConfigurationRetrieval", PRINTER_CONFIGURATION_RETRIEVAL),
     ("PrintJob", PRINT_JOB),
     ("PrintQueueManagement", PRINT_QUEUE_MANAGEMENT),
     ("ProceduralEventLogging", PROCEDURAL_EVENT_LOGGING),
-    ("ProcedureLogStorage", PROCEDURE_LOG_STORAGE),
     ("ProductCharacteristicsQuery", PRODUCT_CHARACTERISTICS_QUERY),
     ("ProtocolApprovalInformationModelFind", PROTOCOL_APPROVAL_INFORMATION_MODEL_FIND),
     ("ProtocolApprovalInformationModelGet", PROTOCOL_APPROVAL_INFORMATION_MODEL_GET),
     ("ProtocolApprovalInformationModelMove", PROTOCOL_APPROVAL_INFORMATION_MODEL_MOVE),
-    ("ProtocolApprovalStorage", PROTOCOL_APPROVAL_STORAGE),
-    ("PseudoColorSoftcopyPresentationStateStorage", PSEUDO_COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE),
     ("PullPrintRequest", PULL_PRINT_REQUEST),
-    ("RadiopharmaceuticalRadiationDoseSRStorage", RADIOPHARMACEUTICAL_RADIATION_DOSE_SR_STORAGE),
-    ("RawDataStorage", RAW_DATA_STORAGE),
-    ("RealWorldValueMappingStorage", REAL_WORLD_VALUE_MAPPING_STORAGE),
     ("ReferencedImageBox", REFERENCED_IMAGE_BOX),
     ("RenditionSelectionDocumentRealTimeCommunication", RENDITION_SELECTION_DOCUMENT_REAL_TIME_COMMUNICATION),
     ("RepositoryQuery", REPOSITORY_QUERY),
+    ("RTBeamsDeliveryInstructionStorageTrial", RT_BEAMS_DELIVERY_INSTRUCTION_STORAGE_TRIAL),
+    ("RTConventionalMachineVerification", RT_CONVENTIONAL_MACHINE_VERIFICATION),
+    ("RTConventionalMachineVerificationTrial", RT_CONVENTIONAL_MACHINE_VERIFICATION_TRIAL),
+    ("RTIonMachineVerification", RT_ION_MACHINE_VERIFICATION),
+    ("RTIonMachineVerificationTrial", RT_ION_MACHINE_VERIFICATION_TRIAL),
+    ("StorageCommitmentPullModel", STORAGE_COMMITMENT_PULL_MODEL),
+    ("StorageCommitmentPushModel", STORAGE_COMMITMENT_PUSH_MODEL),
+    ("StoredPrintStorage", STORED_PRINT_STORAGE),
+    ("StudyComponentManagement", STUDY_COMPONENT_MANAGEMENT),
+    ("StudyRootQueryRetrieveInformationModelFind", STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_FIND),
+    ("StudyRootQueryRetrieveInformationModelGet", STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_GET),
+    ("StudyRootQueryRetrieveInformationModelMove", STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE),
+    ("SubstanceAdministrationLogging", SUBSTANCE_ADMINISTRATION_LOGGING),
+    ("SubstanceApprovalQuery", SUBSTANCE_APPROVAL_QUERY),
+    ("UnifiedProcedureStepEvent", UNIFIED_PROCEDURE_STEP_EVENT),
+    ("UnifiedProcedureStepEventTrial", UNIFIED_PROCEDURE_STEP_EVENT_TRIAL),
+    ("UnifiedProcedureStepPull", UNIFIED_PROCEDURE_STEP_PULL),
+    ("UnifiedProcedureStepPullTrial", UNIFIED_PROCEDURE_STEP_PULL_TRIAL),
+    ("UnifiedProcedureStepPush", UNIFIED_PROCEDURE_STEP_PUSH),
+    ("UnifiedProcedureStepPushTrial", UNIFIED_PROCEDURE_STEP_PUSH_TRIAL),
+    ("UnifiedProcedureStepQuery", UNIFIED_PROCEDURE_STEP_QUERY),
+    ("UnifiedProcedureStepWatch", UNIFIED_PROCEDURE_STEP_WATCH),
+    ("UnifiedProcedureStepWatchTrial", UNIFIED_PROCEDURE_STEP_WATCH_TRIAL),
+    ("Verification", VERIFICATION),
+    ("VideoEndoscopicImageRealTimeCommunication", VIDEO_ENDOSCOPIC_IMAGE_REAL_TIME_COMMUNICATION),
+    ("VideoPhotographicImageRealTimeCommunication", VIDEO_PHOTOGRAPHIC_IMAGE_REAL_TIME_COMMUNICATION),
+    ("VOILUTBox", VOILUT_BOX),
+    ("AcquisitionContextSRStorage", ACQUISITION_CONTEXT_SR_STORAGE),
+    ("AdvancedBlendingPresentationStateStorage", ADVANCED_BLENDING_PRESENTATION_STATE_STORAGE),
+    ("AmbulatoryECGWaveformStorage", AMBULATORY_ECG_WAVEFORM_STORAGE),
+    ("ArterialPulseWaveformStorage", ARTERIAL_PULSE_WAVEFORM_STORAGE),
+    ("AudioSRStorageTrial", AUDIO_SR_STORAGE_TRIAL),
+    ("AutorefractionMeasurementsStorage", AUTOREFRACTION_MEASUREMENTS_STORAGE),
+    ("BasicStructuredDisplayStorage", BASIC_STRUCTURED_DISPLAY_STORAGE),
+    ("BasicTextSRStorage", BASIC_TEXT_SR_STORAGE),
+    ("BasicVoiceAudioWaveformStorage", BASIC_VOICE_AUDIO_WAVEFORM_STORAGE),
+    ("BlendingSoftcopyPresentationStateStorage", BLENDING_SOFTCOPY_PRESENTATION_STATE_STORAGE),
+    ("BodyPositionWaveformStorage", BODY_POSITION_WAVEFORM_STORAGE),
+    ("CardiacElectrophysiologyWaveformStorage", CARDIAC_ELECTROPHYSIOLOGY_WAVEFORM_STORAGE),
+    ("ChestCADSRStorage", CHEST_CADSR_STORAGE),
+    ("ColonCADSRStorage", COLON_CADSR_STORAGE),
+    ("ColorPaletteStorage", COLOR_PALETTE_STORAGE),
+    ("ColorSoftcopyPresentationStateStorage", COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE),
+    ("CompositingPlanarMPRVolumetricPresentationStateStorage", COMPOSITING_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
+    ("Comprehensive3DSRStorage", COMPREHENSIVE3DSR_STORAGE),
+    ("ComprehensiveSRStorage", COMPREHENSIVE_SR_STORAGE),
+    ("ComprehensiveSRStorageTrial", COMPREHENSIVE_SR_STORAGE_TRIAL),
+    ("ContentAssessmentResultsStorage", CONTENT_ASSESSMENT_RESULTS_STORAGE),
+    ("CTDefinedProcedureProtocolStorage", CT_DEFINED_PROCEDURE_PROTOCOL_STORAGE),
+    ("CTPerformedProcedureProtocolStorage", CT_PERFORMED_PROCEDURE_PROTOCOL_STORAGE),
+    ("CArmPhotonElectronRadiationRecordStorage", C_ARM_PHOTON_ELECTRON_RADIATION_RECORD_STORAGE),
+    ("CArmPhotonElectronRadiationStorage", C_ARM_PHOTON_ELECTRON_RADIATION_STORAGE),
+    ("DeformableSpatialRegistrationStorage", DEFORMABLE_SPATIAL_REGISTRATION_STORAGE),
+    ("DetailSRStorageTrial", DETAIL_SR_STORAGE_TRIAL),
+    ("DICOSThreatDetectionReportStorage", DICOS_THREAT_DETECTION_REPORT_STORAGE),
+    ("ElectromyogramWaveformStorage", ELECTROMYOGRAM_WAVEFORM_STORAGE),
+    ("ElectrooculogramWaveformStorage", ELECTROOCULOGRAM_WAVEFORM_STORAGE),
+    ("EncapsulatedCDAStorage", ENCAPSULATED_CDA_STORAGE),
+    ("EncapsulatedMTLStorage", ENCAPSULATED_MTL_STORAGE),
+    ("EncapsulatedOBJStorage", ENCAPSULATED_OBJ_STORAGE),
+    ("EncapsulatedPDFStorage", ENCAPSULATED_PDF_STORAGE),
+    ("EncapsulatedSTLStorage", ENCAPSULATED_STL_STORAGE),
+    ("EnhancedSRStorage", ENHANCED_SR_STORAGE),
+    ("EnhancedXRayRadiationDoseSRStorage", ENHANCED_X_RAY_RADIATION_DOSE_SR_STORAGE),
+    ("ExtensibleSRStorage", EXTENSIBLE_SR_STORAGE),
+    ("General32bitECGWaveformStorage", GENERAL32BIT_ECG_WAVEFORM_STORAGE),
+    ("GeneralAudioWaveformStorage", GENERAL_AUDIO_WAVEFORM_STORAGE),
+    ("GeneralECGWaveformStorage", GENERAL_ECG_WAVEFORM_STORAGE),
+    ("GenericImplantTemplateStorage", GENERIC_IMPLANT_TEMPLATE_STORAGE),
+    ("GrayscalePlanarMPRVolumetricPresentationStateStorage", GRAYSCALE_PLANAR_MPR_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
+    ("GrayscaleSoftcopyPresentationStateStorage", GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE),
+    ("HangingProtocolStorage", HANGING_PROTOCOL_STORAGE),
+    ("HemodynamicWaveformStorage", HEMODYNAMIC_WAVEFORM_STORAGE),
+    ("ImplantationPlanSRStorage", IMPLANTATION_PLAN_SR_STORAGE),
+    ("ImplantAssemblyTemplateStorage", IMPLANT_ASSEMBLY_TEMPLATE_STORAGE),
+    ("ImplantTemplateGroupStorage", IMPLANT_TEMPLATE_GROUP_STORAGE),
+    ("IntraocularLensCalculationsStorage", INTRAOCULAR_LENS_CALCULATIONS_STORAGE),
+    ("InventoryStorage", INVENTORY_STORAGE),
+    ("KeratometryMeasurementsStorage", KERATOMETRY_MEASUREMENTS_STORAGE),
+    ("KeyObjectSelectionDocumentStorage", KEY_OBJECT_SELECTION_DOCUMENT_STORAGE),
+    ("LensometryMeasurementsStorage", LENSOMETRY_MEASUREMENTS_STORAGE),
+    ("MacularGridThicknessAndVolumeReportStorage", MACULAR_GRID_THICKNESS_AND_VOLUME_REPORT_STORAGE),
+    ("MammographyCADSRStorage", MAMMOGRAPHY_CADSR_STORAGE),
+    ("MicroscopyBulkSimpleAnnotationsStorage", MICROSCOPY_BULK_SIMPLE_ANNOTATIONS_STORAGE),
+    ("MultichannelRespiratoryWaveformStorage", MULTICHANNEL_RESPIRATORY_WAVEFORM_STORAGE),
+    ("MultipleVolumeRenderingVolumetricPresentationStateStorage", MULTIPLE_VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
+    ("OphthalmicAxialMeasurementsStorage", OPHTHALMIC_AXIAL_MEASUREMENTS_STORAGE),
+    ("OphthalmicVisualFieldStaticPerimetryMeasurementsStorage", OPHTHALMIC_VISUAL_FIELD_STATIC_PERIMETRY_MEASUREMENTS_STORAGE),
+    ("PatientRadiationDoseSRStorage", PATIENT_RADIATION_DOSE_SR_STORAGE),
+    ("PerformedImagingAgentAdministrationSRStorage", PERFORMED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE),
+    ("PlannedImagingAgentAdministrationSRStorage", PLANNED_IMAGING_AGENT_ADMINISTRATION_SR_STORAGE),
+    ("ProcedureLogStorage", PROCEDURE_LOG_STORAGE),
+    ("ProtocolApprovalStorage", PROTOCOL_APPROVAL_STORAGE),
+    ("PseudoColorSoftcopyPresentationStateStorage", PSEUDO_COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE),
+    ("RadiopharmaceuticalRadiationDoseSRStorage", RADIOPHARMACEUTICAL_RADIATION_DOSE_SR_STORAGE),
+    ("RawDataStorage", RAW_DATA_STORAGE),
+    ("RealWorldValueMappingStorage", REAL_WORLD_VALUE_MAPPING_STORAGE),
     ("RespiratoryWaveformStorage", RESPIRATORY_WAVEFORM_STORAGE),
     ("RoboticArmRadiationStorage", ROBOTIC_ARM_RADIATION_STORAGE),
     ("RoboticRadiationRecordStorage", ROBOTIC_RADIATION_RECORD_STORAGE),
     ("RoutineScalpElectroencephalogramWaveformStorage", ROUTINE_SCALP_ELECTROENCEPHALOGRAM_WAVEFORM_STORAGE),
     ("RTBeamsDeliveryInstructionStorage", RT_BEAMS_DELIVERY_INSTRUCTION_STORAGE),
-    ("RTBeamsDeliveryInstructionStorageTrial", RT_BEAMS_DELIVERY_INSTRUCTION_STORAGE_TRIAL),
     ("RTBeamsTreatmentRecordStorage", RT_BEAMS_TREATMENT_RECORD_STORAGE),
     ("RTBrachyApplicationSetupDeliveryInstructionStorage", RT_BRACHY_APPLICATION_SETUP_DELIVERY_INSTRUCTION_STORAGE),
     ("RTBrachyTreatmentRecordStorage", RT_BRACHY_TREATMENT_RECORD_STORAGE),
-    ("RTConventionalMachineVerification", RT_CONVENTIONAL_MACHINE_VERIFICATION),
-    ("RTConventionalMachineVerificationTrial", RT_CONVENTIONAL_MACHINE_VERIFICATION_TRIAL),
-    ("RTDoseStorage", RT_DOSE_STORAGE),
-    ("RTImageStorage", RT_IMAGE_STORAGE),
     ("RTIonBeamsTreatmentRecordStorage", RT_ION_BEAMS_TREATMENT_RECORD_STORAGE),
-    ("RTIonMachineVerification", RT_ION_MACHINE_VERIFICATION),
-    ("RTIonMachineVerificationTrial", RT_ION_MACHINE_VERIFICATION_TRIAL),
     ("RTIonPlanStorage", RT_ION_PLAN_STORAGE),
     ("RTPatientPositionAcquisitionInstructionStorage", RT_PATIENT_POSITION_ACQUISITION_INSTRUCTION_STORAGE),
     ("RTPhysicianIntentStorage", RT_PHYSICIAN_INTENT_STORAGE),
@@ -1272,8 +1237,6 @@ pub(crate) static ALL: [(&str, &str); 466] = [
     ("RTStructureSetStorage", RT_STRUCTURE_SET_STORAGE),
     ("RTTreatmentPreparationStorage", RT_TREATMENT_PREPARATION_STORAGE),
     ("RTTreatmentSummaryRecordStorage", RT_TREATMENT_SUMMARY_RECORD_STORAGE),
-    ("SecondaryCaptureImageStorage", SECONDARY_CAPTURE_IMAGE_STORAGE),
-    ("SegmentationStorage", SEGMENTATION_STORAGE),
     ("SegmentedVolumeRenderingVolumetricPresentationStateStorage", SEGMENTED_VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
     ("SimplifiedAdultEchoSRStorage", SIMPLIFIED_ADULT_ECHO_SR_STORAGE),
     ("SleepElectroencephalogramWaveformStorage", SLEEP_ELECTROENCEPHALOGRAM_WAVEFORM_STORAGE),
@@ -1286,48 +1249,101 @@ pub(crate) static ALL: [(&str, &str); 466] = [
     ("StandalonePETCurveStorage", STANDALONE_PET_CURVE_STORAGE),
     ("StandaloneVOILUTStorage", STANDALONE_VOILUT_STORAGE),
     ("StereometricRelationshipStorage", STEREOMETRIC_RELATIONSHIP_STORAGE),
-    ("StorageCommitmentPullModel", STORAGE_COMMITMENT_PULL_MODEL),
-    ("StorageCommitmentPushModel", STORAGE_COMMITMENT_PUSH_MODEL),
-    ("StoredPrintStorage", STORED_PRINT_STORAGE),
-    ("StudyComponentManagement", STUDY_COMPONENT_MANAGEMENT),
-    ("StudyRootQueryRetrieveInformationModelFind", STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_FIND),
-    ("StudyRootQueryRetrieveInformationModelGet", STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_GET),
-    ("StudyRootQueryRetrieveInformationModelMove", STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_MOVE),
     ("SubjectiveRefractionMeasurementsStorage", SUBJECTIVE_REFRACTION_MEASUREMENTS_STORAGE),
-    ("SubstanceAdministrationLogging", SUBSTANCE_ADMINISTRATION_LOGGING),
-    ("SubstanceApprovalQuery", SUBSTANCE_APPROVAL_QUERY),
     ("SurfaceScanMeshStorage", SURFACE_SCAN_MESH_STORAGE),
     ("SurfaceScanPointCloudStorage", SURFACE_SCAN_POINT_CLOUD_STORAGE),
     ("SurfaceSegmentationStorage", SURFACE_SEGMENTATION_STORAGE),
     ("TextSRStorageTrial", TEXT_SR_STORAGE_TRIAL),
-    ("ThermographyImageStorage", THERMOGRAPHY_IMAGE_STORAGE),
-    ("ThermographyMultiFrameImageStorage", THERMOGRAPHY_MULTI_FRAME_IMAGE_STORAGE),
     ("TomotherapeuticRadiationRecordStorage", TOMOTHERAPEUTIC_RADIATION_RECORD_STORAGE),
     ("TomotherapeuticRadiationStorage", TOMOTHERAPEUTIC_RADIATION_STORAGE),
     ("TractographyResultsStorage", TRACTOGRAPHY_RESULTS_STORAGE),
     ("TwelveLeadECGWaveformStorage", TWELVE_LEAD_ECG_WAVEFORM_STORAGE),
+    ("UltrasoundWaveformStorage", ULTRASOUND_WAVEFORM_STORAGE),
+    ("VariableModalityLUTSoftcopyPresentationStateStorage", VARIABLE_MODALITY_LUT_SOFTCOPY_PRESENTATION_STATE_STORAGE),
+    ("VisualAcuityMeasurementsStorage", VISUAL_ACUITY_MEASUREMENTS_STORAGE),
+    ("VolumeRenderingVolumetricPresentationStateStorage", VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
+    ("WaveformAcquisitionPresentationStateStorage", WAVEFORM_ACQUISITION_PRESENTATION_STATE_STORAGE),
+    ("WaveformAnnotationSRStorage", WAVEFORM_ANNOTATION_SR_STORAGE),
+    ("WaveformPresentationStateStorage", WAVEFORM_PRESENTATION_STATE_STORAGE),
+    ("WaveformStorageTrial", WAVEFORM_STORAGE_TRIAL),
+    ("XAXRFGrayscaleSoftcopyPresentationStateStorage", XAXRF_GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE),
+    ("XADefinedProcedureProtocolStorage", XA_DEFINED_PROCEDURE_PROTOCOL_STORAGE),
+    ("XAPerformedProcedureProtocolStorage", XA_PERFORMED_PROCEDURE_PROTOCOL_STORAGE),
+    ("XRayRadiationDoseSRStorage", X_RAY_RADIATION_DOSE_SR_STORAGE),
+    ("BreastProjectionXRayImageStorageForPresentation", BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
+    ("BreastProjectionXRayImageStorageForProcessing", BREAST_PROJECTION_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
+    ("BreastTomosynthesisImageStorage", BREAST_TOMOSYNTHESIS_IMAGE_STORAGE),
+    ("ComputedRadiographyImageStorage", COMPUTED_RADIOGRAPHY_IMAGE_STORAGE),
+    ("ConfocalMicroscopyImageStorage", CONFOCAL_MICROSCOPY_IMAGE_STORAGE),
+    ("ConfocalMicroscopyTiledPyramidalImageStorage", CONFOCAL_MICROSCOPY_TILED_PYRAMIDAL_IMAGE_STORAGE),
+    ("CornealTopographyMapStorage", CORNEAL_TOPOGRAPHY_MAP_STORAGE),
+    ("CTImageStorage", CT_IMAGE_STORAGE),
+    ("CTImageStorageForProcessing", CT_IMAGE_STORAGE_FOR_PROCESSING),
+    ("DermoscopicPhotographyImageStorage", DERMOSCOPIC_PHOTOGRAPHY_IMAGE_STORAGE),
+    ("DICOS2DAITStorage", DICOS2DAIT_STORAGE),
+    ("DICOS3DAITStorage", DICOS3DAIT_STORAGE),
+    ("DICOSCTImageStorage", DICOSCT_IMAGE_STORAGE),
+    ("DICOSDigitalXRayImageStorageForPresentation", DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
+    ("DICOSDigitalXRayImageStorageForProcessing", DICOS_DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
+    ("DICOSQuadrupoleResonanceStorage", DICOS_QUADRUPOLE_RESONANCE_STORAGE),
+    ("DigitalIntraOralXRayImageStorageForPresentation", DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
+    ("DigitalIntraOralXRayImageStorageForProcessing", DIGITAL_INTRA_ORAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
+    ("DigitalMammographyXRayImageStorageForPresentation", DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
+    ("DigitalMammographyXRayImageStorageForProcessing", DIGITAL_MAMMOGRAPHY_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
+    ("DigitalXRayImageStorageForPresentation", DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION),
+    ("DigitalXRayImageStorageForProcessing", DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PROCESSING),
+    ("EddyCurrentImageStorage", EDDY_CURRENT_IMAGE_STORAGE),
+    ("EddyCurrentMultiFrameImageStorage", EDDY_CURRENT_MULTI_FRAME_IMAGE_STORAGE),
+    ("EnhancedContinuousRTImageStorage", ENHANCED_CONTINUOUS_RT_IMAGE_STORAGE),
+    ("EnhancedCTImageStorage", ENHANCED_CT_IMAGE_STORAGE),
+    ("EnhancedCTImageStorageForProcessing", ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING),
+    ("EnhancedMRColorImageStorage", ENHANCED_MR_COLOR_IMAGE_STORAGE),
+    ("EnhancedMRImageStorage", ENHANCED_MR_IMAGE_STORAGE),
+    ("EnhancedPETImageStorage", ENHANCED_PET_IMAGE_STORAGE),
+    ("EnhancedRTImageStorage", ENHANCED_RT_IMAGE_STORAGE),
+    ("EnhancedUSVolumeStorage", ENHANCED_US_VOLUME_STORAGE),
+    ("EnhancedXAImageStorage", ENHANCED_XA_IMAGE_STORAGE),
+    ("EnhancedXRFImageStorage", ENHANCED_XRF_IMAGE_STORAGE),
+    ("HardcopyColorImageStorage", HARDCOPY_COLOR_IMAGE_STORAGE),
+    ("HardcopyGrayscaleImageStorage", HARDCOPY_GRAYSCALE_IMAGE_STORAGE),
+    ("HeightMapSegmentationStorage", HEIGHT_MAP_SEGMENTATION_STORAGE),
+    ("IntravascularOpticalCoherenceTomographyImageStorageForPresentation", INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PRESENTATION),
+    ("IntravascularOpticalCoherenceTomographyImageStorageForProcessing", INTRAVASCULAR_OPTICAL_COHERENCE_TOMOGRAPHY_IMAGE_STORAGE_FOR_PROCESSING),
+    ("LabelMapSegmentationStorage", LABEL_MAP_SEGMENTATION_STORAGE),
+    ("LegacyConvertedEnhancedCTImageStorage", LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE),
+    ("LegacyConvertedEnhancedCTImageStorageForProcessing", LEGACY_CONVERTED_ENHANCED_CT_IMAGE_STORAGE_FOR_PROCESSING),
+    ("LegacyConvertedEnhancedMRImageStorage", LEGACY_CONVERTED_ENHANCED_MR_IMAGE_STORAGE),
+    ("LegacyConvertedEnhancedPETImageStorage", LEGACY_CONVERTED_ENHANCED_PET_IMAGE_STORAGE),
+    ("MRImageStorage", MR_IMAGE_STORAGE),
+    ("MRSpectroscopyStorage", MR_SPECTROSCOPY_STORAGE),
+    ("MultiFrameGrayscaleByteSecondaryCaptureImageStorage", MULTI_FRAME_GRAYSCALE_BYTE_SECONDARY_CAPTURE_IMAGE_STORAGE),
+    ("MultiFrameGrayscaleWordSecondaryCaptureImageStorage", MULTI_FRAME_GRAYSCALE_WORD_SECONDARY_CAPTURE_IMAGE_STORAGE),
+    ("MultiFrameSingleBitSecondaryCaptureImageStorage", MULTI_FRAME_SINGLE_BIT_SECONDARY_CAPTURE_IMAGE_STORAGE),
+    ("MultiFrameTrueColorSecondaryCaptureImageStorage", MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_IMAGE_STORAGE),
+    ("NuclearMedicineImageStorage", NUCLEAR_MEDICINE_IMAGE_STORAGE),
+    ("NuclearMedicineImageStorageRetired", NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED),
+    ("OphthalmicOpticalCoherenceTomographyBscanVolumeAnalysisStorage", OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_BSCAN_VOLUME_ANALYSIS_STORAGE),
+    ("OphthalmicOpticalCoherenceTomographyEnFaceImageStorage", OPHTHALMIC_OPTICAL_COHERENCE_TOMOGRAPHY_EN_FACE_IMAGE_STORAGE),
+    ("OphthalmicPhotography16BitImageStorage", OPHTHALMIC_PHOTOGRAPHY16_BIT_IMAGE_STORAGE),
+    ("OphthalmicPhotography8BitImageStorage", OPHTHALMIC_PHOTOGRAPHY8_BIT_IMAGE_STORAGE),
+    ("OphthalmicThicknessMapStorage", OPHTHALMIC_THICKNESS_MAP_STORAGE),
+    ("OphthalmicTomographyImageStorage", OPHTHALMIC_TOMOGRAPHY_IMAGE_STORAGE),
+    ("ParametricMapStorage", PARAMETRIC_MAP_STORAGE),
+    ("PhotoacousticImageStorage", PHOTOACOUSTIC_IMAGE_STORAGE),
+    ("PositronEmissionTomographyImageStorage", POSITRON_EMISSION_TOMOGRAPHY_IMAGE_STORAGE),
+    ("RTDoseStorage", RT_DOSE_STORAGE),
+    ("RTImageStorage", RT_IMAGE_STORAGE),
+    ("SecondaryCaptureImageStorage", SECONDARY_CAPTURE_IMAGE_STORAGE),
+    ("SegmentationStorage", SEGMENTATION_STORAGE),
+    ("ThermographyImageStorage", THERMOGRAPHY_IMAGE_STORAGE),
+    ("ThermographyMultiFrameImageStorage", THERMOGRAPHY_MULTI_FRAME_IMAGE_STORAGE),
     ("UltrasoundImageStorage", ULTRASOUND_IMAGE_STORAGE),
     ("UltrasoundImageStorageRetired", ULTRASOUND_IMAGE_STORAGE_RETIRED),
     ("UltrasoundMultiFrameImageStorage", ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE),
     ("UltrasoundMultiFrameImageStorageRetired", ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE_RETIRED),
-    ("UltrasoundWaveformStorage", ULTRASOUND_WAVEFORM_STORAGE),
-    ("UnifiedProcedureStepEvent", UNIFIED_PROCEDURE_STEP_EVENT),
-    ("UnifiedProcedureStepEventTrial", UNIFIED_PROCEDURE_STEP_EVENT_TRIAL),
-    ("UnifiedProcedureStepPull", UNIFIED_PROCEDURE_STEP_PULL),
-    ("UnifiedProcedureStepPullTrial", UNIFIED_PROCEDURE_STEP_PULL_TRIAL),
-    ("UnifiedProcedureStepPush", UNIFIED_PROCEDURE_STEP_PUSH),
-    ("UnifiedProcedureStepPushTrial", UNIFIED_PROCEDURE_STEP_PUSH_TRIAL),
-    ("UnifiedProcedureStepQuery", UNIFIED_PROCEDURE_STEP_QUERY),
-    ("UnifiedProcedureStepWatch", UNIFIED_PROCEDURE_STEP_WATCH),
-    ("UnifiedProcedureStepWatchTrial", UNIFIED_PROCEDURE_STEP_WATCH_TRIAL),
-    ("VariableModalityLUTSoftcopyPresentationStateStorage", VARIABLE_MODALITY_LUT_SOFTCOPY_PRESENTATION_STATE_STORAGE),
-    ("Verification", VERIFICATION),
-    ("VideoEndoscopicImageRealTimeCommunication", VIDEO_ENDOSCOPIC_IMAGE_REAL_TIME_COMMUNICATION),
     ("VideoEndoscopicImageStorage", VIDEO_ENDOSCOPIC_IMAGE_STORAGE),
     ("VideoMicroscopicImageStorage", VIDEO_MICROSCOPIC_IMAGE_STORAGE),
-    ("VideoPhotographicImageRealTimeCommunication", VIDEO_PHOTOGRAPHIC_IMAGE_REAL_TIME_COMMUNICATION),
     ("VideoPhotographicImageStorage", VIDEO_PHOTOGRAPHIC_IMAGE_STORAGE),
-    ("VisualAcuityMeasurementsStorage", VISUAL_ACUITY_MEASUREMENTS_STORAGE),
     ("VLEndoscopicImageStorage", VL_ENDOSCOPIC_IMAGE_STORAGE),
     ("VLImageStorageTrial", VL_IMAGE_STORAGE_TRIAL),
     ("VLMicroscopicImageStorage", VL_MICROSCOPIC_IMAGE_STORAGE),
@@ -1335,22 +1351,12 @@ pub(crate) static ALL: [(&str, &str); 466] = [
     ("VLPhotographicImageStorage", VL_PHOTOGRAPHIC_IMAGE_STORAGE),
     ("VLSlideCoordinatesMicroscopicImageStorage", VL_SLIDE_COORDINATES_MICROSCOPIC_IMAGE_STORAGE),
     ("VLWholeSlideMicroscopyImageStorage", VL_WHOLE_SLIDE_MICROSCOPY_IMAGE_STORAGE),
-    ("VOILUTBox", VOILUT_BOX),
-    ("VolumeRenderingVolumetricPresentationStateStorage", VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE),
-    ("WaveformAcquisitionPresentationStateStorage", WAVEFORM_ACQUISITION_PRESENTATION_STATE_STORAGE),
-    ("WaveformAnnotationSRStorage", WAVEFORM_ANNOTATION_SR_STORAGE),
-    ("WaveformPresentationStateStorage", WAVEFORM_PRESENTATION_STATE_STORAGE),
-    ("WaveformStorageTrial", WAVEFORM_STORAGE_TRIAL),
     ("WideFieldOphthalmicPhotography3DCoordinatesImageStorage", WIDE_FIELD_OPHTHALMIC_PHOTOGRAPHY3D_COORDINATES_IMAGE_STORAGE),
     ("WideFieldOphthalmicPhotographyStereographicProjectionImageStorage", WIDE_FIELD_OPHTHALMIC_PHOTOGRAPHY_STEREOGRAPHIC_PROJECTION_IMAGE_STORAGE),
-    ("XAXRFGrayscaleSoftcopyPresentationStateStorage", XAXRF_GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE),
-    ("XADefinedProcedureProtocolStorage", XA_DEFINED_PROCEDURE_PROTOCOL_STORAGE),
-    ("XAPerformedProcedureProtocolStorage", XA_PERFORMED_PROCEDURE_PROTOCOL_STORAGE),
     ("XRay3DAngiographicImageStorage", X_RAY3D_ANGIOGRAPHIC_IMAGE_STORAGE),
     ("XRay3DCraniofacialImageStorage", X_RAY3D_CRANIOFACIAL_IMAGE_STORAGE),
     ("XRayAngiographicBiPlaneImageStorage", X_RAY_ANGIOGRAPHIC_BI_PLANE_IMAGE_STORAGE),
     ("XRayAngiographicImageStorage", X_RAY_ANGIOGRAPHIC_IMAGE_STORAGE),
-    ("XRayRadiationDoseSRStorage", X_RAY_RADIATION_DOSE_SR_STORAGE),
     ("XRayRadiofluoroscopicImageStorage", X_RAY_RADIOFLUOROSCOPIC_IMAGE_STORAGE),
     ("BasicColorPrintManagementMeta", BASIC_COLOR_PRINT_MANAGEMENT_META),
     ("BasicGrayscalePrintManagementMeta", BASIC_GRAYSCALE_PRINT_MANAGEMENT_META),

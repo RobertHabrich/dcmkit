@@ -26,10 +26,39 @@ impl UidEntry {
         self.kind == UidType::TransferSyntax
     }
 
-    /// Returns `true` if this UID identifies a SOP Class (not a Meta SOP Class).
+    /// Returns `true` if this UID identifies a SOP Class of any type: a [`UidType::SopClass`],
+    /// [`UidType::StorageSopClass`] or [`UidType::ImageStorageSopClass`]. A Meta SOP Class is not
+    /// one.
+    ///
+    /// PS3.4 §3 defines a Storage SOP Class as a SOP Class and an Image Storage SOP Class as a
+    /// Storage SOP Class, so this is the test for "is a SOP Class", not `kind ==
+    /// UidType::SopClass`.
     #[must_use]
     pub fn is_sop_class(&self) -> bool {
-        self.kind == UidType::SopClass
+        matches!(
+            self.kind,
+            UidType::SopClass | UidType::StorageSopClass | UidType::ImageStorageSopClass
+        )
+    }
+
+    /// Returns `true` if this UID identifies a Storage SOP Class, a SOP Class of the Storage
+    /// Service Class (PS3.4 §3, Annex B): a [`UidType::StorageSopClass`] or
+    /// [`UidType::ImageStorageSopClass`].
+    ///
+    /// The answer is the UID Type column of PS3.6 Table A-1 alone, not the UID's name.
+    #[must_use]
+    pub fn is_storage_sop_class(&self) -> bool {
+        matches!(
+            self.kind,
+            UidType::StorageSopClass | UidType::ImageStorageSopClass
+        )
+    }
+
+    /// Returns `true` if this UID identifies an Image Storage SOP Class, a Storage SOP Class
+    /// defined by an IOD that stores an Image (PS3.4 §3): a [`UidType::ImageStorageSopClass`].
+    #[must_use]
+    pub fn is_image_storage_sop_class(&self) -> bool {
+        self.kind == UidType::ImageStorageSopClass
     }
 }
 
@@ -41,8 +70,20 @@ impl UidEntry {
 pub enum UidType {
     /// A transfer syntax (PS3.5 §10, Annex A).
     TransferSyntax,
-    /// A SOP Class (PS3.4).
+    /// A SOP Class of no more specific type (PS3.4), e.g. Verification.
+    ///
+    /// A Storage SOP Class and an Image Storage SOP Class are SOP Classes too, typed
+    /// [`StorageSopClass`](Self::StorageSopClass) and
+    /// [`ImageStorageSopClass`](Self::ImageStorageSopClass): to ask whether a UID is a SOP Class,
+    /// use [`UidEntry::is_sop_class`].
     SopClass,
+    /// A Storage SOP Class of no more specific type: "a SOP Class of the Storage Class Service,
+    /// which is defined in Annex B" (PS3.4 §3), e.g. Basic Text SR Storage. See
+    /// [`UidEntry::is_storage_sop_class`].
+    StorageSopClass,
+    /// An Image Storage SOP Class: "a Storage SOP Class that is defined by an IOD that stores an
+    /// Image" (PS3.4 §3), e.g. CT Image Storage. See [`UidEntry::is_image_storage_sop_class`].
+    ImageStorageSopClass,
     /// A Meta SOP Class: a named group of SOP Classes, used by the print management service
     /// classes (PS3.4 Annex H).
     MetaSopClass,
@@ -74,6 +115,8 @@ impl UidType {
         match self {
             Self::TransferSyntax => "Transfer Syntax",
             Self::SopClass => "SOP Class",
+            Self::StorageSopClass => "Storage SOP Class",
+            Self::ImageStorageSopClass => "Image Storage SOP Class",
             Self::MetaSopClass => "Meta SOP Class",
             Self::WellKnownSopInstance => "Well-known SOP Instance",
             Self::ServiceClass => "Service Class",
@@ -124,8 +167,9 @@ pub fn transfer_syntax(value: &str) -> Option<&'static UidEntry> {
     uid(value).filter(|e| e.is_transfer_syntax())
 }
 
-/// Looks up `value` as a SOP Class UID: `None` if it is not registered or registered as
-/// something else (a Meta SOP Class does not count).
+/// Looks up `value` as a SOP Class UID, of any SOP Class type ([`UidEntry::is_sop_class`]):
+/// `None` if it is not registered or registered as something else (a Meta SOP Class does not
+/// count).
 #[must_use]
 pub fn sop_class(value: &str) -> Option<&'static UidEntry> {
     uid(value).filter(|e| e.is_sop_class())
@@ -136,7 +180,8 @@ pub fn transfer_syntaxes() -> impl Iterator<Item = &'static UidEntry> {
     uid_entries().iter().filter(|e| e.is_transfer_syntax())
 }
 
-/// All registered SOP Classes, in UID order.
+/// All registered SOP Classes, in UID order: those of every SOP Class type
+/// ([`UidEntry::is_sop_class`]).
 pub fn sop_classes() -> impl Iterator<Item = &'static UidEntry> {
     uid_entries().iter().filter(|e| e.is_sop_class())
 }
@@ -144,8 +189,8 @@ pub fn sop_classes() -> impl Iterator<Item = &'static UidEntry> {
 #[cfg(test)]
 mod tests {
     use super::{
-        UidType, sop_class, sop_classes, transfer_syntax, transfer_syntaxes, uid, uid_by_keyword,
-        uid_entries,
+        UidEntry, UidType, sop_class, sop_classes, transfer_syntax, transfer_syntaxes, uid,
+        uid_by_keyword, uid_entries,
     };
     use crate::uids;
 
@@ -161,7 +206,7 @@ mod tests {
         let ct = uid("1.2.840.10008.5.1.4.1.1.2").unwrap();
         assert_eq!(ct.keyword, "CTImageStorage");
         assert_eq!(ct.name, "CT Image Storage");
-        assert_eq!(ct.kind, UidType::SopClass);
+        assert_eq!(ct.kind, UidType::ImageStorageSopClass);
 
         let printer = uid("1.2.840.10008.5.1.1.17").unwrap();
         assert_eq!(printer.keyword, "PrinterInstance");
@@ -186,7 +231,7 @@ mod tests {
         assert!(blank.retired);
         assert_eq!(blank.keyword, "");
         assert_eq!(blank.name, "(Retired)");
-        assert_eq!(blank.kind, UidType::SopClass);
+        assert!(blank.is_sop_class());
 
         assert!(!uid("1.2.840.10008.1.2").unwrap().retired);
     }
@@ -245,7 +290,88 @@ mod tests {
         assert_eq!(meta.kind, UidType::MetaSopClass);
         assert!(sop_class(meta.value).is_none());
         assert!(sop_classes().count() > 300);
-        assert!(sop_classes().all(|e| e.kind == UidType::SopClass));
+        assert!(sop_classes().all(UidEntry::is_sop_class));
+    }
+
+    #[test]
+    fn sop_class_predicates_follow_the_uid_type() {
+        // Covers: REQ-DICT-0004
+        // (kind, is_sop_class, is_storage_sop_class, is_image_storage_sop_class)
+        let cases = [
+            (
+                uids::CT_IMAGE_STORAGE,
+                UidType::ImageStorageSopClass,
+                true,
+                true,
+                true,
+            ),
+            (
+                uids::BASIC_TEXT_SR_STORAGE,
+                UidType::StorageSopClass,
+                true,
+                true,
+                false,
+            ),
+            (uids::VERIFICATION, UidType::SopClass, true, false, false),
+            (
+                uids::BASIC_GRAYSCALE_PRINT_MANAGEMENT_META,
+                UidType::MetaSopClass,
+                false,
+                false,
+                false,
+            ),
+            (
+                uids::EXPLICIT_VR_LITTLE_ENDIAN,
+                UidType::TransferSyntax,
+                false,
+                false,
+                false,
+            ),
+        ];
+        for (value, kind, sop, storage, image) in cases {
+            let entry = uid(value).unwrap();
+            assert_eq!(entry.kind, kind, "{}", entry.name);
+            assert_eq!(entry.is_sop_class(), sop, "{}", entry.name);
+            assert_eq!(entry.is_storage_sop_class(), storage, "{}", entry.name);
+            assert_eq!(entry.is_image_storage_sop_class(), image, "{}", entry.name);
+            assert_eq!(sop_class(value).is_some(), sop, "{}", entry.name);
+        }
+
+        // The column, not the name, decides: Media Storage Directory Storage is typed "SOP
+        // Class" in PS3.6 Table A-1.
+        let dicomdir = uid(uids::MEDIA_STORAGE_DIRECTORY_STORAGE).unwrap();
+        assert_eq!(dicomdir.kind, UidType::SopClass);
+        assert!(dicomdir.is_sop_class() && !dicomdir.is_storage_sop_class());
+    }
+
+    #[test]
+    fn sop_class_types_nest_and_count() {
+        // Covers: REQ-DICT-0004
+        // PS3.4 §3: an Image Storage SOP Class is a Storage SOP Class, which is a SOP Class.
+        for entry in uid_entries() {
+            if entry.is_image_storage_sop_class() {
+                assert!(entry.is_storage_sop_class(), "{}", entry.name);
+            }
+            if entry.is_storage_sop_class() {
+                assert!(entry.is_sop_class(), "{}", entry.name);
+            }
+        }
+        // The counts of PS3.6 2026e Table A-1.
+        let of_kind = |kind| uid_entries().iter().filter(|e| e.kind == kind).count();
+        assert_eq!(of_kind(UidType::SopClass), 102);
+        assert_eq!(of_kind(UidType::StorageSopClass), 124);
+        assert_eq!(of_kind(UidType::ImageStorageSopClass), 88);
+        assert_eq!(sop_classes().count(), 314);
+        assert_eq!(
+            sop_classes().filter(|e| e.is_storage_sop_class()).count(),
+            212
+        );
+        assert_eq!(
+            sop_classes()
+                .filter(|e| e.is_image_storage_sop_class())
+                .count(),
+            88
+        );
     }
 
     #[test]
@@ -315,5 +441,11 @@ mod tests {
             "Well-known SOP Instance"
         );
         assert_eq!(UidType::LdapOid.as_str(), "LDAP OID");
+        assert_eq!(UidType::SopClass.as_str(), "SOP Class");
+        assert_eq!(UidType::StorageSopClass.as_str(), "Storage SOP Class");
+        assert_eq!(
+            UidType::ImageStorageSopClass.as_str(),
+            "Image Storage SOP Class"
+        );
     }
 }

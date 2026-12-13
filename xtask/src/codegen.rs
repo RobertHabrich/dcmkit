@@ -589,6 +589,8 @@ impl Uid {
 const UID_TYPES: &[(&str, &str)] = &[
     ("Transfer Syntax", "TransferSyntax"),
     ("SOP Class", "SopClass"),
+    ("Storage SOP Class", "StorageSopClass"),
+    ("Image Storage SOP Class", "ImageStorageSopClass"),
     ("Meta SOP Class", "MetaSopClass"),
     ("Well-known SOP Instance", "WellKnownSopInstance"),
     ("Service Class", "ServiceClass"),
@@ -604,16 +606,6 @@ const UID_TYPES: &[(&str, &str)] = &[
     ),
 ];
 
-/// `UID Type` column values that are read as another one of [`UID_TYPES`]. PS3.6 2026e Table A-1
-/// splits the storage SOP Classes off `SOP Class` as `Image Storage SOP Class` and `Storage SOP
-/// Class`; they stay `UidType::SopClass`, so that what the library does with a SOP Class (lookups,
-/// `sop_classes`, the validator's registered-SOP-Class test) is the same as under 2026c until the
-/// API decides whether to tell them apart (ADR 0004, point 4).
-const UID_TYPE_ALIASES: &[(&str, &str)] = &[
-    ("Image Storage SOP Class", "SOP Class"),
-    ("Storage SOP Class", "SOP Class"),
-];
-
 fn parse_uid_row(cells: &[String]) -> Result<Uid, String> {
     // The trailing `Part` column is a cross-reference we do not need.
     let [value, name, keyword, kind, ..] = cells else {
@@ -625,13 +617,9 @@ fn parse_uid_row(cells: &[String]) -> Result<Uid, String> {
     if !is_valid_uid(value) {
         return Err(format!("{UID_TABLE}: bad UID value {value:?}"));
     }
-    let kind = UID_TYPE_ALIASES
-        .iter()
-        .find(|(alias, _)| alias == kind)
-        .map_or(kind.as_str(), |(_, name)| name);
     let kind = UID_TYPES
         .iter()
-        .position(|(name, _)| *name == kind)
+        .position(|(name, _)| name == kind)
         .ok_or_else(|| format!("{UID_TABLE}: {value}: unknown UID type {kind:?}"))?;
     Ok(Uid {
         value: value.clone(),
@@ -1109,9 +1097,16 @@ mod tests {
         .unwrap();
         assert_eq!(sop.kind_variant(), "SopClass");
         assert!(!sop.retired);
-        for storage in ["Image Storage SOP Class", "Storage SOP Class"] {
-            let ct = parse_uid_row(&row(&["1.2.3", "X", "X", storage, "PS3.4"])).unwrap();
-            assert_eq!(ct.kind, sop.kind, "{storage}");
+        // PS3.6 2026e types the storage SOP Classes apart (ADR 0006): each value is its own
+        // variant, written back as the standard writes it.
+        for (storage, variant) in [
+            ("Storage SOP Class", "StorageSopClass"),
+            ("Image Storage SOP Class", "ImageStorageSopClass"),
+        ] {
+            let parsed = parse_uid_row(&row(&["1.2.3", "X", "X", storage, "PS3.4"])).unwrap();
+            assert_eq!(parsed.kind_variant(), variant);
+            assert_eq!(parsed.kind_name(), storage);
+            assert!(parsed.kind > sop.kind, "{storage}");
         }
 
         assert!(parse_uid_row(&row(&["1.2.3", "X", "X", "Made-up Type", ""])).is_err());
