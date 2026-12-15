@@ -18,19 +18,19 @@ following three (through MVP) have one epic issue each plus `draft` requirements
 load-bearing behaviors; everything after MVP is narrative only and is decomposed when it comes
 into range.
 
-## Where we are (2026-12-09)
+## Where we are (2026-12-15)
 
 | Milestone | State |
 |---|---|
 | 0.1 — Read anything uncompressed | done: exit criteria hold on `main`; GitHub milestone closed 2026-11-04, tagged `v0.1.0` |
 | 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09, tagged `v0.2.0` |
-| 0.3 — Validate and de-identify | in progress: every requirement implemented and both exit checks run in the corpus (validation categories, de-identification); open refinements and decisions remain |
+| 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
 | 0.4 – 1.0 | not started; 0.4 decomposed into issues, 0.5 – 1.0 epics and draft requirements |
 
-Tags: `v0.1.0` and `v0.2.0` mark the commits that completed them. The crates' own version is
-still 0.0.0; nothing is published to crates.io yet.
+Tags: `v0.1.0`, `v0.2.0` and `v0.3.0` mark the commits that completed them. The crates' own
+version is still 0.0.0; nothing is published to crates.io yet.
 
-Requirements: 64 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
+Requirements: 68 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
 ones), and 19 draft (network, services and DICOMDIR writing, 0.4 – 0.5). The library reads and
 writes every uncompressed transfer syntax, edits values in place, encodes and decodes the DICOM
 JSON Model, models DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by
@@ -153,10 +153,7 @@ to any user of the library: no application-specific hook or API.
   for inputs with non-conformant encodings (property-tested).
 
 ### 0.3 — Validate and de-identify
-[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/3) · **Status: in progress**
-
-All its requirements are implemented and the corpus run checks both exit criteria; the open
-issues are refinements and decisions.
+[GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/3) · **Status: done** (closed 2026-12-15)
 
 **Theme:** the file-side verification tool, and de-identification that keeps test data intact.
 
