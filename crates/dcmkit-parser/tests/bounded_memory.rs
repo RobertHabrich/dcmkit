@@ -1,6 +1,7 @@
 //! Proves that streaming through a large data set with values skipped does not allocate in
 //! proportion to the value sizes (REQ-PARSE-0005), and that neither does a deferred read from a
-//! source (REQ-PARSE-0013).
+//! source (REQ-PARSE-0013); and that a long Specific Character Set value is interpreted once per
+//! data set that has it, not once per sequence (REQ-PARSE-0006).
 //!
 //! A counting global allocator measures every byte allocated while the token loop runs; the loop
 //! must stay far below the size of the values it walks past. The counter is global, so the tests
@@ -14,10 +15,12 @@ use std::io::Cursor;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use dcmkit_core::Vr;
+use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{Length, RawElement, TransferSyntax, encode_element};
-use dcmkit_parser::{ReadOptions, Token, TokenReader, read_file_from};
+use dcmkit_object::json::JsonDecoder;
+use dcmkit_object::{DataElement, Dataset, SpecificCharacterSet};
+use dcmkit_parser::{ReadOptions, Token, TokenReader, read_file, read_file_from};
 
 /// Wraps the system allocator and totals the bytes handed out.
 struct CountingAllocator;
@@ -210,4 +213,136 @@ fn a_hostile_length_read_from_a_source_allocates_nothing_for_it() {
         assert!(read.is_err());
         assert!(during < 64 * 1024, "failing allocated {during} bytes");
     }
+}
+
+/// How many sequences the tests of a long Specific Character Set value put after it.
+const SEQUENCES: u16 = if cfg!(miri) { 50 } else { 2000 };
+
+/// A Specific Character Set (0008,0005) value of delimiters alone, ten for each sequence.
+fn long_character_set() -> Vec<u8> {
+    vec![b'\\'; usize::from(SEQUENCES) * 10]
+}
+
+/// The private sequences after it, in group 0009.
+fn private_sequences() -> impl Iterator<Item = Tag> {
+    (0..SEQUENCES).map(|index| Tag::new(0x0009, 0x1000 + index))
+}
+
+/// The header of an Explicit VR Little Endian element of a VR with a 32-bit length.
+fn put_header(out: &mut Vec<u8>, tag: Tag, vr: [u8; 2], length: usize) {
+    out.extend_from_slice(&tag.group.to_le_bytes());
+    out.extend_from_slice(&tag.element.to_le_bytes());
+    out.extend_from_slice(&vr);
+    out.extend_from_slice(&[0, 0]);
+    out.extend_from_slice(&u32::try_from(length).expect("fits").to_le_bytes());
+}
+
+/// A data set of the long (0008,0005), under VR UT, whose length is 32-bit, and empty sequences.
+fn long_character_set_and_sequences() -> Vec<u8> {
+    let value = long_character_set();
+    let mut out = Vec::new();
+    put_header(&mut out, tags::SPECIFIC_CHARACTER_SET, *b"UT", value.len());
+    out.extend_from_slice(&value);
+    for tag in private_sequences() {
+        put_header(&mut out, tag, *b"SQ", 0);
+    }
+    out
+}
+
+/// Asserts that `run` allocates what interpreting the long value a few times does, with room for
+/// the elements themselves. Each interpretation splits the value, which allocates a slice per
+/// delimiter, so one per sequence would allocate far more than that.
+fn assert_interprets_a_few_times<T>(what: &str, run: impl FnOnce() -> T) -> T {
+    let value = long_character_set();
+    let before = allocated_bytes();
+    let set = SpecificCharacterSet::from_value(&value);
+    let once = allocated_bytes() - before;
+    assert_eq!(set, SpecificCharacterSet::Default);
+    assert!(once >= value.len() * size_of::<&[u8]>(), "splitting counts");
+
+    let before = allocated_bytes();
+    let result = run();
+    let during = allocated_bytes() - before;
+    assert!(
+        during < 8 * once,
+        "{what} allocated {during} bytes, interpreting the value once {once}"
+    );
+    result
+}
+
+#[test]
+fn reading_interprets_a_long_character_set_once_not_per_sequence() {
+    // Covers: REQ-PARSE-0006
+    let _turn = one_at_a_time();
+    let flat = long_character_set_and_sequences();
+    // The same data set as the item of a sequence, which has the value of its own.
+    let mut nested = Vec::new();
+    put_header(
+        &mut nested,
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        *b"SQ",
+        flat.len() + 8,
+    );
+    nested.extend_from_slice(&tags::ITEM.group.to_le_bytes());
+    nested.extend_from_slice(&tags::ITEM.element.to_le_bytes());
+    nested.extend_from_slice(&u32::try_from(flat.len()).expect("fits").to_le_bytes());
+    nested.extend_from_slice(&flat);
+
+    let elements = usize::from(SEQUENCES) + 1;
+    let file = part10_file(&flat);
+    let read = assert_interprets_a_few_times("reading", || read_file(&file).expect("reads"));
+    assert_eq!(read.dataset.len(), elements);
+
+    let file = part10_file(&nested);
+    let read =
+        assert_interprets_a_few_times("reading an item", || read_file(&file).expect("reads"));
+    let item = read.dataset.item(tags::REFERENCED_IMAGE_SEQUENCE, 0);
+    assert_eq!(item.map(Dataset::len), Some(elements));
+}
+
+#[test]
+fn building_and_decoding_json_interpret_a_long_character_set_once_not_per_sequence() {
+    // Covers: REQ-PARSE-0006
+    use std::fmt::Write as _;
+
+    let _turn = one_at_a_time();
+    let elements = usize::from(SEQUENCES) + 1;
+    let value = long_character_set();
+
+    let mut set = Dataset::new();
+    set.insert(DataElement::bytes(
+        tags::SPECIFIC_CHARACTER_SET,
+        Vr::Ut,
+        &value[..],
+    ));
+    assert_interprets_a_few_times("inserting sequences", || {
+        for tag in private_sequences() {
+            set.insert(DataElement::sequence(tag, Vec::new()));
+        }
+    });
+    assert_eq!(set.len(), elements);
+    assert_interprets_a_few_times("adding items", || {
+        for tag in private_sequences() {
+            set.push_item(tag, Dataset::new()).expect("a sequence");
+        }
+    });
+
+    // In JSON a backslash is written as two.
+    let mut json = format!(
+        r#"{{"00080005":{{"vr":"UT","Value":["{}"]}}"#,
+        r"\\".repeat(value.len())
+    );
+    for tag in private_sequences() {
+        write!(
+            json,
+            r#","{:04X}{:04X}":{{"vr":"SQ","Value":[{{}}]}}"#,
+            tag.group, tag.element
+        )
+        .expect("writes");
+    }
+    json.push('}');
+    let decoded = assert_interprets_a_few_times("decoding JSON", || {
+        JsonDecoder::new().dataset(&json).expect("decodes")
+    });
+    assert_eq!(decoded, set);
 }

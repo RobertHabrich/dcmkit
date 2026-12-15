@@ -38,6 +38,10 @@ DICOM standard edition: 2026e.
 - **encoding, parser:** a complete Deflated Explicit VR Little Endian data set with a long run of
   equal bytes, such as blank pixels, is no longer refused as truncated (P0105). `inflate` took a
   stream for truncated when the decoder still had output to write after its last input byte (#112).
+- **object, parser:** a long Specific Character Set (0008,0005) value no longer makes reading a
+  file, decoding JSON, or building a data set take time quadratic in the size of the input. The
+  value is interpreted when it is stored, not again for every sequence; a 550 KB file made for it
+  took half a minute to read (#138).
 
 ## [0.3.0] - 2026-12-15
 

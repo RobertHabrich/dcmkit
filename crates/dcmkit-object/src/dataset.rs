@@ -40,6 +40,12 @@ mod mutate;
 #[derive(Debug, Clone, Default, Eq)]
 pub struct Dataset<'a> {
     elements: BTreeMap<Tag, DataElement<'a>>,
+    /// What [`declared_character_set`] gives for the (0008,0005) in `elements`, `None` without
+    /// one. Whatever puts that element in or takes it out keeps this in step.
+    ///
+    /// Kept because the set is asked for once per sequence, and interpreting a value takes time
+    /// linear in its length, which in input can be anything (REQ-PARSE-0006).
+    own_character_set: Option<SpecificCharacterSet>,
     /// The Specific Character Set of the enclosing data set, for an item without its own.
     inherited_character_set: SpecificCharacterSet,
     /// For a sequence item read from a stream: whether its length was defined or undefined.
@@ -52,6 +58,12 @@ impl PartialEq for Dataset<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.elements == other.elements
     }
+}
+
+/// The character set `element`, a Specific Character Set (0008,0005), declares, whatever its VR:
+/// `None` if it holds no value bytes to tell, being left unread or a sequence.
+fn declared_character_set(element: &DataElement<'_>) -> Option<SpecificCharacterSet> {
+    element.value_bytes().map(SpecificCharacterSet::from_value)
 }
 
 impl<'a> Dataset<'a> {
@@ -68,6 +80,7 @@ impl<'a> Dataset<'a> {
     pub fn inheriting(character_set: SpecificCharacterSet) -> Self {
         Self {
             elements: BTreeMap::new(),
+            own_character_set: None,
             inherited_character_set: character_set,
             item_length: None,
             item_offset: None,
@@ -131,12 +144,8 @@ impl<'a> Dataset<'a> {
     /// ```
     #[must_use]
     pub fn character_set(&self) -> SpecificCharacterSet {
-        self.get(tags::SPECIFIC_CHARACTER_SET)
-            .and_then(DataElement::value_bytes)
-            .map_or(
-                self.inherited_character_set,
-                SpecificCharacterSet::from_value,
-            )
+        self.own_character_set
+            .unwrap_or(self.inherited_character_set)
     }
 
     /// Inserts `element`, returning the previous element with the same tag, if any. It validates
@@ -178,6 +187,9 @@ impl<'a> Dataset<'a> {
     /// can repeat that tag at will, under any VR and with values that differ, and going through
     /// everything read so far each time would let a few megabytes claim hours (REQ-PARSE-0006).
     pub fn insert_as_read(&mut self, element: DataElement<'a>) -> Option<DataElement<'a>> {
+        if element.tag == tags::SPECIFIC_CHARACTER_SET {
+            self.own_character_set = declared_character_set(&element);
+        }
         self.elements.insert(element.tag, element)
     }
 
@@ -223,6 +235,7 @@ impl<'a> Dataset<'a> {
                 .into_iter()
                 .map(|(tag, element)| (tag, element.into_owned()))
                 .collect(),
+            own_character_set: self.own_character_set,
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
             item_offset: self.item_offset,
@@ -242,15 +255,19 @@ impl<'a> Dataset<'a> {
                 .iter()
                 .map(|(tag, element)| Ok((*tag, element.load(source)?)))
                 .collect::<io::Result<_>>()?,
+            own_character_set: self.own_character_set,
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
             item_offset: self.item_offset,
         };
-        // A set left unread said nothing to the items; now it can.
+        // A set left unread said nothing, to the items either; now it can.
         if self
             .get(tags::SPECIFIC_CHARACTER_SET)
             .is_some_and(DataElement::is_deferred)
         {
+            loaded.own_character_set = loaded
+                .get(tags::SPECIFIC_CHARACTER_SET)
+                .and_then(declared_character_set);
             loaded.sync_items();
         }
         Ok(loaded)
@@ -362,10 +379,14 @@ impl<'s, 'a> IntoIterator for &'s Dataset<'a> {
 mod tests {
     use super::Dataset;
     use crate::charset::SpecificCharacterSet;
-    use crate::element::DataElement;
+    use crate::deferred::{ByteRange, DeferredValue};
+    use crate::element::{DataElement, Value};
     use crate::tag_path::{PathStep, TagPath};
     use dcmkit_core::{Tag, Vr};
     use dcmkit_dictionary::tags;
+    use dcmkit_encoding::ByteOrder;
+    use proptest::prelude::*;
+    use std::io::Cursor;
 
     #[test]
     fn iterates_in_ascending_tag_order_regardless_of_insertion_order() {
@@ -561,5 +582,219 @@ mod tests {
             PathStep::element(tags::REFERENCED_INSTANCE_SEQUENCE),
         ]);
         assert!(set.get_path(&gap).is_none(), "an inner step into no item");
+    }
+
+    /// Values of (0008,0005): one term, several, none, and what names no set.
+    const CHARACTER_SETS: [&[u8]; 8] = [
+        b"ISO_IR 100",
+        b"ISO_IR 192",
+        b"GB18030 ",
+        b"\\ISO 2022 IR 87",
+        b"",
+        b"\\\\",
+        b"ISO_IR 999",
+        b"\xFF\x00",
+    ];
+
+    /// The value of an element, one of [`CHARACTER_SETS`] by index.
+    #[derive(Debug, Clone)]
+    enum Stored {
+        Bytes(usize),
+        /// Left unread: its bytes are in [`source`].
+        Deferred(usize),
+        /// A sequence of one item, which has it as its own (0008,0005).
+        Sequence(usize),
+    }
+
+    impl Stored {
+        fn element(&self, tag: Tag) -> DataElement<'static> {
+            match *self {
+                Self::Bytes(index) => DataElement::bytes(tag, Vr::Cs, CHARACTER_SETS[index]),
+                Self::Deferred(index) => {
+                    let before: usize = CHARACTER_SETS[..index].iter().map(|set| set.len()).sum();
+                    let range = ByteRange {
+                        offset: u64::try_from(before).unwrap(),
+                        length: u32::try_from(CHARACTER_SETS[index].len()).unwrap(),
+                    };
+                    let byte_order = ByteOrder::LittleEndian;
+                    let value = Value::Deferred(DeferredValue { range, byte_order });
+                    DataElement::new(tag, Vr::Cs, value)
+                }
+                Self::Sequence(index) => {
+                    let mut item = Dataset::new();
+                    item.insert(Self::Bytes(index).element(tags::SPECIFIC_CHARACTER_SET));
+                    DataElement::sequence(tag, vec![item])
+                }
+            }
+        }
+    }
+
+    /// What the deferred values of [`Stored`] are read from.
+    fn source() -> Cursor<Vec<u8>> {
+        Cursor::new(CHARACTER_SETS.concat())
+    }
+
+    /// A change of a data set.
+    #[derive(Debug, Clone)]
+    enum Change {
+        Insert(Tag, Stored),
+        InsertAsRead(Tag, Stored),
+        Remove(Tag),
+        SetCharacterSet(usize),
+        PushItem(Option<usize>),
+        ReplaceItem(Option<usize>),
+        RemoveItem,
+        LoadDeferred,
+        IntoOwned,
+        Clone,
+    }
+
+    const SEQUENCE: Tag = tags::REFERENCED_IMAGE_SEQUENCE;
+
+    /// A new item, with the set of that index of its own if there is one.
+    fn new_item(own: Option<usize>) -> Dataset<'static> {
+        let mut item = Dataset::new();
+        if let Some(index) = own {
+            item.insert(Stored::Bytes(index).element(tags::SPECIFIC_CHARACTER_SET));
+        }
+        item
+    }
+
+    impl Change {
+        /// Makes the change; one that is refused changes nothing.
+        fn apply(&self, set: &mut Dataset<'static>) {
+            match self {
+                Self::Insert(tag, stored) => {
+                    set.insert(stored.element(*tag));
+                }
+                Self::InsertAsRead(tag, stored) => {
+                    set.insert_as_read(stored.element(*tag));
+                }
+                Self::Remove(tag) => {
+                    set.remove(*tag);
+                }
+                Self::SetCharacterSet(index) => {
+                    let charset = SpecificCharacterSet::from_value(CHARACTER_SETS[*index]);
+                    let _ = set.set_character_set(charset);
+                }
+                Self::PushItem(own) => {
+                    let _ = set.push_item(SEQUENCE, new_item(*own));
+                }
+                Self::ReplaceItem(own) => {
+                    let _ = set.replace_item(SEQUENCE, 0, new_item(*own));
+                }
+                Self::RemoveItem => {
+                    let _ = set.remove_item(SEQUENCE, 0);
+                }
+                Self::LoadDeferred => *set = set.load_deferred(&mut source()).unwrap(),
+                Self::IntoOwned => *set = std::mem::take(set).into_owned(),
+                Self::Clone => *set = set.clone(),
+            }
+        }
+    }
+
+    /// Asserts that `set` and the items in it know the character set that interpreting their
+    /// (0008,0005) afresh gives, or without value bytes there the inherited one.
+    fn assert_character_sets_in_step(set: &Dataset<'_>) {
+        let fresh = set
+            .get(tags::SPECIFIC_CHARACTER_SET)
+            .and_then(DataElement::value_bytes)
+            .map_or(
+                set.inherited_character_set,
+                SpecificCharacterSet::from_value,
+            );
+        assert_eq!(set.character_set(), fresh, "{set:?}");
+        for item in set.iter().filter_map(DataElement::items).flatten() {
+            assert_character_sets_in_step(item);
+        }
+    }
+
+    #[test]
+    fn the_character_set_follows_each_change_of_its_element() {
+        // Covers: REQ-OBJ-0007, REQ-PARSE-0006
+        const CHARSET: Tag = tags::SPECIFIC_CHARACTER_SET;
+        let (latin1, utf8) = (
+            SpecificCharacterSet::IsoIr100,
+            SpecificCharacterSet::IsoIr192,
+        );
+        let inherited = SpecificCharacterSet::IsoIr144;
+        let steps = [
+            (Change::Insert(CHARSET, Stored::Bytes(0)), latin1),
+            (Change::InsertAsRead(CHARSET, Stored::Bytes(1)), utf8),
+            (
+                Change::InsertAsRead(CHARSET, Stored::Sequence(0)),
+                inherited,
+            ),
+            (Change::SetCharacterSet(0), latin1),
+            (Change::Clone, latin1),
+            (Change::IntoOwned, latin1),
+            (
+                Change::InsertAsRead(CHARSET, Stored::Deferred(1)),
+                inherited,
+            ),
+            (Change::Clone, inherited),
+            (Change::LoadDeferred, utf8),
+            (Change::LoadDeferred, utf8),
+            (Change::Remove(tags::PATIENT_ID), utf8),
+            (Change::Remove(CHARSET), inherited),
+        ];
+        let mut set = Dataset::inheriting(inherited);
+        for (step, expected) in steps {
+            step.apply(&mut set);
+            assert_eq!(set.character_set(), expected, "{step:?}");
+            assert_character_sets_in_step(&set);
+        }
+    }
+
+    fn any_stored() -> impl Strategy<Value = Stored> {
+        (0..CHARACTER_SETS.len(), 0..3).prop_map(|(index, kind)| match kind {
+            0 => Stored::Bytes(index),
+            1 => Stored::Deferred(index),
+            _ => Stored::Sequence(index),
+        })
+    }
+
+    fn any_change() -> impl Strategy<Value = Change> {
+        let tag = || {
+            prop_oneof![
+                3 => Just(tags::SPECIFIC_CHARACTER_SET),
+                1 => Just(SEQUENCE),
+                1 => Just(tags::PATIENT_ID),
+            ]
+        };
+        let own = || proptest::option::of(0..CHARACTER_SETS.len());
+        prop_oneof![
+            3 => (tag(), any_stored()).prop_map(|(tag, stored)| Change::Insert(tag, stored)),
+            3 => (tag(), any_stored()).prop_map(|(tag, stored)| Change::InsertAsRead(tag, stored)),
+            2 => tag().prop_map(Change::Remove),
+            2 => (0..CHARACTER_SETS.len()).prop_map(Change::SetCharacterSet),
+            2 => own().prop_map(Change::PushItem),
+            1 => own().prop_map(Change::ReplaceItem),
+            1 => Just(Change::RemoveItem),
+            2 => Just(Change::LoadDeferred),
+            1 => Just(Change::IntoOwned),
+            1 => Just(Change::Clone),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(dcmkit_test_support::proptest_config(256, 8))]
+
+        /// Whatever is done to a data set, or to an item in it, what it keeps of its (0008,0005)
+        /// is what the element says.
+        #[test]
+        fn the_character_set_is_the_one_its_element_declares_after_any_changes(
+            changes in proptest::collection::vec((any_change(), any::<bool>()), 1..24),
+        ) {
+            // Covers: REQ-OBJ-0007, REQ-PARSE-0006
+            let mut set = Dataset::inheriting(SpecificCharacterSet::IsoIr144);
+            for (change, in_item) in changes {
+                match set.item_mut(SEQUENCE, 0) {
+                    Some(item) if in_item => change.apply(item),
+                    _ => change.apply(&mut set),
+                }
+                assert_character_sets_in_step(&set);
+            }
+        }
     }
 }
