@@ -11,7 +11,8 @@ anchored in `spec/` requirements; this document is the narrative on top of them.
 hold on `main`, and is tagged `vX.Y.0`.
 
 **Versioning:** every workspace crate carries the same version (lockstep) until 1.0. Pre-1.0
-releases may break the public API; each break is called out in the changelog.
+releases may break the public API; each break is called out in the
+[changelog](../CHANGELOG.md).
 
 **Detail policy:** the next two milestones are fully decomposed into issues with requirements; the
 following three (through MVP) have one epic issue each plus `draft` requirements for the
