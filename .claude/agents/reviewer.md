@@ -50,7 +50,9 @@ repository: other agents may share the scratchpad at the same time.
    - typed errors (`thiserror`), no `unwrap`/`panic` on parser input;
    - every public item documented, examples that compile;
    - `Dataset` as one word; PS3.x cited in code and specs;
-   - no bare `TODO`.
+   - no bare `TODO`;
+   - a change users would notice has its entry under "Unreleased" in `CHANGELOG.md`, true to the
+     code, with a break of the public API or the output under "Breaking".
 6. **The public API:** is a new or changed public item the smallest that does the job, consistent
    with the existing API (builders, `with_*`, `#[non_exhaustive]`, `const fn` options), and
    documented with its errors? A behavior change of existing API is called out, not buried.
