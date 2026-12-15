@@ -26,7 +26,7 @@ into range.
 | 0.1 — Read anything uncompressed | done: exit criteria hold on `main`; GitHub milestone closed 2026-11-04, tagged `v0.1.0` |
 | 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09, tagged `v0.2.0` |
 | 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
-| 0.4 – 1.0 | not started; 0.4 decomposed into issues, 0.5 – 1.0 epics and draft requirements |
+| 0.4 – 1.0 | not started; 0.5 decomposed into issues, the network layer of 0.4 an epic (#48) until its async-trait decision (#47), 0.6 – 1.0 issues as they came up |
 
 Tags: `v0.1.0`, `v0.2.0` and `v0.3.0` mark the commits that completed them. The crates' own
 version is still 0.0.0; nothing is published to crates.io yet.
@@ -46,8 +46,8 @@ Concretely: read and write every **uncompressed** transfer syntax; validate file
 IOD; run **C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET** as SCU and SCP on tokio, with SCP behavior
 supplied through async traits (the `DcmScu` extensibility fix) and batteries-included defaults;
 and drive each of those from one `dcmkit` CLI (`dump`, `conv`, `validate`, `echo`, `store`, `find`,
-`move`, `listen` as SCP, and `probe` for association checks). Pixel data is accessible as
-raw frames/fragments only — no codecs. No browser tools. The API is still pre-1.0.
+`move`, `get`, `listen` as SCP, and `probe` for association checks). Pixel data is accessible
+as raw frames/fragments only — no codecs. No browser tools. The API is still pre-1.0.
 
 Pillar coverage at MVP: **library** usable for file + network; **verification tools** usable for
 files (validator) and for peers (echo/probe/interop tests); **utility tools** native-only.
@@ -204,7 +204,7 @@ to any user of the library: no application-specific hook or API.
 - `dcmkit-services`: Storage (C-STORE), Query/Retrieve (C-FIND, C-MOVE, C-GET) SCU and SCP with
   the standard information models; SCP behavior as async traits with default implementations;
   association-acceptance and presentation-context policies as hooks (`REQ-SVC-0002…0006`).
-- `dcmkit store`, `find`, `move`, Storage SCP in `dcmkit listen`; `dcmkit probe`
+- `dcmkit store`, `find`, `move`, `get`, Storage SCP in `dcmkit listen`; `dcmkit probe`
   (`REQ-TOOL-0006/0007`).
 - Storage SCU sends stored data sets unchanged (`REQ-SVC-0007`); DICOMDIR writing
   (`REQ-PARSE-0015`).
