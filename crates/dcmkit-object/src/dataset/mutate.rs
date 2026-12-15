@@ -75,6 +75,7 @@ impl<'a> Dataset<'a> {
         let removed = self.elements.remove(&tag)?;
         self.forget_group_length(tag);
         if tag == SPECIFIC_CHARACTER_SET {
+            self.own_character_set = None;
             self.sync_items();
         }
         Some(removed)
