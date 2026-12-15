@@ -26,6 +26,8 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 4. New/changed public API is documented.
 5. `cargo deny check` passes for any new dependency.
 6. If the change implements a requirement, its `spec/` entry and traceability link are updated.
+7. A change that users of the library or the `dcmkit` tool would notice (API, behavior, output) has
+   an entry under "Unreleased" in `CHANGELOG.md`, a break under "Breaking".
 
 `cargo xtask check` runs 1–3 and 5 with the rest of a PR's CI checks, in one command.
 
