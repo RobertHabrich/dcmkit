@@ -27,6 +27,11 @@ DICOM standard edition: 2026e.
   VM is now 1 instead of 1-n, new and changed attributes in PS3.3, and one more row in PS3.15
   Table E.1-1. Validation and de-identification follow them (#521).
 
+### Fixed
+- **encoding, parser:** a complete Deflated Explicit VR Little Endian data set with a long run of
+  equal bytes, such as blank pixels, is no longer refused as truncated (P0105). `inflate` took a
+  stream for truncated when the decoder still had output to write after its last input byte (#112).
+
 ## [0.3.0] - 2026-12-15
 
 Validate and de-identify. DICOM standard edition: 2026c.
