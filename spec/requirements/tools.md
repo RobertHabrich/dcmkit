@@ -34,7 +34,7 @@
 - status: draft
 - milestone: 0.5
 - reference: PS3.4 Annex B, Annex C
-- statement: The `dcmkit store`, `dcmkit find`, and `dcmkit move` commands shall exercise the corresponding SCU roles, and the `dcmkit listen` command the Storage SCP role, with the library defaults, accepting the common options (called/calling AE titles, host, port, transfer-syntax preferences, output directory).
+- statement: The `dcmkit store`, `dcmkit find`, `dcmkit move`, and `dcmkit get` commands shall exercise the corresponding SCU roles, and the `dcmkit listen` command the Storage SCP role, with the library defaults, accepting the common options (called/calling AE titles, host, port, transfer-syntax preferences, output directory).
 
 ## REQ-TOOL-0007 — Association probe for network verification
 - status: draft
