@@ -26,7 +26,7 @@ into range.
 | 0.1 — Read anything uncompressed | done: exit criteria hold on `main`; GitHub milestone closed 2026-11-04, tagged `v0.1.0` |
 | 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09, tagged `v0.2.0` |
 | 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
-| 0.4 – 1.0 | not started; 0.5 decomposed into issues, the network layer of 0.4 an epic (#48) until its async-trait decision (#47), 0.6 – 1.0 issues as they came up |
+| 0.4 – 1.0 | not started; 0.4 (#48) and 0.5 (#49) decomposed into issues, 0.6 – 1.0 issues as they came up |
 
 Tags: `v0.1.0`, `v0.2.0` and `v0.3.0` mark the commits that completed them. The crates' own
 version is still 0.0.0; nothing is published to crates.io yet.
@@ -189,7 +189,8 @@ to any user of the library: no application-specific hook or API.
   (`REQ-NET-0001…0006`).
 - Verification SOP Class (C-ECHO) SCU and SCP (`REQ-SVC-0001`); `dcmkit echo`, and C-ECHO in
   `dcmkit listen` (`REQ-TOOL-0005`).
-- Interop CI stage against DCMTK and pynetdicom (#5). Decision: async-trait strategy.
+- Interop CI stage against DCMTK and pynetdicom (#5). Async traits as decided in
+  [ADR 0007](decisions/0007-async-traits.md).
 
 **Exit criteria**
 - C-ECHO succeeds in both directions against DCMTK and pynetdicom in CI.

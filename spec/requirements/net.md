@@ -9,7 +9,7 @@
 ## REQ-NET-0002 — Association negotiation items
 - status: draft
 - milestone: 0.4
-- reference: PS3.8 §9.3.2, §9.3.3; PS3.7 Annex D.3.3
+- reference: PS3.8 §9.3.2, §9.3.3, Annex D.1; PS3.7 Annex D.3.3
 - statement: The library shall encode and decode the Application Context, Presentation Context (abstract syntax, transfer syntaxes, result/reason), and User Information items including Maximum Length, Implementation Class UID, Implementation Version Name, Asynchronous Operations Window, SCP/SCU Role Selection, SOP Class Extended Negotiation, SOP Class Common Extended Negotiation, and User Identity, preserving unknown items for diagnostics.
 
 ## REQ-NET-0003 — Upper Layer state machine
@@ -21,14 +21,14 @@
 ## REQ-NET-0004 — DIMSE-C message codec
 - status: draft
 - milestone: 0.4
-- reference: PS3.7 §6.3.1, §9.3 (9.3.1–9.3.5)
-- statement: The library shall encode and decode the command sets of C-ECHO, C-STORE, C-FIND, C-GET, and C-MOVE requests and responses in Implicit VR Little Endian with Command Group Length, Command Data Set Type, Message ID / Message ID Being Responded To, Status, and the service-specific fields of each message.
+- reference: PS3.7 §6.3.1, §9.3 (9.3.1–9.3.5), Annex C
+- statement: The library shall encode and decode the command sets of C-ECHO, C-STORE, C-FIND, C-GET, and C-MOVE requests and responses, and of the C-CANCEL requests of C-FIND, C-GET, and C-MOVE, in Implicit VR Little Endian with Command Group Length, Command Data Set Type, Message ID / Message ID Being Responded To, Status, and the service-specific fields of each message.
 
 ## REQ-NET-0005 — PDV fragmentation and reassembly
 - status: draft
 - milestone: 0.4
-- reference: PS3.8 §9.3.5.1 (Message Control Header); PS3.7 §6.3
-- statement: The library shall fragment command sets and data sets into Presentation Data Values that respect the peer's negotiated Maximum Length, setting the command/data and last-fragment bits of the Message Control Header, and shall reassemble received PDVs into complete messages, tolerating interleaving across presentation contexts as the standard permits.
+- reference: PS3.8 §9.3.5.1, Annex E.1 (encapsulation rules), Annex E.2 (Message Control Header); PS3.7 §6.3
+- statement: The library shall fragment command sets and data sets into Presentation Data Values that respect the peer's negotiated Maximum Length, setting the command/data and last-fragment bits of the Message Control Header, and shall reassemble received PDVs into complete messages. Fragments of different messages shall not be interleaved: the library shall never send them so, and shall abort an association on which it receives them so, as a protocol error.
 
 ## REQ-NET-0006 — Asynchronous association handling
 - status: draft
