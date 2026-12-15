@@ -1095,3 +1095,69 @@ fn a_resumed_delivery_has_no_control_point_0() {
     assert_eq!(rules_at(&whole, &path(0)), [Rule::TypeOneAbsent]);
     assert_eq!(rules_at(&whole, &path(1)), none);
 }
+
+/// A DX image whose Acquisition Context Sequence (0040,0555) has a NUMERIC content item with the
+/// Numeric Value (0040,A30A) `value`, if any, and a Numeric Value Qualifier Code Sequence
+/// (0040,A301) if `qualified`.
+fn measured_context(value: Option<&[u8]>, qualified: bool) -> Report {
+    let code = |value: &str, meaning: &str| {
+        let mut item = Dataset::new();
+        set(&mut item, tags::CODE_VALUE, value);
+        set(&mut item, tags::CODING_SCHEME_DESIGNATOR, "DCM");
+        set(&mut item, tags::CODE_MEANING, meaning);
+        item
+    };
+    let mut item = Dataset::new();
+    set(&mut item, tags::VALUE_TYPE, "NUMERIC");
+    item.insert(DataElement::sequence(
+        tags::CONCEPT_NAME_CODE_SEQUENCE,
+        vec![code("121206", "Distance")],
+    ));
+    if let Some(value) = value {
+        item.insert(DataElement::bytes(
+            tags::NUMERIC_VALUE,
+            Vr::Ds,
+            value.to_vec(),
+        ));
+    }
+    if qualified {
+        item.insert(DataElement::sequence(
+            tags::NUMERIC_VALUE_QUALIFIER_CODE_SEQUENCE,
+            vec![code("114006", "Measurement failure")],
+        ));
+    }
+    let mut dataset = Dataset::new();
+    set(
+        &mut dataset,
+        tags::SOP_CLASS_UID,
+        uids::DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION,
+    );
+    dataset.insert(DataElement::sequence(
+        tags::ACQUISITION_CONTEXT_SEQUENCE,
+        vec![item],
+    ));
+    validate(&dataset)
+}
+
+#[test]
+fn an_empty_numeric_value_needs_a_qualifier() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table 10-2, Numeric Value Qualifier Code Sequence (0040,A301), Type 1C: "Required if
+    // Numeric Value (0040,A30A) is zero length."
+    let rules = |value: Option<&[u8]>, qualified: bool| -> Vec<Rule> {
+        let report = measured_context(value, qualified);
+        at(&report, "(0040,0555)[0].(0040,A301)")
+            .iter()
+            .map(|finding| finding.rule)
+            .collect()
+    };
+    assert_eq!(rules(Some(b""), false), [Rule::TypeOneAbsent]);
+    assert_eq!(rules(Some(b""), true), []);
+    assert_eq!(rules(Some(b"42"), false), []);
+    // With a value the condition does not hold, and the text does not say "May be present
+    // otherwise" (PS3.5 §7.4.2).
+    assert_eq!(rules(Some(b"42"), true), [Rule::PresentConditionFalse]);
+    // Numeric Value itself absent, which is a finding of its own: not known.
+    assert_eq!(rules(None, false), [Rule::UnverifiedCondition]);
+    assert_eq!(rules(None, true), []);
+}

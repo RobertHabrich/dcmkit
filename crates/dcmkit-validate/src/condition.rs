@@ -63,7 +63,8 @@
 //!     "one";
 //!   - `has a Value`, `is present and has a Value`, `is present with a Value`, `is non-zero
 //!     length`, `is not zero length`, `is non-null`: the attribute is present with a value,
-//!     false when it is absent; `is empty`: present without a value, unknown when it is absent;
+//!     false when it is absent; `is empty`, `is zero length`, `is zero-length`: present without a
+//!     value, unknown when it is absent;
 //!   - of a sequence, its items counted ([Items and frames](#items-and-frames)): `has more than
 //!     one Item`, `has multiple Items`, `contains multiple Items`, `is present and contains more
 //!     than one Item`, which are false when the sequence is absent, and `is not present or has
@@ -112,8 +113,8 @@
 //! zero length`) or of a sequence absent or without items (`is not present or has zero Items`)
 //! that subjects joined by "or" share is not read, but after "either" (any of them): the test
 //! read does not keep its words, and "X or Y is non-zero" is any of them while "X or Y is not
-//! zero" may be none, as "X or Y is not present" is; `is non-zero length` and `has a Value` are
-//! read as any of them. PS3.3 has
+//! zero" may be none, as "X or Y is not present" is; `is non-zero length`, `has a Value`,
+//! `is zero length` and `is empty`, whose words are not negated, are read as any of them. PS3.3 has
 //! no such text (in 2026e, each condition that uses these tests has one subject), so leaving
 //! them unread costs nothing, and a text that has one changes the counts of the texts read.
 //!
@@ -237,8 +238,8 @@
 //! evaluated on: true if it holds on an item; false if it holds on none and is known on each;
 //! unknown when it holds on none but is unknown on some, or when the sequence is not known. Only
 //! a test that holds when it holds on one item is read there: presence, a value, `is <values>`
-//! and its kin, codes, a comparison; `is not present`, `is empty`, `is not <values>` and
-//! `is absent or …`, which may mean every item, make the text unknown. `in the <Name> Module` or `in the Section <section>` names a module of
+//! and its kin, codes, a comparison; `is not present`, `is empty`, `is zero length`, `is not
+//! <values>` and `is absent or …`, which may mean every item, make the text unknown. `in the <Name> Module` or `in the Section <section>` names a module of
 //! the IOD: the clause is evaluated on the top level when the module lists the attribute there.
 //! "at the image level" and "of the SOP Instance including this Module" name the top level.
 //!
@@ -665,6 +666,8 @@ const WHOLE_TESTS: &[(&str, Test<'static>)] = &[
     (" is not zero length", Test::HasValue { negated: true }),
     (" is non-null", Test::HasValue { negated: false }),
     (" is empty", Test::NoValue),
+    (" is zero length", Test::NoValue),
+    (" is zero-length", Test::NoValue),
     (
         " has more than one Item",
         Test::Items {
@@ -2344,10 +2347,10 @@ fn negative(test: &Test<'_>) -> bool {
 /// or Y is non-zero" is any of them, but "X or Y is not zero" may be none of them, as "X or Y is
 /// not present" is ([`negative`]); "X or Y is not zero length" likewise. Any comparison as not
 /// equal matches, not only with zero: a form of another number that may come is then left
-/// unread, which is the safe way, never a misreading made a known value. `is non-zero length`
-/// and `has a Value` are positive and read as any of them. No PS3.3 text shares these tests
-/// after "or" (each of the texts with them has one subject), so a text that does is not read
-/// until one is looked at; the texts read are counted.
+/// unread, which is the safe way, never a misreading made a known value. `is non-zero length`,
+/// `has a Value`, `is zero length` and `is empty` are not in negated words, and are read as any of
+/// them. No PS3.3 text shares these tests after "or" (each of the texts with them has one
+/// subject), so a text that does is not read until one is looked at; the texts read are counted.
 fn undecided_after_or(test: &Test<'_>) -> bool {
     matches!(
         test,
@@ -4138,6 +4141,22 @@ mod tests {
                 "{positive}"
             );
         }
+        // So are `is empty` and `is zero length`: any of them, unknown where none is known to be.
+        let first_empty = dataset(&[
+            (tags::FRAME_TIME, Vr::Ds, b""),
+            (tags::FRAME_DELAY, Vr::Ds, b"5 "),
+        ]);
+        for test in ["is empty", "is zero length", "is zero-length"] {
+            let condition =
+                format!("Required if Frame Time (0018,1063) or Frame Delay (0018,1066) {test}.");
+            assert_eq!(evaluate(&condition, &first_empty), Truth::True, "{test}");
+            assert_eq!(evaluate(&condition, &one), Truth::False, "{test}");
+            assert_eq!(
+                evaluate(&condition, &Dataset::new()),
+                Truth::Unknown,
+                "{test}"
+            );
+        }
     }
 
     proptest::proptest! {
@@ -4980,6 +4999,34 @@ mod tests {
     }
 
     #[test]
+    fn is_zero_length_is_present_without_a_value() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table 10-2, Numeric Value Qualifier Code Sequence (0040,A301).
+        let condition = "Required if Numeric Value (0040,A30A) is zero length.";
+        assert!(table_conditions().contains(&("attribute", condition)));
+        let numeric = |value: &[u8]| dataset(&[(tags::NUMERIC_VALUE, Vr::Ds, value)]);
+        // The spelling of Compensator Transmission Data (300A,00EB), PS3.3 Table C.8-50.
+        let hyphen = "Required if Numeric Value (0040,A30A) is zero-length.";
+        for condition in [condition, hyphen] {
+            assert_eq!(evaluate(condition, &numeric(b"")), Truth::True);
+            assert_eq!(
+                evaluate(condition, &numeric(b"  ")),
+                Truth::True,
+                "padding alone"
+            );
+            assert_eq!(evaluate(condition, &numeric(b"0 ")), Truth::False);
+            assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
+        }
+        // Not read: a second sentence that says when it may be present otherwise (Block
+        // Transmission (300A,0102), PS3.3 Table C.8-50).
+        let sentence = "Required if Material ID (300A,00E1) is zero length. May be present if \
+                        Material ID (300A,00E1) is non-zero length. See Section C.8.8.14.4 and \
+                        Section C.8.8.14.11.";
+        assert!(table_conditions().contains(&("attribute", sentence)));
+        assert_eq!(read(sentence), None);
+    }
+
+    #[test]
     fn a_code_sequence_that_is_a_coded_entry_has_an_item_of_it() {
         let assertion = tags::ASSERTION_CODE_SEQUENCE;
         let condition = "Required if Assertion Code Sequence (0044,0101) is PS3.16 DCM_128604 or \
@@ -5191,6 +5238,8 @@ mod tests {
             "is not present",
             "is absent",
             "is empty",
+            "is zero length",
+            "is zero-length",
             "is not ABC",
             "is absent or not ABC",
             "is absent or has the Value ABC",
@@ -5797,7 +5846,7 @@ mod tests {
         let expected: BTreeMap<(&str, &str), usize> = [
             (("attribute", "present"), 68),
             (("attribute", "absent"), 84),
-            (("attribute", "has a value"), 13),
+            (("attribute", "has a value"), 14),
             (("attribute", "is"), 194),
             (("attribute", "is one of"), 43),
             (("attribute", "is not"), 13),
@@ -5824,7 +5873,7 @@ mod tests {
             (("attribute", "device control point"), 8),
             (("attribute", "references an instance"), 2),
             (("attribute", "references a related instance"), 1),
-            (("attribute", "unknown"), 453),
+            (("attribute", "unknown"), 452),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
