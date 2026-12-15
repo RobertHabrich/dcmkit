@@ -1522,11 +1522,10 @@ fn an_insertion_at_the_end_of_the_meta_and_one_at_the_start_of_the_data_set_stay
     // the lower tag — a command element no data set should hold, but nothing refuses it — so tag
     // order alone would put it into the File Meta Information. Group 0002 cannot be inserted into
     // the data set, so a group-0000 tag is the closest case the public API reaches.
-    let error_comment = Tag::new(0x0000, 0x0902);
     let name = LE.element(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN");
     let (file, start) = part10(EXPLICIT, &name);
     let creator = || bytes(tags::PRIVATE_INFORMATION_CREATOR_UID, Vr::Ui, b"1.2.3\0");
-    let comment = || bytes(error_comment, Vr::Lo, b"X ");
+    let comment = || bytes(tags::ERROR_COMMENT, Vr::Lo, b"X ");
     for edits in [
         [
             Edit::insert_meta(TagPath::default(), creator()),
@@ -1539,7 +1538,7 @@ fn an_insertion_at_the_end_of_the_meta_and_one_at_the_start_of_the_data_set_stay
     ] {
         let edited = edit(&file, &edits).expect("edits");
         let meta_element = LE.element(tags::PRIVATE_INFORMATION_CREATOR_UID, Vr::Ui, b"1.2.3\0");
-        let dataset_element = LE.element(error_comment, Vr::Lo, b"X ");
+        let dataset_element = LE.element(tags::ERROR_COMMENT, Vr::Lo, b"X ");
         let expected_meta_length = field(&file, 140, ByteOrder::LittleEndian) + len(&meta_element);
         assert_eq!(
             field(&edited, 140, ByteOrder::LittleEndian),
@@ -1562,7 +1561,7 @@ fn an_insertion_at_the_end_of_the_meta_and_one_at_the_start_of_the_data_set_stay
                 .get(tags::PRIVATE_INFORMATION_CREATOR_UID)
                 .is_some()
         );
-        assert!(read.dataset.get(error_comment).is_some());
+        assert!(read.dataset.get(tags::ERROR_COMMENT).is_some());
     }
 }
 

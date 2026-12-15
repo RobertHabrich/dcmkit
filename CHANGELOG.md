@@ -21,6 +21,13 @@ DICOM standard edition: 2026e.
 
 ### Added
 - **dictionary:** `UidEntry::is_storage_sop_class()` and `is_image_storage_sop_class()` (#528).
+- **dictionary:** the 46 command elements of PS3.7 Annex E, group 0000 (22 of them retired), with
+  `tags::` constants such as `tags::AFFECTED_SOP_INSTANCE_UID`. `get`, `by_keyword` and `entries`
+  have them too. Where one strays into a data set, it is now known: in Implicit VR it reads with
+  its VR instead of UN, listings name it, the DICOM JSON Model and a conversion to Explicit VR
+  write that VR, and validation checks its VR, VM and value. De-identification follows the VR
+  too: inside a sequence of action `D`, a stray numeric command element read from Implicit VR now
+  keeps its value, as the other numeric elements there do (#283).
 
 ### Changed
 - The tables are generated from the 2026e edition instead of 2026c: 2 new data elements, 3 whose

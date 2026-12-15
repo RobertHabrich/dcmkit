@@ -477,16 +477,13 @@ impl FindingKind for Kind {
                  tag) or as the private attributes (any odd group)"
             }
             Kind::TagNotInDictionary => {
-                "Tags the dictionary has no constant for (such as the command elements of PS3.7, \
-                 which PS3.6 does not list): kept as a literal tag"
+                "Tags the dictionary has no constant for: kept as a literal tag"
             }
             Kind::NameDiffers => {
-                "Attribute names that differ from the dictionary's (PS3.6): kept as Table E.1-1 \
-                 has them"
+                "Attribute names that differ from the dictionary's: kept as Table E.1-1 has them"
             }
             Kind::RetiredDiffers => {
-                "Retd. flags that differ from the dictionary's (PS3.6): kept as Table E.1-1 has \
-                 them"
+                "Retd. flags that differ from the dictionary's: kept as Table E.1-1 has them"
             }
         }
     }
@@ -563,14 +560,14 @@ impl Generator {
             if !same_name(&entry.name, name) {
                 self.finding(
                     Kind::NameDiffers,
-                    format!("{name} {tag}: PS3.6 has {:?}", entry.name),
+                    format!("{name} {tag}: the dictionary has {:?}", entry.name),
                 );
             }
             if entry.retired != retired {
                 self.finding(
                     Kind::RetiredDiffers,
                     format!(
-                        "{name} {tag}: Retd. {}, PS3.6 {}",
+                        "{name} {tag}: Retd. {}, the dictionary {}",
                         if retired { "Y" } else { "N" },
                         if entry.retired {
                             "retired"

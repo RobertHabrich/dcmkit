@@ -1,7 +1,7 @@
-//! A UID replaced (action `U`, PS3.15 Table E.1-1) is written as UI, the VR PS3.6 gives every
-//! attribute of that action, whatever VR the input encoded it with: CS, whose repertoire has no
-//! `.` (PS3.5 Table 6.2-1), LO or UN. The mapping sees the same UID under any VR, and through the
-//! minimal-change edit only that element changes, its header rewritten under Explicit VR.
+//! A UID replaced (action `U`, PS3.15 Table E.1-1) is written as UI, the VR the dictionary gives
+//! every attribute of that action, whatever VR the input encoded it with: CS, whose repertoire has
+//! no `.` (PS3.5 Table 6.2-1), LO or UN. The mapping sees the same UID under any VR, and through
+//! the minimal-change edit only that element changes, its header rewritten under Explicit VR.
 
 use dcmkit_core::Vr;
 use dcmkit_deid::{Deidentifier, Profile};

@@ -28,11 +28,15 @@ const MAX_DEPTH: usize = 256;
 /// data set.
 pub(crate) const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 
+/// The group of the command elements (PS3.7 Annex E), which belong to the Command Set of a DIMSE
+/// message (PS3.7 §6.3), not to a data set.
+pub(crate) const COMMAND_GROUP: u16 = tags::COMMAND_GROUP_LENGTH.group;
+
 /// The groups whose elements shall not be in a sequence item (PS3.5 §7.5.1): the command
 /// elements of group 0000 (PS3.7), the File Meta Information, group 0002, and the Dynamic RTP
 /// Payload elements of group 0006 (PS3.6 Table 9-1).
 const NOT_IN_ITEMS: [u16; 3] = [
-    0x0000,
+    COMMAND_GROUP,
     META_GROUP,
     tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE.group,
 ];

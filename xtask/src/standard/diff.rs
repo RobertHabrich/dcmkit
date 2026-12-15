@@ -3,7 +3,7 @@
 //! standard output: the review text of an edition bump, whose generated-code diff is the proof.
 //!
 //! Each edition directory (`standard/2026c`, named for its edition) is read with the generators
-//! of `codegen`, as `codegen` reads it: PS3.6 ([`crate::codegen`]), PS3.3 and PS3.4
+//! of `codegen`, as `codegen` reads it: PS3.6 and PS3.7 ([`crate::codegen`]), PS3.3 and PS3.4
 //! ([`crate::iod`], [`crate::value_type`]), PS3.16 ([`crate::cid`]) and PS3.15
 //! ([`crate::deid`]). Each generator turns what it read into [`Record`]s, one per table row as it
 //! models it, keyed by what identifies the row across editions (a tag, a UID, an IOD's name, the
@@ -15,13 +15,16 @@
 //! The report starts with the changes that are likely behavior changes (ADR 0004, point 4): a
 //! record whose addition needs code (a new VR, a new transfer syntax), a removed record of any
 //! table, and a change of a value that the library's behavior depends on (the VR or VM of a data
-//! element; the type of a UID, as the UID Type column of PS3.6 Table A-1 writes it (ADR 0006);
-//! the usage of a module, the Type, condition or value lists of an attribute; the IOD of a SOP
-//! Class; an action of PS3.15 Annex E). Each one is meant to get its own issue.
+//! or command element; the type of a UID, as the UID Type column of PS3.6 Table A-1 writes it
+//! (ADR 0006); the usage of a module, the Type, condition or value lists of an attribute; the IOD
+//! of a SOP Class; an action of PS3.15 Annex E). Each one is meant to get its own issue.
 //!
 //! An edition that `codegen` itself cannot read (a missing part or table, an unknown UID type, a
 //! new action code of Table E.1-1a) is an error, with `codegen`'s message: the generators have to
-//! change before that edition can be vendored, and so before it can be compared.
+//! change before that edition can be vendored, and so before it can be compared. One thing is
+//! allowed for: an old edition without PS3.7, as copied from before it was vendored (#283). Its
+//! command elements are reported as not compared, both in their section and at the top, rather
+//! than as 46 added ones; the new edition has to have them, as `codegen` needs them.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
@@ -30,8 +33,12 @@ use std::process::ExitCode;
 
 use super::{check_subtitles, is_edition, part_file};
 
-/// The parts the generators read, so the parts an edition directory must have.
-const PARTS: [u8; 5] = [3, 4, 6, 15, 16];
+/// The parts the generators read, so the parts an edition directory must have (but see
+/// [`COMMAND_PART`]).
+const PARTS: [u8; 6] = [3, 4, 6, 7, 15, 16];
+
+/// The part an old edition may lack: PS3.7 was vendored later than the others (#283).
+const COMMAND_PART: u8 = 7;
 
 /// Runs `cargo xtask standard diff <old> <new>`: prints the report, or the error.
 pub(crate) fn run(old: &str, new: &str) -> ExitCode {
@@ -78,7 +85,7 @@ impl fmt::Display for DiffError {
             DiffError::MissingPart { dir, file } => write!(
                 f,
                 "{}: has no {file}; an edition directory has every part of PS3.3, PS3.4, PS3.6, \
-                 PS3.15 and PS3.16",
+                 PS3.7, PS3.15 and PS3.16 (the old one may lack PS3.7)",
                 dir.display()
             ),
             DiffError::Subtitle { dir, message } => {
@@ -95,8 +102,8 @@ impl std::error::Error for DiffError {}
 
 /// The Markdown report of what changed from the edition in `old` to the one in `new`.
 pub(crate) fn diff(old: &Path, new: &Path) -> Result<String, DiffError> {
-    let old = read_edition(old)?;
-    let new = read_edition(new)?;
+    let old = read_edition(old, Side::Old)?;
+    let new = read_edition(new, Side::New)?;
     Ok(report(&old, &new))
 }
 
@@ -193,7 +200,15 @@ impl Record {
 #[derive(Debug)]
 struct Section {
     title: String,
-    records: Vec<Record>,
+    /// The table's rows; `Err` with the file name of the part if the edition lacks it.
+    records: Result<Vec<Record>, String>,
+}
+
+/// Which of the two compared editions a directory is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Old,
+    New,
 }
 
 /// An edition, read.
@@ -203,8 +218,9 @@ struct Edition {
     sections: Vec<Section>,
 }
 
-/// Reads the edition directory `dir` with the generators of `codegen`.
-fn read_edition(dir: &Path) -> Result<Edition, DiffError> {
+/// Reads the edition directory `dir` with the generators of `codegen`. The old edition may lack
+/// [`COMMAND_PART`].
+fn read_edition(dir: &Path, side: Side) -> Result<Edition, DiffError> {
     if !dir.is_dir() {
         return Err(DiffError::NotADirectory(dir.to_owned()));
     }
@@ -216,7 +232,8 @@ fn read_edition(dir: &Path) -> Result<Edition, DiffError> {
         .to_owned();
     for part in PARTS {
         let file = part_file(part);
-        if !dir.join(&file).is_file() {
+        let optional = side == Side::Old && part == COMMAND_PART;
+        if !optional && !dir.join(&file).is_file() {
             return Err(DiffError::MissingPart {
                 dir: dir.to_owned(),
                 file,
@@ -232,6 +249,13 @@ fn read_edition(dir: &Path) -> Result<Edition, DiffError> {
         message,
     };
     let part06 = crate::codegen::read_part06(dir).map_err(unreadable)?;
+    let command_file = part_file(COMMAND_PART);
+    let commands = if dir.join(&command_file).is_file() {
+        let commands = crate::codegen::read_command_elements(dir).map_err(unreadable)?;
+        Ok(commands.records())
+    } else {
+        Err(command_file)
+    };
     let iod = crate::iod::records(
         dir,
         &name,
@@ -248,7 +272,7 @@ fn read_edition(dir: &Path) -> Result<Edition, DiffError> {
         .collect();
     let section = |title: &str, records: Vec<Record>| Section {
         title: title.to_owned(),
-        records,
+        records: Ok(records),
     };
     Ok(Edition {
         name,
@@ -258,6 +282,10 @@ fn read_edition(dir: &Path) -> Result<Edition, DiffError> {
                 part06.element_records(),
             ),
             section("PS3.6 VRs of the data elements", part06.vr_records()),
+            Section {
+                title: "PS3.7 command elements (Tables E.1-1, E.2-1)".to_owned(),
+                records: commands,
+            },
             section("PS3.6 UIDs (Table A-1)", part06.uid_records()),
             section(
                 "PS3.3 IODs, their modules and functional group macros",
@@ -491,13 +519,12 @@ fn render_changed(old: &Record, new: &Record) -> String {
     }
 }
 
-/// The records of the section of `edition` titled `title`; none if it has no such section.
-fn records_of<'e>(edition: &'e Edition, title: &str) -> &'e [Record] {
-    edition
-        .sections
-        .iter()
-        .find(|s| s.title == title)
-        .map_or(&[], |s| s.records.as_slice())
+/// The records of `section` of `edition`, or why the table is not compared.
+fn records_of<'e>(edition: &Edition, section: &'e Section) -> Result<&'e [Record], String> {
+    match &section.records {
+        Ok(records) => Ok(records),
+        Err(file) => Err(format!("Not compared: {} has no {file}.", edition.name)),
+    }
 }
 
 /// The Markdown report of what changed from `old` to `new`.
@@ -511,21 +538,23 @@ fn report(old: &Edition, new: &Edition) -> String {
         old.name, new.name
     );
     // Both editions have the same sections, those of `read_edition`.
-    let compared: Vec<(&str, &[Record], &[Record])> = new
-        .sections
-        .iter()
-        .map(|s| {
-            (
-                s.title.as_str(),
-                records_of(old, &s.title),
-                s.records.as_slice(),
-            )
-        })
-        .collect();
+    let compared = old.sections.iter().zip(&new.sections);
 
     let mut behavior = Vec::new();
+    let mut not_compared = Vec::new();
     let mut sections = String::new();
-    for (title, old_records, new_records) in &compared {
+    for (old_section, new_section) in compared {
+        let title = &new_section.title;
+        let records = records_of(old, old_section)
+            .and_then(|before| Ok((before, records_of(new, new_section)?)));
+        let (old_records, new_records) = match records {
+            Ok(records) => records,
+            Err(reason) => {
+                let _ = writeln!(sections, "\n## {title}\n\n{reason}");
+                not_compared.push(format!("**{title}**: {reason}"));
+                continue;
+            }
+        };
         let changes = compare(old_records, new_records);
         for (record, _) in &changes.added {
             if let Some(reason) = record.added_is_behavior {
@@ -620,6 +649,9 @@ fn report(old: &Edition, new: &Edition) -> String {
             let _ = writeln!(out, "{line}");
         }
     }
+    for line in &not_compared {
+        let _ = writeln!(out, "\n{line}");
+    }
     out.push_str(&sections);
     out
 }
@@ -629,10 +661,11 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{DiffError, Record, code, compare, diff, read_edition};
+    use super::{DiffError, Record, Side, code, compare, diff, read_edition};
 
     /// The fixture editions: `2026b` differs from `2026a` in one row of each section, in two of
-    /// the UIDs' (an added transfer syntax, and CT Image Storage retyped `SOP Class` → `Image
+    /// the command elements (a changed VM, and one moved to the table of the retired) and of the
+    /// UIDs' (an added transfer syntax, and CT Image Storage retyped `SOP Class` → `Image
     /// Storage SOP Class` as PS3.6 2026e did, ADR 0006), and `expected.md` is the report of the
     /// changes.
     fn fixtures() -> PathBuf {
@@ -673,9 +706,13 @@ mod tests {
 
     #[test]
     fn two_identical_editions_are_unchanged_in_every_section() {
-        let edition = read_edition(&fixtures().join("2026a")).expect("the fixture");
+        let edition = read_edition(&fixtures().join("2026a"), Side::New).expect("the fixture");
         for section in &edition.sections {
-            assert!(!section.records.is_empty(), "{} is empty", section.title);
+            let records = section
+                .records
+                .as_ref()
+                .expect("the fixture has every part");
+            assert!(!records.is_empty(), "{} is empty", section.title);
         }
         let report = diff(&fixtures().join("2026a"), &fixtures().join("2026a")).expect("a report");
         assert!(
@@ -747,6 +784,43 @@ mod tests {
         remove(&dir);
     }
 
+    /// The copies vendored before PS3.7 was have no part07.xml: such an old edition is compared
+    /// but for the command elements, and the report says so.
+    #[test]
+    fn an_old_edition_without_ps3_7_is_compared_but_for_the_command_elements() {
+        const REASON: &str = "Not compared: 2026a has no part07.xml.";
+        const TITLE: &str = "PS3.7 command elements (Tables E.1-1, E.2-1)";
+        let dir = copy("2026a", "no-commands", "2026a");
+        fs::remove_file(dir.join("part07.xml")).expect("removed");
+
+        let report = diff(&dir, &fixtures().join("2026a")).expect("a report");
+        assert!(
+            report.contains(&format!(
+                "## Likely behavior changes\n\nNone.\n\n**{TITLE}**: {REASON}\n"
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!("\n## {TITLE}\n\n{REASON}\n")),
+            "{report}"
+        );
+        assert!(!report.contains("### "), "nothing is added: {report}");
+        // The rest is compared as ever.
+        let report = diff(&dir, &fixtures().join("2026b")).expect("a report");
+        assert!(report.contains("`(0010,0020) PatientID`: VR"), "{report}");
+
+        // The new edition has to have it.
+        let error = diff(&fixtures().join("2026a"), &dir).expect_err("no PS3.7");
+        assert_eq!(
+            error,
+            DiffError::MissingPart {
+                dir: dir.clone(),
+                file: "part07.xml".to_owned()
+            }
+        );
+        remove(&dir);
+    }
+
     #[test]
     fn a_part_of_another_edition_is_an_error() {
         let dir = copy("2026b", "subtitle", "2026a");
@@ -809,7 +883,7 @@ mod tests {
             name: name.to_owned(),
             sections: vec![super::Section {
                 title: "T".to_owned(),
-                records,
+                records: Ok(records),
             }],
         };
         let old = edition(

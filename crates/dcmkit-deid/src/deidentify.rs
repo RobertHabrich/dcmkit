@@ -807,7 +807,7 @@ impl<M: Mapping> Run<'_, M> {
     }
 
     /// `U`: every UID of the value replaced by the mapping's, the element written as UI whatever
-    /// VR it was encoded with (PS3.6 gives UI to every attribute of action `U`).
+    /// VR it was encoded with (the dictionary gives UI to every attribute of action `U`).
     fn uid(&mut self, dataset: &mut Dataset<'_>, tag: Tag) -> Result<(), DeidError> {
         let Some(element) = dataset.get(tag) else {
             return Ok(());

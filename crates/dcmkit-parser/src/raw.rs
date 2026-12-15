@@ -602,7 +602,7 @@ mod tests {
         let mut command = Vec::new();
         put(
             IMPLICIT_LE,
-            Tag::new(0x0000, 0x0002),
+            tags::AFFECTED_SOP_CLASS_UID,
             b"1.2.3\0",
             &mut command,
         );

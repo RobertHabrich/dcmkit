@@ -23,12 +23,6 @@ const TOP_LEVEL: &str = "PS3.10 §7.1";
 /// The clause of an element of group 0000, 0002 or 0006 in a sequence item.
 const IN_ITEM: &str = "PS3.5 §7.5.1";
 
-/// Command Field (0000,0100), a command element of PS3.7 the data dictionary does not name.
-const COMMAND_FIELD: Tag = Tag::new(0x0000, 0x0100);
-
-/// Command Group Length (0000,0000), the Group Length of group 0000 (PS3.5 §7.2).
-const COMMAND_GROUP_LENGTH: Tag = Tag::new(0x0000, 0x0000);
-
 /// The Group Length of group 0006 (PS3.5 §7.2).
 const RTP_GROUP_LENGTH: Tag = Tag::new(0x0006, 0x0000);
 
@@ -218,10 +212,9 @@ fn a_group_0002_element_in_a_sequence_item_is_an_error_of_ps3_5_alone() {
 #[test]
 fn groups_0000_and_0006_in_a_sequence_item_are_errors_their_group_lengths_included() {
     // Covers: REQ-VAL-0003
-    assert!(dcmkit_dictionary::get(COMMAND_FIELD).is_none());
     let dataset = ct(vec![in_an_item(vec![
-        element(COMMAND_GROUP_LENGTH, Vr::Ul, &[0; 4]),
-        element(COMMAND_FIELD, Vr::Us, &[1, 0]),
+        element(tags::COMMAND_GROUP_LENGTH, Vr::Ul, &[0; 4]),
+        element(tags::COMMAND_FIELD, Vr::Us, &[1, 0]),
         element(RTP_GROUP_LENGTH, Vr::Ul, &[0; 4]),
         DataElement::sequence(
             tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
@@ -237,8 +230,8 @@ fn groups_0000_and_0006_in_a_sequence_item_are_errors_their_group_lengths_includ
     assert_eq!(
         found,
         [
-            in_the_item(COMMAND_GROUP_LENGTH),
-            in_the_item(COMMAND_FIELD),
+            in_the_item(tags::COMMAND_GROUP_LENGTH),
+            in_the_item(tags::COMMAND_FIELD),
             in_the_item(RTP_GROUP_LENGTH),
             in_the_item(tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE),
         ],
@@ -249,10 +242,41 @@ fn groups_0000_and_0006_in_a_sequence_item_are_errors_their_group_lengths_includ
         .iter()
         .map(|finding| finding.message.as_str())
         .collect();
-    assert!(messages[1].starts_with("(0000,0100), of group 0000, is in a sequence item"));
+    assert!(
+        messages[1].starts_with("Command Field (0000,0100), of group 0000, is in a sequence item")
+    );
     assert!(messages[3].starts_with(
         "Current Frame Functional Groups Sequence (0006,0001), of group 0006, is in a sequence item"
     ));
+}
+
+/// A command element is named by the dictionary, but is no attribute, so that it extends no SOP
+/// Class: no V0106. Its VR, VM and value are checked as any element's.
+#[test]
+fn a_command_element_at_the_top_level_is_no_standard_extended_attribute() {
+    // Covers: REQ-VAL-0003
+    let dataset = ct(vec![
+        element(tags::COMMAND_FIELD, Vr::Us, &[1, 0, 2, 0]),
+        element(tags::ERROR_COMMENT, Vr::Un, b"No reason "),
+        element(tags::AFFECTED_SOP_INSTANCE_UID, Vr::Ui, &uid(INSTANCE)),
+    ]);
+    let report = validate(&dataset);
+    let of_commands: Vec<(Rule, Tag)> = report
+        .findings
+        .iter()
+        .filter_map(|finding| {
+            let tag = finding.path.steps().last()?.tag;
+            (tag.group == 0x0000).then_some((finding.rule, tag))
+        })
+        .collect();
+    assert_eq!(
+        of_commands,
+        [
+            (Rule::VmMismatch, tags::COMMAND_FIELD),
+            (Rule::KnownTagAsUn, tags::ERROR_COMMENT),
+        ],
+        "{report:#?}"
+    );
 }
 
 #[test]
@@ -260,8 +284,8 @@ fn groups_0000_and_0006_at_the_top_level_are_not_reported() {
     // Covers: REQ-VAL-0003
     // PS3.3 §C.7.6.27 places (0006,0001) at the top level; PS3.5 §7.5.1 is about items only.
     let dataset = ct(vec![
-        element(COMMAND_GROUP_LENGTH, Vr::Ul, &[0; 4]),
-        element(COMMAND_FIELD, Vr::Us, &[1, 0]),
+        element(tags::COMMAND_GROUP_LENGTH, Vr::Ul, &[0; 4]),
+        element(tags::COMMAND_FIELD, Vr::Us, &[1, 0]),
         element(RTP_GROUP_LENGTH, Vr::Ul, &[0; 4]),
         DataElement::sequence(
             tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
@@ -470,14 +494,16 @@ fn a_group_0002_element_the_group_length_leaves_out_is_in_the_data_set() {
     );
 }
 
-/// The group-0002 and group-0006 tags the data dictionary names, and command elements of group
-/// 0000 it does not (PS3.7): a sample of what may stray into a data set or a sequence item.
+/// The tags of groups 0000, 0002 and 0006 the data dictionary names, and a Group Length it does
+/// not: a sample of what may stray into a data set or a sequence item.
 fn reserved_group_tags() -> Vec<Tag> {
     dcmkit_dictionary::entries()
         .iter()
-        .filter(|entry| matches!(entry.tag.group, 0x0002 | 0x0006) && !entry.is_repeating())
+        .filter(|entry| {
+            matches!(entry.tag.group, 0x0000 | 0x0002 | 0x0006) && !entry.is_repeating()
+        })
         .map(|entry| entry.tag)
-        .chain([COMMAND_GROUP_LENGTH, COMMAND_FIELD, RTP_GROUP_LENGTH])
+        .chain([RTP_GROUP_LENGTH])
         .collect()
 }
 

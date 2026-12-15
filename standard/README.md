@@ -1,7 +1,7 @@
 # Vendored DICOM standard sources
 
 The DocBook XML sources of the DICOM standard that our tables are **generated** from, and the parts
-the code cites without generating anything from them (PS3.5, PS3.7, PS3.8, PS3.10, PS3.18). One edition
+the code cites without generating anything from them (PS3.5, PS3.8, PS3.10, PS3.18). One edition
 is vendored at a time, under `standard/<edition>/`; bumping the edition is a deliberate, reviewed
 change ([below](#fetching-an-edition)), under the policy of
 [ADR 0004](../docs/decisions/0004-standard-editions.md).
@@ -51,15 +51,17 @@ whose file is unchanged is kept), and replaces the vendored edition. If anything
 `standard fetch` replaces the vendored edition, so the old one is copied aside first, into a
 directory named for its edition. `standard diff <old-dir> <new-dir>` reads both with the
 generators of `codegen` and prints, as Markdown, what changed in the tables they read: the data
-elements and Table 9-1, the VRs, the UIDs, the IODs, modules, attributes with their Types and
-conditions, the SOP Classes, the Value Types, the context groups and the tables of PS3.15 Annex
-E. Each table lists the rows added, removed, retired and changed, with old → new, or says it is
-unchanged. It starts with the likely behavior changes (a new VR or transfer syntax, a removed
-row, a changed VR or VM, a changed module usage, Type, condition or value list, a SOP Class of
-another IOD, a changed Annex E action), each of which gets its own issue
-([ADR 0004](../docs/decisions/0004-standard-editions.md), point 4). The summary is the review
-text of the bump PR; the generated-code diff is the proof behind it. An edition the generators
-cannot read is an error, and the generators change first.
+elements and Table 9-1, the VRs, the command elements of PS3.7, the UIDs, the IODs, modules,
+attributes with their Types and conditions, the SOP Classes, the Value Types, the context groups
+and the tables of PS3.15 Annex E. Each table lists the rows added, removed, retired and changed,
+with old → new, or says it is unchanged. It starts with the likely behavior changes (a new VR or
+transfer syntax, a removed row, a changed VR or VM, a changed module usage, Type, condition or value
+list, a SOP Class of another IOD, a changed Annex E action), each of which gets its own issue ([ADR
+0004](../docs/decisions/0004-standard-editions.md), point 4). The summary is the review text of the
+bump PR; the generated-code diff is the proof behind it. An edition the generators cannot read is an
+error, and the generators change first. An old directory copied from before PS3.7 was vendored
+(#283) has no `part07.xml`: the report then says that the command elements were not compared, and
+compares the rest.
 
 ## Unicode mapping files (`standard/unicode-mappings/`)
 Not the DICOM standard, but the same idea: the Unicode Consortium's byte-to-code-point mapping
@@ -122,7 +124,9 @@ the DICOM XML is (owner decision on #41, 2026-11-12).
 
 ## What is generated from it
 - `crates/dcmkit-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
-  7-1 (File Meta elements), 8-1 (directory structuring elements).
+  7-1 (File Meta elements), 8-1 (directory structuring elements), 9-1 (Dynamic RTP Payload
+  elements); PS3.7 Tables E.1-1 (command fields) and E.2-1 (retired command fields): the command
+  elements, group 0000.
 - `crates/dcmkit-dictionary/src/generated/tags.rs` — one `Tag` constant per keyword
   (`tags::PATIENT_NAME`).
 - `crates/dcmkit-dictionary/src/generated/uid_registry.rs` — PS3.6 Table A-1 (UID values: transfer
@@ -168,7 +172,8 @@ checked-in output is current.
 The DICOM Standard is copyright NEMA (National Electrical Manufacturers Association) and is
 published free of charge at <https://www.dicomstandard.org/>. The XML is vendored unmodified for
 reproducible builds; the generated Rust tables contain the standard's factual registry data (tags,
-keywords, VRs, VMs, UIDs), the structure of its IOD, module and macro tables, with their
-conditions quoted, and the rows of its de-identification tables (PS3.15 Table E.1-1: attribute
-names, tags and action codes), and the codes of the context groups of PS3.16 the library
-uses. This directory is not a Cargo dependency and is not subject to `cargo deny`.
+keywords, VRs, VMs, UIDs; of PS3.7, the command elements without their descriptions), the
+structure of its IOD, module and macro tables, with their conditions quoted, and the rows of its
+de-identification tables (PS3.15 Table E.1-1: attribute names, tags and action codes), and the codes
+of the context groups of PS3.16 the library uses. This directory is not a Cargo dependency and is
+not subject to `cargo deny`.

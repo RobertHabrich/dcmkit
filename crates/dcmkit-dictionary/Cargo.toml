@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM data dictionary (PS3.6) generated from the standard's DocBook sources."
+description = "DICOM data dictionary (PS3.6, and the command elements of PS3.7) generated from the standard's DocBook sources."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
