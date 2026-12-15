@@ -1,0 +1,183 @@
+# Changelog
+
+What changed for users of the library and the `dcmkit` tool, per release. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Every crate carries the same version,
+and before 1.0 a release may break the public API ([roadmap](docs/roadmap.md)); each break is
+listed under **Breaking**. Nothing is published to crates.io yet, so a release is its git tag.
+
+Each release names the edition of the DICOM standard its tables are generated from
+(`EDITION` of the dictionary crate, [ADR 0004](docs/decisions/0004-standard-editions.md)).
+
+## [Unreleased]
+
+DICOM standard edition: 2026e.
+
+### Breaking
+- **dictionary:** `UidType` has the types PS3.6 2026e gives the storage SOP Classes,
+  `StorageSopClass` and `ImageStorageSopClass`. `kind == UidType::SopClass` no longer matches
+  those 212 SOP Classes: use `UidEntry::is_sop_class()`, which covers all three types.
+  `sop_class()` and `sop_classes()` still cover every SOP Class too
+  ([ADR 0006](docs/decisions/0006-storage-sop-class-uid-types.md), #528).
+
+### Added
+- **dictionary:** `UidEntry::is_storage_sop_class()` and `is_image_storage_sop_class()` (#528).
+
+### Changed
+- The tables are generated from the 2026e edition instead of 2026c: 2 new data elements, 3 whose
+  VM is now 1 instead of 1-n, new and changed attributes in PS3.3, and one more row in PS3.15
+  Table E.1-1. Validation and de-identification follow them (#521).
+
+## [0.3.0] - 2026-12-15
+
+Validate and de-identify. DICOM standard edition: 2026c.
+
+The first version of the validator and the de-identification is already in the 0.2.0 tag, because
+work on both milestones overlapped. This release completes them.
+
+### Breaking
+- **object, parser, validate:** one `TagPath` and one `PathStep`, defined in `dcmkit-object` and
+  re-exported by the other two, replace the parser's and the validator's own (#275):
+  - The parser's `PathStep::Tag` and `PathStep::Item` are gone. A step is a tag with an optional
+    item index.
+  - `Dataset::get_path` takes a `&TagPath` instead of a slice of steps and a tag. It replaces the
+    validator's `TagPath::get` too.
+- **validate, CLI:** a path is written as DCMTK writes it, `(0040,A730)[2].(0008,0100)`, with `.`
+  between the steps instead of `/`. This changes the text output and the `path` member of the
+  JSON output; `pathSteps` is unchanged (#275).
+- **validate, CLI:** a finding can be in the File Meta Information. The JSON output says so in the
+  new member `part`, `"dataset"` or `"meta"`, and `path` is relative to that part; the text output
+  puts `meta` before such a path. V0004 is now in the `meta` part (#288).
+- **validate:** `ValidateOptions` is now `ValidateOptions<'a>`, because it can borrow a private
+  dictionary, and no longer implements `PartialEq` and `Eq` (#424, #423).
+- **validate:** a retired SOP Class without an IOD is reported as V0009, a warning, instead of
+  V0002 ([ADR 0003](docs/decisions/0003-retired-storage-sop-classes.md), #252).
+- **iod:** `Entry` is `#[non_exhaustive]` and has the new variants `Any` and `Select`, for the
+  rows of an attribute table that name no single attribute. A `match` on it needs a wildcard arm
+  (#247).
+
+### Added
+- **validate:** new rules. A file that 0.2.0 found no fault in can now have findings:
+  - V0005 to V0008, with presence, VR, VM and value checks: the File Meta Information. A finding
+    says which part of the file it is in, `Finding::part` (#288, #465, #475).
+  - V0108: a Type 1C or 2C attribute present although its condition is false (#453).
+  - V0109 and V0110: elements of groups that are not allowed in the data set or in sequence items
+    (#466, #478).
+  - V0206 and V0207: unusable private definitions in (0008,0300), and private sequences with a
+    number of items their definition does not allow (#433, #440).
+  - V0208: a VR the standard does not select for the data set, such as that of Pixel Data (#279).
+  - V0209: a mismatch against a private dictionary you give, a warning
+    ([ADR 0005](docs/decisions/0005-private-dictionary-findings.md), #434).
+- **validate:** private elements are checked against the file's own definitions in (0008,0300), by
+  default, and against a private dictionary given with `ValidateOptions::with_private_dictionary`
+  (#423, #424, #433).
+- **validate:** `ValidateOptions::with_transfer_syntax` says how a data set without a file was
+  encoded, which V0208 and the check of private elements encoded as UN need (#424, #279).
+- **validate:** `ValidateOptions::with_stopped_before` validates a read that stopped before a tag,
+  without reporting what was not read as absent (#341).
+- **validate:** more conditions of Type 1C and 2C attributes are evaluated, among them those of
+  Directory Records and of the Table Top Pitch and Roll Angles (#249, #428, #429, #437, #438).
+- **CLI:** `dcmkit validate --private-dictionary FILE`, `--no-in-band-private-dictionary` and
+  `--header-only` (#423, #433, #341).
+- **CLI:** `dcmkit conv --from json` writes a DICOM file from the DICOM JSON Model (#149).
+- **dictionary:** `DicPrivateDictionary` reads a private dictionary in DCMTK's `.dic` format, and
+  `Vm` implements `FromStr` (#423). PS3.6 Table 9-1, the Dynamic RTP Payload elements (#251).
+- **object:** `InBandPrivateDictionary` reads the private definitions of (0008,0300) (#433, #440).
+- **object:** `JsonDecoder::read_results` decodes the results of a JSON search one at a time
+  (#258).
+- **iod:** the functional group macros of the enhanced multi-frame IODs, the rows that name no
+  single attribute, `Attribute::matches` for repeating groups, and `replacement_sop_class` for
+  retired SOP Classes (#246, #247, #250, #252).
+- **parser:** `Edit::replace` can change the VR of a plain value under an Explicit VR transfer
+  syntax (#389).
+
+### Changed
+- **object:** decoding the DICOM JSON Model is faster, mostly from an `io::Read` (#257).
+
+### Fixed
+- **deid:** a UID attribute encoded with a VR other than UI no longer makes de-identification
+  refuse the file. Its replacement is written as UI (#389).
+- **dictionary:** repeating groups end at 601E, 501E and 7F1E (PS3.5 §7.6). Tags in the even groups
+  above them are no longer taken for overlays, curves or variable pixel data (#250).
+- **iod:** the conditions of 15 Type 1C and 2C attributes that the standard words differently are
+  no longer missing (#249).
+
+## [0.2.0] - 2026-12-09
+
+Write and round-trip. DICOM standard edition: 2026c.
+
+### Breaking
+- **All crates** are renamed from `dicom-*` to `dcmkit-*`. The new crate `dcmkit` re-exports them
+  all, so one dependency is enough (#200).
+- **CLI:** `dcmdump` is now `dcmkit dump`, with the same flags (#200).
+- **parser:** `ParseError::UnrecognizedEncoding` has a new field `part`, an `EncodingPart` (#255).
+- **encoding:** Explicit VR Big Endian can be written, so `EncodeError::ReadOnlyTransferSyntax` is
+  gone (#38).
+- **parser:** a deflated data set of odd length without its NULL pad, or with data after the
+  stream, gives a warning (P0302, P0303), and a strict read refuses it. That includes files of odd
+  length written by 0.1.0, which did not pad them (#161).
+- **object:** the DICOM JSON Model encoding writes some values differently:
+  - Leading spaces of LO and SH values, spaces around the components of PN values, and trailing
+    NULs are dropped (#182, #239). `Json::lossless()` keeps those of PN and the NULs, but not the
+    leading spaces of LO and SH, nor the trailing spaces that pad a value.
+  - A value the model cannot carry, such as text that does not decode, is written as VR UN with
+    `InlineBinary` instead of being damaged (#166).
+  - A PN value of empty names alone has no `Value` (#153, #163).
+
+### Added
+- **parser:** a minimal-change edit, `edit_file` and `edit_file_with`, which changes the values you
+  name and the lengths around them and keeps the rest as it was, also of a file with defects or a
+  bare data set (#142, #143).
+- **parser:** `transcode` between the uncompressed transfer syntaxes, and a selectable deflate
+  level (#38, #42, #172).
+- **parser:** files with a damaged File Meta Information and GE's private transfer syntax
+  1.2.840.113619.5.2 can be read, written and edited (#261, #262).
+- **object:** changing a data set with typed setters, and `DatasetBuilder` for common headers.
+- **object:** decoding the DICOM JSON Model with `JsonDecoder`, also from an `io::Read`. Errors
+  have a line and column (#123, #148, #147).
+- **object:** the DICOMDIR directory model, `dicomdir` (#91).
+- **object:** ISO 2022 code extensions, GB18030 and GBK, and encoding text in a data set's
+  character set (#41, #167).
+- **object:** conversion of `Date`, `Time` and `DateTime` to and from the `jiff` crate, behind a
+  Cargo feature (#72).
+- **core:** generating UIDs, in the 2.25 form or under a root of your own (#40).
+- **iod:** new crate with the IOD, module and macro tables of PS3.3 and the SOP Class to IOD
+  mapping of PS3.4 (#45).
+- **validate:** new crate that validates a data set or file against its IOD: attribute presence by
+  type, VR, VM, value formats, Enumerated Values and Defined Terms (#264 to #268, #274).
+- **deid:** new crate that de-identifies by the Basic Profile of PS3.15 and its attribute-level
+  options, in memory or through the minimal-change edit (#270 to #272, #281, #315).
+- **CLI:** `dcmkit conv` converts between the uncompressed transfer syntaxes, and
+  `dcmkit validate` validates files (#42, #268).
+- **CLI:** `dcmkit dump --raw` and `--lossless` (#169, #184).
+
+### Changed
+- **object, CLI:** the listing shows text decoded in its data set's character set (#41).
+
+### Fixed
+- **encoding:** SV and UV elements are read and written with the 32-bit length form under Explicit
+  VR (PS3.5 §7.1.2). Files 0.1.0 wrote with such elements are wrong (#130).
+- **parser:** a deflated data set of odd length is padded with a NULL byte (PS3.5 §A.5, #151).
+
+## [0.1.0] - 2026-11-04
+
+Read anything uncompressed. DICOM standard edition: 2026c. The crates were named `dicom-*` in this
+release.
+
+### Added
+- **parser:** reading Part-10 files and bare data sets in Implicit VR Little Endian, Explicit VR
+  Little and Big Endian and Deflated Explicit VR Little Endian. Encapsulated Pixel Data is read as
+  fragments, without decoding it.
+- **parser:** a recovering read that returns what precedes a defect and says where it is,
+  reading from a seekable source that leaves bulk values for later, and a streaming `TokenReader`.
+- **parser:** writing Part-10 files.
+- **object:** data sets with nested sequences, values borrowed from the input, and typed access:
+  numbers, dates and times, person names, and text in the single-byte character sets and UTF-8.
+- **object:** a readable listing of a data set, and encoding to the DICOM JSON Model.
+- **dictionary:** the data elements and UIDs of PS3.6, with constants for tags and UIDs, and a hook
+  for private dictionaries.
+- **CLI:** `dcmdump` prints a file as a listing or as the DICOM JSON Model.
+
+[Unreleased]: https://github.com/RobertHabrich/dcmkit/compare/v0.3.0...main
+[0.3.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/RobertHabrich/dcmkit/releases/tag/v0.1.0
