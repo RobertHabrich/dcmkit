@@ -26,6 +26,10 @@ DICOM standard edition: 2026e.
 - The tables are generated from the 2026e edition instead of 2026c: 2 new data elements, 3 whose
   VM is now 1 instead of 1-n, new and changed attributes in PS3.3, and one more row in PS3.15
   Table E.1-1. Validation and de-identification follow them (#521).
+- **validate:** the condition "is zero length" is evaluated. In a Content Item (PS3.3 Table 10-2),
+  Numeric Value Qualifier Code Sequence (0040,A301) is now reported when it is absent beside an
+  empty Numeric Value (0040,A30A) (V0101), and when it is present beside one with a value
+  (V0108) (#529).
 
 ### Fixed
 - **encoding, parser:** a complete Deflated Explicit VR Little Endian data set with a long run of
