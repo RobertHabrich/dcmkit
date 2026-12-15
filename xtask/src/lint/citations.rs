@@ -23,9 +23,9 @@
 //! line and the `\` that continues a Rust string are not part of it.
 //!
 //! In the DocBook of a part, a chapter, an annex (a `chapter` with a letter for its label),
-//! a section, a table, a figure and an example each carry their number in `label`, and most an
-//! `xml:id` such as `sect_C.7.6.1`, `chapter_A` or `table_C.7-1`; a reference resolves when
-//! either names it.
+//! a section (a `section`, or a `glossdiv` in the definitions of chapter 3, as PS3.4 §3.9), a
+//! table, a figure and an example each carry their number in `label`, and most an `xml:id` such
+//! as `sect_C.7.6.1`, `chapter_A` or `table_C.7-1`; a reference resolves when either names it.
 //!
 //! What is not checked, and why:
 //! - a citation of a part that is not vendored (PS3.2, PS3.7, …): there is nothing to check it
@@ -239,7 +239,8 @@ impl Report {
 /// The numbers of what a vendored part holds, by kind.
 #[derive(Debug, Default)]
 struct Labels {
-    /// Chapters (and annexes, which are chapters with a letter) and sections.
+    /// Chapters (and annexes, which are chapters with a letter) and sections, those of the
+    /// definitions (`glossdiv`) among them.
     sections: HashSet<String>,
     /// Chapters only, an annex among them.
     chapters: HashSet<String>,
@@ -259,7 +260,7 @@ impl Labels {
         for node in doc.descendants().filter(roxmltree::Node::is_element) {
             let (sets, prefix): (Vec<&mut HashSet<String>>, &str) = match node.tag_name().name() {
                 "chapter" => (vec![&mut labels.sections, &mut labels.chapters], "chapter_"),
-                "section" => (vec![&mut labels.sections], "sect_"),
+                "section" | "glossdiv" => (vec![&mut labels.sections], "sect_"),
                 "table" => (vec![&mut labels.tables], "table_"),
                 "figure" => (vec![&mut labels.figures], "figure_"),
                 "example" => (vec![&mut labels.examples], "example_"),
@@ -973,8 +974,9 @@ mod tests {
         }
     }
 
-    /// The fixture cites sections, tables and annexes of a vendored part that exist, one section
-    /// and one table that do not, an edition that is not vendored, and a part that is not.
+    /// The fixture cites sections, definitions, tables and annexes of a vendored part that exist,
+    /// and some sections, a definitions section and a table that do not, an edition that is not
+    /// vendored, and a part that is not.
     #[test]
     fn a_citation_of_a_section_that_does_not_exist_fails_with_its_file_and_line() {
         let root = scratch_repo("fixture", &[]);
@@ -997,9 +999,10 @@ mod tests {
                     "PS3.5 2026b: names an edition other than the vendored 2026c"
                 ),
                 stale(file, 11, "PS3.5 §7.99: no section 7.99 in 2026c/part05.xml"),
+                stale(file, 13, "PS3.5 §3.2: no section 3.2 in 2026c/part05.xml"),
             ]
         );
-        assert_eq!(report.resolved, 6, "{report:?}");
+        assert_eq!(report.resolved, 7, "{report:?}");
         assert_eq!(report.not_vendored.get(&7), Some(&1), "{report:?}");
         assert_eq!(report.historical, 1, "{report:?}");
         assert_eq!(report.print(), std::process::ExitCode::FAILURE);

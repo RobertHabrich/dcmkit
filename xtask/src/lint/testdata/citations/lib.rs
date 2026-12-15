@@ -9,4 +9,6 @@
 /// PS3.5 2026b §7.1 is not.
 /// PS3.7 §9.1 is of a part not vendored, PS3.5-2004 §7.6 of a past edition.
 /// PS3.5: §7.99, after a colon, does not exist.
+/// PS3.5 §3.1, a section of the definitions, exists, and
+/// PS3.5 §3.2 does not.
 pub fn f() {}
