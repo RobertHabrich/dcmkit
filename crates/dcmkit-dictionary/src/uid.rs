@@ -30,7 +30,7 @@ impl UidEntry {
     /// [`UidType::StorageSopClass`] or [`UidType::ImageStorageSopClass`]. A Meta SOP Class is not
     /// one.
     ///
-    /// PS3.4 §3 defines a Storage SOP Class as a SOP Class and an Image Storage SOP Class as a
+    /// PS3.4 §3.9 defines a Storage SOP Class as a SOP Class and an Image Storage SOP Class as a
     /// Storage SOP Class, so this is the test for "is a SOP Class", not `kind ==
     /// UidType::SopClass`.
     #[must_use]
@@ -42,7 +42,7 @@ impl UidEntry {
     }
 
     /// Returns `true` if this UID identifies a Storage SOP Class, a SOP Class of the Storage
-    /// Service Class (PS3.4 §3, Annex B): a [`UidType::StorageSopClass`] or
+    /// Service Class (PS3.4 §3.9, Annex B): a [`UidType::StorageSopClass`] or
     /// [`UidType::ImageStorageSopClass`].
     ///
     /// The answer is the UID Type column of PS3.6 Table A-1 alone, not the UID's name.
@@ -55,7 +55,7 @@ impl UidEntry {
     }
 
     /// Returns `true` if this UID identifies an Image Storage SOP Class, a Storage SOP Class
-    /// defined by an IOD that stores an Image (PS3.4 §3): a [`UidType::ImageStorageSopClass`].
+    /// defined by an IOD that stores an Image (PS3.4 §3.9): a [`UidType::ImageStorageSopClass`].
     #[must_use]
     pub fn is_image_storage_sop_class(&self) -> bool {
         self.kind == UidType::ImageStorageSopClass
@@ -78,11 +78,11 @@ pub enum UidType {
     /// use [`UidEntry::is_sop_class`].
     SopClass,
     /// A Storage SOP Class of no more specific type: "a SOP Class of the Storage Class Service,
-    /// which is defined in Annex B" (PS3.4 §3), e.g. Basic Text SR Storage. See
+    /// which is defined in Annex B" (PS3.4 §3.9), e.g. Basic Text SR Storage. See
     /// [`UidEntry::is_storage_sop_class`].
     StorageSopClass,
     /// An Image Storage SOP Class: "a Storage SOP Class that is defined by an IOD that stores an
-    /// Image" (PS3.4 §3), e.g. CT Image Storage. See [`UidEntry::is_image_storage_sop_class`].
+    /// Image" (PS3.4 §3.9), e.g. CT Image Storage. See [`UidEntry::is_image_storage_sop_class`].
     ImageStorageSopClass,
     /// A Meta SOP Class: a named group of SOP Classes, used by the print management service
     /// classes (PS3.4 Annex H).
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn sop_class_types_nest_and_count() {
         // Covers: REQ-DICT-0004
-        // PS3.4 §3: an Image Storage SOP Class is a Storage SOP Class, which is a SOP Class.
+        // PS3.4 §3.9: an Image Storage SOP Class is a Storage SOP Class, which is a SOP Class.
         for entry in uid_entries() {
             if entry.is_image_storage_sop_class() {
                 assert!(entry.is_storage_sop_class(), "{}", entry.name);
