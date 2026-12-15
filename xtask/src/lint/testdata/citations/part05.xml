@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <book xmlns="http://docbook.org/ns/docbook" label="PS3.5" version="5.0" xml:id="PS3.5">
   <subtitle>DICOM PS3.5 2026c - Data Structures and Encoding</subtitle>
+  <chapter label="3" xml:id="chapter_3">
+    <glossary>
+      <glossdiv label="3.1" xml:id="sect_3.1"/>
+    </glossary>
+  </chapter>
   <chapter label="7" xml:id="chapter_7">
     <section label="7.1" xml:id="sect_7.1">
       <table label="7.1-1" xml:id="table_7.1-1"/>
