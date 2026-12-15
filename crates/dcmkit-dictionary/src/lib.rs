@@ -43,7 +43,7 @@
 //! assert!(uid("1.2.840.10008.1.2.2").is_some_and(|e| e.retired), "Explicit VR Big Endian");
 //! assert!(transfer_syntax(uids::CT_IMAGE_STORAGE).is_none(), "a SOP Class, not a transfer syntax");
 //!
-//! // `kind` is the UID Type column; the predicates follow its nesting (PS3.4 §3).
+//! // `kind` is the UID Type column; the predicates follow its nesting (PS3.4 §3.9).
 //! let ct = sop_class(uids::CT_IMAGE_STORAGE).expect("a SOP Class");
 //! assert_eq!(ct.kind, UidType::ImageStorageSopClass);
 //! assert!(ct.is_sop_class() && ct.is_storage_sop_class() && ct.is_image_storage_sop_class());

@@ -84,7 +84,7 @@ impl Code {
     }
 }
 
-/// Whether a context group may be extended: its "Type" in PS3.16 Annex B, defined in PS3.16 §3
+/// Whether a context group may be extended: its "Type" in PS3.16 Annex B, defined in PS3.16 §3.1
 /// (Extensible and Non-Extensible Context Group) and PS3.3 Table 5.6-1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
