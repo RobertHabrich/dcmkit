@@ -26,7 +26,7 @@ use sha2::{Digest as _, Sha256};
 use super::{check_subtitle, is_edition, part_file};
 
 /// The parts that are vendored: those `codegen` reads and those the code cites.
-const PARTS: [u8; 8] = [3, 4, 5, 6, 10, 15, 16, 18];
+const PARTS: [u8; 10] = [3, 4, 5, 6, 7, 8, 10, 15, 16, 18];
 
 const BASE_URL: &str = "https://dicom.nema.org/medical/dicom";
 

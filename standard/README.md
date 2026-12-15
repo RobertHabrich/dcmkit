@@ -1,7 +1,7 @@
 # Vendored DICOM standard sources
 
 The DocBook XML sources of the DICOM standard that our tables are **generated** from, and the parts
-the code cites without generating anything from them (PS3.5, PS3.10, PS3.18). One edition
+the code cites without generating anything from them (PS3.5, PS3.7, PS3.8, PS3.10, PS3.18). One edition
 is vendored at a time, under `standard/<edition>/`; bumping the edition is a deliberate, reviewed
 change ([below](#fetching-an-edition)), under the policy of
 [ADR 0004](../docs/decisions/0004-standard-editions.md).
@@ -12,6 +12,8 @@ change ([below](#fetching-an-edition)), under the policy of
 | 2026e | `part04.xml` (PS3.4 Service Class Specifications) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part04/part04.xml` (fetched 2026-12-12) |
 | 2026e | `part05.xml` (PS3.5 Data Structures and Encoding) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part05/part05.xml` (fetched 2026-12-12) |
 | 2026e | `part06.xml` (PS3.6 Data Dictionary) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part06/part06.xml` (fetched 2026-12-12) |
+| 2026e | `part07.xml` (PS3.7 Message Exchange; Annex E, the command elements) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part07/part07.xml` (fetched 2026-12-15) |
+| 2026e | `part08.xml` (PS3.8 Network Communication Support for Message Exchange) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part08/part08.xml` (fetched 2026-12-15) |
 | 2026e | `part10.xml` (PS3.10 Media Storage and File Format; §7.1, the File Meta Information) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part10/part10.xml` (fetched 2026-12-12) |
 | 2026e | `part15.xml` (PS3.15 Security and System Management Profiles; Annex E, de-identification) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part15/part15.xml` (fetched 2026-12-12) |
 | 2026e | `part16.xml` (PS3.16 Content Mapping Resource; the context groups, CID 7050) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part16/part16.xml` (fetched 2026-12-12) |

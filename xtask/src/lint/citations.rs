@@ -28,7 +28,7 @@
 //! as `sect_C.7.6.1`, `chapter_A` or `table_C.7-1`; a reference resolves when either names it.
 //!
 //! What is not checked, and why:
-//! - a citation of a part that is not vendored (PS3.2, PS3.7, …): there is nothing to check it
+//! - a citation of a part that is not vendored (PS3.2, PS3.17, …): there is nothing to check it
 //!   against. The summary counts them by part;
 //! - a citation of a past edition in the standard's own form, `PS3.3-1993` or `PS3.5-2004 §7.6`
 //!   (as in "Retired. See PS3.3-1993"): it names that edition's text on purpose. A citation of
