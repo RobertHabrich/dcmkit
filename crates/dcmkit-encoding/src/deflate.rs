@@ -95,13 +95,16 @@ pub fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflated, Dec
         let consumed = total_in(&decoder);
         let produced = out.len();
         if produced == out.capacity() {
-            // Doubling, up to the ceiling.
+            // Doubling, up to the ceiling. `produced` is at most `max_len` here, so below the
+            // ceiling: every call has room to write.
             let grown = out.capacity().saturating_mul(2).min(ceiling);
             out.reserve_exact(grown - produced);
         }
         // `None`, not `Finish`: `Finish` on the first call demands an output buffer that fits
         // the whole stream and poisons the decoder otherwise. The end of the stream is signalled
-        // by `StreamEnd` regardless of the flush mode.
+        // by `StreamEnd` regardless of the flush mode. Once the input is used up, a call with
+        // none left is how the decoder hands out what it still holds; with `None` it takes that
+        // for input yet to come, not for an error.
         let status = decoder
             .decompress_vec(&deflated[consumed..], &mut out, FlushDecompress::None)
             .map_err(|_| DecodeError::CorruptDeflateStream)?;
@@ -118,16 +121,18 @@ pub fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflated, Dec
                 });
             }
             Status::Ok | Status::BufError => {
-                let all_input_used = total_in(&decoder) == deflated.len();
-                let output_full = out.len() == out.capacity();
-                if all_input_used && !output_full {
-                    // Nothing left to read, room to write, and no final block seen.
-                    return Err(DecodeError::TruncatedDeflateStream);
-                }
-                if total_in(&decoder) == consumed && out.len() == produced && !output_full {
-                    // No progress although input and output space remain: never expected from
-                    // a working decoder; refuse rather than spin.
-                    return Err(DecodeError::CorruptDeflateStream);
+                // Only a call that neither takes input nor writes output, with room to write,
+                // ends the loop. That all input is used is not enough: the decoder returns when
+                // it has taken the last byte, with output or the stream's end still to come.
+                if total_in(&decoder) == consumed && out.len() == produced {
+                    return Err(if consumed == deflated.len() {
+                        // Nothing left to read or to write, and no final block seen.
+                        DecodeError::TruncatedDeflateStream
+                    } else {
+                        // Input remains: never expected from a working decoder; refuse rather
+                        // than spin.
+                        DecodeError::CorruptDeflateStream
+                    });
                 }
             }
         }
@@ -231,8 +236,8 @@ mod tests {
         super::inflate(deflated, usize::MAX)
     }
     use crate::error::DecodeError;
-    use flate2::Compression;
     use flate2::write::ZlibEncoder;
+    use flate2::{Compression, Decompress, FlushDecompress, Status};
     use proptest::prelude::*;
     use std::io::Write as _;
 
@@ -268,6 +273,178 @@ mod tests {
             let level = DeflateLevel::new(level).expect("in range");
             prop_assert_eq!(inflate(&deflate_with(&bytes, level)).unwrap(), bytes);
         }
+    }
+
+    /// The decoder's window (RFC 1951 §2): it hands out its output in pieces of at most this size.
+    const WINDOW: usize = 32 * 1024;
+
+    /// The length of a run near where a buffer of the decoder or of [`inflate_measured`] fills
+    /// up: a few bytes around a power of two, or a little more than a whole number of windows.
+    /// Shorter under Miri.
+    fn run_len() -> impl Strategy<Value = usize> {
+        let (max_exponent, max_windows) = if cfg!(miri) {
+            (13_u32, 1_usize)
+        } else {
+            (18, 12)
+        };
+        prop_oneof![
+            1 => (12..=max_exponent, 0_usize..=6)
+                .prop_map(|(exponent, near)| (1_usize << exponent) - 3 + near),
+            3 => (1..=max_windows, 0_usize..=300).prop_map(|(windows, more)| windows * WINDOW + more),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn long_runs_are_undone_by_inflate(
+            prefix in proptest::collection::vec(any::<u8>(), 0..16),
+            runs in proptest::collection::vec((any::<u8>(), run_len()), 1..4),
+            level in 1_u8..=9,
+        ) {
+            // Covers: REQ-ENC-0010, REQ-ENC-0015
+            let mut bytes = prefix;
+            for (value, len) in runs {
+                bytes.resize(bytes.len() + len, value);
+            }
+            prop_assert!(bytes.len() > 4092, "beyond the initial buffer, or nearly");
+            let stream = deflate_with(&bytes, DeflateLevel::new(level).expect("in range"));
+            let inflated = inflate_measured(&stream, usize::MAX);
+            // Compared without printing megabytes on a failure.
+            prop_assert_eq!(inflated.as_ref().err(), None);
+            let inflated = inflated.expect("checked");
+            prop_assert_eq!(inflated.stream_len, stream.len());
+            prop_assert!(inflated.bytes == bytes);
+        }
+    }
+
+    /// `[7]` and then `zeros` zero bytes: a run that deflates about a thousandfold, so that a few
+    /// bits of the stream's last bytes stand for kilobytes of output.
+    fn long_run(zeros: usize) -> Vec<u8> {
+        let mut bytes = vec![0; zeros + 1];
+        bytes[0] = 7;
+        bytes
+    }
+
+    /// What the decoder does after it has taken the last byte of `stream`, given room for all
+    /// `len` bytes of output from the start: how many bytes it still writes, and whether it then
+    /// reaches the end of the stream. `None` if it ends in the call that takes the last byte.
+    fn after_the_last_input(stream: &[u8], len: usize) -> Option<(usize, bool)> {
+        let mut decoder = Decompress::new(false);
+        let mut out = Vec::with_capacity(len + 1);
+        let mut at_last_input = None;
+        loop {
+            let taken = super::total_in(&decoder);
+            let before = out.len();
+            let status = decoder
+                .decompress_vec(&stream[taken..], &mut out, FlushDecompress::None)
+                .expect("not corrupt");
+            let ended = status == Status::StreamEnd;
+            let stuck = super::total_in(&decoder) == taken && out.len() == before;
+            if ended || stuck {
+                return at_last_input.map(|written| (out.len() - written, ended));
+            }
+            if at_last_input.is_none() && super::total_in(&decoder) == stream.len() {
+                at_last_input = Some(out.len());
+            }
+        }
+    }
+
+    /// The sizes of [`long_run`] a little past three windows whose stream is taken to its last
+    /// byte before the decoder has written everything.
+    fn runs_written_after_the_last_input() -> Vec<usize> {
+        let step = if cfg!(miri) { 50 } else { 7 };
+        let sizes: Vec<usize> = (3 * WINDOW..3 * WINDOW + 260)
+            .step_by(step)
+            .filter(|&zeros| {
+                after_the_last_input(&deflate(&long_run(zeros)), zeros + 1)
+                    .is_some_and(|(written, ended)| ended && written > 0)
+            })
+            .collect();
+        assert!(!sizes.is_empty(), "some size is the case this is about");
+        sizes
+    }
+
+    #[test]
+    fn a_complete_stream_of_a_long_run_is_not_truncated() {
+        // Covers: REQ-ENC-0010, REQ-ENC-0015
+        const MIB: usize = 1024 * 1024;
+        let mut sizes = runs_written_after_the_last_input();
+        if !cfg!(miri) {
+            sizes.extend([1, 2, 4, 6, 8, 16, 30, 32, 64].map(|mib| mib * MIB));
+        }
+        for zeros in sizes {
+            let bytes = long_run(zeros);
+            let stream = deflate(&bytes);
+            // Without a limit, and at a limit of exactly the output.
+            for limit in [usize::MAX, bytes.len()] {
+                let inflated = inflate_measured(&stream, limit)
+                    .unwrap_or_else(|error| panic!("{zeros} zeros, limit {limit}: {error}"));
+                assert_eq!(inflated.stream_len, stream.len(), "{zeros} zeros");
+                assert!(inflated.bytes == bytes, "{zeros} zeros: other bytes");
+            }
+        }
+    }
+
+    #[test]
+    fn output_written_after_the_last_input_counts_against_the_limit() {
+        // Covers: REQ-PARSE-0016
+        for zeros in runs_written_after_the_last_input() {
+            let stream = deflate(&long_run(zeros));
+            assert_eq!(
+                super::inflate(&stream, zeros + 1).map(|bytes| bytes.len()),
+                Ok(zeros + 1),
+                "exactly the limit"
+            );
+            assert_eq!(
+                super::inflate(&stream, zeros).map(|bytes| bytes.len()),
+                Err(DecodeError::InflatedSizeExceeded { limit: zeros }),
+                "one byte more than the limit"
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_run_cut_short_anywhere_is_truncated() {
+        // Covers: REQ-ENC-0010
+        // Cut at every byte (some of them under Miri). At some of these cuts the decoder still
+        // holds output when it has taken the last byte: written out, the stream is no less
+        // truncated, and not corrupt.
+        let zeros = 10 * WINDOW;
+        let stream = deflate(&long_run(zeros));
+        let mut held = 0;
+        for cut in (1..stream.len()).step_by(if cfg!(miri) { 29 } else { 1 }) {
+            assert_eq!(
+                inflate(&stream[..cut]).map(|bytes| bytes.len()),
+                Err(DecodeError::TruncatedDeflateStream),
+                "{cut} of {} bytes",
+                stream.len()
+            );
+            let (written, ended) =
+                after_the_last_input(&stream[..cut], zeros + 1).expect("does not end");
+            assert!(!ended, "{cut} of {} bytes", stream.len());
+            held += usize::from(written > 0);
+        }
+        assert!(held > 0 || cfg!(miri), "some cut leaves output to write");
+    }
+
+    #[test]
+    fn a_long_run_without_its_last_byte_is_truncated() {
+        // Covers: REQ-ENC-0010
+        let step = if cfg!(miri) { 400 } else { 7 };
+        let mut held = 0;
+        for zeros in (3 * WINDOW..3 * WINDOW + 2000).step_by(step) {
+            let stream = deflate(&long_run(zeros));
+            let cut = &stream[..stream.len() - 1];
+            assert_eq!(
+                inflate(cut).map(|bytes| bytes.len()),
+                Err(DecodeError::TruncatedDeflateStream),
+                "{zeros} zeros"
+            );
+            let (written, ended) = after_the_last_input(cut, zeros + 1).expect("does not end");
+            assert!(!ended, "{zeros} zeros");
+            held += usize::from(written > 0);
+        }
+        assert!(held > 0 || cfg!(miri), "some leave output to write");
     }
 
     #[test]

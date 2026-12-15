@@ -20,6 +20,7 @@ use dcmkit_parser::{
     edit_file, edit_file_with, encode_dataset, read_file, read_file_from, read_file_recovering,
     read_file_recovering_from, read_file_with, write_file,
 };
+use flate2::{Decompress, FlushDecompress, Status};
 use proptest::prelude::*;
 
 const DEFLATED: TransferSyntax = TransferSyntax::DeflatedExplicitVrLittleEndian;
@@ -72,6 +73,54 @@ fn dataset_with_odd_stream_at(level: DeflateLevel) -> Dataset<'static> {
         .map(dataset)
         .find(|set| deflate_with(&explicit(set), level).len() % 2 == 1)
         .expect("some name length gives an odd stream")
+}
+
+/// Whether the decoder has output left to write when it has taken the last byte of `stream`, a
+/// complete raw `deflate` stream of `len` bytes of output: the streams once taken for truncated
+/// (#112).
+fn outlasts_its_input(stream: &[u8], len: usize) -> bool {
+    let mut decoder = Decompress::new(false);
+    let mut out = Vec::with_capacity(len + 1);
+    let mut all_taken = false;
+    loop {
+        let taken = usize::try_from(decoder.total_in()).expect("fits");
+        let before = out.len();
+        let status = decoder
+            .decompress_vec(&stream[taken..], &mut out, FlushDecompress::None)
+            .expect("not corrupt");
+        if all_taken && out.len() > before {
+            return true;
+        }
+        if status == Status::StreamEnd {
+            return false;
+        }
+        all_taken = decoder.total_in() == u64::try_from(stream.len()).expect("fits");
+    }
+}
+
+/// A data set with a long run, an OB value of zeros, whose raw `deflate` stream has odd length if
+/// `odd`, even length otherwise, and is one that [`outlasts_its_input`]. Encoded it is a little
+/// longer than 96 KiB, three of the decoder's 32 KiB windows (RFC 1951 §2), so that the last
+/// bytes of the run are in a piece of output of their own.
+fn dataset_with_long_run(odd: bool) -> Dataset<'static> {
+    (0..4)
+        .flat_map(|name_len| (0..35).map(move |less| (name_len, less)))
+        .map(|(name_len, less)| {
+            let mut set = dataset(name_len);
+            let zeros = vec![0; 96 * 1024 - 2 * less];
+            set.insert(DataElement::bytes(
+                tags::ENCAPSULATED_DOCUMENT,
+                Vr::Ob,
+                zeros,
+            ));
+            set
+        })
+        .find(|set| {
+            let encoded = explicit(set);
+            let stream = deflate(&encoded);
+            (stream.len() % 2 == 1) == odd && outlasts_its_input(&stream, encoded.len())
+        })
+        .expect("some length of the run gives such a stream of each parity")
 }
 
 /// Where the data set of a Part-10 file starts: after the File Meta Information, whose group
@@ -349,6 +398,43 @@ fn an_odd_deflated_stream_without_its_pad_reads_with_a_warning() {
         Some(warning),
         "where the pad is missing: at the end of the file"
     );
+    reads_with_stream_warning(&file, &set, warning);
+}
+
+#[test]
+// Deflating a hundred kilobytes many times over takes too long under Miri; the tests of `inflate`
+// cover the same streams there.
+#[cfg_attr(miri, ignore)]
+fn a_long_run_in_an_even_deflated_stream_reads_cleanly() {
+    // Covers: REQ-ENC-0010, REQ-ENC-0015
+    // No pad follows an even stream, so the file ends with it, while the decoder still has some
+    // of the run to write: complete, not truncated.
+    let set = dataset_with_long_run(false);
+    let encoded = explicit(&set);
+    let stream = deflate(&encoded);
+    assert_eq!(stream.len() % 2, 0, "the case of an even stream");
+    assert!(outlasts_its_input(&stream, encoded.len()));
+
+    let file = write(&set);
+    assert_eq!(&file[meta_end(&file)..], &stream[..], "the stream alone");
+    reads_cleanly(&file, &set);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // as above
+fn a_long_run_in_an_odd_deflated_stream_without_its_pad_reads_with_a_warning() {
+    // Covers: REQ-ENC-0010, REQ-PARSE-0012
+    let set = dataset_with_long_run(true);
+    let encoded = explicit(&set);
+    let stream = deflate(&encoded);
+    assert_eq!(stream.len() % 2, 1, "the case of an odd stream");
+    assert!(outlasts_its_input(&stream, encoded.len()));
+
+    let file = unpadded(&write(&set), &set);
+    assert_eq!(&file[meta_end(&file)..], &stream[..], "the stream alone");
+    let warning = expected_warning(&encoded, meta_end(&file), &[]).expect("the pad is missing");
+    assert_eq!(code_of(warning.kind).to_string(), "P0302");
+    // The recovering reads among these report nothing else, so no P0105 either.
     reads_with_stream_warning(&file, &set, warning);
 }
 
