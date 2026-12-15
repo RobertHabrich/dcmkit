@@ -741,13 +741,13 @@ fn places(set: &Set) -> Vec<Place<'_>> {
     out
 }
 
-/// The dictionary's tags of one VR other than SQ, outside the File Meta group: real tags, as
-/// an inserted element has.
+/// The dictionary's tags of one VR other than SQ, outside the command and File Meta groups: real
+/// tags, as an inserted element has.
 static INSERTABLE: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
     dcmkit_dictionary::entries()
         .iter()
         .filter(|entry| entry.vrs.len() == 1 && entry.vrs[0] != Vr::Sq)
-        .filter(|entry| entry.tag.group != 0x0002 && entry.tag.group != 0xFFFE)
+        .filter(|entry| !matches!(entry.tag.group, 0x0000 | 0x0002 | 0xFFFE))
         .filter(|entry| !entry.tag.is_group_length())
         .map(|entry| (entry.tag, entry.vrs[0]))
         .collect()

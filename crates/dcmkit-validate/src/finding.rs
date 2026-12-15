@@ -227,9 +227,9 @@ pub enum Rule {
     /// standard allows such an attribute, which is still worth knowing about; it may belong to a
     /// module of another composite IOD (PS3.3 Annex A), which the message names. Reported once
     /// per attribute, whatever its type in other modules. Not reported: private data elements, Group Lengths, item and delimitation tags, Data Set
-    /// Trailing Padding (FFFC,FFFC), tags the data dictionary does not know, and data elements
-    /// of group 0002, which are [`Rule::FileMetaElementInDataset`]. Sequence items are not
-    /// checked.
+    /// Trailing Padding (FFFC,FFFC), tags the data dictionary does not know, data elements of
+    /// group 0002, which are [`Rule::FileMetaElementInDataset`], and the command elements of
+    /// group 0000 (PS3.7). Sequence items are not checked.
     NotInIod = 106,
     /// A sequence is present without items where every row of the IOD's modules that describes
     /// it at its level is Type 3: "Type 3 Data Elements may also be encoded with zero length and
@@ -319,12 +319,12 @@ pub enum Rule {
     /// to be explicit VR: under Implicit VR every private element reads as UN. Its values are
     /// counted all the same.
     KnownTagAsUn = 204,
-    /// A retired data element is encoded with a VR, or has a number of values, other than the
-    /// data dictionary gives: [`Rule::VrMismatch`] and [`Rule::VmMismatch`] for an entry PS3.6
-    /// marks retired. A warning: PS3.6 §6 gives the VR and VM of the retired data elements that
-    /// were in ACR-NEMA 1.0 and 2.0 as a recommendation only, for reading objects of earlier
-    /// editions, which may not follow them. That this validator extends the leniency to every
-    /// retired entry is its policy, not the standard's.
+    /// A retired element is encoded with a VR, or has a number of values, other than the
+    /// data dictionary gives: [`Rule::VrMismatch`] and [`Rule::VmMismatch`] for an entry the
+    /// dictionary marks retired. A warning: PS3.6 §6 gives the VR and VM of the retired data
+    /// elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only, for reading objects of
+    /// earlier editions, which may not follow them. That this validator extends the leniency to
+    /// every retired entry is its policy, not the standard's.
     RetiredMismatch = 205,
     /// A definition of the Private Data Element Characteristics Sequence (0008,0300) that the
     /// standard does not allow (PS3.3 §C.12.1.1.7), and which so is not used to check the

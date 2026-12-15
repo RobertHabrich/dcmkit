@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixture of `cargo xtask standard diff` (xtask/src/standard/diff.rs): the least of PS3.7
+     the generators read, not the standard's text. -->
+<book xmlns="http://docbook.org/ns/docbook">
+<title>PS3.7</title>
+<subtitle>DICOM PS3.7 2026a - Message Exchange</subtitle>
+<table label="E.1-1" xml:id="table_E.1-1">
+<caption>Command Fields</caption>
+<thead><tr><th>Tag</th><th>Message Field</th><th>Keyword</th><th>VR</th><th>VM</th><th>Description of Field</th></tr></thead>
+<tbody>
+<tr><td>(0000,0100)</td><td>Command Field</td><td>CommandField</td><td>US</td><td>1</td><td>The operation.</td></tr>
+<tr><td>(0000,0700)</td><td>Priority</td><td>Priority</td><td>US</td><td>1</td><td>The priority.</td></tr>
+<tr><td>(0000,0901)</td><td>Offending Element</td><td>OffendingElement</td><td>AT</td><td>1-n</td><td>The elements in error.</td></tr>
+</tbody>
+</table>
+<table label="E.2-1" xml:id="table_E.2-1">
+<caption>Retired Command Fields</caption>
+<thead><tr><th>Tag</th><th>Message Field</th><th>Keyword</th><th>VR</th><th>VM</th></tr></thead>
+<tbody>
+<tr><td>(0000,0200)</td><td>Initiator</td><td>Initiator</td><td>AE</td><td>1</td></tr>
+</tbody>
+</table>
+</book>

@@ -139,15 +139,16 @@ fn pool_len() -> usize {
 
 // ---- Small data sets, whose encoding an edit easily changes -----------------------------------
 
-/// The dictionary's tags of one VR other than SQ, outside the File Meta group, whose group and
-/// element are below 0100H: real tags, of which a small data set is made. Byte-swapped, they keep
-/// their order, so that elements of them with empty values read as a data set in either byte
-/// order of Explicit VR (PS3.5 §7.1).
+/// The dictionary's tags of one VR other than SQ, outside the command and File Meta groups (no
+/// bare data set is taken to begin with a command element, PS3.7 §6.3), whose group and element are
+/// below 0100H: real tags, of which a small data set is made. Byte-swapped, they keep their order,
+/// so that elements of them with empty values read as a data set in either byte order of Explicit
+/// VR (PS3.5 §7.1).
 static SMALL_TAGS: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
     dcmkit_dictionary::entries()
         .iter()
         .filter(|entry| entry.vrs.len() == 1 && entry.vrs[0] != Vr::Sq)
-        .filter(|entry| entry.tag.group != 0x0002)
+        .filter(|entry| !matches!(entry.tag.group, 0x0000 | 0x0002))
         .filter(|entry| entry.tag.group < 0x0100 && entry.tag.element < 0x0100)
         .map(|entry| (entry.tag, entry.vrs[0]))
         .collect()

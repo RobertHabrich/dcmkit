@@ -140,8 +140,9 @@
 //!
 //! A standard attribute at the top level of the data set that no module of the IOD lists is a
 //! Standard Extended Attribute, which a Storage SCP of Level 2 stores (PS3.4 §B.4.1): allowed,
-//! and reported for information, [`Rule::NotInIod`]. Private data elements, Group Lengths and tags
-//! the data dictionary does not know are not; nor are attributes in sequence items.
+//! and reported for information, [`Rule::NotInIod`]. Private data elements, Group Lengths, the
+//! command elements of group 0000 (PS3.7) and tags the data dictionary does not know are not; nor
+//! are attributes in sequence items.
 //!
 //! A data element of group 0002 at the top level of the data set is an error,
 //! [`Rule::FileMetaElementInDataset`]: group 0002 belongs to the File Meta Information alone

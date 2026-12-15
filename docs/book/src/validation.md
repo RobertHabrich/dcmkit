@@ -209,13 +209,14 @@ where its condition does not hold. And the attributes the IOD does not list:
 
 `V0106` is reported once per attribute, whatever its type in the modules of other IODs; private
 data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC),
-tags the data dictionary does not know and data elements of group 0002 are not, nor are the
-attributes of sequence items. A repeating-group attribute such as Overlay Rows (6002,0010) is in
-the IOD when a module lists its range, (60xx,0010): the even groups 6000 to 601E (PS3.5 §7.6), so
-(6020,0010) is a tag the dictionary does not know. `V0107` is reported in the data set and in the
-items of the sequences the presence checks walk, when every row that describes the sequence there
-is Type 3: in the Digital X-Ray Image IOD, Anatomic Region Sequence (0008,2218) is Type 3 in the
-General Image Module but Type 2 in the DX Anatomy Imaged Module, which allows it without items.
+tags the data dictionary does not know, data elements of group 0002 and the command elements of
+group 0000 (PS3.7) are not, nor are the attributes of sequence items. A repeating-group attribute
+such as Overlay Rows (6002,0010) is in the IOD when a module lists its range, (60xx,0010): the even
+groups 6000 to 601E (PS3.5 §7.6), so (6020,0010) is a tag the dictionary does not know. `V0107` is
+reported in the data set and in the items of the sequences the presence checks walk, when every row
+that describes the sequence there is Type 3: in the Digital X-Ray Image IOD, Anatomic Region
+Sequence (0008,2218) is Type 3 in the General Image Module but Type 2 in the DX Anatomy Imaged
+Module, which allows it without items.
 
 `V0109` and `V0110` are reported once per occurrence, with or without an IOD, and whatever the
 tag of the group: Group Lengths such as the File Meta Information Group Length (0002,0000), tags the
@@ -437,7 +438,8 @@ assert!(report.findings.iter().all(|f| f.path.to_string() != "(7FE0,0010)"));
 ```
 
 The Value Representation (VR) and Value Multiplicity (VM) of every data element, nested sequence
-items included, against the data dictionary of PS3.6, whatever the IOD lists:
+items included, against the data dictionary of PS3.6 (and, for a stray command element, PS3.7
+Annex E), whatever the IOD lists:
 
 | Rule | Severity | What |
 |------|----------|------|

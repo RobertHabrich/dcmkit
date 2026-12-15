@@ -1,10 +1,11 @@
 //! Value Representation and Value Multiplicity against the data dictionary (REQ-VAL-0004;
-//! PS3.5 §6.2, §6.4; PS3.6 §6).
+//! PS3.5 §6.2, §6.4; PS3.6 §6; PS3.7 Annex E).
 //!
 //! Every data element of the data set is checked, nested sequence items included, whatever the
 //! IOD lists, against what the dictionary gives for its tag:
 //! - a standard data element, retired and repeating-group ones included, against its entry of
-//!   PS3.6 Table 6-1, 7-1 or 8-1;
+//!   PS3.6 Table 6-1, 7-1, 8-1 or 9-1, and a command element that strayed into the data set
+//!   against its entry of PS3.7 Table E.1-1 or E.2-1;
 //! - a Group Length `(gggg,0000)` as UL, VM 1 (PS3.5 §7.2), in any group;
 //! - a Private Creator `(gggg,0010-00FF)`, odd `gggg`, as LO, VM 1 (PS3.5 §7.8.1).
 //!
@@ -78,9 +79,9 @@
 //!   Data Element Number of Items (0008,030B) of its definition (PS3.3 §C.12.1.1.7.2); not
 //!   checked for an element that breaches [`Rule::VrMismatch`];
 //! - [`Rule::RetiredMismatch`], a warning, in the place of [`Rule::VrMismatch`] and
-//!   [`Rule::VmMismatch`] for an entry PS3.6 marks retired. PS3.6 §6 gives the VR and VM of the
-//!   retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending that
-//!   to every retired entry is a policy of this validator, not the standard's. The other rules
+//!   [`Rule::VmMismatch`] for an entry the dictionary marks retired. PS3.6 §6 gives the VR and VM
+//!   of the retired elements that were in ACR-NEMA 1.0 and 2.0 as a recommendation only; extending
+//!   that to every retired entry is a policy of this validator, not the standard's. The other rules
 //!   apply to retired entries as to the others;
 //! - [`Rule::PrivateDictionaryMismatch`], a warning, in the place of [`Rule::VrMismatch`] and
 //!   [`Rule::VmMismatch`] for an entry of the private dictionary the caller gives, and of
@@ -149,9 +150,9 @@ enum Authority {
     /// (0008,0300), its implementer's statement (PS3.3 §C.12.1.1.7): [`Rule::VrMismatch`],
     /// [`Rule::VmMismatch`] and [`Rule::LengthNotMultiple`].
     Normative,
-    /// An entry PS3.6 marks retired: a VR or VM mismatch is a [`Rule::RetiredMismatch`]. PS3.6 §6
-    /// makes VR and VM a recommendation only for the retired elements of ACR-NEMA 1.0 and 2.0;
-    /// applying that to every retired entry is this validator's policy.
+    /// An entry the dictionary marks retired: a VR or VM mismatch is a [`Rule::RetiredMismatch`].
+    /// PS3.6 §6 makes VR and VM a recommendation only for the retired elements of ACR-NEMA 1.0 and
+    /// 2.0; applying that to every retired entry is this validator's policy.
     Retired,
     /// An entry of the private dictionary the caller gives, no part of the standard (PS3.5
     /// §7.8.1): a VR or VM mismatch, and a value no whole number of values of the entry's VR, is

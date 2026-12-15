@@ -13,7 +13,7 @@ could not be read cleanly, or that does not match the dictionary.
 
 ### Left out (0)
 
-### Kept (7)
+### Kept (5)
 
 #### Rows whose Tag is not one tag: kept as a repeating-group pattern (`xx` in the tag) or as the private attributes (any odd group) (4)
 
@@ -24,18 +24,11 @@ could not be read cleanly, or that does not match the dictionary.
 | Overlay Data \| (60xx,3000) \| N \| Y \| X \|  \|  \|  \|  \|  \|  \|  \|  \|  \| C |
 | Private Attributes \| (gggg,eeee) where gggg is odd \| N \| N \| X \| C \|  \|  \|  \|  \|  \|  \|  \|  \|  |
 
-#### Tags the dictionary has no constant for (such as the command elements of PS3.7, which PS3.6 does not list): kept as a literal tag (2)
+#### Attribute names that differ from the dictionary's: kept as Table E.1-1 has them (1)
 
 | Row |
 |---|
-| Affected SOP Instance UID \| (0000,1000) \| N \| N \| X \|  \| K \|  \|  \|  \|  \|  \|  \|  \|  |
-| Requested SOP Instance UID \| (0000,1001) \| N \| N \| U \|  \| K \|  \|  \|  \|  \|  \|  \|  \|  |
-
-#### Attribute names that differ from the dictionary's (PS3.6): kept as Table E.1-1 has them (1)
-
-| Row |
-|---|
-| Icon Image Sequence (see Note 11) (0088,0200): PS3.6 has "Icon Image Sequence" |
+| Icon Image Sequence (see Note 11) (0088,0200): the dictionary has "Icon Image Sequence" |
 
 ## Table E.3.4-1, `content_rules.rs`
 

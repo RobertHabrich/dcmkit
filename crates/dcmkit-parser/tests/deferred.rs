@@ -1055,7 +1055,7 @@ fn file_meta_is_never_deferred_or_stopped() {
     // Covers: REQ-PARSE-0013
     let bytes = explicit_file(&sample(false));
     let eager = read_file(&bytes).expect("reads");
-    let options = deferring(0).with_stop_before(Tag::new(0x0000, 0x0000));
+    let options = deferring(0).with_stop_before(tags::COMMAND_GROUP_LENGTH);
     let read = read_file_from(&mut Cursor::new(&bytes), options).expect("reads");
     assert_eq!(read.meta, eager.meta);
     assert_eq!(deferred_count(read.meta.elements()), 0);

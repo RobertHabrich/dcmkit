@@ -29,7 +29,7 @@ pub(crate) static RULES: [Rule; 657] = [
     Rule { name: "Admitting Diagnoses Code Sequence", target: Target::Tag(tags::ADMITTING_DIAGNOSES_CODE_SEQUENCE), retired: false, in_standard_composite_iod: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
     Rule { name: "Admitting Diagnoses Description", target: Target::Tag(tags::ADMITTING_DIAGNOSES_DESCRIPTION), retired: false, in_standard_composite_iod: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
     Rule { name: "Admitting Time", target: Target::Tag(tags::ADMITTING_TIME), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[(RetainLongitudinalFullDates, Keep), (RetainLongitudinalModifiedDates, Clean)] },
-    Rule { name: "Affected SOP Instance UID", target: Target::Tag(Tag::new(0x0000, 0x1000)), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[(RetainUids, Keep)] },
+    Rule { name: "Affected SOP Instance UID", target: Target::Tag(tags::AFFECTED_SOP_INSTANCE_UID), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[(RetainUids, Keep)] },
     Rule { name: "Allergies", target: Target::Tag(tags::ALLERGIES), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[(RetainPatientCharacteristics, Clean), (CleanDescriptors, Clean)] },
     Rule { name: "Annotation DateTime", target: Target::Tag(tags::ANNOTATION_DATE_TIME), retired: false, in_standard_composite_iod: true, basic: Remove, options: &[(RetainLongitudinalFullDates, Keep), (RetainLongitudinalModifiedDates, Clean)] },
     Rule { name: "Annotation Group Description", target: Target::Tag(tags::ANNOTATION_GROUP_DESCRIPTION), retired: false, in_standard_composite_iod: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
@@ -466,7 +466,7 @@ pub(crate) static RULES: [Rule; 657] = [
     Rule { name: "Requested Procedure ID", target: Target::Tag(tags::REQUESTED_PROCEDURE_ID), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[] },
     Rule { name: "Requested Procedure Location", target: Target::Tag(tags::REQUESTED_PROCEDURE_LOCATION), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[] },
     Rule { name: "Requested Series Description", target: Target::Tag(tags::REQUESTED_SERIES_DESCRIPTION), retired: false, in_standard_composite_iod: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
-    Rule { name: "Requested SOP Instance UID", target: Target::Tag(Tag::new(0x0000, 0x1001)), retired: false, in_standard_composite_iod: false, basic: Uid, options: &[(RetainUids, Keep)] },
+    Rule { name: "Requested SOP Instance UID", target: Target::Tag(tags::REQUESTED_SOP_INSTANCE_UID), retired: false, in_standard_composite_iod: false, basic: Uid, options: &[(RetainUids, Keep)] },
     Rule { name: "Requesting AE", target: Target::Tag(tags::REQUESTING_AE), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[(RetainDeviceIdentity, Clean)] },
     Rule { name: "Requesting Physician", target: Target::Tag(tags::REQUESTING_PHYSICIAN), retired: false, in_standard_composite_iod: false, basic: Remove, options: &[] },
     Rule { name: "Requesting Service", target: Target::Tag(tags::REQUESTING_SERVICE), retired: false, in_standard_composite_iod: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
@@ -671,8 +671,8 @@ pub(crate) static RULES: [Rule; 657] = [
 
 /// The rules of a single tag, sorted by tag: the tag and the rule's index in [`RULES`].
 pub(crate) static BY_TAG: [(Tag, u16); 653] = [
-    (Tag::new(0x0000, 0x1000), 19),
-    (Tag::new(0x0000, 0x1001), 456),
+    (tags::AFFECTED_SOP_INSTANCE_UID, 19),
+    (tags::REQUESTED_SOP_INSTANCE_UID, 456),
     (tags::MEDIA_STORAGE_SOP_INSTANCE_UID, 279),
     (tags::REFERENCED_SOP_INSTANCE_UID_IN_FILE, 440),
     (tags::INSTANCE_CREATION_DATE, 217),

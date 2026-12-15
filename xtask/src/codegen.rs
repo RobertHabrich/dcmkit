@@ -5,7 +5,8 @@
 //! Output, under `crates/dcmkit-dictionary/src/generated/`:
 //! - `data_elements.rs` / `tags.rs` — PS3.6 Tables 6-1 (data elements), 7-1 (File Meta
 //!   Information elements), 8-1 (directory structuring elements) and 9-1 (Dynamic RTP Payload
-//!   elements), and one `Tag` constant per keyword.
+//!   elements), PS3.7 Tables E.1-1 (command fields) and E.2-1 (retired command fields) from
+//!   `part07.xml`, and one `Tag` constant per keyword.
 //! - `uid_registry.rs` / `uids.rs` — PS3.6 Table A-1 (UID values), and one `&str` constant per
 //!   keyword.
 //!
@@ -44,6 +45,13 @@ const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 /// The DocBook tables to extract, in order. All share the column layout
 /// `Tag | Name | Keyword | VR | VM | [note]`.
 const ELEMENT_TABLES: &[&str] = &["table_6-1", "table_7-1", "table_8-1", "table_9-1"];
+/// The tables of PS3.7 Annex E, which list the command elements (group 0000), and whether the
+/// elements of the table are retired: that follows from the table alone (Table E.2-1 "Retired
+/// Command Fields"). Both begin with the columns of [`COMMAND_HEADER`].
+const COMMAND_TABLES: &[(&str, bool)] = &[("table_E.1-1", false), ("table_E.2-1", true)];
+/// The first columns of the [`COMMAND_TABLES`]. Table E.1-1 has a sixth, `Description of Field`,
+/// where those of PS3.6 have their note: it is prose, not a note that could say `RET`.
+const COMMAND_HEADER: [&str; 5] = ["Tag", "Message Field", "Keyword", "VR", "VM"];
 /// PS3.6 Annex A, Table A-1: `UID Value | UID Name | UID Keyword | UID Type | Part`.
 const UID_TABLE: &str = "table_A-1";
 
@@ -66,10 +74,12 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         .to_owned();
     crate::standard::check_subtitles(&edition_dir, &edition)?;
     let Part06 {
-        literal,
+        mut literal,
         repeating,
         uids,
     } = read_part06(&edition_dir)?;
+    literal.extend(read_command_elements(&edition_dir)?.0);
+    sort_unique(&mut literal)?;
 
     let generated_dir = root
         .join("crates")
@@ -201,18 +211,8 @@ pub(crate) fn read_part06(edition_dir: &Path) -> Result<Part06, String> {
     // vs the retired (0028,0400).
     let (mut repeating, mut literal): (Vec<Element>, Vec<Element>) =
         entries.into_iter().partition(|e| e.mask != u32::MAX);
-    literal.sort_by_key(|e| e.tag);
+    sort_unique(&mut literal)?;
     repeating.sort_by_key(|e| e.tag);
-    for pair in literal.windows(2) {
-        if pair[0].tag == pair[1].tag {
-            return Err(format!(
-                "duplicate tag {} ({:?} / {:?})",
-                fmt_tag(pair[0].tag),
-                pair[0].keyword,
-                pair[1].keyword
-            ));
-        }
-    }
 
     let mut uids = Vec::new();
     for row in table_rows(find_table(&doc, UID_TABLE)?) {
@@ -229,6 +229,115 @@ pub(crate) fn read_part06(edition_dir: &Path) -> Result<Part06, String> {
         repeating,
         uids,
     })
+}
+
+/// Sorts `literal` by tag. A tag met twice is an error.
+fn sort_unique(literal: &mut [Element]) -> Result<(), String> {
+    literal.sort_by_key(|e| e.tag);
+    for pair in literal.windows(2) {
+        if pair[0].tag == pair[1].tag {
+            return Err(format!(
+                "duplicate tag {} ({:?} / {:?})",
+                fmt_tag(pair[0].tag),
+                pair[0].keyword,
+                pair[1].keyword
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What `codegen` reads of PS3.7: the command elements of [`COMMAND_TABLES`], sorted by tag, each
+/// once.
+#[derive(Debug)]
+pub(crate) struct CommandElements(Vec<Element>);
+
+impl CommandElements {
+    /// The command elements as `standard diff` compares them, like the data elements of PS3.6
+    /// ([`Part06::element_records`]).
+    pub(crate) fn records(&self) -> Vec<Record> {
+        self.0.iter().map(element_record).collect()
+    }
+}
+
+/// Reads the command elements from `part07.xml` of `edition_dir`. A table that is missing or of
+/// other columns, a row that is no command element, and a duplicate tag are errors.
+pub(crate) fn read_command_elements(edition_dir: &Path) -> Result<CommandElements, String> {
+    let part07 = edition_dir.join("part07.xml");
+    let xml = fs::read_to_string(&part07).map_err(|e| format!("{}: {e}", part07.display()))?;
+    command_elements(&xml).map_err(|e| format!("{}: {e}", part07.display()))
+}
+
+/// The command elements of `xml`, the text of PS3.7.
+fn command_elements(xml: &str) -> Result<CommandElements, String> {
+    let doc = Document::parse(xml).map_err(|e| e.to_string())?;
+    let mut elements = Vec::new();
+    for &(table_id, retired) in COMMAND_TABLES {
+        let table = find_table(&doc, table_id)?;
+        let header: Vec<String> = table
+            .descendants()
+            .filter(|n| n.has_tag_name("th"))
+            .map(text_of)
+            .collect();
+        if !header.starts_with(&COMMAND_HEADER.map(str::to_owned)) {
+            return Err(format!(
+                "{table_id}: has the columns {header:?}, expected {COMMAND_HEADER:?} first; \
+                 update codegen"
+            ));
+        }
+        let rows = table_rows(table);
+        if rows.is_empty() {
+            return Err(format!("{table_id}: has no rows"));
+        }
+        for row in rows {
+            elements.push(parse_command_row(&row, table_id, retired)?);
+        }
+    }
+    sort_unique(&mut elements)?;
+    Ok(CommandElements(elements))
+}
+
+/// The command element of a row of one of the [`COMMAND_TABLES`]: a literal tag of group 0000
+/// with a name, a keyword, one VR and a VM, as PS3.7 gives every one of them.
+fn parse_command_row(
+    cells: &[String],
+    table_id: &'static str,
+    retired: bool,
+) -> Result<Element, String> {
+    // The cells past the VM are no note (see `COMMAND_HEADER`).
+    let fields = cells.get(..COMMAND_HEADER.len()).unwrap_or(cells);
+    let element = Element {
+        retired,
+        ..parse_element_row(fields, table_id)?
+    };
+    if element.mask != u32::MAX
+        || element.tag >> 16 != 0
+        || element.name.is_empty()
+        || element.keyword.is_empty()
+        || element.vrs.len() != 1
+        || element.vm.is_none()
+    {
+        return Err(format!("{table_id}: not a command element: {fields:?}"));
+    }
+    Ok(element)
+}
+
+/// `e` as `standard diff` compares it: its table, name, keyword, VR and VM; VR and VM changes are
+/// behavior changes (ADR 0004).
+fn element_record(e: &Element) -> Record {
+    let tag = fmt_pattern(e.tag, e.mask);
+    let label = if e.keyword.is_empty() {
+        format!("{tag} {}", e.name)
+    } else {
+        format!("{tag} {}", e.keyword)
+    };
+    Record::new(tag, label)
+        .retired(e.retired)
+        .field("table", e.table.trim_start_matches("table_"))
+        .field("name", &e.name)
+        .field("keyword", &e.keyword)
+        .behavior_field("VR", e.vrs.join(" or "))
+        .behavior_field("VM", vm_text(e.vm))
 }
 
 impl Part06 {
@@ -260,29 +369,12 @@ impl Part06 {
             .collect()
     }
 
-    /// The data elements as `standard diff` compares them: one record per tag or pattern, with
-    /// its table, name, keyword, VR and VM; VR and VM changes are behavior changes (ADR 0004).
+    /// The data elements as `standard diff` compares them: one record per tag or pattern (see
+    /// [`element_record`]).
     pub(crate) fn element_records(&self) -> Vec<Record> {
         let mut entries: Vec<&Element> = self.literal.iter().chain(&self.repeating).collect();
         entries.sort_by_key(|e| (e.tag, e.mask));
-        entries
-            .into_iter()
-            .map(|e| {
-                let tag = fmt_pattern(e.tag, e.mask);
-                let label = if e.keyword.is_empty() {
-                    format!("{tag} {}", e.name)
-                } else {
-                    format!("{tag} {}", e.keyword)
-                };
-                Record::new(tag, label)
-                    .retired(e.retired)
-                    .field("table", e.table.trim_start_matches("table_"))
-                    .field("name", &e.name)
-                    .field("keyword", &e.keyword)
-                    .behavior_field("VR", e.vrs.join(" or "))
-                    .behavior_field("VM", vm_text(e.vm))
-            })
-            .collect()
+        entries.into_iter().map(element_record).collect()
     }
 
     /// The VRs the data elements have, one record each: a new one is a behavior change (ADR
@@ -467,7 +559,7 @@ struct Element {
     tag: u32,
     /// Significant-digit mask: `0xFFFF_FFFF` for a literal tag.
     mask: u32,
-    /// The `xml:id` of the table it is from, one of [`ELEMENT_TABLES`].
+    /// The `xml:id` of the table it is from, one of [`ELEMENT_TABLES`] or [`COMMAND_TABLES`].
     table: &'static str,
     name: String,
     keyword: String,
@@ -670,8 +762,8 @@ fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml (DICOM PS3.6 {edition}).\n\
-         // Do not edit; regenerate instead.\n\
+        "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml and part07.xml (DICOM PS3.6\n\
+         // and PS3.7 {edition}). Do not edit; regenerate instead.\n\
          \n\
          use dcmkit_core::{{Tag, Vr}};\n\
          \n\
@@ -680,7 +772,8 @@ fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
          /// The edition of the DICOM standard the tables were generated from, e.g. `\"{edition}\"`.\n\
          pub const EDITION: &str = \"{edition}\";\n\
          \n\
-         /// PS3.6 Tables 6-1, 7-1, 8-1 and 9-1 — literal tags, sorted by tag.\n\
+         /// PS3.6 Tables 6-1, 7-1, 8-1 and 9-1, and the command elements of PS3.7 Tables E.1-1 and\n\
+         /// E.2-1 — literal tags, sorted by tag.\n\
          pub(crate) static DATA_ELEMENTS: [Entry; {}] = [",
         literal.len()
     );
@@ -772,8 +865,8 @@ fn render_tags(
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml (DICOM PS3.6 {edition}).\n\
-         // Do not edit; regenerate instead.\n\
+        "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml and part07.xml (DICOM PS3.6\n\
+         // and PS3.7 {edition}). Do not edit; regenerate instead.\n\
          \n\
          // Element names are quoted from the standard; their casing is not Rust identifiers.\n\
          #![allow(clippy::doc_markdown)]\n\
@@ -1011,7 +1104,8 @@ fn is_valid_identifier(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        Vm, constant_name, fmt_pattern, is_valid_uid, parse_tag, parse_uid_row, parse_vm, parse_vrs,
+        Element, Vm, command_elements, constant_name, fmt_pattern, is_valid_uid, parse_tag,
+        parse_uid_row, parse_vm, parse_vrs, render_tags, sort_unique,
     };
 
     /// The whole generator, run over the vendored standard in memory, reproduces the checked-in
@@ -1023,6 +1117,107 @@ mod tests {
             .parent()
             .expect("xtask lives in the workspace root");
         assert_eq!(super::generate(root, true), Ok(()));
+    }
+
+    const SAMPLE_E1: &str = "<tr><td>(0000,0901)</td><td>Offending Element</td>\
+        <td>OffendingElement</td><td>AT</td><td>1-n</td><td>RET is how it begins.</td></tr>";
+    const SAMPLE_E2: &str = "<tr><td>(0000,0200)</td><td>Initiator</td><td>Initiator</td>\
+        <td>AE</td><td>1</td></tr>";
+
+    /// A PS3.7 with the given rows in Tables E.1-1 and E.2-1.
+    fn part07(current: &str, retired: &str) -> String {
+        let th = "<th>Tag</th><th>Message Field</th><th>Keyword</th><th>VR</th><th>VM</th>";
+        format!(
+            "<book><table xml:id=\"table_E.1-1\"><thead><tr>{th}<th>Description of Field</th></tr>\
+             </thead><tbody>{current}</tbody></table><table xml:id=\"table_E.2-1\"><thead><tr>{th}\
+             </tr></thead><tbody>{retired}</tbody></table></book>"
+        )
+    }
+
+    #[test]
+    fn the_table_alone_says_whether_a_command_element_is_retired() {
+        let elements = command_elements(&part07(SAMPLE_E1, SAMPLE_E2))
+            .expect("read")
+            .0;
+        let [initiator, offending] = elements.as_slice() else {
+            panic!("{elements:?}");
+        };
+        assert_eq!(
+            (initiator.tag, initiator.keyword.as_str()),
+            (0x0000_0200, "Initiator")
+        );
+        assert!(
+            initiator.retired,
+            "of Table E.2-1, which has no sixth column"
+        );
+        assert_eq!(offending.tag, 0x0000_0901);
+        assert_eq!(offending.name, "Offending Element");
+        assert_eq!(offending.vrs, ["AT"]);
+        assert_eq!(offending.vm, Some(Vm::Unbounded { min: 1, step: 1 }));
+        assert!(!offending.retired, "a description is not a RET note");
+    }
+
+    #[test]
+    fn a_malformed_command_table_is_an_error() {
+        let error = |xml: &str| command_elements(xml).expect_err("malformed");
+        let good = part07(SAMPLE_E1, SAMPLE_E2);
+
+        let no_table = good.replace("table_E.2-1", "table_E.3-1");
+        assert_eq!(error(&no_table), "table table_E.2-1 not found");
+        let no_rows = part07(SAMPLE_E1, "");
+        assert_eq!(error(&no_rows), "table_E.2-1: has no rows");
+        let other_columns = good.replacen("<th>VR</th><th>VM</th>", "<th>VM</th><th>VR</th>", 1);
+        assert!(error(&other_columns).starts_with("table_E.1-1: has the columns"));
+        command_elements("<book>").expect_err("not well-formed");
+
+        for (from, to) in [
+            ("(0000,0901)", "(0008,0901)"),
+            ("(0000,0901)", "(0000,09x1)"),
+            ("(0000,0901)", "0000,0901"),
+            ("<td>Offending Element</td>", "<td/>"),
+            ("<td>OffendingElement</td>", "<td/>"),
+            ("<td>AT</td>", "<td>See Note</td>"),
+            ("<td>AT</td>", "<td>US or SS</td>"),
+            ("<td>1-n</td>", "<td/>"),
+            ("<td>1-n</td>", "<td>many</td>"),
+            ("<td>AT</td><td>1-n</td><td>RET is how it begins.</td>", ""),
+        ] {
+            assert!(SAMPLE_E1.contains(from), "{from}");
+            let message = error(&part07(&SAMPLE_E1.replace(from, to), SAMPLE_E2));
+            assert!(message.starts_with("table_E.1-1: "), "{from}: {message}");
+        }
+
+        let twice = part07(SAMPLE_E1, &SAMPLE_E2.replace("(0000,0200)", "(0000,0901)"));
+        assert!(error(&twice).starts_with("duplicate tag (0000,0901)"));
+    }
+
+    #[test]
+    fn command_and_data_elements_share_one_namespace() {
+        let commands = || {
+            command_elements(&part07(SAMPLE_E1, SAMPLE_E2))
+                .expect("read")
+                .0
+        };
+        let data = |tag: u32, keyword: &str| Element {
+            tag,
+            keyword: keyword.to_owned(),
+            table: "table_6-1",
+            ..commands().remove(0)
+        };
+        let merged = |element: Element| {
+            let mut all = commands();
+            all.push(element);
+            sort_unique(&mut all).and_then(|()| render_tags("2026a", &all, &[]))
+        };
+        let rendered = merged(data(0x0008_0005, "SpecificCharacterSet")).expect("no clash");
+        assert!(rendered.contains("pub const OFFENDING_ELEMENT: Tag = Tag::new(0x0000, 0x0901);"));
+        let tag = merged(data(0x0000_0901, "Other")).expect_err("a tag listed twice");
+        assert!(tag.starts_with("duplicate tag (0000,0901)"), "{tag}");
+        let keyword = merged(data(0x0008_0005, "Initiator")).expect_err("a keyword used twice");
+        assert!(
+            keyword.contains("both map to constant INITIATOR"),
+            "{keyword}"
+        );
     }
 
     #[test]

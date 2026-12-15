@@ -1,8 +1,10 @@
 //! The DICOM data dictionary: the registry of data elements from PS3.6 §6 (Table 6-1), §7
 //! (Table 7-1, File Meta Information), §8 (Table 8-1, directory structuring elements) and §9
-//! (Table 9-1, Dynamic RTP Payload elements), and the registry of UIDs from PS3.6 Annex A
-//! (Table A-1); in [`cid`], the context groups of PS3.16 Annex B that the library uses; and, in
-//! [`sr`], the Value Types of the Content Items of structured content (PS3.3 §C.17.3.2.1).
+//! (Table 9-1, Dynamic RTP Payload elements); with them the command elements of PS3.7 Annex E,
+//! group 0000 (Table E.1-1, and Table E.2-1, the retired ones); and the registry of UIDs from
+//! PS3.6 Annex A (Table A-1); in [`cid`], the context groups of PS3.16 Annex B that the library
+//! uses; and, in [`sr`], the Value Types of the Content Items of structured content (PS3.3
+//! §C.17.3.2.1).
 //!
 //! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
 //! `dcmkit::dictionary`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
@@ -13,6 +15,10 @@
 //! Every keyword also has a [`Tag`] constant in [`tags`] — `tags::PATIENT_NAME` rather than
 //! `Tag::new(0x0010, 0x0010)` or a keyword string that a typo turns into `None` — and every UID
 //! keyword a `&str` constant in [`uids`] — `uids::CT_IMAGE_STORAGE` rather than a dotted literal.
+//!
+//! The command elements belong to the Command Set of a DIMSE message (PS3.7 §6.3), not to a data
+//! set, but they are named and typed alike, so they are entries like the others: [`get`],
+//! [`by_keyword`], [`entries`] and [`tags`] have them. Only they have the group number 0000.
 //!
 //! [`get`] also resolves the repeating groups (PS3.5 §7.6): `(6002,3000)` is Overlay Data like
 //! `(6000,3000)`. Private data elements (PS3.5 §7.8) are not in the standard's dictionary; the
@@ -71,7 +77,8 @@ pub use vm::{ParseVmError, Vm, VmMax};
 
 use dcmkit_core::{Tag, Vr};
 
-/// One data element of the dictionary.
+/// One element of the dictionary: a data element of PS3.6, or a command element of PS3.7 Annex E
+/// (group 0000).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     /// The element tag. For a repeating-group entry such as `(60xx,3000)` the placeholder digits
@@ -84,7 +91,8 @@ pub struct Entry {
     /// The keyword, e.g. `"PatientName"`. Empty for the few retired entries the standard lists
     /// without one.
     pub keyword: &'static str,
-    /// The human-readable name, e.g. `"Patient's Name"`. Empty when the standard gives none.
+    /// The human-readable name, e.g. `"Patient's Name"`; of a command element, what PS3.7 calls
+    /// its Message Field, e.g. `"Command Field"`. Empty when the standard gives none.
     pub name: &'static str,
     /// The VR(s) the standard assigns, in the standard's order — one for almost every element,
     /// several for entries such as "US or SS". Empty when the standard gives none (the item and
@@ -110,8 +118,18 @@ impl Entry {
     }
 }
 
-/// All literal-tag entries, sorted by tag. Repeating-group entries are listed separately by
-/// [`repeating_entries`].
+/// All literal-tag entries, sorted by tag: the data elements of PS3.6 and, first, the command
+/// elements of PS3.7 Annex E, those of group 0000. Repeating-group entries are listed separately
+/// by [`repeating_entries`].
+///
+/// What lists the elements a data set may hold leaves out group 0000:
+/// ```
+/// use dcmkit_dictionary::{entries, tags};
+///
+/// let data_elements = entries().iter().filter(|e| e.tag.group != 0x0000);
+/// assert!(data_elements.count() < entries().len());
+/// assert_eq!(entries()[0].tag, tags::COMMAND_GROUP_LENGTH);
+/// ```
 #[must_use]
 pub fn entries() -> &'static [Entry] {
     &generated::DATA_ELEMENTS
@@ -381,6 +399,102 @@ mod tests {
             tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
             Tag::new(0x0006, 0x0001)
         );
+    }
+
+    /// Every row of PS3.7 Tables E.1-1 and E.2-1 (2026e), transcribed: tag, name, keyword, VR,
+    /// whether the VM is 1-n rather than 1, retired.
+    #[rustfmt::skip]
+    const COMMAND_ELEMENTS: [(u16, &str, &str, Vr, bool, bool); 46] = [
+        (0x0000, "Command Group Length", "CommandGroupLength", Vr::Ul, false, false),
+        (0x0002, "Affected SOP Class UID", "AffectedSOPClassUID", Vr::Ui, false, false),
+        (0x0003, "Requested SOP Class UID", "RequestedSOPClassUID", Vr::Ui, false, false),
+        (0x0100, "Command Field", "CommandField", Vr::Us, false, false),
+        (0x0110, "Message ID", "MessageID", Vr::Us, false, false),
+        (0x0120, "Message ID Being Responded To", "MessageIDBeingRespondedTo", Vr::Us, false, false),
+        (0x0600, "Move Destination", "MoveDestination", Vr::Ae, false, false),
+        (0x0700, "Priority", "Priority", Vr::Us, false, false),
+        (0x0800, "Command Data Set Type", "CommandDataSetType", Vr::Us, false, false),
+        (0x0900, "Status", "Status", Vr::Us, false, false),
+        (0x0901, "Offending Element", "OffendingElement", Vr::At, true, false),
+        (0x0902, "Error Comment", "ErrorComment", Vr::Lo, false, false),
+        (0x0903, "Error ID", "ErrorID", Vr::Us, false, false),
+        (0x1000, "Affected SOP Instance UID", "AffectedSOPInstanceUID", Vr::Ui, false, false),
+        (0x1001, "Requested SOP Instance UID", "RequestedSOPInstanceUID", Vr::Ui, false, false),
+        (0x1002, "Event Type ID", "EventTypeID", Vr::Us, false, false),
+        (0x1005, "Attribute Identifier List", "AttributeIdentifierList", Vr::At, true, false),
+        (0x1008, "Action Type ID", "ActionTypeID", Vr::Us, false, false),
+        (0x1020, "Number of Remaining Sub-operations", "NumberOfRemainingSuboperations", Vr::Us, false, false),
+        (0x1021, "Number of Completed Sub-operations", "NumberOfCompletedSuboperations", Vr::Us, false, false),
+        (0x1022, "Number of Failed Sub-operations", "NumberOfFailedSuboperations", Vr::Us, false, false),
+        (0x1023, "Number of Warning Sub-operations", "NumberOfWarningSuboperations", Vr::Us, false, false),
+        (0x1030, "Move Originator Application Entity Title", "MoveOriginatorApplicationEntityTitle", Vr::Ae, false, false),
+        (0x1031, "Move Originator Message ID", "MoveOriginatorMessageID", Vr::Us, false, false),
+        (0x0001, "Command Length to End", "CommandLengthToEnd", Vr::Ul, false, true),
+        (0x0010, "Command Recognition Code", "CommandRecognitionCode", Vr::Sh, false, true),
+        (0x0200, "Initiator", "Initiator", Vr::Ae, false, true),
+        (0x0300, "Receiver", "Receiver", Vr::Ae, false, true),
+        (0x0400, "Find Location", "FindLocation", Vr::Ae, false, true),
+        (0x0850, "Number of Matches", "NumberOfMatches", Vr::Us, false, true),
+        (0x0860, "Response Sequence Number", "ResponseSequenceNumber", Vr::Us, false, true),
+        (0x4000, "Dialog Receiver", "DialogReceiver", Vr::Lt, false, true),
+        (0x4010, "Terminal Type", "TerminalType", Vr::Lt, false, true),
+        (0x5010, "Message Set ID", "MessageSetID", Vr::Sh, false, true),
+        (0x5020, "End Message ID", "EndMessageID", Vr::Sh, false, true),
+        (0x5110, "Display Format", "DisplayFormat", Vr::Lt, false, true),
+        (0x5120, "Page Position ID", "PagePositionID", Vr::Lt, false, true),
+        (0x5130, "Text Format ID", "TextFormatID", Vr::Cs, false, true),
+        (0x5140, "Normal/Reverse", "NormalReverse", Vr::Cs, false, true),
+        (0x5150, "Add Gray Scale", "AddGrayScale", Vr::Cs, false, true),
+        (0x5160, "Borders", "Borders", Vr::Cs, false, true),
+        (0x5170, "Copies", "Copies", Vr::Is, false, true),
+        (0x5180, "Command Magnification Type", "CommandMagnificationType", Vr::Cs, false, true),
+        (0x5190, "Erase", "Erase", Vr::Cs, false, true),
+        (0x51A0, "Print", "Print", Vr::Cs, false, true),
+        (0x51B0, "Overlays", "Overlays", Vr::Us, true, true),
+    ];
+
+    #[test]
+    fn includes_every_command_element() {
+        // Covers: REQ-DICT-0006
+        for (element, name, keyword, vr, many, retired) in COMMAND_ELEMENTS {
+            let tag = Tag::new(0x0000, element);
+            let entry = get(tag).unwrap_or_else(|| panic!("{tag}"));
+            let vm = if many {
+                Vm::unbounded(1, 1)
+            } else {
+                Vm::fixed(1)
+            };
+            assert_eq!(
+                *entry,
+                Entry {
+                    tag,
+                    tag_mask: u32::MAX,
+                    keyword,
+                    name,
+                    vrs: entry.vrs,
+                    vm: Some(vm),
+                    retired
+                }
+            );
+            assert_eq!(entry.vrs, [vr], "{tag}");
+            assert_eq!(by_keyword(keyword), Some(entry));
+        }
+        // And nothing else is of group 0000.
+        let listed: Vec<&Entry> = entries().iter().filter(|e| e.tag.group == 0).collect();
+        assert_eq!(listed.len(), 46);
+        assert_eq!(listed.iter().filter(|e| !e.retired).count(), 24, "E.1-1");
+        assert_eq!(listed.iter().filter(|e| e.retired).count(), 22, "E.2-1");
+        assert_eq!(get(Tag::new(0x0000, 0x0004)), None, "no command element");
+    }
+
+    #[test]
+    fn command_elements_have_tag_constants() {
+        // Covers: REQ-DICT-0006
+        assert_eq!(tags::AFFECTED_SOP_INSTANCE_UID, Tag::new(0x0000, 0x1000));
+        assert_eq!(tags::REQUESTED_SOP_INSTANCE_UID, Tag::new(0x0000, 0x1001));
+        assert_eq!(tags::COMMAND_GROUP_LENGTH, Tag::new(0x0000, 0x0000));
+        assert_eq!(tags::STATUS, Tag::new(0x0000, 0x0900));
+        assert_eq!(tags::OVERLAYS, Tag::new(0x0000, 0x51B0), "retired");
     }
 
     #[test]

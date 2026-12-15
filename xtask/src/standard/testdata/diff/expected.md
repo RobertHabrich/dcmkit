@@ -8,6 +8,7 @@ Each needs code or a decision, and its own issue, before or with the bump (ADR 0
 
 - **PS3.6 data elements (Tables 6-1, 7-1, 8-1, 9-1)**: `(0010,0020) PatientID`: VR `LO` → `ZZ`
 - **PS3.6 VRs of the data elements**: added `ZZ` (a new VR)
+- **PS3.7 command elements (Tables E.1-1, E.2-1)**: `(0000,0901) OffendingElement`: VM `1-n` → `1`
 - **PS3.6 UIDs (Table A-1)**: added `1.2.840.10008.1.2.4.999 Made-up Lossless Transfer Syntax` (a new transfer syntax)
 - **PS3.6 UIDs (Table A-1)**: `1.2.840.10008.5.1.4.1.1.2 CT Image Storage`: type `SOP Class` → `Image Storage SOP Class`
 - **PS3.3 IODs, their modules and functional group macros**: `CT Image IOD › Clinical Trial Subject Module`: usage `U` → `C - Required if the Patient is a subject of a clinical trial.`
@@ -28,6 +29,16 @@ Each needs code or a decision, and its own issue, before or with the bump (ADR 0
 ### Added (1)
 
 - `ZZ`
+
+## PS3.7 command elements (Tables E.1-1, E.2-1)
+
+### Retired (1)
+
+- `(0000,0700) Priority`: table `E.1-1` → `E.2-1`
+
+### Changed (1)
+
+- `(0000,0901) OffendingElement`: VM `1-n` → `1`
 
 ## PS3.6 UIDs (Table A-1)
 
