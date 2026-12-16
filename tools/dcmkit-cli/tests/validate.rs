@@ -482,7 +482,7 @@ fn header_only_is_a_flag_the_help_lists() {
         "{stderr}"
     );
     let help = text(&validate(&["--help".as_ref()]).stdout);
-    assert!(help.contains("[--header-only] <file>..."), "{help}");
+    assert!(help.contains("[--header-only] [--] <file>..."), "{help}");
     assert!(help.contains("\n  --header-only "), "{help}");
 }
 
@@ -491,7 +491,7 @@ fn usage_errors_exit_with_status_2() {
     // Covers: REQ-TOOL-0004
     let usage = "usage: dcmkit validate [--format text|json] [--max-findings N]\n                      \
                  [--private-dictionary FILE]... [--no-in-band-private-dictionary]\n                      \
-                 [--header-only] <file>...";
+                 [--header-only] [--] <file>...";
     for (args, message) in [
         (&[][..], "dcmkit validate: no file given\n"),
         (&["--format", "json"], "dcmkit validate: no file given\n"),

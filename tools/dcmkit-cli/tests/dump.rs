@@ -84,7 +84,7 @@ fn usage_errors_exit_with_status_2() {
     let none = dump(&[]);
     assert_eq!(none.status.code(), Some(2));
     assert!(text(&none.stderr).starts_with(
-        "usage: dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>"
+        "usage: dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] [--] <file.dcm>"
     ));
 
     let unknown = dump(&["--frobnicate".as_ref(), "x.dcm".as_ref()]);

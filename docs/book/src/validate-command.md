@@ -6,7 +6,7 @@ the [Validation](validation.md) chapter describes the checks, the rules and thei
 
 ```text
 dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]...
-                [--no-in-band-private-dictionary] [--header-only] <file>...
+                [--no-in-band-private-dictionary] [--header-only] [--] <file>...
 ```
 
 ```bash
@@ -169,7 +169,11 @@ reported, and the remaining files are validated still: with the text output as a
 
 A script can so gate on the exit status alone, and read the JSON for the details.
 
-## A closed stdout
+## Options, file names and a closed stdout
+
+`--` ends the options: what follows are file names, also those that start with `-`, as in
+`dcmkit validate -- -odd-name.dcm`. Where an option takes a value, `--` is that value
+(`--format --` is an unknown format).
 
 When stdout is closed, as in `dcmkit validate *.dcm | head`, the command prints nothing more, but
 still reads and validates the remaining files, and its exit status is the one the files give. A
