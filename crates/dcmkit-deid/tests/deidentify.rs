@@ -1245,3 +1245,34 @@ fn a_profile_is_validated_once() {
     let deidentifier = Deidentifier::new(Profile::new(options).unwrap());
     assert_eq!(deidentifier.profile().options(), options);
 }
+
+#[test]
+fn what_was_read_in_part_stays_marked() {
+    // Covers: REQ-DEID-0002
+    // Marked at each level: the data set, an item and the File Meta Information, which is built
+    // anew. Taken for whole, a writer would write it as the whole.
+    let mut item = Dataset::new();
+    item.set_str(tags::CODE_VALUE, "69536005").unwrap();
+    item.set_unread_from(Some(tags::CODE_MEANING));
+    let mut set = instance(uids::CT_IMAGE_STORAGE);
+    set.insert(DataElement::sequence(
+        tags::ANATOMIC_REGION_SEQUENCE,
+        vec![item],
+    ));
+    set.set_unread_from(Some(tags::ANATOMIC_REGION_SEQUENCE));
+    let mut meta = Dataset::new();
+    meta.set_uid(tags::MEDIA_STORAGE_SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)
+        .unwrap();
+    meta.set_unread_from(Some(tags::TRANSFER_SYNTAX_UID));
+    let mut file = DicomFile::new(FileMeta::new(meta), set);
+
+    Deidentifier::new(profile(&[]))
+        .deidentify_file(&mut file)
+        .unwrap();
+    let from = file.meta.elements().unread_from();
+    assert_eq!(from, Some(tags::TRANSFER_SYNTAX_UID));
+    let from = file.dataset.unread_from();
+    assert_eq!(from, Some(tags::ANATOMIC_REGION_SEQUENCE));
+    let item = &items(&file.dataset, tags::ANATOMIC_REGION_SEQUENCE)[0];
+    assert_eq!(item.unread_from(), Some(tags::CODE_MEANING));
+}
