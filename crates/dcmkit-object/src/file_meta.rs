@@ -26,6 +26,11 @@ impl<'a> FileMeta<'a> {
         &self.elements
     }
 
+    /// Takes the group for whole: [`Dataset::clear_unread`] on its elements.
+    pub(crate) fn clear_unread(&mut self) {
+        self.elements.clear_unread();
+    }
+
     /// Detaches the File Meta Information from the buffer it borrows from, copying whatever was
     /// borrowed.
     #[must_use]

@@ -564,12 +564,19 @@ fn item_count(values: &[u32]) -> Result<ItemCount, PrivateDefinitionError> {
 /// The number of items the Private Data Element Number of Items (0008,030B) of `item`, a
 /// definition of VR `vr`, gives, and what is wrong with it: required for SQ (PS3.3 Table C.12-1,
 /// Type 1C), not to be included otherwise (PS3.5 §7.4.4). A value that is not one of UL is no
-/// number of items, and no problem here: the VR/VM checks report it.
+/// number of items, and no problem here: the VR/VM checks report it. Nor is one absent from an item
+/// read in part that may hold it unread ([`Dataset::unread_from`]).
 fn items_of(item: &Dataset<'_>, vr: Vr) -> (Option<ItemCount>, Option<PrivateDefinitionError>) {
     let element = item.get(tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS);
     if vr != Vr::Sq {
         let problem = element.map(|_| PrivateDefinitionError::ItemCountNotSequence { vr });
         return (None, problem);
+    }
+    let unread = item
+        .unread_from()
+        .is_some_and(|from| tags::PRIVATE_DATA_ELEMENT_NUMBER_OF_ITEMS >= from);
+    if element.is_none() && unread {
+        return (None, None);
     }
     let Some(element) = element.filter(|element| element.value_len() > 0) else {
         return (None, Some(PrivateDefinitionError::MissingItemCount));

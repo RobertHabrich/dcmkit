@@ -98,6 +98,14 @@ impl<'a> DicomFile<'a> {
         self
     }
 
+    /// Takes the file for whole: removes the marks a read cut short left on its File Meta
+    /// Information and its data set, at any depth ([`Dataset::unread_from`]), so that a writer
+    /// writes what was read, shortened as it is.
+    pub fn clear_unread(&mut self) {
+        self.meta.clear_unread();
+        self.dataset.clear_unread();
+    }
+
     /// Detaches the file from the buffer it was read from, copying whatever was borrowed.
     #[must_use]
     pub fn into_owned(self) -> DicomFile<'static> {

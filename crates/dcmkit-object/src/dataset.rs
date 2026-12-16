@@ -35,6 +35,9 @@ mod mutate;
 /// ([`item_offset`](Self::item_offset)), which the offsets of a DICOMDIR name (PS3.3 §F.3.2.2).
 /// Those are facts about the encoding, not the data, and equality ignores them too.
 ///
+/// A data set that a read cut short, or that holds an item one did, knows from which tag on its
+/// content may be unread ([`unread_from`](Self::unread_from)). Equality ignores that as well.
+///
 /// [`set_str`](Self::set_str) and the other typed setters build and edit a data set;
 /// [`DatasetBuilder`](crate::DatasetBuilder) does so in one chain.
 #[derive(Debug, Clone, Default, Eq)]
@@ -52,6 +55,8 @@ pub struct Dataset<'a> {
     item_length: Option<SequenceLength>,
     /// For a sequence item read from a stream: the byte offset of its Item tag in the input.
     item_offset: Option<u64>,
+    /// For a data set read in part: the tag from which on its elements may be unread.
+    unread_from: Option<Tag>,
 }
 
 impl PartialEq for Dataset<'_> {
@@ -84,6 +89,7 @@ impl<'a> Dataset<'a> {
             inherited_character_set: character_set,
             item_length: None,
             item_offset: None,
+            unread_from: None,
         }
     }
 
@@ -117,6 +123,93 @@ impl<'a> Dataset<'a> {
     /// Records where this item was read; the parser calls this.
     pub fn set_item_offset(&mut self, offset: Option<u64>) {
         self.item_offset = offset;
+    }
+
+    /// The tag from which on this data set's content may be unread, or `None` for one read whole,
+    /// or built in memory.
+    ///
+    /// The parser marks a data set so where reading it ended before its end: at a defect a
+    /// recovering read stopped at, or before the tag a read was asked to stop at. It marks every
+    /// level the read was cut short at: an item reading stopped inside, and each data set or item
+    /// around it, whose mark is then the tag of the sequence reading stopped inside. Of this data
+    /// set, not of the items in it, the mark says:
+    /// - an attribute before the tag that the data set does not hold was not in the input;
+    /// - one at or after the tag that the data set does not hold may have been, unread;
+    /// - a sequence or encapsulated Pixel Data at or after the tag that the data set does hold may
+    ///   lack items or fragments at its end. A value is never cut: an element is held with all of
+    ///   its value or not at all.
+    ///
+    /// It relies on the order PS3.5 §7.1 gives the elements of a data set, ascending by tag, for
+    /// what was not read. Where those read are not in that order the rest may be anything, and
+    /// the mark is the lowest tag there is, (0000,0000). After a defect it is inferred from damaged
+    /// input, so it can be wrong where bytes that are no element happened to decode as one.
+    ///
+    /// Changing the data set leaves the mark as it is, since what was not read is still missing;
+    /// [`clone`](Clone::clone), [`into_owned`](Self::into_owned) and
+    /// [`load_deferred`](Self::load_deferred), which reads values and no further elements, keep
+    /// it. It belongs to the data set that holds an element, so a sequence taken out of one does
+    /// not carry it, though a marked item does. A writer refuses a data set with a mark at any
+    /// depth, as what it writes would pass for the whole; [`clear_unread`](Self::clear_unread) is
+    /// how to say that it is meant.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_object::Dataset;
+    ///
+    /// // The data set of a file read up to Pixel Data (7FE0,0010), as the parser marks it.
+    /// let mut header = Dataset::new();
+    /// header.set_str(tags::PATIENT_ID, "12345")?;
+    /// header.set_unread_from(Some(tags::PIXEL_DATA));
+    ///
+    /// let may_be_unread =
+    ///     |tag| header.get(tag).is_none() && header.unread_from().is_some_and(|from| tag >= from);
+    /// assert!(may_be_unread(tags::PIXEL_DATA), "not known to be absent");
+    /// assert!(!may_be_unread(tags::PATIENT_NAME), "absent");
+    /// # Ok::<(), dcmkit_object::SetError>(())
+    /// ```
+    #[must_use]
+    pub fn unread_from(&self) -> Option<Tag> {
+        self.unread_from
+    }
+
+    /// Records the tag from which on this data set's content may be unread
+    /// ([`unread_from`](Self::unread_from)), or with `None` that it is whole; its items keep
+    /// their own marks. The parser calls this.
+    pub fn set_unread_from(&mut self, tag: Option<Tag>) {
+        self.unread_from = tag;
+    }
+
+    /// Takes this data set and every item in it, at any depth, for whole: removes the marks of a
+    /// read cut short ([`unread_from`](Self::unread_from)).
+    ///
+    /// For a caller who wants what was read written as it is, shortened, or who has completed it.
+    /// [`DicomFile::clear_unread`](crate::DicomFile::clear_unread) does so for a whole file.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_object::Dataset;
+    ///
+    /// let mut item = Dataset::new();
+    /// item.set_unread_from(Some(tags::REFERENCED_SOP_INSTANCE_UID));
+    /// let mut set = Dataset::new();
+    /// set.push_item(tags::REFERENCED_IMAGE_SEQUENCE, item)?;
+    /// set.set_unread_from(Some(tags::REFERENCED_IMAGE_SEQUENCE));
+    ///
+    /// set.clear_unread();
+    /// assert_eq!(set.unread_from(), None);
+    /// let item = set.item(tags::REFERENCED_IMAGE_SEQUENCE, 0);
+    /// assert_eq!(item.and_then(Dataset::unread_from), None);
+    /// # Ok::<(), dcmkit_object::SetError>(())
+    /// ```
+    pub fn clear_unread(&mut self) {
+        self.unread_from = None;
+        for element in self.elements.values_mut() {
+            if let Value::Sequence(items) = &mut element.value {
+                items.iter_mut().for_each(Self::clear_unread);
+            }
+        }
     }
 
     /// The Specific Character Set the charset-sensitive string values of this data set are
@@ -239,6 +332,7 @@ impl<'a> Dataset<'a> {
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
             item_offset: self.item_offset,
+            unread_from: self.unread_from,
         }
     }
 
@@ -259,6 +353,7 @@ impl<'a> Dataset<'a> {
             inherited_character_set: self.inherited_character_set,
             item_length: self.item_length,
             item_offset: self.item_offset,
+            unread_from: self.unread_from,
         };
         // A set left unread said nothing, to the items either; now it can.
         if self
@@ -409,6 +504,48 @@ mod tests {
                 tags::PATIENT_NAME,
             ]
         );
+    }
+
+    #[test]
+    fn an_unread_mark_is_kept_by_copies_and_ignored_by_equality() {
+        let mut read = Dataset::new();
+        read.set_str(tags::PATIENT_ID, "12345").expect("sets");
+        let whole = read.clone();
+        assert_eq!(whole.unread_from(), None, "built in memory");
+        read.set_unread_from(Some(tags::PIXEL_DATA));
+
+        assert_eq!(read, whole);
+        assert_eq!(read.clone().unread_from(), Some(tags::PIXEL_DATA));
+        let loaded = read
+            .load_deferred(&mut std::io::Cursor::new(Vec::new()))
+            .expect("nothing to load");
+        assert_eq!(loaded.unread_from(), Some(tags::PIXEL_DATA));
+        // What was not read is still missing after a change.
+        read.remove(tags::PATIENT_ID);
+        read.set_u16s(tags::ROWS, &[1]).expect("sets");
+        assert_eq!(read.into_owned().unread_from(), Some(tags::PIXEL_DATA));
+    }
+
+    #[test]
+    fn clearing_removes_the_marks_of_every_level() {
+        let sequence = tags::REFERENCED_IMAGE_SEQUENCE;
+        let marked = || {
+            let mut set = Dataset::new();
+            set.set_unread_from(Some(tags::PIXEL_DATA));
+            set
+        };
+        let mut middle = marked();
+        middle.push_item(sequence, marked()).expect("pushes");
+        let mut top = Dataset::new();
+        top.push_item(sequence, Dataset::new()).expect("pushes");
+        top.push_item(sequence, middle).expect("pushes");
+        assert_eq!(top.unread_from(), None, "a level has its own mark only");
+
+        top.clear_unread();
+        let middle = top.item(sequence, 1).expect("there");
+        assert_eq!(middle.unread_from(), None);
+        let inner = middle.item(sequence, 0).expect("there");
+        assert_eq!(inner.unread_from(), None);
     }
 
     #[test]
