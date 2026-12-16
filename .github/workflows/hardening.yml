@@ -14,8 +14,8 @@
 # jobs do not run (validate's integration tests but `miri_smoke`, tools/, xtask,
 # dcmkit-test-support, dcmkit-edit-oracle) starts them on a PR too, but is not interpreted.
 #
-# The tests are split over six jobs (`cargo miri nextest --partition`, #215), the doc tests, which
-# nextest does not run, are a seventh. Of dcmkit-validate's integration tests only `miri_smoke`
+# The tests are split over eight jobs (`cargo miri nextest --partition`, #215), the doc tests, which
+# nextest does not run, are a ninth. Of dcmkit-validate's integration tests only `miri_smoke`
 # runs: validating a data set takes many minutes under Miri, so the whole suite would take hours.
 # The crate has no `unsafe` and depends directly on workspace crates only; the third-party code
 # under them is what their own tests reach, which run in full, as do validate's unit tests (but
@@ -132,9 +132,9 @@ jobs:
       fail-fast: false
       matrix:
         # The partitions of the tests, of `PARTITIONS`, and the doc tests.
-        leg: [1, 2, 3, 4, 5, 6, doc]
+        leg: [1, 2, 3, 4, 5, 6, 7, 8, doc]
     env:
-      PARTITIONS: 6
+      PARTITIONS: 8
       MIRI_PACKAGES: >-
         -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object -p dcmkit-parser
         -p dcmkit-iod -p dcmkit-validate -p dcmkit-deid -p dcmkit-net -p dcmkit
