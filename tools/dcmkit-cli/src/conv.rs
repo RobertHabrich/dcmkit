@@ -51,7 +51,9 @@
 //! `--raw`, which concerns Part-10 input, is a usage error with `--from json`, and the bulk data
 //! options are one without it.
 //!
-//! Only `--help` prints to stdout, through [`crate::out`], which ends quietly on a closed stdout.
+//! `--` ends the options: the arguments after it are the file names, even if they start with
+//! `-`. Only `--help` prints to stdout, through [`crate::out`], which ends quietly on a closed
+//! stdout.
 //!
 //! Exit status: 0 when the file was written, 1 when it could not be read, converted, or written,
 //! 2 for a usage error. Nothing is written when reading or converting fails.
@@ -68,16 +70,17 @@ use dcmkit_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions};
 
 use bulk_data::BulkData;
 
+use crate::args;
 use crate::out::Stdout;
 
 mod bulk_data;
 
 const USAGE: &str =
     "usage: dcmkit conv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
-                   [--deflate-level 0-9] <in> <out>
+                   [--deflate-level 0-9] [--] <in> <out>
        dcmkit conv --from json [--ts <name|uid>] [--sequence-length defined|undefined|keep]
                    [--deflate-level 0-9] [--bulk-data-dir <dir>] [--bulk-data-anywhere]
-                   <in.json> <out>
+                   [--] <in.json> <out>
 
 Converts a DICOM file to another uncompressed transfer syntax, or a supported private one, and
 writes it as a Part-10 file with a File Meta Information group. Values do not change; the new
@@ -113,7 +116,8 @@ writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F), such as
   --bulk-data-anywhere
                       read a BulkDataURI file outside that directory too, which a document
                       from elsewhere could use to copy any local file (--from json)
-  -h, --help          print this help";
+  -h, --help          print this help
+  --                  end of options: what follows are file names, even if they start with -";
 
 /// What the input of `dcmkit conv` is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,6 +253,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut paths = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        if args::is_end_of_options(&arg) {
+            paths.extend(args::operands_after(&mut args));
+            break;
+        }
         let Some(option) = arg
             .to_str()
             .filter(|arg| arg.starts_with('-') && arg.len() > 1)

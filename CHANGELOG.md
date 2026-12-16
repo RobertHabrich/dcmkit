@@ -30,6 +30,9 @@ DICOM standard edition: 2026e.
   keeps its value, as the other numeric elements there do (#283).
 
 ### Changed
+- **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows
+  are file names, also those that start with `-`. A `--` where an option takes a value, as in
+  `--format --`, is that value (#310).
 - The tables are generated from the 2026e edition instead of 2026c: 2 new data elements, 3 whose
   VM is now 1 instead of 1-n, new and changed attributes in PS3.3, and one more row in PS3.15
   Table E.1-1. Validation and de-identification follow them (#521).

@@ -1,6 +1,6 @@
 //! `dcmkit dump` — print the elements of a DICOM file.
 //!
-//! Usage: `dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>`. A Part-10
+//! Usage: `dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] [--] <file.dcm>`. A Part-10
 //! file is read as such, in any supported transfer syntax; input without the Part-10 header is
 //! read as a bare data set whose encoding is inferred, as DCMTK's `dcmdump` does by default.
 //! Departures from the encoding rules that reading accepted, such as odd value lengths, are
@@ -31,6 +31,9 @@
 //! Specific Character Set (PS3.18 §F.2, §F.2.2; RFC 8259 §8.1), so `--raw` with `--format json`
 //! is a usage error.
 //!
+//! `--` ends the options: the argument after it is the file name, even if it starts with `-`
+//! (`--format --` still takes `--` as the format, which is then unknown).
+//!
 //! Output goes through [`crate::out`]: a closed stdout, as in `dcmkit dump x.dcm | head`, ends
 //! the output quietly.
 //!
@@ -44,10 +47,11 @@ use dcmkit_object::json::Json;
 use dcmkit_object::listing::Listing;
 use dcmkit_parser::ReadOptions;
 
+use crate::args;
 use crate::out::Stdout;
 
 const USAGE: &str =
-    "usage: dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>
+    "usage: dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] [--] <file.dcm>
 
 Prints the File Meta Information and data set of a DICOM file, one line per element. The
 listing is for people to read, not a stable format to parse; for that, `--format json` prints
@@ -66,7 +70,8 @@ the data set as the DICOM JSON Model (PS3.18 Annex F).
                  trimmed, so that it reads back byte for byte, though PS3.18 F.2.2 allows
                  InlineBinary for OB, OD, OF, OL, OV, OW and UN only; --strict takes precedence
                  and still fails on them (json only)
-  -h, --help     print this help";
+  -h, --help     print this help
+  --             end of options: what follows is the file, even if it starts with -";
 
 /// What `dcmkit dump` prints.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,6 +115,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut paths = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        if args::is_end_of_options(&arg) {
+            paths.extend(args::operands_after(&mut args));
+            break;
+        }
         match arg.to_str() {
             Some("--strict") => strict = true,
             Some("--raw") => raw = true,

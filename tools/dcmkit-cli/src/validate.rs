@@ -1,7 +1,7 @@
 //! `dcmkit validate` — validate DICOM files against the IOD of their SOP Class.
 //!
 //! Usage: `dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FILE]...
-//! [--no-in-band-private-dictionary] [--header-only] <file>...`. Each file is read as
+//! [--no-in-band-private-dictionary] [--header-only] [--] <file>...`. Each file is read as
 //! `dcmkit dump` reads it: a Part-10 file as such, input without the Part-10 header as a bare
 //! data set whose encoding is inferred, leniently, with the departures from the encoding rules
 //! that reading accepted reported on stderr as warnings, each after the file's path. The file is
@@ -61,6 +61,8 @@
 //! A file that cannot be read is reported, on stderr as `<path>: error: <message>` with the text
 //! format and as its `error` entry with JSON, and the remaining files are validated still.
 //!
+//! `--` ends the options: the arguments after it are file names, even if they start with `-`.
+//!
 //! Output goes through [`crate::out`]. When stdout is closed, as in `dcmkit validate x.dcm |
 //! head`, nothing more is printed, but the remaining files are still read and validated, and the
 //! exit status is the one the files give.
@@ -77,11 +79,12 @@ use dcmkit_dictionary::{DicPrivateDictionary, tags};
 use dcmkit_parser::ReadOptions;
 use dcmkit_validate::{Report, Severity, ValidateOptions};
 
+use crate::args;
 use crate::out::Stdout;
 
 const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N]
                       [--private-dictionary FILE]... [--no-in-band-private-dictionary]
-                      [--header-only] <file>...
+                      [--header-only] [--] <file>...
 
 Validates each DICOM file against the IOD its SOP Class UID names (PS3.3 Annex A), that of the
 File Meta Information when the data set has none, as a DICOMDIR has none, and prints what it
@@ -119,6 +122,7 @@ prints one JSON array of an object per file.
                      header without judging Pixel Data: an attribute at or after it is not
                      reported absent, and a condition on one is not known (V0104, V0105)
   -h, --help         print this help
+  --                 end of options: what follows are file names, even if they start with -
 
 Exit status: 0 when every file was read and no finding is an error, 1 when a finding is an
 error or a file could not be read, 2 for a usage error or a private dictionary that cannot be
@@ -215,6 +219,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut paths = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        if args::is_end_of_options(&arg) {
+            paths.extend(args::operands_after(&mut args));
+            break;
+        }
         let Some(option) = arg
             .to_str()
             .filter(|arg| arg.starts_with('-') && arg.len() > 1)

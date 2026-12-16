@@ -12,6 +12,7 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
 
+mod args;
 mod conv;
 mod dump;
 mod out;
