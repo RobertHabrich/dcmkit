@@ -14,6 +14,7 @@ use std::process::ExitCode;
 
 mod conv;
 mod dump;
+mod out;
 mod validate;
 
 const USAGE: &str = "usage: dcmkit <command> [<args>]
@@ -59,8 +60,13 @@ fn run(mut args: Vec<OsString>) -> ExitCode {
         return usage_error(&format!("unknown command {}", name.to_string_lossy()));
     };
     if matches!(name, "-h" | "--help") || (name == "help" && rest.is_empty()) {
-        println!("{USAGE}");
-        return ExitCode::SUCCESS;
+        let mut stdout = out::Stdout::new("dcmkit");
+        stdout.write(&format!("{USAGE}\n"));
+        return if stdout.failed() {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        };
     }
     match name {
         "help" => {

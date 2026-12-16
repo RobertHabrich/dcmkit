@@ -168,3 +168,10 @@ reported, and the remaining files are validated still: with the text output as a
 | 2 | a usage error: no file, an unknown option, a `--format` other than `text` or `json`, a `--max-findings` that is no positive integer, a `--private-dictionary` without a file; or a private dictionary that cannot be read |
 
 A script can so gate on the exit status alone, and read the JSON for the details.
+
+## A closed stdout
+
+When stdout is closed, as in `dcmkit validate *.dcm | head`, the command prints nothing more, but
+still reads and validates the remaining files, and its exit status is the one the files give. A
+write error of any other kind, such as a full disk, is reported on stderr as
+`dcmkit validate: cannot write to stdout: <error>`, and the exit status is 1.

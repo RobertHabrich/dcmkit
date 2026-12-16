@@ -51,6 +51,8 @@
 //! `--raw`, which concerns Part-10 input, is a usage error with `--from json`, and the bulk data
 //! options are one without it.
 //!
+//! Only `--help` prints to stdout, through [`crate::out`], which ends quietly on a closed stdout.
+//!
 //! Exit status: 0 when the file was written, 1 when it could not be read, converted, or written,
 //! 2 for a usage error. Nothing is written when reading or converting fails.
 
@@ -65,6 +67,8 @@ use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
 use dcmkit_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions};
 
 use bulk_data::BulkData;
+
+use crate::out::Stdout;
 
 mod bulk_data;
 
@@ -514,8 +518,13 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args = match parse_args(args) {
         Ok(args) => args,
         Err((0, message)) => {
-            println!("{message}");
-            return ExitCode::SUCCESS;
+            let mut stdout = Stdout::new("dcmkit conv");
+            stdout.write(&format!("{message}\n"));
+            return if stdout.failed() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
         }
         Err((status, message)) => {
             eprintln!("{message}");

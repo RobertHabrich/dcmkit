@@ -31,7 +31,10 @@
 //! Specific Character Set (PS3.18 §F.2, §F.2.2; RFC 8259 §8.1), so `--raw` with `--format json`
 //! is a usage error.
 //!
-//! Exit status: 0 when the file was printed, 1 when it could not be read or encoded, 2 for a
+//! Output goes through [`crate::out`]: a closed stdout, as in `dcmkit dump x.dcm | head`, ends
+//! the output quietly.
+//!
+//! Exit status: 0 when the file was printed (or stdout was closed), 1 when it could not be read or encoded, 2 for a
 //! usage error.
 
 use std::ffi::OsString;
@@ -40,6 +43,8 @@ use std::process::ExitCode;
 use dcmkit_object::json::Json;
 use dcmkit_object::listing::Listing;
 use dcmkit_parser::ReadOptions;
+
+use crate::out::Stdout;
 
 const USAGE: &str =
     "usage: dcmkit dump [--strict] [--raw] [--format text|json] [--lossless] <file.dcm>
@@ -102,7 +107,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut raw = false;
     let mut lossless = false;
     let mut format = Format::Text;
-    let mut path = None;
+    let mut paths = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -120,13 +125,14 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             Some(option) if option.starts_with('-') && option.len() > 1 => {
                 return Err((2, format!("dcmkit dump: unknown option {option}\n{USAGE}")));
             }
-            _ if path.is_some() => {
-                return Err((2, format!("dcmkit dump: more than one file given\n{USAGE}")));
-            }
-            _ => path = Some(arg),
+            _ => paths.push(arg),
         }
     }
-    let path = path.ok_or_else(|| (2, USAGE.to_owned()))?;
+    let mut paths = paths.into_iter();
+    let path = paths.next().ok_or_else(|| (2, USAGE.to_owned()))?;
+    if paths.next().is_some() {
+        return Err((2, format!("dcmkit dump: more than one file given\n{USAGE}")));
+    }
     if raw && format == Format::Json {
         return Err((
             2,
@@ -149,13 +155,23 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     })
 }
 
+/// The exit status of a command that did its work: 1 only if `stdout` failed other than closed.
+fn exit_status(stdout: &Stdout) -> ExitCode {
+    if stdout.failed() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 /// Runs the subcommand with the arguments after its name; returns the exit status.
 pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args = match parse_args(args) {
         Ok(args) => args,
         Err((0, message)) => {
-            println!("{message}");
-            return ExitCode::SUCCESS;
+            let mut stdout = Stdout::new("dcmkit dump");
+            stdout.write(&format!("{message}\n"));
+            return exit_status(&stdout);
         }
         Err((status, message)) => {
             eprintln!("{message}");
@@ -202,8 +218,9 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
                     }
                 }
             };
-            print!("{output}");
-            ExitCode::SUCCESS
+            let mut stdout = Stdout::new("dcmkit dump");
+            stdout.write(&output);
+            exit_status(&stdout)
         }
         Err(err) => {
             eprintln!("dcmkit dump: {err}");
