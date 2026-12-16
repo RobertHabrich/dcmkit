@@ -235,6 +235,11 @@ let file = read_file_from(&mut source, options)?;
 let loaded = file.dataset.load_deferred(&mut source)?;
 ```
 
+A data set that a read stopped in knows from which tag on it is unread (`Dataset::unread_from`),
+as one does that a recovering read got of a damaged file: validation does not take what was not
+read for absent, and the writer refuses it unless `file.clear_unread()` says that it is meant as it
+is.
+
 A value left unread records its offset and length in the source, and loads to what an eager read
 gives. A deflated data set has no offsets in the source, so its values are read whatever the
 threshold.

@@ -11,7 +11,8 @@ use dcmkit_iod::Module;
 
 use crate::finding::{Finding, Rule};
 use crate::options::ValidateOptions;
-use dcmkit_object::TagPath;
+use crate::unread;
+use dcmkit_object::{Dataset, TagPath};
 
 /// Where an attribute is, compactly: the interned item it is in (`None` at the top level) and its
 /// tag.
@@ -82,10 +83,10 @@ impl<'a> Collector<'a> {
         self.explicit_vr
     }
 
-    /// The tag the options say the reading of the data set stopped before
-    /// ([`ValidateOptions::stopped_before`]), if it did.
-    pub(crate) const fn stopped_before(&self) -> Option<Tag> {
-        self.stopped_before
+    /// The tag from which on the top level of `dataset`, the data set validated, may be unread: by
+    /// its mark or the options ([`unread::top_level`]).
+    pub(crate) fn unread_from(&self, dataset: &Dataset<'_>) -> Option<Tag> {
+        unread::top_level(dataset, self.stopped_before)
     }
 
     /// Whether the options say the data set was encoded in an encapsulated transfer syntax

@@ -251,9 +251,16 @@
 //! - otherwise nothing: unknown. An attribute of another level is not in the data set or item,
 //!   and its absence there says nothing.
 //!
-//! An attribute at or after the tag the reading of the data set stopped before
-//! ([`Context::stopped_before`]), absent from the top level, is not known either: the parser
-//! read no top-level element from that tag on, so it may be there unread.
+//! Of a data set read in part, what was not read is not known either ([`Truth::CutShort`]):
+//! - an attribute absent from a level, at or after the tag from which on the level may be unread:
+//!   the mark of the data set or item ([`Dataset::unread_from`]), or, at the top level, the tag
+//!   the caller says the reading stopped before ([`Context::stopped_before`]);
+//! - the items a sequence read in part does not hold, which its data set's mark says it may lack:
+//!   whether an item is the last of it, whether an attribute changes over its items, how many it
+//!   has, and whether any of them is of a code or holds a value. Known is only what the items read
+//!   settle whatever the rest is: that two of their values differ, that there are at least as many
+//!   items, that one is of the code;
+//! - the functional groups of a frame, where an item of theirs is read in part.
 //!
 //! An attribute named without its tag is the one attribute of the level of the condition whose
 //! data dictionary name is the name written, as written ([`Context::named`]): the rows of the
@@ -496,7 +503,9 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::convert::identity;
 
+use crate::unread;
 use dcmkit_core::{CharacterRepertoire, Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_object::{
@@ -896,6 +905,9 @@ pub(crate) enum Truth {
     False,
     /// The condition is of no form the evaluator reads, or what it depends on is not known.
     Unknown,
+    /// What it depends on may be unread, the reading of the data set having been cut short
+    /// ([Levels](self#levels)): as unknown, but the whole data set may tell.
+    CutShort,
 }
 
 impl From<bool> for Truth {
@@ -906,10 +918,11 @@ impl From<bool> for Truth {
 
 impl Truth {
     /// Kleene's conjunction: false if either is false, true if both are true.
-    fn and(self, other: Self) -> Self {
+    pub(crate) fn and(self, other: Self) -> Self {
         match (self, other) {
             (Self::False, _) | (_, Self::False) => Self::False,
             (Self::True, Self::True) => Self::True,
+            (Self::CutShort, _) | (_, Self::CutShort) => Self::CutShort,
             _ => Self::Unknown,
         }
     }
@@ -919,6 +932,7 @@ impl Truth {
         match (self, other) {
             (Self::True, _) | (_, Self::True) => Self::True,
             (Self::False, Self::False) => Self::False,
+            (Self::CutShort, _) | (_, Self::CutShort) => Self::CutShort,
             _ => Self::Unknown,
         }
     }
@@ -927,12 +941,13 @@ impl Truth {
 impl std::ops::Not for Truth {
     type Output = Self;
 
-    /// The negation, unknown staying unknown.
+    /// The negation, what is not known staying so.
     fn not(self) -> Self {
         match self {
             Self::True => Self::False,
             Self::False => Self::True,
             Self::Unknown => Self::Unknown,
+            Self::CutShort => Self::CutShort,
         }
     }
 }
@@ -988,9 +1003,10 @@ pub(crate) struct Context<'x, 'a> {
     /// value is then unknown, not false ([Presence where a condition does not
     /// hold](self#presence-where-a-condition-does-not-hold)).
     pub(crate) forbidding: bool,
-    /// The tag the reading of the data set stopped before, if it did
+    /// The tag the caller says the reading of the data set stopped before, if any
     /// ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)): an
     /// attribute at or after it absent from the top level is not known ([Levels](self#levels)).
+    /// The marks of the data set and its items ([`Dataset::unread_from`]) are read besides it.
     pub(crate) stopped_before: Option<Tag>,
 }
 
@@ -1039,6 +1055,8 @@ impl ItemPosition<'_, '_> {
 pub(crate) struct SequenceItems<'x, 'a> {
     /// The items.
     items: &'x [Dataset<'a>],
+    /// Whether the sequence may have more, unread ([`unread::is_partial`]).
+    partial: bool,
     /// For each attribute counted, how many items after the first hold it.
     subsequent: RefCell<HashMap<Tag, usize>>,
     /// For each attribute compared, whether the values the items state of it differ
@@ -1053,10 +1071,12 @@ pub(crate) struct SequenceItems<'x, 'a> {
 }
 
 impl<'x, 'a> SequenceItems<'x, 'a> {
-    /// The items `items` of a sequence, nothing counted yet.
-    pub(crate) fn new(items: &'x [Dataset<'a>]) -> Self {
+    /// The items `items` of a sequence, nothing counted yet; `partial` if it may have more,
+    /// unread.
+    pub(crate) fn new(items: &'x [Dataset<'a>], partial: bool) -> Self {
         Self {
             items,
+            partial,
             subsequent: RefCell::new(HashMap::new()),
             changed: RefCell::new(HashMap::new()),
             zero: std::cell::OnceCell::new(),
@@ -1079,10 +1099,12 @@ impl<'x, 'a> SequenceItems<'x, 'a> {
 
     /// Whether the attribute `tag` changes over the items, the first included: whether the
     /// values that the items holding it state differ ([`same`]). True where two values that can
-    /// be read ([`comparable`]) differ; false where they are all the same, or at most one item
-    /// holds it; unknown where none differs but a value cannot be read, or compared. Compared on
-    /// the first call for `tag` only, in a pass over the items: each value that can be read with
-    /// the first such value, each other with the first other, and the two firsts with each other.
+    /// be read ([`comparable`]) differ, which no further item can undo. Otherwise
+    /// [`Truth::CutShort`] where an item, or the attribute or the rest of its value in one, may be
+    /// unread; unknown where a value cannot be read or compared; and false only where every item
+    /// was read, and the values are all the same or at most one item holds it. Compared on the
+    /// first call for `tag` only, in a pass over the items: each value that can be read with the
+    /// first such value, each other with the first other, and the two firsts with each other.
     fn changes(&self, tag: Tag) -> Truth {
         if let Some(&truth) = self.changed.borrow().get(&tag) {
             return truth;
@@ -1092,8 +1114,17 @@ impl<'x, 'a> SequenceItems<'x, 'a> {
         let mut readable: Option<&DataElement<'_>> = None;
         let mut unreadable: Option<&DataElement<'_>> = None;
         let mut unknown = false;
+        let mut cut_short = self.partial;
         let mut truth = Truth::False;
-        for value in self.items.iter().filter_map(|item| item.get(tag)) {
+        for item in self.items {
+            let Some(value) = item.get(tag) else {
+                cut_short |= unread::may_hold(item, tag);
+                continue;
+            };
+            if unread::is_partial(item, value) {
+                cut_short = true;
+                continue;
+            }
             let can_read = comparable(value);
             let reference = if can_read {
                 &mut readable
@@ -1111,7 +1142,7 @@ impl<'x, 'a> SequenceItems<'x, 'a> {
                     truth = Truth::True;
                     break;
                 }
-                Truth::False | Truth::Unknown => unknown = true,
+                Truth::False | Truth::Unknown | Truth::CutShort => unknown = true,
             }
         }
         // Values that cannot be read, all the same, and the same bytes as those that can.
@@ -1120,9 +1151,13 @@ impl<'x, 'a> SequenceItems<'x, 'a> {
         {
             unknown = true;
         }
-        if truth != Truth::True && unknown {
-            // A value that cannot be read may be any: the same as the others, or not.
-            truth = Truth::Unknown;
+        if truth != Truth::True && (unknown || cut_short) {
+            // A value that cannot be read, or was not, may be any: the same as the others, or not.
+            truth = if cut_short {
+                Truth::CutShort
+            } else {
+                Truth::Unknown
+            };
         }
         self.changed.borrow_mut().insert(tag, truth);
         truth
@@ -1160,8 +1195,13 @@ impl<'x, 'a> FrameGroups<'x, 'a> {
     /// group sequence of the frame whose item has it. A functional group is in the Shared or the
     /// Per-Frame Functional Groups Sequence, not both (PS3.3 §C.7.6.16.1.1), and has one item;
     /// `None` where no group has the attribute, or more than one, or a group has more than one
-    /// item: it is then not known which holds the frame's value.
+    /// item: it is then not known which holds the frame's value. Nor is it where the rest of an
+    /// item of either sequence may be unread: [`Truth::CutShort`]'s case, told from the others by
+    /// [`is_cut_short`](Self::is_cut_short).
     fn holder(&self, tag: Tag) -> Option<&'x Dataset<'a>> {
+        if self.is_cut_short() {
+            return None;
+        }
         let mut found = None;
         for groups in [self.per_frame, self.shared].into_iter().flatten() {
             for element in groups {
@@ -1181,23 +1221,36 @@ impl<'x, 'a> FrameGroups<'x, 'a> {
         }
         found
     }
+
+    /// Whether groups of the frame may be unread.
+    fn is_cut_short(&self) -> bool {
+        [self.per_frame, self.shared]
+            .into_iter()
+            .flatten()
+            .any(|groups| groups.unread_from().is_some())
+    }
 }
 
 impl<'x, 'a> Context<'x, 'a> {
-    /// The data set or item where the attribute `tag` is, by `at`, if known: not where it is the
-    /// top level of the data set, the attribute absent from it and at or after the tag the reading
-    /// stopped before, which may so be there unread.
-    fn level(&self, tag: Tag, at: At<'_>) -> Option<&'x Dataset<'a>> {
+    /// The data set or item where the attribute `tag` is, by `at`, or what a test of it gives
+    /// where that is not known: no level the context knows lists it; or it is absent from the
+    /// level, where it may be unread by the level's mark, or at the top level by the tag the
+    /// caller says the reading stopped before.
+    fn level(&self, tag: Tag, at: At<'_>) -> Result<&'x Dataset<'a>, Truth> {
         let level = match at {
             At::Level if (self.is_of_level)(tag) => self.here,
             At::Level | At::Root if (self.is_top_level)(tag) => self.root,
             At::Module(module) if self.modules.lists(module, tag) => self.root,
-            _ => return None,
+            _ => return Err(Truth::Unknown),
         };
-        let unread = std::ptr::eq(level, self.root)
-            && self.stopped_before.is_some_and(|before| tag >= before)
+        let stopped = std::ptr::eq(level, self.root)
+            && unread::reaches(self.stopped_before, tag)
             && level.get(tag).is_none();
-        (!unread).then_some(level)
+        if stopped || unread::may_hold(level, tag) {
+            Err(Truth::CutShort)
+        } else {
+            Ok(level)
+        }
     }
 }
 
@@ -1488,6 +1541,7 @@ impl Expression<'_> {
             Self::ExclusiveWith(tag) => match absent_at_level(context, *tag) {
                 Truth::False => Truth::False,
                 Truth::True | Truth::Unknown => Truth::Unknown,
+                Truth::CutShort => Truth::CutShort,
             },
             Self::ReferencesInstance => match context.row {
                 Some(row) if REFERENCE.contains(&row) => references_instance(context, row),
@@ -1508,10 +1562,16 @@ impl Expression<'_> {
             Self::Unread => Truth::Unknown,
             Self::Item(of, place) => match context.item {
                 Some(item) if of.is_none_or(|sequence| sequence == item.sequence) => {
-                    let last = item.index.saturating_add(1) == item.count();
+                    let last = if item.index.saturating_add(1) != item.count() {
+                        Truth::False
+                    } else if item.items.partial {
+                        Truth::CutShort
+                    } else {
+                        Truth::True
+                    };
                     match place {
-                        Place::Last => last.into(),
-                        Place::NotLast => (!last).into(),
+                        Place::Last => last,
+                        Place::NotLast => !last,
                     }
                 }
                 _ => Truth::Unknown,
@@ -1527,11 +1587,15 @@ impl Expression<'_> {
                 Test::Absent => !context.modules.present(*module),
                 _ => Truth::Unknown,
             },
-            Self::Clause(Subject::Named(name), test) => (context.named)(name)
-                .and_then(|tag| context.level(tag, At::Level).map(|level| (tag, level)))
-                .map_or(Truth::Unknown, |(tag, level)| {
-                    test.evaluate(level, tag, Index::One, context.forbidding)
-                }),
+            Self::Clause(Subject::Named(name), test) => {
+                (context.named)(name).map_or(Truth::Unknown, |tag| {
+                    context
+                        .level(tag, At::Level)
+                        .map_or_else(identity, |level| {
+                            test.evaluate(level, tag, Index::One, context.forbidding)
+                        })
+                })
+            }
             Self::Clause(Subject::Attribute { tag, index, at }, test) => {
                 attribute_clause(context, *tag, *index, *at, test)
             }
@@ -1549,14 +1613,23 @@ fn attribute_clause(
 ) -> Truth {
     match at {
         At::Within(sequence) => {
-            let Some(items) = context
-                .level(sequence, At::Level)
-                .and_then(|level| level.get(sequence))
-                .and_then(DataElement::items)
-            else {
+            let level = match context.level(sequence, At::Level) {
+                Ok(level) => level,
+                Err(truth) => return truth,
+            };
+            let Some(element) = level.get(sequence) else {
                 return Truth::Unknown;
             };
-            items.iter().fold(Truth::False, |truth, item| {
+            let Some(items) = element.items() else {
+                return Truth::Unknown;
+            };
+            // An item unread may be one it holds of.
+            let rest = if unread::is_partial(level, element) {
+                Truth::CutShort
+            } else {
+                Truth::False
+            };
+            items.iter().fold(rest, |truth, item| {
                 truth.or(test.evaluate(item, tag, index, context.forbidding))
             })
         }
@@ -1576,18 +1649,21 @@ fn attribute_clause(
             };
             if tag == tags::IMAGE_TYPE {
                 // There is one Image Type, of the instance, which every frame has.
-                context
-                    .level(tag, At::Root)
-                    .map_or(Truth::Unknown, |level| {
-                        test.evaluate(level, tag, index, context.forbidding)
-                    })
+                context.level(tag, At::Root).map_or_else(identity, |level| {
+                    test.evaluate(level, tag, index, context.forbidding)
+                })
             } else {
-                frame.holder(tag).map_or(Truth::Unknown, |item| {
+                let unknown = if frame.is_cut_short() {
+                    Truth::CutShort
+                } else {
+                    Truth::Unknown
+                };
+                frame.holder(tag).map_or(unknown, |item| {
                     test.evaluate(item, tag, index, context.forbidding)
                 })
             }
         }
-        _ => context.level(tag, at).map_or(Truth::Unknown, |level| {
+        _ => context.level(tag, at).map_or_else(identity, |level| {
             test.evaluate(level, tag, index, context.forbidding)
         }),
     }
@@ -1598,7 +1674,7 @@ fn attribute_clause(
 fn absent_at_level(context: &Context<'_, '_>, tag: Tag) -> Truth {
     context
         .level(tag, At::Level)
-        .map_or(Truth::Unknown, |level| {
+        .map_or_else(identity, |level| {
             Test::Absent.evaluate(level, tag, Index::One, false)
         })
 }
@@ -1628,6 +1704,7 @@ fn references_related_instance(context: &Context<'_, '_>) -> Truth {
     match references_instance(context, row) {
         Truth::False => Truth::False,
         Truth::True | Truth::Unknown => Truth::Unknown,
+        Truth::CutShort => Truth::CutShort,
     }
 }
 
@@ -1693,6 +1770,7 @@ fn is_control_point_zero(item: &Dataset<'_>) -> Truth {
             [value @ Value::Number(Number::Integer(_))] => value.compare(Op::Eq, 0),
             _ => Truth::Unknown,
         },
+        None if unread::may_hold(item, tags::REFERENCED_CONTROL_POINT_INDEX) => Truth::CutShort,
         _ => Truth::Unknown,
     }
 }
@@ -1772,6 +1850,10 @@ fn same(a: &DataElement<'_>, b: &DataElement<'_>) -> Truth {
 /// private element (of an odd group) that one holds and the other does not, or that differs,
 /// makes it unknown, not false: what a private element means is not known.
 fn same_item(a: &Dataset<'_>, b: &Dataset<'_>) -> Truth {
+    // What was not read of an item may differ, or be what the other one has more.
+    if a.unread_from().is_some() || b.unread_from().is_some() {
+        return Truth::CutShort;
+    }
     // A private element decides nothing: what it means is not known.
     let decided = |tag: Tag, truth: Truth| {
         if tag.is_private() && truth == Truth::False {
@@ -1928,9 +2010,18 @@ impl Test<'_> {
     /// Evaluates the test of the attribute `tag` of `dataset`, its values `index`. Where
     /// `forbidding` ([`Context::forbidding`]), a test of the attribute's values or items is
     /// unknown on an attribute present without a value: its value is then unknown (PS3.5
-    /// §7.4.3), not one the test fails on.
+    /// §7.4.3), not one the test fails on. An attribute that may be unread, or the rest of a
+    /// sequence that may ([`unread`]), leaves the test [`Truth::CutShort`] where that would
+    /// decide it.
     fn evaluate(&self, dataset: &Dataset<'_>, tag: Tag, index: Index, forbidding: bool) -> Truth {
         let element = dataset.get(tag);
+        match element {
+            None if unread::may_hold(dataset, tag) => return Truth::CutShort,
+            Some(element) if unread::is_partial(dataset, element) => {
+                return self.of_partial(dataset, element);
+            }
+            _ => {}
+        }
         if forbidding
             && matches!(
                 self,
@@ -1976,6 +2067,34 @@ impl Test<'_> {
                 })
             }),
         }
+    }
+}
+
+impl Test<'_> {
+    /// Evaluates the test of `element`, a sequence or encapsulated Pixel Data of `dataset` that
+    /// may have more items or fragments, unread: known only where no more of them change it.
+    fn of_partial(&self, dataset: &Dataset<'_>, element: &DataElement<'_>) -> Truth {
+        let known = match self {
+            Self::Present => return Truth::True,
+            Self::Absent => return Truth::False,
+            Self::HasValue { .. } => has_value(element) == Truth::True,
+            Self::NoValue if has_value(element) == Truth::True => return Truth::False,
+            Self::Codes(codes) => contains(dataset, element.tag, codes) == Truth::True,
+            Self::Items { op, number, .. } => {
+                let items = element.items().map_or(0, <[_]>::len);
+                let least = i128::try_from(items).unwrap_or(i128::MAX);
+                match op {
+                    Op::Gt | Op::Ne => least > *number,
+                    Op::Eq if least > *number => return Truth::False,
+                    Op::Lt if least >= *number => return Truth::False,
+                    Op::Eq | Op::Lt => false,
+                }
+            }
+            // Neither has a value to compare.
+            Self::Values { .. } | Self::Compare { .. } => return Truth::Unknown,
+            Self::NoValue => false,
+        };
+        if known { Truth::True } else { Truth::CutShort }
     }
 }
 
@@ -3647,6 +3766,132 @@ mod tests {
         let mut dataset = Dataset::new();
         dataset.insert(DataElement::sequence(tag, items));
         dataset
+    }
+
+    #[test]
+    fn what_may_be_unread_is_cut_short() {
+        // Covers: REQ-VAL-0003
+        let evaluate_marked = |condition, mut set: Dataset<'static>, from| {
+            set.set_unread_from(Some(from));
+            evaluate(condition, &set)
+        };
+        let present = "Required if Modality (0008,0060) is present.";
+        let empty = Dataset::new();
+        assert_eq!(evaluate(present, &empty), Truth::False);
+        for (from, expected) in [
+            (tags::MODALITY, Truth::CutShort),
+            (tags::SOP_CLASS_UID, Truth::CutShort),
+            (tags::PATIENT_NAME, Truth::False),
+        ] {
+            assert_eq!(evaluate_marked(present, empty.clone(), from), expected);
+        }
+        // Held: read whole, as it is no sequence.
+        let ct = dataset(&[(tags::MODALITY, Vr::Cs, b"CT")]);
+        assert_eq!(evaluate_marked(present, ct, tags::MODALITY), Truth::True);
+    }
+
+    #[test]
+    fn a_sequence_read_in_part_tells_what_more_items_cannot_change() {
+        // Covers: REQ-VAL-0003
+        let tag = tags::PRESCRIPTION_OVERVIEW_SEQUENCE;
+        let of = |count: usize, mark: bool| {
+            let mut set = Dataset::new();
+            set.insert(DataElement::sequence(tag, vec![Dataset::new(); count]));
+            set.set_unread_from(mark.then_some(tag));
+            set
+        };
+        let more = "Required if Prescription Overview Sequence (300C,0114) has more than one \
+                    Item.";
+        assert_eq!(evaluate(more, &of(1, false)), Truth::False);
+        assert_eq!(evaluate(more, &of(1, true)), Truth::CutShort);
+        assert_eq!(evaluate(more, &of(2, true)), Truth::True);
+        // The number of items by each operator, known once no more items can change it.
+        let count = |op, held, number| {
+            let set = of(held, true);
+            let absent = Truth::Unknown;
+            Test::Items { op, number, absent }.evaluate(&set, tag, Index::One, false)
+        };
+        assert_eq!(count(Op::Eq, 1, 1), Truth::CutShort);
+        assert_eq!(count(Op::Eq, 2, 1), Truth::False);
+        assert_eq!(count(Op::Ne, 1, 1), Truth::CutShort);
+        assert_eq!(count(Op::Ne, 2, 1), Truth::True);
+        assert_eq!(count(Op::Gt, 0, 0), Truth::CutShort);
+        assert_eq!(count(Op::Lt, 1, 2), Truth::CutShort);
+        assert_eq!(count(Op::Lt, 2, 2), Truth::False);
+        // Whether it has an item, and whether it is there.
+        for (test, none, one) in [
+            (
+                Test::HasValue { negated: false },
+                Truth::CutShort,
+                Truth::True,
+            ),
+            (Test::NoValue, Truth::CutShort, Truth::False),
+            (Test::Present, Truth::True, Truth::True),
+            (Test::Absent, Truth::False, Truth::False),
+        ] {
+            let on = |count| test.evaluate(&of(count, true), tag, Index::One, false);
+            assert_eq!((on(0), on(1)), (none, one), "{test:?}");
+        }
+        // A code among those read is there, and one that is not may be unread.
+        let mut set = coded(tags::VIEW_CODE_SEQUENCE, &[("A", "99ACME")]);
+        set.set_unread_from(Some(tags::VIEW_CODE_SEQUENCE));
+        let code = |code| {
+            Test::Codes(vec![(code, "99ACME")]).evaluate(
+                &set,
+                tags::VIEW_CODE_SEQUENCE,
+                Index::One,
+                false,
+            )
+        };
+        assert_eq!((code("A"), code("B")), (Truth::True, Truth::CutShort));
+    }
+
+    #[test]
+    fn the_items_of_a_sequence_read_in_part_may_not_be_all() {
+        // Covers: REQ-VAL-0003
+        let sequence = tags::CONTROL_POINT_SEQUENCE;
+        let angle = |value: &[u8]| dataset(&[(tags::GANTRY_ANGLE, Vr::Ds, value)]);
+        let first = "Required for first Item of Control Point Sequence (300A,0111), or if Gantry \
+                     Angle changes during Beam.";
+        let last = "Required for all but the last Item in this Sequence and for the last Item if \
+                    Depth Value Averaging Flag (300A,0093) has a Value of NO.";
+        let on = |condition, items: &[Dataset<'static>], partial, index| {
+            let items = SequenceItems::new(items, partial);
+            in_sequence(condition, &items, index, sequence, None)
+        };
+        let same = [angle(b"10"), angle(b"10")];
+        assert_eq!(on(first, &same, false, 1), Truth::False);
+        assert_eq!(on(first, &same, true, 1), Truth::CutShort, "a later change");
+        let changed = [angle(b"10"), angle(b"20")];
+        assert_eq!(on(first, &changed, true, 1), Truth::True);
+        // The last item, cut short before the angle.
+        let mut cut = [angle(b"10"), Dataset::new()];
+        assert_eq!(on(first, &cut, false, 1), Truth::False);
+        cut[1].set_unread_from(Some(tags::GANTRY_ANGLE));
+        assert_eq!(on(first, &cut, false, 1), Truth::CutShort);
+        // Of the items read, only the last may or may not be the last.
+        assert_eq!(on(last, &same, true, 0), Truth::True);
+        assert_eq!(on(last, &same, false, 1), Truth::Unknown, "by its flag");
+        let no = [dataset(&[(
+            tags::DEPTH_VALUE_AVERAGING_FLAG,
+            Vr::Cs,
+            b"YES ",
+        )])];
+        assert_eq!(on(last, &no, false, 0), Truth::False);
+        assert_eq!(on(last, &no, true, 0), Truth::CutShort);
+    }
+
+    #[test]
+    fn cut_short_is_not_known_but_says_why() {
+        // Covers: REQ-VAL-0003
+        let (yes, no) = (Truth::True, Truth::False);
+        let (unknown, cut) = (Truth::Unknown, Truth::CutShort);
+        assert_eq!(
+            (cut.and(no), cut.and(yes), cut.and(unknown)),
+            (no, cut, cut)
+        );
+        assert_eq!((cut.or(no), cut.or(yes), cut.or(unknown)), (cut, yes, cut));
+        assert_eq!((unknown.and(cut), unknown.or(cut), !cut), (cut, cut, cut));
     }
 
     const CODE: &str = "if and only if Value Type (0040,A040) is CODE.";
@@ -6136,7 +6381,7 @@ mod tests {
         let with = dataset(&[(tags::ENCAPSULATED_DOCUMENT, Vr::Ob, b"ab")]);
         let without = Dataset::new();
         let one = [Dataset::new()];
-        let one = SequenceItems::new(&one);
+        let one = SequenceItems::new(&one, false);
         let position = |sequence: Tag| {
             Some(ItemPosition {
                 sequence,
@@ -6178,7 +6423,7 @@ mod tests {
         let here = Dataset::new();
         let all = vec![Dataset::new(); 3];
         let lists: Vec<SequenceItems<'_, '_>> = (0..=all.len())
-            .map(|count| SequenceItems::new(&all[..count]))
+            .map(|count| SequenceItems::new(&all[..count], false))
             .collect();
         let at = |sequence: Tag, index: usize, count: usize| {
             Some(ItemPosition {
@@ -6277,7 +6522,7 @@ mod tests {
             let index = pick % count;
             let here = Dataset::new();
             let items = vec![Dataset::new(); count];
-            let items = SequenceItems::new(&items);
+            let items = SequenceItems::new(&items, false);
             let item = Some(ItemPosition {
                 sequence: tags::CONTROL_POINT_SEQUENCE,
                 index,
@@ -6326,7 +6571,7 @@ mod tests {
         let image_type = |value: &[u8]| dataset(&[(tags::IMAGE_TYPE, Vr::Cs, value)]);
         let here = Dataset::new();
         let one = [Dataset::new()];
-        let one = SequenceItems::new(&one);
+        let one = SequenceItems::new(&one, false);
         let item = Some(ItemPosition {
             sequence: tags::CTX_RAY_DETAILS_SEQUENCE,
             index: 0,
@@ -6594,7 +6839,13 @@ mod tests {
         sequence: Tag,
         row: Option<Tag>,
     ) -> Truth {
-        in_sequence(condition, &SequenceItems::new(items), index, sequence, row)
+        in_sequence(
+            condition,
+            &SequenceItems::new(items, false),
+            index,
+            sequence,
+            row,
+        )
     }
 
     /// What the condition of the row `row` gives in the item `index` of `items`, the items of
@@ -6788,7 +7039,7 @@ mod tests {
             let angles_given: Vec<Option<f32>> =
                 values.iter().map(|value| value.map(f32::from)).collect();
             let items = angles(row, &angles_given);
-            let shared = SequenceItems::new(&items);
+            let shared = SequenceItems::new(&items, false);
             let stated: std::collections::BTreeSet<u8> = values.iter().flatten().copied().collect();
             for index in 0..items.len() {
                 let expected = if index == 0 {
@@ -6825,7 +7076,7 @@ mod tests {
         let items = angles(tags::TABLE_TOP_PITCH_ANGLE, &values);
         let (beams, records) = DEVICE_CONTROL_POINTS.split_at(4);
         for table in [beams, records] {
-            let shared = SequenceItems::new(&items);
+            let shared = SequenceItems::new(&items, false);
             for &(row, sequence, condition) in table {
                 for index in 0..count {
                     let truth = in_sequence(condition, &shared, index, sequence, Some(row));
@@ -7271,7 +7522,7 @@ mod tests {
                           Image Type changes during Beam.";
         let here = Dataset::new();
         let empty = [Dataset::new(), Dataset::new()];
-        let empty = SequenceItems::new(&empty);
+        let empty = SequenceItems::new(&empty, false);
         let item = Some(ItemPosition {
             sequence: tags::CONTROL_POINT_SEQUENCE,
             index: 1,
@@ -7296,7 +7547,7 @@ mod tests {
             values[0] = Some(b"0");
             values[count - 1] = Some(last);
             let items = stating(tags::GANTRY_ANGLE, Vr::Ds, &values);
-            let shared = SequenceItems::new(&items);
+            let shared = SequenceItems::new(&items, false);
             for index in 1..count {
                 assert_eq!(
                     in_sequence(
@@ -8279,7 +8530,7 @@ mod tests {
                     .collect()
             };
             let at = |items: &[Dataset<'_>], index: usize| {
-                let shared = SequenceItems::new(items);
+                let shared = SequenceItems::new(items, false);
                 let here = items.get(index).cloned().unwrap_or_default();
                 let item = ItemPosition {
                     sequence,
@@ -8318,7 +8569,7 @@ mod tests {
                 .collect()
         };
         let at = |items: &[Dataset<'_>], index: usize| {
-            let shared = SequenceItems::new(items);
+            let shared = SequenceItems::new(items, false);
             let here = items.get(index).cloned().unwrap_or_default();
             let item = ItemPosition {
                 sequence,

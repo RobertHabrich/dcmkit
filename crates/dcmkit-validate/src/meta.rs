@@ -38,6 +38,9 @@
 //!   [`Rule::PresentConditionFalse`] (PS3.5 §7.4.2).
 //! - Type 3: the others; nothing to check.
 //!
+//! Of a group read in part, an element that may be unread ([`Dataset::unread_from`]) is not
+//! reported absent, and a condition on it not known.
+//!
 //! These findings have the clause `PS3.10 §7.1`, where the types are given, and no module. The
 //! VR and VM of each element are checked against the data dictionary as the data set's
 //! ([`vr_vm`](crate::vr_vm)): UN, which "shall not be used in the File Meta Information", is a
@@ -54,7 +57,7 @@ use dcmkit_object::{DataElement, Dataset, DicomFile, Origin};
 use crate::collect::Collector;
 use crate::finding::{Finding, Part, Rule};
 use crate::presence::emptiness;
-use crate::{values, vr_vm};
+use crate::{unread, values, vr_vm};
 use dcmkit_object::TagPath;
 
 /// The clause of the File Meta Information's types (Table 7.1-1).
@@ -112,6 +115,7 @@ fn declared<'d, 'a>(meta: &'d Dataset<'a>, declared: bool) -> Cow<'d, Dataset<'a
         return Cow::Borrowed(meta);
     }
     let mut elements = Dataset::new();
+    elements.set_unread_from(meta.unread_from());
     for element in meta
         .iter()
         .filter(|element| element.tag != tags::TRANSFER_SYNTAX_UID)
@@ -200,7 +204,7 @@ fn presence(meta: &Dataset<'_>, file: &DicomFile<'_>, found: &mut Collector<'_>)
     let group_length = tags::FILE_META_INFORMATION_GROUP_LENGTH;
     match meta.get(group_length) {
         Some(element) => type_one(element, "", found),
-        None if read_whole(file) => report(
+        None if read_whole(file) && !unread::may_hold(meta, group_length) => report(
             found,
             Rule::TypeOneAbsent,
             group_length,
@@ -217,6 +221,7 @@ fn presence(meta: &Dataset<'_>, file: &DicomFile<'_>, found: &mut Collector<'_>)
         }
         match meta.get(tag) {
             Some(element) => type_one(element, "", found),
+            None if unread::may_hold(meta, tag) => {}
             None => report(
                 found,
                 Rule::TypeOneAbsent,
@@ -233,6 +238,7 @@ fn presence(meta: &Dataset<'_>, file: &DicomFile<'_>, found: &mut Collector<'_>)
             ": a Type 1C element, when present, needs a value",
             found,
         ),
+        (true, None) if unread::may_hold(meta, information) => {}
         (true, None) => report(
             found,
             Rule::TypeOneAbsent,
@@ -243,6 +249,7 @@ fn presence(meta: &Dataset<'_>, file: &DicomFile<'_>, found: &mut Collector<'_>)
                 describe(information)
             ),
         ),
+        (false, Some(_)) if unread::may_hold(meta, tags::PRIVATE_INFORMATION_CREATOR_UID) => {}
         (false, Some(_)) => report(
             found,
             Rule::PresentConditionFalse,

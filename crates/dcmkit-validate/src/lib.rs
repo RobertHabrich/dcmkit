@@ -158,17 +158,19 @@
 //! length; that of an unread text value is not checked. A data set that holds its SOP Class UID
 //! unread cannot be matched to an IOD by [`validate`] or [`validate_file`].
 //!
-//! Validation judges the data set as given, not the file it was read from: what the reading left
-//! out is absent. A data set read up to Pixel Data (7FE0,0010) alone, the header, as
-//! `ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` of `dcmkit_parser` reads it, has no
-//! Pixel Data, which in an image IOD is reported as [`Rule::TypeOneAbsent`]: the Image Pixel
-//! Module makes it Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present."
-//! (PS3.3 Table C.7-11a). So is a data set that the recovering read ended before its Pixel Data.
+//! Of a data set read in part, validation judges what was read. The parser marks each data set and
+//! item a reading was cut short in with the tag from which on its content may be unread
+//! ([`Dataset::unread_from`]): the header of a file, read up to Pixel Data (7FE0,0010) with
+//! `ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` of `dcmkit_parser`, and what the
+//! recovering read got of a damaged one. An attribute that may be unread is not reported absent, a
+//! sequence that may have more items not for having none or too few, and a condition that what was
+//! not read decides is not known ([`Rule::UnverifiedCondition`]). So the Pixel Data of such a
+//! header is not missed, which the Image Pixel Module makes Type 1C, "Required if Pixel Data
+//! Provider URL (0028,7FE0) is not present." (PS3.3 Table C.7-11a). Every element that was read is
+//! checked, as are the items of a sequence read in part.
 //!
-//! The options may say where the reading stopped: validated with
-//! `ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA)`, such a header is not judged on
-//! its Pixel Data. The top-level attributes at or after the tag the reading stopped before are
-//! unread, their absence not reported and a condition that tests them not known
+//! For a header that has no mark, as one another library read, the options may say where the
+//! reading stopped: `ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA)`
 //! ([`ValidateOptions::stopped_before`]).
 //!
 //! # Examples
@@ -209,6 +211,7 @@ mod options;
 mod placement;
 mod presence;
 mod report;
+mod unread;
 mod values;
 mod vr_vm;
 
@@ -249,7 +252,7 @@ pub fn validate(dataset: &Dataset<'_>) -> Report {
 #[must_use]
 pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Report {
     let found = Collector::new(*options);
-    match read_uid(dataset, tags::SOP_CLASS_UID) {
+    match sop_class_uid(dataset, options) {
         Ok(uid) => by_sop_class(dataset, uid, Source::Dataset, found),
         Err(problem) => no_sop_class(dataset, problem, found),
     }
@@ -346,7 +349,7 @@ pub fn validate_file_with(file: &DicomFile<'_>, options: &ValidateOptions<'_>) -
     let mut found = Collector::new(options);
     let meta = file.meta.elements();
     let media = read_uid(meta, tags::MEDIA_STORAGE_SOP_CLASS_UID);
-    let sop_class = read_uid(dataset, tags::SOP_CLASS_UID);
+    let sop_class = sop_class_uid(dataset, &options);
     if let (Ok(uid), Ok(media)) = (sop_class, media)
         && media != uid
     {
@@ -453,9 +456,14 @@ fn by_sop_class(
         Source::FileMeta => (
             tags::MEDIA_STORAGE_SOP_CLASS_UID,
             format!(
-                "the data set has no SOP Class UID; Media Storage SOP Class UID (0002,0002) \
+                "the data set has no SOP Class UID{}; Media Storage SOP Class UID (0002,0002) \
                  {uid} of the File Meta Information is {what}: no IOD of PS3.3 {edition} to \
-                 validate against"
+                 validate against",
+                if unread::reaches(found.unread_from(dataset), tags::SOP_CLASS_UID) {
+                    " that was read"
+                } else {
+                    ""
+                }
             ),
         ),
     };
@@ -494,6 +502,20 @@ fn without_iod(dataset: &Dataset<'_>, mut found: Collector<'_>) -> Report {
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
     Report::new(None, found.into_findings())
+}
+
+/// The SOP Class UID (0008,0016) of `dataset`, its padding removed, or what is wrong with it:
+/// that it was not read, where the data set's mark or `options` say it may be unread.
+fn sop_class_uid<'d>(
+    dataset: &'d Dataset<'_>,
+    options: &ValidateOptions<'_>,
+) -> Result<&'d str, &'static str> {
+    let tag = tags::SOP_CLASS_UID;
+    let unread_from = unread::top_level(dataset, options.stopped_before);
+    if unread::reaches(unread_from, tag) && dataset.get(tag).is_none() {
+        return Err("is absent or was not read");
+    }
+    read_uid(dataset, tag)
 }
 
 /// The UID `tag` of `dataset` holds, its padding removed, or what is wrong with it.

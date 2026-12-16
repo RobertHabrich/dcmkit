@@ -107,7 +107,10 @@ impl fmt::Display for Severity {
 #[repr(u16)]
 pub enum Rule {
     /// The data set has no SOP Class UID (0008,0016), or one that does not read as a UID: the IOD
-    /// it claims to conform to is unknown (PS3.3 §C.12.1, where the attribute is Type 1).
+    /// it claims to conform to is unknown (PS3.3 §C.12.1, where the attribute is Type 1). Also
+    /// where the reading of the data set was cut short before it
+    /// ([`Dataset::unread_from`](dcmkit_object::Dataset::unread_from)): there is then no IOD to
+    /// validate against either, and the message says that it may not have been read.
     NoSopClass = 1,
     /// The SOP Class UID (0008,0016) names no IOD of the tables: not a storage SOP Class of the
     /// pinned edition (PS3.4 §B.5), but a private UID, or a SOP Class of the standard that stores
@@ -219,7 +222,8 @@ pub enum Rule {
     UnverifiedCondition = 104,
     /// A Conditional module is absent and its condition was not evaluated, being of no form the
     /// validator reads or depending on what is not known, so whether it is required is not known
-    /// (PS3.3 §A.1.3.2).
+    /// (PS3.3 §A.1.3.2). In a data set read in part, the module may also be there unread, and the
+    /// message then says that it "is absent or was not read".
     UnverifiedModuleCondition = 105,
     /// A standard attribute is at the top level of the data set, but no module of the IOD lists
     /// it at its top level (macro inclusions expanded): a Standard Extended Attribute, which a
@@ -438,8 +442,9 @@ pub enum Rule {
     /// no date of the calendar is a [`Rule::MalformedValue`] as well.
     LegacyForm = 304,
     /// A value of a VR that uses the Specific Character Set (0008,0005) was not checked: the
-    /// character set in effect is one this library does not decode, so its characters and
-    /// length are not known (PS3.5 §6.1.2). Information only.
+    /// character set in effect is one this library does not decode, or (0008,0005) may be unread
+    /// in a data set read in part, and the value is not of the Default Character Repertoire alone;
+    /// so its characters and length are not known (PS3.5 §6.1.2). Information only.
     ValueNotChecked = 305,
 
     /// A value is none of the Enumerated Values that a module or macro of the IOD gives the
