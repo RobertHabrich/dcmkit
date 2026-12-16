@@ -5643,6 +5643,9 @@ mod tests {
     ];
 
     #[test]
+    // A scan of the static tables in safe code: Miri sees nothing in it that the tests of single
+    // conditions do not reach, and takes over half an hour for each of the three.
+    #[cfg_attr(miri, ignore)]
     fn the_names_the_tables_give_that_are_not_the_dictionarys_are_the_observed_ones() {
         // Covers: REQ-VAL-0003
         // Of each tag in a condition of the tables, the longest words before it that are a name
@@ -5935,6 +5938,9 @@ mod tests {
     /// those are a list of what is known to reach past a clause, not a proof: when a new edition
     /// shifts a "partly" count, a person looks at what each new such text is read as.
     #[test]
+    // A scan of the static tables in safe code: Miri sees nothing in it that the tests of single
+    // conditions do not reach, and takes over half an hour for each of the three.
+    #[cfg_attr(miri, ignore)]
     fn the_conditions_read_are_counted() {
         use std::collections::BTreeMap;
 
@@ -7507,6 +7513,9 @@ mod tests {
     }
 
     #[test]
+    // A scan of the static tables in safe code: Miri sees nothing in it that the tests of single
+    // conditions do not reach, and takes over half an hour for each of the three.
+    #[cfg_attr(miri, ignore)]
     fn the_changes_read_are_those_of_their_tables_rows() {
         // Covers: REQ-VAL-0003
         // Each text read as a first item or a change is, in the tables, in the items of a
