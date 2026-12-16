@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM network protocol (PS3.7, PS3.8): the PDUs and the state machine of the DICOM Upper Layer, the negotiation of associations, and the command sets of the DIMSE-C messages, without any I/O."
+description = "DICOM network protocol (PS3.7, PS3.8): the PDUs and the state machine of the DICOM Upper Layer, the negotiation of associations, the command sets of the DIMSE-C messages, and the fragments they travel in, without any I/O."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
