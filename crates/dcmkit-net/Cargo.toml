@@ -6,11 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM network protocol (PS3.8): the PDUs and the state machine of the DICOM Upper Layer and the negotiation of associations, without any I/O."
+description = "DICOM network protocol (PS3.7, PS3.8): the PDUs and the state machine of the DICOM Upper Layer, the negotiation of associations, and the command sets of the DIMSE-C messages, without any I/O."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
 dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 # The identity an association announces: the same one that is written into files.
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 thiserror = "2"
@@ -19,7 +20,8 @@ thiserror = "2"
 proptest = "1"
 # The case count of the property tests, which PROPTEST_CASES raises.
 dcmkit-test-support = { path = "../dcmkit-test-support" }
-# Reads PS3.8 Table 9-10 from the vendored standard, to test the state machine against it.
+# Reads the vendored standard, to test the state machine against PS3.8 Table 9-10, and the status
+# codes and commands against PS3.7.
 roxmltree = "0.21"
 
 [lints]
