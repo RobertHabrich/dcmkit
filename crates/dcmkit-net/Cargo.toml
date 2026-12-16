@@ -6,9 +6,13 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM network protocol (PS3.8): the PDUs of the DICOM Upper Layer, encoded and decoded without any I/O."
+description = "DICOM network protocol (PS3.8): the PDUs of the DICOM Upper Layer and the negotiation of associations, without any I/O."
 
 [dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+# The identity an association announces: the same one that is written into files.
+dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 thiserror = "2"
 
 [dev-dependencies]

@@ -32,6 +32,12 @@ DICOM standard edition: 2026e.
   DICOM Upper Layer (PS3.8 §9.3). `pdu::decode` reads one from a buffer that may still be growing,
   with a limit on its length (`PduLimits`), and `pdu::encode` writes one. Neither does any I/O
   (#553).
+- **net:** association negotiation in `dcmkit::net::negotiation`. `AssociationRequest` and
+  `AssociationAccept` are the typed contents of the A-ASSOCIATE-RQ and A-ASSOCIATE-AC PDUs, with
+  all user information items of PS3.7 Annex D.3.3; a fault names the rejection or abort that
+  answers it. `Acceptor` answers a request by what it is told to support, and
+  `AssociationRequest::accepted_contexts` gives the presentation contexts and roles agreed on. The
+  implementation identity is always given by the application: it has no default (#554).
 
 ### Changed
 - **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows

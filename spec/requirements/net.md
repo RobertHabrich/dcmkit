@@ -7,7 +7,7 @@
 - statement: The library shall encode and decode the A-ASSOCIATE-RQ, A-ASSOCIATE-AC, A-ASSOCIATE-RJ, P-DATA-TF, A-RELEASE-RQ, A-RELEASE-RP, and A-ABORT PDUs, rejecting malformed PDUs with a typed error and never panicking on untrusted input.
 
 ## REQ-NET-0002 — Association negotiation items
-- status: draft
+- status: implemented
 - milestone: 0.4
 - reference: PS3.8 §9.3.2, §9.3.3, Annex D.1; PS3.7 Annex D.3.3
 - statement: The library shall encode and decode the Application Context, Presentation Context (abstract syntax, transfer syntaxes, result/reason), and User Information items including Maximum Length, Implementation Class UID, Implementation Version Name, Asynchronous Operations Window, SCP/SCU Role Selection, SOP Class Extended Negotiation, SOP Class Common Extended Negotiation, and User Identity, preserving unknown items for diagnostics.
