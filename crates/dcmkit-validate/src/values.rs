@@ -44,7 +44,11 @@
 //!   padding at the end of a value field of a VR other than UI. The value is checked as if it
 //!   were in the standard's form.
 //! - [`Rule::ValueNotChecked`], information: a value of a VR that uses the Specific Character
-//!   Set, which the library cannot decode; nothing else is checked of it.
+//!   Set, which the library cannot decode; nothing else is checked of it. So is one with a byte
+//!   outside the Default Character Repertoire, or an ESC, where Specific Character Set (0008,0005)
+//!   is absent but may be unread: from a data set or item read in part ([`Dataset::unread_from`],
+//!   and at the top level [`ValidateOptions::stopped_before`](crate::ValidateOptions)), or from
+//!   the one an item would inherit it from. The set that would decode it is not known.
 //!
 //! The DA, TM and DT grammars are those of [`Date`], [`Time`] and [`DateTime`] of
 //! `dcmkit-object`, the IS range that of [`parse_integer_string`]. The DS grammar is checked here:
@@ -57,6 +61,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use dcmkit_core::{CharacterRepertoire, Tag, ValueLength, Vr};
+use dcmkit_dictionary::tags;
 use dcmkit_object::{
     DataElement, Dataset, Date, DateTime, SpecificCharacterSet, Time, Value, ValueError,
     parse_integer_string, split_values,
@@ -64,6 +69,7 @@ use dcmkit_object::{
 
 use crate::collect::Collector;
 use crate::finding::{Finding, Part, Rule};
+use crate::unread;
 use dcmkit_object::{PathStep, TagPath};
 
 /// How deep in sequence items the walk goes; as the presence checks do
@@ -81,7 +87,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
         path: Vec::new(),
         part: Part::Dataset,
     };
-    walk.dataset(dataset);
+    walk.dataset(dataset, Some(SpecificCharacterSet::Default));
 }
 
 /// Collects the findings about value formats in `meta`, the elements of a file's File Meta
@@ -93,7 +99,7 @@ pub(crate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
         path: Vec::new(),
         part: Part::FileMeta,
     };
-    walk.dataset(meta);
+    walk.dataset(meta, Some(SpecificCharacterSet::Default));
 }
 
 /// The walk over a data set's tree of items.
@@ -106,13 +112,11 @@ struct Walk<'f, 'c> {
 }
 
 impl Walk<'_, '_> {
-    /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
-    fn dataset(&mut self, dataset: &Dataset<'_>) {
-        let charset = match self.part {
-            // No (0008,0005) applies to the File Meta Information.
-            Part::FileMeta => SpecificCharacterSet::Default,
-            Part::Dataset => dataset.character_set(),
-        };
+    /// Checks every element of `dataset`, the item `self.path` leads to, and its items. `outer` is
+    /// the character set of the data set or item around it, as [`character_set`](Self::character_set)
+    /// gives it.
+    fn dataset(&mut self, dataset: &Dataset<'_>, outer: Option<SpecificCharacterSet>) {
+        let charset = self.character_set(dataset, outer);
         for element in dataset {
             if self.found.is_truncated() {
                 return;
@@ -129,14 +133,41 @@ impl Walk<'_, '_> {
                     return;
                 }
                 self.path.push(PathStep::item(element.tag, index));
-                self.dataset(item);
+                self.dataset(item, charset);
                 self.path.pop();
             }
         }
     }
 
-    /// Checks the value of one element, in a data set or item whose character set is `charset`.
-    fn element(&mut self, element: &DataElement<'_>, charset: SpecificCharacterSet) {
+    /// The character set of the text in `dataset`, the item `self.path` leads to, in a data set or
+    /// item whose own is `outer`; `None` where it is not known, since (0008,0005) may be unread.
+    fn character_set(
+        &self,
+        dataset: &Dataset<'_>,
+        outer: Option<SpecificCharacterSet>,
+    ) -> Option<SpecificCharacterSet> {
+        const DECLARED: Tag = tags::SPECIFIC_CHARACTER_SET;
+        if self.part == Part::FileMeta {
+            // No (0008,0005) applies to the File Meta Information.
+            return Some(SpecificCharacterSet::Default);
+        }
+        if dataset.get(DECLARED).is_some() {
+            return Some(dataset.character_set());
+        }
+        let unread_from = if self.path.is_empty() {
+            self.found.unread_from(dataset)
+        } else {
+            dataset.unread_from()
+        };
+        if unread::reaches(unread_from, DECLARED) {
+            return None;
+        }
+        outer.map(|_| dataset.character_set())
+    }
+
+    /// Checks the value of one element, in a data set or item whose character set is `charset`,
+    /// `None` if not known.
+    fn element(&mut self, element: &DataElement<'_>, charset: Option<SpecificCharacterSet>) {
         let Value::Bytes(bytes) = &element.value else {
             return;
         };
@@ -692,12 +723,35 @@ fn uid(value: &[u8]) -> Result<(), String> {
 }
 
 /// Checks a value field of a VR that uses the Specific Character Set: SH, LO, PN, UC, LT, ST,
-/// UT.
-fn text(tag: Tag, vr: Vr, bytes: &[u8], charset: SpecificCharacterSet, breaches: &mut Breaches) {
+/// UT. Where `charset` is `None`, not known, only one of 7-bit bytes without an ESC: those are the
+/// same characters under any set, or as many (`¥` and `‾` for `\` and `~` under `ISO_IR 13`), so that
+/// no check here comes out differently.
+fn text(
+    tag: Tag,
+    vr: Vr,
+    bytes: &[u8],
+    charset: Option<SpecificCharacterSet>,
+    breaches: &mut Breaches,
+) {
     let field = without_null_padding(vr, bytes, breaches);
     if field.iter().all(|&byte| byte == b' ') {
         return;
     }
+    let Some(charset) = charset.or_else(|| {
+        let same = |&byte: &u8| byte.is_ascii() && byte != 0x1B;
+        field
+            .iter()
+            .all(same)
+            .then_some(SpecificCharacterSet::Default)
+    }) else {
+        breaches.add(Rule::ValueNotChecked, None, || {
+            format!(
+                "the {vr} value is under a Specific Character Set (0008,0005) that may be \
+                 unread: its characters and length are not checked"
+            )
+        });
+        return;
+    };
     if !charset.is_supported() {
         breaches.add(Rule::ValueNotChecked, None, || {
             format!(

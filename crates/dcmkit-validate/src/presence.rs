@@ -138,14 +138,23 @@
 //! report them twice; the Palette Color Lookup Table Module's own rows are checked as any other.
 //! An image with segmented palettes (0028,1221-1223) alone is so not short of them.
 //!
-//! When the options say the reading of the data set stopped before a tag
-//! ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)), an attribute at
-//! the top level of the data set at or after that tag that the data set does not hold is unread,
-//! not absent: its absence is not reported, whatever its type, and a condition that tests it is
-//! not known ([`condition`] has it at its levels). A Conditional or User Option module one of
-//! whose own top-level attributes may be so unread is not known to be absent, as a module
-//! condition reads it. Items are read whole; an element the data set holds at or after the tag is
-//! checked as any other.
+//! Of a data set read in part, what was not read is not absent ([`unread`]). Each level tells
+//! from which tag on it may be unread by its mark ([`Dataset::unread_from`]); the top level also
+//! by the tag the options say the reading stopped before
+//! ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)), the lower of
+//! the two counting:
+//! - an attribute at or after that tag that the level does not hold may be unread: its absence is
+//!   not reported, whatever its type, and a condition that tests it is not known ([`condition`]
+//!   has it at its levels);
+//! - a sequence or encapsulated Pixel Data at or after a level's mark that the level does hold may
+//!   have more items or fragments: that it has none is not reported, nor is what depends on how
+//!   many it has. The items read, and every other element held, are checked as any other;
+//! - a Conditional or User Option module one of whose own top-level attributes may be unread is not
+//!   known to be absent, as a module condition reads it. What such a module's rows would allow,
+//!   were it there, is not reported: [`Rule::TypeThreeEmptySequence`], and in items
+//!   [`Rule::PresentConditionFalse`];
+//! - where what was not read decides whether a macro is included ([`Truth::CutShort`]), its rows
+//!   may not be those of what is there: no element is reported by them for what it holds.
 //!
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
@@ -169,7 +178,7 @@ use crate::condition::{
 };
 use crate::enumerated::{self, Breach};
 use crate::finding::{Finding, Rule};
-use crate::placement;
+use crate::{placement, unread};
 use dcmkit_object::{PathStep, TagPath};
 
 /// How deep in sequence items the walk goes: as deep as the parser reads
@@ -194,25 +203,20 @@ const PALETTE_DATA: [Tag; 3] = [
 /// Collects the findings about attribute and module presence in `dataset` against `iod`, until
 /// `found` is full.
 pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collector<'_>) {
-    // How many modules of the IOD list each attribute at their top level.
-    let mut listed: HashMap<Tag, usize> = HashMap::new();
-    for row in iod.modules {
-        let tags: HashSet<Tag> = top_level(row.module).collect();
-        for tag in tags {
-            *listed.entry(tag).or_default() += 1;
-        }
-    }
-    let stopped_before = found.stopped_before();
+    let listed = listed_by_modules(iod);
+    let unread_from = found.unread_from(dataset);
     let modules = IodModules {
         iod,
         listed: &listed,
         root: dataset,
-        stopped_before,
+        unread_from,
     };
     let is_top_level = |tag| listed.contains_key(&tag);
     let mut levels = HashMap::new();
     let mut empty = EmptySequences::default();
     let mut present = PresentAttributes::default();
+    // The modules not walked that may be there all the same, unread.
+    let mut unseen: Vec<&'static Module> = Vec::new();
     for row in iod.modules {
         if found.is_truncated() {
             return;
@@ -234,25 +238,22 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                         frame: None,
                         row: None,
                         forbidding: false,
-                        stopped_before,
+                        stopped_before: unread_from,
                     };
                     match truth(condition, &context) {
                         (Truth::True, _) => required_by = Some(condition),
-                        (Truth::False, _) => continue,
-                        (Truth::Unknown, _) => {
-                            let message = format!(
-                                "The {} (PS3.3 §{}), Conditional in the {}, is absent; its \
-                                 condition was not evaluated: {condition}",
-                                module.name, module.section, iod.name
-                            );
-                            found.push(
-                                Finding::new(
-                                    Rule::UnverifiedModuleCondition,
-                                    TagPath::root(),
-                                    message,
-                                )
-                                .in_module(module),
-                            );
+                        (Truth::False, _) => {
+                            if modules.may_be_there(module) {
+                                unseen.push(module);
+                            }
+                            continue;
+                        }
+                        (condition_holds @ (Truth::Unknown | Truth::CutShort), _) => {
+                            let may_be_there = modules.may_be_there(module);
+                            if may_be_there || condition_holds == Truth::CutShort {
+                                unseen.push(module);
+                            }
+                            found.push(unverified(iod, module, condition, may_be_there));
                             continue;
                         }
                     }
@@ -260,6 +261,9 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             }
             Usage::UserOption => {
                 if !is_present(module, &listed, dataset) {
+                    if modules.may_be_there(module) {
+                        unseen.push(module);
+                    }
                     continue;
                 }
             }
@@ -282,6 +286,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
                 delta,
                 from: None,
                 uncertain: None,
+                cut_short: false,
                 optional: false,
                 level: None,
             };
@@ -289,9 +294,44 @@ pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collec
             walk.flush_values();
         }
     }
-    let forbidden = present.report(found);
-    empty.report(found, &forbidden);
+    // Whether a row of a module not walked, which may be there unread, may describe what is at
+    // `path`: it lists the attribute the path starts with.
+    let unseen: HashSet<Tag> = unseen.into_iter().flat_map(top_level).collect();
+    let may_be_described = |path: &[PathStep]| {
+        path.first()
+            .is_some_and(|step| unseen.contains(&listed_tag(step.tag)))
+    };
+    let forbidden = present.report(found, &may_be_described);
+    empty.report(found, &forbidden, &may_be_described);
     outside(dataset, iod, &listed, found);
+}
+
+/// How many modules of `iod` list each attribute at their top level.
+fn listed_by_modules(iod: &Iod) -> HashMap<Tag, usize> {
+    let mut listed: HashMap<Tag, usize> = HashMap::new();
+    for row in iod.modules {
+        let tags: HashSet<Tag> = top_level(row.module).collect();
+        for tag in tags {
+            *listed.entry(tag).or_default() += 1;
+        }
+    }
+    listed
+}
+
+/// The finding about `module`, a Conditional module of `iod` that does not count as present, whose
+/// `condition` was not evaluated; it `may_be_there`, unread ([`IodModules::may_be_there`]).
+fn unverified(iod: &Iod, module: &'static Module, condition: &str, may_be_there: bool) -> Finding {
+    let absent = if may_be_there {
+        "is absent or was not read"
+    } else {
+        "is absent"
+    };
+    let message = format!(
+        "The {} (PS3.3 §{}), Conditional in the {}, {absent}; its condition was not evaluated: \
+         {condition}",
+        module.name, module.section, iod.name
+    );
+    Finding::new(Rule::UnverifiedModuleCondition, TagPath::root(), message).in_module(module)
 }
 
 /// The present sequences without items the walk met, by attribute, to report as
@@ -320,13 +360,22 @@ struct EmptySequence {
 impl EmptySequences {
     /// Reports the sequences all of whose rows met are Type 3 (PS3.5 §7.4.5), or forbid them,
     /// but for those `forbidden`, reported as [`Rule::PresentConditionFalse`]: there at all,
-    /// whatever their items.
-    fn report(self, found: &mut Collector<'_>, forbidden: &HashSet<AttributeKey>) {
+    /// whatever their items, and those at a path a row of a module not walked
+    /// `may_describe`, which may allow them.
+    fn report(
+        self,
+        found: &mut Collector<'_>,
+        forbidden: &HashSet<AttributeKey>,
+        may_describe: &dyn Fn(&[PathStep]) -> bool,
+    ) {
         for sequence in self.list {
             if found.is_truncated() {
                 return;
             }
-            if !sequence.all_type_three || forbidden.contains(&sequence.key) {
+            if !sequence.all_type_three
+                || forbidden.contains(&sequence.key)
+                || may_describe(&sequence.path)
+            {
                 continue;
             }
             let EmptySequence {
@@ -386,14 +435,20 @@ struct Forbidden {
 
 impl PresentAttributes {
     /// Reports the attributes every row met forbids (PS3.5 §7.4.2, §7.4.4), and gives their
-    /// keys.
-    fn report(self, found: &mut Collector<'_>) -> HashSet<AttributeKey> {
+    /// keys; but for those in items at a path a row of a module not walked `may_describe`, which
+    /// may allow them (at the top level, every module's rows were asked:
+    /// [`Walk::allowed_at_top_level`]).
+    fn report(
+        self,
+        found: &mut Collector<'_>,
+        may_describe: &dyn Fn(&[PathStep]) -> bool,
+    ) -> HashSet<AttributeKey> {
         let mut reported = HashSet::new();
         for forbidden in self.list {
             if found.is_truncated() {
                 break;
             }
-            if forbidden.allowed {
+            if forbidden.allowed || (forbidden.path.len() > 1 && may_describe(&forbidden.path)) {
                 continue;
             }
             let Forbidden {
@@ -466,7 +521,7 @@ fn outside(
         let Some(entry) = dcmkit_dictionary::get(tag) else {
             continue;
         };
-        let listed_as = if entry.is_repeating() { entry.tag } else { tag };
+        let listed_as = listed_tag(tag);
         if listed.contains_key(&listed_as) {
             continue;
         }
@@ -577,6 +632,8 @@ struct Pending<'d, 'a> {
     from: Option<&'static Macro>,
     /// Whether the row is under an inclusion whose condition is not known.
     uncertain: bool,
+    /// Whether it is under one that depends on what may be unread ([`Scope::cut_short`]).
+    cut_short: bool,
     path: Vec<PathStep>,
 }
 
@@ -646,7 +703,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
 
     /// Whether `condition`, of the attribute `row` present in `dataset`, the data set or item of
     /// the level `level`, forbids it there ([`condition::Condition::forbids_presence`], PS3.5
-    /// §7.4.2, §7.4.4): only where the condition is read and says so; never where it is not
+    /// §7.4.2, §7.4.4): true only where the condition is read and says so; never where it is not
     /// read, which says nothing.
     fn forbids(
         &mut self,
@@ -654,12 +711,12 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         dataset: &Dataset<'_>,
         level: Option<&'static [Entry]>,
         row: Tag,
-    ) -> bool {
+    ) -> Truth {
         let Some(read) = condition::read(condition) else {
-            return false;
+            return Truth::Unknown;
         };
         self.in_context(dataset, level, Some(row), |context| {
-            read.forbids_presence(context) == Truth::True
+            read.forbids_presence(context)
         })
     }
 
@@ -713,26 +770,88 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             frame,
             row,
             forbidding: false,
-            stopped_before: self.modules.stopped_before,
+            stopped_before: self.modules.unread_from,
         };
         evaluate(&context)
     }
 
     /// Whether `tag`, a row of the Image Pixel Module at the top level, is one of the Palette
     /// Color Lookup Table Data whose conditions the Palette Color Lookup Table Module's take
-    /// precedence over, that module being present (PS3.3 §C.7.9; see the module documentation).
-    fn yields_to_palette_module(&self, tag: Tag) -> bool {
-        self.module.section == IMAGE_PIXEL_MODULE
-            && self.items.is_empty()
-            && PALETTE_DATA.contains(&tag)
-            && self.modules.present(ModuleRef::Section(PALETTE_MODULE)) == Truth::True
+    /// precedence over, that module being present (PS3.3 §C.7.9; see the module documentation):
+    /// [`Truth::CutShort`] where that module may be unread.
+    fn yields_to_palette_module(&self, tag: Tag) -> Truth {
+        if self.module.section != IMAGE_PIXEL_MODULE
+            || !self.items.is_empty()
+            || !PALETTE_DATA.contains(&tag)
+        {
+            return Truth::False;
+        }
+        self.modules.present(ModuleRef::Section(PALETTE_MODULE))
     }
 
-    /// Whether the attribute `tag`, absent from the data set or item the walk is in, may be there
-    /// unread: the walk is at the top level, and `tag` at or after the tag the reading stopped
-    /// before ([`IodModules::is_unread`]). Its absence is then not known.
-    fn is_unread(&self, tag: Tag) -> bool {
-        self.items.is_empty() && self.modules.is_unread(tag)
+    /// Whether the attribute `tag`, absent from `dataset`, the data set or item the walk is in,
+    /// may be there unread: by its mark, or at the top level by the tag the options give
+    /// ([`IodModules::is_unread`]). Its absence is then not known.
+    fn is_unread(&self, dataset: &Dataset<'_>, tag: Tag) -> bool {
+        unread::may_hold(dataset, tag) || (self.items.is_empty() && self.modules.is_unread(tag))
+    }
+
+    /// What the condition of `attribute`, a row of `scope`, gives for the attribute `tag` of
+    /// `dataset`: absent, whether it is required there ([`Walk::truth`]); present, whether it is
+    /// forbidden there ([`Walk::forbids`]); for the other of the two, that nothing says so.
+    fn conditions(
+        &mut self,
+        attribute: &'static Attribute,
+        tag: Tag,
+        dataset: &Dataset<'_>,
+        scope: Scope,
+    ) -> (Truth, Truth) {
+        let element = dataset.get(tag);
+        let yields = self.yields_to_palette_module(tag);
+        let own = match (
+            element,
+            attribute.kind.is_conditional(),
+            attribute.condition,
+        ) {
+            (None, true, _) if yields == Truth::True => Truth::False,
+            (None, true, Some(condition)) => {
+                let own = self
+                    .truth(condition, dataset, scope.level, Some(attribute.tag))
+                    .0;
+                // Not required where the palette module is there, which may be unread.
+                if yields == Truth::CutShort {
+                    own.and(yields)
+                } else {
+                    own
+                }
+            }
+            _ => Truth::Unknown,
+        };
+        // Present, a Type 1C or 2C attribute whose condition forbids it here; the Palette Color
+        // Lookup Table Module's rows of the palette data take precedence over the Image Pixel
+        // Module's, which so forbid nothing.
+        let forbids = match (
+            element,
+            attribute.kind.is_conditional(),
+            attribute.condition,
+        ) {
+            (Some(_), true, _) if yields == Truth::CutShort => Truth::CutShort,
+            (Some(_), true, Some(condition)) if yields != Truth::True => {
+                self.forbids(condition, dataset, scope.level, attribute.tag)
+            }
+            _ => Truth::False,
+        };
+        (own, forbids)
+    }
+
+    /// Whether one module of the IOD alone describes the attribute `tag` where the walk is: lists it
+    /// at its top level, or there the outermost sequence the walk is in. Empty, a Type 1C attribute
+    /// of which it may be unread whether its condition forbids it is then at fault either way
+    /// ([`Rule::TypeOneEmpty`] or [`Rule::PresentConditionFalse`]); otherwise a row of another
+    /// module may allow it.
+    fn is_described_once(&self, tag: Tag) -> bool {
+        let outermost = self.items.first().map_or(tag, |&(sequence, ..)| sequence);
+        self.listed.get(&listed_tag(outermost)) == Some(&1)
     }
 
     /// Checks one attribute of `dataset`, a row of `scope`: its presence, its values against
@@ -744,40 +863,21 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// an absent attribute is an unverified condition whatever its type, but for Type 3 and a
     /// conditional one whose own condition does not hold; in an optional macro
     /// (`scope.optional`), an absent attribute is no finding, nor is one that may be unread
-    /// ([`Walk::is_unread`]). Present, it is checked as any other:
-    /// a Type 1C or 2C one whose own condition forbids it ([`Walk::forbids`]) is noted, to be
-    /// reported if no other row allows it ([`Walk::present`]).
+    /// ([`Walk::is_unread`]). Present, it is checked as any other, but that a sequence read in
+    /// part has no item is no finding ([`unread::is_partial`]), nor is what depends on a condition
+    /// that what was not read decides ([`Truth::CutShort`]): a Type 1C or 2C one whose own condition
+    /// forbids it ([`Walk::forbids`]) is noted, to be reported if no other row allows it
+    /// ([`Walk::present`]).
     fn attribute(&mut self, attribute: &'static Attribute, dataset: &'d Dataset<'a>, scope: Scope) {
         let tag = in_group(attribute.tag, scope.delta);
         let element = dataset.get(tag);
         let uncertain = scope.uncertain;
-        let own = match (
-            element,
-            attribute.kind.is_conditional(),
-            attribute.condition,
-        ) {
-            (None, true, _) if self.yields_to_palette_module(tag) => Truth::False,
-            (None, true, Some(condition)) => {
-                self.truth(condition, dataset, scope.level, Some(attribute.tag))
-                    .0
-            }
-            _ => Truth::Unknown,
-        };
-        // Present, a Type 1C or 2C attribute whose condition forbids it here; the Palette Color
-        // Lookup Table Module's rows of the palette data take precedence over the Image Pixel
-        // Module's, which so forbid nothing.
-        let forbidden = match (
-            element,
-            attribute.kind.is_conditional(),
-            attribute.condition,
-        ) {
-            (Some(_), true, Some(condition)) if !self.yields_to_palette_module(tag) => {
-                self.forbids(condition, dataset, scope.level, attribute.tag)
-            }
-            _ => false,
-        };
+        let partial = element.is_some_and(|element| unread::is_partial(dataset, element));
+        let (own, forbids) = self.conditions(attribute, tag, dataset, scope);
+        // A row that may not apply, for what was not read, forbids nothing.
+        let forbidden = forbids == Truth::True && !scope.cut_short;
         let rule = match (attribute.kind, element) {
-            (_, None) if scope.optional || self.is_unread(tag) => None,
+            (_, None) if scope.optional || self.is_unread(dataset, tag) => None,
             (AttributeType::OneC | AttributeType::TwoC, None) if own == Truth::False => None,
             (AttributeType::One, None) if uncertain.is_none() => Some(Rule::TypeOneAbsent),
             (AttributeType::Two, None) if uncertain.is_none() => Some(Rule::TypeTwoAbsent),
@@ -794,7 +894,11 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             // A Type 1C attribute its condition forbids is reported for being there at all
             // (`Rule::PresentConditionFalse`), unless another row allows it.
             (AttributeType::One | AttributeType::OneC, Some(element))
-                if !forbidden && is_empty(element) =>
+                if !forbidden
+                    && (forbids != Truth::CutShort || self.is_described_once(tag))
+                    && !scope.cut_short
+                    && !partial
+                    && is_empty(element) =>
             {
                 Some(Rule::TypeOneEmpty)
             }
@@ -827,9 +931,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
 
         if let Some(element) = element {
             self.present(attribute, dataset, tag, forbidden);
-            self.values(attribute, tag, element, scope.from, uncertain.is_some());
-            if element.items().is_some_and(<[_]>::is_empty) {
-                self.empty_sequence(attribute, tag, forbidden);
+            self.values(attribute, tag, element, scope);
+            if !partial && element.items().is_some_and(<[_]>::is_empty) {
+                self.empty_sequence(attribute, tag, forbidden, scope.cut_short);
             }
         }
 
@@ -839,7 +943,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         if attribute.items.is_empty() || self.items.len() >= MAX_DEPTH {
             return;
         }
-        let shared = Rc::new(SequenceItems::new(sequence));
+        let shared = Rc::new(SequenceItems::new(sequence, partial));
         for (index, item) in sequence.iter().enumerate() {
             if self.found.is_truncated() {
                 return;
@@ -852,6 +956,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
                 delta: 0,
                 from: scope.from,
                 uncertain: None,
+                cut_short: false,
                 optional: false,
                 level: Some(attribute.items),
             };
@@ -864,11 +969,19 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// report once every module is walked if every row met that describes it is Type 3
     /// ([`EmptySequences::report`]).
     /// A row that forbids the sequence (`forbidden`, [`Rule::PresentConditionFalse`]) allows no
-    /// empty one either, and counts as Type 3 here.
-    fn empty_sequence(&mut self, attribute: &'static Attribute, tag: Tag, forbidden: bool) {
+    /// empty one either, and counts as Type 3 here. One that may not apply, for what was not read
+    /// (`cut_short`, [`Scope::cut_short`]), may allow it, but is no ground to report it.
+    fn empty_sequence(
+        &mut self,
+        attribute: &'static Attribute,
+        tag: Tag,
+        forbidden: bool,
+        cut_short: bool,
+    ) {
         let key = (self.item_number(), tag);
         let type_three = forbidden || attribute.kind == AttributeType::Three;
-        let row = (attribute.kind == AttributeType::Three).then_some((self.module, attribute));
+        let row = (attribute.kind == AttributeType::Three && !cut_short)
+            .then_some((self.module, attribute));
         let empty = &mut *self.empty;
         if let Some(sequence) = empty
             .by_key
@@ -961,12 +1074,17 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         let iod = self.modules.iod;
         let root = self.root;
         let palette = PALETTE_DATA.contains(&tag)
-            && self.modules.present(ModuleRef::Section(PALETTE_MODULE)) == Truth::True;
+            && matches!(
+                self.modules.present(ModuleRef::Section(PALETTE_MODULE)),
+                Truth::True | Truth::CutShort
+            );
         for row in iod.modules {
             for attribute in top_level_attributes(row.module).filter(|row| row.matches(tag)) {
                 let allows = match (attribute.kind.is_conditional(), attribute.condition) {
                     (true, Some(_)) if palette && row.module.section == IMAGE_PIXEL_MODULE => true,
-                    (true, Some(condition)) => !self.forbids(condition, root, None, attribute.tag),
+                    (true, Some(condition)) => {
+                        self.forbids(condition, root, None, attribute.tag) != Truth::True
+                    }
                     _ => true,
                 };
                 if allows {
@@ -977,16 +1095,14 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         false
     }
 
-    /// Keeps `element`, the attribute `attribute` at `tag`, a row of the macro `from` or of the
-    /// module, `uncertain` if under an inclusion whose condition is not known, to check its
+    /// Keeps `element`, the attribute `attribute` at `tag`, a row of `scope`, to check its
     /// values against the row's lists once the walk is done ([`flush_values`](Self::flush_values)).
     fn values(
         &mut self,
         attribute: &'static Attribute,
         tag: Tag,
         element: &'d DataElement<'a>,
-        from: Option<&'static Macro>,
-        uncertain: bool,
+        scope: Scope,
     ) {
         if attribute.values.is_empty() {
             return;
@@ -1003,8 +1119,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             tag,
             element,
             lists: attribute.values,
-            from,
-            uncertain,
+            from: scope.from,
+            uncertain: scope.uncertain.is_some(),
+            cut_short: scope.cut_short,
             path,
         });
     }
@@ -1017,7 +1134,8 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// whose Value Type (0040,A040) is not known (PS3.3 Table C.17-5), the 2D and the 3D Spatial
     /// Coordinates Macros both describe Graphic Type (0070,0023). Of an element that such rows
     /// describe in the same data set or item, a rule is reported only if the values breach it
-    /// against the lists of each, about the first.
+    /// against the lists of each, about the first; and about none of those that what was not read
+    /// decides ([`Scope::cut_short`]), which alone are no ground to report it.
     fn flush_values(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         // The rows of each element, grouped in one pass, in the order the elements were met.
@@ -1040,14 +1158,16 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
                     self.report(key, row, &breach);
                 }
             }
+            let Some(about) = uncertain.iter().position(|row| !row.cut_short) else {
+                continue;
+            };
             let breaches: Vec<Vec<Breach>> =
                 uncertain.iter().map(|row| self.breaches(row)).collect();
-            let (Some((first, others)), Some(row)) = (breaches.split_first(), uncertain.first())
-            else {
+            let (Some(first), Some(row)) = (breaches.get(about), uncertain.get(about)) else {
                 continue;
             };
             for breach in first {
-                if others
+                if breaches
                     .iter()
                     .all(|other| other.iter().any(|b| b.rule == breach.rule))
                 {
@@ -1098,16 +1218,22 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
 /// The functional groups of the frame an item of the top-level sequence `sequence`, at `index`,
 /// is of, if `sequence` is the Shared or the Per-Frame Functional Groups Sequence (PS3.3
 /// §C.7.6.16.1.1): the frame's own item of the per-frame sequence, and the one item of the shared
-/// sequence, where it has one.
+/// sequence, where it has one. `None` too where the shared sequence, or an item more of it, may be
+/// unread.
 fn frame_groups<'d, 'a>(
     root: &'d Dataset<'a>,
     sequence: Tag,
     index: usize,
 ) -> Option<FrameGroups<'d, 'a>> {
-    let shared = match root
-        .get(tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE)
-        .and_then(DataElement::items)
-    {
+    let shared = root.get(tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE);
+    let cut_short = shared.map_or_else(
+        || unread::may_hold(root, tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE),
+        |element| unread::is_partial(root, element),
+    );
+    if cut_short {
+        return None;
+    }
+    let shared = match shared.and_then(DataElement::items) {
         Some([item]) => Some(item),
         _ => None,
     };
@@ -1138,6 +1264,9 @@ struct Scope {
     /// The innermost inclusion around the rows of which it is not known whether its condition
     /// holds, or, where it does not, whether its macro may be present all the same, if any.
     uncertain: Option<&'static Inclusion>,
+    /// Whether an inclusion around the rows is not known to apply because what decides it may be
+    /// unread ([`Truth::CutShort`]): the whole data set may tell that the rows do not apply.
+    cut_short: bool,
     /// Whether the rows are of a macro whose condition does not hold, but that may be present
     /// otherwise, or may for all that is known: an absent attribute of it is no finding.
     optional: bool,
@@ -1162,11 +1291,14 @@ impl Scope {
             (Truth::True, _) => (false, false),
             (Truth::False, Truth::False) => return None,
             (Truth::False, Truth::True) => (true, false),
-            (Truth::False, Truth::Unknown) => (true, true),
-            (Truth::Unknown, _) => (false, true),
+            (Truth::False, Truth::Unknown | Truth::CutShort) => (true, true),
+            (Truth::Unknown | Truth::CutShort, _) => (false, true),
         };
         Some(Self {
             from: Some(inclusion.table),
+            cut_short: self.cut_short
+                || holds == Truth::CutShort
+                || (holds == Truth::False && otherwise == Truth::CutShort),
             optional: self.optional || optional,
             uncertain: if uncertain {
                 Some(inclusion)
@@ -1212,16 +1344,16 @@ struct IodModules<'x, 'd, 'a> {
     listed: &'x HashMap<Tag, usize>,
     /// The top level of the data set.
     root: &'d Dataset<'a>,
-    /// The tag the reading of the data set stopped before, if it did
-    /// ([`ValidateOptions::stopped_before`](crate::ValidateOptions::stopped_before)).
-    stopped_before: Option<Tag>,
+    /// The tag from which on the top level of the data set may be unread, if any
+    /// ([`unread::top_level`]).
+    unread_from: Option<Tag>,
 }
 
 impl IodModules<'_, '_, '_> {
     /// Whether the attribute `tag`, absent from the top level of the data set, may be there
-    /// unread: it is at or after the tag the reading stopped before.
+    /// unread: it is at or after the tag from which on that may be.
     fn is_unread(&self, tag: Tag) -> bool {
-        self.stopped_before.is_some_and(|before| tag >= before)
+        unread::reaches(self.unread_from, tag)
     }
 
     /// Whether the attribute `attribute`, a row at the top level of a module, may be in the data
@@ -1238,6 +1370,19 @@ impl IodModules<'_, '_, '_> {
         self.is_unread(highest)
     }
 
+    /// Whether `module`, which does not count as present ([`is_present`]), may be there unread: an
+    /// attribute of those it alone lists may be, or, where it has none of its own, any it lists.
+    fn may_be_there(&self, module: &'static Module) -> bool {
+        let mut own = top_level_attributes(module)
+            .filter(|attribute| self.listed.get(&attribute.tag) == Some(&1))
+            .peekable();
+        if own.peek().is_some() {
+            own.any(|attribute| self.may_be_unread(attribute))
+        } else {
+            top_level_attributes(module).any(|attribute| self.may_be_unread(attribute))
+        }
+    }
+
     /// The IOD's row of `module`: by section, or by name, whatever the case of its letters.
     fn find(&self, module: ModuleRef<'_>) -> Option<&'static ModuleUse> {
         self.iod.modules.iter().find(|row| match module {
@@ -1250,8 +1395,8 @@ impl IodModules<'_, '_, '_> {
 impl Modules for IodModules<'_, '_, '_> {
     /// A Mandatory module is present; a Conditional or User Option one is when it counts as
     /// present ([`is_present`]), and is absent when one of its top-level attributes is its own
-    /// alone, unless one such may be in the data set unread, at or after the tag the reading
-    /// stopped before ([`IodModules::may_be_unread`]); otherwise, and for a module the IOD does
+    /// alone, unless one such may be in the data set unread ([`IodModules::may_be_unread`]),
+    /// [`Truth::CutShort`]; otherwise, and for a module the IOD does
     /// not have, it is not known.
     fn present(&self, module: ModuleRef<'_>) -> Truth {
         let Some(row) = self.find(module) else {
@@ -1267,7 +1412,7 @@ impl Modules for IodModules<'_, '_, '_> {
             return Truth::Unknown;
         }
         if own.any(|attribute| self.may_be_unread(attribute)) {
-            Truth::Unknown
+            Truth::CutShort
         } else {
             Truth::False
         }
@@ -1436,6 +1581,14 @@ fn is_repeating(tag: Tag) -> bool {
     dcmkit_dictionary::get(tag).is_some_and(|entry| entry.is_repeating() && entry.tag == tag)
 }
 
+/// The tag the tables list the attribute `tag` by: for one of a repeating group the group's lowest
+/// (`(6000,0010)` for `(6002,0010)`), else its own.
+fn listed_tag(tag: Tag) -> Tag {
+    dcmkit_dictionary::get(tag)
+        .filter(|entry| entry.is_repeating())
+        .map_or(tag, |entry| entry.tag)
+}
+
 /// `tag` moved `delta` groups up if it is the lowest tag of a repeating group, else `tag`.
 fn in_group(tag: Tag, delta: u16) -> Tag {
     if delta == 0 || !is_repeating(tag) {
@@ -1577,18 +1730,12 @@ mod tests {
     ) -> (Truth, Truth) {
         let iod = dcmkit_iod::iod_for_sop_class(dcmkit_dictionary::uids::CT_IMAGE_STORAGE)
             .expect("the CT Image IOD");
-        let mut listed: HashMap<Tag, usize> = HashMap::new();
-        for row in iod.modules {
-            let tags: HashSet<Tag> = top_level(row.module).collect();
-            for tag in tags {
-                *listed.entry(tag).or_default() += 1;
-            }
-        }
+        let listed = listed_by_modules(iod);
         let modules = IodModules {
             iod,
             listed: &listed,
             root: dataset,
-            stopped_before,
+            unread_from: stopped_before,
         };
         let is_top_level = |tag| known && listed.contains_key(&tag);
         let context = Context {
@@ -1616,8 +1763,8 @@ mod tests {
             |dataset: &Dataset<'_>, tag| on_ct_read_before(condition, dataset, true, Some(tag)).0;
         assert_eq!(on_ct(condition, &empty, true).0, Truth::True);
         // At or after the tag the reading stopped before, absent: it may be there unread.
-        assert_eq!(read_before(&empty, tags::MODALITY), Truth::Unknown);
-        assert_eq!(read_before(&empty, tags::SOP_CLASS_UID), Truth::Unknown);
+        assert_eq!(read_before(&empty, tags::MODALITY), Truth::CutShort);
+        assert_eq!(read_before(&empty, tags::SOP_CLASS_UID), Truth::CutShort);
         // Before it: read, and absent.
         assert_eq!(read_before(&empty, tags::MODALITIES_IN_STUDY), Truth::True);
         // Present at or after it: read all the same.
@@ -1635,8 +1782,8 @@ mod tests {
         let empty = Dataset::new();
         let read_before = |tag| on_ct_read_before(condition, &empty, true, Some(tag)).0;
         assert_eq!(on_ct(condition, &empty, true).0, Truth::False);
-        assert_eq!(read_before(tags::CONTRAST_BOLUS_AGENT), Truth::Unknown);
-        assert_eq!(read_before(tags::PATIENT_NAME), Truth::Unknown);
+        assert_eq!(read_before(tags::CONTRAST_BOLUS_AGENT), Truth::CutShort);
+        assert_eq!(read_before(tags::PATIENT_NAME), Truth::CutShort);
         // Every attribute of its own read: absent.
         assert_eq!(read_before(tags::PIXEL_DATA), Truth::False);
         // The Overlay Plane Module (C.9.2), a User Option of the CT Image IOD, has attributes of
@@ -1645,12 +1792,12 @@ mod tests {
         let overlay = "Required if Section C.9.2 is present.";
         let overlay_read_before = |tag| on_ct_read_before(overlay, &empty, true, Some(tag)).0;
         assert_eq!(on_ct(overlay, &empty, true).0, Truth::False);
-        assert_eq!(overlay_read_before(tags::OVERLAY_ROWS), Truth::Unknown);
+        assert_eq!(overlay_read_before(tags::OVERLAY_ROWS), Truth::CutShort);
         // Stopped inside the range, above the tables' lowest tag: an overlay of group 6002 may
         // still be unread.
         assert_eq!(
             overlay_read_before(Tag::new(0x6002, 0x0010)),
-            Truth::Unknown
+            Truth::CutShort
         );
         assert_eq!(overlay_read_before(tags::PIXEL_DATA), Truth::False);
         // Present before the tag: present.
@@ -1732,6 +1879,7 @@ mod tests {
             delta: 0,
             from: None,
             uncertain: None,
+            cut_short: false,
             optional: false,
             level: None,
         };

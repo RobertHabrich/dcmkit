@@ -113,6 +113,7 @@ use dcmkit_object::{
 
 use crate::collect::Collector;
 use crate::finding::{Finding, Part, Rule};
+use crate::unread;
 use dcmkit_object::{PathStep, TagPath};
 
 /// How deep in sequence items the walk goes; as the presence checks do
@@ -331,6 +332,12 @@ fn counting_vr(vrs: &[Vr]) -> Option<Vr> {
     (how != Counting::One && rest.iter().all(|&vr| counting(vr) == how)).then_some(first)
 }
 
+/// Whether `count` items are more than `allowed` has.
+fn exceeds(allowed: ItemCount, count: usize) -> bool {
+    let count = u64::try_from(count).unwrap_or(u64::MAX);
+    allowed.max.is_some_and(|max| count > u64::from(max))
+}
+
 /// What a data set or item holds of an attribute that selects a VR, of one US value unless
 /// said otherwise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -339,11 +346,8 @@ enum Selector<T = u16> {
     #[default]
     Absent,
     /// The attribute is present without one US value (empty, several values, or left unread),
-    /// or not known to be absent, as an attribute the data set does not hold at or after the
-    /// tag its parsing stopped before ([`ValidateOptions::stopped_before`]): it selects nothing,
-    /// and hides any enclosing data set's.
-    ///
-    /// [`ValidateOptions::stopped_before`]: crate::ValidateOptions::stopped_before
+    /// or not known to be absent, as an attribute the data set does not hold that may be unread
+    /// ([`unread`]): it selects nothing, and hides any enclosing data set's.
     Invalid,
     /// The attribute's value.
     Value(T),
@@ -370,11 +374,11 @@ struct Selectors {
 }
 
 impl Selectors {
-    /// What `dataset` itself holds, where an attribute it does not hold at or after `stopped`,
-    /// the tag its parsing stopped before, if any, is not known to be absent.
-    fn of(dataset: &Dataset<'_>, stopped: Option<Tag>) -> Self {
+    /// What `dataset` itself holds, where an attribute it does not hold at or after
+    /// `unread_from`, the tag from which on it may be unread, if any, is not known to be absent.
+    fn of(dataset: &Dataset<'_>, unread_from: Option<Tag>) -> Self {
         // An attribute `dataset` does not hold: absent, or not known to be where it may be unread.
-        let missing = |tag: Tag| stopped.is_some_and(|before| tag >= before);
+        let missing = |tag: Tag| unread::reaches(unread_from, tag);
         // The first of `candidates` present, else not known where one may be unread.
         let any_of = |candidates: &[Tag]| {
             candidates
@@ -533,14 +537,14 @@ struct Walk<'f, 'c, 'i> {
 impl Walk<'_, '_, '_> {
     /// Checks every element of `dataset`, the item `self.path` leads to, and its items.
     fn dataset(&mut self, dataset: &Dataset<'_>) {
-        // PS3.5 §7.1: what a parse stopped before a tag left unread is at the top level only;
-        // items are read whole.
-        let stopped = if self.levels.is_empty() && self.part == Part::Dataset {
-            self.found.stopped_before()
+        // The tag the options give is of the top level only (PS3.5 §7.1); an item read in part has
+        // its own mark.
+        let unread_from = if self.levels.is_empty() && self.part == Part::Dataset {
+            self.found.unread_from(dataset)
         } else {
-            None
+            dataset.unread_from()
         };
-        self.levels.push(Selectors::of(dataset, stopped));
+        self.levels.push(Selectors::of(dataset, unread_from));
         self.elements(dataset);
         self.levels.pop();
     }
@@ -664,9 +668,11 @@ impl Walk<'_, '_, '_> {
             self.mismatched_vm(element, &expected, charset, &what);
             return;
         }
-        // PS3.3 §C.12.1.1.7.2: the number of items of a private sequence.
+        // PS3.3 §C.12.1.1.7.2: the number of items of a private sequence. One read in part may have
+        // more than it holds: too few is not known, too many is.
         if let (Some(allowed), Some(items)) = (expected.items, element.items())
             && !allowed.contains(items.len())
+            && (!unread::is_partial(dataset, element) || exceeds(allowed, items.len()))
         {
             let count = items.len();
             let noun = if count == 1 { "item" } else { "items" };

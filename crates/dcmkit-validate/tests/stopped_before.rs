@@ -1,8 +1,9 @@
-//! Validating a data set whose reading stopped before a tag (`ValidateOptions::stopped_before`,
-//! REQ-VAL-0003): its top-level attributes at or after that tag are unread, not absent. A header
-//! read up to Pixel Data (7FE0,0010), as `ReadOptions::with_stop_before` of the parser gives it,
-//! is so validated without judging Pixel Data, which the Image Pixel Module makes Type 1C,
-//! "Required if Pixel Data Provider URL (0028,7FE0) is not present." (PS3.3 Table C.7-11a).
+//! Validating a data set whose reading stopped before a tag the caller names
+//! (`ValidateOptions::stopped_before`, REQ-VAL-0003): its top-level attributes at or after that tag
+//! are unread, not absent. A header read up to Pixel Data (7FE0,0010) by means that leave no mark
+//! on the data set is so validated without judging Pixel Data, which the Image Pixel Module makes
+//! Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present." (PS3.3 Table
+//! C.7-11a). `unread_mark.rs` has the data sets the parser marks.
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
@@ -262,13 +263,18 @@ fn a_header_read_of_a_file_validates_without_the_pixel_data_finding() {
             .is_none()
     );
 
-    let as_given = validate_file(&header);
+    // The parser marked it: no option is needed, and giving it changes nothing.
+    let read = validate_file(&header);
+    assert_eq!(rule_about(&read, tags::PIXEL_DATA), None, "{read:#?}");
+    assert_eq!(validate_file_with(&header, &header_only()), read);
+    // Taken for whole, it has no Pixel Data.
+    let mut whole = header.clone();
+    whole.clear_unread();
     assert_eq!(
-        rule_about(&as_given, tags::PIXEL_DATA),
+        rule_about(&validate_file(&whole), tags::PIXEL_DATA),
         Some(Rule::TypeOneAbsent)
     );
-    let read = validate_file_with(&header, &header_only());
-    assert_eq!(rule_about(&read, tags::PIXEL_DATA), None, "{read:#?}");
+    assert_eq!(validate_file_with(&whole, &header_only()), read);
 
     // The whole file: Pixel Data is there, and so is what follows it, which are checked as any
     // other whatever the options say of where the reading stopped.

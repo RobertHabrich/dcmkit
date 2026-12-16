@@ -414,18 +414,23 @@ checked. The Image Pixel Description Macro, with Rows (0028,0010) and the like, 
 unless the data set is STOW-RS metadata whose compressed pixel data is apart (Table C.7-11a): by a
 policy of the validator, a data set it validates never is.
 
-Validation judges the data set as given, not the file it was read from: what the reading left out
-is absent, unless the options say where the reading stopped. A data set read up to Pixel Data
-(7FE0,0010) alone, the header, as `ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` reads
-it, has no Pixel Data, which in an image IOD is reported as `V0101`: the Image Pixel Module makes
-it Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present." (PS3.3 Table
-C.7-11a). Validated with `ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA)`, it is
-not: a top-level attribute at or after the tag the reading stopped before, absent, is unread
-rather than absent, and not reported; a condition that tests one is not known, so that what it is
-the condition of, if absent, is a `V0104` or `V0105`, for information; and a Conditional or User
-Option module with an attribute of its own there is not known to be absent. An element the data
-set holds at or after the tag is checked as any other. A data set that the recovering read ended
-before its Pixel Data is reported as absent too, unless the options say where it ended.
+Of a data set read in part, validation judges what was read. The parser marks such a data set, and
+each sequence item reading was cut short in, with the tag from which on its content may be unread
+(`Dataset::unread_from`, see [Reading files](reading.md#the-recovering-read)): the header of a
+file, read with `ReadOptions::new().with_stop_before(tags::PIXEL_DATA)`, and what a recovering
+read got of a damaged file. At each level, an attribute absent at or after that tag is unread
+rather than absent, and not reported; a sequence there that was read may have more items, so that
+it has none, or too few, is not reported either. A condition that what was not read decides is not
+known: what it is the condition of, if absent, is a `V0104` or `V0105`, for information, and a
+`V0105` says of a module that it "is absent or was not read" where that is so. Everything that was
+read is checked as any other: the attributes before the tag, present or absent, and the items of a
+sequence read in part. So the missing Pixel Data of a header is no `V0101`, although the Image
+Pixel Module makes it Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present."
+(PS3.3 Table C.7-11a).
+
+A header that has no mark, because another library read it, has no Pixel Data as far as validation
+can tell. `ValidateOptions::new().with_stopped_before(tags::PIXEL_DATA)` says where its reading
+stopped, for the top level of the data set. With both a mark and the option, the lower tag counts.
 
 ```rust
 use dcmkit::dictionary::{tags, uids};
@@ -530,7 +535,7 @@ it is encoded with (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1), whatever the IOD l
 | `V0302` | `Error` | a character outside the VR's repertoire, such as a lower-case letter in a CS or a space in a UI; for the VRs that use the Specific Character Set, a byte it does not define, an escape sequence to a set (0008,0005) does not declare, or a control character (LT, ST and UT allow TAB, LF, FF and CR) |
 | `V0303` | `Error` | a value not of its VR's grammar: a DA that is no date of the calendar, a TM, DT, DS, IS or AS out of its form or range, a UI component that is empty or has a leading zero (PS3.5 §9.1), a PN of more than three component groups or five components, an AE of spaces alone, a UR with a leading or embedded space, or a `%` not followed by two hexadecimal digits |
 | `V0304` | `Warning` | an ACR-NEMA form: a DA written `YYYY.MM.DD`, a TM `HH:MM:SS`, or NULL padding on a VR other than UI. PS3.5 says these are not compliant; a warning is the validator's policy, since they are common in older objects and read unambiguously. The value is otherwise checked as if it were in the standard's form |
-| `V0305` | `Info` | text under a Specific Character Set the library does not decode, whose characters and length are not checked |
+| `V0305` | `Info` | text under a Specific Character Set the library does not decode, or which may be unread in a data set read in part (and the value is not in the Default Character Repertoire), whose characters and length are not checked |
 
 Each value of a multi-valued element is checked; an element gets one finding per rule, about the
 first value that breaches it. `validate_file` checks the elements of the File Meta Information so

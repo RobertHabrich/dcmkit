@@ -71,6 +71,14 @@ DICOM standard edition: 2026e.
   Padding Value (0028,0120). Such an attribute is now reported when it is absent and the first
   sentence holds (V0101, V0103), and when it is present and neither sentence holds (V0108); where
   the first does not hold, its absence is no longer an unverified condition (V0104) (#567, #575).
+- **validate:** a data set read in part is judged by what was read, without
+  `ValidateOptions::with_stopped_before`: an attribute that may be unread is not reported absent
+  (V0101, V0103), at the top level and in the item reading stopped inside, nor a sequence cut
+  short for having no items or too few (V0102, V0107, V0207), and a condition that depends on what
+  was not read is unknown. The message of V0105 says "is absent or was not read" where it may be
+  so. Text whose Specific Character Set (0008,0005) may be unread is not checked unless it is
+  7-bit, and is reported as V0305, for information. The option stays, for a data set that another
+  library read (#494).
 
 ### Fixed
 - **encoding, parser:** a complete Deflated Explicit VR Little Endian data set with a long run of

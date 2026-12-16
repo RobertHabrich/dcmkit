@@ -73,11 +73,17 @@ pub struct ValidateOptions<'a> {
     /// [`validate_file_with`](crate::validate_file_with) takes it from the Transfer Syntax UID
     /// (0002,0010) of the File Meta Information when it is `None` here.
     pub transfer_syntax: Option<TransferSyntax>,
-    /// The tag the reading of the data set stopped before, as `ReadOptions::stop_before` of
-    /// `dcmkit_parser` stops it, or `None` (the default) when the data set was read whole.
+    /// The tag the reading of the data set stopped before, for a data set that does not say so
+    /// itself, or `None` (the default).
     ///
-    /// The parser stops at the first top-level element whose tag is this tag or greater; the
-    /// items of a sequence read before it are whole. So an attribute at the top level of the data
+    /// The parser marks a data set it read in part, and validation goes by the mark
+    /// ([`Dataset::unread_from`](dcmkit_object::Dataset::unread_from)): this is for one without it,
+    /// such as a header built from what another library read. Where there are both, the lower tag
+    /// counts.
+    ///
+    /// The reading is taken to have stopped as `ReadOptions::stop_before` of `dcmkit_parser` has
+    /// it: at the first top-level element whose tag is this tag or greater, the sequences read
+    /// before it whole. So an attribute at the top level of the data
     /// set at or after this tag is unread, not absent: absent there, it is not reported as absent
     /// whatever its type (no [`Rule::TypeOneAbsent`](crate::Rule::TypeOneAbsent) or
     /// [`Rule::TypeTwoAbsent`](crate::Rule::TypeTwoAbsent)), and a condition that tests it is not
@@ -88,7 +94,8 @@ pub struct ValidateOptions<'a> {
     /// absent, nor does an attribute that would select a VR
     /// ([`Rule::VrNotSelected`](crate::Rule::VrNotSelected)), such as Pixel Representation
     /// (0028,0103) or Float Pixel Data (7FE0,0008), select one where it may be so unread, by its
-    /// value or by its absence. An element the data set does hold at or after this tag is checked as any other.
+    /// value or by its absence. An element the data set does hold at or after this tag is checked
+    /// as any other.
     /// A header read, up to Pixel Data (7FE0,0010), is `with_stopped_before(tags::PIXEL_DATA)`.
     pub stopped_before: Option<Tag>,
 }
@@ -174,8 +181,8 @@ impl<'a> ValidateOptions<'a> {
     }
 
     /// The options with [`stopped_before`](Self::stopped_before) set to `tag`: the data set was
-    /// read up to `tag`, as `ReadOptions::new().with_stop_before(tag)` of `dcmkit_parser` reads
-    /// it, and its top-level attributes at or after `tag` are unread rather than absent.
+    /// read up to `tag`, and its top-level attributes at or after `tag` are unread rather than
+    /// absent. A data set `dcmkit_parser` read so has a mark that says it, and needs no option.
     ///
     /// # Examples
     /// ```
@@ -183,7 +190,7 @@ impl<'a> ValidateOptions<'a> {
     /// use dcmkit_object::DatasetBuilder;
     /// use dcmkit_validate::{ValidateOptions, validate_with};
     ///
-    /// // The header of a CT image, as a read that stopped before Pixel Data (7FE0,0010) gives it.
+    /// // The header of a CT image, read by other means, up to Pixel Data (7FE0,0010).
     /// let header = DatasetBuilder::new()
     ///     .sop_class_uid(uids::CT_IMAGE_STORAGE)
     ///     .sop_instance_uid("1.2.826.0.1.3680043.9.9999.1")

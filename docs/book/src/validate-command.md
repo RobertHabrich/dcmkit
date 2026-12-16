@@ -146,12 +146,11 @@ check the sequence as any other).
 
 `--header-only` reads each file up to Pixel Data (7FE0,0010), its header, as
 `ReadOptions::new().with_stop_before(tags::PIXEL_DATA)` reads it, and validates that header
-without judging Pixel Data (`ValidateOptions::with_stopped_before`, see
-[Validation](validation.md)): a top-level attribute at or after Pixel Data is unread, not reported
-absent, and a condition that tests one is not known, `V0104` or `V0105` for information. Without
-it, a header without Pixel Data is in an image IOD an error, `V0101`, the Image Pixel Module
-making Pixel Data Type 1C, "Required if Pixel Data Provider URL (0028,7FE0) is not present."
-(PS3.3 Table C.7-11a).
+without judging Pixel Data (see [Validation](validation.md)): a top-level attribute at or after
+Pixel Data is unread, not reported absent, and a condition that tests one is not known, `V0104` or
+`V0105` for information. Without `--header-only`, a file that holds a header alone, without Pixel
+Data, is in an image IOD an error, `V0101`, the Image Pixel Module making Pixel Data Type 1C,
+"Required if Pixel Data Provider URL (0028,7FE0) is not present." (PS3.3 Table C.7-11a).
 
 ## Files that cannot be read
 
