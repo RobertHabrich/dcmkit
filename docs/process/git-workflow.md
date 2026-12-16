@@ -87,10 +87,10 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   pool of free runners sometimes has none to give, and the job then fails without running a step
   (#405). It still runs everywhere the others do, and a real failure there is fixed as any red
   run is. A PR touching the fuzz targets also gets a short fuzz run (`hardening.yml`).
-- **Miri** runs monthly, on demand, and after `Cargo.lock` changes on `main`, never on a PR
-  (`.github/workflows/hardening.yml`). For a PR that adds or changes `unsafe` code, the Miri job or
-  the pinned nightly, Claude runs it on the branch (`gh workflow run hardening.yml --ref <branch>`);
-  merge then also waits for it.
+- **Miri** runs monthly, on demand, after `Cargo.lock` changes on `main`, and on a PR that changes
+  a Rust file holding `unsafe` code or the pinned nightly (`.github/workflows/hardening.yml`). For a
+  PR that changes the Miri jobs otherwise, Claude runs them on the branch (`gh workflow run
+  hardening.yml --ref <branch>`). For all these PRs, merge also waits for Miri.
 - A **new edition of the standard** is looked for monthly and on demand
   (`.github/workflows/edition.yml`), which opens the issue "Bump the standard to <edition>"
   ([ADR 0004](../decisions/0004-standard-editions.md)).

@@ -57,7 +57,8 @@ starts from, `<branch>` the issue's branch name `<type>/<issue>-<slug>`.
    - push from the worktree: `git push -u origin HEAD:refs/heads/<branch>`;
    - open the PR with the **summary** (below) as its body:
      `gh pr create --head <branch> --base main --body-file …` (`Closes #NN`);
-   - start the Miri job on the branch for a change that adds or changes `unsafe` code
+   - start the Miri jobs on the branch for a change to them that the PR does not run them for
+     itself, as it does for `unsafe` code and the pinned nightly
      ([git workflow](../../docs/process/git-workflow.md));
    - switch Auto-fix on, arm GitHub's auto-merge (`gh pr merge <n> --rebase --auto`), file the
      follow-ups as issues, and send the summary in chat.
@@ -114,8 +115,8 @@ the PR's body, so the record of how the change was made and reviewed stays on Gi
 6. **Review**: implemented by the `implementer` agent and reviewed by the `reviewer` agent; the
    rounds, the findings fixed, and the findings dropped and why.
 7. **Verification**: the gate, and what neither it nor the PR's CI covers (the steps
-   `cargo xtask check` skipped locally, such as DCMTK parity, run in CI; Miri and the long fuzz
-   run do not run on a PR).
+   `cargo xtask check` skipped locally, such as DCMTK parity, run in CI; the long fuzz run does
+   not run on a PR, and Miri only for a change to `unsafe` code or the pinned nightly).
 8. **Follow-ups**: the issues filed.
 9. **Next**: the next ready issue. The next task starts only when the owner asks for it.
 

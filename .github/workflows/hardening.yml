@@ -6,13 +6,23 @@
 # today it mostly guards dependencies, std, and the test allocator — and stays in place for the
 # first `unsafe` the library takes on.
 #
-# Miri is slow, 15 to 25 minutes a run, so it never runs on a PR (#109). It runs monthly, on
-# demand, and after a push to `main` that changes Cargo.lock, since what it mostly guards is the
-# dependencies. A PR that adds or changes `unsafe` code, the Miri job or the nightly runs it on
-# its branch before merge: `gh workflow run hardening.yml --ref <branch>`. Property tests run with
-# few cases under it, and a test that works on megabytes of data sizes it down under `cfg!(miri)`
-# (one 40 MiB inflate took 84 minutes), keeping what it proves: a buffer that must grow, values
-# far larger than an allocation bound.
+# Miri is slow (how slow: see a run), so it does not run on every PR (#109). It runs monthly, on
+# demand, after a push to `main` that changes Cargo.lock (what it mostly guards is the
+# dependencies), and on a PR that changes a Rust file holding `unsafe` code, before or after, or
+# that changes NIGHTLY_TOOLCHAIN. A PR that changes the Miri jobs otherwise runs them on its
+# branch before merge: `gh workflow run hardening.yml --ref <branch>`. `unsafe` code that these
+# jobs do not run (validate's integration tests but `miri_smoke`, tools/, xtask,
+# dcmkit-test-support, dcmkit-edit-oracle) starts them on a PR too, but is not interpreted.
+#
+# The tests are split over six jobs (`cargo miri nextest --partition`, #215), the doc tests, which
+# nextest does not run, are a seventh. Of dcmkit-validate's integration tests only `miri_smoke`
+# runs: validating a data set takes many minutes under Miri, so the whole suite would take hours.
+# The crate has no `unsafe` and depends directly on workspace crates only; the third-party code
+# under them is what their own tests reach, which run in full, as do validate's unit tests (but
+# for three that scan the static tables). A new integration test of validate is left out without
+# a change here. Property tests run with few cases under Miri, and a test that works on megabytes
+# of data sizes it down under `cfg!(miri)` (one 40 MiB inflate took 84 minutes), keeping what it
+# proves: a buffer that must grow, values far larger than an allocation bound.
 #
 # The fuzz job runs each cargo-fuzz target (fuzz/README.md) in parallel, `read_file` seeded with
 # the committed seeds and the conformance corpus: nightly and on demand for 5 minutes each, and as
@@ -31,10 +41,11 @@ on:
     - cron: "17 3 * * *" # nightly, 03:17 UTC: fuzz
     - cron: "47 3 1 * *" # the 1st of each month, 03:47 UTC: Miri
   workflow_dispatch:
-  pull_request: # fuzz
+  pull_request: # fuzz and Miri, as the `changes` job decides
     paths:
       - .github/workflows/hardening.yml
       - fuzz/**
+      - "**/*.rs"
   push: # Miri
     branches: [main]
     paths:
@@ -62,32 +73,103 @@ env:
   MIRIFLAGS: -Zmiri-disable-isolation
 
 jobs:
-  miri:
-    name: miri
-    if: >-
-      github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
-      github.event.schedule == '47 3 1 * *'
+  # What a PR changed, so that its run holds only the jobs that change calls for.
+  changes:
+    name: changes
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 5
+    outputs:
+      fuzz: ${{ steps.diff.outputs.fuzz }}
+      miri: ${{ steps.diff.outputs.miri }}
+    steps:
+      # The merge commit of the PR and its first parent, the base: their difference is the PR's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Compare with the base
+        id: diff
+        run: |
+          # Fails the step, rather than finding no change, if HEAD is not the merge commit.
+          git rev-parse -q --verify HEAD^2 >/dev/null
+          # `-z`: without it git quotes a name that is not ASCII, which then matches nothing.
+          fuzz=false
+          if git diff -z --name-only HEAD^1 HEAD | tr '\0' '\n' |
+              grep -qE '^(fuzz/|\.github/workflows/hardening\.yml$)'; then
+            fuzz=true
+          fi
+          miri=false
+          if git diff HEAD^1 HEAD -- .github/workflows/hardening.yml |
+              grep -qE '^[+-][[:space:]]*NIGHTLY_TOOLCHAIN:'; then
+            miri=true
+          fi
+          # A changed Rust file that holds `unsafe` code before or after the change: that also
+          # catches a change inside an unsafe block, away from the word. Comment lines do not
+          # count, nor does `unsafe_code` (`-w` takes `_` as part of a word).
+          while IFS= read -r -d '' file; do
+            for rev in HEAD^1 HEAD; do
+              if git show "$rev:$file" 2>/dev/null |
+                  grep -v '^[[:space:]]*//' | grep -qw unsafe; then
+                echo "unsafe code: $rev:$file"
+                miri=true
+              fi
+            done
+          done < <(git diff -z --name-only --no-renames HEAD^1 HEAD -- '*.rs')
+          echo "fuzz=$fuzz" | tee -a "$GITHUB_OUTPUT"
+          echo "miri=$miri" | tee -a "$GITHUB_OUTPUT"
+
+  miri:
+    name: miri (${{ matrix.leg }})
+    needs: changes
+    # `changes` is skipped on every event but a PR, which `!cancelled()` lets this job pass.
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
+      github.event.schedule == '47 3 1 * *' || needs.changes.outputs.miri == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The partitions of the tests, of `PARTITIONS`, and the doc tests.
+        leg: [1, 2, 3, 4, 5, 6, doc]
+    env:
+      PARTITIONS: 6
+      MIRI_PACKAGES: >-
+        -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object -p dcmkit-parser
+        -p dcmkit-iod -p dcmkit-validate -p dcmkit-deid -p dcmkit-net -p dcmkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned nightly + Miri
         run: |
           rustup toolchain install "$NIGHTLY_TOOLCHAIN" --profile minimal --component miri,rust-src
           cargo "+$NIGHTLY_TOOLCHAIN" miri setup
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        if: matrix.leg != 'doc'
+        with:
+          tool: cargo-nextest@0.9.152
+      # The partitions build the same, the doc tests something else.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: miri-${{ env.NIGHTLY_TOOLCHAIN }}
-      - name: Miri over the library crates
-        run: >-
-          cargo "+$NIGHTLY_TOOLCHAIN" miri test
-          -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object -p dcmkit-parser -p dcmkit-iod -p dcmkit-validate -p dcmkit-deid -p dcmkit-net -p dcmkit
+          key: miri-${{ env.NIGHTLY_TOOLCHAIN }}${{ matrix.leg == 'doc' && '-doc' || '' }}
+      - name: Miri over the tests of the library crates
+        if: matrix.leg != 'doc'
+        run: |
+          # Of dcmkit-validate's integration tests, only the smoke test (see the header).
+          cargo "+$NIGHTLY_TOOLCHAIN" miri nextest run $MIRI_PACKAGES \
+            -E 'not (package(dcmkit-validate) and kind(test)) or binary(miri_smoke)' \
+            --partition "count:${{ matrix.leg }}/$PARTITIONS" --no-fail-fast
+      - name: Miri over the doc tests of the library crates
+        if: matrix.leg == 'doc'
+        run: cargo "+$NIGHTLY_TOOLCHAIN" miri test --doc $MIRI_PACKAGES --no-fail-fast
 
   fuzz:
     name: fuzz (${{ matrix.target }})
+    needs: changes
     if: >-
-      github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' ||
-      github.event.schedule == '17 3 * * *'
+      !cancelled() &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 3 * * *' ||
+      needs.changes.outputs.fuzz == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
