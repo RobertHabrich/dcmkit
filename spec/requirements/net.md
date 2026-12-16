@@ -25,7 +25,7 @@
 - statement: The library shall encode and decode the command sets of C-ECHO, C-STORE, C-FIND, C-GET, and C-MOVE requests and responses, and of the C-CANCEL requests of C-FIND, C-GET, and C-MOVE, in Implicit VR Little Endian with Command Group Length, Command Data Set Type, Message ID / Message ID Being Responded To, Status, and the service-specific fields of each message.
 
 ## REQ-NET-0005 — PDV fragmentation and reassembly
-- status: draft
+- status: implemented
 - milestone: 0.4
 - reference: PS3.8 §9.3.5.1, Annex E.1 (encapsulation rules), Annex E.2 (Message Control Header); PS3.7 §6.3
 - statement: The library shall fragment command sets and data sets into Presentation Data Values that respect the peer's negotiated Maximum Length, setting the command/data and last-fragment bits of the Message Control Header, and shall reassemble received PDVs into complete messages. Fragments of different messages shall not be interleaved: the library shall never send them so, and shall abort an association on which it receives them so, as a protocol error.

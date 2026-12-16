@@ -59,6 +59,11 @@ DICOM standard edition: 2026e.
   to send it. `Status` keeps any code and tells its class. A command without a type, such as those
   of DIMSE-N, is kept as a `CommandSet`, whose `refusal` is the response to it and to a request
   with a faulty field. Malformed UIDs and error comments are kept as received (#556).
+- **net:** messages as fragments in P-DATA-TF PDUs (PS3.8 Annex E) in `dcmkit::net::pdv`.
+  `Fragmenter` writes a command set and its data set as PDUs within the Maximum Length of the peer,
+  and `Reassembler` gives both back from the PDUs received, the data set in pieces as they come. A
+  sequence the standard forbids, such as fragments of two messages interleaved, is a typed error
+  that names the reason of the abort (#557).
 
 ### Changed
 - **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows
