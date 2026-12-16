@@ -53,7 +53,10 @@ fn overlay_data_matches_the_even_groups_6000_to_601e_alone() {
     assert!(!data.matches(Tag::new(0x6002, 0x3001)), "another element");
 }
 
+// Not under Miri, where this one test took 49 minutes: it scans the static tables of every IOD in
+// safe code. The two tests above run the same lookup and matching there.
 #[test]
+#[cfg_attr(miri, ignore)]
 fn every_repeating_attribute_of_the_modules_matches_its_other_groups() {
     // Covers: REQ-VAL-0001
     let mut repeating = 0;
