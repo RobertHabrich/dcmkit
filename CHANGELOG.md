@@ -46,6 +46,11 @@ DICOM standard edition: 2026e.
   file, decoding JSON, or building a data set take time quadratic in the size of the input. The
   value is interpreted when it is stored, not again for every sequence; a 550 KB file made for it
   took half a minute to read (#138).
+- **tools:** `dcmkit` ends quietly when its stdout is closed, as in `dcmkit dump x.dcm | head`,
+  instead of panicking with exit status 101: no message, and the exit status the work gives, so
+  `dcmkit validate` still exits 1 for an error finding or an unreadable file, and keeps validating
+  the remaining files. Any other write error on stdout, such as a full disk, is reported as
+  `dcmkit <command>: cannot write to stdout: <error>` with exit status 1 (#310).
 
 ## [0.3.0] - 2026-12-15
 

@@ -61,6 +61,10 @@
 //! A file that cannot be read is reported, on stderr as `<path>: error: <message>` with the text
 //! format and as its `error` entry with JSON, and the remaining files are validated still.
 //!
+//! Output goes through [`crate::out`]. When stdout is closed, as in `dcmkit validate x.dcm |
+//! head`, nothing more is printed, but the remaining files are still read and validated, and the
+//! exit status is the one the files give.
+//!
 //! Exit status: 0 when every file was read and no finding is an error (warnings and info do not
 //! count), 1 when a finding of a file is an error or a file could not be read, 2 for a usage
 //! error or a private dictionary that cannot be read.
@@ -72,6 +76,8 @@ use std::process::ExitCode;
 use dcmkit_dictionary::{DicPrivateDictionary, tags};
 use dcmkit_parser::ReadOptions;
 use dcmkit_validate::{Report, Severity, ValidateOptions};
+
+use crate::out::Stdout;
 
 const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N]
                       [--private-dictionary FILE]... [--no-in-band-private-dictionary]
@@ -354,8 +360,13 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args = match parse_args(args) {
         Ok(args) => args,
         Err((0, message)) => {
-            println!("{message}");
-            return ExitCode::SUCCESS;
+            let mut stdout = Stdout::new("dcmkit validate");
+            stdout.write(&format!("{message}\n"));
+            return if stdout.failed() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
         }
         Err((status, message)) => {
             eprintln!("{message}");
@@ -374,13 +385,14 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         None => args.options,
     };
 
+    let mut stdout = Stdout::new("dcmkit validate");
     let mut failed = false;
     // Whether a report was printed as text, which the next one is separated from.
     let mut printed = false;
     // The JSON array is written as the files are done, an entry at a time, so that memory holds
     // one report at most.
     if args.format == Format::Json {
-        print!("[");
+        stdout.write("[");
     }
     for (index, path) in args.paths.iter().enumerate() {
         let shown = path.to_string_lossy();
@@ -399,7 +411,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
                     write_text(&mut text, &shown, &report);
                     printed = true;
                     // One write per file, so that stdout gets it whole.
-                    print!("{text}");
+                    stdout.write(&text);
                 }
                 Err(message) => eprintln!("{shown}: error: {message}"),
             },
@@ -422,14 +434,15 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
                 }
                 json.push('}');
                 // One write per entry, so that stdout gets it whole.
-                print!("{json}");
+                stdout.write(&json);
             }
         }
     }
     if args.format == Format::Json {
-        println!("]");
+        stdout.write("]\n");
     }
-    if failed {
+    // A closed stdout does not change the status: the files were validated all the same.
+    if failed || stdout.failed() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

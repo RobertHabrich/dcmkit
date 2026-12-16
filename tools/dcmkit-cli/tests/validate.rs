@@ -7,7 +7,7 @@
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
@@ -883,4 +883,87 @@ fn a_files_own_private_definitions_are_read_unless_turned_off() {
         "{stdout}"
     );
     assert!(!stdout.contains("V0206"), "{stdout}");
+}
+
+/// Runs `dcmkit validate` on `args` with stdout piped and the read end dropped at once. The
+/// output of the tests below is larger than a pipe holds (checked by
+/// `validate_output_fills_a_pipe`), so the child writes to a pipe nobody reads.
+fn validate_with_closed_stdout(args: &[&OsStr]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+        .arg("validate")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawns dcmkit validate");
+    drop(child.stdout.take());
+    child.wait_with_output().expect("waits for dcmkit validate")
+}
+
+/// `count` times `path`, as arguments (the same file validated again and again).
+fn repeated(path: &std::path::Path, count: usize) -> Vec<&OsStr> {
+    vec![path.as_os_str(); count]
+}
+
+#[test]
+fn validate_output_fills_a_pipe() {
+    for (name, dataset) in [
+        ("dcmkit-validate-cli-pipe-ok.dcm", valid_pdf()),
+        ("dcmkit-validate-cli-pipe-bad.dcm", bare_ct()),
+    ] {
+        let path = part10(name, dataset);
+        let output = validate(&repeated(&path, 200));
+        assert!(output.stdout.len() > 128 * 1024, "{}", output.stdout.len());
+    }
+}
+
+#[test]
+fn a_closed_stdout_leaves_the_status_of_a_clean_run_at_0_without_a_word() {
+    // Covers: REQ-TOOL-0004
+    let path = part10("dcmkit-validate-cli-closed-ok.dcm", valid_pdf());
+    for format in ["text", "json"] {
+        let mut args = vec![OsStr::new("--format"), OsStr::new(format)];
+        args.extend(repeated(&path, 200));
+        let output = validate_with_closed_stdout(&args);
+        assert_eq!(output.status.code(), Some(0), "{format}: {output:?}");
+        assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    }
+}
+
+#[test]
+fn a_closed_stdout_does_not_hide_an_error_finding() {
+    // Covers: REQ-TOOL-0004
+    let path = part10("dcmkit-validate-cli-closed-bad.dcm", bare_ct());
+    for format in ["text", "json"] {
+        let mut args = vec![OsStr::new("--format"), OsStr::new(format)];
+        args.extend(repeated(&path, 200));
+        let output = validate_with_closed_stdout(&args);
+        assert_eq!(output.status.code(), Some(1), "{format}: {output:?}");
+        assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    }
+}
+
+#[test]
+fn a_closed_stdout_does_not_hide_an_unreadable_file() {
+    // Covers: REQ-TOOL-0004
+    let good = part10("dcmkit-validate-cli-closed-good.dcm", valid_pdf());
+    let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-gone.dcm");
+    for format in ["text", "json"] {
+        let mut args = vec![OsStr::new("--format"), OsStr::new(format)];
+        args.extend(repeated(&good, 100));
+        // Last, so it is read after the pipe has closed: the files after the closed pipe are
+        // validated still.
+        args.push(missing.as_os_str());
+        let output = validate_with_closed_stdout(&args);
+        assert_eq!(output.status.code(), Some(1), "{format}: {output:?}");
+        let stderr = text(&output.stderr);
+        if format == "text" {
+            // The diagnostic stays on stderr as before.
+            assert!(
+                stderr.contains("dcmkit-validate-cli-gone.dcm: error: cannot read"),
+                "{stderr}"
+            );
+        }
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
 }
