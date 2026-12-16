@@ -237,22 +237,23 @@ pub enum Rule {
     /// §7.4.5). A Type 2 or 2C row there allows the empty sequence, and a Type 1 or 1C row makes
     /// it a [`Rule::TypeOneEmpty`]: the strictest finding wins.
     TypeThreeEmptySequence = 107,
-    /// A Type 1C or 2C attribute is present where its condition does not hold: "When the
-    /// specified conditions are not met, Type 1C Data Elements shall not be included in the Data
-    /// Set unless it is specified that they may be present otherwise" (PS3.5 §7.4.2; §7.4.4 says
-    /// the same of Type 2C). Reported only where the condition is of a form the validator reads,
-    /// evaluates to false, and does not say the attribute "May be present otherwise"; a
-    /// condition that states no ban, "Either one or both of … are required" or "May be present
-    /// if …", never is, and one not known is no finding, nor one that tests the value of an
-    /// attribute present without a value, which is unknown (PS3.5 §7.4.3). Where several rows of
-    /// the IOD's modules describe the attribute at its level, it is reported only when each of
-    /// them forbids it: a Type 1, 2 or 3 row, or a conditional one whose condition holds, is not
-    /// known or allows it otherwise, allows it. At the top level of the data set, that is every
-    /// module of the IOD that lists the attribute at its top level, present or not. A Type 1C
-    /// attribute so forbidden is reported as this, not as [`Rule::TypeOneEmpty`], when it is
-    /// also empty. Also, in the [File Meta Information](Part::FileMeta), Private Information
-    /// (0002,0102) present without Private Information Creator UID (0002,0100) (PS3.10 Table
-    /// 7.1-1), with the clause `PS3.10 §7.1`.
+    /// A Type 1C or 2C attribute is present where its condition does not hold: "When the specified
+    /// conditions are not met, Type 1C Data Elements shall not be included in the Data Set unless
+    /// it is specified that they may be present otherwise" (PS3.5 §7.4.2; §7.4.4 says the same of
+    /// Type 2C). Reported only where the condition is of a form the validator reads, evaluates to
+    /// false, and does not say the attribute "May be present otherwise"; one that says where else
+    /// it may be present, "Required if …. May be present if …", is reported only where that is
+    /// known to be false too; a condition that states no ban, "Either one or both of … are
+    /// required" or "May be present if …", never is, and one not known is no finding, nor one that
+    /// tests the value of an attribute present without a value, which is unknown (PS3.5 §7.4.3).
+    /// Where several rows of the IOD's modules describe the attribute at its level, it is reported
+    /// only when each of them forbids it: a Type 1, 2 or 3 row, or a conditional one whose
+    /// condition holds, is not known or allows it otherwise, allows it. At the top level of the
+    /// data set, that is every module of the IOD that lists the attribute at its top level, present
+    /// or not. A Type 1C attribute so forbidden is reported as this, not as [`Rule::TypeOneEmpty`],
+    /// when it is also empty. Also, in the [File Meta Information](Part::FileMeta), Private
+    /// Information (0002,0102) present without Private Information Creator UID (0002,0100) (PS3.10
+    /// Table 7.1-1), with the clause `PS3.10 §7.1`.
     PresentConditionFalse = 108,
     /// A data element of group 0002 is at the top level of the data set: "Data Elements with a
     /// group of 0002 shall not be used in Data Sets other than within the File Meta

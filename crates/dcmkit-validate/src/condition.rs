@@ -85,10 +85,32 @@
 //! otherwise.", "May also be present otherwise.", "Shall not be present otherwise." or "It shall
 //! not be present otherwise.", or by ", may be present otherwise" or "; may be present
 //! otherwise"; and by sentences that refer elsewhere, each starting "See " ("See Section
-//! C.8.8.25.8."), which are informative. The final period may be missing, as in the module
+//! C.8.8.25.8."), which are informative. In the place of the first of these may be a sentence that
+//! says where what the condition is about may be present besides, `May be present if <clauses>.`
+//! ([A second condition](#a-second-condition)). The final period may be missing, as in the module
 //! conditions of the IOD tables. Anything else, such as another sentence, a name that is not the
 //! tag's, or a value that is no code, makes the text unknown, or, in a clause the text may be
 //! read without, that clause ([Clauses not read](#clauses-not-read)).
+//!
+//! # A second condition
+//! "Required if X. May be present if Y.", Y being clauses as X is, has two conditions: X is the
+//! condition, evaluated as if its sentence stood alone, and Y says where the attribute may be
+//! present although X does not hold, which so forbids it only where Y does not hold either
+//! ([Presence where a condition does not hold](#presence-where-a-condition-does-not-hold)): Plan
+//! Overview Sequence (300C,0116), `Required if Dose Summation Type (3004,000A) is PLAN_OVERVIEW.
+//! May be present if Dose Summation Type (3004,000A) is PLAN, MULTI_PLAN or RECORD.` (PS3.3 Table
+//! C.8-39). Also read are "May be present, if" (3D Line Coordinates (0068,65D0), Table
+//! C.29.1.5-3), "May also be present if" (Window Center (0028,1050), Table C.8-70), and a first
+//! sentence without its period (Diffusion Gradient Direction Sequence (0018,9076), Table C.8-96).
+//!
+//! Where Y is no clauses read, it is unknown, and X is evaluated all the same: whether the
+//! attribute may be present is then not known, so that it is never forbidden. Where X is not
+//! read, the whole is not. Nor is it where Y is more than one sentence, or has a word that states
+//! a requirement ("shall", "must", "required"), which X alone would be read without.
+//!
+//! The sentences that say "otherwise" and a condition at once, "Otherwise may be present if …",
+//! "May be present otherwise if …", "May be present otherwise only if …" and "May be present
+//! otherwise unless …", are not read, nor are the texts that have them.
 //!
 //! # Clauses
 //! A joint between clauses is where one of the words that join them is followed by a subject,
@@ -428,6 +450,11 @@
 //!   attribute shall not be there;
 //! - a text that says it "May be present otherwise" ([The forms read](#the-forms-read)) never
 //!   forbids it, whatever the clauses give;
+//! - a text with a [second condition](#a-second-condition), "Required if X. May be present if Y.",
+//!   forbids it where X and Y are both false, and not where either is true; otherwise it is
+//!   unknown. A Plan Overview Sequence is so forbidden with a Dose Summation Type of BEAM; Block
+//!   Transmission (300A,0102), "Required if Material ID (300A,00E1) is zero length. May be
+//!   present if Material ID (300A,00E1) is non-zero length." (Table C.8-50), never is;
 //! - of the [conditions of other words](#conditions-of-other-words), "Either one or both of …
 //!   are required" allows both, so forbids none; "May be present if …" states no requirement,
 //!   so no ban; "Mutually exclusive with `<Name> (gggg,eeee)`" forbids it where the other is
@@ -450,7 +477,8 @@
 //!   Inversion Time (0018,0082), "Required if Scanning Sequence (0018,0020) has Values of IR.",
 //!   with a Scanning Sequence of SE alone, PS3.5 §7.4.4's own example.
 //!
-//! The condition is evaluated as for a requirement, but for one thing ([`Context::forbidding`]):
+//! The condition, the second as the first, is evaluated as for a requirement, but for one thing
+//! ([`Context::forbidding`]):
 //! a test of the values of an attribute present without a value (zero length; a sequence of no
 //! items) gives unknown, not false. A Type 2 attribute of zero length has a value that "is
 //! unknown" (PS3.5 §7.4.3), and a Type 1 one left empty a value that is missing: either may be
@@ -627,6 +655,16 @@ const OTHERWISE: &[(&str, bool)] = &[
     ("; may be present otherwise", true),
     (" Shall not be present otherwise.", false),
     (" It shall not be present otherwise.", false),
+];
+
+/// How the sentence starts, after the one of the condition, that says where what it is about may
+/// be present although the condition does not hold ([A second
+/// condition](self#a-second-condition)), in the spellings of the tables. The words after it are
+/// clauses.
+const MAY_BE_PRESENT_IF: &[&str] = &[
+    " May be present if ",
+    " May be present, if ",
+    " May also be present if ",
 ];
 
 /// The words that join clauses, longest first where one starts another: the kind of joint, and
@@ -1157,10 +1195,20 @@ impl<'x, 'a> Context<'x, 'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Condition<'c> {
     expression: Expression<'c>,
-    /// Whether the text says that what the condition is about may be present when it does not
-    /// hold ("May be present otherwise."): a conditional attribute or macro that is there is then
-    /// no breach, whatever the condition gives.
-    pub(crate) may_be_present_otherwise: bool,
+    /// What the text says of the presence of what the condition is about when it does not hold.
+    otherwise: Otherwise<'c>,
+}
+
+/// What a condition's text says of the presence of the attribute, macro or module it is about
+/// when it does not hold ([A second condition](self#a-second-condition)).
+#[derive(Debug, Clone, PartialEq)]
+enum Otherwise<'c> {
+    /// Nothing, or "Shall not be present otherwise.".
+    NotPresent,
+    /// "May be present otherwise.".
+    MayBePresent,
+    /// "May be present if …": it may be where the expression holds.
+    MayBePresentIf(Expression<'c>),
 }
 
 /// What a [`Condition`] tests.
@@ -1352,14 +1400,30 @@ impl Condition<'_> {
         self.expression.evaluate(context)
     }
 
+    /// Whether the text says that what the condition is about may be present in `context` when
+    /// the condition does not hold: true for "May be present otherwise.", false for a text that
+    /// does not say so, and for "May be present if …" what its words give, evaluated as for a ban
+    /// ([`Context::forbidding`]) as false is the ground of one.
+    pub(crate) fn may_be_present_otherwise(&self, context: &Context<'_, '_>) -> Truth {
+        match &self.otherwise {
+            Otherwise::NotPresent => Truth::False,
+            Otherwise::MayBePresent => Truth::True,
+            Otherwise::MayBePresentIf(expression) => expression.evaluate(&Context {
+                forbidding: true,
+                ..*context
+            }),
+        }
+    }
+
     /// Whether the condition, of a Type 1C or 2C attribute that is present in `context.here`
     /// ([`Context::row`]), forbids it there: true where the condition does not hold and the text
     /// does not say it may be present otherwise, which "shall not be included in the Data Set"
     /// (PS3.5 §7.4.2, §7.4.4); false where it holds, may be present otherwise, or states no ban;
-    /// unknown where the condition is ([Presence where a condition does not
+    /// unknown where that is ([Presence where a condition does not
     /// hold](self#presence-where-a-condition-does-not-hold)).
     pub(crate) fn forbids_presence(&self, context: &Context<'_, '_>) -> Truth {
-        if self.may_be_present_otherwise {
+        let allowed = self.may_be_present_otherwise(context);
+        if allowed == Truth::True {
             return Truth::False;
         }
         // The first item of a control point condition, as the condition tells it: the first of
@@ -1384,7 +1448,7 @@ impl Condition<'_> {
             forbidding: true,
             ..*context
         };
-        let forbids = !self.expression.evaluate(&forbidding);
+        let forbids = (!self.expression.evaluate(&forbidding)).and(!allowed);
         // A subsequent item of a sequence whose first item does not state the attribute: what
         // the beam starts with is not known, nor so whether it changes.
         match (forbids, tag, context.item) {
@@ -1955,25 +2019,25 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
                     },
                     Test::Absent,
                 ),
-                may_be_present_otherwise: false,
+                otherwise: Otherwise::NotPresent,
             });
         }
         NOT_STOW_RS_METADATA => {
             return Some(Condition {
                 expression: Expression::Always,
-                may_be_present_otherwise: true,
+                otherwise: Otherwise::MayBePresent,
             });
         }
         REFERENCES_INSTANCE | REFERENCES_NO_INSTANCE => {
             return Some(Condition {
                 expression: Expression::ReferencesInstance,
-                may_be_present_otherwise: false,
+                otherwise: Otherwise::NotPresent,
             });
         }
         REFERENCES_RELATED_INSTANCE => {
             return Some(Condition {
                 expression: Expression::ReferencesRelatedInstance,
-                may_be_present_otherwise: false,
+                otherwise: Otherwise::NotPresent,
             });
         }
         _ => {}
@@ -1984,29 +2048,59 @@ pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
     {
         return Some(Condition {
             expression: Expression::DeviceControlPoint(tag, sequence),
-            may_be_present_otherwise: false,
+            otherwise: Otherwise::NotPresent,
         });
     }
     let text = without_references(condition);
-    let (sentence, may_be_present_otherwise) = OTHERWISE
+    let (sentence, otherwise) = if let Some((sentence, may)) = OTHERWISE
         .iter()
-        .find_map(|&(tail, may)| text.strip_suffix(tail).map(|rest| (rest, may)))
-        .unwrap_or((text, false));
-    let sentence = sentence.strip_suffix('.').unwrap_or(sentence).trim_end();
-    if sentence.contains(". ") || sentence.ends_with('.') {
+        .find_map(|&(tail, may)| Some((text.strip_suffix(tail)?, may)))
+    {
+        let otherwise = if may {
+            Otherwise::MayBePresent
+        } else {
+            Otherwise::NotPresent
+        };
+        (sentence, otherwise)
+    } else if let Some((sentence, words)) = MAY_BE_PRESENT_IF
+        .iter()
+        .find_map(|lead| text.split_once(lead))
+    {
+        (
+            sentence,
+            Otherwise::MayBePresentIf(second_condition(words)?),
+        )
+    } else {
+        (text, Otherwise::NotPresent)
+    };
+    let sentence = one_sentence(sentence)?;
+    let expression = if let Some(found) = by_item(sentence).or_else(|| other_words(sentence)) {
+        found
+    } else {
+        expression(LEADS.iter().find_map(|lead| sentence.strip_prefix(lead))?)?
+    };
+    Some(Condition {
+        expression,
+        otherwise,
+    })
+}
+
+/// `text` without its final period, if it is one sentence.
+fn one_sentence(text: &str) -> Option<&str> {
+    let sentence = text.strip_suffix('.').unwrap_or(text).trim_end();
+    (!sentence.contains(". ") && !sentence.ends_with('.')).then_some(sentence)
+}
+
+/// What `words`, those after "May be present if" ([`MAY_BE_PRESENT_IF`]) to the end of the text,
+/// test: [`Expression::Unread`] where they are no clauses read, which leaves the condition itself
+/// as it reads. `None`, the whole text then not read, where they are more than one sentence or
+/// state a requirement ([`states_requirement`]), which the condition would be read without.
+fn second_condition(words: &str) -> Option<Expression<'_>> {
+    let words = one_sentence(words)?;
+    if words.is_empty() || states_requirement(words) {
         return None;
     }
-    if let Some(expression) = by_item(sentence).or_else(|| other_words(sentence)) {
-        return Some(Condition {
-            expression,
-            may_be_present_otherwise,
-        });
-    }
-    let clauses = LEADS.iter().find_map(|lead| sentence.strip_prefix(lead))?;
-    Some(Condition {
-        expression: expression(clauses)?,
-        may_be_present_otherwise,
-    })
+    Some(expression(words).unwrap_or(Expression::Unread))
 }
 
 /// The condition `sentence` is where it is by the place of the item among those of its sequence
@@ -3741,8 +3835,8 @@ mod tests {
             ),
             Truth::True
         );
-        assert!(read(absent).is_some_and(|c| c.may_be_present_otherwise));
-        assert!(read(present).is_some_and(|c| !c.may_be_present_otherwise));
+        assert!(read(absent).is_some_and(|c| c.otherwise == Otherwise::MayBePresent));
+        assert!(read(present).is_some_and(|c| c.otherwise == Otherwise::NotPresent));
     }
 
     #[test]
@@ -3942,7 +4036,7 @@ mod tests {
             (tags::SCANNING_SEQUENCE, Vr::Cs, b"EP"),
         ]);
         assert_eq!(evaluate(two, &mr), Truth::False);
-        assert!(read(two).is_some_and(|c| c.may_be_present_otherwise));
+        assert!(read(two).is_some_and(|c| c.otherwise == Otherwise::MayBePresent));
     }
 
     #[test]
@@ -4254,7 +4348,7 @@ mod tests {
         let species = "Required if the Patient is a non-human organism and if Patient Species \
                        Code Sequence (0010,2202) is not present. May be present otherwise.";
         let read_species = read(species).expect("read with a clause not read");
-        assert!(read_species.may_be_present_otherwise);
+        assert_eq!(read_species.otherwise, Otherwise::MayBePresent);
         assert_eq!(
             read_species.expression,
             Expression::All(vec![
@@ -4880,7 +4974,7 @@ mod tests {
             Truth::True,
             "a UID that starts with it"
         );
-        assert!(read(&condition).is_some_and(|c| c.may_be_present_otherwise));
+        assert!(read(&condition).is_some_and(|c| c.otherwise == Otherwise::MayBePresent));
         // A list of UIDs with their names.
         let either = format!(
             "Required if SOP Class UID (0008,0016) equals \"{mr}\" (Legacy Converted MR Image \
@@ -5017,13 +5111,20 @@ mod tests {
             assert_eq!(evaluate(condition, &numeric(b"0 ")), Truth::False);
             assert_eq!(evaluate(condition, &Dataset::new()), Truth::Unknown);
         }
-        // Not read: a second sentence that says when it may be present otherwise (Block
-        // Transmission (300A,0102), PS3.3 Table C.8-50).
+        // With a second sentence that says when it may be present besides (Block Transmission
+        // (300A,0102), PS3.3 Table C.8-50): required where the first holds, and never forbidden,
+        // as Material ID has a value or has none.
         let sentence = "Required if Material ID (300A,00E1) is zero length. May be present if \
                         Material ID (300A,00E1) is non-zero length. See Section C.8.8.14.4 and \
                         Section C.8.8.14.11.";
         assert!(table_conditions().contains(&("attribute", sentence)));
-        assert_eq!(read(sentence), None);
+        let material = |value: &[u8]| dataset(&[(tags::MATERIAL_ID, Vr::Sh, value)]);
+        for (value, required) in [(&b""[..], Truth::True), (b"Lead", Truth::False)] {
+            assert_eq!(evaluate(sentence, &material(value)), required);
+            assert_eq!(forbids_here(sentence, &material(value)), Truth::False);
+        }
+        assert_eq!(evaluate(sentence, &Dataset::new()), Truth::Unknown);
+        assert_eq!(forbids_here(sentence, &Dataset::new()), Truth::Unknown);
     }
 
     #[test]
@@ -5772,28 +5873,28 @@ mod tests {
         }
     }
 
+    /// Whether `expression` has a clause not read.
+    fn partial(expression: &Expression<'_>) -> bool {
+        match expression {
+            Expression::Unread | Expression::FirstOrChange { change: None, .. } => true,
+            Expression::All(all) | Expression::Any(all) => all.iter().any(partial),
+            Expression::Always
+            | Expression::Never
+            | Expression::OneOrBoth(_)
+            | Expression::ExclusiveWith(_)
+            | Expression::ReferencesInstance
+            | Expression::ReferencesRelatedInstance
+            | Expression::DeviceControlPoint(..)
+            | Expression::FirstOrChange {
+                change: Some(_), ..
+            }
+            | Expression::Clause(..)
+            | Expression::Item(..) => false,
+        }
+    }
+
     /// The form `condition` is read as, for [`the_conditions_read_are_counted`].
     fn form(condition: &str) -> &'static str {
-        /// Whether `expression` has a clause not read.
-        fn partial(expression: &Expression<'_>) -> bool {
-            match expression {
-                Expression::Unread | Expression::FirstOrChange { change: None, .. } => true,
-                Expression::All(all) | Expression::Any(all) => all.iter().any(partial),
-                Expression::Always
-                | Expression::Never
-                | Expression::OneOrBoth(_)
-                | Expression::ExclusiveWith(_)
-                | Expression::ReferencesInstance
-                | Expression::ReferencesRelatedInstance
-                | Expression::DeviceControlPoint(..)
-                | Expression::FirstOrChange {
-                    change: Some(_), ..
-                }
-                | Expression::Clause(..)
-                | Expression::Item(..) => false,
-            }
-        }
-
         match read(condition).map(|c| c.expression) {
             // A clause not read alone is never read: the text needs a clause read.
             None | Some(Expression::Unread) => "unknown",
@@ -5846,9 +5947,9 @@ mod tests {
         let expected: BTreeMap<(&str, &str), usize> = [
             (("attribute", "present"), 68),
             (("attribute", "absent"), 84),
-            (("attribute", "has a value"), 14),
-            (("attribute", "is"), 194),
-            (("attribute", "is one of"), 43),
+            (("attribute", "has a value"), 18),
+            (("attribute", "is"), 196),
+            (("attribute", "is one of"), 44),
             (("attribute", "is not"), 13),
             (("attribute", "is present and has"), 13),
             (("attribute", "is absent or has"), 2),
@@ -5861,7 +5962,7 @@ mod tests {
             (("attribute", "item count"), 4),
             (("attribute", "this item"), 2),
             (("attribute", "module"), 1),
-            (("attribute", "and"), 118),
+            (("attribute", "and"), 135),
             (("attribute", "or"), 26),
             (("attribute", "partly and"), 19),
             (("attribute", "partly or"), 1),
@@ -5873,7 +5974,7 @@ mod tests {
             (("attribute", "device control point"), 8),
             (("attribute", "references an instance"), 2),
             (("attribute", "references a related instance"), 1),
-            (("attribute", "unknown"), 452),
+            (("attribute", "unknown"), 428),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -5897,6 +5998,21 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(counts, expected);
+
+        // Those with a second condition ("May be present if …"), all of attributes, each read
+        // whole.
+        let second: Vec<(&str, Expression<'_>)> = conditions
+            .iter()
+            .filter_map(|&(kind, condition)| match read(condition)?.otherwise {
+                Otherwise::MayBePresentIf(expression) => Some((kind, expression)),
+                Otherwise::NotPresent | Otherwise::MayBePresent => None,
+            })
+            .collect();
+        assert_eq!(second.len(), 24);
+        for (kind, expression) in second {
+            assert_eq!(kind, "attribute");
+            assert!(!partial(&expression), "{expression:?}");
+        }
     }
 
     /// What `condition` gives in `here`, an item of the sequence `item` says, in `root`, with the
@@ -7668,6 +7784,258 @@ mod tests {
                 Truth::Unknown,
                 "{condition}"
             );
+        }
+    }
+
+    /// What [`forbids`] gives where every attribute is one of the level's.
+    fn forbids_here(condition: &str, here: &Dataset<'_>) -> Truth {
+        let of_level: Vec<Tag> = dcmkit_dictionary::entries()
+            .iter()
+            .map(|entry| entry.tag)
+            .collect();
+        forbids(condition, here, tags::PIXEL_DATA, &of_level, None)
+    }
+
+    #[test]
+    fn a_second_condition_allows_the_attribute_where_the_first_does_not_hold() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 Table C.8-39 (RT Dose Module), Plan Overview Sequence (300C,0116).
+        let overview = "Required if Dose Summation Type (3004,000A) is PLAN_OVERVIEW. May be \
+                        present if Dose Summation Type (3004,000A) is PLAN, MULTI_PLAN or RECORD.";
+        // Table C.8-50 (RT Beams Module), Source to Compensator Distance (300A,02E2).
+        let distance = "Required if Material ID (300A,00E1) is non-zero length, and Compensator \
+                        Mounting Position (300A,02E1) is DOUBLE_SIDED. May be present if Material \
+                        ID (300A,00E1) is zero length and Compensator Mounting Position \
+                        (300A,02E1) is DOUBLE_SIDED. See Section C.8.8.14.9 and Section \
+                        C.8.8.14.11.";
+        // Table C.8-70 (DX Image Module), Window Center (0028,1050).
+        let window = "Required if Presentation Intent Type (0008,0068) is FOR PRESENTATION and \
+                      VOI LUT Sequence (0028,3010) is not present. May also be present if VOI LUT \
+                      Sequence (0028,3010) is present.";
+        for condition in [overview, distance, window] {
+            assert!(table_conditions().contains(&("attribute", condition)));
+        }
+        // Made up, for a first condition not known beside a second that holds.
+        let intent = "Required if Presentation Intent Type (0008,0068) is FOR PRESENTATION. May \
+                      also be present if VOI LUT Sequence (0028,3010) is present.";
+
+        let (yes, no, unknown) = (Truth::True, Truth::False, Truth::Unknown);
+        let dose = |value: &[u8]| dataset(&[(tags::DOSE_SUMMATION_TYPE, Vr::Cs, value)]);
+        let compensator = |material: &[u8], position: Option<&[u8]>| {
+            let mut item = dataset(&[(tags::MATERIAL_ID, Vr::Sh, material)]);
+            if let Some(position) = position {
+                item.insert(DataElement::bytes(
+                    tags::COMPENSATOR_MOUNTING_POSITION,
+                    Vr::Cs,
+                    position.to_vec(),
+                ));
+            }
+            item
+        };
+        let double: Option<&[u8]> = Some(b"DOUBLE_SIDED");
+        let patient: Option<&[u8]> = Some(b"PATIENT_SIDE");
+        let lut = with_sequences(&[tags::VOILUT_SEQUENCE]);
+        // Whether it is required, as the first condition gives, and whether it is forbidden.
+        for (condition, here, required, forbidden) in [
+            // The first holds.
+            (overview, dose(b"PLAN_OVERVIEW "), yes, no),
+            (distance, compensator(b"Lead", double), yes, no),
+            // The second alone.
+            (overview, dose(b"MULTI_PLAN"), no, no),
+            (distance, compensator(b"", double), no, no),
+            (window, lut.clone(), no, no),
+            // Neither.
+            (overview, dose(b"BEAM"), no, yes),
+            (distance, compensator(b"Lead", patient), no, yes),
+            (distance, compensator(b"", patient), no, yes),
+            // The first does not hold, the second is not known: the position may be any.
+            (distance, compensator(b"", None), no, unknown),
+            (distance, compensator(b"", Some(b"")), no, unknown),
+            // Neither known: absent, or no code.
+            (overview, Dataset::new(), unknown, unknown),
+            (overview, dose(b"beam"), unknown, unknown),
+            // Empty: required of nothing, but the value may be any, for a ban (PS3.5 §7.4.3).
+            (overview, dose(b""), no, unknown),
+            // The first not known: the second false, and true.
+            (distance, compensator(b"Lead", None), unknown, unknown),
+            (intent, Dataset::new(), unknown, unknown),
+            (intent, lut, unknown, no),
+        ] {
+            assert_eq!(evaluate(condition, &here), required, "{condition} {here:?}");
+            assert_eq!(
+                forbids_here(condition, &here),
+                forbidden,
+                "{condition} {here:?}"
+            );
+        }
+    }
+
+    /// Whether an attribute of `entries`, or of the items of one, has `condition`.
+    fn has_condition(entries: &[dcmkit_iod::Entry], condition: &str) -> bool {
+        entries.iter().any(|entry| match entry {
+            dcmkit_iod::Entry::Attribute(attribute) => {
+                attribute.condition == Some(condition) || has_condition(attribute.items, condition)
+            }
+            _ => false,
+        })
+    }
+
+    #[test]
+    fn a_second_condition_is_read_in_the_spellings_of_the_tables() {
+        // Covers: REQ-VAL-0003
+        // No period after the first sentence: Diffusion Gradient Direction Sequence (0018,9076),
+        // PS3.3 Table C.8-96.
+        let directional = "Required if Diffusion Directionality (0018,9075) equals DIRECTIONAL \
+                           May be present if Diffusion Directionality (0018,9075) equals BMATRIX.";
+        // Of a functional group macro, whose rows `table_conditions` does not have.
+        assert!(
+            dcmkit_iod::iods()
+                .iter()
+                .flat_map(|iod| iod.functional_groups)
+                .any(|group| has_condition(group.table.entries, directional))
+        );
+        for (value, required, forbidden) in [
+            (&b"DIRECTIONAL "[..], Truth::True, Truth::False),
+            (b"BMATRIX ", Truth::False, Truth::False),
+            (b"ISOTROPIC ", Truth::False, Truth::True),
+        ] {
+            let here = dataset(&[(tags::DIFFUSION_DIRECTIONALITY, Vr::Cs, value)]);
+            assert_eq!(evaluate(directional, &here), required);
+            assert_eq!(forbids_here(directional, &here), forbidden);
+        }
+        // "May be present, if": 3D Line Coordinates (0068,65D0), Table C.29.1.5-3.
+        let line = "Required if 2D Line Coordinates Sequence (0068,65A0) is not present and \
+                    Implant Template 3D Model Surface Number (0068,6350) is present. May be \
+                    present, if 2D Line Coordinates Sequence (0068,65A0) is present and Implant \
+                    Template 3D Model Surface Number (0068,6350) is present.";
+        assert!(table_conditions().contains(&("attribute", line)));
+        assert_eq!(evaluate(line, &Dataset::new()), Truth::False);
+        assert_eq!(forbids_here(line, &Dataset::new()), Truth::True);
+        let mut surface = dataset(&[(
+            tags::IMPLANT_TEMPLATE3D_MODEL_SURFACE_NUMBER,
+            Vr::Us,
+            &[1, 0],
+        )]);
+        assert_eq!(evaluate(line, &surface), Truth::True);
+        surface.insert(items(tags::TWO_D_LINE_COORDINATES_SEQUENCE, 1));
+        assert_eq!(evaluate(line, &surface), Truth::False);
+        assert_eq!(forbids_here(line, &surface), Truth::False);
+    }
+
+    #[test]
+    fn a_second_condition_not_read_forbids_nothing() {
+        // Covers: REQ-VAL-0003
+        let filled = |value: &[u8]| dataset(&[(tags::GRAPHIC_FILLED, Vr::Cs, value)]);
+        let first = "Required if Graphic Filled (0070,0024) equals Y.";
+        // Prose: the first sentence is evaluated as if it stood alone, and forbids nothing.
+        for second in [
+            "May be present if the image is grayscale.",
+            "May be present if Graphic Filled (0070,0024) is N only.",
+            "May be present if Graphic Filled (0070,0024) is N, in which case it is empty.",
+            "May be present if the Value is N.",
+        ] {
+            let condition = format!("{first} {second}");
+            assert_eq!(evaluate(&condition, &filled(b"Y")), Truth::True, "{second}");
+            for value in [&b"N"[..], b"X"] {
+                let here = filled(value);
+                assert_eq!(evaluate(&condition, &here), Truth::False, "{second}");
+                assert_eq!(forbids_here(&condition, &here), Truth::Unknown, "{second}");
+            }
+        }
+        // Partly read: known not to allow the attribute only where the clause read is false.
+        let partly = format!(
+            "{first} May be present if the image is grayscale and Graphic Type (0070,0023) is \
+             CIRCLE."
+        );
+        for (kind, forbidden) in [
+            (&b"CIRCLE"[..], Truth::Unknown),
+            (b"POINT ", Truth::True),
+            (b"", Truth::Unknown),
+        ] {
+            let mut here = filled(b"N");
+            here.insert(DataElement::bytes(
+                tags::GRAPHIC_TYPE,
+                Vr::Cs,
+                kind.to_vec(),
+            ));
+            assert_eq!(forbids_here(&partly, &here), forbidden);
+        }
+
+        // Another sentence, a requirement in the second, or a first one not read: not read.
+        for condition in [
+            format!("{first} May be present if Graphic Filled (0070,0024) is N. Or not."),
+            format!("{first} Shall be one. May be present if Graphic Filled (0070,0024) is N."),
+            format!("{first} May be present if Graphic Filled (0070,0024) is N and shall be one."),
+            format!(
+                "{first} May be present if Graphic Filled (0070,0024) is N. May be present \
+                 otherwise."
+            ),
+            format!("{first} May be present if ."),
+            "Required if the image is gray. May be present if Graphic Filled (0070,0024) is N."
+                .to_owned(),
+        ] {
+            assert_eq!(read(&condition), None, "{condition}");
+        }
+        // Presentation Pixel Spacing (0070,0101), PS3.3 Table C.10-4, whose first sentence goes
+        // on in prose.
+        let spacing = "Required if Presentation Size Mode (0070,0100) is TRUE SIZE, in which case \
+                       the values will correspond to the physical distance between the center of \
+                       each pixel on the display device. May be present if Presentation Size Mode \
+                       (0070,0100) is SCALE TO FIT or MAGNIFY, in which case the values are used \
+                       to compute the aspect ratio of the image pixels.";
+        assert!(table_conditions().contains(&("attribute", spacing)));
+        assert_eq!(read(spacing), None);
+    }
+
+    /// The clauses [`a_second_condition_forbids_where_both_do`] joins.
+    const CLAUSES: &[&str] = &[
+        "Graphic Filled (0070,0024) is Y",
+        "Graphic Filled (0070,0024) is not Y",
+        "Graphic Filled (0070,0024) is zero length",
+        "Graphic Filled (0070,0024) is non-zero length",
+        "Graphic Filled (0070,0024) is not present",
+        "Graphic Type (0070,0023) is N or Y",
+        "the image is grayscale and Graphic Type (0070,0023) is present",
+        "Graphic Filled (0070,0024) is N and Graphic Type (0070,0023) is Y",
+        "Graphic Filled (0070,0024) is N or Graphic Type (0070,0023) is present",
+    ];
+
+    /// The values it gives their attributes: codes, one that is none, and no value.
+    const VALUES: &[&str] = &["Y ", "N ", "X ", "y ", ""];
+
+    proptest::proptest! {
+        /// "Required if X. May be present if Y." is required as "Required if X." is, and
+        /// forbidden where both "Required if X." and "Required if Y." forbid: so never where
+        /// X or Y holds, or is not known.
+        #[test]
+        fn a_second_condition_forbids_where_both_do(
+            x in proptest::sample::select(CLAUSES),
+            y in proptest::sample::select(CLAUSES),
+            filled in proptest::option::of(proptest::sample::select(VALUES)),
+            kind in proptest::option::of(proptest::sample::select(VALUES)),
+        ) {
+            // Covers: REQ-VAL-0003
+            let mut here = Dataset::new();
+            for (tag, value) in [(tags::GRAPHIC_FILLED, filled), (tags::GRAPHIC_TYPE, kind)] {
+                if let Some(value) = value {
+                    here.insert(DataElement::bytes(tag, Vr::Cs, value.as_bytes().to_vec()));
+                }
+            }
+            let first = format!("Required if {x}.");
+            let second = format!("Required if {y}.");
+            let both = format!("Required if {x}. May be present if {y}.");
+            proptest::prop_assert!(read(&both).is_some());
+            let required = evaluate(&both, &here);
+            proptest::prop_assert_eq!(required, evaluate(&first, &here));
+            let forbidden = forbids_here(&both, &here);
+            proptest::prop_assert_eq!(
+                forbidden == Truth::True,
+                forbids_here(&first, &here) == Truth::True
+                    && forbids_here(&second, &here) == Truth::True
+            );
+            if required != Truth::False || evaluate(&second, &here) != Truth::False {
+                proptest::prop_assert_ne!(forbidden, Truth::True);
+            }
         }
     }
 

@@ -35,7 +35,8 @@
 //!   needs a value (§7.4.2);
 //! - Type 1C and 2C present: where its condition forbids it
 //!   ([`condition::Condition::forbids_presence`]: read, false, and not "May be present
-//!   otherwise", nor of a form that states no ban), [`Rule::PresentConditionFalse`], in the
+//!   otherwise", nor "May be present if …" where that is not known to be false, nor of a form
+//!   that states no ban), [`Rule::PresentConditionFalse`], in the
 //!   place of a [`Rule::TypeOneEmpty`] (§7.4.2, §7.4.4: it "shall not be included"); where it
 //!   holds, is not known or allows it otherwise, nothing. Such an attribute is reported once
 //!   every module is walked, when every row that describes it in that data set or item, of any
@@ -79,8 +80,10 @@
 //! - it holds: the macro is checked as any other;
 //! - it does not hold: the macro is skipped, its attributes' presence and values alike. A macro
 //!   present although its condition does not hold is not reported. But for a condition that says
-//!   the macro "May be present otherwise": then the macro's absent attributes are not reported,
-//!   and its present ones are checked as any other;
+//!   the macro "May be present otherwise", or "May be present if …" where that holds: then the
+//!   macro's absent attributes are not reported, and its present ones are checked as any other.
+//!   So they are where it is not known whether that holds, their values as under an inclusion of
+//!   unknown condition (below). No inclusion of the 2026e tables says "May be present if …";
 //! - it is not known: an absent attribute of the macro of Type 1, 1C, 2 or 2C is reported as
 //!   [`Rule::UnverifiedCondition`], quoting the inclusion's condition; a present one is checked as
 //!   any other, a Type 1 without a value being [`Rule::TypeOneEmpty`], and so are the items of a
@@ -586,7 +589,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// one that does not hold is skipped, its attributes' presence and values alike, unless the
     /// condition says the macro may be present otherwise, when its rows are checked as optional;
     /// the rows of one that is not known are checked as uncertain ([`attribute`](Self::attribute)),
-    /// and so are those of every inclusion inside them.
+    /// and so are those of every inclusion inside them ([`Scope::included`]).
     fn entries(
         &mut self,
         entries: &'static [Entry],
@@ -607,18 +610,13 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
                     if included.contains(&table) {
                         continue;
                     }
-                    let mut inner = Scope {
-                        from: Some(table),
-                        ..scope
+                    let (holds, otherwise) = match inclusion.condition {
+                        Some(condition) => self.truth(condition, dataset, scope.level, None),
+                        None => (Truth::True, Truth::True),
                     };
-                    if let Some(condition) = inclusion.condition {
-                        match self.truth(condition, dataset, scope.level, None) {
-                            (Truth::True, _) => {}
-                            (Truth::False, true) => inner.optional = true,
-                            (Truth::False, false) => continue,
-                            (Truth::Unknown, _) => inner.uncertain = Some(inclusion),
-                        }
-                    }
+                    let Some(inner) = scope.included(inclusion, holds, otherwise) else {
+                        continue;
+                    };
                     included.push(table);
                     self.entries(table.entries, dataset, inner, included);
                     included.pop();
@@ -631,7 +629,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     }
 
     /// What `condition` gives on `dataset`, the data set or item of the level `level` (`None`:
-    /// the top level), and whether it says that what it is about may be present otherwise
+    /// the top level), and whether what it is about may be present where it does not hold
     /// ([`truth`]). An attribute it tests is read on `dataset` when it is one of the level's: of
     /// the item's rows, or at the top level of a module of the IOD; otherwise at the top level of
     /// the data set when it is at the top level of a module of the IOD. `row` is the tag of the
@@ -642,7 +640,7 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         dataset: &Dataset<'_>,
         level: Option<&'static [Entry]>,
         row: Option<Tag>,
-    ) -> (Truth, bool) {
+    ) -> (Truth, Truth) {
         self.in_context(dataset, level, row, |context| truth(condition, context))
     }
 
@@ -1137,13 +1135,47 @@ struct Scope {
     delta: u16,
     /// The macro whose rows these are, `None` for the module's.
     from: Option<&'static Macro>,
-    /// The innermost inclusion around the rows whose condition is not known, if any.
+    /// The innermost inclusion around the rows of which it is not known whether its condition
+    /// holds, or, where it does not, whether its macro may be present all the same, if any.
     uncertain: Option<&'static Inclusion>,
     /// Whether the rows are of a macro whose condition does not hold, but that may be present
-    /// otherwise: an absent attribute of it is no finding.
+    /// otherwise, or may for all that is known: an absent attribute of it is no finding.
     optional: bool,
     /// The rows of the sequence items the rows are in, `None` at the top level.
     level: Option<&'static [Entry]>,
+}
+
+impl Scope {
+    /// The scope of the rows of the macro that `inclusion`, one of these rows, includes: `holds`
+    /// is what its condition gives, and `otherwise` whether the macro may be present where that
+    /// is false ([`truth`]). `None` where it may not, its rows then not being checked. Where the
+    /// condition does not hold, an absent attribute of the macro is no finding; and where it is
+    /// not known whether the macro may be there all the same, its rows are uncertain, as they may
+    /// not be those of what is there.
+    fn included(
+        self,
+        inclusion: &'static Inclusion,
+        holds: Truth,
+        otherwise: Truth,
+    ) -> Option<Self> {
+        let (optional, uncertain) = match (holds, otherwise) {
+            (Truth::True, _) => (false, false),
+            (Truth::False, Truth::False) => return None,
+            (Truth::False, Truth::True) => (true, false),
+            (Truth::False, Truth::Unknown) => (true, true),
+            (Truth::Unknown, _) => (false, true),
+        };
+        Some(Self {
+            from: Some(inclusion.table),
+            optional: self.optional || optional,
+            uncertain: if uncertain {
+                Some(inclusion)
+            } else {
+                self.uncertain
+            },
+            ..self
+        })
+    }
 }
 
 /// Why an attribute's absence is reported, for its message.
@@ -1158,14 +1190,18 @@ struct Why {
     required_by: Option<&'static str>,
 }
 
-/// What `condition` gives in `context`, and whether it says that what it is about may be
-/// present otherwise ([`condition::read`]): unknown when it is of no form the evaluator reads,
+/// What `condition` gives in `context`, and whether what it is about may be present where it does
+/// not hold ([`condition::Condition::may_be_present_otherwise`]), by its text
+/// ([`condition::read`]): unknown when it is of no form the evaluator reads,
 /// or an attribute it tests is of no level the context knows, so that an attribute of another
 /// level, which the data set or item does not hold, is not taken for absent.
-fn truth(condition: &str, context: &Context<'_, '_>) -> (Truth, bool) {
+fn truth(condition: &str, context: &Context<'_, '_>) -> (Truth, Truth) {
     match condition::read(condition) {
-        Some(read) => (read.evaluate(context), read.may_be_present_otherwise),
-        None => (Truth::Unknown, false),
+        Some(read) => (
+            read.evaluate(context),
+            read.may_be_present_otherwise(context),
+        ),
+        None => (Truth::Unknown, Truth::Unknown),
     }
 }
 
@@ -1528,7 +1564,7 @@ mod tests {
     /// What `condition` gives on `dataset`, at the top level of the CT Image IOD, which lists
     /// Modality (0008,0060) there, if `known`; or else on a level that lists no attribute, in an
     /// IOD that lists none at its top level.
-    fn on_ct(condition: &str, dataset: &Dataset<'_>, known: bool) -> (Truth, bool) {
+    fn on_ct(condition: &str, dataset: &Dataset<'_>, known: bool) -> (Truth, Truth) {
         on_ct_read_before(condition, dataset, known, None)
     }
 
@@ -1538,7 +1574,7 @@ mod tests {
         dataset: &Dataset<'_>,
         known: bool,
         stopped_before: Option<Tag>,
-    ) -> (Truth, bool) {
+    ) -> (Truth, Truth) {
         let iod = dcmkit_iod::iod_for_sop_class(dcmkit_dictionary::uids::CT_IMAGE_STORAGE)
             .expect("the CT Image IOD");
         let mut listed: HashMap<Tag, usize> = HashMap::new();
@@ -1657,17 +1693,76 @@ mod tests {
     }
 
     #[test]
+    fn a_macro_of_a_second_condition_may_be_present_where_that_holds() {
+        // Covers: REQ-VAL-0003
+        // No inclusion of the tables has a second condition: a made-up text, and an inclusion
+        // of the tables in the place of its own.
+        let condition = "Required if Modality (0008,0060) is CT. May be present if Modality \
+                         (0008,0060) is MR and Patient ID (0010,0020) is PHANTOM.";
+        let on = |modality: &[u8], id: Option<&[u8]>| {
+            let mut dataset = Dataset::new();
+            dataset.insert(DataElement::bytes(
+                tags::MODALITY,
+                Vr::Cs,
+                modality.to_vec(),
+            ));
+            if let Some(id) = id {
+                dataset.insert(DataElement::bytes(tags::PATIENT_ID, Vr::Lo, id.to_vec()));
+            }
+            on_ct(condition, &dataset, true)
+        };
+        let (yes, no, unknown) = (Truth::True, Truth::False, Truth::Unknown);
+        assert_eq!(on(b"CT", None), (yes, no));
+        assert_eq!(on(b"MR", None), (no, unknown));
+        assert_eq!(on(b"US", None), (no, no));
+        assert_eq!(on(b"MR", Some(b"PHANTOM ")), (no, yes));
+        // Empty, it may be any (PS3.5 §7.4.3): the macro is not known to be out of place.
+        assert_eq!(on(b"MR", Some(b"")), (no, unknown));
+
+        let inclusion = dcmkit_iod::iods()
+            .iter()
+            .flat_map(|iod| iod.modules)
+            .flat_map(|row| row.module.entries)
+            .find_map(|entry| match entry {
+                Entry::Include(inclusion) => Some(inclusion),
+                _ => None,
+            })
+            .expect("an inclusion");
+        let top = Scope {
+            delta: 0,
+            from: None,
+            uncertain: None,
+            optional: false,
+            level: None,
+        };
+        let included = |holds, otherwise| {
+            top.included(inclusion, holds, otherwise)
+                .map(|scope| (scope.optional, scope.uncertain.is_some()))
+        };
+        for otherwise in [yes, no, unknown] {
+            assert_eq!(included(yes, otherwise), Some((false, false)));
+            assert_eq!(included(unknown, otherwise), Some((false, true)));
+        }
+        assert_eq!(included(no, no), None);
+        assert_eq!(included(no, yes), Some((true, false)));
+        assert_eq!(included(no, unknown), Some((true, true)));
+    }
+
+    #[test]
     fn a_condition_on_an_attribute_of_another_level_is_unknown() {
         // An attribute the level does not list, nor the IOD at its top level, may be in a data
         // set or item the condition is not evaluated on: its absence here says nothing.
         let condition =
             "Required if Modality (0008,0060) is not present. May be present otherwise.";
         let empty = Dataset::new();
-        assert_eq!(on_ct(condition, &empty, true), (Truth::True, true));
-        assert_eq!(on_ct(condition, &empty, false), (Truth::Unknown, true));
+        assert_eq!(on_ct(condition, &empty, true), (Truth::True, Truth::True));
+        assert_eq!(
+            on_ct(condition, &empty, false),
+            (Truth::Unknown, Truth::True)
+        );
         assert_eq!(
             on_ct("Required if a Modality LUT is applied.", &empty, true),
-            (Truth::Unknown, false)
+            (Truth::Unknown, Truth::Unknown)
         );
     }
 
