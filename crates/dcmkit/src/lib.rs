@@ -19,6 +19,7 @@
 //! | [`iod`] | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
 //! | [`validate`] | `dcmkit-validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
 //! | [`deid`] | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
+//! | [`net`] | `dcmkit-net` | The network protocol of PS3.8, so far the PDUs of the DICOM Upper Layer: `pdu::decode` and `pdu::encode`, without any I/O |
 //!
 //! Each crate depends only on those above it in the table.
 //!
@@ -64,6 +65,8 @@ pub use dcmkit_dictionary as dictionary;
 pub use dcmkit_encoding as encoding;
 #[doc(inline)]
 pub use dcmkit_iod as iod;
+#[doc(inline)]
+pub use dcmkit_net as net;
 #[doc(inline)]
 pub use dcmkit_object as object;
 #[doc(inline)]

@@ -1,0 +1,20 @@
+[package]
+name = "dcmkit-net"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "DICOM network protocol (PS3.8): the PDUs of the DICOM Upper Layer, encoded and decoded without any I/O."
+
+[dependencies]
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
+
+[lints]
+workspace = true

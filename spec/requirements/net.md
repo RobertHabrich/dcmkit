@@ -1,7 +1,7 @@
 # Network requirements (Upper Layer and DIMSE)
 
 ## REQ-NET-0001 — Upper Layer PDU codec
-- status: draft
+- status: implemented
 - milestone: 0.4
 - reference: PS3.8 §9.3 (9.3.2–9.3.8)
 - statement: The library shall encode and decode the A-ASSOCIATE-RQ, A-ASSOCIATE-AC, A-ASSOCIATE-RJ, P-DATA-TF, A-RELEASE-RQ, A-RELEASE-RP, and A-ABORT PDUs, rejecting malformed PDUs with a typed error and never panicking on untrusted input.

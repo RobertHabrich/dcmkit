@@ -28,6 +28,10 @@ DICOM standard edition: 2026e.
   write that VR, and validation checks its VR, VM and value. De-identification follows the VR
   too: inside a sequence of action `D`, a stray numeric command element read from Implicit VR now
   keeps its value, as the other numeric elements there do (#283).
+- **net:** the new crate `dcmkit-net`, in the facade as `dcmkit::net`, with the seven PDUs of the
+  DICOM Upper Layer (PS3.8 §9.3). `pdu::decode` reads one from a buffer that may still be growing,
+  with a limit on its length (`PduLimits`), and `pdu::encode` writes one. Neither does any I/O
+  (#553).
 
 ### Changed
 - The tables are generated from the 2026e edition instead of 2026c: 2 new data elements, 3 whose
