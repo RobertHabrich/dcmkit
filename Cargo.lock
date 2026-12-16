@@ -254,6 +254,7 @@ dependencies = [
  "dcmkit-dictionary",
  "dcmkit-encoding",
  "dcmkit-iod",
+ "dcmkit-net",
  "dcmkit-object",
  "dcmkit-parser",
  "dcmkit-validate",
@@ -345,6 +346,15 @@ dependencies = [
  "dcmkit-dictionary",
  "dcmkit-object",
  "dcmkit-parser",
+]
+
+[[package]]
+name = "dcmkit-net"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-test-support",
+ "proptest",
+ "thiserror",
 ]
 
 [[package]]
