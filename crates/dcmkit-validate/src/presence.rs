@@ -83,7 +83,7 @@
 //!   the macro "May be present otherwise", or "May be present if …" where that holds: then the
 //!   macro's absent attributes are not reported, and its present ones are checked as any other.
 //!   So they are where it is not known whether that holds, their values as under an inclusion of
-//!   unknown condition (below). No inclusion of the 2026e tables says "May be present if …";
+//!   unknown condition (below). No inclusion of the 2026e tables has such a second condition;
 //! - it is not known: an absent attribute of the macro of Type 1, 1C, 2 or 2C is reported as
 //!   [`Rule::UnverifiedCondition`], quoting the inclusion's condition; a present one is checked as
 //!   any other, a Type 1 without a value being [`Rule::TypeOneEmpty`], and so are the items of a

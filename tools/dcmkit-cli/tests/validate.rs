@@ -422,27 +422,36 @@ fn max_findings_cuts_each_report_short() {
 #[test]
 fn header_only_reads_up_to_pixel_data_and_does_not_judge_it() {
     // Covers: REQ-TOOL-0004
-    // A CT image without Pixel Data (7FE0,0010), which the Image Pixel Module requires.
-    let header = part10("dcmkit-validate-cli-header.dcm", bare_ct());
+    // A CT image without Pixel Data (7FE0,0010), which the Image Pixel Module requires, and with
+    // a Pixel Padding Range Limit (0028,0121), beside which Pixel Padding Value (0028,0120) is
+    // required if Pixel Data is present (PS3.3 §C.7.5.1).
+    let mut dataset = bare_ct();
+    dataset.insert(DataElement::bytes(
+        tags::PIXEL_PADDING_RANGE_LIMIT,
+        Vr::Us,
+        vec![0, 0],
+    ));
+    let header = part10("dcmkit-validate-cli-header.dcm", dataset.clone());
     let pixel_data = "\n  V0101 error (7FE0,0010): ";
     let whole = text(&validate(&[header.as_os_str()]).stdout);
     assert!(whole.contains(pixel_data), "{whole}");
+    let padding = "\n  V0104 info (0028,0120): ";
+    assert!(!whole.contains(padding), "{whole}");
     let read = validate(&["--header-only".as_ref(), header.as_os_str()]);
     let stdout = text(&read.stdout);
-    // No finding is about it; the conditions that test it may quote it.
+    // No finding is about it; a condition that tests it is not known.
     assert!(
         stdout
             .lines()
             .all(|line| line.split_whitespace().nth(2) != Some("(7FE0,0010):")),
         "{stdout}"
     );
-    assert!(stdout.contains("(7FE0,0010)"), "{stdout}");
+    assert!(stdout.contains(padding), "{stdout}");
     // The rest of the header is judged as before: Study Instance UID (0020,000D) is absent.
     assert_eq!(read.status.code(), Some(1), "{read:?}");
     assert!(stdout.contains("\n  V0101 error (0020,000D): "), "{stdout}");
 
     // A file with Pixel Data and an element after it: neither is read, nor reported.
-    let mut dataset = bare_ct();
     dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0, 0]));
     dataset.insert(DataElement::bytes(
         tags::DATA_SET_TRAILING_PADDING,

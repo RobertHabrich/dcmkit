@@ -87,10 +87,11 @@
 //! otherwise"; and by sentences that refer elsewhere, each starting "See " ("See Section
 //! C.8.8.25.8."), which are informative. In the place of the first of these may be a sentence that
 //! says where what the condition is about may be present besides, `May be present if <clauses>.`
-//! ([A second condition](#a-second-condition)). The final period may be missing, as in the module
-//! conditions of the IOD tables. Anything else, such as another sentence, a name that is not the
-//! tag's, or a value that is no code, makes the text unknown, or, in a clause the text may be
-//! read without, that clause ([Clauses not read](#clauses-not-read)).
+//! or `Otherwise may be present if <clauses>.` ([A second condition](#a-second-condition)). The
+//! final period may be missing, as in the module conditions of the IOD tables. Anything else, such
+//! as another sentence, a name that is not the tag's, or a value that is no code, makes the text
+//! unknown, or, in a clause the text may be read without, that clause ([Clauses not
+//! read](#clauses-not-read)).
 //!
 //! # A second condition
 //! "Required if X. May be present if Y.", Y being clauses as X is, has two conditions: X is the
@@ -108,9 +109,13 @@
 //! read, the whole is not. Nor is it where Y is more than one sentence, or has a word that states
 //! a requirement ("shall", "must", "required"), which X alone would be read without.
 //!
-//! The sentences that say "otherwise" and a condition at once, "Otherwise may be present if …",
-//! "May be present otherwise if …", "May be present otherwise only if …" and "May be present
-//! otherwise unless …", are not read, nor are the texts that have them.
+//! A sentence that says "otherwise" and a condition at once means the same, and is read the same:
+//! "Otherwise may be present if" (Coverage of k-Space (0018,9094), PS3.3 §C.8.14.2), "May be
+//! present otherwise if" (Table Speed (0018,9309), Table C.8-120), "May be present otherwise, if"
+//! (Detector Geometry (0018,9725), §C.8.22.2) and "May be present otherwise only if" (Pixel Padding
+//! Value (0028,0120), §C.7.5.1). "May be present otherwise unless …" (Filter Low Frequency
+//! Characteristics Sequence (003A,0318), §C.10.9) says where the attribute may not be present, not
+//! where it may: it is not read, nor is the text that has it.
 //!
 //! # Clauses
 //! A joint between clauses is where one of the words that join them is followed by a subject,
@@ -446,15 +451,16 @@
 //! attribute that is present, [`Condition::forbids_presence`] says whether its condition so
 //! forbids it, on the data set or item it is in, its row known ([`Context::row`]):
 //! - a text not read gives unknown, never a ban: "Maybe be present otherwise" (a typo of the
-//!   tables) or "Otherwise may be present if …" is no form above, and so no text that says the
-//!   attribute shall not be there;
+//!   tables) or "May be present otherwise unless …" is no form above, and so no text that says
+//!   the attribute shall not be there;
 //! - a text that says it "May be present otherwise" ([The forms read](#the-forms-read)) never
 //!   forbids it, whatever the clauses give;
-//! - a text with a [second condition](#a-second-condition), "Required if X. May be present if Y.",
-//!   forbids it where X and Y are both false, and not where either is true; otherwise it is
-//!   unknown. A Plan Overview Sequence is so forbidden with a Dose Summation Type of BEAM; Block
-//!   Transmission (300A,0102), "Required if Material ID (300A,00E1) is zero length. May be
-//!   present if Material ID (300A,00E1) is non-zero length." (Table C.8-50), never is;
+//! - a text with a [second condition](#a-second-condition), "Required if X. May be present if Y."
+//!   or "Required if X. Otherwise may be present if Y.", forbids it where X and Y are both false,
+//!   and not where either is true; otherwise it is unknown. A Plan Overview Sequence is so
+//!   forbidden with a Dose Summation Type of BEAM; Block Transmission (300A,0102), "Required if
+//!   Material ID (300A,00E1) is zero length. May be present if Material ID (300A,00E1) is non-zero
+//!   length." (Table C.8-50), never is;
 //! - of the [conditions of other words](#conditions-of-other-words), "Either one or both of …
 //!   are required" allows both, so forbids none; "May be present if …" states no requirement,
 //!   so no ban; "Mutually exclusive with `<Name> (gggg,eeee)`" forbids it where the other is
@@ -659,12 +665,16 @@ const OTHERWISE: &[(&str, bool)] = &[
 
 /// How the sentence starts, after the one of the condition, that says where what it is about may
 /// be present although the condition does not hold ([A second
-/// condition](self#a-second-condition)), in the spellings of the tables. The words after it are
-/// clauses.
+/// condition](self#a-second-condition)), in the spellings of the tables, with "otherwise" or
+/// without. The words after it are clauses.
 const MAY_BE_PRESENT_IF: &[&str] = &[
     " May be present if ",
     " May be present, if ",
     " May also be present if ",
+    " Otherwise may be present if ",
+    " May be present otherwise if ",
+    " May be present otherwise, if ",
+    " May be present otherwise only if ",
 ];
 
 /// The words that join clauses, longest first where one starts another: the kind of joint, and
@@ -5962,9 +5972,9 @@ mod tests {
             (("attribute", "item count"), 4),
             (("attribute", "this item"), 2),
             (("attribute", "module"), 1),
-            (("attribute", "and"), 135),
+            (("attribute", "and"), 147),
             (("attribute", "or"), 26),
-            (("attribute", "partly and"), 19),
+            (("attribute", "partly and"), 20),
             (("attribute", "partly or"), 1),
             (("attribute", "first item or change"), 45),
             (("attribute", "partly first item"), 1),
@@ -5974,7 +5984,7 @@ mod tests {
             (("attribute", "device control point"), 8),
             (("attribute", "references an instance"), 2),
             (("attribute", "references a related instance"), 1),
-            (("attribute", "unknown"), 428),
+            (("attribute", "unknown"), 415),
             (("inclusion", "absent"), 1),
             (("inclusion", "is"), 11),
             (("inclusion", "contains an item"), 1),
@@ -5999,8 +6009,9 @@ mod tests {
         .collect();
         assert_eq!(counts, expected);
 
-        // Those with a second condition ("May be present if …"), all of attributes, each read
-        // whole.
+        // Those with a second condition ("May be present if …", "Otherwise may be present if …"),
+        // all of attributes, each read whole but one: "May be present otherwise if the referenced
+        // image(s) are grayscale" (Softcopy VOI LUT Sequence (0028,3110), PS3.3 §C.11.33).
         let second: Vec<(&str, Expression<'_>)> = conditions
             .iter()
             .filter_map(|&(kind, condition)| match read(condition)?.otherwise {
@@ -6008,11 +6019,10 @@ mod tests {
                 Otherwise::NotPresent | Otherwise::MayBePresent => None,
             })
             .collect();
-        assert_eq!(second.len(), 24);
-        for (kind, expression) in second {
-            assert_eq!(kind, "attribute");
-            assert!(!partial(&expression), "{expression:?}");
-        }
+        assert_eq!(second.len(), 37);
+        assert!(second.iter().all(|&(kind, _)| kind == "attribute"));
+        let unread: Vec<_> = second.iter().filter(|(_, e)| partial(e)).collect();
+        assert_eq!(unread, [&("attribute", Expression::Unread)]);
     }
 
     /// What `condition` gives in `here`, an item of the sequence `item` says, in `root`, with the
@@ -7758,8 +7768,8 @@ mod tests {
         );
 
         // Texts not read: "Maybe be present otherwise", as PS3.3 Table C.36.2.2.19-1 has it of
-        // Parallel RT Beam Delimiter Opening Extents, and "Otherwise may be present if …", as the
-        // MR functional group macros word theirs: no ban.
+        // Parallel RT Beam Delimiter Opening Extents, and "May be present otherwise unless …", as
+        // §C.10.9 words another: no ban.
         let mode = dataset(&[(
             tags::PARALLEL_RT_BEAM_DELIMITER_OPENING_MODE,
             Vr::Cs,
@@ -7769,8 +7779,8 @@ mod tests {
             "Required if Parallel RT Beam Delimiter Opening Mode (300A,064E) has the Value BINARY. \
              Maybe be present otherwise.",
             "Required if Parallel RT Beam Delimiter Opening Mode (300A,064E) has the Value BINARY. \
-             Otherwise may be present if Parallel RT Beam Delimiter Opening Mode (300A,064E) has \
-             the Value SYMMETRIC.",
+             May be present otherwise unless Parallel RT Beam Delimiter Opening Mode (300A,064E) \
+             has the Value SYMMETRIC.",
         ] {
             assert_eq!(read(condition), None, "{condition}");
             assert_eq!(
@@ -7987,6 +7997,140 @@ mod tests {
         assert_eq!(read(spacing), None);
     }
 
+    #[test]
+    fn otherwise_and_a_condition_at_once_is_a_second_condition() {
+        // Covers: REQ-VAL-0003
+        // PS3.3 §C.8.14.2 (MR Spectroscopy Pulse Sequence Module), Coverage of k-Space
+        // (0018,9094).
+        let coverage = "Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED and MR \
+                        Spectroscopy Acquisition Type (0018,9200) equals VOLUME. Otherwise may be \
+                        present if Image Type (0008,0008) Value 1 is DERIVED and MR Spectroscopy \
+                        Acquisition Type (0018,9200) equals VOLUME.";
+        // §C.8.22.2 (Enhanced PET Acquisition Module), Detector Geometry (0018,9725).
+        let detector = "Required if Image Type (0008,0008) Value 1 is ORIGINAL and Type of \
+                        Detector Motion (0054,0202) equals STATIONARY. May be present otherwise, \
+                        if Image Type (0008,0008) Value 1 is DERIVED and Type of Detector Motion \
+                        (0054,0202) equals STATIONARY.";
+        // §C.7.5.1 (General Equipment Module), Pixel Padding Value (0028,0120).
+        let padding = "Required if Pixel Padding Range Limit (0028,0121) is present and either \
+                       Pixel Data (7FE0,0010) or Pixel Data Provider URL (0028,7FE0) is present. \
+                       May be present otherwise only if Pixel Data (7FE0,0010) or Pixel Data \
+                       Provider URL (0028,7FE0) is present.";
+        // §C.11.33 (Advanced Blending Presentation State Module), Softcopy VOI LUT Sequence
+        // (0028,3110): the second condition is prose.
+        let softcopy = "Required if a VOI LUT is to be applied to referenced image(s) and the \
+                        Threshold Sequence (0070,1B11) is not present. May be present otherwise \
+                        if the referenced image(s) are grayscale.";
+        for condition in [coverage, detector, padding, softcopy] {
+            assert!(table_conditions().contains(&("attribute", condition)));
+        }
+
+        let (yes, no, unknown) = (Truth::True, Truth::False, Truth::Unknown);
+        let image = |kind: &[u8], tag: Tag, value: &[u8]| {
+            dataset(&[(tags::IMAGE_TYPE, Vr::Cs, kind), (tag, Vr::Cs, value)])
+        };
+        let (volume, motion) = (
+            tags::MR_SPECTROSCOPY_ACQUISITION_TYPE,
+            tags::TYPE_OF_DETECTOR_MOTION,
+        );
+        let range = with_sequences(&[tags::PIXEL_PADDING_RANGE_LIMIT]);
+        let pixels = with_sequences(&[tags::PIXEL_DATA]);
+        let both = with_sequences(&[tags::PIXEL_PADDING_RANGE_LIMIT, tags::PIXEL_DATA]);
+        // Whether it is required, as the first condition gives, and whether it is forbidden.
+        for (condition, here, required, forbidden) in [
+            // The first holds.
+            (
+                coverage,
+                image(b"MIXED\\PRIMARY", volume, b"VOLUME"),
+                yes,
+                no,
+            ),
+            (detector, image(b"ORIGINAL", motion, b"STATIONARY"), yes, no),
+            (padding, both, yes, no),
+            // The second alone.
+            (coverage, image(b"DERIVED ", volume, b"VOLUME"), no, no),
+            (detector, image(b"DERIVED ", motion, b"STATIONARY"), no, no),
+            (padding, pixels, no, no),
+            // Neither.
+            (coverage, image(b"ORIGINAL", volume, b"PLANE "), no, yes),
+            (coverage, image(b"DERIVED ", volume, b"PLANE "), no, yes),
+            (detector, image(b"DERIVED ", motion, b"NONE"), no, yes),
+            (padding, range, no, yes),
+            (padding, Dataset::new(), no, yes),
+            // The first false, the second not known: empty, it may be any (PS3.5 §7.4.3).
+            (coverage, image(b"DERIVED ", volume, b""), no, unknown),
+            // Neither known.
+            (coverage, Dataset::new(), unknown, unknown),
+            // The second not read.
+            (
+                softcopy,
+                with_sequences(&[tags::THRESHOLD_SEQUENCE]),
+                no,
+                unknown,
+            ),
+            (softcopy, Dataset::new(), unknown, unknown),
+        ] {
+            assert_eq!(evaluate(condition, &here), required, "{condition} {here:?}");
+            assert_eq!(
+                forbids_here(condition, &here),
+                forbidden,
+                "{condition} {here:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_otherwise_that_is_no_second_condition_is_not_read() {
+        // Covers: REQ-VAL-0003
+        let first = "Required if Graphic Filled (0070,0024) equals Y.";
+        let second = "Graphic Filled (0070,0024) is N";
+        for lead in MAY_BE_PRESENT_IF {
+            assert!(read(&format!("{first}{lead}{second}.")).is_some());
+            // A requirement or another sentence in the second, two ends, or a first not read.
+            for condition in [
+                format!("{first}{lead}{second} and shall be one."),
+                format!("{first}{lead}{second}. Or not."),
+                format!("{first}{lead}{second}. May be present otherwise."),
+                format!("{first}{lead}{second}. Shall not be present otherwise."),
+                format!("{first} May be present otherwise.{lead}{second}."),
+                format!("{first}{lead}."),
+                format!("Required if the image is gray.{lead}{second}."),
+            ] {
+                assert_eq!(read(&condition), None, "{condition}");
+            }
+        }
+
+        // "Unless" says where it may not be: (003A,0318), PS3.3 §C.10.9 (Waveform Module).
+        let unless = "Required if Waveform Amplifier Type (003A,0317) is AC and Filter Low \
+                      Frequency (003A,0220) is not present. May be present otherwise unless \
+                      Waveform Amplifier Type (003A,0317) is DC.";
+        assert!(table_conditions().contains(&("attribute", unless)));
+        assert_eq!(read(unless), None);
+
+        // Those of the modules' tables that stay unread, each for its first sentence: prose, "and"
+        // beside "or" with a clause of prose, and "Required if Required if".
+        let unread: Vec<&str> = table_conditions()
+            .into_iter()
+            .map(|(_, condition)| condition)
+            .filter(|condition| {
+                MAY_BE_PRESENT_IF
+                    .iter()
+                    .any(|lead| lead.contains("therwise") && condition.contains(lead))
+            })
+            .filter(|condition| read(condition).is_none())
+            .collect();
+        let starts = [
+            "Required if Pseudo-Color Type (0072,0704) is a reference to a standard palette.",
+            "Required if RT Radiation Physical and Geometric Content Detail Flag (300A,0638)",
+            "Required if Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED",
+            "Required if Threshold needs to be applied",
+        ];
+        assert_eq!(unread.len(), starts.len(), "{unread:?}");
+        for (condition, start) in unread.iter().zip(starts) {
+            assert!(condition.starts_with(start), "{condition}");
+        }
+    }
+
     /// The clauses [`a_second_condition_forbids_where_both_do`] joins.
     const CLAUSES: &[&str] = &[
         "Graphic Filled (0070,0024) is Y",
@@ -8004,13 +8148,14 @@ mod tests {
     const VALUES: &[&str] = &["Y ", "N ", "X ", "y ", ""];
 
     proptest::proptest! {
-        /// "Required if X. May be present if Y." is required as "Required if X." is, and
-        /// forbidden where both "Required if X." and "Required if Y." forbid: so never where
-        /// X or Y holds, or is not known.
+        /// "Required if X. May be present if Y.", in any spelling of the second sentence, is
+        /// required as "Required if X." is, and forbidden where both "Required if X." and "Required
+        /// if Y." forbid: so never where X or Y holds, or is not known.
         #[test]
         fn a_second_condition_forbids_where_both_do(
             x in proptest::sample::select(CLAUSES),
             y in proptest::sample::select(CLAUSES),
+            lead in proptest::sample::select(MAY_BE_PRESENT_IF),
             filled in proptest::option::of(proptest::sample::select(VALUES)),
             kind in proptest::option::of(proptest::sample::select(VALUES)),
         ) {
@@ -8023,7 +8168,7 @@ mod tests {
             }
             let first = format!("Required if {x}.");
             let second = format!("Required if {y}.");
-            let both = format!("Required if {x}. May be present if {y}.");
+            let both = format!("Required if {x}.{lead}{y}.");
             proptest::prop_assert!(read(&both).is_some());
             let required = evaluate(&both, &here);
             proptest::prop_assert_eq!(required, evaluate(&first, &here));

@@ -313,11 +313,12 @@ Only a condition of a form the validator reads, and false, is so reported; one t
 attribute "May be present otherwise" never is, and one that says where else it may be present
 only where that is false too: a Plan Overview Sequence (300C,0116), "Required if Dose Summation
 Type (3004,000A) is PLAN_OVERVIEW. May be present if Dose Summation Type (3004,000A) is PLAN,
-MULTI_PLAN or RECORD.", is reported in an RT Dose of type BEAM, and not in one of type PLAN. Nor
-is one that states no ban: "Either one or both of Text Object Sequence (0070,0008) or Graphic
-Object Sequence (0070,0009) are required." allows both, and "May be present if …" alone requires
-nothing. A condition not read ("Required if the Patient is a non-human organism.", or the tables'
-"Maybe be present otherwise" and "Otherwise may be present if …") says nothing, and a present
+MULTI_PLAN or RECORD.", is reported in an RT Dose of type BEAM, and not in one of type PLAN (the
+tables also word this "Otherwise may be present if …" and "May be present otherwise only if …"). A
+condition that states no ban is not reported either: "Either one or both of Text Object Sequence
+(0070,0008) or Graphic Object Sequence (0070,0009) are required." allows both, and "May be present
+if …" alone requires nothing. A condition not read ("Required if the Patient is a non-human organism.", or the tables' "Maybe be
+present otherwise" and "May be present otherwise unless …") says nothing, and a present
 attribute under it is no finding. Nor does a condition on the value of an attribute that is
 present without one: a Type 2 attribute of zero length has a value that "is unknown" (PS3.5
 §7.4.3), which may be the one the condition names, so a Table Vertical Increment (0018,1135),
