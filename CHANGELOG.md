@@ -43,6 +43,12 @@ DICOM standard edition: 2026e.
   what the caller has to do, in order: send a PDU, tell the application, open or close the
   connection, start or stop the ARTIM timer. It does no I/O and reads no clock. An event the table
   has no action for is a typed error and changes nothing (#555).
+- **net:** the command sets of the DIMSE-C messages (PS3.7 §9.3) in `dcmkit::net::dimse`: C-ECHO,
+  C-STORE, C-FIND, C-GET and C-MOVE requests and responses, and C-CANCEL requests.
+  `dimse::decode` gives a typed `Command`, and `dimse::encode` writes one, if the standard allows
+  to send it. `Status` keeps any code and tells its class. A command without a type, such as those
+  of DIMSE-N, is kept as a `CommandSet`, whose `refusal` is the response to it and to a request
+  with a faulty field. Malformed UIDs and error comments are kept as received (#556).
 
 ### Changed
 - **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows
