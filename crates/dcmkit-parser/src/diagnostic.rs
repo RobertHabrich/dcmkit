@@ -391,7 +391,7 @@ fn message(error: &ParseError, path: &TagPath, stream: Stream) -> String {
         return error.to_string();
     }
     let input = match stream.kind {
-        StreamKind::Input => "the input",
+        StreamKind::Input | StreamKind::MetaGroupCutShort => "the input",
         StreamKind::MetaGroup => "the File Meta Information group",
         StreamKind::Inflated => "the inflated data set",
     };
@@ -445,6 +445,16 @@ pub struct RecoveredFile<'a> {
     /// decoded before the defect, and the item it stopped inside with the elements decoded before
     /// it; an element whose own header or value is at fault is left out. Defects read past leave
     /// no trace in the file except where their diagnostic says.
+    ///
+    /// A file reading stopped in is marked so: each data set and item reading was cut short in
+    /// says from which tag on its content may be unread
+    /// ([`Dataset::unread_from`](dcmkit_object::Dataset::unread_from)), the File Meta Information's
+    /// elements among them. That is the tag of the sequence or Pixel Data reading stopped inside; of
+    /// the element at fault, if its header decoded to one the data dictionary names that follows
+    /// the last element read; or else the tag after that last one. It is the lowest tag there is,
+    /// (0000,0000), where nothing was read, or the elements read are not in ascending order. The
+    /// writer refuses such a file with [`WriteError::PartlyRead`](crate::WriteError::PartlyRead)
+    /// until [`DicomFile::clear_unread`] takes it for whole.
     pub file: DicomFile<'a>,
     /// The defects met, in the order met, which is input order: each one read past, then, if
     /// reading stopped, the one it stopped at. Empty when the input reads without a defect, as

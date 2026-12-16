@@ -323,6 +323,9 @@ pub(crate) struct Tokens<S> {
     strict: bool,
     /// The departures accepted so far, in input order.
     warnings: Vec<ConformanceWarning>,
+    /// The tag of the data element whose header decoded and whose token then failed, if the last
+    /// one did.
+    refused: Option<Tag>,
 }
 
 impl<S> Tokens<S> {
@@ -341,7 +344,15 @@ impl<S> Tokens<S> {
             frames: Vec::new(),
             strict: false,
             warnings: Vec::new(),
+            refused: None,
         }
+    }
+
+    /// The tag of the data element that the last token failed at although its header decoded, as
+    /// where its length goes beyond the input: not of an element whose header did not decode, or
+    /// reaches past the end of the item it is in.
+    pub(crate) const fn refused(&self) -> Option<Tag> {
+        self.refused
     }
 
     /// This state machine failing with [`TokenError::NonConformant`] on a departure from the
@@ -465,6 +476,7 @@ impl<'a, S: Source<'a>> Tokens<S> {
 
     /// See [`TokenReader::next_token`].
     pub(crate) fn next_token(&mut self) -> Result<Option<Token>, TokenError> {
+        self.refused = None;
         self.skip_value()?;
 
         // A defined-length item or sequence ends where its content ends, without a delimiter.
@@ -526,7 +538,13 @@ impl<'a, S: Source<'a>> Tokens<S> {
                 self.close_sequence_or_pixel_data(offset)?;
                 Ok(Some(Token::SequenceEnd { offset }))
             }
-            Header::Element(header) => self.element_token(offset, header, enclosing).map(Some),
+            Header::Element(header) => {
+                let token = self.element_token(offset, header, enclosing);
+                if token.is_err() {
+                    self.refused = Some(header.tag);
+                }
+                token.map(Some)
+            }
         }
     }
 

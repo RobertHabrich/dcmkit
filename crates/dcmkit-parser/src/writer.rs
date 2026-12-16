@@ -195,6 +195,10 @@ pub enum IdentityPolicy {
 /// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects.
 /// - [`WriteError::DeferredValue`] if a value of the data set or `file.meta`, at any depth, was
 ///   left unread, before anything is encoded: nothing is silently dropped.
+/// - [`WriteError::PartlyRead`] if the data set or `file.meta`, or an item in either at any depth,
+///   was read in part ([`Dataset::unread_from`]): by a recovering read that stopped at a defect,
+///   or a read that stopped before a tag. `file.clear_unread()`
+///   ([`DicomFile::clear_unread`]) first has what was read written, shortened as it is.
 pub fn write_file(
     file: &DicomFile<'_>,
     transfer_syntax: TransferSyntax,
@@ -328,8 +332,11 @@ pub(crate) fn append_deflated(dataset: &[u8], level: DeflateLevel, out: &mut Vec
 
 /// What refuses `file` up front, before anything is encoded.
 fn check_writable(file: &DicomFile<'_>) -> Result<(), WriteError> {
-    let deferred = first_deferred(file.meta.elements()).or_else(|| first_deferred(&file.dataset));
-    match deferred {
+    let parts = [file.meta.elements(), &file.dataset];
+    if let Some(from) = parts.into_iter().find_map(first_unread) {
+        return Err(WriteError::PartlyRead { from });
+    }
+    match parts.into_iter().find_map(first_deferred) {
         Some(tag) => Err(WriteError::DeferredValue { tag }),
         None => Ok(()),
     }
@@ -373,13 +380,18 @@ pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]
 /// value whose VR has no padding byte — plus [`EncodeError::NotASequenceVr`] for an element that
 /// holds items under a VR that cannot carry them, and [`EncodeError::ValueTooLong`] for a
 /// sequence or item whose encoded content exceeds 4 GiB. A value left unread, at any depth, is
-/// [`EncodeError::DeferredValue`] before anything is appended to `out`.
+/// [`EncodeError::DeferredValue`] before anything is appended to `out`, and so is a data set, or an
+/// item at any depth, that was read in part ([`Dataset::unread_from`]) an
+/// [`EncodeError::PartlyRead`]: [`Dataset::clear_unread`] first has it encoded as it is.
 pub fn encode_dataset(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
     options: EncodeOptions,
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
+    if let Some(from) = first_unread(dataset) {
+        return Err(EncodeError::PartlyRead { from });
+    }
     if let Some(tag) = first_deferred(dataset) {
         return Err(EncodeError::DeferredValue { tag });
     }
@@ -388,6 +400,18 @@ pub fn encode_dataset(
         transcoding: None,
     };
     encode_elements(dataset, transfer_syntax, encoder, out)
+}
+
+/// The mark of `dataset`, or else of the first item in it, in depth-first order, that was read in
+/// part ([`Dataset::unread_from`]).
+fn first_unread(dataset: &Dataset<'_>) -> Option<Tag> {
+    dataset.unread_from().or_else(|| {
+        dataset
+            .iter()
+            .filter_map(DataElement::items)
+            .flatten()
+            .find_map(first_unread)
+    })
 }
 
 /// The tag of the first element of `dataset`, in depth-first order, whose value was left unread.

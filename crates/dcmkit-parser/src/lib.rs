@@ -111,7 +111,7 @@ use dcmkit_encoding::{
 };
 use dcmkit_object::{Dataset, DicomFile, FileMeta};
 
-use materialize::{Stop, Stopped, Stream, StreamKind, Unread, Walk};
+use materialize::{Stop, Stopped, Stream, StreamKind, Unread, Walk, unread_dataset};
 use source::{SeekSource, SliceSource, Source};
 
 const PREAMBLE_LEN: usize = 128;
@@ -353,9 +353,11 @@ fn read_source<'a, S: Source<'a>>(
 /// The input after it is not guessed at, and nothing is repaired: an element whose own header or
 /// value is at fault is left out, while a sequence, item or encapsulated Pixel Data that reading
 /// stopped inside is kept with what was decoded of it. [`RecoveredFile::stopped_at`] records
-/// where reading stopped.
+/// where reading stopped, and the file says itself what of it may be unread
+/// ([`Dataset::unread_from`], see [`RecoveredFile::file`]): [`write_file`] refuses it with
+/// [`WriteError::PartlyRead`] until [`DicomFile::clear_unread`] takes it for whole.
 /// [`ReadOptions::stop_before`] is no defect: reading ends there without a diagnostic, and
-/// `stopped_at` stays `None`.
+/// `stopped_at` stays `None`; the data set is marked all the same.
 ///
 /// A diagnostic is located at the element, item or delimiter at fault, except that input that
 /// ends too soon is located where it ends ([`ErrorCode::is_end_of_input`]): the diagnostic of a
@@ -401,6 +403,7 @@ fn read_source<'a, S: Source<'a>>(
 /// assert_eq!(diagnostic.path, TagPath::element(tags::PIXEL_DATA));
 /// // Pixel Data starts 12 header bytes and 1024 - 100 value bytes before the cut.
 /// assert_eq!(read.stopped_at, Some(cut - (12 + 1024 - 100)), "at Pixel Data");
+/// assert_eq!(read.file.dataset.unread_from(), Some(tags::PIXEL_DATA), "from there on unread");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn read_file_recovering(
@@ -521,7 +524,7 @@ fn read_part10<'a, S: Source<'a>>(
         Some(Err(error @ ParseError::Io { .. })) => {
             let at = error.offset();
             let stop = Stop::new(error, TagPath::default(), at, Stream::input(source.end()));
-            Err(Stopped::new(FileMeta::new(Dataset::new()), stop))
+            Err(Stopped::new(FileMeta::new(unread_dataset()), stop))
         }
         // A group whose end cannot be found fails as the edit does (REQ-PARSE-0017): with the
         // error that names what cannot be read, which reading it as long as its Group Length
@@ -531,7 +534,7 @@ fn read_part10<'a, S: Source<'a>>(
             let input = Stream::input(source.end());
             let (partial, path) = match read_declared_meta(source, decoder) {
                 Err(stopped) => (stopped.partial, stopped.stop.diagnostic.path),
-                Ok(_) => (FileMeta::new(Dataset::new()), TagPath::default()),
+                Ok(_) => (FileMeta::new(unread_dataset()), TagPath::default()),
             };
             let at = error.offset();
             Err(Stopped::new(partial, Stop::new(error, path, at, input)))
@@ -539,7 +542,7 @@ fn read_part10<'a, S: Source<'a>>(
         _ => read_declared_meta(source, decoder),
     };
     let (meta, meta_end) =
-        read_meta.map_err(|stopped| Box::new(stopped.map(|meta| file(meta, Dataset::new()))))?;
+        read_meta.map_err(|stopped| Box::new(stopped.map(|meta| file(meta, unread_dataset()))))?;
     let input = Stream::input(source.end());
 
     // Resolve the transfer syntax the data set is encoded in: the one the File Meta Information
@@ -554,7 +557,7 @@ fn read_part10<'a, S: Source<'a>>(
         };
         let path = TagPath::element(tags::TRANSFER_SYNTAX_UID);
         let stop = Stop::new(error, path, meta_end, input);
-        return Err(Box::new(Stopped::new(file(meta, Dataset::new()), stop)));
+        return Err(Box::new(Stopped::new(file(meta, unread_dataset()), stop)));
     };
 
     // The rest of the input is the data set, from where reading the File Meta Information left
@@ -604,7 +607,7 @@ fn read_damaged_meta<'a, S: Source<'a>>(
                 META_START,
                 input,
             );
-            Stopped::new(FileMeta::new(Dataset::new()), stop)
+            Stopped::new(FileMeta::new(unread_dataset()), stop)
         })?;
     let meta = decoder
         .buffer(
@@ -624,7 +627,7 @@ fn read_declared_meta<'a, S: Source<'a>>(
     source: &mut S,
     decoder: &mut Decoder,
 ) -> Result<(FileMeta<'a>, u64), Stopped<FileMeta<'a>>> {
-    let no_meta = |stop| Stopped::new(FileMeta::new(Dataset::new()), stop);
+    let no_meta = |stop| Stopped::new(FileMeta::new(unread_dataset()), stop);
     let input = Stream::input(source.end());
 
     // File Meta Information Group Length (0002,0000): a UL whose value is the byte count of the
@@ -675,18 +678,17 @@ fn read_declared_meta<'a, S: Source<'a>>(
             ))
         })?;
     let kind = if truncated {
-        StreamKind::Input
+        StreamKind::MetaGroupCutShort
     } else {
         StreamKind::MetaGroup
     };
     let meta = decoder
         .buffer(meta_bytes, META_TRANSFER_SYNTAX, meta_offset, kind)
         .map_err(|stopped| stopped.map(FileMeta::new))?;
-    let meta = FileMeta::new(meta);
     if truncated {
-        return Err(Stopped::new(meta, meta_truncated()));
+        return Err(Stopped::new(FileMeta::new(meta), meta_truncated()));
     }
-    Ok((meta, meta_end))
+    Ok((FileMeta::new(meta), meta_end))
 }
 
 /// Decodes one element stream leniently, as the writer's tests check their output with.
@@ -781,7 +783,7 @@ impl Decoder {
         let stop = |error: ParseError| {
             let at = error.offset();
             Stopped::new(
-                Dataset::new(),
+                unread_dataset(),
                 Stop::new(error, TagPath::default(), at, input),
             )
         };

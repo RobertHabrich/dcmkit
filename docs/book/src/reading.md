@@ -257,7 +257,46 @@ assert!(read.stopped_at.is_some(), "where reading stopped");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-Its only error is input that is not recognizably DICOM at all, where there is nothing to recover.
+What was read of a file cut short is not the whole of it, and says so: the data set, and each
+sequence item reading stopped inside, knows the tag from which on its content may be unread
+(`unread_from`). Validation goes by it, and the writer refuses such a file
+(`WriteError::PartlyRead`), since what it wrote would pass for the whole. To write what was read,
+shortened as it is, clear the marks first:
+
+```rust
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::core::Vr;
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{ReadOptions, read_file_recovering};
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 1024]));
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let mut bytes = dcmkit::parser::write_file(
+#     &file,
+#     TransferSyntax::ExplicitVrLittleEndian,
+#     dcmkit::parser::WriteOptions::new(),
+# )?;
+# bytes.truncate(bytes.len() - 100);
+use dcmkit::parser::{WriteError, WriteOptions, write_file};
+
+let mut file = read_file_recovering(&bytes, ReadOptions::new())?.file;
+assert_eq!(file.dataset.unread_from(), Some(tags::PIXEL_DATA));
+
+let syntax = TransferSyntax::ExplicitVrLittleEndian;
+let refused = write_file(&file, syntax, WriteOptions::new());
+assert_eq!(refused, Err(WriteError::PartlyRead { from: tags::PIXEL_DATA }));
+
+file.clear_unread(); // what was read is what is meant
+let shortened = write_file(&file, syntax, WriteOptions::new())?;
+# assert!(shortened.len() < bytes.len());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The only error of a recovering read is input that is not recognizably DICOM at all, where there is nothing to recover.
 With `strict`, a recovering read reports each departure from the encoding rules as a diagnostic
 too, and reads on. The codes are listed under [Error handling](errors.md).
 
@@ -310,10 +349,15 @@ assert!(!complete.get(tags::PIXEL_DATA).expect("present").is_deferred());
 let headers = ReadOptions::new().with_stop_before(tags::PIXEL_DATA);
 let file = read_file_from(&mut source, headers)?;
 assert!(file.dataset.get(tags::PIXEL_DATA).is_none());
+assert_eq!(file.dataset.unread_from(), Some(tags::PIXEL_DATA), "unread, not absent");
 # drop(source);
 # std::fs::remove_file(&path)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+A data set that a read stopped in is marked like one a defect cut short
+([above](#the-recovering-read)): it validates without its Pixel Data being missed, and is not
+written unless `file.clear_unread()` says that the header alone is meant.
 
 A deflated data set has no offsets in the source, so it is inflated and read whatever the
 threshold. `read_file_recovering_from` is the recovering read of a source.

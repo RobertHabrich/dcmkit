@@ -93,7 +93,10 @@ match dataset.set_str(tags::PATIENT_ID, &"X".repeat(65)) {
 ## Writing
 
 `write_file` refuses what it cannot write conformantly: a data set without SOP Class or Instance
-UID (`WriteError::MissingSopClassUid`, `MissingSopInstanceUid`), a value left unread by a
+UID (`WriteError::MissingSopClassUid`, `MissingSopInstanceUid`), a file read in part, by a
+[recovering read](reading.md#the-recovering-read) that stopped or one that
+[stopped before a tag](reading.md#reading-the-headers-only) (`PartlyRead`: `file.clear_unread()`
+first, if what was read is what is meant), a value left unread by a
 [deferred read](reading.md#reading-the-headers-only) (`DeferredValue`: load it first), and a
 value the encoder cannot encode, such as one too long for its length field (`Encode`).
 `transcode` adds what it will not convert, and `edit_file` names the edit it cannot apply

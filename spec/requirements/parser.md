@@ -46,7 +46,7 @@
 - status: implemented
 - milestone: 0.2
 - reference: PS3.10 §7.1 (Table 7.1-1)
-- statement: The writer shall emit a 128-byte preamble, the "DICM" magic, and a File Meta Information group encoded as Explicit VR Little Endian containing (0002,0000) group length computed from the encoded group, (0002,0001) version 00H 01H, (0002,0002) and (0002,0003) copied from the data set's SOP Class and SOP Instance UIDs, (0002,0010) the chosen transfer syntax, and (0002,0012)/(0002,0013) identifying this implementation, followed by the data set in that transfer syntax.
+- statement: The writer shall emit a 128-byte preamble, the "DICM" magic, and a File Meta Information group encoded as Explicit VR Little Endian containing (0002,0000) group length computed from the encoded group, (0002,0001) version 00H 01H, (0002,0002) and (0002,0003) copied from the data set's SOP Class and SOP Instance UIDs, (0002,0010) the chosen transfer syntax, and (0002,0012)/(0002,0013) identifying this implementation, followed by the data set in that transfer syntax. It shall refuse a File Meta Information or data set marked, at any depth, as read in part, unless the caller clears the mark.
 
 ## REQ-PARSE-0009 — Byte-exact round trip
 - status: implemented
@@ -70,13 +70,13 @@
 - status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.1, §7.5; PS3.10 §7.1
-- statement: On explicit opt-in, when the reader meets a defect it shall return the data set decoded so far together with a list of diagnostics, each carrying a stable error code, the byte offset, and the tag path of the element being decoded; it shall continue past a defect confined to the value of an element whose length is known, and stop at a defect that leaves the following structure unknowable (e.g. a value length exceeding the remaining input), recording where it stopped. The strict read of REQ-PARSE-0006 stays the default.
+- statement: On explicit opt-in, when the reader meets a defect it shall return the data set decoded so far together with a list of diagnostics, each carrying a stable error code, the byte offset, and the tag path of the element being decoded; it shall continue past a defect confined to the value of an element whose length is known, and stop at a defect that leaves the following structure unknowable (e.g. a value length exceeding the remaining input), recording where it stopped and marking the File Meta Information and each data set and item it cut short with the tag from which on its content may be unread. The strict read of REQ-PARSE-0006 stays the default.
 
 ## REQ-PARSE-0013 — Deferred reading of bulk values
 - status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.1, Annex A.4, Annex A.5; PS3.10 §7
-- statement: The reader shall offer to leave values longer than a caller-given threshold, and the fragments of encapsulated Pixel Data, unread, recording each one's byte offset and length in the source so the value can be read on demand, while decoding the rest of the data set as usual; it shall also offer to stop reading before a given tag (e.g. Pixel Data). A deflated data set (PS3.5 Annex A.5) has no byte offsets in the source, so its values are read whatever the threshold.
+- statement: The reader shall offer to leave values longer than a caller-given threshold, and the fragments of encapsulated Pixel Data, unread, recording each one's byte offset and length in the source so the value can be read on demand, while decoding the rest of the data set as usual; it shall also offer to stop reading before a given tag (e.g. Pixel Data), marking a data set it stopped in with the tag from which on its content may be unread. A deflated data set (PS3.5 Annex A.5) has no byte offsets in the source, so its values are read whatever the threshold.
 
 ## REQ-PARSE-0014 — Minimal-change value edit
 - status: implemented

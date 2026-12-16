@@ -6,9 +6,13 @@
 //! [`Diagnostic`] (REQ-PARSE-0012). A [`Walk`] carries what both need to know besides the tokens:
 //! where in the tree of sequences and items the reader is, for the path of a defect, and whether
 //! a defect confined to a value whose length is known is read past or stopped at.
+//!
+//! A data set or item whose reading ended before its end is marked with the tag from which on its
+//! content may be unread ([`Dataset::unread_from`], REQ-PARSE-0012, REQ-PARSE-0013): [`Order`]
+//! says which tag that is.
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::tags::{ITEM, SPECIFIC_CHARACTER_SET};
+use dcmkit_dictionary::tags::{COMMAND_GROUP_LENGTH, ITEM, SPECIFIC_CHARACTER_SET};
 use dcmkit_encoding::{ElementHeader, Length, SequenceLength};
 use dcmkit_object::{
     ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, EncapsulatedPixelData,
@@ -47,6 +51,9 @@ pub(crate) enum StreamKind {
     Input,
     /// The File Meta Information group, as long as (0002,0000) declares it.
     MetaGroup,
+    /// What there is of the File Meta Information group in an input that ends before the group does.
+    /// Read to its end, its data set is marked as one read in part.
+    MetaGroupCutShort,
     /// The inflated data set of a Deflated Explicit VR Little Endian file (PS3.5 Annex A.5).
     Inflated,
 }
@@ -107,6 +114,153 @@ fn split<T>(result: Result<T, Stopped<T>>) -> (T, Option<Box<Stop>>) {
     match result {
         Ok(value) => (value, None),
         Err(stopped) => (stopped.partial, Some(stopped.stop)),
+    }
+}
+
+/// The lowest tag there is, (0000,0000): the mark of a data set of which anything may be unread.
+const LOWEST: Tag = COMMAND_GROUP_LENGTH;
+
+/// The data set of a stream of which nothing was read.
+pub(crate) fn unread_dataset<'a>() -> Dataset<'a> {
+    let mut set = Dataset::new();
+    set.set_unread_from(Some(LOWEST));
+    set
+}
+
+/// The tag after `tag`; the highest has none, and is given itself.
+fn next_tag(tag: Tag) -> Tag {
+    match (tag.element.checked_add(1), tag.group.checked_add(1)) {
+        (Some(element), _) => Tag::new(tag.group, element),
+        (None, Some(group)) => Tag::new(group, 0),
+        (None, None) => tag,
+    }
+}
+
+/// Whether the data dictionary names `tag` one by one: not as a group length, which any group can
+/// have, nor by the mask of a repeating group.
+fn is_named(tag: Tag) -> bool {
+    !tag.is_group_length() && dcmkit_dictionary::get(tag).is_some_and(|entry| !entry.is_repeating())
+}
+
+/// Whether the data dictionary names `tag` as an element of a repeating group (PS3.5 §7.6), such
+/// as an overlay's, (60xx,eeee). Not by a placeholder in the element number: those masks, such as
+/// (1000,xxx0), take in so many tags that bytes that are none match them.
+fn is_of_repeating_group(tag: Tag) -> bool {
+    dcmkit_dictionary::get(tag).is_some_and(|entry| entry.tag_mask >> 16 != 0xFFFF)
+}
+
+/// Whether the data dictionary has an element of group `group`, named one by one or as one of a
+/// repeating group.
+fn has_group(group: u16) -> bool {
+    let entries = dcmkit_dictionary::entries();
+    let first = entries.partition_point(|entry| entry.tag.group < group);
+    entries
+        .get(first)
+        .is_some_and(|entry| entry.tag.group == group)
+        || dcmkit_dictionary::repeating_entries()
+            .iter()
+            .any(|entry| is_of_repeating_group(Tag::new(group, entry.tag.element)))
+}
+
+/// The order the elements of one data set or item were read in, for what it says of those that
+/// were not: ascending by tag, as PS3.5 §7.1 has them, each of the rest has a higher tag than the
+/// last one read. Once one was read with a lower tag than the one before it, the rest may have
+/// any tag.
+#[derive(Debug, Clone, Copy, Default)]
+struct Order {
+    /// The tag of the last element read.
+    last: Option<Tag>,
+    /// Whether an element was read that has a lower tag than the one before it.
+    broken: bool,
+}
+
+impl Order {
+    /// Takes note of `tag`, the next element's.
+    fn read(&mut self, tag: Tag) {
+        self.broken |= self.last.is_some_and(|last| tag < last);
+        self.last = Some(tag);
+    }
+
+    /// The lowest tag the elements not read can have, where they come after the last one read.
+    fn rest(self) -> Tag {
+        match self.last {
+            Some(last) if !self.broken => next_tag(last),
+            _ => LOWEST,
+        }
+    }
+
+    /// The lowest tag they can have where the first of them is `tag`, or an element before `tag`
+    /// is none of them.
+    fn rest_from(mut self, tag: Tag) -> Tag {
+        self.read(tag);
+        if self.broken { LOWEST } else { tag }
+    }
+
+    /// The lowest tag they can have where reading `set` was asked to stop before `stop_before` and
+    /// did at the tag `met`, at or after it. If `met` is credible as an element's, that is
+    /// `stop_before`: in ascending order, every element before it was read. But any four bytes
+    /// decode to a tag, and those of a misplaced delimiter, or of a value after one whose length
+    /// is wrong, say nothing of where the elements before `stop_before` are: the rest then comes
+    /// after the last element read. Credible are, but for an item or delimiter and any other tag of
+    /// their group FFFE:
+    /// - a tag the data dictionary names one by one, or as one of a repeating group
+    ///   ([`is_of_repeating_group`]);
+    /// - the Group Length of a group it has, where the last element read is of a group that has
+    ///   its own (PS3.5 §7.2): without that, it may as well be the zeros of a value;
+    /// - in a private group, a tag PS3.5 §7.8.1 lets come first from there on: a Private Creator,
+    ///   or an element of a block whose Private Creator was read.
+    fn rest_at_stop(self, set: &Dataset<'_>, met: Tag, stop_before: Tag) -> Tag {
+        let holds = |tag: Tag| set.get(tag).is_some();
+        let has_lengths = || {
+            self.last
+                .is_some_and(|last| holds(Tag::new(last.group, 0x0000)))
+        };
+        let standard = if met.is_group_length() {
+            has_lengths() && has_group(met.group)
+        } else {
+            is_named(met) || is_of_repeating_group(met)
+        };
+        let private = met.is_private_creator() || met.private_creator().is_some_and(holds);
+        if met.group != ITEM.group && (standard || private) {
+            self.rest_from(stop_before)
+        } else {
+            self.rest().min(stop_before)
+        }
+    }
+
+    /// The lowest tag they can have where reading stopped at the element `fault`, if its header
+    /// decoded at all: the first of them is that element, if its tag is credible. A header decoded
+    /// from bytes that are none, such as those after a value whose length is wrong, mostly fails
+    /// by its length, as that of an element cut short does; but its tag is hardly one the data
+    /// dictionary names. So a tag it does not name one by one (a private one, an overlay's), or
+    /// one not above the last read, says nothing, and the rest comes after the last element read.
+    fn rest_at_fault(self, fault: Option<Tag>) -> Tag {
+        let in_order = |tag: &Tag| self.last.is_none_or(|last| *tag > last);
+        match fault.filter(in_order).filter(|tag| is_named(*tag)) {
+            Some(tag) => self.rest_from(tag),
+            None => self.rest(),
+        }
+    }
+}
+
+/// `set`, read in part: what may be unread has the tag `from` or a higher one.
+fn cut(mut set: Dataset<'_>, from: Tag) -> Dataset<'_> {
+    set.set_unread_from(Some(from));
+    set
+}
+
+/// `set`, reading having been asked to stop before `stop_before`, and done so at the tag `met`.
+fn cut_before(set: Dataset<'_>, order: Order, met: Tag, stop_before: Tag) -> Dataset<'_> {
+    let from = order.rest_at_stop(&set, met, stop_before);
+    cut(set, from)
+}
+
+/// `set`, reading having stopped at `stop` inside the value of its element `tag`, a sequence or
+/// encapsulated Pixel Data, which it holds with what was read of it.
+fn cut_inside(set: Dataset<'_>, order: Order, tag: Tag, stop: Box<Stop>) -> Stopped<Dataset<'_>> {
+    Stopped {
+        partial: cut(set, order.rest_from(tag)),
+        stop,
     }
 }
 
@@ -244,6 +398,14 @@ impl<'d> Walk<'d> {
         }
     }
 
+    /// `set`, read to the end of the stream: marked, if that ends before the data set does.
+    fn at_end<'a>(&self, set: Dataset<'a>, order: Order) -> Dataset<'a> {
+        match self.stream.kind {
+            StreamKind::MetaGroupCutShort => cut(set, order.rest()),
+            StreamKind::Input | StreamKind::MetaGroup | StreamKind::Inflated => set,
+        }
+    }
+
     /// Records the departures from the encoding rules that `tokens` accepted in yielding `step`,
     /// if they are defects here.
     fn take_warnings<S>(&mut self, tokens: &mut Tokens<S>, step: Step) {
@@ -263,13 +425,15 @@ impl<'d> Walk<'d> {
 
 /// Reads elements into a data set until the input is spent or, inside an item, until the item
 /// ends, or, at the top level, until the element `walk` stops before. Sequences are descended into
-/// recursively; the token reader bounds the depth.
+/// recursively; the token reader bounds the depth. A data set or item not read to its end, by a
+/// defect or a stop asked for, is marked so.
 pub(crate) fn read_dataset<'a, S: Source<'a>>(
     tokens: &mut Tokens<S>,
     in_item: Option<SpecificCharacterSet>,
     walk: &mut Walk<'_>,
 ) -> Result<Dataset<'a>, Stopped<Dataset<'a>>> {
     let mut set = in_item.map_or_else(Dataset::new, Dataset::inheriting);
+    let mut order = Order::default();
     loop {
         // Only the tag is looked at, so that nothing about the element stopped before can fail.
         if in_item.is_none()
@@ -277,21 +441,26 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
         {
             match tokens.peek() {
                 Ok(Some(bytes)) => {
-                    let order = tokens.transfer_syntax().byte_order();
-                    if token::tag_of(bytes, order) >= stop_before {
-                        return Ok(set);
+                    let met = token::tag_of(bytes, tokens.transfer_syntax().byte_order());
+                    if met >= stop_before {
+                        return Ok(cut_before(set, order, met, stop_before));
                     }
                 }
                 // Too little left for a tag: reading it fails, or the input is spent.
                 Ok(None) => {}
-                Err(error) => return Err(walk.stopped(tokens, error, None, set)),
+                Err(error) => {
+                    return Err(walk.stopped(tokens, error, None, cut(set, order.rest())));
+                }
             }
         }
         let token = match tokens.next_token() {
             Ok(Some(token)) => token,
             // The reader guarantees an open item is closed before the input ends.
-            Ok(None) => return Ok(set),
-            Err(error) => return Err(walk.stopped(tokens, error, None, set)),
+            Ok(None) => return Ok(walk.at_end(set, order)),
+            Err(error) => {
+                let from = order.rest_at_fault(tokens.refused());
+                return Err(walk.stopped(tokens, error, None, cut(set, from)));
+            }
         };
         match token {
             Token::Element { header, .. } if is_sequence(&header) => {
@@ -309,8 +478,9 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                         .with_sequence_length(Some(length_form(header.length))),
                 );
                 if let Some(stop) = stop {
-                    return Err(Stopped { partial: set, stop });
+                    return Err(cut_inside(set, order, header.tag, stop));
                 }
+                order.read(header.tag);
             }
             Token::Element { header, .. } if header.length == Length::Undefined => {
                 // The reader admits undefined length only for sequences and Pixel Data.
@@ -326,8 +496,9 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                 };
                 set.insert_as_read(DataElement::new(header.tag, header.vr, value));
                 if let Some(stop) = stop {
-                    return Err(Stopped { partial: set, stop });
+                    return Err(cut_inside(set, order, header.tag, stop));
                 }
+                order.read(header.tag);
             }
             Token::Element { offset, header } => {
                 let here = Step::Tag(header.tag);
@@ -353,10 +524,12 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
                 match value {
                     Ok(value) => {
                         set.insert_as_read(DataElement::new(header.tag, header.vr, value));
+                        order.read(header.tag);
                     }
                     Err(error) => {
                         let stop = walk.stop(error.into(), Some(here), offset);
-                        return Err(Stopped::new(set, stop));
+                        let from = order.rest_at_fault(Some(header.tag));
+                        return Err(Stopped::new(cut(set, from), stop));
                     }
                 }
             }
@@ -366,7 +539,8 @@ pub(crate) fn read_dataset<'a, S: Source<'a>>(
             | Token::SequenceEnd { .. }
             | Token::OffsetTable { .. }
             | Token::Fragment { .. } => {
-                return Err(unexpected(tokens, walk, token.offset(), None, set));
+                let partial = cut(set, order.rest());
+                return Err(unexpected(tokens, walk, token.offset(), None, partial));
             }
         }
     }

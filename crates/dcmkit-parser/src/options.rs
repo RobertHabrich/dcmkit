@@ -99,10 +99,24 @@ pub struct ReadOptions {
     /// [`ParseError::UnrecognizedEncoding`](crate::ParseError::UnrecognizedEncoding), even in the
     /// element this stops before. Past those elements the above holds for it too.
     ///
-    /// The result carries no mark that it was stopped: writing it, with
-    /// [`WriteOptions::pass_through`](crate::WriteOptions::pass_through) too, writes the shortened
-    /// data set, and [`Dataset::load_deferred`](dcmkit_object::Dataset::load_deferred) cannot
-    /// restore what was never read.
+    /// A data set the read stopped in is marked so, this tag being its
+    /// [`Dataset::unread_from`](dcmkit_object::Dataset::unread_from). The mark is lower where that
+    /// would say too much:
+    /// - the lowest tag there is, (0000,0000), where the elements read are not in ascending order,
+    ///   as the rest may then have any;
+    /// - the tag after the last element read, where the tag the read stopped at is hardly an
+    ///   element's: a stray item or delimiter of group FFFE, or any but a tag the data dictionary
+    ///   names one by one or as one of a repeating group (an overlay's, PS3.5 §7.6), a Group Length
+    ///   where the group before has its own, a Private Creator, or a private element whose creator
+    ///   was read (PS3.5 §7.8.1). In a damaged input, bytes that are no tag can compare as past
+    ///   this one, with elements before it still to come.
+    ///
+    /// One read to its end, no element being at or past this tag, has no mark. The writer refuses
+    /// a marked data set with [`WriteError::PartlyRead`](crate::WriteError::PartlyRead), with
+    /// [`WriteOptions::pass_through`](crate::WriteOptions::pass_through) too:
+    /// `file.clear_unread()` first has the shortened data set written.
+    /// [`Dataset::load_deferred`](dcmkit_object::Dataset::load_deferred) cannot restore what was
+    /// never read.
     pub stop_before: Option<Tag>,
     /// The transfer syntax of the data set of a Part-10 file whose File Meta Information names
     /// none: it has no Transfer Syntax UID (0002,0010), which it must have (PS3.10 §7.1,

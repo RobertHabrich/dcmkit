@@ -7,7 +7,7 @@ use dcmkit_encoding::inflate;
 use dcmkit_object::{Dataset, DicomFile, FileMeta, Origin};
 
 use super::{EditError, EditOptions, Kind, Layout, Set, Tree, bare_transfer_syntax_uid, slice};
-use crate::materialize::StreamKind;
+use crate::materialize::{StreamKind, unread_dataset};
 use crate::source::{SliceSource, Source};
 use crate::{Decoder, PREAMBLE_LEN, PathStep, ReadOptions, RecoveredFile, TagPath, io_error};
 
@@ -119,7 +119,7 @@ pub fn read_for_edit<'a>(
         None => Dataset::new(),
     };
 
-    let mut dataset = Dataset::new();
+    let mut dataset = unread_dataset();
     if stopped_at.is_none() {
         let mut source = SliceSource::new(bytes);
         source
