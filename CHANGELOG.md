@@ -18,8 +18,18 @@ DICOM standard edition: 2026e.
   those 212 SOP Classes: use `UidEntry::is_sop_class()`, which covers all three types.
   `sop_class()` and `sop_classes()` still cover every SOP Class too
   ([ADR 0006](docs/decisions/0006-storage-sop-class-uid-types.md), #528).
+- **parser:** `write_file`, `transcode` and `encode_dataset` refuse a file or data set that was
+  read in part, by a recovering read that stopped at a defect or a read with
+  `ReadOptions::stop_before`: `WriteError::PartlyRead` and `EncodeError::PartlyRead`. Before, they
+  wrote the shortened data set as if it were the whole. An edit that sets an element with a
+  sequence item read in part is refused alike. To write it all the same, call
+  `file.clear_unread()` (or `clear_unread()` on the data set or item) first (#494).
 
 ### Added
+- **object, parser:** a data set read in part says so. `Dataset::unread_from` gives the tag from
+  which on its content may be unread, for the data set and each sequence item a read was cut short
+  in. `set_unread_from` sets it, and `clear_unread` on `Dataset` and `DicomFile` removes it at
+  every level (#494).
 - **dictionary:** `UidEntry::is_storage_sop_class()` and `is_image_storage_sop_class()` (#528).
 - **dictionary:** the 46 command elements of PS3.7 Annex E, group 0000 (22 of them retired), with
   `tags::` constants such as `tags::AFFECTED_SOP_INSTANCE_UID`. `get`, `by_keyword` and `entries`

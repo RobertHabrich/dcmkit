@@ -370,6 +370,23 @@ pub enum WriteError {
         tag: Tag,
     },
 
+    /// The File Meta Information or the data set, or an item in it at any depth, was read in part
+    /// ([`Dataset::unread_from`](dcmkit_object::Dataset::unread_from)), so what would be written
+    /// is not the whole of it, and would pass for it. Reading stopped at a defect
+    /// ([`read_file_recovering`](crate::read_file_recovering)) or before the tag it was asked to
+    /// stop at ([`ReadOptions::stop_before`](crate::ReadOptions::stop_before)). To write what was
+    /// read all the same, clear the marks first
+    /// ([`DicomFile::clear_unread`](dcmkit_object::DicomFile::clear_unread)).
+    #[error(
+        "the file was read in part, its content from {from} on unread; clear the mark to write \
+         it as it is"
+    )]
+    PartlyRead {
+        /// The tag from which on elements may be unread, in the outermost data set or item that
+        /// is marked so.
+        from: Tag,
+    },
+
     /// The File Meta Information or the data set could not be encoded.
     #[error(transparent)]
     Encode(#[from] EncodeError),

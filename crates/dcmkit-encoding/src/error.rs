@@ -95,4 +95,16 @@ pub enum EncodeError {
         /// The element's tag.
         tag: dcmkit_core::Tag,
     },
+
+    /// The data set, or an item in it, was read in part, so that what would be encoded is not
+    /// the whole of it: reading stopped at a defect, or before a tag it was asked to stop at.
+    #[error(
+        "the data set was read in part, its content from {from} on unread; clear the mark to \
+         encode it as it is"
+    )]
+    PartlyRead {
+        /// The tag from which on elements may be unread, in the outermost data set or item that
+        /// is marked so.
+        from: dcmkit_core::Tag,
+    },
 }

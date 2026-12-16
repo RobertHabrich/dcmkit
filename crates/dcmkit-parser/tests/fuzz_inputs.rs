@@ -30,7 +30,7 @@ fn check(bytes: &[u8]) {
                 assert!(error.offset() <= bound, "{error:?} points past the input");
             }
             // The file read, in whole or in part, to write back.
-            let file = match (read_file_recovering(bytes, options), &plain) {
+            let mut file = match (read_file_recovering(bytes, options), &plain) {
                 (Err(error), plain) => {
                     assert_eq!(
                         plain.as_ref().err(),
@@ -46,6 +46,11 @@ fn check(bytes: &[u8]) {
                         read.diagnostics
                     );
                     assert_eq!(&read.file, file, "recovering reads it differently");
+                    assert!(
+                        file.meta.elements().unread_from().is_none()
+                            && file.dataset.unread_from().is_none(),
+                        "read whole, but marked"
+                    );
                     read.file
                 }
                 (Ok(read), Err(error)) => {
@@ -61,12 +66,28 @@ fn check(bytes: &[u8]) {
                         "stopped past the input, at {:?}",
                         read.stopped_at
                     );
+                    let meta = read.file.meta.elements();
+                    assert_eq!(
+                        meta.unread_from()
+                            .or(read.file.dataset.unread_from())
+                            .is_some(),
+                        !read.is_complete(),
+                        "a read cut short is marked, and no other"
+                    );
                     read.file
                 }
             };
             let Some(ts) = file.meta.transfer_syntax() else {
                 continue;
             };
+            let meta = file.meta.elements();
+            if meta.unread_from().or(file.dataset.unread_from()).is_some() {
+                assert!(
+                    write_file(&file, ts, WriteOptions::new()).is_err(),
+                    "a file read in part is written"
+                );
+                file.clear_unread();
+            }
             if let Ok(written) = write_file(&file, ts, WriteOptions::new())
                 && let Err(error) = read_file(&written)
             {

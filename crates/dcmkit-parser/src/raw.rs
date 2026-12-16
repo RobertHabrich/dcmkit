@@ -23,7 +23,7 @@ use dcmkit_encoding::{ByteOrder, ElementHeader, Length, TransferSyntax};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Origin};
 
 use crate::error::{EncodingPart, ParseError, TokenError};
-use crate::materialize::{Stop, Stopped, Stream, StreamKind};
+use crate::materialize::{Stop, Stopped, Stream, StreamKind, unread_dataset};
 use crate::meta::MetaExtent;
 use crate::source::Source;
 use crate::token::{Token, Tokens};
@@ -74,7 +74,7 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
         |meta: &Dataset<'_>| FileMeta::new(meta.clone()).transfer_syntax_uid().is_some();
     let input = Stream::input(source.end());
     let failed = |error: ParseError, at, meta: Dataset<'a>, meta_group, declared| {
-        let partial = file(meta, Dataset::new(), meta_group, declared);
+        let partial = file(meta, unread_dataset(), meta_group, declared);
         let stop = Stop::new(error, TagPath::default(), at, input);
         Box::new(Stopped::new(partial, stop))
     };
@@ -84,7 +84,7 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
         Some((end, Some(damage))) => {
             if decoder.strict && !decoder.recovering {
                 let error = ParseError::NonConformant(damage);
-                let partial = file(Dataset::new(), Dataset::new(), true, false);
+                let partial = file(unread_dataset(), unread_dataset(), true, false);
                 let path = TagPath::element(damage.tag);
                 let stop = Stop::new(error, path, damage.offset, input);
                 return Err(Box::new(Stopped::new(partial, stop)));
@@ -106,24 +106,25 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
                 };
                 let stopped = partial_meta.unwrap_or_else(|| {
                     let stop = Stop::new(error, TagPath::default(), at, input);
-                    Stopped::new(Dataset::new(), stop)
+                    Stopped::new(unread_dataset(), stop)
                 });
                 return Err(Box::new(stopped.map(|meta| {
                     let declared = names_transfer_syntax(&meta);
-                    file(meta, Dataset::new(), true, declared)
+                    file(meta, unread_dataset(), true, declared)
                 })));
             }
         },
     };
-    let meta_bytes = source
-        .read_range(0, meta_len)
-        .map_err(|error| failed(io_error(0, &error), 0, Dataset::new(), meta_len > 0, false))?;
+    let meta_bytes = source.read_range(0, meta_len).map_err(|error| {
+        let unread = unread_dataset();
+        failed(io_error(0, &error), 0, unread, meta_len > 0, false)
+    })?;
     let mut meta = match decoder.buffer(meta_bytes, inferred, 0, StreamKind::Input) {
         Ok(meta) => meta,
         Err(stopped) => {
             return Err(Box::new(stopped.map(|meta| {
                 let declared = names_transfer_syntax(&meta);
-                file(meta, Dataset::new(), meta_len > 0, declared)
+                file(meta, unread_dataset(), meta_len > 0, declared)
             })));
         }
     };
@@ -148,7 +149,7 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
     let transfer_syntax = match transfer_syntax {
         Ok(transfer_syntax) => transfer_syntax,
         Err((error, path)) => {
-            let partial = file(meta, Dataset::new(), meta_len > 0, declared.is_some());
+            let partial = file(meta, unread_dataset(), meta_len > 0, declared.is_some());
             let stop = Stop::new(error, path, meta_len, input);
             return Err(Box::new(Stopped::new(partial, stop)));
         }
