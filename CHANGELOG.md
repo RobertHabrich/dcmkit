@@ -55,11 +55,12 @@ DICOM standard edition: 2026e.
   Numeric Value Qualifier Code Sequence (0040,A301) is now reported when it is absent beside an
   empty Numeric Value (0040,A30A) (V0101), and when it is present beside one with a value
   (V0108) (#529).
-- **validate:** conditions with a second sentence, "Required if …. May be present if …", are
-  evaluated: 24 texts of the tables, such as those of Block Transmission (300A,0102) and Plan
-  Overview Sequence (300C,0116). Such an attribute is now reported when it is absent and the
-  first sentence holds (V0101, V0103), and when it is present and neither sentence holds (V0108)
-  (#567).
+- **validate:** conditions with a second sentence, "Required if …. May be present if …" or
+  "Required if …. Otherwise may be present if …", are evaluated: 37 texts of the module tables,
+  such as those of Block Transmission (300A,0102), Plan Overview Sequence (300C,0116) and Pixel
+  Padding Value (0028,0120). Such an attribute is now reported when it is absent and the first
+  sentence holds (V0101, V0103), and when it is present and neither sentence holds (V0108); where
+  the first does not hold, its absence is no longer an unverified condition (V0104) (#567, #575).
 
 ### Fixed
 - **encoding, parser:** a complete Deflated Explicit VR Little Endian data set with a long run of

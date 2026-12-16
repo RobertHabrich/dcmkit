@@ -500,3 +500,72 @@ fn a_block_or_compensator_is_checked_by_its_material() {
         assert_eq!(compensator(material, b"", true), []);
     }
 }
+
+#[test]
+fn an_attribute_that_otherwise_may_be_present_if_is_an_error_where_neither_condition_holds() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 §C.8.14.2 (MR Spectroscopy Pulse Sequence Module): Coverage of k-Space (0018,9094),
+    // Type 1C, "Required if Image Type (0008,0008) Value 1 is ORIGINAL or MIXED and MR
+    // Spectroscopy Acquisition Type (0018,9200) equals VOLUME. Otherwise may be present if Image
+    // Type (0008,0008) Value 1 is DERIVED and MR Spectroscopy Acquisition Type (0018,9200) equals
+    // VOLUME."
+    let spectroscopy = |image: &str, acquisition: &str, coverage: bool| {
+        let mut dataset = instance(uids::MR_SPECTROSCOPY_STORAGE);
+        set(&mut dataset, tags::IMAGE_TYPE, image);
+        dataset.insert(DataElement::bytes(
+            tags::MR_SPECTROSCOPY_ACQUISITION_TYPE,
+            Vr::Cs,
+            acquisition.as_bytes().to_vec(),
+        ));
+        if coverage {
+            set(&mut dataset, tags::COVERAGE_OF_K_SPACE, "WEIGHTED");
+        }
+        rules_at(&validate(&dataset), "(0018,9094)")
+    };
+    let original = "ORIGINAL\\PRIMARY\\SPECTROSCOPY\\NONE";
+    let derived = "DERIVED\\PRIMARY\\SPECTROSCOPY\\NONE";
+    for (image, acquisition, absent, present) in [
+        (original, "VOLUME", &[Rule::TypeOneAbsent][..], &[][..]),
+        (derived, "VOLUME", &[], &[]),
+        (original, "PLANE", &[], &[Rule::PresentConditionFalse]),
+        (derived, "PLANE", &[], &[Rule::PresentConditionFalse]),
+        // No code, so not known: an unverified condition of an original, and no ban.
+        (original, "volume", &[Rule::UnverifiedCondition], &[]),
+        (derived, "volume", &[], &[]),
+    ] {
+        assert_eq!(spectroscopy(image, acquisition, false), absent);
+        assert_eq!(spectroscopy(image, acquisition, true), present);
+    }
+}
+
+#[test]
+fn a_pixel_padding_value_is_checked_by_the_pixel_data_and_the_range_limit() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 §C.7.5.1 (General Equipment Module): Pixel Padding Value (0028,0120), Type 1C,
+    // "Required if Pixel Padding Range Limit (0028,0121) is present and either Pixel Data
+    // (7FE0,0010) or Pixel Data Provider URL (0028,7FE0) is present. May be present otherwise only
+    // if Pixel Data (7FE0,0010) or Pixel Data Provider URL (0028,7FE0) is present."
+    let image = |range: bool, pixels: bool, padding: bool| {
+        let mut dataset = instance(uids::CT_IMAGE_STORAGE);
+        for (stated, tag) in [
+            (range, tags::PIXEL_PADDING_RANGE_LIMIT),
+            (padding, tags::PIXEL_PADDING_VALUE),
+        ] {
+            if stated {
+                set_us(&mut dataset, tag, 0);
+            }
+        }
+        if pixels {
+            dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0, 0]));
+        }
+        rules_at(&validate(&dataset), "(0028,0120)")
+    };
+    assert_eq!(image(true, true, false), [Rule::TypeOneAbsent]);
+    assert_eq!(image(true, true, true), []);
+    assert_eq!(image(false, true, false), []);
+    assert_eq!(image(false, true, true), []);
+    for range in [false, true] {
+        assert_eq!(image(range, false, false), []);
+        assert_eq!(image(range, false, true), [Rule::PresentConditionFalse]);
+    }
+}
