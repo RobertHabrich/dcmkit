@@ -38,6 +38,11 @@ DICOM standard edition: 2026e.
   answers it. `Acceptor` answers a request by what it is told to support, and
   `AssociationRequest::accepted_contexts` gives the presentation contexts and roles agreed on. The
   implementation identity is always given by the application: it has no default (#554).
+- **net:** the state machine of the DICOM Upper Layer (PS3.8 §9.2) in `dcmkit::net::state`.
+  `Machine::handle` takes an event and returns the action of PS3.8 Table 9-10, the next state, and
+  what the caller has to do, in order: send a PDU, tell the application, open or close the
+  connection, start or stop the ARTIM timer. It does no I/O and reads no clock. An event the table
+  has no action for is a typed error and changes nothing (#555).
 
 ### Changed
 - **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows
