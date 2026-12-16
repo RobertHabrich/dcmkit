@@ -308,28 +308,32 @@ A Type 1C or 2C attribute that is present where its condition does not hold "sha
 included" (PS3.5 §7.4.2, §7.4.4), and is a `V0108`: Inversion Time (0018,0082), "Required if
 Scanning Sequence (0018,0020) has Values of IR.", in an MR image of Scanning Sequence SE, the
 standard's own example; or Rescale Intercept (0028,1052), "Required if Modality LUT Sequence
-(0028,3000) is not present. Shall not be present otherwise.", beside a Modality LUT Sequence. Only
-a condition of a form the validator reads, and false, is so reported; one that says the attribute
-"May be present otherwise" never is, nor one that states no ban: "Either one or both of Text
-Object Sequence (0070,0008) or Graphic Object Sequence (0070,0009) are required." allows both,
-and "May be present if …" requires nothing. A condition not read ("Required if the Patient is a
-non-human organism.", or the tables' "Maybe be present otherwise" and "Otherwise may be present
-if …") says nothing, and a present attribute under it is no finding. Nor does a condition on
-the value of an attribute that is present without one: a Type 2 attribute of zero length has a
-value that "is unknown" (PS3.5 §7.4.3), which may be the one the condition names, so a Table
-Vertical Increment (0018,1135), "Required if Table Motion is DYNAMIC.", is no finding beside an
-empty Table Motion (0018,1134), nor an Inversion Time beside an empty Scanning Sequence (itself a
-`V0102`). An attribute that several rows of the IOD's modules describe in the same data set or
-item is reported only when every one of them forbids it there: a Type 1, 2 or 3 row allows it,
-and so does a conditional row whose condition holds, is not known, or allows it otherwise. At the
-top level of the data set, those are the rows of every module of the IOD that lists the
-attribute at its top level, whether the module is otherwise in the data set or not: a policy of
-the validator, as the attribute may be all the instance holds of that module. A Source Image
-Sequence (0008,2112) of an original ophthalmic photograph, which the Ophthalmic Photography Image
-Module requires of derived images only, is so no finding, as the General Reference Module (U)
-lists it as Type 3. A Type 1C attribute so forbidden and empty is a `V0108`, not a `V0102`: it
-should not be there at all. Attributes of a macro included under a condition not known, or that
-may be present otherwise, are checked by their own conditions all the same.
+(0028,3000) is not present. Shall not be present otherwise.", beside a Modality LUT Sequence.
+Only a condition of a form the validator reads, and false, is so reported; one that says the
+attribute "May be present otherwise" never is, and one that says where else it may be present
+only where that is false too: a Plan Overview Sequence (300C,0116), "Required if Dose Summation
+Type (3004,000A) is PLAN_OVERVIEW. May be present if Dose Summation Type (3004,000A) is PLAN,
+MULTI_PLAN or RECORD.", is reported in an RT Dose of type BEAM, and not in one of type PLAN. Nor
+is one that states no ban: "Either one or both of Text Object Sequence (0070,0008) or Graphic
+Object Sequence (0070,0009) are required." allows both, and "May be present if …" alone requires
+nothing. A condition not read ("Required if the Patient is a non-human organism.", or the tables'
+"Maybe be present otherwise" and "Otherwise may be present if …") says nothing, and a present
+attribute under it is no finding. Nor does a condition on the value of an attribute that is
+present without one: a Type 2 attribute of zero length has a value that "is unknown" (PS3.5
+§7.4.3), which may be the one the condition names, so a Table Vertical Increment (0018,1135),
+"Required if Table Motion is DYNAMIC.", is no finding beside an empty Table Motion (0018,1134),
+nor an Inversion Time beside an empty Scanning Sequence (itself a `V0102`). An attribute that
+several rows of the IOD's modules describe in the same data set or item is reported only when
+every one of them forbids it there: a Type 1, 2 or 3 row allows it, and so does a conditional row
+whose condition holds, is not known, or allows it otherwise. At the top level of the data set,
+those are the rows of every module of the IOD that lists the attribute at its top level, whether
+the module is otherwise in the data set or not: a policy of the validator, as the attribute may
+be all the instance holds of that module. A Source Image Sequence (0008,2112) of an original
+ophthalmic photograph, which the Ophthalmic Photography Image Module requires of derived images
+only, is so no finding, as the General Reference Module (U) lists it as Type 3. A Type 1C
+attribute so forbidden and empty is a `V0108`, not a `V0102`: it should not be there at all.
+Attributes of a macro included under a condition not known, or that may be present otherwise, are
+checked by their own conditions all the same.
 
 ```rust
 use dcmkit::dictionary::{tags, uids};

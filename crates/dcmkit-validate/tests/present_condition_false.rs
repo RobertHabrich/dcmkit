@@ -384,3 +384,119 @@ fn a_condition_on_a_value_not_known_forbids_nothing() {
     assert_eq!(rules_at(&report, "(0018,0082)"), []);
     assert_eq!(forbidden(&report), Vec::<String>::new());
 }
+
+/// An RT Dose whose Dose Summation Type (3004,000A) is `summation`, with a Plan Overview Sequence
+/// (300C,0116) if `overview`.
+fn dose(summation: &str, overview: bool) -> Report {
+    let mut dataset = instance(uids::RT_DOSE_STORAGE);
+    dataset.insert(DataElement::bytes(
+        tags::DOSE_SUMMATION_TYPE,
+        Vr::Cs,
+        summation.as_bytes().to_vec(),
+    ));
+    if overview {
+        let mut item = Dataset::new();
+        set_us(&mut item, tags::PLAN_OVERVIEW_INDEX, 1);
+        dataset.insert(DataElement::sequence(
+            tags::PLAN_OVERVIEW_SEQUENCE,
+            vec![item],
+        ));
+    }
+    validate(&dataset)
+}
+
+#[test]
+fn an_attribute_that_may_be_present_if_is_an_error_where_neither_condition_holds() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-39 (RT Dose Module): Plan Overview Sequence (300C,0116), Type 1C, "Required
+    // if Dose Summation Type (3004,000A) is PLAN_OVERVIEW. May be present if Dose Summation Type
+    // (3004,000A) is PLAN, MULTI_PLAN or RECORD."
+    let path = "(300C,0116)";
+    for (summation, absent, present) in [
+        ("PLAN_OVERVIEW", &[Rule::TypeOneAbsent][..], &[][..]),
+        ("MULTI_PLAN", &[], &[]),
+        ("BEAM", &[], &[Rule::PresentConditionFalse]),
+        // Not known: an unverified condition, and no ban.
+        ("beam", &[Rule::UnverifiedCondition], &[]),
+    ] {
+        assert_eq!(rules_at(&dose(summation, false), path), absent);
+        assert_eq!(rules_at(&dose(summation, true), path), present);
+    }
+}
+
+#[test]
+fn a_block_or_compensator_is_checked_by_its_material() {
+    // Covers: REQ-VAL-0003
+    // PS3.3 Table C.8-50 (RT Beams Module), in the items of Block Sequence (300A,00F4): Block
+    // Transmission (300A,0102), Type 2C, "Required if Material ID (300A,00E1) is zero length. May
+    // be present if Material ID (300A,00E1) is non-zero length.", and Block Thickness
+    // (300A,0100), the other way round; and of Compensator Sequence (300A,00E3): Source to
+    // Compensator Distance (300A,02E2), Type 1C, "Required if Material ID (300A,00E1) is non-zero
+    // length, and Compensator Mounting Position (300A,02E1) is DOUBLE_SIDED. May be present if
+    // Material ID (300A,00E1) is zero length and Compensator Mounting Position (300A,02E1) is
+    // DOUBLE_SIDED."
+    let plan = |sequence: Tag, material: &[u8], others: &[(Tag, Vr, &[u8])]| {
+        let mut item = Dataset::new();
+        item.insert(DataElement::bytes(
+            tags::MATERIAL_ID,
+            Vr::Sh,
+            material.to_vec(),
+        ));
+        for &(tag, vr, value) in others {
+            item.insert(DataElement::bytes(tag, vr, value.to_vec()));
+        }
+        let mut beam = Dataset::new();
+        beam.insert(DataElement::sequence(sequence, vec![item]));
+        let mut dataset = instance(uids::RT_PLAN_STORAGE);
+        dataset.insert(DataElement::sequence(tags::BEAM_SEQUENCE, vec![beam]));
+        validate(&dataset)
+    };
+    let transmission = "(300A,00B0)[0].(300A,00F4)[0].(300A,0102)";
+    let thickness = "(300A,00B0)[0].(300A,00F4)[0].(300A,0100)";
+    for (material, missing, optional) in [
+        (&b""[..], transmission, thickness),
+        (b"Lead", thickness, transmission),
+    ] {
+        let bare = plan(tags::BLOCK_SEQUENCE, material, &[]);
+        assert_eq!(rules_at(&bare, missing), [Rule::TypeTwoAbsent]);
+        assert_eq!(rules_at(&bare, optional), []);
+        // Both may be there, whatever the material.
+        let both = plan(
+            tags::BLOCK_SEQUENCE,
+            material,
+            &[
+                (tags::BLOCK_THICKNESS, Vr::Ds, b"10"),
+                (tags::BLOCK_TRANSMISSION, Vr::Ds, b"0.1 "),
+            ],
+        );
+        assert_eq!(rules_at(&both, missing), []);
+        assert_eq!(rules_at(&both, optional), []);
+    }
+
+    let distance = "(300A,00B0)[0].(300A,00E3)[0].(300A,02E2)";
+    let compensator = |material: &[u8], position: &[u8], stated: bool| {
+        let others: [(Tag, Vr, &[u8]); 2] = [
+            (tags::COMPENSATOR_MOUNTING_POSITION, Vr::Cs, position),
+            (tags::SOURCE_TO_COMPENSATOR_DISTANCE, Vr::Ds, b"500 "),
+        ];
+        let others = if stated { &others[..] } else { &others[..1] };
+        let report = plan(tags::COMPENSATOR_SEQUENCE, material, others);
+        rules_at(&report, distance)
+    };
+    assert_eq!(
+        compensator(b"Lead", b"DOUBLE_SIDED", false),
+        [Rule::TypeOneAbsent]
+    );
+    assert_eq!(compensator(b"Lead", b"DOUBLE_SIDED", true), []);
+    assert_eq!(compensator(b"", b"DOUBLE_SIDED", false), []);
+    assert_eq!(compensator(b"", b"DOUBLE_SIDED", true), []);
+    for material in [&b""[..], b"Lead"] {
+        assert_eq!(compensator(material, b"SOURCE_SIDE ", false), []);
+        assert_eq!(
+            compensator(material, b"SOURCE_SIDE ", true),
+            [Rule::PresentConditionFalse]
+        );
+        // The position empty, it may be any (PS3.5 §7.4.3).
+        assert_eq!(compensator(material, b"", true), []);
+    }
+}
