@@ -309,6 +309,9 @@ type BulkData<'a> = dyn Fn(&[(Tag, usize)], &DataElement<'_>) -> Option<String> 
 /// - **Values left unread** ([`Value::Deferred`], [`Value::DeferredEncapsulated`]): a
 ///   `BulkDataURI` from [`bulk_data`](Self::bulk_data), or else [`JsonError::DeferredValue`], in
 ///   lenient mode too: nothing here reads the source.
+/// - **Data sets read in part** ([`Dataset::unread_from`]): encoded as what was read, as a file's
+///   header is meant to be. The encoding neither refuses one, as the writers of DICOM files do, nor
+///   carries its mark: the text does not say that anything was left out.
 /// - **Empty values**: an empty value among others is `null`; an element without any value has
 ///   no `Value` at all (§F.2.5). Under ISO 2022 code extensions a value of escape sequences
 ///   alone (`ESC - A` under `\ISO 2022 IR 100`) is empty too: escape sequences are not
