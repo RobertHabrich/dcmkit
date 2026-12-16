@@ -349,6 +349,9 @@ impl<M: Mapping> Deidentifier<M> {
     /// refused unchanged ([`DeidError::Directory`]): rebuild the DICOMDIR from the de-identified
     /// files.
     ///
+    /// Of a data set read in part ([`Dataset::unread_from`]), what was read is de-identified, and
+    /// the marks stay, so that a writer refuses it still.
+    ///
     /// # Errors
     /// A [`DeidError`]; the data set may then be partly de-identified, except where the error
     /// says nothing was changed.
@@ -423,6 +426,8 @@ impl<M: Mapping> Deidentifier<M> {
     /// [`deidentify_file`](Self::deidentify_file) describes.
     fn deidentified_meta<'a>(&mut self, meta: &FileMeta<'a>) -> Result<FileMeta<'a>, DeidError> {
         let mut elements = Dataset::new();
+        // What a read cut short did not read of the group is missing from the new one too.
+        elements.set_unread_from(meta.elements().unread_from());
         for tag in [
             tags::FILE_META_INFORMATION_VERSION,
             tags::MEDIA_STORAGE_SOP_CLASS_UID,
