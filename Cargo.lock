@@ -352,6 +352,9 @@ dependencies = [
 name = "dcmkit-net"
 version = "0.0.0"
 dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-parser",
  "dcmkit-test-support",
  "proptest",
  "thiserror",
