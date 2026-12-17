@@ -1056,6 +1056,42 @@ async fn an_association_over_tcp() {
 }
 
 // Covers: REQ-NET-0006
+// A TCP connection that cannot be opened is told apart from an association that fails once
+// connected: here a port on the loopback interface nobody listens on any more refuses it.
+#[tokio::test]
+async fn a_refused_connection_is_a_connect_error() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    let connected = Association::connect(address, request(), &options()).await;
+    let Err(AssociateError::Connect(error)) = connected else {
+        panic!("{connected:?}");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused, "{error}");
+}
+
+// Covers: REQ-NET-0006
+// A connection that is open and closed by the peer before it answers is no connect error.
+#[tokio::test]
+async fn a_connection_closed_during_negotiation_is_no_connect_error() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let scp = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        drop(stream);
+    });
+    let connected = Association::connect(address, request(), &options()).await;
+    scp.await.unwrap();
+    assert!(
+        matches!(
+            connected,
+            Err(AssociateError::Closed | AssociateError::Io(_))
+        ),
+        "{connected:?}"
+    );
+}
+
+// Covers: REQ-NET-0006
 // Options that leave no room for a fragment are refused before anything is sent or read.
 #[tokio::test]
 async fn options_that_cannot_send_anything() {

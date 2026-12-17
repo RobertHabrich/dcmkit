@@ -319,7 +319,10 @@ impl Association<TcpStream> {
     /// # Errors
     ///
     /// [`AssociateError::Timeout`] with [`Timer::Connect`] if the connection is not open in time,
-    /// [`AssociateError::Io`] if it cannot be opened; otherwise as [`request`](Self::request).
+    /// [`AssociateError::Connect`] if it cannot be opened (refused, unreachable, a name that does
+    /// not resolve), or Nagle's algorithm cannot be turned off on it: nothing has been sent then.
+    /// Otherwise as [`request`](Self::request), whose [`AssociateError::Io`] is a failure of the
+    /// connection once open.
     pub async fn connect(
         address: impl ToSocketAddrs,
         request: AssociationRequest,
@@ -332,8 +335,8 @@ impl Association<TcpStream> {
                 .map_err(|_| AssociateError::Timeout(Timer::Connect))?,
             None => connect.await,
         }
-        .map_err(AssociateError::Io)?;
-        stream.set_nodelay(true).map_err(AssociateError::Io)?;
+        .map_err(AssociateError::Connect)?;
+        stream.set_nodelay(true).map_err(AssociateError::Connect)?;
         Self::request(stream, request, options).await
     }
 }

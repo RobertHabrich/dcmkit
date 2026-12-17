@@ -33,11 +33,20 @@ pub enum AssociateError {
     #[error("acceptance does not answer the request: {0}")]
     Agreement(#[source] AgreementError),
 
-    /// A timer has run out. The association has been aborted where it had begun.
+    /// A timer has run out. The association has been aborted where it had begun. A TCP
+    /// connection that [`Association::connect`](super::Association::connect) cannot open within
+    /// its [`connect_timeout`](super::AssociationOptions::connect_timeout) is
+    /// [`Timer::Connect`].
     #[error("association not established: {0}")]
     Timeout(Timer),
 
-    /// The connection failed.
+    /// The TCP connection that [`Association::connect`](super::Association::connect) opens
+    /// cannot be opened: it is refused, the peer cannot be reached, or its name does not resolve;
+    /// or Nagle's algorithm cannot be turned off on it (`TCP_NODELAY`). Nothing has been sent.
+    #[error("cannot connect: {0}")]
+    Connect(#[source] io::Error),
+
+    /// The connection failed once it was open, while the association was being established.
     #[error("association not established: {0}")]
     Io(#[source] io::Error),
 
