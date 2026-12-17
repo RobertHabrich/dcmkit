@@ -40,21 +40,80 @@ machine with the events all that stands for, as the driver of an association doe
 
 ## Running
 
+libFuzzer is Linux and macOS territory. On Windows, run the targets in a Linux container
+([`Dockerfile`](Dockerfile), with Docker Desktop or any other Docker). cargo-fuzz cannot
+build the targets natively on Windows with the pinned nightly: `cargo fuzz run -s none` fails to
+link (unresolved `__start___sancov_pcs`), and without the PC table LLVM fails with "Associative
+COMDAT".
+
+### In a container
+
+From the repository root, in PowerShell or a POSIX shell (in Git Bash, set
+`MSYS_NO_PATHCONV=1` first, or it rewrites the paths):
+
 ```sh
-rustup toolchain install nightly
-cargo install cargo-fuzz
-cd fuzz
-cargo +nightly fuzz run read_file seeds -- -max_total_time=60
-cargo +nightly fuzz run structured -- -max_total_time=60
-cargo +nightly fuzz run net corpus/net seeds-net -- -max_total_time=60
+docker build -t dcmkit-fuzz fuzz
+docker run --rm -it -v "${PWD}:/src" -v dcmkit-fuzz-target:/target -v dcmkit-fuzz-registry:/usr/local/cargo/registry dcmkit-fuzz bash
 ```
 
-libFuzzer is Linux and macOS territory; on Windows, run it in WSL. CI runs the targets in
-parallel (`.github/workflows/hardening.yml`), with `read_file` also seeded from the conformance
-corpus: for 5 minutes each nightly and on demand, and for 60 seconds on a pull request that
-changes this workspace or the workflow. `net` runs with `-malloc_limit_mb=64` as well: no length
-a peer claims may make the library allocate much, and its documented worst case is about 24
-times an input of at most 64 KiB.
+That opens a shell in `fuzz/` for the commands under [The targets' commands](#the-targets-commands).
+The repository is mounted, so what the fuzzer finds lands on the host, in `fuzz/corpus/` and
+`fuzz/artifacts/`. Build output and downloaded crates stay in the two named volumes: they make
+the next run fast, keep out of the host's `target/` directories, and can be removed with
+`docker volume rm`.
+Every checkout is `/src` in the container and cargo judges by modification times what to rebuild,
+so when switching checkouts, remove `dcmkit-fuzz-target` (or use another name), or the other
+one's binary may run.
+
+### Natively on Linux or macOS
+
+The container works there too (on Linux, what it writes into the repository belongs to root).
+Or install what it holds, with a C++ compiler at hand, and run the same commands in `fuzz/`:
+
+```sh
+rustup toolchain install nightly-2026-10-01 --profile minimal
+cargo install cargo-fuzz --version 0.13.2 --locked
+cd fuzz
+```
+
+The nightly and cargo-fuzz are the pins of `.github/workflows/hardening.yml`, repeated in
+[`Dockerfile`](Dockerfile) and in the commands here: change all of them together.
+
+### The targets' commands
+
+With the flags and seeds of CI, but for 60 seconds. libFuzzer adds what it finds to the first
+directory, which has to exist; the others are only read.
+
+```sh
+mkdir -p corpus/read_file corpus/structured corpus/net
+cargo +nightly-2026-10-01 fuzz run read_file corpus/read_file seeds regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
+cargo +nightly-2026-10-01 fuzz run structured corpus/structured -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
+cargo +nightly-2026-10-01 fuzz run net corpus/net seeds-net regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=64
+```
+
+CI also seeds `read_file` with the conformance corpus. To do the same, fetch it on the host
+(`cargo xtask corpus fetch`) and add `../target/corpus` after `regressions`. The fetch writes to
+`target/corpus/` unless `CORPUS_DIR` is set; then add that directory instead, relative to `fuzz/`.
+It has to be inside the repository for the container to see it.
+
+### Replaying a finding
+
+The fuzzer writes the input that failed to `artifacts/<target>/` and prints its path. A CI
+run's finding is in its `fuzz-artifacts-<target>` download: unpack that into `fuzz/artifacts/`.
+Give the file instead of the directories to run just that input, with the target's limits (for
+`net`, `-malloc_limit_mb=64` too):
+
+```sh
+cargo +nightly-2026-10-01 fuzz run read_file artifacts/read_file/crash-<hash> -- -timeout=10 -rss_limit_mb=2048
+```
+
+### In CI
+
+CI runs the targets in parallel (`.github/workflows/hardening.yml`), with `read_file` also
+seeded from the conformance corpus: for 5 minutes each nightly and on demand, and for 60
+seconds on a pull request that changes this workspace or the workflow. `net` runs with
+`-malloc_limit_mb=64` as well: no length a peer claims may make the library allocate much, and
+its documented worst case is about 24 times an input of at most 64 KiB.
 
 ## Seeds and regressions
 
