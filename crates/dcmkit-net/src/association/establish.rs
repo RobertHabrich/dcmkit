@@ -1,6 +1,7 @@
 //! Establishing an association, on either side of it (PS3.8 §7.1, PS3.8 Table 9-6).
 
 use std::future::poll_fn;
+use std::io;
 use std::num::NonZeroU32;
 
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -329,8 +330,17 @@ impl Association<TcpStream> {
         request: AssociationRequest,
         options: &AssociationOptions,
     ) -> Result<Self, AssociateError> {
+        Self::connect_with(TcpStream::connect(address), request, options).await
+    }
+
+    /// [`connect`](Self::connect), with `connect` to open the connection: it is not polled if the
+    /// options cannot send anything.
+    async fn connect_with(
+        connect: impl Future<Output = io::Result<TcpStream>>,
+        request: AssociationRequest,
+        options: &AssociationOptions,
+    ) -> Result<Self, AssociateError> {
         check_options(options)?;
-        let connect = TcpStream::connect(address);
         let stream = match options.connect_timeout {
             Some(timeout) => tokio::time::timeout(timeout, connect)
                 .await
@@ -363,4 +373,46 @@ fn encode(pdu: &Pdu<'_>) -> Result<Vec<u8>, AssociateError> {
     let mut bytes = Vec::new();
     pdu::encode(pdu, &mut bytes).map_err(AssociateError::Encode)?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::pending;
+    use std::time::Duration;
+
+    use dcmkit_core::Uid;
+    use dcmkit_dictionary::uids;
+    use dcmkit_parser::Implementation;
+    use tokio::time::Instant;
+
+    use super::*;
+    use crate::negotiation::ProposedContext;
+
+    // Covers: REQ-NET-0006
+    // A connection that never opens is given up when the connect timeout is over, and not before.
+    // The clock is paused: it moves only when everything waits for it.
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_not_open_in_time_is_a_connect_timeout() {
+        let verification = Uid::new(uids::VERIFICATION).unwrap();
+        let implicit = Uid::new(uids::IMPLICIT_VR_LITTLE_ENDIAN).unwrap();
+        let request = AssociationRequest::new(
+            "SCP".parse().unwrap(),
+            "SCU".parse().unwrap(),
+            Implementation::new("1.2.3", "ACME_1").unwrap(),
+            ProposedContext::numbered([(verification, [implicit])]).unwrap(),
+        );
+        let timeout = Duration::from_secs(5);
+        let options = AssociationOptions::new().with_connect_timeout(Some(timeout));
+        let started = Instant::now();
+        let connected = Association::connect_with(pending(), request, &options).await;
+        assert!(
+            matches!(connected, Err(AssociateError::Timeout(Timer::Connect))),
+            "{connected:?}"
+        );
+        let waited = started.elapsed();
+        assert!(
+            waited >= timeout && waited < timeout + Duration::from_secs(1),
+            "{waited:?}"
+        );
+    }
 }
