@@ -9,8 +9,8 @@
 ## REQ-CORE-0002 — Private data elements and private creators
 - status: implemented
 - milestone: 0.1
-- reference: PS3.5 §7.8, §7.8.1
-- statement: The library shall identify tags with an odd group number as private, identify private creator elements (gggg,0010–00FF), and map a private element (gggg,xxyy) to its creator element (gggg,00xx) so that private dictionaries can be attached by creator string.
+- reference: PS3.5 §7.1, §7.8, §7.8.1
+- statement: The library shall identify tags with an odd group number other than 0001, 0003, 0005, 0007 and FFFF as private (PS3.5 §7.1, §7.8.1), identify those five groups as illegal, identify private creator elements (gggg,0010–00FF), and map a private element (gggg,xxyy) to its creator element (gggg,00xx) so that private dictionaries can be attached by creator string.
 
 ## REQ-CORE-0003 — UID syntax validation
 - status: implemented

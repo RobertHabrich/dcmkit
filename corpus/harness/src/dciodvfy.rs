@@ -354,9 +354,9 @@ fn run(program: &str, file: &Path) -> Result<(String, std::process::ExitStatus),
 }
 
 /// Whether `tag` is that of a private data element: of an odd group other than 0001, 0003, 0005,
-/// 0007 and FFFF, which PS3.5 §7.1 says are not private (§7.8.1).
-fn is_private_element(tag: Tag) -> bool {
-    tag.is_private() && !matches!(tag.group, 0x0001 | 0x0003 | 0x0005 | 0x0007 | 0xFFFF)
+/// 0007 and FFFF, which PS3.5 §7.1 says are not private (§7.8.1; [`Tag::is_private`]).
+const fn is_private_element(tag: Tag) -> bool {
+    tag.is_private()
 }
 
 /// Which side a disagreement is of.

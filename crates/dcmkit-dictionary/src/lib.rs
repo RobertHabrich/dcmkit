@@ -163,6 +163,7 @@ pub fn repeating_entries() -> &'static [Entry] {
 /// assert_eq!(get(Tag::new(0x601E, 0x3000)), Some(overlay), "the last overlay plane");
 /// assert_eq!(get(Tag::new(0x6020, 0x3000)), None, "past the repeating group");
 /// assert_eq!(get(Tag::new(0x6001, 0x3000)), None, "a private tag");
+/// assert_eq!(get(Tag::new(0x0003, 0x3000)), None, "an illegal group");
 /// ```
 #[must_use]
 pub fn get(tag: Tag) -> Option<&'static Entry> {
@@ -170,7 +171,8 @@ pub fn get(tag: Tag) -> Option<&'static Entry> {
     if let Ok(i) = table.binary_search_by_key(&tag, |e| e.tag) {
         return Some(&table[i]);
     }
-    if tag.is_private() {
+    // Neither private tags nor those of the illegal groups (PS3.5 §7.1) repeat a public entry.
+    if tag.is_private() || tag.is_illegal_group() {
         return None;
     }
     let value = tag.as_u32();

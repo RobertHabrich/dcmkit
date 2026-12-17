@@ -1847,16 +1847,17 @@ fn same(a: &DataElement<'_>, b: &DataElement<'_>) -> Truth {
 
 /// Whether the items `a` and `b` hold the same elements, each the same value ([`same`]). Group
 /// Lengths (gggg,0000), which say how the item is encoded, not what it states, are left out; a
-/// private element (of an odd group) that one holds and the other does not, or that differs,
-/// makes it unknown, not false: what a private element means is not known.
+/// private element, or one of an illegal group (PS3.5 §7.1, §7.8.1), that one holds and the other
+/// does not, or that differs, makes it unknown, not false: what such an element means is not
+/// known.
 fn same_item(a: &Dataset<'_>, b: &Dataset<'_>) -> Truth {
     // What was not read of an item may differ, or be what the other one has more.
     if a.unread_from().is_some() || b.unread_from().is_some() {
         return Truth::CutShort;
     }
-    // A private element decides nothing: what it means is not known.
+    // A private element, or one of an illegal group, decides nothing: what it means is not known.
     let decided = |tag: Tag, truth: Truth| {
-        if tag.is_private() && truth == Truth::False {
+        if (tag.is_private() || tag.is_illegal_group()) && truth == Truth::False {
             Truth::Unknown
         } else {
             truth
@@ -1888,13 +1889,17 @@ fn same_item(a: &Dataset<'_>, b: &Dataset<'_>) -> Truth {
 /// Whether the value of `element` can be read, so that it is compared with another value of its
 /// VR by more than its bytes ([`same`]): numbers that decode, and none a NaN; tags; character
 /// strings of the VRs compared, without an escape (ESC, an ISO 2022 code extension); a sequence
-/// whose items' elements can all be read, but for Group Lengths and private elements, which
-/// [`same_item`] does not decide by.
+/// whose items' elements can all be read, but for Group Lengths, private elements and those of
+/// illegal groups, which [`same_item`] does not decide by.
 fn comparable(element: &DataElement<'_>) -> bool {
     if let Some(items) = element.items() {
         return items.iter().all(|item| {
             item.iter()
-                .filter(|element| !element.tag.is_group_length() && !element.tag.is_private())
+                .filter(|element| {
+                    !element.tag.is_group_length()
+                        && !element.tag.is_private()
+                        && !element.tag.is_illegal_group()
+                })
                 .all(comparable)
         });
     }

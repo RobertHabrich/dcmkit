@@ -774,6 +774,60 @@ fn group_0004_is_removed_at_every_depth() {
 
 // Covers: REQ-DEID-0002
 #[test]
+fn the_illegal_groups_are_removed_at_every_depth_under_every_option() {
+    // PS3.5 §7.1, §7.8.1: 0001, 0003, 0005, 0007 and FFFF are not private groups, and no row
+    // of PS3.15 Table E.1-1 lists them; nothing of them may survive, Retain Safe Private or not.
+    const GROUPS: [u16; 5] = [0x0001, 0x0003, 0x0005, 0x0007, 0xFFFF];
+    for group in GROUPS {
+        for element in [0x0000, 0x0010, 0x1001, 0x3000] {
+            assert!(dcmkit_deid::rule_for(Tag::new(group, element)).is_none());
+        }
+    }
+    let illegal = |set: &mut Dataset<'_>| {
+        for group in GROUPS {
+            for element in [0x0000, 0x0010, 0x1001, 0x3000] {
+                let vr = if element == 0x0000 { Vr::Ul } else { Vr::Lo };
+                let value: &[u8] = if element == 0x0000 {
+                    &[0; 4]
+                } else {
+                    b"Doe^John"
+                };
+                set.insert(DataElement::bytes(
+                    Tag::new(group, element),
+                    vr,
+                    value.to_vec(),
+                ));
+            }
+        }
+    };
+    let has_illegal = |set: &Dataset<'_>| set.iter().any(|element| element.tag.is_illegal_group());
+    let each: Vec<Vec<ProfileOption>> = std::iter::once(Vec::new())
+        .chain(Options::ALL.iter().map(|option| vec![option]))
+        .collect();
+    for options in &each {
+        let mut set = instance(uids::CT_IMAGE_STORAGE);
+        illegal(&mut set);
+        let mut item = Dataset::new();
+        illegal(&mut item);
+        let mut inner = Dataset::new();
+        illegal(&mut inner);
+        item.set_sequence(tags::REFERENCED_SERIES_SEQUENCE, vec![inner])
+            .unwrap();
+        set.set_sequence(tags::REFERENCED_SERIES_SEQUENCE, vec![item])
+            .unwrap();
+        run(&mut set, options);
+        assert!(!has_illegal(&set), "{options:?}");
+        let item = &items(&set, tags::REFERENCED_SERIES_SEQUENCE)[0];
+        assert!(!has_illegal(item), "{options:?}");
+        assert!(
+            !has_illegal(&items(item, tags::REFERENCED_SERIES_SEQUENCE)[0]),
+            "{options:?}"
+        );
+    }
+}
+
+// Covers: REQ-DEID-0002
+#[test]
 fn a_dicomdir_is_refused_unchanged() {
     // A data set holding a Directory Record Sequence.
     let mut set = instance(uids::CT_IMAGE_STORAGE);

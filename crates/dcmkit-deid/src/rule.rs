@@ -31,13 +31,16 @@ pub enum Target {
         mask: u32,
     },
     /// The private attributes: every tag of an odd group (PS3.5 §7.8), written
-    /// "(gggg,eeee) where gggg is odd" in the table.
+    /// "(gggg,eeee) where gggg is odd" in the table; the odd groups 0001, 0003, 0005, 0007 and
+    /// FFFF are not private groups (PS3.5 §7.1), and their tags match no target
+    /// ([`Tag::is_private`]).
     Private,
 }
 
 impl Target {
-    /// Whether `tag` is one of the attributes this target names. A private tag never matches a
-    /// repeating group, as in the dictionary ([`dcmkit_dictionary::get`]); an even group past
+    /// Whether `tag` is one of the attributes this target names. A private tag, or one of an
+    /// illegal group ([`Tag::is_illegal_group`]), never matches a repeating group, as in the
+    /// dictionary ([`dcmkit_dictionary::get`]); an even group past
     /// xx1E does, unlike in the dictionary ([`Target::Masked`]).
     ///
     /// # Examples
@@ -51,13 +54,16 @@ impl Target {
     /// assert!(!overlay.matches(Tag::new(0x6003, 0x3000)), "odd: a private tag");
     /// assert!(overlay.matches(Tag::new(0x6020, 0x3000)), "past 601E: matched on purpose");
     /// assert!(Target::Private.matches(Tag::new(0x0009, 0x1001)));
+    /// assert!(!Target::Private.matches(Tag::new(0x0003, 0x1001)), "an illegal group");
     /// ```
     #[must_use]
     pub const fn matches(self, tag: Tag) -> bool {
         match self {
             Target::Tag(target) => target.as_u32() == tag.as_u32(),
             Target::Masked { tag: target, mask } => {
-                !tag.is_private() && tag.as_u32() & mask == target.as_u32()
+                !tag.is_private()
+                    && !tag.is_illegal_group()
+                    && tag.as_u32() & mask == target.as_u32()
             }
             Target::Private => tag.is_private(),
         }

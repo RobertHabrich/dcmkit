@@ -6,7 +6,8 @@ use dcmkit_core::{Tag, Vr};
 /// The rules, in order:
 ///
 /// 1. **Group Length** elements `(gggg,0000)` are `UL` (PS3.5 §7.2).
-/// 2. **Private Creator** elements `(gggg,0010–00FF)` with odd `gggg` are `LO` (PS3.5 §7.8.1).
+/// 2. **Private Creator** elements `(gggg,0010–00FF)` of a private group (odd `gggg` other than
+///    0001, 0003, 0005, 0007 and FFFF, PS3.5 §7.1) are `LO` (PS3.5 §7.8.1).
 /// 3. Any other **private** element is `UN`: private data dictionaries are not consulted.
 /// 4. Elements in the **data dictionary** (PS3.6) get their dictionary VR; for entries that list
 ///    several VRs:
@@ -31,6 +32,7 @@ use dcmkit_core::{Tag, Vr};
 /// assert_eq!(implicit_vr(tags::SMALLEST_IMAGE_PIXEL_VALUE), Vr::Us); // "US or SS" → US
 /// assert_eq!(implicit_vr(Tag::new(0x0009, 0x0010)), Vr::Lo); // private creator
 /// assert_eq!(implicit_vr(Tag::new(0x0009, 0x1001)), Vr::Un); // private data element
+/// assert_eq!(implicit_vr(Tag::new(0x0003, 0x0010)), Vr::Un); // illegal group: no creator
 /// ```
 #[must_use]
 pub fn implicit_vr(tag: Tag) -> Vr {
@@ -67,6 +69,23 @@ mod tests {
         assert_eq!(implicit_vr(tags::REFERENCED_IMAGE_SEQUENCE), Vr::Sq);
         // A repeating-group entry resolves through its pattern.
         assert_eq!(implicit_vr(Tag::new(0x6002, 0x0010)), Vr::Us); // Overlay Rows
+    }
+
+    #[test]
+    fn the_illegal_groups_have_no_private_creators() {
+        // Covers: REQ-ENC-0004
+        // PS3.5 §7.1: 0001, 0003, 0005, 0007 and FFFF are not private groups.
+        for group in [0x0001, 0x0003, 0x0005, 0x0007, 0xFFFF] {
+            assert_eq!(implicit_vr(Tag::new(group, 0x0000)), Vr::Ul, "group length");
+            for element in [0x0010, 0x00FF, 0x1001] {
+                assert_eq!(implicit_vr(Tag::new(group, element)), Vr::Un);
+            }
+        }
+        assert_eq!(
+            implicit_vr(Tag::new(0x0009, 0x0010)),
+            Vr::Lo,
+            "a private creator"
+        );
     }
 
     #[test]

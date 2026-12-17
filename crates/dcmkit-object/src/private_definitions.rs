@@ -491,9 +491,9 @@ fn creator<'i>(item: &'i Dataset<'_>) -> Option<&'i str> {
 }
 
 /// Whether `group` holds private data elements: odd, and none of 0001, 0003, 0005, 0007 and
-/// FFFF (PS3.5 §7.8.1).
+/// FFFF (PS3.5 §7.1, PS3.5 §7.8.1; [`Tag::is_private`]).
 const fn is_private_group(group: u16) -> bool {
-    group % 2 == 1 && !matches!(group, 0x0001 | 0x0003 | 0x0005 | 0x0007 | 0xFFFF)
+    Tag::new(group, 0x0000).is_private()
 }
 
 /// The value multiplicity the values of a Private Data Element Value Multiplicity (0008,0309)

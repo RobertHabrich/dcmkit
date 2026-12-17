@@ -143,7 +143,9 @@ pub fn rules() -> &'static [Rule] {
 
 /// The row of PS3.15 Table E.1-1 for `tag`: the row of that tag, or else, for a private tag, the
 /// row of the private attributes, or else the row of a repeating group the tag is in (as
-/// `(6002,3000)` is in `(60xx,3000)`). `None` for a tag the table does not list.
+/// `(6002,3000)` is in `(60xx,3000)`). `None` for a tag the table does not list, such as one of
+/// the groups 0001, 0003, 0005, 0007 and FFFF, which are not private groups
+/// ([`Tag::is_illegal_group`]; [`Deidentifier`] removes those whatever the options).
 ///
 /// # Examples
 /// ```
@@ -160,6 +162,8 @@ pub fn rule_for(tag: Tag) -> Option<&'static Rule> {
         generated::BY_TAG.get(i).map(|&(_, index)| index)
     } else if tag.is_private() {
         generated::PRIVATE
+    } else if tag.is_illegal_group() {
+        None
     } else {
         generated::PATTERNS.iter().copied().find(|&index| {
             generated::RULES

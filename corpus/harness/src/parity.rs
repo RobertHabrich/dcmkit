@@ -326,8 +326,10 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections, text: Te
         }
     }
     // Rule: a private element we read as UN under implicit VR, DCMTK may type from its private
-    // dictionary. The value's length must still agree.
-    if ours.tag.is_private() && ours.vr == "UN" {
+    // dictionary. So with an element of the groups 0001, 0003, 0005, 0007 and FFFF, which DCMTK
+    // takes for private and PS3.5 §7.1 does not: DCMTK reads (0003,0010) as a Private Creator,
+    // LO, and one of undefined length as SQ. The value's length must still agree.
+    if (ours.tag.is_private() || ours.tag.is_illegal_group()) && ours.vr == "UN" {
         return same_shape(&ours.body, &theirs.body, corrections);
     }
     false
@@ -980,6 +982,13 @@ Two
         // But not a VR the dictionary does not list for the element.
         let dcmtk = dcmtk.replace("(0028,0106) SS", "(0028,0106) FL");
         assert!(compare(ours, &dcmtk, Corrections::Allowed, Text::Undecoded).is_err());
+        // DCMTK takes the illegal group 0003 for a private one: (0003,0010) a Private Creator.
+        let ours = "# Data Set\n(0003,0010) UN <illegal>                    #4      <4 bytes>\n";
+        let dcmtk = "# Dicom-Data-Set\n(0003,0010) LO [ACME]                                   #   4, 1 PrivateCreator\n";
+        compare(ours, dcmtk, Corrections::None, Text::Undecoded).expect("tolerated");
+        // The length must still agree.
+        let dcmtk = dcmtk.replace("#   4, 1", "#   6, 1");
+        assert!(compare(ours, &dcmtk, Corrections::None, Text::Undecoded).is_err());
     }
 
     /// DCMTK 3.7.0 `dcmdump -ll error +L -Un +U8` on a file in ISO_IR 100 whose item inherits the
