@@ -1,4 +1,4 @@
-//! The Verification Service Class: the SCU's `echo` against `VerificationScp` on a real server
+//! The Verification Service Class: the SCU's `echo` against the default `Scp` on a real server
 //! over 127.0.0.1, the SCP's refusals, and the SCP's loop and the SCU's errors over connections
 //! in memory.
 //!
@@ -16,15 +16,20 @@ use std::time::Duration;
 
 use dcmkit_core::Uid;
 use dcmkit_dictionary::{tags, uids};
-use dcmkit_net::association::{Association, AssociationOptions, Message, Received};
+use dcmkit_net::association::{
+    AssociateError, Association, AssociationOptions, Incoming, Message, Received,
+};
 use dcmkit_net::dimse::{
     CCancelRq, CEchoRq, CEchoRsp, CFindRq, CStoreRq, Command, CommandField, CommandSet, Priority,
     Status,
 };
-use dcmkit_net::negotiation::{AssociationRequest, ProposedContext, RoleSelection, Roles};
+use dcmkit_net::negotiation::{
+    Answer, AssociationRequest, ContextResult, ProposedContext, RoleSelection, Roles,
+};
 use dcmkit_net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
 use dcmkit_parser::Implementation;
-use dcmkit_services::verification::{self, EchoError, EchoHandler, Success, VerificationScp};
+use dcmkit_services::scp::{ContextSelector, Operation, OursFirst, Scp, Service, SopClass};
+use dcmkit_services::verification::{self, EchoError, EchoHandler, Success, Verification};
 use tokio::io::DuplexStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -131,10 +136,26 @@ fn set(command: impl Into<Command>) -> CommandSet {
     command.into().to_set().expect("a command set")
 }
 
+/// Answers the request that comes on `stream` as `scp` does.
+async fn accept(
+    scp: &Scp,
+    stream: DuplexStream,
+) -> Result<Association<DuplexStream>, AssociateError> {
+    let incoming = Incoming::receive(stream, &AssociationOptions::new()).await?;
+    let connection = Connection::new(1, SocketAddr::from(([127, 0, 0, 1], 104)));
+    match scp.answer(&connection, incoming.request()).await {
+        Answer::Accept(accept) => incoming.accept(accept).await,
+        Answer::Reject(rejection) => {
+            incoming.reject(rejection).await?;
+            Err(AssociateError::Rejected(rejection))
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_echo_is_answered_with_success() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     let mut association = server.connect(&[uids::VERIFICATION]).await;
     let message_id = 1;
     let response = soon(verification::echo(&mut association))
@@ -153,7 +174,7 @@ async fn an_echo_is_answered_with_success() {
 #[tokio::test]
 async fn the_scp_accepts_both_little_endian_transfer_syntaxes() {
     // Covers: REQ-SVC-0001
-    let scp = VerificationScp::new(identity());
+    let scp = Scp::new(identity());
     for transfer_syntax in [
         uids::IMPLICIT_VR_LITTLE_ENDIAN,
         uids::EXPLICIT_VR_LITTLE_ENDIAN,
@@ -171,7 +192,7 @@ async fn the_scp_accepts_both_little_endian_transfer_syntaxes() {
         let options = AssociationOptions::new();
         let (requested, answered) = tokio::join!(
             Association::request(client_end, request, &options),
-            Association::accept(server_end, scp.acceptor(), &options),
+            accept(&scp, server_end),
         );
         let (requested, _accepted) = (requested.expect("requested"), answered.expect("answered"));
         assert_eq!(requested.contexts().len(), 1, "{transfer_syntax}");
@@ -182,7 +203,7 @@ async fn the_scp_accepts_both_little_endian_transfer_syntaxes() {
 #[tokio::test]
 async fn several_echoes_on_one_association_have_their_own_message_ids() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     let mut association = server.connect(&[uids::VERIFICATION]).await;
     let mut responded_to = Vec::new();
     for _ in 0..5 {
@@ -200,7 +221,7 @@ async fn several_echoes_on_one_association_have_their_own_message_ids() {
 #[tokio::test]
 async fn an_echo_without_an_accepted_context_sends_nothing() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     // The SCP accepts the association, but not the context for another SOP Class.
     let mut association = server.connect(&[uids::CT_IMAGE_STORAGE]).await;
     assert!(association.contexts().is_empty());
@@ -217,7 +238,7 @@ async fn an_echo_without_an_accepted_context_sends_nothing() {
 #[tokio::test]
 async fn an_operation_the_scp_does_not_perform_is_refused_and_the_association_goes_on() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     let mut association = server.connect(&[uids::VERIFICATION]).await;
     let context_id = association.contexts()[0].id;
 
@@ -276,7 +297,7 @@ async fn an_operation_the_scp_does_not_perform_is_refused_and_the_association_go
 #[tokio::test]
 async fn an_echo_of_another_sop_class_is_refused() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     let mut association = server.connect(&[uids::VERIFICATION]).await;
     let context_id = association.contexts()[0].id;
     let id = association.next_message_id();
@@ -299,7 +320,7 @@ async fn an_echo_of_another_sop_class_is_refused() {
 #[tokio::test]
 async fn a_faulty_request_is_refused_as_a_processing_failure() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     let mut association = server.connect(&[uids::VERIFICATION]).await;
     let context_id = association.contexts()[0].id;
     // A C-ECHO-RQ without its Affected SOP Class UID, Message ID 7.
@@ -323,7 +344,7 @@ async fn a_faulty_request_is_refused_as_a_processing_failure() {
 #[tokio::test]
 async fn the_server_shutdown_ends_the_scp_while_it_waits() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     let mut association = server.connect(&[uids::VERIFICATION]).await;
     soon(verification::echo(&mut association))
         .await
@@ -362,19 +383,19 @@ async fn scp_in_memory<H: EchoHandler>(
     dcmkit_net::server::ShutdownTrigger,
     JoinHandle<()>,
 ) {
-    let scp = VerificationScp::new(identity()).with_handler(handler);
+    let scp = Scp::new(identity()).with_service(Verification::new().with_handler(handler));
     let (client_end, server_end) = tokio::io::duplex(64 * 1024);
     let options = AssociationOptions::new();
     let (requested, answered) = tokio::join!(
         Association::request(client_end, request(&[uids::VERIFICATION]), &options),
-        Association::accept(server_end, scp.acceptor(), &options),
+        accept(&scp, server_end),
     );
     let (requested, mut answered) = (requested.expect("requested"), answered.expect("answered"));
     let (trigger, shutdown) = Shutdown::channel();
     let (done, served) = oneshot::channel();
     let serving = tokio::spawn(async move {
         let connection = Connection::new(42, SocketAddr::from(([127, 0, 0, 1], 104)));
-        verification::serve(&connection, &mut answered, &shutdown, scp.handler()).await;
+        scp.serve(&connection, &mut answered, &shutdown).await;
         let _ = done.send(());
         // The association is still open: the server would release it.
         drop(answered);
@@ -443,12 +464,12 @@ where
     F: FnOnce(Association<DuplexStream>) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send,
 {
-    let acceptor = VerificationScp::new(identity()).acceptor().clone();
+    let scp = Scp::new(identity());
     let (client_end, server_end) = tokio::io::duplex(64 * 1024);
     let options = AssociationOptions::new();
     let (requested, answered) = tokio::join!(
         Association::request(client_end, request(&[uids::VERIFICATION]), &options),
-        Association::accept(server_end, &acceptor, &options),
+        accept(&scp, server_end),
     );
     let answered = answered.expect("answered");
     (
@@ -593,26 +614,37 @@ async fn a_faulty_response_is_told() {
     soon(peer).await.expect("no panic");
 }
 
+/// Accepts CT Image Storage, for which no service is registered, and the rest as `OursFirst`.
+struct AlsoCt;
+
+impl ContextSelector for AlsoCt {
+    fn select(&self, context: &ProposedContext, ours: Option<&[Uid]>) -> ContextResult {
+        if context.abstract_syntax.uid() == Some(uid(uids::CT_IMAGE_STORAGE)) {
+            ContextResult::accepted(uid(uids::IMPLICIT_VR_LITTLE_ENDIAN))
+        } else {
+            OursFirst.select(context, ours)
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_echo_on_a_context_for_another_sop_class_is_a_mistyped_argument() {
     // Covers: REQ-SVC-0001
-    // An application's own policy, which accepts CT Image Storage too, with the SCP's loop.
+    // An application's own selector, which accepts CT Image Storage too, without a service.
     let ct = uids::CT_IMAGE_STORAGE;
-    let acceptor = VerificationScp::new(identity())
-        .acceptor()
-        .clone()
-        .with_abstract_syntax(uid(ct), [uid(uids::IMPLICIT_VR_LITTLE_ENDIAN)]);
+    let scp = Scp::new(identity()).with_selector(AlsoCt);
     let (client_end, server_end) = tokio::io::duplex(64 * 1024);
     let options = AssociationOptions::new();
     let (requested, answered) = tokio::join!(
         Association::request(client_end, request(&[uids::VERIFICATION, ct]), &options),
-        Association::accept(server_end, &acceptor, &options),
+        accept(&scp, server_end),
     );
     let (mut association, mut answered) =
         (requested.expect("requested"), answered.expect("answered"));
     let serving = tokio::spawn(async move {
         let connection = Connection::new(1, SocketAddr::from(([127, 0, 0, 1], 104)));
-        verification::serve(&connection, &mut answered, &Shutdown::never(), &Success).await;
+        scp.serve(&connection, &mut answered, &Shutdown::never())
+            .await;
     });
     let ct_context = association
         .contexts()
@@ -629,7 +661,7 @@ async fn an_echo_on_a_context_for_another_sop_class_is_a_mistyped_argument() {
     // PS3.7 §9.1.5.1.4: not agreed for use on the association.
     assert_eq!(response.status, Status::MISTYPED_ARGUMENT);
     assert_eq!(response.message_id_being_responded_to, id);
-    // A C-ECHO for CT on the same context is of another SOP Class.
+    // A C-ECHO for CT on the same context is of a SOP Class no service serves.
     let id = association.next_message_id();
     let echo = set(CEchoRq::new(id, uid(ct)));
     let Command::CEchoRsp(response) = exchange(&mut association, ct_context, &echo, None).await
@@ -677,7 +709,7 @@ fn command_set(elements: &[(u16, &[u8])]) -> CommandSet {
 #[tokio::test]
 async fn a_command_without_a_type_here_is_an_unrecognized_operation() {
     // Covers: REQ-SVC-0001
-    let server = Running::start(VerificationScp::new(identity())).await;
+    let server = Running::start(Scp::new(identity())).await;
     let mut association = server.connect(&[uids::VERIFICATION]).await;
     let context_id = association.contexts()[0].id;
     // An N-GET-RQ (PS3.7 §10.3.2), Message ID 10, and a command the standard does not define,
@@ -721,6 +753,27 @@ async fn a_command_without_a_type_here_is_an_unrecognized_operation() {
     server.stop().await;
 }
 
+/// Verification, with the requestor allowed these roles.
+struct Roled(Roles);
+
+impl Service for Roled {
+    fn sop_classes(&self) -> Vec<SopClass> {
+        Verification::new()
+            .sop_classes()
+            .into_iter()
+            .map(|sop_class| sop_class.with_requestor_roles(self.0))
+            .collect()
+    }
+
+    fn operations(&self) -> &[CommandField] {
+        &[CommandField::C_ECHO_RQ]
+    }
+
+    async fn perform(&self, operation: &mut Operation<'_>) {
+        Verification::new().perform(operation).await;
+    }
+}
+
 /// A request for Verification that proposes these roles for it (PS3.7 Annex D.3.3.4), and an
 /// acceptor that allows the requestor `allowed`: the requestor's association, and the acceptor's.
 async fn pair_with_roles(
@@ -732,15 +785,12 @@ async fn pair_with_roles(
         sop_class: uid(uids::VERIFICATION).into(),
         roles: proposed,
     });
-    let acceptor = VerificationScp::new(identity())
-        .acceptor()
-        .clone()
-        .with_requestor_roles(uid(uids::VERIFICATION), allowed);
+    let scp = Scp::new(identity()).with_service(Roled(allowed));
     let (client_end, server_end) = tokio::io::duplex(64 * 1024);
     let options = AssociationOptions::new();
     let (requested, answered) = tokio::join!(
         Association::request(client_end, request, &options),
-        Association::accept(server_end, &acceptor, &options),
+        accept(&scp, server_end),
     );
     (requested.expect("requested"), answered.expect("answered"))
 }
@@ -751,10 +801,12 @@ async fn the_acceptor_echoes_where_the_requestor_is_scp() {
     for roles in [Roles::SCP, Roles::BOTH] {
         let (mut requestor, mut acceptor) = pair_with_roles(roles, roles).await;
         assert_eq!(acceptor.contexts()[0].requestor_roles, roles);
-        // The requestor serves as SCP; `serve` leaves the roles to the policy.
+        // The requestor serves as SCP: the frame checks the acceptor's role, which is SCU.
         let serving = tokio::spawn(async move {
             let connection = Connection::new(1, SocketAddr::from(([127, 0, 0, 1], 104)));
-            verification::serve(&connection, &mut requestor, &Shutdown::never(), &Success).await;
+            Scp::new(identity())
+                .serve(&connection, &mut requestor, &Shutdown::never())
+                .await;
         });
         let response = soon(verification::echo(&mut acceptor))
             .await

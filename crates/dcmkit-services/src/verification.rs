@@ -2,21 +2,20 @@
 //! entities can talk to each other on an association.
 //!
 //! - As SCU, [`echo`] sends a C-ECHO request on an association, and returns the response.
-//! - As SCP, [`VerificationScp`] is a [`Handler`](dcmkit_net::server::Handler) for the
-//!   [`Server`](dcmkit_net::server::Server): it accepts the Verification SOP Class, and answers
-//!   each C-ECHO request with the status an [`EchoHandler`] gives, [`Success`] by default.
-//!   [`serve`] is its loop, for an application's own `Handler` to call. [`Verification`] is the
-//!   same SCP as a [`Service`](crate::scp::Service) of the frame [`Scp`](crate::scp::Scp).
+//! - As SCP, [`Verification`] is the [`Service`](crate::scp::Service) of an
+//!   [`Scp`](crate::scp::Scp) that answers each C-ECHO request with the status an
+//!   [`EchoHandler`] gives, [`Success`] by default. [`Scp::new`](crate::scp::Scp::new) has it
+//!   already: `Scp::new(identity)` is a Verification SCP.
 //!
-//! The SCP refuses what it does not perform, and the association goes on (PS3.7 §9.1.5.1.4,
-//! PS3.7 §C.5.23):
+//! The SCP refuses what it does not perform, and the association goes on, as the [frame of the
+//! SCP](crate::scp) does (PS3.7 §9.1.5.1.4, PS3.7 §C.5.23):
 //!
 //! | Request | Response |
 //! |---------|----------|
 //! | C-ECHO for the Verification SOP Class, on a context for it | the [`EchoHandler`]'s status |
-//! | C-ECHO for another SOP Class | Refused: SOP Class not supported, 0122H |
+//! | C-ECHO for another SOP Class, on a context for Verification | Refused: SOP Class not supported, 0122H |
 //! | C-ECHO for the Verification SOP Class, on a context for another | Mistyped argument, 0212H |
-//! | any other request: C-STORE, C-FIND, C-GET, C-MOVE, or one without a type here | Unrecognized operation, 0211H, its data set skipped |
+//! | any other request on a context for Verification: C-STORE, C-FIND, C-GET, C-MOVE, or one without a type here | Unrecognized operation, 0211H, its data set skipped |
 //! | a request with a faulty field | Processing failure, 0110H, if it has a Message ID |
 //! | a response, or a C-CANCEL request | none: they are ignored |
 //!
@@ -25,7 +24,7 @@
 mod scp;
 mod scu;
 
-pub use scp::{EchoHandler, Success, Verification, VerificationScp, serve};
+pub use scp::{EchoHandler, Success, Verification};
 pub use scu::{EchoError, echo};
 
 use dcmkit_core::Uid;
