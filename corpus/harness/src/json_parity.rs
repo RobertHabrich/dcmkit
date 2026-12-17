@@ -548,6 +548,9 @@ fn same_attribute(
     if our_vr == their_vr {
         return Ok(same_content(our_vr, &a, &b, rules.corrections));
     }
+    if rules.implicit_vr && our_vr == Vr::Un && their_vr == Vr::Lo && creator_like(tag) {
+        return Ok(same_creator_text(&a, &b));
+    }
     // Rule: an element the dictionary gives several VRs ("US or SS", "US or OW", "OB or OW") may
     // resolve to either under Implicit VR, and each tool decides otherwise. Only in a data set
     // read in Implicit VR, and compared by the bytes of the value field: numbers encoded little
@@ -561,6 +564,38 @@ fn same_attribute(
         (Some(a), Some(b)) => same_bytes(&a, &b, rules.corrections),
         _ => false,
     })
+}
+
+/// Whether `tag` is `(gggg,0010-00FF)` of the groups 0001, 0003, 0005, 0007 and FFFF.
+///
+/// Rule: DCMTK takes these groups for private ones, which PS3.5 §7.1 says they are not, and
+/// reads such an element under Implicit VR as a Private Creator, LO; we read it as UN.
+const fn creator_like(tag: Tag) -> bool {
+    tag.is_illegal_group() && matches!(tag.element, 0x0010..=0x00FF)
+}
+
+/// Whether our UN value field `ours` holds the text of dcm2json's LO value `theirs`
+/// ([`creator_like`]): the same text, our padding (PS3.5 §6.2: trailing spaces, or a NUL)
+/// ignored.
+fn same_creator_text(ours: &Content, theirs: &Content) -> bool {
+    let Content::Inline(bytes) = ours else {
+        return matches!((ours, theirs), (Content::Empty, Content::Empty));
+    };
+    let Content::Values(values) = theirs else {
+        return false;
+    };
+    let Some(texts) = values
+        .iter()
+        .map(JsonValue::as_str)
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return false;
+    };
+    let mut end = bytes.len();
+    while end > 0 && matches!(bytes.get(end - 1), Some(b' ' | 0)) {
+        end -= 1;
+    }
+    bytes.get(..end) == Some(texts.join("\\").as_bytes())
 }
 
 /// The items of a sequence's attribute; `None` if they are malformed. An empty `Value` is no
@@ -825,6 +860,33 @@ mod tests {
             cmp(ours, theirs, Corrections::None).is_err(),
             "the VR rule holds only in Implicit VR"
         );
+    }
+
+    #[test]
+    fn a_creator_like_element_of_an_illegal_group_is_lo_to_dcm2json() {
+        // "AEGIS_DICOM_2.00", and "ACME " padded.
+        implicit_rule(
+            r#"{"00030010":{"vr":"UN","InlineBinary":"QUVHSVNfRElDT01fMi4wMA=="}}"#,
+            r#"{"00030010":{"vr":"LO","Value":["AEGIS_DICOM_2.00"]}}"#,
+            r#"{"00030010":{"vr":"LO","Value":["AEGIS_DICOM_2.01"]}}"#,
+        );
+        implicit_rule(
+            r#"{"00050011":{"vr":"UN","InlineBinary":"QUNNRSA="}}"#,
+            r#"{"00050011":{"vr":"LO","Value":["ACME"]}}"#,
+            r#"{"00050011":{"vr":"LO","Value":["ACM"]}}"#,
+        );
+        // Not in a private group, where we read a Private Creator as LO ourselves, nor outside
+        // (gggg,0010-00FF).
+        for tag in ["00090010", "00031000"] {
+            assert!(
+                cmp_implicit(
+                    &format!(r#"{{"{tag}":{{"vr":"UN","InlineBinary":"QUNNRSA="}}}}"#),
+                    &format!(r#"{{"{tag}":{{"vr":"LO","Value":["ACME"]}}}}"#),
+                )
+                .is_err(),
+                "{tag}"
+            );
+        }
     }
 
     #[test]

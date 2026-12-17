@@ -40,10 +40,39 @@ impl Tag {
         u32::from_be_bytes([g_hi, g_lo, e_hi, e_lo])
     }
 
-    /// Returns `true` if this is a private tag, i.e. its group number is odd (PS3.5 §7.8).
+    /// Returns `true` if this is a private tag: its group number is odd and not one of the
+    /// illegal groups 0001, 0003, 0005, 0007 and FFFF (PS3.5 §7.1, PS3.5 §7.8.1; see
+    /// [`Tag::is_illegal_group`]).
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_core::Tag;
+    ///
+    /// assert!(Tag::new(0x0009, 0x1001).is_private());
+    /// assert!(!Tag::new(0x0010, 0x0010).is_private(), "even group: public");
+    /// assert!(!Tag::new(0x0003, 0x1001).is_private(), "illegal group, not private");
+    /// ```
     #[must_use]
     pub const fn is_private(self) -> bool {
-        self.group & 1 == 1
+        self.group & 1 == 1 && !self.is_illegal_group()
+    }
+
+    /// Returns `true` if the tag's group is one of the odd groups 0001, 0003, 0005, 0007 and
+    /// FFFF, which are not private groups (PS3.5 §7.1) and whose elements shall not be used
+    /// (PS3.5 §7.8.1; for FFFF also PS3.5 §7.5.1).
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_core::Tag;
+    ///
+    /// assert!(Tag::new(0x0005, 0x0010).is_illegal_group());
+    /// assert!(Tag::new(0xFFFF, 0x0000).is_illegal_group());
+    /// assert!(!Tag::new(0x0009, 0x0010).is_illegal_group(), "a private group");
+    /// assert!(!Tag::new(0xFFFE, 0xE000).is_illegal_group(), "the item tags' group");
+    /// ```
+    #[must_use]
+    pub const fn is_illegal_group(self) -> bool {
+        matches!(self.group, 0x0001 | 0x0003 | 0x0005 | 0x0007 | 0xFFFF)
     }
 
     /// Returns `true` if this is a group-length tag, i.e. its element number is `0000`.
@@ -52,9 +81,10 @@ impl Tag {
         self.element == 0x0000
     }
 
-    /// Returns `true` if this is a Private Creator Data Element: `(gggg,0010–00FF)` with odd
-    /// `gggg` (PS3.5 §7.8.1). Its value identifies the creator of the private data elements in
-    /// the block `(gggg,xx00–xxFF)`, where `xx` is this element number.
+    /// Returns `true` if this is a Private Creator Data Element: `(gggg,0010–00FF)` with
+    /// `gggg` a private group ([`Tag::is_private`], PS3.5 §7.8.1). Its value identifies the
+    /// creator of the private data elements in the block `(gggg,xx00–xxFF)`, where `xx` is this
+    /// element number.
     #[must_use]
     pub const fn is_private_creator(self) -> bool {
         self.is_private() && matches!(self.element, 0x0010..=0x00FF)
@@ -64,8 +94,9 @@ impl Tag {
     /// reserves its block (PS3.5 §7.8.1).
     ///
     /// `None` for anything that is not a private data element inside a reservable block: public
-    /// tags, private group lengths, the creator elements themselves and the elements
-    /// `(gggg,0001–0FFF)`, whose block numbers `00`–`0F` no creator element can reserve.
+    /// tags, tags of the illegal groups ([`Tag::is_illegal_group`]), private group lengths, the
+    /// creator elements themselves and the elements `(gggg,0001–0FFF)`, whose block numbers
+    /// `00`–`0F` no creator element can reserve.
     #[must_use]
     pub const fn private_creator(self) -> Option<Tag> {
         if self.is_private() && self.element >= 0x1000 {
@@ -197,6 +228,40 @@ mod tests {
         );
         assert_eq!(creator(0x0010, 0x1001), None, "public tag");
         assert_eq!(offset(0x0010, 0x1001), None);
+    }
+
+    #[test]
+    fn illegal_groups_are_not_private() {
+        // Covers: REQ-CORE-0002
+        for group in [0x0001, 0x0003, 0x0005, 0x0007, 0xFFFF] {
+            for element in [0x0000, 0x0010, 0x00FF, 0x1001, 0x3000, 0xFFFF] {
+                let tag = Tag::new(group, element);
+                assert!(tag.is_illegal_group(), "{tag}");
+                assert!(!tag.is_private(), "{tag}");
+                assert!(!tag.is_private_creator(), "{tag}");
+                assert_eq!(tag.private_creator(), None, "{tag}");
+                assert_eq!(tag.private_element_offset(), None, "{tag}");
+            }
+        }
+    }
+
+    #[test]
+    fn neighbours_of_the_illegal_groups_keep_their_class() {
+        // Covers: REQ-CORE-0002
+        for group in [0x0000, 0x0002, 0x0004, 0x0006, 0x0008, 0xFFFE, 0xFFFC] {
+            let tag = Tag::new(group, 0x0010);
+            assert!(!tag.is_illegal_group(), "{tag}");
+            assert!(!tag.is_private(), "{tag}: even group");
+        }
+        for group in [0x0009, 0x000B, 0x0029, 0x7FE1, 0xFFFD] {
+            assert!(!Tag::new(group, 0x0010).is_illegal_group());
+            assert!(Tag::new(group, 0x0010).is_private());
+            assert!(Tag::new(group, 0x0010).is_private_creator());
+            assert_eq!(
+                Tag::new(group, 0x1001).private_creator(),
+                Some(Tag::new(group, 0x0010))
+            );
+        }
     }
 
     #[test]

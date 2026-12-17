@@ -7,7 +7,7 @@
 //!   PS3.6 Table 6-1, 7-1, 8-1 or 9-1, and a command element that strayed into the data set
 //!   against its entry of PS3.7 Table E.1-1 or E.2-1;
 //! - a Group Length `(gggg,0000)` as UL, VM 1 (PS3.5 §7.2), in any group;
-//! - a Private Creator `(gggg,0010-00FF)`, odd `gggg`, as LO, VM 1 (PS3.5 §7.8.1).
+//! - a Private Creator `(gggg,0010-00FF)` of a private group, as LO, VM 1 (PS3.5 §7.8.1).
 //!
 //! Any other private data element has its value length checked by its encoded VR alone, when
 //! that is one of AT, FD, FL, SL, SS, SV, UL, US, UV: a whole number of values

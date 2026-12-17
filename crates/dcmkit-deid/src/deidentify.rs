@@ -108,6 +108,9 @@ pub enum DeidError {
 /// A DICOMDIR is refused ([`DeidError::Directory`]): it is to be rebuilt from the de-identified
 /// files. Every element of group 0004, which belongs in a DICOMDIR only, is removed, at the top
 /// level and in every item (PS3.15 §E.1.1: "All Data Elements with a Group Number of 0004").
+/// So is every element of the groups 0001, 0003, 0005, 0007 and FFFF, which are neither private
+/// nor standard and shall not be used (PS3.5 §7.1, PS3.5 §7.8.1; [`Tag::is_illegal_group`]): no
+/// row of Table E.1-1 lists them, and no option keeps them, Retain Safe Private included.
 /// Each other attribute, at the top level and in every item of every sequence, gets the action
 /// of its row of PS3.15 Table E.1-1 for the profile's options ([`rule_for`], [`Rule::action`]):
 /// - `X` removes it; `Z` empties it; `K` keeps it, and a kept sequence has its items
@@ -592,6 +595,10 @@ impl<M: Mapping> Run<'_, M> {
                 }
             } else if tag.group == DIRECTORY_GROUP {
                 // A DICOMDIR's alone, at any depth (PS3.15 §E.1.1).
+                dataset.remove(tag);
+            } else if tag.is_illegal_group() {
+                // Neither private nor standard, and not to be used (PS3.5 §7.1, §7.8.1): no row
+                // of Table E.1-1 vouches for what they hold.
                 dataset.remove(tag);
             } else {
                 self.public(dataset, tag, scope, dummied)?;

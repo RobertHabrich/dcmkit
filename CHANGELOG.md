@@ -39,6 +39,14 @@ DICOM standard edition: 2026e.
   offset's tag and the `DirectoryOffsetProblem`. This covers an offset broken in the input, an
   offset to a record replaced by one built in memory or decoded from JSON, and an offset that is
   not one 4-byte UL value. Before, these were written as they were (#132).
+- **core:** `Tag::is_private` is `false` for the odd groups 0001, 0003, 0005, 0007 and FFFF,
+  which are not private groups (PS3.5 §7.1) and whose elements shall not be used (PS3.5 §7.8.1).
+  `is_private_creator`, `private_creator` and `private_element_offset` follow: (0003,0010) is no
+  Private Creator, and (0003,1001) has none. The new `Tag::is_illegal_group` names those five
+  groups. In Implicit VR, (gggg,0010-00FF) of these groups now reads as UN instead of LO. In
+  de-identification, `rule_for` gives no row of PS3.15 Table E.1-1 for them, and
+  `Target::Private` no longer matches them; `Deidentifier` still removes them, at every depth and
+  under every option, Retain Safe Private included (#116).
 
 ### Added
 - **object, parser:** a data set read in part says so. `Dataset::unread_from` gives the tag from

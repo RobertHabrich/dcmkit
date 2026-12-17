@@ -172,7 +172,7 @@ impl Walk<'_, '_> {
             return;
         };
         // A Private Creator's VR is LO whatever it is encoded as (PS3.5 §6.2.2, §7.8.1).
-        let creator_as_un = element.vr == Vr::Un && is_private_creator(element.tag);
+        let creator_as_un = element.vr == Vr::Un && element.tag.is_private_creator();
         let vr = if creator_as_un { Vr::Lo } else { element.vr };
         let mut breaches = Breaches::default();
         match vr.repertoire() {
@@ -209,13 +209,6 @@ impl Walk<'_, '_> {
                 .push(Finding::new(breach.rule, path.clone(), message).in_part(self.part));
         }
     }
-}
-
-/// Whether `tag` is a Private Creator Data Element (gggg,0010–00FF) of a private group: an odd
-/// group other than 0001, 0003, 0005, 0007 and FFFF, which PS3.5 §7.1 says are not private
-/// (§7.8.1).
-fn is_private_creator(tag: Tag) -> bool {
-    tag.is_private_creator() && !matches!(tag.group, 0x0001 | 0x0003 | 0x0005 | 0x0007 | 0xFFFF)
 }
 
 /// The breaches of the rules found in one element's values: the first of each rule, and which

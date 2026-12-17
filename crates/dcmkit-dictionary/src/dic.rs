@@ -558,10 +558,10 @@ fn is_public_part(part: &str) -> bool {
     digits(low) && high.is_none_or(|(_, high)| digits(high))
 }
 
-/// Whether private data elements may be in the odd group `group`: not in 0001, 0003, 0005,
-/// 0007 or FFFF (PS3.5 §7.8.1).
+/// Whether private data elements may be in the group `group`: odd and not 0001, 0003, 0005,
+/// 0007 or FFFF (PS3.5 §7.1, PS3.5 §7.8.1; [`Tag::is_private`]).
 fn holds_private_elements(group: u16) -> bool {
-    !group.is_multiple_of(2) && !matches!(group, 0x0001 | 0x0003 | 0x0005 | 0x0007 | 0xFFFF)
+    Tag::new(group, 0x0000).is_private()
 }
 
 /// What a Tag field names.
