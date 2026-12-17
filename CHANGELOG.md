@@ -24,6 +24,21 @@ DICOM standard edition: 2026e.
   wrote the shortened data set as if it were the whole. An edit that sets an element with a
   sequence item read in part is refused alike. To write it all the same, call
   `file.clear_unread()` (or `clear_unread()` on the data set or item) first (#494).
+- **parser:** a DICOMDIR is written in Explicit VR Little Endian only (PS3.10 §8.6). `write_file`
+  refuses any other transfer syntax for it, deflated included, with the new
+  `WriteError::DirectoryTransferSyntax`; before, it wrote one. `transcode` now converts a DICOMDIR
+  from another uncompressed syntax to Explicit VR Little Endian, and refuses every other target
+  with the same error, inside `TranscodeError::Write`. `TranscodeError::MediaStorageDirectory` is
+  gone. A file counts as a DICOMDIR if its data set holds a Directory Record Sequence (0004,1220),
+  or its File Meta Information names the Media Storage Directory Storage SOP Class. `dcmkit conv`
+  follows: a DICOMDIR not in Explicit VR Little Endian is refused without `--ts`, and converted
+  with `--ts` naming Explicit VR Little Endian; `--from json` refuses a DICOMDIR with non-zero
+  offsets, whose records have no read position (#132).
+- **parser:** `write_file` and `transcode` refuse a DICOMDIR with an offset that names no
+  directory record that was read there: `WriteError::DirectoryOffset`, which gives the record, the
+  offset's tag and the `DirectoryOffsetProblem`. This covers an offset broken in the input, an
+  offset to a record replaced by one built in memory or decoded from JSON, and an offset that is
+  not one 4-byte UL value. Before, these were written as they were (#132).
 
 ### Added
 - **object, parser:** a data set read in part says so. `Dataset::unread_from` gives the tag from
@@ -92,6 +107,14 @@ DICOM standard edition: 2026e.
   library read (#494).
 
 ### Fixed
+- **parser:** `write_file` and `transcode` write a DICOMDIR's record offsets (0004,1200),
+  (0004,1202), (0004,1400) and (0004,1420) anew. Each offset names the record that was read at
+  its position, and is written as where that record now is in the file. Before, they were left
+  as read, so a DICOMDIR written with the default options had offsets that named no record: a new
+  implementation identity, or new sequence lengths, moves every record. A link to the wrong record
+  in the input still names that record, and with `WriteOptions::pass_through` an unchanged
+  DICOMDIR still writes back byte for byte. `encode_dataset` writes a bare data set, which cannot
+  know where its records will be, and still writes the offsets as they are (#132).
 - **encoding, parser:** a complete Deflated Explicit VR Little Endian data set with a long run of
   equal bytes, such as blank pixels, is no longer refused as truncated (P0105). `inflate` took a
   stream for truncated when the decoder still had output to write after its last input byte (#112).

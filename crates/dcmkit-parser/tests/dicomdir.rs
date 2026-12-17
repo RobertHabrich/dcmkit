@@ -3,25 +3,34 @@
 //! DICOMDIR resolve against those offsets to a tree — completely for a conformant directory, and
 //! for each crafted defect with its diagnostic and the records that still resolve.
 //!
-//! The crafted DICOMDIRs are built with the typed setters and the writer, read back to learn
-//! where the writer put each record, and written again with the offsets filled in: offsets are
-//! 4-byte UL values, so filling them in moves nothing.
+//! The crafted DICOMDIRs are built with the typed setters and encoded as they are, read back to
+//! learn where each record is, and encoded again with the offsets filled in: offsets are 4-byte
+//! UL values, so filling them in moves nothing. They are not written by `write_file`, which writes
+//! a DICOMDIR's offsets anew and refuses one that names no record (#132): that writer, and what
+//! it makes of a directory, is the last part.
 //!
 //! The corpus test reads every DICOMDIR of the conformance corpus cache, `$CORPUS_DIR` or else
 //! `target/corpus` of this checkout; without a cache it says so on stderr and passes.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 use std::path::{Path, PathBuf};
 
+use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::{EncodeOptions, SequenceLength, TransferSyntax};
-use dcmkit_object::dicomdir::{Directory, DirectoryCode, Record};
-use dcmkit_object::{Dataset, DicomFile, FileMeta};
-use dcmkit_parser::{
-    ErrorCode, ReadOptions, WriteOptions, read_file, read_file_from, read_file_recovering,
-    read_file_recovering_from, read_file_with, write_file,
+use dcmkit_encoding::{
+    EncodeOptions, RawElement, ReadLengths, SequenceLength, TransferSyntax, encode_element,
 };
+use dcmkit_object::dicomdir::{Directory, DirectoryCode, Record};
+use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit_parser::{
+    DirectoryOffsetProblem, ErrorCode, IMPLEMENTATION_CLASS_UID, IdentityPolicy, Implementation,
+    ReadOptions, TranscodeError, WriteError, WriteOptions, encode_dataset, read_file,
+    read_file_from, read_file_recovering, read_file_recovering_from, read_file_with, transcode,
+    write_file,
+};
+use proptest::prelude::*;
 
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 /// The Item tag (FFFE,E000) as it is on the wire in little endian.
@@ -56,6 +65,65 @@ const fn spec(kind: &'static str, next: Ptr, lower: Ptr) -> Spec {
     Spec { kind, next, lower }
 }
 
+/// `file` as a Part-10 file with its data set in `transfer_syntax`, encoded as `options` say and as
+/// it is: its offsets as they are. The File Meta Information is built here from `file.meta`'s
+/// Media Storage SOP Class and Instance UIDs; a deflated data set is deflated here (PS3.5 Annex
+/// A.5).
+fn part10(
+    file: &DicomFile<'_>,
+    transfer_syntax: TransferSyntax,
+    options: EncodeOptions,
+) -> Vec<u8> {
+    let uid = |tag| {
+        file.meta
+            .elements()
+            .get(tag)
+            .and_then(DataElement::value_bytes)
+            .expect("in the meta")
+            .to_vec()
+    };
+    let mut meta = Dataset::new();
+    meta.insert(DataElement::bytes(
+        tags::FILE_META_INFORMATION_VERSION,
+        Vr::Ob,
+        vec![0, 1],
+    ));
+    for tag in [
+        tags::MEDIA_STORAGE_SOP_CLASS_UID,
+        tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+    ] {
+        meta.insert(DataElement::bytes(tag, Vr::Ui, uid(tag)));
+    }
+    meta.set_uid(tags::TRANSFER_SYNTAX_UID, transfer_syntax.uid())
+        .expect("UI");
+    meta.set_uid(tags::IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_CLASS_UID)
+        .expect("UI");
+    let mut group = Vec::new();
+    encode_dataset(&meta, EXPLICIT, EncodeOptions::new(), &mut group).expect("encodes");
+    let mut out = vec![0; 128];
+    out.extend_from_slice(b"DICM");
+    let length = u32::try_from(group.len()).expect("fits").to_le_bytes();
+    let length = RawElement::new(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        Vr::Ul,
+        &length[..],
+    );
+    encode_element(&length, EXPLICIT, &mut out).expect("encodes");
+    out.extend_from_slice(&group);
+    let mut dataset = Vec::new();
+    encode_dataset(&file.dataset, transfer_syntax, options, &mut dataset).expect("encodes");
+    if transfer_syntax.is_deflated() {
+        let stream = dcmkit_encoding::deflate(&dataset);
+        out.extend_from_slice(&stream);
+        if stream.len() % 2 == 1 {
+            out.push(0);
+        }
+    } else {
+        out.extend_from_slice(&dataset);
+    }
+    out
+}
+
 /// A DICOMDIR of `records`, whose (0004,1200) is `first` and (0004,1202) `last`, encoded as
 /// `options` say in `transfer_syntax`, and the offset of each record in it.
 fn build_with(
@@ -63,17 +131,17 @@ fn build_with(
     first: Ptr,
     last: Ptr,
     transfer_syntax: TransferSyntax,
-    options: WriteOptions,
+    options: EncodeOptions,
 ) -> (Vec<u8>, Vec<u64>) {
     let zeros: Vec<(Spec, usize)> = records.iter().copied().zip(0..).collect();
     let mut file = dicomdir(&zeros);
-    let bytes = write_file(&file, transfer_syntax, options).expect("writes");
+    let bytes = part10(&file, transfer_syntax, options);
     let mut offsets = item_offsets(&read_file(&bytes).expect("reads"));
     assert_eq!(offsets.len(), records.len());
     // An absent offset or one of two values moves what follows: a second round places them.
     loop {
         fill(&mut file, records, first, last, &offsets);
-        let bytes = write_file(&file, transfer_syntax, options).expect("writes");
+        let bytes = part10(&file, transfer_syntax, options);
         let placed = item_offsets(&read_file(&bytes).expect("reads"));
         if placed == offsets {
             return (bytes, offsets);
@@ -119,7 +187,7 @@ fn fill(file: &mut DicomFile<'static>, records: &[Spec], first: Ptr, last: Ptr, 
 
 /// [`build_with`] in Explicit VR Little Endian, with defined lengths.
 fn build(records: &[Spec], first: Ptr, last: Ptr) -> (Vec<u8>, Vec<u64>) {
-    build_with(records, first, last, EXPLICIT, WriteOptions::new())
+    build_with(records, first, last, EXPLICIT, EncodeOptions::new())
 }
 
 /// A DICOMDIR file in memory of the records `(spec, number)`, every offset zero; an IMAGE
@@ -650,7 +718,7 @@ fn a_directory_in_another_transfer_syntax_is_reported_and_resolved() {
         Ptr::To(0),
         Ptr::To(8),
         implicit,
-        WriteOptions::new(),
+        EncodeOptions::new(),
     );
     let file = read_file(&bytes).expect("reads");
     let directory = Directory::new(&file, len(&bytes), None);
@@ -664,7 +732,7 @@ fn a_directory_in_another_transfer_syntax_is_reported_and_resolved() {
     let (bytes, _) = conformant();
     let file = read_file(&bytes).expect("reads");
     let deflated = TransferSyntax::DeflatedExplicitVrLittleEndian;
-    let bytes = write_file(&file, deflated, WriteOptions::new()).expect("writes");
+    let bytes = part10(&file, deflated, EncodeOptions::new());
     let file = read_file(&bytes).expect("reads");
     let directory = Directory::new(&file, len(&bytes), None);
     let found = codes(&directory);
@@ -714,8 +782,7 @@ fn records_built_in_memory_have_no_offsets() {
 fn a_truncated_directory_resolves_up_to_the_cut() {
     // Covers: REQ-OBJ-0014
     use DirectoryCode::{LastRecordMismatch, OffsetBeyondReadData};
-    let undefined = WriteOptions::new()
-        .with_encoding(EncodeOptions::new().with_sequence_length(SequenceLength::Undefined));
+    let undefined = EncodeOptions::new().with_sequence_length(SequenceLength::Undefined);
     let (bytes, offsets) = build_with(
         &conformant_records(),
         Ptr::To(0),
@@ -771,15 +838,15 @@ fn a_truncated_directory_resolves_up_to_the_cut() {
 }
 
 #[test]
-fn rewriting_with_other_lengths_leaves_offsets_at_no_record() {
+fn encoding_with_other_lengths_leaves_offsets_at_no_record() {
     // Covers: REQ-OBJ-0014
-    // Deferred (#132): the writer does not recompute a DICOMDIR's offsets; this pins what the
-    // model makes of a directory rewritten without them.
+    // A bare data set cannot know where its records will be in a file: encoded as it is, with
+    // other lengths, the offsets name where the records were. This pins what the model makes of
+    // that.
     let (bytes, _) = conformant();
     let read = read_file(&bytes).expect("reads");
-    let undefined = WriteOptions::new()
-        .with_encoding(EncodeOptions::new().with_sequence_length(SequenceLength::Undefined));
-    let rewritten = write_file(&read, EXPLICIT, undefined).expect("writes");
+    let undefined = EncodeOptions::new().with_sequence_length(SequenceLength::Undefined);
+    let rewritten = part10(&read, EXPLICIT, undefined);
     assert_ne!(rewritten.len(), bytes.len());
     let file = read_file(&rewritten).expect("reads");
     let directory = Directory::new(&file, len(&rewritten), None);
@@ -794,6 +861,537 @@ fn rewriting_with_other_lengths_leaves_offsets_at_no_record() {
         12,
         "every record either placed or unreachable"
     );
+}
+
+// ---- Writing a directory anew (#132) ----------------------------------------------------------
+
+/// The tree of `directory` as the index of each record in the Directory Record Sequence and its
+/// parent's, in depth-first order: the same for a directory written anew, wherever its records
+/// went.
+fn shape(directory: &Directory<'_, '_>) -> Vec<(usize, Option<usize>)> {
+    let index: HashMap<u64, usize> = directory
+        .records()
+        .enumerate()
+        .map(|(index, record)| (record.offset(), index))
+        .collect();
+    tree(directory)
+        .into_iter()
+        .map(|(offset, parent)| (index[&offset], parent.map(|p| index[&p])))
+        .collect()
+}
+
+/// `bytes`, a DICOMDIR read: its directory's codes and shape.
+fn written(bytes: &[u8]) -> (Vec<DirectoryCode>, Vec<(usize, Option<usize>)>) {
+    let file = read_file(bytes).expect("reads");
+    let directory = Directory::new(&file, len(bytes), None);
+    (codes(&directory), shape(&directory))
+}
+
+/// The value of the offset attribute `tag` of `dataset`.
+fn offset_of(dataset: &Dataset<'_>, tag: Tag) -> u32 {
+    let bytes = dataset
+        .get(tag)
+        .and_then(DataElement::value_bytes)
+        .expect("a value");
+    u32::from_le_bytes(bytes.try_into().expect("4 bytes"))
+}
+
+/// `dataset`, a DICOMDIR's, with every offset it and its records hold set to zero: what writing
+/// it anew leaves as it is.
+fn without_offsets(dataset: &Dataset<'_>) -> Dataset<'static> {
+    let mut dataset = dataset.clone().into_owned();
+    let zero = |dataset: &mut Dataset<'static>, tags: [Tag; 2]| {
+        for tag in tags {
+            if dataset.get(tag).is_some() {
+                dataset.set_u32s(tag, &[0]).expect("UL");
+            }
+        }
+    };
+    zero(
+        &mut dataset,
+        [
+            tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
+            tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
+        ],
+    );
+    let count = dataset
+        .get(tags::DIRECTORY_RECORD_SEQUENCE)
+        .and_then(|e| e.items())
+        .map_or(0, <[_]>::len);
+    for index in 0..count {
+        let item = dataset
+            .item_mut(tags::DIRECTORY_RECORD_SEQUENCE, index)
+            .expect("item");
+        zero(
+            item,
+            [
+                tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD,
+                tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY,
+            ],
+        );
+    }
+    dataset
+}
+
+/// Write options that move every record of a directory read with undefined lengths and written
+/// by [`part10`]: other sequence and item lengths, another identity, which changes the length of
+/// the File Meta Information.
+fn moving_options() -> Vec<WriteOptions> {
+    let undefined = EncodeOptions::new().with_sequence_length(SequenceLength::Undefined);
+    let identity =
+        Implementation::new("1.2.826.0.1.3680043.9.9999.132", "A_LONGER_NAME").expect("valid");
+    vec![
+        WriteOptions::new(),
+        WriteOptions::new().with_encoding(undefined),
+        WriteOptions::pass_through().with_identity(IdentityPolicy::Stamp),
+        WriteOptions::new()
+            .with_encoding(undefined)
+            .with_implementation(identity),
+    ]
+}
+
+/// The conformant directory with undefined lengths, which every one of [`moving_options`] moves.
+fn conformant_undefined() -> (Vec<u8>, Vec<u64>) {
+    let undefined = EncodeOptions::new().with_sequence_length(SequenceLength::Undefined);
+    build_with(
+        &conformant_records(),
+        Ptr::To(0),
+        Ptr::To(8),
+        EXPLICIT,
+        undefined,
+    )
+}
+
+#[test]
+fn writing_a_directory_anew_writes_its_offsets_anew() {
+    // Covers: REQ-PARSE-0018
+    let (bytes, offsets) = conformant_undefined();
+    let read = read_file(&bytes).expect("reads");
+    for options in moving_options() {
+        let out = write_file(&read, EXPLICIT, options).expect("writes");
+        let (codes, shape) = written(&out);
+        assert_eq!(codes, [], "{options:?}");
+        assert_eq!(shape, CONFORMANT_TREE, "{options:?}");
+
+        // Each offset is where its record's Item tag is now, counted from byte 0; zero stays.
+        let file = read_file(&out).expect("reads");
+        let at = item_offsets(&file);
+        assert_ne!(at, offsets, "{options:?}: the records moved");
+        let item = |index| {
+            file.dataset
+                .item(tags::DIRECTORY_RECORD_SEQUENCE, index)
+                .expect("item")
+        };
+        let position = |index: usize| u32::try_from(at[index]).expect("fits");
+        let first = tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
+        let last = tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
+        let next = tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD;
+        let lower = tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY;
+        assert_eq!(offset_of(&file.dataset, first), position(0));
+        assert_eq!(offset_of(&file.dataset, last), position(8));
+        assert_eq!(offset_of(item(0), next), position(8));
+        assert_eq!(offset_of(item(0), lower), position(1));
+        assert_eq!(offset_of(item(3), next), position(4));
+        assert_eq!(
+            (offset_of(item(11), next), offset_of(item(11), lower)),
+            (0, 0)
+        );
+        assert_eq!(
+            without_offsets(&file.dataset),
+            without_offsets(&read.dataset),
+            "{options:?}: nothing else changes"
+        );
+
+        // As does a transcode to the same syntax.
+        let out = transcode(&read, EXPLICIT, options).expect("transcodes");
+        assert_eq!(
+            written(&out),
+            (vec![], CONFORMANT_TREE.to_vec()),
+            "{options:?}"
+        );
+    }
+}
+
+#[test]
+fn writing_a_directory_back_unchanged_keeps_its_bytes() {
+    // Covers: REQ-PARSE-0009
+    for (bytes, _) in [conformant(), conformant_undefined()] {
+        let read = read_file(&bytes).expect("reads");
+        let out = write_file(&read, EXPLICIT, WriteOptions::pass_through()).expect("writes");
+        assert!(out == bytes, "byte for byte");
+        let out = transcode(&read, EXPLICIT, WriteOptions::pass_through()).expect("transcodes");
+        assert!(out == bytes, "byte for byte");
+    }
+}
+
+#[test]
+fn a_link_to_the_wrong_record_still_names_that_record() {
+    // Covers: REQ-PARSE-0018
+    // As dclunie's charsettests/DICOMDIR has it: (0004,1202) at a record that is not the last of
+    // the root entity. Translated, not repaired; a cycle stays a cycle, an orphan an orphan.
+    let records = simple(|r| {
+        r[3].next = Ptr::To(3);
+        r.push(spec("PATIENT", Ptr::Zero, Ptr::Zero));
+    });
+    let (bytes, offsets) = build(&records, Ptr::To(0), Ptr::To(2));
+    let (before, shape_before) = written(&bytes);
+    assert_eq!(
+        before,
+        [
+            DirectoryCode::Cycle,
+            DirectoryCode::LastRecordMismatch,
+            DirectoryCode::Unreachable
+        ]
+    );
+    let read = read_file(&bytes).expect("reads");
+    let out = write_file(&read, EXPLICIT, moving_options()[3]).expect("writes");
+    assert_eq!(written(&out), (before, shape_before));
+    let file = read_file(&out).expect("reads");
+    let at = item_offsets(&file);
+    assert_ne!(at, offsets);
+    let last = tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
+    assert_eq!(
+        u64::from(offset_of(&file.dataset, last)),
+        at[2],
+        "the record it named"
+    );
+}
+
+#[test]
+fn records_that_grow_or_shrink_move_what_follows() {
+    // Covers: REQ-PARSE-0018
+    let (bytes, _) = conformant();
+    let mut file = read_file(&bytes).expect("reads").into_owned();
+    let records = tags::DIRECTORY_RECORD_SEQUENCE;
+    file.dataset
+        .item_mut(records, 2)
+        .expect("item")
+        .set_str(
+            tags::SERIES_DESCRIPTION,
+            "A DESCRIPTION LONG ENOUGH TO MOVE IT",
+        )
+        .expect("LO");
+    file.dataset
+        .item_mut(records, 8)
+        .expect("item")
+        .remove(tags::PATIENT_ID);
+    file.dataset
+        .set_str(tags::FILE_SET_ID, "LONGER_FILE_SET")
+        .expect("CS");
+    let out = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+    assert_eq!(written(&out), (vec![], CONFORMANT_TREE.to_vec()));
+}
+
+#[test]
+fn a_directory_read_in_another_syntax_converts_to_explicit_vr_little_endian() {
+    // Covers: REQ-PARSE-0018
+    // Its offsets name where its records were read, in its own encoding: in a deflated one, in the
+    // inflated stream (PS3.5 Annex A.5). That is all the translation goes by.
+    for source in [
+        TransferSyntax::ImplicitVrLittleEndian,
+        TransferSyntax::ExplicitVrBigEndian,
+        TransferSyntax::DeflatedExplicitVrLittleEndian,
+    ] {
+        let (bytes, _) = build_with(
+            &conformant_records(),
+            Ptr::To(0),
+            Ptr::To(8),
+            source,
+            EncodeOptions::new(),
+        );
+        let read = read_file(&bytes).expect("reads");
+        // Positions in the inflated stream may lie past the end of the deflated file.
+        let directory = Directory::new(&read, u64::MAX, None);
+        assert_eq!(
+            (codes(&directory), shape(&directory)),
+            (
+                vec![DirectoryCode::NotExplicitVrLittleEndian],
+                CONFORMANT_TREE.to_vec()
+            ),
+            "{source:?}: resolved where it was read"
+        );
+        for options in [WriteOptions::new(), WriteOptions::pass_through()] {
+            let out = transcode(&read, EXPLICIT, options).expect("transcodes");
+            assert_eq!(
+                written(&out),
+                (vec![], CONFORMANT_TREE.to_vec()),
+                "{source:?}"
+            );
+            let out = write_file(&read, EXPLICIT, options).expect("writes");
+            assert_eq!(
+                written(&out),
+                (vec![], CONFORMANT_TREE.to_vec()),
+                "{source:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_directory_is_written_in_explicit_vr_little_endian_only() {
+    // Covers: REQ-PARSE-0018
+    let (bytes, _) = conformant();
+    let read = read_file(&bytes).expect("reads");
+    for to in [
+        TransferSyntax::ImplicitVrLittleEndian,
+        TransferSyntax::ExplicitVrBigEndian,
+        TransferSyntax::DeflatedExplicitVrLittleEndian,
+    ] {
+        let refused = WriteError::DirectoryTransferSyntax { uid: to.uid() };
+        assert_eq!(
+            write_file(&read, to, WriteOptions::new()),
+            Err(refused.clone())
+        );
+        assert_eq!(
+            transcode(&read, to, WriteOptions::pass_through()),
+            Err(TranscodeError::Write(refused))
+        );
+    }
+    // Known by its File Meta Information alone, too.
+    let mut lost = read.clone();
+    lost.dataset.remove(tags::DIRECTORY_RECORD_SEQUENCE);
+    for tag in [
+        tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
+        tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
+    ] {
+        lost.dataset.set_u32s(tag, &[0]).expect("UL");
+    }
+    let implicit = TransferSyntax::ImplicitVrLittleEndian;
+    assert_eq!(
+        write_file(&lost, implicit, WriteOptions::new()),
+        Err(WriteError::DirectoryTransferSyntax {
+            uid: implicit.uid()
+        })
+    );
+    assert!(write_file(&lost, EXPLICIT, WriteOptions::new()).is_ok());
+}
+
+/// What writing the directory of `records` refuses.
+fn refusal(records: &[Spec], first: Ptr, last: Ptr) -> WriteError {
+    let (bytes, _) = build(records, first, last);
+    let read = read_file(&bytes).expect("reads");
+    let refused = write_file(&read, EXPLICIT, WriteOptions::new()).expect_err("refused");
+    let pass = write_file(&read, EXPLICIT, WriteOptions::pass_through()).expect_err("refused");
+    assert_eq!(pass, refused, "whatever the options");
+    let transcoded = transcode(&read, EXPLICIT, WriteOptions::new()).expect_err("refused");
+    assert_eq!(transcoded, TranscodeError::Write(refused.clone()));
+    refused
+}
+
+#[test]
+fn an_offset_that_names_no_record_is_refused() {
+    // Covers: REQ-PARSE-0018
+    let next = tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD;
+    let lower = tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY;
+    let (_, offsets) = build(&simple(|_| {}), Ptr::To(0), Ptr::To(3));
+    let inside = u32::try_from(offsets[1]).expect("fits") + 2;
+    assert_eq!(
+        refusal(
+            &simple(|r| r[0].lower = Ptr::Into(1, 2)),
+            Ptr::To(0),
+            Ptr::To(3)
+        ),
+        WriteError::DirectoryOffset {
+            record: Some(0),
+            tag: lower,
+            problem: DirectoryOffsetProblem::NamesNoRecord { offset: inside },
+        }
+    );
+    assert_eq!(
+        refusal(
+            &simple(|r| r[2].next = Ptr::Raw(0x7FFF_FFF0)),
+            Ptr::To(0),
+            Ptr::To(3)
+        ),
+        WriteError::DirectoryOffset {
+            record: Some(2),
+            tag: next,
+            problem: DirectoryOffsetProblem::NamesNoRecord {
+                offset: 0x7FFF_FFF0
+            },
+        }
+    );
+    let last = tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
+    assert_eq!(
+        refusal(&simple(|_| {}), Ptr::To(0), Ptr::Raw(132)),
+        WriteError::DirectoryOffset {
+            record: None,
+            tag: last,
+            problem: DirectoryOffsetProblem::NamesNoRecord { offset: 132 },
+        }
+    );
+    // Two values: there is no telling which names what.
+    assert_eq!(
+        refusal(
+            &simple(|r| r[0].lower = Ptr::Twice(1)),
+            Ptr::To(0),
+            Ptr::To(3)
+        ),
+        WriteError::DirectoryOffset {
+            record: Some(0),
+            tag: lower,
+            problem: DirectoryOffsetProblem::NotOneUl,
+        }
+    );
+    // An absent offset has nothing to name.
+    let (bytes, _) = build(&simple(|r| r[0].next = Ptr::Absent), Ptr::To(0), Ptr::To(3));
+    let read = read_file(&bytes).expect("reads");
+    assert!(write_file(&read, EXPLICIT, WriteOptions::new()).is_ok());
+}
+
+#[test]
+fn an_offset_naming_a_record_built_in_memory_is_refused() {
+    // Covers: REQ-PARSE-0018
+    let (bytes, offsets) = conformant();
+    let read = read_file(&bytes).expect("reads");
+    // The study record replaced by a copy made in memory, which was read nowhere.
+    let mut replaced = read.clone();
+    replaced
+        .dataset
+        .item_mut(tags::DIRECTORY_RECORD_SEQUENCE, 1)
+        .expect("item")
+        .set_item_offset(None);
+    let named = u32::try_from(offsets[1]).expect("fits");
+    assert_eq!(
+        write_file(&replaced, EXPLICIT, WriteOptions::new()),
+        Err(WriteError::DirectoryOffset {
+            record: Some(0),
+            tag: tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY,
+            problem: DirectoryOffsetProblem::NamesNoRecord { offset: named },
+        })
+    );
+
+    // A record built in memory that no offset names, and that names none, is written: no link
+    // reaches it.
+    let mut pushed = read.clone();
+    let mut record = Dataset::new();
+    record
+        .set_u32s(tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD, &[0])
+        .expect("UL");
+    record
+        .set_u32s(
+            tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY,
+            &[0],
+        )
+        .expect("UL");
+    record
+        .set_str(tags::DIRECTORY_RECORD_TYPE, "PATIENT")
+        .expect("CS");
+    pushed
+        .dataset
+        .push_item(tags::DIRECTORY_RECORD_SEQUENCE, record.clone())
+        .expect("SQ");
+    let out = write_file(&pushed, EXPLICIT, WriteOptions::new()).expect("writes");
+    assert_eq!(
+        written(&out),
+        (vec![DirectoryCode::Unreachable], CONFORMANT_TREE.to_vec())
+    );
+
+    // Copies of one record read: an offset naming the place names neither.
+    let mut copied = read;
+    let copy = copied
+        .dataset
+        .item(tags::DIRECTORY_RECORD_SEQUENCE, 8)
+        .expect("item")
+        .clone();
+    copied
+        .dataset
+        .push_item(tags::DIRECTORY_RECORD_SEQUENCE, copy)
+        .expect("SQ");
+    let named = u32::try_from(offsets[8]).expect("fits");
+    assert_eq!(
+        write_file(&copied, EXPLICIT, WriteOptions::new()),
+        Err(WriteError::DirectoryOffset {
+            record: None,
+            tag: tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
+            problem: DirectoryOffsetProblem::NamesSeveralRecords { offset: named },
+        })
+    );
+}
+
+/// A change to the conformant directory before it is written again: what each record and the
+/// top-level data set get as an element of some length, and how it is written.
+#[derive(Debug, Clone)]
+struct Change {
+    /// Per record, the length of Image Comments to give it, or none.
+    descriptions: Vec<Option<usize>>,
+    /// The length of the File-set ID, 0 to 16.
+    file_set_id: usize,
+    /// The length of the Implementation Version Name, 1 to 16.
+    version_name: usize,
+    undefined: bool,
+    keep_read_lengths: bool,
+}
+
+fn change() -> impl Strategy<Value = Change> {
+    (
+        proptest::collection::vec(proptest::option::of(0_usize..300), 12),
+        0_usize..=16,
+        1_usize..=16,
+        any::<bool>(),
+        any::<bool>(),
+    )
+        .prop_map(
+            |(descriptions, file_set_id, version_name, undefined, keep_read_lengths)| Change {
+                descriptions,
+                file_set_id,
+                version_name,
+                undefined,
+                keep_read_lengths,
+            },
+        )
+}
+
+proptest! {
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 2))]
+
+    #[test]
+    fn a_directory_written_anew_holds_together(change in change()) {
+        // Covers: REQ-PARSE-0018
+        let (bytes, _) = conformant_undefined();
+        let mut file = read_file(&bytes).expect("reads").into_owned();
+        for (index, length) in change.descriptions.iter().enumerate() {
+            let item = file
+                .dataset
+                .item_mut(tags::DIRECTORY_RECORD_SEQUENCE, index)
+                .expect("item");
+            match length {
+                Some(length) => item
+                    .set_str(tags::IMAGE_COMMENTS, &"D".repeat(*length))
+                    .expect("LT"),
+                None => drop(item.remove(tags::IMAGE_COMMENTS)),
+            }
+        }
+        file.dataset
+            .set_str(tags::FILE_SET_ID, &"F".repeat(change.file_set_id))
+            .expect("CS");
+        let identity = Implementation::new(
+            "1.2.826.0.1.3680043.9.9999.132",
+            &"V".repeat(change.version_name),
+        )
+        .expect("valid");
+        let form = if change.undefined {
+            SequenceLength::Undefined
+        } else {
+            SequenceLength::Defined
+        };
+        let read_lengths = if change.keep_read_lengths {
+            ReadLengths::Keep
+        } else {
+            ReadLengths::Ignore
+        };
+        let options = WriteOptions::new()
+            .with_implementation(identity)
+            .with_encoding(
+                EncodeOptions::new()
+                    .with_sequence_length(form)
+                    .with_read_lengths(read_lengths),
+            );
+        let out = write_file(&file, EXPLICIT, options).expect("writes");
+        prop_assert_eq!(written(&out), (vec![], CONFORMANT_TREE.to_vec()));
+        let back = read_file(&out).expect("reads");
+        prop_assert_eq!(without_offsets(&back.dataset), without_offsets(&file.dataset));
+    }
 }
 
 // ---- The corpus ---------------------------------------------------------------------------------
@@ -929,5 +1527,52 @@ fn every_corpus_dicomdir_is_a_tree_without_diagnostics() {
         paths.len(),
         failures.len()
     );
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn every_corpus_dicomdir_written_anew_holds_together_as_before() {
+    // Covers: REQ-PARSE-0018
+    if cfg!(miri) {
+        return;
+    }
+    let Some(dir) = corpus_dir() else {
+        eprintln!("no corpus cache: no corpus DICOMDIR written");
+        return;
+    };
+    let undefined = EncodeOptions::new().with_sequence_length(SequenceLength::Undefined);
+    let mut failures = Vec::new();
+    for name in MANIFEST_DICOMDIRS {
+        let Ok(bytes) = std::fs::read(dir.join(name)) else {
+            failures.push(format!("{name}: not in the cache"));
+            continue;
+        };
+        let read = read_file(&bytes).expect("reads");
+        let before = written(&bytes);
+        let known = KNOWN_DEFECTS
+            .iter()
+            .find(|(file, _)| *file == name)
+            .map_or(&[][..], |(_, codes)| *codes);
+        assert_eq!(before.0, known, "{name}");
+        let mut outputs = Vec::new();
+        for options in [
+            WriteOptions::new(),
+            WriteOptions::new().with_encoding(undefined),
+        ] {
+            match write_file(&read, EXPLICIT, options) {
+                Ok(out) => outputs.push((format!("write_file {options:?}"), out)),
+                Err(e) => failures.push(format!("{name}: write_file {options:?}: {e}")),
+            }
+            match transcode(&read, EXPLICIT, options) {
+                Ok(out) => outputs.push((format!("transcode {options:?}"), out)),
+                Err(e) => failures.push(format!("{name}: transcode {options:?}: {e}")),
+            }
+        }
+        for (how, out) in outputs {
+            if written(&out) != before {
+                failures.push(format!("{name}: {how}: another directory read back"));
+            }
+        }
+    }
     assert!(failures.is_empty(), "{failures:#?}");
 }

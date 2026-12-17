@@ -30,7 +30,7 @@ use dcmkit_core::Vr;
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{DeflateLevel, EncodeOptions, Length, SequenceLength, TransferSyntax};
 use dcmkit_object::DicomFile;
-use dcmkit_parser::{Token, TokenReader, TranscodeError, WriteOptions, transcode};
+use dcmkit_parser::{Token, TokenReader, TranscodeError, WriteError, WriteOptions, transcode};
 
 use crate::manifest::{Class, Entry, ReadMode, RoundTripExpect};
 use crate::transcode::{UNCOMPRESSED, name};
@@ -242,7 +242,7 @@ pub fn in_conv_sample(entry: &Entry) -> bool {
 /// `entry` is in the sample and its transfer syntax is uncompressed: to Deflated Explicit VR Little
 /// Endian at each deflate level (`--deflate-level 0` to `9`), and to each uncompressed syntax with
 /// undefined sequence and item lengths (`--sequence-length undefined`). Returns what failed; a
-/// Media Storage Directory is refused another syntax, as it must be.
+/// Media Storage Directory is refused any syntax but Explicit VR Little Endian, as it must be.
 pub fn dcmkit_conv(entry: &Entry, file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Vec<String> {
     let mut problems = Vec::new();
     if !sink.is_on() || !in_conv_sample(entry) {
@@ -277,7 +277,8 @@ pub fn dcmkit_conv(entry: &Entry, file: &DicomFile<'_>, sink: &mut Sink<'_>) -> 
         let origin = || format!("dcmkit conv --ts {} {flags}", name(target));
         match transcode(file, target, options) {
             Ok(bytes) => sink.keep(origin, &bytes),
-            Err(TranscodeError::MediaStorageDirectory) if target != source => {}
+            Err(TranscodeError::Write(WriteError::DirectoryTransferSyntax { .. }))
+                if target != TransferSyntax::ExplicitVrLittleEndian => {}
             Err(e) => problems.push(format!("interop: {}: {e}", origin())),
         }
     }

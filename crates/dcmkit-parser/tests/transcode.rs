@@ -16,8 +16,8 @@ use dcmkit_object::{
     EncapsulatedPixelData, FileMeta, Value,
 };
 use dcmkit_parser::{
-    Implementation, ReadOptions, TranscodeError, WriteError, WriteOptions, read_file,
-    read_file_from, read_file_with, transcode, write_file,
+    DirectoryOffsetProblem, Implementation, ReadOptions, TranscodeError, WriteError, WriteOptions,
+    read_file, read_file_from, read_file_with, transcode, write_file,
 };
 use proptest::prelude::*;
 
@@ -1174,8 +1174,9 @@ fn a_bare_data_set_read_raw_transcodes_from_the_encoding_inferred() {
 }
 
 #[test]
-fn a_media_storage_directory_changes_syntax_never() {
-    // Covers: REQ-PARSE-0010
+fn a_media_storage_directory_is_converted_to_explicit_vr_little_endian_only() {
+    // Covers: REQ-PARSE-0018
+    // A DICOMDIR is in Explicit VR Little Endian (PS3.10 §8.6): that is the one target.
     let meta = |ts: TransferSyntax| {
         let mut uid = ts.uid().as_bytes().to_vec();
         if uid.len() % 2 == 1 {
@@ -1199,20 +1200,26 @@ fn a_media_storage_directory_changes_syntax_never() {
         let file = DicomFile::new(meta(source), set.clone());
         for to in ALL {
             let result = transcode(&file, to, PASS);
-            if to == source {
-                assert!(result.is_ok(), "{to:?}");
+            if to == EXPLICIT {
+                assert!(result.is_ok(), "{source:?} -> {to:?}");
             } else {
-                assert_eq!(result, Err(TranscodeError::MediaStorageDirectory), "{to:?}");
+                assert_eq!(
+                    result,
+                    Err(TranscodeError::Write(WriteError::DirectoryTransferSyntax {
+                        uid: to.uid()
+                    })),
+                    "{source:?} -> {to:?}"
+                );
             }
         }
     }
 }
 
 #[test]
-fn a_file_meta_naming_a_media_storage_directory_is_refused_too() {
-    // Covers: REQ-PARSE-0010
+fn a_file_meta_naming_a_media_storage_directory_is_one_too() {
+    // Covers: REQ-PARSE-0018
     // As a recovering read can leave it: no Directory Record Sequence, and the root offsets, which
-    // are byte offsets, kept (PS3.3 Annex F).
+    // are byte offsets, kept (PS3.3 Annex F). With no record, a non-zero one names none.
     let meta = |ts: TransferSyntax, class: &[u8]| {
         let mut uid = ts.uid().as_bytes().to_vec();
         if uid.len() % 2 == 1 {
@@ -1224,22 +1231,34 @@ fn a_file_meta_naming_a_media_storage_directory_is_refused_too() {
             bytes(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, Vr::Ui, *b"1.2.3.4\0"),
         ]))
     };
-    let root_offset = bytes(
-        tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
-        Vr::Ul,
-        400_u32.to_le_bytes(),
-    );
+    let first = tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
+    let root_offset = |offset: u32| bytes(first, Vr::Ul, offset.to_le_bytes());
     let directory = uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes();
     let padded = [directory, b"\0\0"].concat();
     for class in [directory, &padded[..]] {
         for source in ALL {
-            let file = DicomFile::new(meta(source, class), set_of([root_offset.clone()]));
             for to in ALL {
+                let file = DicomFile::new(meta(source, class), set_of([root_offset(400)]));
                 let result = transcode(&file, to, PASS);
-                if to == source {
-                    assert!(result.is_ok(), "{to:?}");
+                let file = DicomFile::new(meta(source, class), set_of([root_offset(0)]));
+                let empty = transcode(&file, to, PASS);
+                if to == EXPLICIT {
+                    assert_eq!(
+                        result,
+                        Err(TranscodeError::Write(WriteError::DirectoryOffset {
+                            record: None,
+                            tag: first,
+                            problem: DirectoryOffsetProblem::NamesNoRecord { offset: 400 },
+                        })),
+                        "{source:?}"
+                    );
+                    assert!(empty.is_ok(), "{source:?}: zero names nothing");
                 } else {
-                    assert_eq!(result, Err(TranscodeError::MediaStorageDirectory), "{to:?}");
+                    let refused = Err(TranscodeError::Write(WriteError::DirectoryTransferSyntax {
+                        uid: to.uid(),
+                    }));
+                    assert_eq!(result, refused, "{source:?} -> {to:?}");
+                    assert_eq!(empty, refused, "{source:?} -> {to:?}");
                 }
             }
         }
@@ -1247,7 +1266,7 @@ fn a_file_meta_naming_a_media_storage_directory_is_refused_too() {
     // Another SOP Class is no directory.
     let file = DicomFile::new(
         meta(EXPLICIT, uids::CT_IMAGE_STORAGE.as_bytes()),
-        set_of([root_offset]),
+        set_of([root_offset(400)]),
     );
     assert!(transcode(&file, BIG_ENDIAN, PASS).is_ok());
 }

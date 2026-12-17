@@ -387,7 +387,72 @@ pub enum WriteError {
         from: Tag,
     },
 
+    /// The file is a Media Storage Directory (DICOMDIR), which is written in Explicit VR Little
+    /// Endian only (PS3.10 §8.6), and `uid` names another transfer syntax. Its data set holds a
+    /// Directory Record Sequence (0004,1220), or (0002,0002) in its File Meta Information names the
+    /// Media Storage Directory Storage SOP Class, as it still does when a recovering read has lost
+    /// the sequence.
+    #[error(
+        "a Media Storage Directory is written in Explicit VR Little Endian only (PS3.10 §8.6), \
+         not in transfer syntax {uid}"
+    )]
+    DirectoryTransferSyntax {
+        /// The UID of the transfer syntax asked for.
+        uid: &'static str,
+    },
+
+    /// An offset of a Media Storage Directory (DICOMDIR) that the writer cannot carry into the
+    /// file it writes. The offsets name records by their position in the file (PS3.3 Table F.3-3),
+    /// which writing changes, so the writer writes each offset anew as the position of the record
+    /// it named: the record that was read where the offset points
+    /// ([`Dataset::item_offset`](dcmkit_object::Dataset::item_offset)). An offset that names no
+    /// such record is not set to zero, nor guessed at.
+    #[error("{tag} of {}: {problem}", match record {
+        Some(index) => format!("directory record {index}"),
+        None => "the data set".to_owned(),
+    })]
+    DirectoryOffset {
+        /// The index in the Directory Record Sequence (0004,1220) of the record that holds the
+        /// offset; `None` for the top-level data set, which holds (0004,1200) and (0004,1202).
+        record: Option<usize>,
+        /// The offset attribute: (0004,1200), (0004,1202), (0004,1400) or (0004,1420).
+        tag: Tag,
+        /// What is wrong with it.
+        problem: DirectoryOffsetProblem,
+    },
+
     /// The File Meta Information or the data set could not be encoded.
     #[error(transparent)]
     Encode(#[from] EncodeError),
+}
+
+/// Why the writer cannot carry an offset of a Media Storage Directory into the file it writes:
+/// what a [`WriteError::DirectoryOffset`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum DirectoryOffsetProblem {
+    /// It is not one 4-byte UL value (PS3.3 Table F.3-3): there is no telling what it names.
+    #[error("not one 4-byte UL value")]
+    NotOneUl,
+    /// It names byte offset `offset`, where no directory record was read: broken in the input,
+    /// or the record that was there replaced by one built in memory, which has no position.
+    #[error("names byte offset {offset}, where no directory record was read")]
+    NamesNoRecord {
+        /// The offset it holds.
+        offset: u32,
+    },
+    /// It names byte offset `offset`, where more than one record of the sequence says it was read:
+    /// copies of one record, made in memory.
+    #[error("names byte offset {offset}, where more than one directory record says it was read")]
+    NamesSeveralRecords {
+        /// The offset it holds.
+        offset: u32,
+    },
+    /// The record it names is written at byte offset `position`, which a 4-byte offset cannot
+    /// hold.
+    #[error("names a record written at byte offset {position}, past what 4 bytes can hold")]
+    BeyondFourGib {
+        /// Where the record is written.
+        position: u64,
+    },
 }

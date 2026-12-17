@@ -1242,6 +1242,7 @@ struct TranscodeTally {
     identical: usize,
     through_implicit: usize,
     refused: usize,
+    directories_converted: usize,
     /// The files whose data-set Group Lengths were wrong and come back corrected, and which.
     corrected: Vec<(String, Vec<String>)>,
 }
@@ -1252,6 +1253,7 @@ impl TranscodeTally {
         self.identical += findings.identical;
         self.through_implicit += findings.through_implicit;
         self.refused += findings.refused;
+        self.directories_converted += findings.directories_converted;
         if !findings.corrected_group_lengths.is_empty() {
             self.corrected
                 .push((entry.id.clone(), findings.corrected_group_lengths.clone()));
@@ -1262,8 +1264,13 @@ impl TranscodeTally {
         println!(
             "transcoded {} file(s) both ways: {} trip(s) byte-identical, {} through Implicit VR \
              with tags, order and values kept and the second trip byte-identical, {} refused \
-             (Media Storage Directory)",
-            self.files, self.identical, self.through_implicit, self.refused
+             (Media Storage Directory), {} Media Storage Directory conversion(s) to Explicit VR \
+             Little Endian",
+            self.files,
+            self.identical,
+            self.through_implicit,
+            self.refused,
+            self.directories_converted
         );
         if !self.corrected.is_empty() {
             println!(

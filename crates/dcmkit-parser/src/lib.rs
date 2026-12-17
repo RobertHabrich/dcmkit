@@ -78,6 +78,7 @@
 //! A.5).
 
 mod diagnostic;
+mod dicomdir;
 mod edit;
 mod error;
 mod implementation;
@@ -93,7 +94,7 @@ mod writer;
 pub use dcmkit_object::{PathStep, TagPath};
 pub use diagnostic::{Diagnostic, ErrorCode, RecoveredFile};
 pub use edit::{Edit, EditError, EditOptions, EditView, edit_file, edit_file_with, read_for_edit};
-pub use error::{EncodingPart, ParseError, TokenError, WriteError};
+pub use error::{DirectoryOffsetProblem, EncodingPart, ParseError, TokenError, WriteError};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };

@@ -41,6 +41,12 @@ without a padding byte, is refused with `WriteError::Encode`, never repaired.
 Writing compresses and decompresses nothing: under an encapsulated transfer syntax, Pixel Data
 is written as the offset table and fragments the data set holds (PS3.5 Annex A.4).
 
+A DICOMDIR is written in Explicit VR Little Endian only (PS3.10 §8.6), else
+`WriteError::DirectoryTransferSyntax`. Its records are linked by their positions in the file
+(PS3.3 §F.3.2.2), which writing moves, so the writer writes each offset anew as where the record
+it named is written; one that names no record read is `WriteError::DirectoryOffset`. See
+[A DICOMDIR's directory](reading.md#a-dicomdirs-directory).
+
 ## Write options
 
 `WriteOptions` collects the choices; the defaults suit an application that creates or changes
@@ -129,8 +135,9 @@ file taken through Implicit VR and back may lose only the VRs Implicit VR cannot
 private VR becomes UN, OB Pixel Data OW, SS US. Converting to or from GE's syntax swaps only the
 Pixel Data value, to and from big-endian words. `transcode` refuses
 with a `TranscodeError` what it cannot convert faithfully: an encapsulated source or target
-(converting those means compressing or decompressing Pixel Data), a DICOMDIR whose byte offsets
-a new encoding would make stale, a sequence Implicit VR could not carry, and values left unread.
+(converting those means compressing or decompressing Pixel Data), a DICOMDIR to any syntax but
+Explicit VR Little Endian, which is its own (PS3.10 §8.6), a sequence Implicit VR could not carry,
+and values left unread. A DICOMDIR's record offsets are written anew, as `write_file` writes them.
 
 ## Editing a file without rewriting it
 

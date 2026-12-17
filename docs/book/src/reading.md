@@ -384,15 +384,15 @@ link reaches is kept and reported, and the rest of the tree is built all the sam
 # use dcmkit::encoding::TransferSyntax;
 # use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
 # use dcmkit::parser::{WriteOptions, read_file, write_file};
-# // A DICOMDIR of one patient with one study. Its offsets are found by writing it once, reading
-# // where the items are, and writing it again: the offsets are 4-byte values, so the second
-# // file has its items where the first had them.
-# fn dicomdir(patient: u32, study: u32) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+# // A DICOMDIR of one patient with one study. Its offsets are set by writing it once, reading
+# // where the items are, linking the records read by those positions, and writing it again: the
+# // writer writes each offset as where the record it names now is.
+# fn dicomdir() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 #     let mut patient_record = Dataset::new();
 #     patient_record.set_u32s(tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD, &[0])?;
 #     patient_record.set_u16s(tags::RECORD_IN_USE_FLAG, &[0xFFFF])?;
 #     let lower = tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY;
-#     patient_record.set_u32s(lower, &[study])?;
+#     patient_record.set_u32s(lower, &[0])?;
 #     patient_record.set_str(tags::DIRECTORY_RECORD_TYPE, "PATIENT")?;
 #     patient_record.set_str(tags::PATIENT_ID, "12345")?;
 #     let mut study_record = Dataset::new();
@@ -404,9 +404,9 @@ link reaches is kept and reported, and the rest of the tree is built all the sam
 #     let mut dataset = Dataset::new();
 #     dataset.set_str(tags::FILE_SET_ID, "BOOK")?;
 #     let root = tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
-#     dataset.set_u32s(root, &[patient])?;
+#     dataset.set_u32s(root, &[0])?;
 #     let last = tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
-#     dataset.set_u32s(last, &[patient])?;
+#     dataset.set_u32s(last, &[0])?;
 #     dataset.set_u16s(tags::FILE_SET_CONSISTENCY_FLAG, &[0])?;
 #     let records = vec![patient_record, study_record];
 #     dataset.insert(DataElement::sequence(tags::DIRECTORY_RECORD_SEQUENCE, records));
@@ -414,13 +414,18 @@ link reaches is kept and reported, and the rest of the tree is built all the sam
 #     meta.set_uid(tags::MEDIA_STORAGE_SOP_CLASS_UID, uids::MEDIA_STORAGE_DIRECTORY_STORAGE)?;
 #     meta.set_uid(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3.9")?;
 #     let file = DicomFile::new(FileMeta::new(meta), dataset);
-#     Ok(write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?)
+#     let first = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+#     let mut read = read_file(&first)?.into_owned();
+#     let item = |index| read.dataset.item(tags::DIRECTORY_RECORD_SEQUENCE, index)?.item_offset();
+#     let (patient, study) = (item(0).ok_or("no offset")?, item(1).ok_or("no offset")?);
+#     let (patient, study) = (u32::try_from(patient)?, u32::try_from(study)?);
+#     read.dataset.set_u32s(root, &[patient])?;
+#     read.dataset.set_u32s(last, &[patient])?;
+#     let record = read.dataset.item_mut(tags::DIRECTORY_RECORD_SEQUENCE, 0).ok_or("no item")?;
+#     record.set_u32s(lower, &[study])?;
+#     Ok(write_file(&read, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?)
 # }
-# let first = dicomdir(0, 0)?;
-# let read = read_file(&first)?;
-# let item = |index| read.dataset.item(tags::DIRECTORY_RECORD_SEQUENCE, index)?.item_offset();
-# let (patient, study) = (item(0).ok_or("no offset")?, item(1).ok_or("no offset")?);
-# let bytes = dicomdir(u32::try_from(patient)?, u32::try_from(study)?)?;
+# let bytes = dicomdir()?;
 use dcmkit::object::dicomdir::Directory;
 use dcmkit::parser::{ReadOptions, read_file_recovering};
 
@@ -442,9 +447,16 @@ assert!(directory.is_consistent());
 Each record gives its type, Referenced File ID, referenced SOP Class, SOP Instance and Transfer
 Syntax UIDs, and its whole data set (`record.dataset()`). With the recovering read and its
 `stopped_at`, a damaged DICOMDIR yields what it still holds: an offset past where reading stopped
-is reported as such, not as one that names no record. Writing a DICOMDIR again with other
-sequence or item lengths moves its records without updating the offsets, so `transcode` refuses
-to change its transfer syntax.
+is reported as such, not as one that names no record.
+
+Writing a DICOMDIR again with `write_file` or `transcode` moves its records wherever a length
+before them changes, the File Meta Information's included, so the writer writes each offset anew:
+an offset names the record read at that position, and is written as where that record now is. An
+offset that names no record read — broken in the input, or the record replaced by one built in
+memory — is refused with `WriteError::DirectoryOffset`, not guessed at. A DICOMDIR is written in
+Explicit VR Little Endian only (PS3.10 §8.6): any other transfer syntax is
+`WriteError::DirectoryTransferSyntax`. `encode_dataset` writes a bare data set, which cannot know
+where in a file its records will be, so it writes the offsets as they are.
 
 ## Showing a file to people
 
