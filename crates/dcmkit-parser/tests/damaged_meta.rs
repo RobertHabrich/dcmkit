@@ -710,7 +710,7 @@ fn the_reader_and_the_edit_find_the_same_end_of_a_bare_file_meta_information() {
         assert_eq!(view.file.file.dataset, read.dataset, "{damage:?}");
         assert_eq!(view.file.file.meta, read.meta, "{damage:?}");
         assert_eq!(
-            edit_file_with(&bytes, &[], &raw, &EditOptions::new()),
+            edit_file_with(&bytes, &[], &raw, &EditOptions::new()).map(|written| written.bytes),
             Ok(bytes.clone()),
             "{damage:?}: comes back as it was"
         );

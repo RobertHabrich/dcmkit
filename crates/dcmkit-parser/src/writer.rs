@@ -1,6 +1,8 @@
 //! Encoding an in-memory data set back to a byte stream (PS3.5 §7.1, §7.5, Annex A.4), and a
 //! whole Part-10 file around one (PS3.10 §7.1).
 
+use std::fmt;
+
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
@@ -8,7 +10,9 @@ use dcmkit_encoding::{
     ReadLengths, SequenceLength, SequenceTagProblem, TransferSyntax, deflate_with, encode_element,
     encode_element_header, encode_header, implicit_vr, padding_for, uses_long_length_form,
 };
-use dcmkit_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
+use dcmkit_object::{
+    DataElement, Dataset, DicomFile, EncapsulatedPixelData, PathStep, TagPath, Value,
+};
 
 use crate::dicomdir::{Holder, Links, Placement, is_media_storage_directory, offset_value};
 use crate::error::WriteError;
@@ -21,6 +25,11 @@ const LENGTH_FIELD: usize = 4;
 
 /// File Meta Information Version (0002,0001): OB 00H 01H, version 1 (PS3.10 Table 7.1-1).
 const FILE_META_VERSION: [u8; 2] = [0x00, 0x01];
+
+/// The command group, reserved for DIMSE commands (PS3.5 §7.1).
+const COMMAND_GROUP: u16 = 0x0000;
+/// The group of the File Meta Information (PS3.10 §7.1).
+const META_GROUP: u16 = 0x0002;
 
 /// The longest value a short-form VR can hold: its 16-bit length field is even (PS3.5 §7.1.1).
 const MAX_SHORT_FORM_VALUE: usize = 65534;
@@ -71,11 +80,15 @@ pub struct WriteOptions {
     /// compressed (PS3.5 Annex A.5); ignored for every other transfer syntax. Any level reads back
     /// to the same data set. Default: [`DeflateLevel::DEFAULT`], 6.
     pub deflate_level: DeflateLevel,
+    /// What becomes of the elements a stored data set shall not hold ([`IllegalReason`]), at any
+    /// depth. Default: [`IllegalElements::Drop`].
+    pub illegal_elements: IllegalElements,
 }
 
 impl WriteOptions {
     /// The defaults, usable in a `const` context: default encoding, this library's identity,
-    /// stamped.
+    /// stamped, a zero File Preamble, and the elements a stored data set shall not hold left
+    /// out ([`IllegalElements::Drop`]).
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -84,19 +97,30 @@ impl WriteOptions {
             identity: IdentityPolicy::Stamp,
             preamble: PreamblePolicy::Zero,
             deflate_level: DeflateLevel::DEFAULT,
+            illegal_elements: IllegalElements::Drop,
         }
     }
 
     /// Options that write a file back as it was read: its File Preamble, its implementation
-    /// identity, and each sequence and item in the length form it was read with. Read in a
-    /// transfer syntax this library writes, and written back in the same one, a conformant file
-    /// comes out byte for byte (REQ-PARSE-0009).
+    /// identity, each sequence and item in the length form it was read with, and the elements a
+    /// stored data set shall not hold ([`IllegalElements::Keep`]). Read in a transfer syntax this
+    /// library writes, and written back in the same one, a conformant file comes out byte for byte
+    /// (REQ-PARSE-0009).
     #[must_use]
     pub const fn pass_through() -> Self {
         Self::new()
             .with_encoding(EncodeOptions::new().with_read_lengths(ReadLengths::Keep))
             .with_identity(IdentityPolicy::Preserve)
             .with_preamble(PreamblePolicy::Preserve)
+            .with_illegal_elements(IllegalElements::Keep)
+    }
+
+    /// These options with `illegal_elements` deciding what becomes of the elements a stored data
+    /// set shall not hold.
+    #[must_use]
+    pub const fn with_illegal_elements(mut self, illegal_elements: IllegalElements) -> Self {
+        self.illegal_elements = illegal_elements;
+        self
     }
 
     /// These options with `preamble` deciding what the File Preamble holds.
@@ -171,6 +195,165 @@ pub enum IdentityPolicy {
     Preserve,
 }
 
+/// What [`write_file`] does with an element that a stored data set shall not hold
+/// ([`IllegalReason`]): one of group 0002, which belongs in the File Meta Information alone
+/// (PS3.10 §7.1); of the command group 0000, which belongs in a DIMSE command (PS3.5 §7.1); or of
+/// the groups 0001, 0003, 0005, 0007 and FFFF, which shall not be used (PS3.5 §7.1, §7.5.1).
+/// Either way the writer reports each one in [`Written::warnings`].
+///
+/// The File Meta Information is not concerned: the writer writes only its group-0002 elements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum IllegalElements {
+    /// Leave each out of the written data set, at the top level and in every item at any depth,
+    /// with what it holds; reported as [`WriteWarningKind::Dropped`]. The default: the output
+    /// conforms where the input did not.
+    #[default]
+    Drop,
+    /// Write each as it is; reported as [`WriteWarningKind::Kept`]. Right for a tool that passes
+    /// files through unchanged ([`WriteOptions::pass_through`]).
+    Keep,
+}
+
+/// Why an element is one a stored data set shall not hold, at the top level or in an item.
+///
+/// # Examples
+/// ```
+/// use dcmkit_dictionary::tags;
+/// use dcmkit_parser::IllegalReason;
+///
+/// let reason = IllegalReason::of(tags::TRANSFER_SYNTAX_UID);
+/// assert_eq!(reason, Some(IllegalReason::FileMetaGroup));
+/// assert_eq!(IllegalReason::of(tags::COMMAND_FIELD), Some(IllegalReason::CommandGroup));
+/// assert_eq!(IllegalReason::of(tags::PATIENT_NAME), None);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IllegalReason {
+    /// An element of group 0002: the File Meta Information's alone, never in a data set
+    /// (PS3.10 §7.1), nor in an item (PS3.5 §7.5.1).
+    FileMetaGroup,
+    /// An element of the command group 0000, reserved for DIMSE commands (PS3.5 §7.1), never in an
+    /// item (PS3.5 §7.5.1); a stored data set is not a command.
+    CommandGroup,
+    /// An element of the groups 0001, 0003, 0005, 0007 and FFFF, neither standard nor private,
+    /// which shall not be used (PS3.5 §7.1, §7.5.1; [`Tag::is_illegal_group`]).
+    IllegalGroup,
+}
+
+impl IllegalReason {
+    /// Why an element tagged `tag` is one a stored data set shall not hold, or `None` if it may
+    /// hold it. Group Length elements (gggg,0000) of other groups may be held.
+    #[must_use]
+    pub const fn of(tag: Tag) -> Option<Self> {
+        match tag.group {
+            COMMAND_GROUP => Some(Self::CommandGroup),
+            META_GROUP => Some(Self::FileMetaGroup),
+            _ if tag.is_illegal_group() => Some(Self::IllegalGroup),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for IllegalReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::FileMetaGroup => {
+                "group 0002 belongs in the File Meta Information alone (PS3.10 §7.1)"
+            }
+            Self::CommandGroup => "the command group 0000 belongs in a DIMSE command (PS3.5 §7.1)",
+            Self::IllegalGroup => {
+                "groups 0001, 0003, 0005, 0007 and FFFF shall not be used (PS3.5 §7.1)"
+            }
+        })
+    }
+}
+
+/// What the writer did that the caller may want to know, at a place in the data set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WriteWarning {
+    /// The element it concerns, in the data set as given (not the File Meta Information).
+    pub path: TagPath,
+    /// What was done.
+    pub kind: WriteWarningKind,
+}
+
+impl WriteWarning {
+    /// A warning of `kind` about the element at `path`.
+    pub(crate) const fn new(path: TagPath, kind: WriteWarningKind) -> Self {
+        Self { path, kind }
+    }
+}
+
+impl fmt::Display for WriteWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.path, self.kind)
+    }
+}
+
+/// The kinds of [`WriteWarning`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WriteWarningKind {
+    /// An element a stored data set shall not hold was left out, with what it holds
+    /// ([`IllegalElements::Drop`]).
+    Dropped(IllegalReason),
+    /// An element a stored data set shall not hold was written as it is
+    /// ([`IllegalElements::Keep`], or a minimal-change edit, which changes nothing it is not
+    /// asked to).
+    Kept(IllegalReason),
+}
+
+impl fmt::Display for WriteWarningKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Dropped(reason) => write!(f, "dropped: {reason}"),
+            Self::Kept(reason) => write!(f, "kept: {reason}"),
+        }
+    }
+}
+
+/// A file written: its bytes, and what the writer has to say about them.
+///
+/// # Examples
+/// ```
+/// use dcmkit_core::{Tag, Vr};
+/// use dcmkit_dictionary::tags;
+/// use dcmkit_encoding::TransferSyntax;
+/// use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+/// use dcmkit_parser::{IllegalReason, WriteOptions, WriteWarningKind, read_file, write_file};
+///
+/// let mut set = Dataset::new();
+/// set.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, &b"1.2.3\0"[..]));
+/// set.insert(DataElement::bytes(tags::SOP_INSTANCE_UID, Vr::Ui, &b"1.2.3.4\0"[..]));
+/// set.insert(DataElement::bytes(Tag::new(0x0003, 0x0010), Vr::Lo, &b"ODD "[..]));
+/// let file = DicomFile::new(FileMeta::default(), set);
+///
+/// let written = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+/// let [warning] = &written.warnings[..] else { panic!("one warning") };
+/// assert_eq!(warning.kind, WriteWarningKind::Dropped(IllegalReason::IllegalGroup));
+/// assert_eq!(warning.path.to_string(), "(0003,0010)");
+/// assert!(read_file(&written.bytes)?.dataset.get(Tag::new(0x0003, 0x0010)).is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Written {
+    /// The bytes written.
+    pub bytes: Vec<u8>,
+    /// What the writer did that the caller may want to know, in the order of the data set,
+    /// depth first.
+    pub warnings: Vec<WriteWarning>,
+}
+
+impl Written {
+    /// `bytes`, written with `warnings`.
+    pub(crate) const fn new(bytes: Vec<u8>, warnings: Vec<WriteWarning>) -> Self {
+        Self { bytes, warnings }
+    }
+}
+
 /// Writes `file` as a Part-10 file with its data set in `transfer_syntax` (PS3.10 §7.1).
 ///
 /// The output is a 128-byte zero preamble, the `DICM` magic, the File Meta Information in
@@ -189,6 +372,17 @@ pub enum IdentityPolicy {
 /// group-0002 elements of `file.meta` — the optional Source Application Entity Title and the
 /// like — are carried over as they are. The File Preamble is zeros unless `options.preamble`
 /// preserves the input's.
+///
+/// # What a stored data set shall not hold
+/// Elements of group 0002, of the command group 0000, and of the groups 0001, 0003, 0005, 0007
+/// and FFFF ([`IllegalReason`]) have no place in the data set of a file (PS3.10 §7.1; PS3.5 §7.1,
+/// §7.5.1), though some files hold them. With [`IllegalElements::Drop`], the default, each is left
+/// out, at the top level and in every item at any depth, with whatever it holds; with
+/// [`IllegalElements::Keep`] ([`WriteOptions::pass_through`]) it is written as it is. Either way
+/// each one is reported in [`Written::warnings`], with its path in `file.dataset`. The Group Length
+/// (gggg,0000) of any other group is not one of them. A Group Length of the data set is written
+/// as it is ([`transcode`](crate::transcode) recomputes it): what is dropped is in groups of its
+/// own, which no other group's Group Length counts.
 ///
 /// # A Media Storage Directory
 /// A DICOMDIR — a data set holding a Directory Record Sequence (0004,1220), or a `file.meta`
@@ -236,7 +430,7 @@ pub fn write_file(
     file: &DicomFile<'_>,
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
-) -> Result<Vec<u8>, WriteError> {
+) -> Result<Written, WriteError> {
     write_file_with(file, transfer_syntax, options, None)
 }
 
@@ -246,7 +440,7 @@ pub(crate) fn write_file_with(
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
     transcoding: Option<Transcoding>,
-) -> Result<Vec<u8>, WriteError> {
+) -> Result<Written, WriteError> {
     check_writable(file, transfer_syntax)?;
     let directory = check_directory_syntax(file, transfer_syntax)?;
     let links = if directory {
@@ -254,6 +448,57 @@ pub(crate) fn write_file_with(
     } else {
         None
     };
+    let meta = file_meta(file, transfer_syntax, options)?;
+
+    let mut group = Vec::new();
+    encode_dataset(
+        &meta,
+        META_TRANSFER_SYNTAX,
+        EncodeOptions::new(),
+        &mut group,
+    )?;
+    let group_length = u32::try_from(group.len()).map_err(|_| EncodeError::ValueTooLong {
+        vr: Vr::Ul.code(),
+        length: group.len(),
+    })?;
+
+    let mut out = match options.preamble {
+        PreamblePolicy::Zero => vec![0; PREAMBLE_LEN],
+        PreamblePolicy::Preserve => file.preamble.to_vec(),
+    };
+    out.extend_from_slice(b"DICM");
+    let group_length = group_length.to_le_bytes();
+    let group_length = RawElement::new(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        Vr::Ul,
+        &group_length[..],
+    );
+    encode_element(&group_length, META_TRANSFER_SYNTAX, &mut out)?;
+    out.extend_from_slice(&group);
+
+    let encoder = Encoder {
+        options: options.encoding,
+        transcoding,
+        drop_illegal: options.illegal_elements == IllegalElements::Drop,
+    };
+    if transfer_syntax.is_deflated() {
+        let mut dataset = Vec::new();
+        encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset, None)?;
+        append_deflated(&dataset, options.deflate_level, &mut out);
+    } else {
+        append_dataset(&file.dataset, transfer_syntax, encoder, links, &mut out)?;
+    }
+    let warnings = illegal_warnings(&file.dataset, options.illegal_elements);
+    Ok(Written::new(out, warnings))
+}
+
+/// The File Meta Information [`write_file`] writes for `file` in `transfer_syntax` with `options`,
+/// but for its Group Length (PS3.10 §7.1, Table 7.1-1).
+fn file_meta<'f>(
+    file: &'f DicomFile<'_>,
+    transfer_syntax: TransferSyntax,
+    options: WriteOptions,
+) -> Result<Dataset<'f>, WriteError> {
     // A Media Storage Directory (DICOMDIR) has no SOP Common Module, so its data set names no
     // SOP Instance (PS3.3 Annex F): the File Meta Information is where its UIDs live.
     let meta = file.meta.elements();
@@ -278,7 +523,7 @@ pub(crate) fn write_file_with(
             element.tag,
             tags::IMPLEMENTATION_CLASS_UID | tags::IMPLEMENTATION_VERSION_NAME
         );
-        if element.tag.group == 0x0002
+        if element.tag.group == META_GROUP
             && !COMPUTED_META.contains(&element.tag)
             && (preserve || !identity)
         {
@@ -315,45 +560,43 @@ pub(crate) fn write_file_with(
             identity.version_name().as_bytes().to_vec(),
         ));
     }
+    Ok(meta)
+}
 
-    let mut group = Vec::new();
-    encode_dataset(
-        &meta,
-        META_TRANSFER_SYNTAX,
-        EncodeOptions::new(),
-        &mut group,
-    )?;
-    let group_length = u32::try_from(group.len()).map_err(|_| EncodeError::ValueTooLong {
-        vr: Vr::Ul.code(),
-        length: group.len(),
-    })?;
-
-    let mut out = match options.preamble {
-        PreamblePolicy::Zero => vec![0; PREAMBLE_LEN],
-        PreamblePolicy::Preserve => file.preamble.to_vec(),
+/// A warning for each element of `dataset`, at any depth, that a stored data set shall not hold,
+/// of the kind `policy` makes it: [`WriteWarningKind::Dropped`] or [`WriteWarningKind::Kept`].
+fn illegal_warnings(dataset: &Dataset<'_>, policy: IllegalElements) -> Vec<WriteWarning> {
+    let kind = match policy {
+        IllegalElements::Drop => WriteWarningKind::Dropped,
+        IllegalElements::Keep => WriteWarningKind::Kept,
     };
-    out.extend_from_slice(b"DICM");
-    let group_length = group_length.to_le_bytes();
-    let group_length = RawElement::new(
-        tags::FILE_META_INFORMATION_GROUP_LENGTH,
-        Vr::Ul,
-        &group_length[..],
-    );
-    encode_element(&group_length, META_TRANSFER_SYNTAX, &mut out)?;
-    out.extend_from_slice(&group);
+    let mut warnings = Vec::new();
+    illegal_elements(dataset, &mut Vec::new(), kind, &mut warnings);
+    warnings
+}
 
-    let encoder = Encoder {
-        options: options.encoding,
-        transcoding,
-    };
-    if transfer_syntax.is_deflated() {
-        let mut dataset = Vec::new();
-        encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset, None)?;
-        append_deflated(&dataset, options.deflate_level, &mut out);
-    } else {
-        append_dataset(&file.dataset, transfer_syntax, encoder, links, &mut out)?;
+/// Adds to `warnings` one of `kind` for each element of `dataset`, the data set or item at
+/// `path`, that a stored data set shall not hold ([`IllegalReason`]), and for each such element in
+/// its items at any depth, depth first; not for those inside one, which go where it goes.
+fn illegal_elements(
+    dataset: &Dataset<'_>,
+    path: &mut Vec<PathStep>,
+    kind: fn(IllegalReason) -> WriteWarningKind,
+    warnings: &mut Vec<WriteWarning>,
+) {
+    for element in dataset {
+        if let Some(reason) = IllegalReason::of(element.tag) {
+            path.push(PathStep::element(element.tag));
+            warnings.push(WriteWarning::new(TagPath::new(path.clone()), kind(reason)));
+            path.pop();
+        } else if let Some(items) = element.items() {
+            for (index, item) in items.iter().enumerate() {
+                path.push(PathStep::item(element.tag, index));
+                illegal_elements(item, path, kind, warnings);
+                path.pop();
+            }
+        }
     }
-    Ok(out)
 }
 
 /// Appends `dataset` to `out`, the file so far, in `transfer_syntax`, which is not deflated; with
@@ -468,7 +711,9 @@ pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]
 /// here, which the file writer deflates (PS3.5 Annex A.5). So are the record offsets of a
 /// Media Storage Directory (DICOMDIR): they are positions in the file (PS3.3 Table F.3-3), which
 /// a bare data set cannot know, and are written here as they are; [`write_file`] writes them
-/// anew.
+/// anew. Every element is written, those of the command group 0000 included, which a DIMSE
+/// command set is made of (PS3.7 §6.3): leaving out what a stored data set shall not hold is
+/// [`write_file`]'s business too ([`IllegalElements`]).
 ///
 /// # A value under a sequence tag
 /// In an Implicit VR frame — the data set itself in an Implicit VR transfer syntax, or the items
@@ -529,6 +774,7 @@ pub(crate) fn encode_dataset_at(
     let encoder = Encoder {
         options,
         transcoding: None,
+        drop_illegal: false,
     };
     encode_elements(dataset, transfer_syntax, encoder, out, None)
 }
@@ -661,6 +907,9 @@ impl Transcoding {
 struct Encoder {
     options: EncodeOptions,
     transcoding: Option<Transcoding>,
+    /// Whether the elements a stored data set shall not hold ([`IllegalReason`]) are left out,
+    /// at any depth.
+    drop_illegal: bool,
 }
 
 impl Encoder {
@@ -772,6 +1021,9 @@ fn encode_elements(
     let encoder = encoder.entering(dataset);
     let mut open_group: Option<GroupLength> = None;
     for element in dataset {
+        if encoder.drop_illegal && IllegalReason::of(element.tag).is_some() {
+            continue;
+        }
         if let Some(group_length) = open_group.filter(|open| open.group != element.tag.group) {
             group_length.finish(out)?;
             open_group = None;
@@ -1398,7 +1650,9 @@ mod tests {
         let file = instance(vec![DataElement::encapsulated_pixel_data(
             EncapsulatedPixelData::new(vec![0], [vec![0xAB, 0xCD]]),
         )]);
-        let written = write_file(&file, BIG_ENDIAN, file_options(DEFINED)).expect("writes");
+        let written = write_file(&file, BIG_ENDIAN, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
         let read = read_file(&written).expect("re-parses");
         assert_eq!(read.meta.transfer_syntax(), Some(BIG_ENDIAN));
         assert_eq!(read.dataset, file.dataset);
@@ -1600,7 +1854,9 @@ mod tests {
     fn written_file_has_preamble_magic_and_reads_back() {
         // Covers: REQ-PARSE-0008
         let file = instance(vec![patient_name()]);
-        let bytes = write_file(&file, EXPLICIT, file_options(DEFINED)).expect("writes");
+        let bytes = write_file(&file, EXPLICIT, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
         assert_eq!(&bytes[..128], &[0; 128], "zero preamble");
         assert_eq!(&bytes[128..132], b"DICM");
 
@@ -1613,7 +1869,9 @@ mod tests {
     fn file_meta_fields_are_written_as_table_7_1_1_requires() {
         // Covers: REQ-PARSE-0008
         let file = instance(vec![patient_name()]);
-        let bytes = write_file(&file, IMPLICIT, file_options(DEFINED)).expect("writes");
+        let bytes = write_file(&file, IMPLICIT, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
         let read = read_file(&bytes).expect("re-parses");
 
         // (0002,0000) UL, Explicit VR LE: tag, "UL", 2-byte length 4, then the value — the byte
@@ -1678,7 +1936,9 @@ mod tests {
             Vr::Ui,
             b"1.2.3 ".to_vec(),
         ));
-        let bytes = write_file(&file, EXPLICIT, file_options(DEFINED)).expect("writes");
+        let bytes = write_file(&file, EXPLICIT, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
         let read = read_file(&bytes).expect("re-parses");
         assert_eq!(
             meta_value(&read, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
@@ -1768,7 +2028,9 @@ mod tests {
         meta.insert(patient_name());
         let file = DicomFile::new(FileMeta::new(meta), with_sop_uids(Dataset::new()));
 
-        let bytes = write_file(&file, IMPLICIT, file_options(DEFINED)).expect("writes");
+        let bytes = write_file(&file, IMPLICIT, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
         let read = read_file(&bytes).expect("re-parses");
         assert_eq!(read.meta.transfer_syntax(), Some(IMPLICIT));
         assert_eq!(
@@ -1826,7 +2088,7 @@ mod tests {
         let ours = Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1").expect("valid");
         let options = WriteOptions::new().with_implementation(ours);
         for input in [instance(vec![]), file_from_elsewhere(Some(b"OTHER 1 "))] {
-            let bytes = write_file(&input, EXPLICIT, options).expect("writes");
+            let bytes = write_file(&input, EXPLICIT, options).expect("writes").bytes;
             assert_eq!(
                 written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
                 Some(padded("1.2.826.0.1.3680043.9.9999", 0))
@@ -1851,7 +2113,8 @@ mod tests {
             EXPLICIT,
             WriteOptions::new(),
         )
-        .expect("writes");
+        .expect("writes")
+        .bytes;
         assert_eq!(
             written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
             Some(padded(IMPLEMENTATION_CLASS_UID, 0))
@@ -1867,7 +2130,9 @@ mod tests {
         // Covers: REQ-PARSE-0011
         let preserve = WriteOptions::new().with_identity(IdentityPolicy::Preserve);
         let input = file_from_elsewhere(Some(b"OTHER 1 "));
-        let bytes = write_file(&input, EXPLICIT, preserve).expect("writes");
+        let bytes = write_file(&input, EXPLICIT, preserve)
+            .expect("writes")
+            .bytes;
         assert_eq!(
             written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
             Some(b"1.2.3.4\0".to_vec())
@@ -1888,7 +2153,9 @@ mod tests {
         // Covers: REQ-PARSE-0011
         // (0002,0013) is Type 3: the input's class UID must not be paired with our name.
         let preserve = WriteOptions::new().with_identity(IdentityPolicy::Preserve);
-        let bytes = write_file(&file_from_elsewhere(None), EXPLICIT, preserve).expect("writes");
+        let bytes = write_file(&file_from_elsewhere(None), EXPLICIT, preserve)
+            .expect("writes")
+            .bytes;
         assert_eq!(
             written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
             Some(b"1.2.3.4\0".to_vec())
@@ -1907,7 +2174,9 @@ mod tests {
         let options = WriteOptions::new()
             .with_identity(IdentityPolicy::Preserve)
             .with_implementation(ours);
-        let bytes = write_file(&instance(vec![]), EXPLICIT, options).expect("writes");
+        let bytes = write_file(&instance(vec![]), EXPLICIT, options)
+            .expect("writes")
+            .bytes;
         assert_eq!(
             written_meta(&bytes, tags::IMPLEMENTATION_CLASS_UID),
             Some(b"1.2.3.99".to_vec())
@@ -1936,7 +2205,9 @@ mod tests {
         ));
         input.meta = FileMeta::new(meta);
         let preserve = WriteOptions::new().with_identity(IdentityPolicy::Preserve);
-        let bytes = write_file(&input, IMPLICIT, preserve).expect("writes");
+        let bytes = write_file(&input, IMPLICIT, preserve)
+            .expect("writes")
+            .bytes;
         let read = read_file(&bytes).expect("re-parses");
         assert_eq!(read.meta.transfer_syntax(), Some(IMPLICIT));
         assert_eq!(
@@ -1968,7 +2239,9 @@ mod tests {
             ),
         ] {
             for options in [DEFINED, UNDEFINED] {
-                let bytes = write_file(&file, ts, file_options(options)).expect("writes");
+                let bytes = write_file(&file, ts, file_options(options))
+                    .expect("writes")
+                    .bytes;
                 let read = read_file(&bytes).unwrap_or_else(|e| panic!("{ts:?}: {e}"));
                 assert_eq!(read.meta.transfer_syntax(), Some(ts));
                 assert_eq!(read.dataset, file.dataset, "{ts:?}");
@@ -1985,8 +2258,12 @@ mod tests {
             tags::REFERENCED_IMAGE_SEQUENCE,
             items,
         )]);
-        let deflated = write_file(&file, DEFLATED, file_options(DEFINED)).expect("writes");
-        let plain = write_file(&file, EXPLICIT, file_options(DEFINED)).expect("writes");
+        let deflated = write_file(&file, DEFLATED, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
+        let plain = write_file(&file, EXPLICIT, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
         assert!(deflated.len() < plain.len());
 
         // The File Meta Information stays uncompressed: its group reads as plain bytes and names
@@ -2020,7 +2297,7 @@ mod tests {
         let at = |level| {
             let level = DeflateLevel::new(level).expect("in range");
             let options = file_options(DEFINED).with_deflate_level(level);
-            write_file(&file, DEFLATED, options).expect("writes")
+            write_file(&file, DEFLATED, options).expect("writes").bytes
         };
         let (stored, best) = (at(0), at(9));
         assert!(best.len() < stored.len());
@@ -2032,13 +2309,15 @@ mod tests {
         // means nothing to the other transfer syntaxes.
         assert_eq!(WriteOptions::new().deflate_level, DeflateLevel::DEFAULT);
         assert_eq!(
-            write_file(&file, DEFLATED, file_options(DEFINED)).expect("writes"),
+            write_file(&file, DEFLATED, file_options(DEFINED))
+                .expect("writes")
+                .bytes,
             at(6)
         );
         let explicit = |level| {
             let level = DeflateLevel::new(level).expect("in range");
             let options = file_options(DEFINED).with_deflate_level(level);
-            write_file(&file, EXPLICIT, options).expect("writes")
+            write_file(&file, EXPLICIT, options).expect("writes").bytes
         };
         assert_eq!(explicit(0), explicit(9));
     }
@@ -2048,7 +2327,9 @@ mod tests {
         // Covers: REQ-ENC-0016, REQ-PARSE-0008
         // PS3.10 §7.1: the File Meta Information is Explicit VR Little Endian whatever follows.
         let file = instance(vec![patient_name()]);
-        let bytes = write_file(&file, BIG_ENDIAN, file_options(DEFINED)).expect("writes");
+        let bytes = write_file(&file, BIG_ENDIAN, file_options(DEFINED))
+            .expect("writes")
+            .bytes;
         assert_eq!(
             &bytes[132..140],
             &[0x02, 0x00, 0x00, 0x00, b'U', b'L', 4, 0],
@@ -2203,7 +2484,9 @@ mod tests {
             b"DISK1 ".to_vec(),
         )]);
         let file = DicomFile::new(FileMeta::new(meta), directory);
-        let bytes = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+        let bytes = write_file(&file, EXPLICIT, WriteOptions::new())
+            .expect("writes")
+            .bytes;
         assert_eq!(
             written_meta(&bytes, tags::MEDIA_STORAGE_SOP_CLASS_UID),
             Some(padded(uids::MEDIA_STORAGE_DIRECTORY_STORAGE, 0))
@@ -2215,7 +2498,9 @@ mod tests {
         // The data set's own UIDs win where both exist.
         let mut both = instance(vec![]);
         both.meta = file.meta.clone();
-        let bytes = write_file(&both, EXPLICIT, WriteOptions::new()).expect("writes");
+        let bytes = write_file(&both, EXPLICIT, WriteOptions::new())
+            .expect("writes")
+            .bytes;
         assert_eq!(
             written_meta(&bytes, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
             Some(padded(SOP_INSTANCE, 0))
@@ -2228,14 +2513,17 @@ mod tests {
         let mut preamble = [0; 128];
         preamble[..4].copy_from_slice(b"MZ\x90\0"); // what a PE executable begins with
         let file = instance(vec![patient_name()]).with_preamble(preamble);
-        let zeroed = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+        let zeroed = write_file(&file, EXPLICIT, WriteOptions::new())
+            .expect("writes")
+            .bytes;
         assert_eq!(&zeroed[..128], &[0; 128][..]);
         let kept = write_file(
             &file,
             EXPLICIT,
             WriteOptions::new().with_preamble(PreamblePolicy::Preserve),
         )
-        .expect("writes");
+        .expect("writes")
+        .bytes;
         assert_eq!(&kept[..128], &preamble[..]);
         assert_eq!(read_file(&kept).expect("re-parses").preamble, preamble);
     }
@@ -2270,7 +2558,7 @@ mod tests {
             let file = DicomFile::new(FileMeta::default(), with_sop_uids(set));
             for ts in [EXPLICIT, IMPLICIT, DEFLATED] {
                 for options in [DEFINED, UNDEFINED] {
-                    let bytes = write_file(&file, ts, file_options(options)).expect("writes");
+                    let bytes = write_file(&file, ts, file_options(options)).expect("writes").bytes;
                     if ts == DEFLATED {
                         // An odd stream is padded with a NULL byte (PS3.5 Annex A.5).
                         prop_assert_eq!(bytes.len() % 2, 0);

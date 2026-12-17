@@ -54,7 +54,7 @@ let dataset = DatasetBuilder::new()
     .patient_id("12345")
     .build()?;
 let file = DicomFile::new(FileMeta::default(), dataset);
-let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 let path = std::env::temp_dir().join(format!("dcmkit-book-{}-start.dcm", std::process::id()));
 std::fs::write(&path, &bytes)?;
 

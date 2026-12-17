@@ -38,7 +38,8 @@ fn part10(name: &str, dataset: Dataset<'static>) -> PathBuf {
         TransferSyntax::ExplicitVrLittleEndian,
         WriteOptions::new(),
     )
-    .expect("writes the fixture");
+    .expect("writes the fixture")
+    .bytes;
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::write(&path, bytes).expect("writes the fixture");
     path
@@ -232,7 +233,8 @@ fn a_dicomdir_is_validated_against_the_basic_directory_iod() {
         TransferSyntax::ExplicitVrLittleEndian,
         WriteOptions::new(),
     )
-    .expect("writes the fixture");
+    .expect("writes the fixture")
+    .bytes;
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dcmkit-validate-cli-dicomdir");
     std::fs::write(&path, bytes).expect("writes the fixture");
 

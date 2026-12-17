@@ -287,8 +287,8 @@ fn assert_loads_like<R: Read + Seek>(
     let options = WriteOptions::pass_through();
     let loaded_file = DicomFile::new(eager.meta.clone(), loaded).with_preamble(eager.preamble);
     assert_eq!(
-        write_file(&loaded_file, EXPLICIT, options),
-        write_file(eager, EXPLICIT, options)
+        write_file(&loaded_file, EXPLICIT, options).map(|written| written.bytes),
+        write_file(eager, EXPLICIT, options).map(|written| written.bytes)
     );
     deferred_count(&read.dataset)
 }
@@ -932,7 +932,9 @@ fn a_source_is_rewound_to_its_start() {
 
 fn deflated_file() -> Vec<u8> {
     let file = DicomFile::new(FileMeta::new(Dataset::new()), sample(false));
-    write_file(&file, DEFLATED, WriteOptions::new()).expect("writes")
+    write_file(&file, DEFLATED, WriteOptions::new())
+        .expect("writes")
+        .bytes
 }
 
 #[test]
@@ -1166,7 +1168,7 @@ fn a_file_read_with_deferred_values_cannot_be_written_or_encoded_until_loaded() 
     // Even the SOP Class UID the writer wants is left unread, and that is what it says.
     let read = read_file_with(&bytes, deferring(0)).expect("reads");
     assert_eq!(
-        write_file(&read, EXPLICIT, WriteOptions::new()),
+        write_file(&read, EXPLICIT, WriteOptions::new()).map(|written| written.bytes),
         Err(dcmkit_parser::WriteError::DeferredValue {
             tag: tags::SOP_CLASS_UID
         })

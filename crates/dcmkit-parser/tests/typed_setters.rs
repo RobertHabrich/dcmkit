@@ -680,7 +680,9 @@ fn sample() -> Dataset<'static> {
 }
 
 fn sample_file() -> Vec<u8> {
-    write_file(&file_of(sample()), EXPLICIT, WriteOptions::pass_through()).expect("writes")
+    write_file(&file_of(sample()), EXPLICIT, WriteOptions::pass_through())
+        .expect("writes")
+        .bytes
 }
 
 /// The same edit, whichever way the data set was read.
@@ -718,7 +720,9 @@ fn an_edit_on_a_borrowing_read_stores_owned_values_next_to_borrowed_ones() {
         Value::Bytes(Cow::Borrowed(_))
     ));
 
-    let written = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+    let written = write_file(&file, EXPLICIT, WriteOptions::new())
+        .expect("writes")
+        .bytes;
     let again = read_file(&written).expect("reads back");
     assert_eq!(again.dataset, file.dataset);
 }
@@ -734,14 +738,18 @@ fn a_file_edited_writes_no_stale_group_length() {
             "the fixture has ({group:04X},0000)"
         );
     }
-    let same = write_file(&untouched, EXPLICIT, WriteOptions::pass_through()).expect("writes");
+    let same = write_file(&untouched, EXPLICIT, WriteOptions::pass_through())
+        .expect("writes")
+        .bytes;
     assert_eq!(same, bytes, "unedited, it stays");
 
     let mut file = read_file(&bytes).expect("reads");
     file.dataset
         .set_str(tags::PATIENT_NAME, "Doe^John")
         .expect("sets");
-    let written = write_file(&file, EXPLICIT, WriteOptions::pass_through()).expect("writes");
+    let written = write_file(&file, EXPLICIT, WriteOptions::pass_through())
+        .expect("writes")
+        .bytes;
     let again = read_file(&written).expect("reads back");
     assert!(
         again.dataset.get(Tag::new(0x0010, 0)).is_none(),
@@ -763,7 +771,9 @@ fn a_file_edited_writes_no_stale_group_length() {
         .expect("the item")
         .set_u16s(tags::ROWS, &[1, 2, 3])
         .expect("sets");
-    let written = write_file(&file, EXPLICIT, WriteOptions::pass_through()).expect("writes");
+    let written = write_file(&file, EXPLICIT, WriteOptions::pass_through())
+        .expect("writes")
+        .bytes;
     let again = read_file(&written).expect("reads back");
     assert!(
         again.dataset.get(Tag::new(0x0008, 0)).is_none(),
@@ -837,7 +847,9 @@ fn a_deferred_read_edited_and_loaded_is_an_eager_read_with_the_same_edit() {
 
     let mut eager = read_file(&bytes).expect("reads");
     edit(&mut eager.dataset);
-    let eagerly = write_file(&eager, EXPLICIT, WriteOptions::pass_through()).expect("writes");
+    let eagerly = write_file(&eager, EXPLICIT, WriteOptions::pass_through())
+        .expect("writes")
+        .bytes;
 
     let options = ReadOptions::new().with_defer_values_above(8);
     let mut deferred = read_file_with(&bytes, options).expect("reads");
@@ -869,7 +881,9 @@ fn a_deferred_read_edited_and_loaded_is_an_eager_read_with_the_same_edit() {
         .load_deferred(&mut Cursor::new(&bytes))
         .expect("the ranges still hold");
     let loaded = DicomFile::new(deferred.meta, dataset);
-    let lazily = write_file(&loaded, EXPLICIT, WriteOptions::pass_through()).expect("writes");
+    let lazily = write_file(&loaded, EXPLICIT, WriteOptions::pass_through())
+        .expect("writes")
+        .bytes;
     assert_eq!(lazily, eagerly);
 }
 

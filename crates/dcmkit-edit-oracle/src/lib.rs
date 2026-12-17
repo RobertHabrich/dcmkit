@@ -1549,7 +1549,7 @@ impl Subject {
         };
         // What the oracle lays out, damaged or not, the editor must take: without edits, it comes
         // back as it was.
-        let unedited = edit_file_with(&bytes, &[], &ReadOptions::new(), &options);
+        let unedited = edit_file_with(&bytes, &[], &ReadOptions::new(), &options).map(|w| w.bytes);
         if unedited.as_ref() != Ok(&bytes) {
             return Err(Skip::Problem(format!(
                 "laid out, yet not taken without edits: {:?}",
@@ -1732,7 +1732,8 @@ impl Subject {
     /// the one due.
     fn edit(&self, aimed: &[&Aimed<'_>]) -> Result<(Result<Vec<u8>, EditError>, bool), String> {
         let edits: Vec<Edit<'_>> = aimed.iter().map(|aimed| aimed.edit.clone()).collect();
-        let result = edit_file_with(&self.bytes, &edits, &self.read, &self.options);
+        let result =
+            edit_file_with(&self.bytes, &edits, &self.read, &self.options).map(|w| w.bytes);
         let (edited, refused) = match (result, &self.bare) {
             (Ok(edited), None) => (edited, false),
             (Ok(edited), Some(bare)) => {
@@ -1746,6 +1747,7 @@ impl Subject {
             (Err(error @ EditError::EncodingChanged { .. }), Some(bare)) => {
                 let twin =
                     edit_file_with(&bare.twin, &edits, &ReadOptions::new(), &bare.twin_options)
+                        .map(|w| w.bytes)
                         .map_err(|twin| {
                             format!("{error:?}, where the Part-10 twin is refused: {twin:?}")
                         })?;
@@ -1854,7 +1856,8 @@ pub fn no_edit(bytes: &[u8], form: Form) -> Result<Outcome, String> {
             Ok(subject) => subject,
             Err(skip) => return skip.outcome(),
         };
-        let edited = edit_file_with(&subject.bytes, &[], &subject.read, &subject.options);
+        let edited =
+            edit_file_with(&subject.bytes, &[], &subject.read, &subject.options).map(|w| w.bytes);
         ensure!(
             edited.as_ref() == Ok(&subject.bytes),
             "without edits, the bare data set does not come back as it was: {:?}",
@@ -1862,7 +1865,7 @@ pub fn no_edit(bytes: &[u8], form: Form) -> Result<Outcome, String> {
         );
         return Ok(Outcome::Unchanged);
     }
-    match edit_file(bytes, &[], &ReadOptions::new()) {
+    match edit_file(bytes, &[], &ReadOptions::new()).map(|w| w.bytes) {
         Ok(edited) => {
             ensure!(
                 edited == bytes,

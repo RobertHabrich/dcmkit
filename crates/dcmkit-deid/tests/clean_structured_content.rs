@@ -972,7 +972,9 @@ fn through_the_edit_the_same_result() {
     .unwrap();
     let file = DicomFile::new(FileMeta::new(Dataset::new()), set);
     let explicit = dcmkit_encoding::TransferSyntax::ExplicitVrLittleEndian;
-    let bytes = write_file(&file, explicit, WriteOptions::new()).unwrap();
+    let bytes = write_file(&file, explicit, WriteOptions::new())
+        .unwrap()
+        .bytes;
 
     let options = [STRUCTURED, ProfileOption::RetainLongitudinalModifiedDates];
     let profile = Profile::new(options.into_iter().collect()).unwrap();

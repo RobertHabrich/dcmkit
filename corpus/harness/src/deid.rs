@@ -1625,6 +1625,7 @@ mod tests {
             WriteOptions::new(),
         )
         .unwrap()
+        .bytes
     }
 
     /// The check by the rule table alone finds an input left as it is: what it reads is not the
@@ -1961,6 +1962,7 @@ mod tests {
             WriteOptions::new(),
         )
         .unwrap()
+        .bytes
     }
 
     /// A refusal passes only as the manifest entry lists it, by its variant; and a file listed

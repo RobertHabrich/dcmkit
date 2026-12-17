@@ -53,7 +53,7 @@
 //!     .patient_name("Doe^John")
 //!     .build()?;
 //! let file = DicomFile::new(FileMeta::default(), dataset);
-//! let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+//! let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 //!
 //! let file = read_file(&bytes)?;
 //! let name = file.dataset.get(tags::PATIENT_NAME).expect("written above");

@@ -275,7 +275,7 @@ pub fn dcmkit_conv(entry: &Entry, file: &DicomFile<'_>, sink: &mut Sink<'_>) -> 
     }));
     for (target, options, flags) in runs {
         let origin = || format!("dcmkit conv --ts {} {flags}", name(target));
-        match transcode(file, target, options) {
+        match transcode(file, target, options).map(|written| written.bytes) {
             Ok(bytes) => sink.keep(origin, &bytes),
             Err(TranscodeError::Write(WriteError::DirectoryTransferSyntax { .. }))
                 if target != TransferSyntax::ExplicitVrLittleEndian => {}
@@ -1304,7 +1304,9 @@ mod tests {
         }
         let undefined = EncodeOptions::new().with_sequence_length(SequenceLength::Undefined);
         let options = WriteOptions::new().with_encoding(undefined);
-        write_file(&DicomFile::new(FileMeta::default(), set), syntax, options).expect("writes")
+        write_file(&DicomFile::new(FileMeta::default(), set), syntax, options)
+            .expect("writes")
+            .bytes
     }
 
     #[test]
@@ -1321,9 +1323,12 @@ mod tests {
         );
         let read = read_file(&implicit).expect("reads");
         let options = WriteOptions::pass_through();
-        let big = transcode(&read, TransferSyntax::ExplicitVrBigEndian, options).expect("converts");
-        let little =
-            transcode(&read, TransferSyntax::ExplicitVrLittleEndian, options).expect("converts");
+        let big = transcode(&read, TransferSyntax::ExplicitVrBigEndian, options)
+            .expect("converts")
+            .bytes;
+        let little = transcode(&read, TransferSyntax::ExplicitVrLittleEndian, options)
+            .expect("converts")
+            .bytes;
         assert_eq!(
             transfer_syntax_uid(&big).as_deref(),
             Some(TransferSyntax::ExplicitVrBigEndian.uid())

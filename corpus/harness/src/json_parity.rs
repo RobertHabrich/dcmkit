@@ -1311,7 +1311,9 @@ mod tests {
         ));
         let syntax = TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT).expect("known");
         let file = DicomFile::new(FileMeta::default(), set);
-        write_file(&file, syntax, WriteOptions::new()).expect("writes")
+        write_file(&file, syntax, WriteOptions::new())
+            .expect("writes")
+            .bytes
     }
 
     /// Where the tag (7FE0,0010) is in `bytes`, little endian.

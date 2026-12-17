@@ -109,7 +109,8 @@ fn the_entry_points_report_what_a_small_file_lacks() {
         TransferSyntax::ExplicitVrLittleEndian,
         WriteOptions::default(),
     )
-    .expect("writes");
+    .expect("writes")
+    .bytes;
     let read = read_file(&bytes).expect("reads");
     let of_read = validate_file(&read);
     assert!(

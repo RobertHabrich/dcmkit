@@ -169,7 +169,7 @@ fn dataset_bytes(bytes: &[u8]) -> &[u8] {
 fn library_output(input: &PathBuf, to: TransferSyntax, options: WriteOptions) -> Vec<u8> {
     let bytes = std::fs::read(input).expect("reads the fixture");
     let file = read_file_with(&bytes, ReadOptions::new().with_allow_raw(true)).expect("reads");
-    transcode(&file, to, options).expect("transcodes")
+    transcode(&file, to, options).expect("transcodes").bytes
 }
 
 /// The four targets, by the keyword `--ts` takes, with the encoding of their (inflated) data set.
@@ -459,6 +459,47 @@ fn a_bare_dataset_needs_raw() {
         dataset_bytes(&bytes),
         Encoding::Implicit.dataset(Form::Defined, Form::Defined)
     );
+}
+
+#[test]
+fn elements_a_stored_data_set_shall_not_hold_are_dropped_with_a_warning() {
+    // Covers: REQ-TOOL-0003, REQ-PARSE-0008
+    // A command element and a Transfer Syntax UID in an item: PS3.5 §7.5.1 has neither there.
+    let e = Encoding::Implicit;
+    let syntax = [uids::IMPLICIT_VR_LITTLE_ENDIAN.as_bytes(), b"\0"].concat();
+    let referenced = e.element(tags::REFERENCED_SOP_INSTANCE_UID, *b"UI", b"1.2.3.4.5\0");
+    let with_items = |item: &[u8]| {
+        [
+            e.element(tags::SOP_CLASS_UID, *b"UI", b"1.2.3\0"),
+            e.element(tags::SOP_INSTANCE_UID, *b"UI", b"1.2.3.4\0"),
+            e.sequence(
+                tags::REFERENCED_IMAGE_SEQUENCE,
+                Form::Defined,
+                &[e.item(Form::Defined, item)],
+            ),
+        ]
+        .concat()
+    };
+    let illegal = [
+        e.element(tags::COMMAND_FIELD, *b"US", &e.u16(1)),
+        e.element(tags::TRANSFER_SYNTAX_UID, *b"UI", &syntax),
+        referenced.clone(),
+    ]
+    .concat();
+    let input = scratch("dcmkit-conv-cli-illegal-in.dcm");
+    std::fs::write(&input, with_items(&illegal)).expect("writes the fixture");
+    let out = scratch("dcmkit-conv-cli-illegal-out.dcm");
+    let output = conv(&["--raw".as_ref(), input.as_os_str(), out.as_os_str()]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        text(&output.stderr),
+        "dcmkit conv: warning: (0008,1140)[0].(0000,0100): dropped: the command group 0000 \
+         belongs in a DIMSE command (PS3.5 §7.1)\n\
+         dcmkit conv: warning: (0008,1140)[0].(0002,0010): dropped: group 0002 belongs in the \
+         File Meta Information alone (PS3.10 §7.1)\n"
+    );
+    let written = std::fs::read(&out).expect("written");
+    assert_eq!(dataset_bytes(&written), with_items(&referenced));
 }
 
 #[test]

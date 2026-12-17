@@ -96,12 +96,12 @@ pub fn check(bytes: &[u8]) {
             let meta = file.meta.elements();
             if meta.unread_from().or(file.dataset.unread_from()).is_some() {
                 assert!(
-                    write_file(&file, ts, WriteOptions::new()).is_err(),
+                    write_file(&file, ts, WriteOptions::new()).map(|written| written.bytes).is_err(),
                     "a file read in part is written"
                 );
                 file.clear_unread();
             }
-            if let Ok(written) = write_file(&file, ts, WriteOptions::new())
+            if let Ok(written) = write_file(&file, ts, WriteOptions::new()).map(|written| written.bytes)
                 && let Err(error) = read_file(&written)
             {
                 panic!("written back, it does not read: {error:?}");

@@ -132,7 +132,9 @@ fn meta_end(file: &[u8]) -> usize {
 
 fn write(set: &Dataset<'static>) -> Vec<u8> {
     let file = DicomFile::new(FileMeta::default(), set.clone());
-    write_file(&file, DEFLATED, WriteOptions::new()).expect("writes")
+    write_file(&file, DEFLATED, WriteOptions::new())
+        .expect("writes")
+        .bytes
 }
 
 /// `written` with its deflated data set replaced by the raw stream of `set`, unpadded: a file as
@@ -315,7 +317,8 @@ fn an_edit_of_a_deflated_data_set_pads_an_odd_stream() {
         &[Edit::replace(patient_name_path(), name)],
         &ReadOptions::new(),
     )
-    .expect("edits");
+    .expect("edits")
+    .bytes;
     let data = &edited[meta_end(&edited)..];
     assert_eq!(data.len(), stream.len() + 1, "one byte of padding");
     assert_eq!(data[..stream.len()], stream[..], "the stream as deflated");
@@ -337,7 +340,8 @@ fn an_edit_of_a_deflated_data_set_leaves_an_even_stream_unpadded() {
         &[Edit::replace(patient_name_path(), name)],
         &ReadOptions::new(),
     )
-    .expect("edits");
+    .expect("edits")
+    .bytes;
     assert_eq!(
         &edited[meta_end(&edited)..],
         &stream[..],
@@ -368,7 +372,8 @@ fn an_edit_at_another_deflate_level_pads_an_odd_stream() {
             &ReadOptions::new(),
             &EditOptions::new().with_deflate_level(level),
         )
-        .expect("edits");
+        .expect("edits")
+        .bytes;
         let data = &edited[meta_end(&edited)..];
         assert_eq!(
             data.len(),
@@ -569,7 +574,9 @@ fn an_edit_without_data_set_edits_keeps_the_deflated_bytes_as_they_are() {
     for (input, is_padded) in [(padded, true), (legacy, false)] {
         // No edits at all: the input, byte for byte, pad or no pad.
         assert_eq!(
-            edit_file(&input, &[], &ReadOptions::new()).expect("edits"),
+            edit_file(&input, &[], &ReadOptions::new())
+                .expect("edits")
+                .bytes,
             input
         );
         // An edit of the File Meta Information only: the compressed bytes are copied.
@@ -578,7 +585,8 @@ fn an_edit_without_data_set_edits_keeps_the_deflated_bytes_as_they_are() {
             std::slice::from_ref(&insert_title),
             &ReadOptions::new(),
         )
-        .expect("edits");
+        .expect("edits")
+        .bytes;
         assert_eq!(
             edited[meta_end(&edited)..],
             input[meta_end(&input)..],

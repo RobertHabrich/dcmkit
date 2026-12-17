@@ -25,7 +25,9 @@ use dcmkit_object::{DataElement, Dataset, FileMeta, Value};
 use crate::error::{EncodingPart, ParseError, TokenError};
 use crate::source::{SliceSource, Source};
 use crate::token::{self, Token, Tokens};
-use crate::writer::{append_deflated, encode_dataset_at};
+use crate::writer::{
+    IllegalReason, WriteWarning, WriteWarningKind, Written, append_deflated, encode_dataset_at,
+};
 use crate::{
     Format, MAGIC_END, META_START, PREAMBLE_LEN, PathStep, ReadOptions, TagPath, meta, raw,
     recognize,
@@ -405,6 +407,15 @@ pub enum EditError {
 /// The File Preamble, and any part of the File Meta Information not edited, are copied as they
 /// are.
 ///
+/// Elements a stored data set shall not hold ([`IllegalReason`]) — of group 0002, of the command
+/// group 0000, of the groups 0001, 0003, 0005, 0007 and FFFF (PS3.10 §7.1; PS3.5 §7.1, §7.5.1) —
+/// are kept where no edit removes them, as everything is kept: each left in the data set of the
+/// output, at any depth, is reported as [`WriteWarningKind::Kept`] in [`Written::warnings`], with
+/// its path in the output, as far as the data set reads leniently; a deflated data set without
+/// edits that does not inflate within
+/// [`Limits::max_inflated_len`](crate::Limits::max_inflated_len), copied unseen, has none
+/// reported. An element inside one is not reported on its own. [`write_file`](crate::write_file) leaves them out by default.
+///
 /// The File Meta Information is group 0002 in Explicit VR Little Endian, its Group Length
 /// (0002,0000) first, counting the bytes of the group after its own value (PS3.10 §7.1,
 /// Table 7.1-1); the data set starts where that says the group ends. A File Meta Information
@@ -470,24 +481,24 @@ pub enum EditError {
 /// dataset.insert(DataElement::bytes(tags::SOP_INSTANCE_UID, Vr::Ui, &b"1.2.3.4\0"[..]));
 /// dataset.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]));
 /// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
-/// let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+/// let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 ///
 /// let name = TagPath::element(tags::PATIENT_NAME);
 /// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
-/// let edited = edit_file(&bytes, &[edit], &ReadOptions::new())?;
+/// let edited = edit_file(&bytes, &[edit], &ReadOptions::new())?.bytes;
 ///
 /// assert_eq!(edited.len(), bytes.len() - 4);
 /// let read = read_file(&edited)?;
 /// let value = read.dataset.get(tags::PATIENT_NAME).and_then(DataElement::value_bytes);
 /// assert_eq!(value, Some(&b"ANON"[..]));
-/// assert_eq!(edit_file(&bytes, &[], &ReadOptions::new())?, bytes, "nothing to change");
+/// assert_eq!(edit_file(&bytes, &[], &ReadOptions::new())?.bytes, bytes, "nothing to change");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn edit_file(
     bytes: &[u8],
     edits: &[Edit<'_>],
     options: &ReadOptions,
-) -> Result<Vec<u8>, EditError> {
+) -> Result<Written, EditError> {
     edit_file_with(bytes, edits, options, &EditOptions::new())
 }
 
@@ -618,12 +629,12 @@ impl Default for EditOptions {
 /// dataset.insert(DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]));
 /// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
 /// let deflated = TransferSyntax::DeflatedExplicitVrLittleEndian;
-/// let bytes = write_file(&file, deflated, WriteOptions::new())?;
+/// let bytes = write_file(&file, deflated, WriteOptions::new())?.bytes;
 ///
 /// let name = TagPath::element(tags::PATIENT_NAME);
 /// let edit = Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]));
 /// let stored = EditOptions::new().with_deflate_level(DeflateLevel::NONE);
-/// let edited = edit_file_with(&bytes, &[edit], &ReadOptions::new(), &stored)?;
+/// let edited = edit_file_with(&bytes, &[edit], &ReadOptions::new(), &stored)?.bytes;
 ///
 /// let read = read_file(&edited)?;
 /// let value = read.dataset.get(tags::PATIENT_NAME).and_then(DataElement::value_bytes);
@@ -644,7 +655,7 @@ impl Default for EditOptions {
 /// assert!(matches!(refused, Err(EditError::Read(ParseError::UnrecognizedEncoding { .. }))));
 ///
 /// let given = EditOptions::new().with_transfer_syntax(explicit);
-/// let edited = edit_file_with(&bytes, &[edit], &raw, &given)?;
+/// let edited = edit_file_with(&bytes, &[edit], &raw, &given)?.bytes;
 /// assert_eq!(edited.len(), bytes.len() + 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -653,11 +664,11 @@ pub fn edit_file_with(
     edits: &[Edit<'_>],
     read: &ReadOptions,
     options: &EditOptions,
-) -> Result<Vec<u8>, EditError> {
+) -> Result<Written, EditError> {
     let layout = Layout::read(bytes, read, options)?;
     let meta = layout.meta_tree(bytes)?;
     let transfer_syntax = layout.transfer_syntax(bytes, meta.as_ref())?;
-    let (edited, meta_change) = edit_laid_out(
+    let (edited, meta_change, warnings) = edit_laid_out(
         bytes,
         &layout,
         meta.as_ref(),
@@ -675,12 +686,13 @@ pub fn edit_file_with(
         };
         check_inference(bytes, &input, &edited, meta_change, read, options)?;
     }
-    Ok(edited)
+    Ok(Written::new(edited, warnings))
 }
 
 /// Applies `edits` to `bytes`, laid out as `layout` with the File Meta Information `meta` and
-/// the data set in `transfer_syntax`, as [`edit_file_with`] does; and the change in size of the
-/// File Meta Information.
+/// the data set in `transfer_syntax`, as [`edit_file_with`] does; the change in size of the File
+/// Meta Information; and the elements a stored data set shall not hold left in the output's data
+/// set, as [`WriteWarningKind::Kept`].
 fn edit_laid_out(
     bytes: &[u8],
     layout: &Layout,
@@ -689,7 +701,7 @@ fn edit_laid_out(
     edits: &[Edit<'_>],
     read: &ReadOptions,
     options: &EditOptions,
-) -> Result<(Vec<u8>, i64), EditError> {
+) -> Result<(Vec<u8>, i64, Vec<WriteWarning>), EditError> {
     let (meta_edits, dataset_edits): (Vec<&Edit<'_>>, Vec<&Edit<'_>>) =
         edits.iter().partition(|edit| edit.is_meta());
     for edit in &meta_edits {
@@ -735,10 +747,18 @@ fn edit_laid_out(
         .map(|patch| signed(stream_offset(patch.bytes.len())) - signed(patch.len))
         .sum();
 
-    if dataset_edits.is_empty() {
-        return Ok((apply(bytes, patches)?, meta_change));
-    }
     let dataset_bytes = slice(bytes, layout.meta_end, stream_offset(bytes.len()))?;
+    if dataset_edits.is_empty() {
+        // The data set is the input's, as it is.
+        let kept = if transfer_syntax.is_deflated() {
+            // A stream that does not inflate is copied unseen, as the edit copies it.
+            let inflated = inflate(dataset_bytes, read.limits.max_inflated_len).unwrap_or_default();
+            kept_illegal(&inflated, transfer_syntax)
+        } else {
+            kept_illegal(dataset_bytes, transfer_syntax)
+        };
+        return Ok((apply(bytes, patches)?, meta_change, kept));
+    }
     if transfer_syntax.is_deflated() {
         let inflated = inflate(dataset_bytes, read.limits.max_inflated_len).map_err(|source| {
             ParseError::Decode {
@@ -752,11 +772,28 @@ fn edit_laid_out(
         let mut out = apply(head, patches)?;
         // The stream records no level to keep; the edited data set takes the caller's.
         append_deflated(&edited, options.deflate_level, &mut out);
-        return Ok((out, meta_change));
+        return Ok((out, meta_change, kept_illegal(&edited, transfer_syntax)));
     }
     let tree = Tree::parse(dataset_bytes, layout.meta_end, transfer_syntax);
     patches.extend(plan(bytes, &tree, &dataset_edits)?);
-    Ok((apply(bytes, patches)?, meta_change))
+    let out = apply(bytes, patches)?;
+    // The data set starts where the edited File Meta Information ends.
+    let start = layout.meta_end.saturating_add_signed(meta_change);
+    let kept = kept_illegal(
+        slice(&out, start, stream_offset(out.len()))?,
+        transfer_syntax,
+    );
+    Ok((out, meta_change, kept))
+}
+
+/// The elements a stored data set shall not hold ([`IllegalReason`]) in the data set `stream`,
+/// in `transfer_syntax`, at any depth, as far as it reads, each as [`WriteWarningKind::Kept`]
+/// with its path; not those inside one.
+fn kept_illegal(stream: &[u8], transfer_syntax: TransferSyntax) -> Vec<WriteWarning> {
+    let tree = Tree::parse(stream, 0, transfer_syntax);
+    let mut warnings = Vec::new();
+    tree.top.kept_illegal(&mut Vec::new(), &mut warnings);
+    warnings
 }
 
 /// An input as [`edit_file_with`] lays it out: where its parts are, its File Meta Information,
@@ -1229,6 +1266,26 @@ impl Set {
     /// The first element with `tag`.
     fn get(&self, tag: Tag) -> Option<&Node> {
         self.elements.iter().find(|node| node.tag == tag)
+    }
+
+    /// Adds to `warnings` a [`WriteWarningKind::Kept`] for each element of this data set or item,
+    /// at `path`, that a stored data set shall not hold, and for each such element in its items
+    /// at any depth, depth first; not for those inside one.
+    fn kept_illegal(&self, path: &mut Vec<PathStep>, warnings: &mut Vec<WriteWarning>) {
+        for node in &self.elements {
+            if let Some(reason) = IllegalReason::of(node.tag) {
+                path.push(PathStep::element(node.tag));
+                let kind = WriteWarningKind::Kept(reason);
+                warnings.push(WriteWarning::new(TagPath::new(path.clone()), kind));
+                path.pop();
+            } else if let Content::Items(items) = &node.content {
+                for (index, item) in items.iter().enumerate() {
+                    path.push(PathStep::item(node.tag, index));
+                    item.set.kept_illegal(path, warnings);
+                    path.pop();
+                }
+            }
+        }
     }
 }
 

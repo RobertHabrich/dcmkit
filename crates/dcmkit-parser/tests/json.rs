@@ -83,7 +83,9 @@ fn round_trip(
         .with_implementation(identity)
         .with_encoding(encoding);
     let file = DicomFile::new(FileMeta::new(Dataset::new()), set);
-    let bytes = write_file(&file, transfer_syntax, options).expect("writes");
+    let bytes = write_file(&file, transfer_syntax, options)
+        .expect("writes")
+        .bytes;
     read_file(&bytes).expect("reads back").into_owned()
 }
 

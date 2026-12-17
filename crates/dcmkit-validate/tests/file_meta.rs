@@ -794,7 +794,8 @@ fn a_bare_data_set_read_from_bytes_has_no_part_10_header() {
         TransferSyntax::ExplicitVrLittleEndian,
         WriteOptions::default(),
     )
-    .expect("writes");
+    .expect("writes")
+    .bytes;
     let read = read_file(&written).expect("reads");
     assert_eq!(meta_rules(&validate_file(&read)), Vec::<String>::new());
 }
@@ -950,7 +951,8 @@ fn group_length_off_by(delta: i64) -> (Vec<u8>, u32) {
         TransferSyntax::ExplicitVrLittleEndian,
         WriteOptions::default(),
     )
-    .expect("writes");
+    .expect("writes")
+    .bytes;
     // Preamble, "DICM", then (0002,0000) UL 4: tag, VR and length, 8 bytes, before its value.
     let value = bytes.get_mut(140..144).expect("a Group Length");
     let actual = u32::from_le_bytes(value.try_into().expect("four bytes"));

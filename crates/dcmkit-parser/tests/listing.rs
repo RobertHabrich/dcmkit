@@ -103,7 +103,8 @@ fn listing(
         transfer_syntax,
         write_options().with_encoding(encoding),
     )
-    .expect("writes");
+    .expect("writes")
+    .bytes;
     format_file(&read_file(&bytes).expect("reads back"))
 }
 
@@ -287,7 +288,8 @@ fn explicit_vr_big_endian() {
         TransferSyntax::ExplicitVrLittleEndian,
         write_options(),
     )
-    .expect("writes the File Meta Information");
+    .expect("writes the File Meta Information")
+    .bytes;
     let little = uids::EXPLICIT_VR_LITTLE_ENDIAN.as_bytes();
     let at = bytes
         .windows(little.len())

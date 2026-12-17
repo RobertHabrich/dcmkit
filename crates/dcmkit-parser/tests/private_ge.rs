@@ -114,7 +114,9 @@ const ICON: [u8; 4] = [0x10, 0x20, 0x30, 0x40];
 /// A Part-10 file of `dataset(PIXELS, ICON)` in the private syntax.
 fn ge_file() -> Vec<u8> {
     let file = DicomFile::new(FileMeta::default(), dataset(&PIXELS, &ICON));
-    write_file(&file, GE, WriteOptions::new()).expect("writes")
+    write_file(&file, GE, WriteOptions::new())
+        .expect("writes")
+        .bytes
 }
 
 #[test]
@@ -154,7 +156,9 @@ fn ob_and_un_pixel_data_is_written_as_big_endian_words_in_the_private_ge_syntax(
     // Covers: REQ-ENC-0017, REQ-PARSE-0008
     for vr in [Vr::Ob, Vr::Un] {
         let file = DicomFile::new(FileMeta::default(), dataset_as(vr, &PIXELS, &ICON));
-        let bytes = write_file(&file, GE, WriteOptions::new()).expect("writes");
+        let bytes = write_file(&file, GE, WriteOptions::new())
+            .expect("writes")
+            .bytes;
         assert!(bytes.ends_with(&by_hand(&PIXELS, &ICON)), "{vr:?}");
         let read = read_file(&bytes).expect("reads");
         assert_eq!(
@@ -169,14 +173,16 @@ fn ob_and_un_pixel_data_is_written_as_big_endian_words_in_the_private_ge_syntax(
 fn ob_pixel_data_of_explicit_vr_transcodes_to_the_private_ge_syntax_and_back() {
     // Covers: REQ-ENC-0017, REQ-PARSE-0010
     let file = DicomFile::new(FileMeta::default(), dataset_as(Vr::Ob, &PIXELS, &ICON));
-    let explicit = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+    let explicit = write_file(&file, EXPLICIT, WriteOptions::new())
+        .expect("writes")
+        .bytes;
     let read = read_file(&explicit).expect("reads");
     assert_eq!(
         read.dataset.get(tags::PIXEL_DATA).map(|e| e.vr),
         Some(Vr::Ob)
     );
     let options = WriteOptions::pass_through();
-    let ge = transcode(&read, GE, options).expect("transcodes");
+    let ge = transcode(&read, GE, options).expect("transcodes").bytes;
     assert_eq!(ge, ge_file(), "as if it were OW");
     let back = read_file(&ge).expect("reads");
     assert_eq!(back.dataset, dataset(&PIXELS, &ICON));
@@ -212,14 +218,20 @@ fn the_private_ge_syntax_transcodes_to_and_from_the_standard_ones() {
         TransferSyntax::ExplicitVrBigEndian,
         TransferSyntax::DeflatedExplicitVrLittleEndian,
     ] {
-        let converted = transcode(&file, to, options).expect("transcodes");
+        let converted = transcode(&file, to, options).expect("transcodes").bytes;
         let read = read_file(&converted).expect("reads");
         assert_eq!(read.meta.transfer_syntax(), Some(to), "{to:?}");
         assert_eq!(read.dataset, file.dataset, "{to:?}: the same values");
-        assert_eq!(transcode(&read, GE, options), Ok(bytes.clone()), "{to:?}");
+        assert_eq!(
+            transcode(&read, GE, options).map(|written| written.bytes),
+            Ok(bytes.clone()),
+            "{to:?}"
+        );
     }
     // To Implicit VR Little Endian, only the Pixel Data values change: swapped to little endian.
-    let implicit = transcode(&file, IMPLICIT, options).expect("transcodes");
+    let implicit = transcode(&file, IMPLICIT, options)
+        .expect("transcodes")
+        .bytes;
     let mut expected = by_hand(&PIXELS, &ICON);
     let at = expected.len() - PIXELS.len();
     expected[at..].copy_from_slice(&PIXELS);
@@ -241,7 +253,9 @@ fn an_edit_of_pixel_data_in_the_private_ge_syntax_writes_big_endian_words() {
         path,
         DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, new.to_vec()),
     );
-    let edited = edit_file(&bytes, &[edit], &ReadOptions::new()).expect("edits");
+    let edited = edit_file(&bytes, &[edit], &ReadOptions::new())
+        .expect("edits")
+        .bytes;
     let at = bytes.len() - PIXELS.len();
     assert_eq!(&edited[..at], &bytes[..at], "only the value changed");
     assert_eq!(&edited[at..], &swapped(&new)[..]);
@@ -258,7 +272,7 @@ fn an_edit_of_pixel_data_in_the_private_ge_syntax_writes_big_endian_words() {
         DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, ICON.to_vec()),
     );
     assert_eq!(
-        edit_file(&bytes, &[same], &ReadOptions::new()),
+        edit_file(&bytes, &[same], &ReadOptions::new()).map(|written| written.bytes),
         Ok(bytes.clone())
     );
 
@@ -272,12 +286,16 @@ fn an_edit_of_pixel_data_in_the_private_ge_syntax_writes_big_endian_words() {
         GE,
         WriteOptions::pass_through(),
     )
-    .expect("writes");
+    .expect("writes")
+    .bytes;
     let insert = Edit::insert(
         TagPath::default(),
         DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, PIXELS.to_vec()),
     );
-    assert_eq!(edit_file(&bare, &[insert], &ReadOptions::new()), Ok(bytes));
+    assert_eq!(
+        edit_file(&bare, &[insert], &ReadOptions::new()).map(|written| written.bytes),
+        Ok(bytes)
+    );
 }
 
 proptest! {
@@ -291,13 +309,13 @@ proptest! {
         let pixels: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
         let icon: Vec<u8> = icon.iter().flat_map(|word| word.to_le_bytes()).collect();
         let file = DicomFile::new(FileMeta::default(), dataset_as(vr, &pixels, &icon));
-        let bytes = write_file(&file, GE, WriteOptions::new()).expect("writes");
+        let bytes = write_file(&file, GE, WriteOptions::new()).expect("writes").bytes;
         prop_assert!(bytes.ends_with(&by_hand(&pixels, &icon)));
         let read = read_file(&bytes).expect("reads");
         prop_assert_eq!(&read.dataset, &dataset(&pixels, &icon));
         let options = WriteOptions::pass_through();
-        let explicit = transcode(&read, EXPLICIT, options).expect("transcodes");
+        let explicit = transcode(&read, EXPLICIT, options).expect("transcodes").bytes;
         let back = read_file(&explicit).expect("reads");
-        prop_assert_eq!(transcode(&back, GE, options), Ok(bytes));
+        prop_assert_eq!(transcode(&back, GE, options).map(|written| written.bytes), Ok(bytes));
     }
 }

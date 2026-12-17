@@ -38,7 +38,9 @@ fn file_of(elements: Vec<DataElement<'static>>, transfer_syntax: TransferSyntax)
     let file = DicomFile::new(FileMeta::default(), dataset);
     let encoding = EncodeOptions::new().with_read_lengths(ReadLengths::Keep);
     let options = WriteOptions::new().with_encoding(encoding);
-    write_file(&file, transfer_syntax, options).expect("writes")
+    write_file(&file, transfer_syntax, options)
+        .expect("writes")
+        .bytes
 }
 
 /// The position of the last occurrence of `needle` in `bytes`.
@@ -508,10 +510,10 @@ fn a_file_read_in_part_is_not_written_until_it_is_cleared() {
     let mut file = header();
     let from = tags::PIXEL_DATA;
     for options in [WriteOptions::new(), WriteOptions::pass_through()] {
-        let refused = write_file(&file, EXPLICIT, options);
+        let refused = write_file(&file, EXPLICIT, options).map(|written| written.bytes);
         assert_eq!(refused, Err(WriteError::PartlyRead { from }));
         let to = TransferSyntax::ImplicitVrLittleEndian;
-        let refused = transcode(&file, to, options);
+        let refused = transcode(&file, to, options).map(|written| written.bytes);
         assert_eq!(
             refused,
             Err(TranscodeError::Write(WriteError::PartlyRead { from }))
@@ -523,7 +525,9 @@ fn a_file_read_in_part_is_not_written_until_it_is_cleared() {
     assert_eq!(out, [1, 2], "nothing is appended");
 
     file.clear_unread();
-    let bytes = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+    let bytes = write_file(&file, EXPLICIT, WriteOptions::new())
+        .expect("writes")
+        .bytes;
     let read = read_file(&bytes).expect("reads");
     assert_eq!(read.dataset, file.dataset);
     encode_dataset(&file.dataset, EXPLICIT, EncodeOptions::default(), &mut out).expect("encodes");
@@ -541,22 +545,30 @@ fn a_mark_in_an_item_or_the_file_meta_information_is_refused_too() {
     let mut file = header();
     file.clear_unread();
     file.dataset.push_item(sequence, item).expect("pushes");
-    let refused = write_file(&file, EXPLICIT, WriteOptions::new());
+    let refused = write_file(&file, EXPLICIT, WriteOptions::new()).map(|written| written.bytes);
     assert_eq!(refused, Err(WriteError::PartlyRead { from }));
     file.clear_unread();
-    assert!(write_file(&file, EXPLICIT, WriteOptions::new()).is_ok());
+    assert!(
+        write_file(&file, EXPLICIT, WriteOptions::new())
+            .map(|written| written.bytes)
+            .is_ok()
+    );
 
     let mut elements = file.meta.elements().clone();
     elements.set_unread_from(Some(tags::TRANSFER_SYNTAX_UID));
     let mut file = DicomFile::new(FileMeta::new(elements), file.dataset);
     assert_eq!(
-        write_file(&file, EXPLICIT, WriteOptions::new()),
+        write_file(&file, EXPLICIT, WriteOptions::new()).map(|written| written.bytes),
         Err(WriteError::PartlyRead {
             from: tags::TRANSFER_SYNTAX_UID
         })
     );
     file.clear_unread();
-    assert!(write_file(&file, EXPLICIT, WriteOptions::new()).is_ok());
+    assert!(
+        write_file(&file, EXPLICIT, WriteOptions::new())
+            .map(|written| written.bytes)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -569,7 +581,7 @@ fn an_edit_does_not_write_an_item_read_in_part() {
         TagPath::root(),
         DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![item]),
     );
-    let refused = edit_file(&bytes, &[edit], &ReadOptions::new());
+    let refused = edit_file(&bytes, &[edit], &ReadOptions::new()).map(|written| written.bytes);
     assert!(
         matches!(
             refused,
@@ -689,7 +701,7 @@ proptest! {
             if marked {
                 says_what_is_missing(meta, whole.meta.elements());
                 says_what_is_missing(&read.file.dataset, &whole.dataset);
-                prop_assert!(write_file(&read.file, EXPLICIT, WriteOptions::new()).is_err());
+                prop_assert!(write_file(&read.file, EXPLICIT, WriteOptions::new()).map(|written| written.bytes).is_err());
             }
         }
         let entries = dcmkit_dictionary::entries();
