@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM network protocol (PS3.7, PS3.8): the PDUs and the state machine of the DICOM Upper Layer, the negotiation of associations, the command sets of the DIMSE-C messages, and the fragments they travel in, without any I/O."
+description = "DICOM network protocol (PS3.7, PS3.8): the PDUs and the state machine of the DICOM Upper Layer, the negotiation of associations, the command sets of the DIMSE-C messages, and the fragments they travel in, without any I/O; and with the feature `tokio`, associations driven over tokio, as requestor and acceptor."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
@@ -15,6 +15,14 @@ dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 # The identity an association announces: the same one that is written into files.
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 thiserror = "2"
+# The driver of associations (the `tokio` feature): sockets, reading and writing, timers.
+tokio = { version = "1", features = ["net", "time"], optional = true }
+
+[features]
+default = ["tokio"]
+# Associations over tokio (`association`). Without it, the crate has the protocol parts only,
+# without any I/O and without tokio.
+tokio = ["dep:tokio"]
 
 [dev-dependencies]
 proptest = "1"
@@ -23,6 +31,8 @@ dcmkit-test-support = { path = "../dcmkit-test-support" }
 # Reads the vendored standard, to test the state machine against PS3.8 Table 9-10, and the status
 # codes and commands against PS3.7.
 roxmltree = "0.21"
+# The tests of the driver: in-memory connections, a runtime, and a clock that can be paused.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
 
 [lints]
 workspace = true
