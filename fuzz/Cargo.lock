@@ -63,6 +63,7 @@ name = "dcmkit-dictionary"
 version = "0.0.0"
 dependencies = [
  "dcmkit-core",
+ "thiserror",
 ]
 
 [[package]]
@@ -83,8 +84,20 @@ dependencies = [
  "dcmkit-core",
  "dcmkit-dictionary",
  "dcmkit-encoding",
+ "dcmkit-net",
  "dcmkit-parser",
  "libfuzzer-sys",
+]
+
+[[package]]
+name = "dcmkit-net"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-parser",
+ "thiserror",
 ]
 
 [[package]]
