@@ -47,6 +47,16 @@ DICOM standard edition: 2026e.
   de-identification, `rule_for` gives no row of PS3.15 Table E.1-1 for them, and
   `Target::Private` no longer matches them; `Deidentifier` still removes them, at every depth and
   under every option, Retain Safe Private included (#116).
+- **parser:** `write_file`, `transcode`, `encode_dataset` and `edit_file` refuse a value of bytes
+  under a tag the dictionary gives SQ, such as an OB or LO under Referenced Series Sequence
+  (0008,1115), where it lands in an Implicit VR frame: the data set in Implicit VR, or the items of
+  a UN sequence in any transfer syntax. There the header holds no VR and a reader parses the value
+  as items (PS3.5 §7.1.3), so before, such a file failed to read back or read back as something
+  else. A UN (or SQ) whose bytes are items in Implicit VR Little Endian (PS3.5 §6.2.2) is still
+  written, and reads back as that sequence. The refusal is the new
+  `EncodeError::ValueUnderSequenceTag`, giving the tag, the VR and a `SequenceTagProblem`:
+  `NotSequenceVr`, or `NotItems` with where in the value the bytes stop being items. It comes
+  inside `WriteError::Encode`, `TranscodeError::Write` and `EditError::Unencodable` (#133).
 
 ### Added
 - **object, parser:** a data set read in part says so. `Dataset::unread_from` gives the tag from

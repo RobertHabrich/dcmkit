@@ -5,7 +5,7 @@ use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{
     ByteOrder, DeflateLevel, ElementHeader, EncodeError, EncodeOptions, Header, Length, RawElement,
-    ReadLengths, SequenceLength, TransferSyntax, deflate_with, encode_element,
+    ReadLengths, SequenceLength, SequenceTagProblem, TransferSyntax, deflate_with, encode_element,
     encode_element_header, encode_header, implicit_vr, padding_for, uses_long_length_form,
 };
 use dcmkit_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
@@ -13,6 +13,7 @@ use dcmkit_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Valu
 use crate::dicomdir::{Holder, Links, Placement, is_media_storage_directory, offset_value};
 use crate::error::WriteError;
 use crate::implementation::Implementation;
+use crate::token::check_implicit_items;
 use crate::{META_TRANSFER_SYNTAX, PREAMBLE_LEN};
 
 /// The width of the 4-byte length field an item or a long-form element header ends with.
@@ -221,7 +222,10 @@ pub enum IdentityPolicy {
 ///   record read, made in memory, all say they were read there. After encoding:
 ///   [`BeyondFourGib`](crate::DirectoryOffsetProblem::BeyondFourGib), the record it names is
 ///   written past what a 4-byte offset can hold.
-/// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects.
+/// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects. Of these,
+///   [`EncodeError::ValueUnderSequenceTag`] is found before anything is encoded: a value of bytes
+///   under a tag the dictionary gives SQ, in an Implicit VR frame, that is not a UN or SQ whose
+///   bytes are items in Implicit VR Little Endian (see [`encode_dataset`]).
 /// - [`WriteError::DeferredValue`] if a value of the data set or `file.meta`, at any depth, was
 ///   left unread, before anything is encoded: nothing is silently dropped.
 /// - [`WriteError::PartlyRead`] if the data set or `file.meta`, or an item in either at any depth,
@@ -243,7 +247,7 @@ pub(crate) fn write_file_with(
     options: WriteOptions,
     transcoding: Option<Transcoding>,
 ) -> Result<Vec<u8>, WriteError> {
-    check_writable(file)?;
+    check_writable(file, transfer_syntax)?;
     let directory = check_directory_syntax(file, transfer_syntax)?;
     let links = if directory {
         Some(Links::resolve(&file.dataset)?)
@@ -413,14 +417,19 @@ pub(crate) fn append_deflated(dataset: &[u8], level: DeflateLevel, out: &mut Vec
     }
 }
 
-/// What refuses `file` up front, before anything is encoded.
-fn check_writable(file: &DicomFile<'_>) -> Result<(), WriteError> {
+/// What refuses `file`, to be written in `transfer_syntax`, up front, before anything is encoded.
+/// The File Meta Information is Explicit VR Little Endian, which [`encode_dataset`] checks.
+fn check_writable(file: &DicomFile<'_>, transfer_syntax: TransferSyntax) -> Result<(), WriteError> {
     let parts = [file.meta.elements(), &file.dataset];
     if let Some(from) = parts.into_iter().find_map(first_unread) {
         return Err(WriteError::PartlyRead { from });
     }
-    match parts.into_iter().find_map(first_deferred) {
-        Some(tag) => Err(WriteError::DeferredValue { tag }),
+    if let Some(tag) = parts.into_iter().find_map(first_deferred) {
+        return Err(WriteError::DeferredValue { tag });
+    }
+    let implicit = !transfer_syntax.is_explicit_vr();
+    match first_value_under_sequence_tag(&file.dataset, implicit, 0) {
+        Some(error) => Err(error.into()),
         None => Ok(()),
     }
 }
@@ -461,6 +470,20 @@ pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]
 /// a bare data set cannot know, and are written here as they are; [`write_file`] writes them
 /// anew.
 ///
+/// # A value under a sequence tag
+/// In an Implicit VR frame — the data set itself in an Implicit VR transfer syntax, or the items
+/// of a UN sequence at any depth in any — the header holds no VR, and a reader takes an element
+/// whose tag the dictionary gives SQ for a sequence, parsing its value as items (PS3.5 §7.1.3,
+/// §7.5). A value of bytes under such a tag is written there only if it reads back as it is: its
+/// VR is UN, or SQ, and its bytes are zero or more items in Implicit VR Little Endian, the form
+/// PS3.5 §6.2.2 lets a reader that knows the VR assume, filling exactly its length, readable
+/// within [`TokenReader::MAX_DEPTH`](crate::TokenReader::MAX_DEPTH) frames counted, as the reader
+/// counts them, from the root of `dataset`: each enclosing sequence and item, the element's own
+/// sequence, and those its bytes open. It then reads back as that sequence, where `dataset` is
+/// read from the root of a stream. A value of any other VR, such as OB or LO, contradicts the
+/// dictionary (PS3.6) and cannot be carried without its VR, so it is refused, as are bytes that
+/// are not such items. An Explicit VR frame carries the VR, and writes any of them as it is.
+///
 /// # Errors
 /// Anything [`encode_element`] rejects — a value too long for its length field, or an odd-length
 /// value whose VR has no padding byte — plus [`EncodeError::NotASequenceVr`] for an element that
@@ -468,18 +491,40 @@ pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]
 /// sequence or item whose encoded content exceeds 4 GiB. A value left unread, at any depth, is
 /// [`EncodeError::DeferredValue`] before anything is appended to `out`, and so is a data set, or an
 /// item at any depth, that was read in part ([`Dataset::unread_from`]) an
-/// [`EncodeError::PartlyRead`]: [`Dataset::clear_unread`] first has it encoded as it is.
+/// [`EncodeError::PartlyRead`]: [`Dataset::clear_unread`] first has it encoded as it is. After
+/// those, also before anything is appended, a value under a sequence tag that an Implicit VR
+/// frame cannot carry (above) is [`EncodeError::ValueUnderSequenceTag`], with its
+/// [`SequenceTagProblem`]: [`NotSequenceVr`](SequenceTagProblem::NotSequenceVr) for a VR other
+/// than SQ or UN, [`NotItems`](SequenceTagProblem::NotItems) for bytes that are not items, with
+/// the offset in the value where the reader failed.
 pub fn encode_dataset(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
     options: EncodeOptions,
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
+    encode_dataset_at(dataset, transfer_syntax, options, out, 0)
+}
+
+/// [`encode_dataset`], for a data set that goes where `depth` frames — sequences and items —
+/// enclose it in the stream, as an edit's does: the limit on nesting a value under a sequence tag
+/// is checked against counts from the root of the stream.
+pub(crate) fn encode_dataset_at(
+    dataset: &Dataset<'_>,
+    transfer_syntax: TransferSyntax,
+    options: EncodeOptions,
+    out: &mut Vec<u8>,
+    depth: usize,
+) -> Result<(), EncodeError> {
     if let Some(from) = first_unread(dataset) {
         return Err(EncodeError::PartlyRead { from });
     }
     if let Some(tag) = first_deferred(dataset) {
         return Err(EncodeError::DeferredValue { tag });
+    }
+    let implicit = !transfer_syntax.is_explicit_vr();
+    if let Some(error) = first_value_under_sequence_tag(dataset, implicit, depth) {
+        return Err(error);
     }
     let encoder = Encoder {
         options,
@@ -506,6 +551,78 @@ fn first_deferred(dataset: &Dataset<'_>) -> Option<Tag> {
         Value::Deferred(_) | Value::DeferredEncapsulated(_) => Some(element.tag),
         Value::Sequence(items) => items.iter().find_map(first_deferred),
         Value::Bytes(_) | Value::Encapsulated(_) => None,
+    })
+}
+
+/// The refusal of the first element of `dataset`, in depth-first order, whose value of bytes would
+/// land in an Implicit VR frame under a tag the dictionary gives SQ, and not read back as it is
+/// there: see [`EncodeError::ValueUnderSequenceTag`]. `implicit` says whether `dataset` itself is
+/// written in such a frame; the items of a UN always are (PS3.5 §6.2.2). `depth` frames enclose
+/// `dataset` in the stream: a reader counts a sequence and each of its items as one each.
+fn first_value_under_sequence_tag(
+    dataset: &Dataset<'_>,
+    implicit: bool,
+    depth: usize,
+) -> Option<EncodeError> {
+    dataset.iter().find_map(|element| match &element.value {
+        Value::Bytes(bytes) if implicit && implicit_vr(element.tag) == Vr::Sq => {
+            check_value_under_sequence_tag(element.tag, element.vr, bytes, depth).err()
+        }
+        Value::Sequence(items) => {
+            let implicit = implicit || element.vr == Vr::Un;
+            items
+                .iter()
+                .find_map(|item| first_value_under_sequence_tag(item, implicit, depth + 2))
+        }
+        Value::Bytes(_)
+        | Value::Encapsulated(_)
+        | Value::Deferred(_)
+        | Value::DeferredEncapsulated(_) => None,
+    })
+}
+
+/// Checks that `value`, of an element `tag` of VR `vr` written in an Implicit VR frame where the
+/// dictionary gives `tag` VR SQ, reads back as it is: `vr` is SQ or UN, and `value`, as written
+/// with its padding, is items in Implicit VR Little Endian (PS3.5 §6.2.2, §7.1.3, §7.5), within
+/// the reader's nesting limit counting the `depth` frames enclosing the element.
+///
+/// # Errors
+/// [`EncodeError::ValueUnderSequenceTag`] if it does not; [`EncodeError::OddLengthValue`] or
+/// [`EncodeError::ValueTooLong`] for a value the encoder could not write under any tag.
+fn check_value_under_sequence_tag(
+    tag: Tag,
+    vr: Vr,
+    value: &[u8],
+    depth: usize,
+) -> Result<(), EncodeError> {
+    let refused = |problem| EncodeError::ValueUnderSequenceTag {
+        tag,
+        vr: vr.code(),
+        problem,
+    };
+    if !matches!(vr, Vr::Sq | Vr::Un) {
+        return Err(refused(SequenceTagProblem::NotSequenceVr));
+    }
+    // What is written is the value and its padding, if any, in a length field short of the
+    // undefined length.
+    let pad = padding_for(vr, value.len())?;
+    let written = value.len() + usize::from(pad.is_some());
+    if u32::try_from(written).map_or(true, |length| length == u32::MAX) {
+        return Err(EncodeError::ValueTooLong {
+            vr: vr.code(),
+            length: written,
+        });
+    }
+    let checked = match pad {
+        // Odd lengths are rare enough, and invalid besides (PS3.5 §7.1.1), to copy for.
+        Some(pad) => check_implicit_items(&[value, &[pad]].concat(), depth),
+        None => check_implicit_items(value, depth),
+    };
+    checked.map_err(|error| {
+        refused(SequenceTagProblem::NotItems {
+            offset: error.offset(),
+            reason: error.to_string(),
+        })
     })
 }
 

@@ -25,10 +25,10 @@ use dcmkit_object::{DataElement, Dataset, FileMeta, Value};
 use crate::error::{EncodingPart, ParseError, TokenError};
 use crate::source::{SliceSource, Source};
 use crate::token::{self, Token, Tokens};
-use crate::writer::append_deflated;
+use crate::writer::{append_deflated, encode_dataset_at};
 use crate::{
-    Format, MAGIC_END, META_START, PREAMBLE_LEN, PathStep, ReadOptions, TagPath, encode_dataset,
-    meta, raw, recognize,
+    Format, MAGIC_END, META_START, PREAMBLE_LEN, PathStep, ReadOptions, TagPath, meta, raw,
+    recognize,
 };
 
 mod view;
@@ -1368,12 +1368,19 @@ fn plan(bytes: &[u8], tree: &Tree, edits: &[&Edit<'_>]) -> Result<Vec<Patch>, Ed
     Ok(patches)
 }
 
+/// How many frames enclose the data set `located` is in, as the reader counts them: a sequence
+/// and its item one each.
+fn frames(located: &Located<'_, '_>) -> usize {
+    2 * located.levels.len()
+}
+
 /// The patch that applies `located` to `bytes`, or `None` if it changes nothing.
 fn patch_for(bytes: &[u8], located: &Located<'_, '_>) -> Result<Option<Patch>, EditError> {
     let edit_path = &located.edit.path;
     Ok(match located.action {
         Action::Replace(node, element) => {
-            return replacement(bytes, located.set, node, element, edit_path);
+            let depth = frames(located);
+            return replacement(bytes, located.set, node, element, edit_path, depth);
         }
         Action::Remove(node) => Some(Patch {
             at: node.start,
@@ -1387,7 +1394,12 @@ fn patch_for(bytes: &[u8], located: &Located<'_, '_>) -> Result<Option<Patch>, E
         Action::Insert { element, at } => Some(Patch {
             at,
             len: 0,
-            bytes: encode_new(element, located.set.transfer_syntax, edit_path)?,
+            bytes: encode_new(
+                element,
+                located.set.transfer_syntax,
+                edit_path,
+                frames(located),
+            )?,
             inserted: Some(element.tag),
             depth: located.levels.len(),
             part: located.edit.part,
@@ -1648,6 +1660,7 @@ fn replacement(
     node: &Node,
     element: &DataElement<'_>,
     path: &TagPath,
+    depth: usize,
 ) -> Result<Option<Patch>, EditError> {
     if element.vr != node.vr {
         return rewritten(set, node, element, path).map(Some);
@@ -1690,7 +1703,7 @@ fn replacement(
             let options = EncodeOptions::new()
                 .with_sequence_length(form)
                 .with_read_lengths(ReadLengths::Keep);
-            let out = encode_alone(element, transfer_syntax, options, path)?;
+            let out = encode_alone(element, transfer_syntax, options, path, depth)?;
             let field = out.get(header_len - LENGTH_FIELD..header_len);
             let undefined = field == Some(&[0xFF; LENGTH_FIELD][..]);
             if undefined != (node.length == Length::Undefined) {
@@ -1770,27 +1783,32 @@ fn rewritten(
     })
 }
 
-/// Encodes a new `element` whole in `transfer_syntax`, as the writer would.
+/// Encodes a new `element` whole in `transfer_syntax`, as the writer would, for a data set that
+/// `depth` frames enclose.
 fn encode_new(
     element: &DataElement<'_>,
     transfer_syntax: TransferSyntax,
     path: &TagPath,
+    depth: usize,
 ) -> Result<Vec<u8>, EditError> {
     let options = EncodeOptions::new().with_read_lengths(ReadLengths::Keep);
-    encode_alone(element.clone(), transfer_syntax, options, path)
+    encode_alone(element.clone(), transfer_syntax, options, path, depth)
 }
 
-/// Encodes `element` as the only element of a data set.
+/// Encodes `element` as the only element of a data set that `depth` frames enclose in the
+/// stream, so that a value under a sequence tag is held to the reader's nesting limit where it
+/// lands ([`encode_dataset`](crate::encode_dataset)).
 fn encode_alone(
     element: DataElement<'_>,
     transfer_syntax: TransferSyntax,
     options: EncodeOptions,
     path: &TagPath,
+    depth: usize,
 ) -> Result<Vec<u8>, EditError> {
     let mut alone = Dataset::new();
     alone.insert_as_read(element);
     let mut out = Vec::new();
-    encode_dataset(&alone, transfer_syntax, options, &mut out)
+    encode_dataset_at(&alone, transfer_syntax, options, &mut out, depth)
         .map_err(|source| encode_error(source, path))?;
     Ok(out)
 }

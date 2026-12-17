@@ -20,7 +20,7 @@ pub use byte_order::{ByteOrder, swap_value_bytes, swap_word_size, swap_words};
 pub use conformance::{ConformanceWarning, WarningKind};
 pub use deflate::{DeflateLevel, Inflated, deflate, deflate_with, inflate, inflate_measured};
 pub use element::{RawElement, decode_element, encode_element};
-pub use error::{DecodeError, EncodeError};
+pub use error::{DecodeError, EncodeError, SequenceTagProblem};
 pub use header::{
     ElementHeader, Header, Length, decode_element_header, decode_header, encode_element_header,
     encode_header,

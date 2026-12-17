@@ -107,4 +107,46 @@ pub enum EncodeError {
         /// is marked so.
         from: dcmkit_core::Tag,
     },
+
+    /// A value of bytes, not items, under a tag the dictionary gives VR SQ would be written in an
+    /// Implicit VR frame: the data set of an Implicit VR transfer syntax, or the items of a UN
+    /// sequence, which are Implicit VR Little Endian in any (PS3.5 §6.2.2). There the header holds
+    /// no VR, so a reader takes the value for the dictionary's SQ and parses it as items (PS3.5
+    /// §7.1.3, §7.5). It is written only when the reader gets back what it was: a UN, or an SQ,
+    /// whose bytes are such items. See [`SequenceTagProblem`] for why it was not.
+    #[error(
+        "{tag} of VR {vr} cannot be encoded in Implicit VR, where the dictionary's SQ applies: {problem}"
+    )]
+    ValueUnderSequenceTag {
+        /// The element's tag.
+        tag: dcmkit_core::Tag,
+        /// The VR code the element has.
+        vr: &'static str,
+        /// Why its value cannot be written there.
+        problem: SequenceTagProblem,
+    },
+}
+
+/// Why a value of bytes under a tag the dictionary gives VR SQ cannot be written in an Implicit VR
+/// frame: see [`EncodeError::ValueUnderSequenceTag`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SequenceTagProblem {
+    /// The element's VR is neither SQ nor UN. Implicit VR cannot carry it (PS3.5 §7.1.3), and it
+    /// contradicts the dictionary (PS3.6), so a reader would take the value for items of a
+    /// sequence it is not.
+    #[error("its VR is neither SQ nor UN")]
+    NotSequenceVr,
+
+    /// The element is a UN, or an SQ, but its bytes are not a complete sequence of items encoded
+    /// in Implicit VR Little Endian filling exactly its length, the form PS3.5 §6.2.2 lets a
+    /// reader that knows the VR assume (PS3.5 §7.5), so a reader could not read it back.
+    #[error("its value is not items in Implicit VR Little Endian: {reason}")]
+    NotItems {
+        /// Where in the value, counted from its first byte, the reader failed, or where the item
+        /// or sequence it could not close begins.
+        offset: u64,
+        /// What the reader found there.
+        reason: String,
+    },
 }
