@@ -26,7 +26,8 @@ dcmkit-validate = { path = "../dcmkit-validate", version = "0.0.0" }
 [features]
 # Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
 jiff = ["dcmkit-object/jiff"]
-# Associations over tokio (`net::association`), with tokio as a dependency.
+# Associations over tokio (`net::association`) and a server of them (`net::server`), with tokio
+# as a dependency.
 tokio = ["dcmkit-net/tokio"]
 
 [lints]
