@@ -64,6 +64,11 @@ DICOM standard edition: 2026e.
   and `Reassembler` gives both back from the PDUs received, the data set in pieces as they come. A
   sequence the standard forbids, such as fragments of two messages interleaved, is a typed error
   that names the reason of the abort (#557).
+- **net:** `AssociationRequest::accepted_contexts` also refuses an acceptance that answers what
+  was not offered: an Asynchronous Operations Window larger than the one offered, a SOP Class
+  Extended Negotiation for a SOP Class without one, or a user identity server response that was
+  not requested (PS3.7 Annex D.3.3.3, D.3.3.5 and D.3.3.7), with new `AgreementError` variants
+  whose abort is the provider's, invalid-PDU-parameter value (#558).
 
 ### Changed
 - **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows

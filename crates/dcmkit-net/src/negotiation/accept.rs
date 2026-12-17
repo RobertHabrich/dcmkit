@@ -191,9 +191,7 @@ impl AssociationAccept {
     }
 
     /// The acceptance in a PDU. It is not compared with the request:
-    /// [`accepted_contexts`](super::AssociationRequest::accepted_contexts) does that for the
-    /// application context, the presentation contexts and their transfer syntaxes, and names
-    /// what is left to the caller.
+    /// [`accepted_contexts`](super::AssociationRequest::accepted_contexts) does that.
     ///
     /// # Errors
     ///
@@ -235,9 +233,9 @@ impl AssociationAccept {
     /// The contents are not compared with the request. After changing what an
     /// [`Acceptor`](super::Acceptor) has made,
     /// [`accepted_contexts`](super::AssociationRequest::accepted_contexts) checks the application
-    /// context, the presentation contexts and their transfer syntaxes, as the requestor will. It
-    /// does not look at the Asynchronous Operations Window, the Extended Negotiations and the
-    /// server response: that they answer something the request offers is for the caller to mind.
+    /// context, the presentation contexts and their transfer syntaxes, and that the Asynchronous
+    /// Operations Window, the Extended Negotiations and the server response answer only what the
+    /// request offers, as the requestor will.
     ///
     /// # Errors
     ///

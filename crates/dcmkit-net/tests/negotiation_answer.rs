@@ -431,3 +431,90 @@ fn an_acceptance_that_is_no_answer_to_the_request() {
         Err(AgreementError::MalformedAbstractSyntax { id: 1, name })
     );
 }
+
+// Covers: REQ-NET-0002
+// PS3.7 Annex D.3.3.3, D.3.3.5 and D.3.3.7: an acceptance answers only what was offered.
+#[test]
+fn an_answer_to_what_was_not_offered() {
+    let mut request = request(&[(CT, &[IMPLICIT])]);
+    let accept = accepted(acceptor().answer(&request));
+    let provider = Abort::ServiceProvider(AbortReason::InvalidPduParameterValue);
+    let check = |request: &AssociationRequest, change: &dyn Fn(&mut AssociationAccept)| {
+        let mut accept = accept.clone();
+        change(&mut accept);
+        request.accepted_contexts(&accept).map(|_| ())
+    };
+    let window = |invoked, performed| AsynchronousOperations { invoked, performed };
+
+    // A window without an offer, and windows against offers. 0 is unlimited.
+    let error = check(&request, &|a| {
+        a.user_information.asynchronous_operations = Some(window(1, 1));
+    })
+    .unwrap_err();
+    assert_eq!(error.abort(), provider);
+    assert_eq!(
+        error,
+        AgreementError::AsynchronousOperations {
+            offered: None,
+            allowed: window(1, 1)
+        }
+    );
+    for (offered, allowed, fits) in [
+        (window(1, 1), window(1, 1), true),
+        (window(5, 3), window(2, 3), true),
+        (window(0, 0), window(0, 0), true),
+        (window(0, 0), window(9, 1), true),
+        (window(5, 3), window(6, 3), false),
+        (window(5, 3), window(5, 4), false),
+        (window(5, 3), window(0, 3), false),
+        (window(5, 0), window(5, 0), true),
+        (window(5, 1), window(5, 0), false),
+    ] {
+        request.user_information.asynchronous_operations = Some(offered);
+        let result = check(&request, &|a| {
+            a.user_information.asynchronous_operations = Some(allowed);
+        });
+        let expected = AgreementError::AsynchronousOperations {
+            offered: Some(offered),
+            allowed,
+        };
+        assert_eq!(result, if fits { Ok(()) } else { Err(expected) });
+    }
+    request.user_information.asynchronous_operations = None;
+
+    // An extended negotiation for a SOP Class without an offer.
+    let extended = |sop_class: &str| ExtendedNegotiation {
+        sop_class: uid(sop_class).into(),
+        information: vec![1, 0],
+    };
+    let answer_ct = |a: &mut AssociationAccept| a.user_information.extended = vec![extended(CT)];
+    let error = check(&request, &answer_ct).unwrap_err();
+    assert_eq!(error.abort(), provider);
+    let not_offered = AgreementError::ExtendedNegotiation {
+        sop_class: uid(CT).into(),
+    };
+    assert_eq!(error, not_offered);
+    request.user_information.extended = vec![extended(MR)];
+    assert_eq!(check(&request, &answer_ct), Err(not_offered));
+    request.user_information.extended.push(extended(CT));
+    assert_eq!(check(&request, &answer_ct), Ok(()));
+
+    // A server response without a user identity that asks for one.
+    let respond = |a: &mut AssociationAccept| {
+        a.user_information.server_response = Some(ServerResponse(Vec::new()));
+    };
+    assert_eq!(
+        check(&request, &respond),
+        Err(AgreementError::ServerResponse)
+    );
+    assert_eq!(AgreementError::ServerResponse.abort(), provider);
+    for (requested, expected) in [(false, Err(AgreementError::ServerResponse)), (true, Ok(()))] {
+        request.user_information.user_identity = Some(UserIdentity {
+            credentials: Credentials::Username(b"joe".to_vec()),
+            positive_response_requested: requested,
+        });
+        assert_eq!(check(&request, &respond), expected);
+    }
+    // Without a server response, the identity is no fault either way.
+    assert_eq!(check(&request, &|_| {}), Ok(()));
+}

@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use dcmkit_core::Uid;
 
-use super::{AssociationAccept, AssociationRequest, ContextResult, Name, Roles};
+use super::{
+    AssociationAccept, AssociationRequest, AsynchronousOperations, ContextResult, Name, Roles,
+};
 use crate::pdu::{Abort, AbortReason};
 
 /// A presentation context both sides can use.
@@ -22,8 +24,9 @@ pub struct AgreedContext {
     pub requestor_roles: Roles,
 }
 
-/// Why the contexts of an acceptance do not answer those of the request. The association cannot
-/// be used, and the requestor sends an A-ABORT PDU: see [`abort`](Self::abort).
+/// Why an acceptance does not answer the request: its contexts, or a negotiation of the User
+/// Information that was not offered. The association cannot be used, and the requestor sends an
+/// A-ABORT PDU: see [`abort`](Self::abort).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum AgreementError {
@@ -72,11 +75,55 @@ pub enum AgreementError {
         /// The name received.
         transfer_syntax: Name,
     },
+
+    /// The Asynchronous Operations Window allowed is larger than the one offered, or none was
+    /// offered. It "shall be equal or less" than the offer, and left out without one (PS3.7 Annex
+    /// D.3.3.3). 0 is unlimited, larger than any other number.
+    #[error(
+        "asynchronous operations window of {} invoked and {} performed is larger than {}",
+        .allowed.invoked, .allowed.performed, Offer(*.offered)
+    )]
+    AsynchronousOperations {
+        /// The window offered, `None` if the request has none.
+        offered: Option<AsynchronousOperations>,
+        /// The window in the acceptance.
+        allowed: AsynchronousOperations,
+    },
+
+    /// A SOP Class Extended Negotiation answers one that was not offered: the request has none
+    /// for its SOP Class. Without an offer it "shall be omitted" (PS3.7 Annex D.3.3.5).
+    #[error("SOP Class Extended Negotiation for {sop_class}, which was not offered")]
+    ExtendedNegotiation {
+        /// The SOP Class of the answer, which may be malformed.
+        sop_class: Name,
+    },
+
+    /// A server response to a user identity, where the request has none, or does not ask for a
+    /// positive response. The acceptance "shall not contain" one then (PS3.7 Annex D.3.3.7).
+    #[error("user identity server response, which was not requested")]
+    ServerResponse,
+}
+
+/// The window offered, for a message.
+struct Offer(Option<AsynchronousOperations>);
+
+impl std::fmt::Display for Offer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(offered) => write!(
+                f,
+                "the {} invoked and {} performed offered",
+                offered.invoked, offered.performed
+            ),
+            None => f.write_str("none offered"),
+        }
+    }
 }
 
 impl AgreementError {
     /// The abort to send. For another application context it is the user's, as PS3.8 §7.1.1.2
-    /// says. Every other fault is an invalid-PDU-parameter value the provider has found.
+    /// says. Every other fault, a negotiation of the User Information that was not offered
+    /// included, is an invalid-PDU-parameter value the provider has found.
     #[must_use]
     pub const fn abort(&self) -> Abort {
         match self {
@@ -84,17 +131,17 @@ impl AgreementError {
             Self::MissingResult { .. }
             | Self::UnexpectedResult { .. }
             | Self::MalformedAbstractSyntax { .. }
-            | Self::TransferSyntax { .. } => {
-                Abort::ServiceProvider(AbortReason::InvalidPduParameterValue)
-            }
+            | Self::TransferSyntax { .. }
+            | Self::AsynchronousOperations { .. }
+            | Self::ExtendedNegotiation { .. }
+            | Self::ServerResponse => Abort::ServiceProvider(AbortReason::InvalidPduParameterValue),
         }
     }
 }
 
 impl AssociationRequest {
-    /// Checks the application context, the presentation contexts and their transfer syntaxes of
-    /// an acceptance against this request, and gives the contexts that are accepted, in the order
-    /// of the request. There may be none.
+    /// Checks an acceptance against this request, and gives the contexts that are accepted, in
+    /// the order of the request. There may be none.
     ///
     /// It is for both sides: the requestor checks what it has received, and the acceptor can
     /// check what it is about to send. Why a context is not among them is in
@@ -104,19 +151,19 @@ impl AssociationRequest {
     /// was not proposed is ignored, and without an answer the requestor is SCU (PS3.7 Annex
     /// D.3.3.4).
     ///
-    /// Nothing else is looked at. The caller has to mind an acceptance with
-    ///
-    /// - an Asynchronous Operations Window that is larger than the one offered, or that was not
-    ///   offered (PS3.7 Annex D.3.3.3),
-    /// - a SOP Class Extended Negotiation where none was offered (PS3.7 Annex D.3.3.5),
-    /// - a server response where the request has no user identity, or does not ask for a response
-    ///   (PS3.7 Annex D.3.3.7).
+    /// Besides the application context, the presentation contexts and their transfer syntaxes,
+    /// it checks that the User Information answers only what was offered: an Asynchronous
+    /// Operations Window no larger than the one offered (PS3.7 Annex D.3.3.3), a SOP Class
+    /// Extended Negotiation only for a SOP Class that has one in the request (PS3.7 Annex
+    /// D.3.3.5), and a server response only where the request has a user identity that asks for a
+    /// positive response (PS3.7 Annex D.3.3.7).
     ///
     /// # Errors
     ///
     /// [`AgreementError`] if the application context is not the one proposed, the results do not
-    /// correspond to the contexts proposed, or a context is accepted with a transfer syntax that
-    /// was not proposed for it, or although its abstract syntax is malformed.
+    /// correspond to the contexts proposed, a context is accepted with a transfer syntax that was
+    /// not proposed for it, or although its abstract syntax is malformed, or the User Information
+    /// answers what was not offered.
     pub fn accepted_contexts(
         &self,
         accept: &AssociationAccept,
@@ -126,6 +173,7 @@ impl AssociationRequest {
                 name: accept.application_context.clone(),
             });
         }
+        self.check_user_information(accept)?;
         let mut results = BTreeMap::new();
         for context in &accept.contexts {
             if results.insert(context.id, &context.result).is_some() {
@@ -165,6 +213,44 @@ impl AssociationRequest {
             Some((&id, _)) => Err(AgreementError::UnexpectedResult { id }),
             None => Ok(agreed),
         }
+    }
+
+    /// Whether the User Information of `accept` answers only what this request offers.
+    fn check_user_information(&self, accept: &AssociationAccept) -> Result<(), AgreementError> {
+        let offered = &self.user_information;
+        let answered = &accept.user_information;
+        if let Some(allowed) = answered.asynchronous_operations {
+            let within =
+                |allowed: u16, offered: u16| offered == 0 || (allowed != 0 && allowed <= offered);
+            let fits = offered.asynchronous_operations.is_some_and(|offered| {
+                within(allowed.invoked, offered.invoked)
+                    && within(allowed.performed, offered.performed)
+            });
+            if !fits {
+                return Err(AgreementError::AsynchronousOperations {
+                    offered: offered.asynchronous_operations,
+                    allowed,
+                });
+            }
+        }
+        if let Some(answer) = answered.extended.iter().find(|answer| {
+            !offered
+                .extended
+                .iter()
+                .any(|offer| offer.sop_class == answer.sop_class)
+        }) {
+            return Err(AgreementError::ExtendedNegotiation {
+                sop_class: answer.sop_class.clone(),
+            });
+        }
+        let requested = offered
+            .user_identity
+            .as_ref()
+            .is_some_and(|identity| identity.positive_response_requested);
+        if answered.server_response.is_some() && !requested {
+            return Err(AgreementError::ServerResponse);
+        }
+        Ok(())
     }
 
     /// The roles of the requestor for the SOP Classes where both sides have selected some.
