@@ -911,7 +911,16 @@ async fn race<A: Future, B: Future>(left: A, right: B) -> Either<A::Output, B::O
 
 #[cfg(test)]
 mod tests {
+    use dcmkit_core::Uid;
+    use dcmkit_dictionary::uids;
+    use dcmkit_parser::Implementation;
+    use tokio::io::DuplexStream;
+    use tokio::sync::{mpsc, oneshot};
+    use tokio::time::Instant;
+
     use super::*;
+    use crate::association::AssociationOptions;
+    use crate::negotiation::{Acceptor, ProposedContext};
 
     #[test]
     fn pauses_only_for_errors_of_the_server() {
@@ -983,5 +992,207 @@ mod tests {
         // There is no sender whose drop could pass for a request.
         assert!(!requested_soon(&shutdown).await);
         assert!(!requested_soon(&shutdown.clone()).await);
+    }
+
+    /// What [`Scripted`] accepts next.
+    type Next = io::Result<(DuplexStream, SocketAddr)>;
+
+    /// A listener that accepts what the test sends it, without a socket.
+    struct Scripted {
+        next: mpsc::UnboundedReceiver<Next>,
+        /// When each was taken from it.
+        taken: mpsc::UnboundedSender<Instant>,
+    }
+
+    impl Listener for Scripted {
+        type Stream = DuplexStream;
+
+        fn poll_accept(&mut self, cx: &mut Context<'_>) -> Poll<Next> {
+            // With nothing more to come it waits, as a listener nobody connects to does.
+            let Some(next) = ready!(self.next.poll_recv(cx)) else {
+                return Poll::Pending;
+            };
+            let _ = self.taken.send(Instant::now());
+            Poll::Ready(next)
+        }
+    }
+
+    /// What a test is told of the server's events.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Seen {
+        AcceptFailed(io::ErrorKind),
+        Opened(u64),
+        PeerReleased(u64),
+        /// Any other. It is not a panic in [`Recording`], which the server would catch.
+        Other(String),
+    }
+
+    /// The next of what the server tells: a test of one that tells nothing fails, and does not
+    /// hang.
+    async fn told(events: &mut mpsc::UnboundedReceiver<Seen>) -> Seen {
+        tokio::time::timeout(Duration::from_hours(1), events.recv())
+            .await
+            .expect("an event in time")
+            .expect("an event")
+    }
+
+    /// Accepts Verification, leaves the association at once, and tells the events.
+    struct Recording {
+        acceptor: Acceptor,
+        events: mpsc::UnboundedSender<Seen>,
+    }
+
+    impl Handler for Recording {
+        async fn answer(&self, _: &Connection, request: &AssociationRequest) -> Answer {
+            self.acceptor.answer(request)
+        }
+
+        async fn serve<S>(&self, _: &Connection, association: &mut Association<S>, _: &Shutdown)
+        where
+            S: AsyncRead + AsyncWrite + Unpin + Send,
+        {
+            // Until the peer releases.
+            let _ = association.receive().await;
+        }
+
+        fn event(&self, event: &ServerEvent) {
+            let seen = match event {
+                ServerEvent::AcceptFailed { error } => Seen::AcceptFailed(error.kind()),
+                ServerEvent::Opened { connection, .. } => Seen::Opened(*connection),
+                ServerEvent::Ended {
+                    connection,
+                    reason: EndReason::PeerReleased,
+                    ..
+                } => Seen::PeerReleased(*connection),
+                other => Seen::Other(format!("{other:?}")),
+            };
+            let _ = self.events.send(seen);
+        }
+    }
+
+    fn verification() -> (Uid, Uid, Implementation) {
+        (
+            Uid::new(uids::VERIFICATION).unwrap(),
+            Uid::new(uids::IMPLICIT_VR_LITTLE_ENDIAN).unwrap(),
+            Implementation::new("1.2.3", "ACME_1").unwrap(),
+        )
+    }
+
+    /// A server over a [`Scripted`] listener, running, and what the test holds of it.
+    struct Served {
+        connections: mpsc::UnboundedSender<Next>,
+        taken: mpsc::UnboundedReceiver<Instant>,
+        events: mpsc::UnboundedReceiver<Seen>,
+        stop: oneshot::Sender<()>,
+        serving: task::JoinHandle<()>,
+    }
+
+    fn served() -> Served {
+        let (verification, implicit, identity) = verification();
+        let (connections, next) = mpsc::unbounded_channel();
+        let (taken_sender, taken) = mpsc::unbounded_channel();
+        let (events_sender, events) = mpsc::unbounded_channel();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let listener = Scripted {
+            next,
+            taken: taken_sender,
+        };
+        let handler = Recording {
+            acceptor: Acceptor::new(identity).with_abstract_syntax(verification, [implicit]),
+            events: events_sender,
+        };
+        let serving = tokio::spawn(serve_from(listener, ServerOptions::new(), handler, async {
+            let _ = stopped.await;
+        }));
+        Served {
+            connections,
+            taken,
+            events,
+            stop,
+            serving,
+        }
+    }
+
+    /// An error of `kind` to accept, then a connection: how long after the error the server takes
+    /// the connection, which it then serves.
+    async fn accepted_after(kind: io::ErrorKind) -> Duration {
+        let mut served = served();
+        let (client, accepted) = tokio::io::duplex(64 * 1024);
+        let peer = SocketAddr::from(([192, 0, 2, 1], 11112));
+        served.connections.send(Err(kind.into())).unwrap();
+        served.connections.send(Ok((accepted, peer))).unwrap();
+
+        let (verification, implicit, identity) = verification();
+        let contexts = ProposedContext::numbered([(verification, [implicit])]).unwrap();
+        let request = AssociationRequest::new(
+            "SCP".parse().unwrap(),
+            "SCU".parse().unwrap(),
+            identity,
+            contexts,
+        );
+        let options = AssociationOptions::new();
+        let association = Association::request(client, request, &options)
+            .await
+            .expect("the later connection is served");
+        association.release().await.expect("released");
+
+        // The connection is the first: a failed accept is none.
+        for seen in [
+            Seen::AcceptFailed(kind),
+            Seen::Opened(1),
+            Seen::PeerReleased(1),
+        ] {
+            assert_eq!(told(&mut served.events).await, seen);
+        }
+        let failed = served.taken.recv().await.unwrap();
+        let accepted = served.taken.recv().await.unwrap();
+        served.stop.send(()).unwrap();
+        served.serving.await.unwrap();
+        accepted - failed
+    }
+
+    // In the tests of the accept loop there is no socket, so the paused clock moves only when the
+    // server and the test both wait for it, and the times are exact.
+
+    // Covers: REQ-NET-0006
+    #[tokio::test(start_paused = true)]
+    async fn after_an_error_of_one_connection_the_next_is_accepted_at_once() {
+        for kind in [
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::ConnectionReset,
+        ] {
+            assert_eq!(accepted_after(kind).await, Duration::ZERO, "{kind:?}");
+        }
+    }
+
+    // Covers: REQ-NET-0006
+    #[tokio::test(start_paused = true)]
+    async fn after_an_error_of_the_server_the_next_is_accepted_after_a_pause() {
+        let waited = accepted_after(io::ErrorKind::OutOfMemory).await;
+        // A timer of tokio may be a millisecond late.
+        assert!(
+            waited >= ACCEPT_PAUSE && waited < ACCEPT_PAUSE * 2,
+            "{waited:?}"
+        );
+    }
+
+    // Covers: REQ-NET-0006
+    #[tokio::test(start_paused = true)]
+    async fn a_shutdown_during_a_pause_does_not_wait_for_its_end() {
+        let mut served = served();
+        let (_client, accepted) = tokio::io::duplex(64);
+        let peer = SocketAddr::from(([192, 0, 2, 1], 11112));
+        let error = io::ErrorKind::OutOfMemory;
+        served.connections.send(Err(error.into())).unwrap();
+        served.connections.send(Ok((accepted, peer))).unwrap();
+        assert_eq!(told(&mut served.events).await, Seen::AcceptFailed(error));
+
+        let stopping = Instant::now();
+        served.stop.send(()).unwrap();
+        served.serving.await.unwrap();
+        assert_eq!(stopping.elapsed(), Duration::ZERO);
+        // The server was in its pause: it has not taken the connection that waits.
+        assert!(served.taken.recv().await.is_some());
+        assert_eq!(served.taken.recv().await, None);
     }
 }
