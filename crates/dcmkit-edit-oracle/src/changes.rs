@@ -14,7 +14,7 @@ use dcmkit_core::Tag;
 use dcmkit_encoding::{ByteOrder, TransferSyntax};
 use dcmkit_object::Origin;
 use dcmkit_parser::{
-    EditOptions, ParseError, PathStep, ReadOptions, TagPath, read_file_recovering,
+    EditOptions, IllegalReason, ParseError, PathStep, ReadOptions, TagPath, read_file_recovering,
 };
 
 use crate::{
@@ -430,7 +430,9 @@ impl Streams<'_> {
     }
 
     /// Collects the Group Lengths of `before`, the data set of `place`, that went with the last
-    /// element of their group: no length field of what is left. Any other stays, adjusted.
+    /// element of their group: no length field of what is left. So may one of a group a stored data
+    /// set shall not hold ([`IllegalReason`]), such as group 0000, that was alone in its group: the
+    /// group went whole (#179). Any other stays, adjusted.
     fn emptied(
         &self,
         place: &Place<'_>,
@@ -446,7 +448,8 @@ impl Streams<'_> {
                 set.keys()
                     .any(|other| other.group == tag.group && !other.is_group_length())
             };
-            if group(after) || !group(before) {
+            let whole = !self.meta && IllegalReason::of(tag).is_some();
+            if group(after) || !(group(before) || whole) {
                 return Err(format!(
                     "{tag} removed, its group not emptied (meta: {})",
                     self.meta

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use dcmkit_core::Vr;
 use dcmkit_object::{DataElement, Dataset, DicomFile, Origin, Value};
 use dcmkit_parser::{
-    Edit, EditOptions, PathStep, ReadOptions, TagPath, edit_file_with, read_for_edit,
+    Edit, EditOptions, IllegalReason, PathStep, ReadOptions, TagPath, edit_file_with, read_for_edit,
 };
 
 use super::{DeidError, Deidentifier, is_directory};
@@ -86,7 +86,7 @@ impl<M: Mapping> Deidentifier<M> {
     /// set.set_str(tags::PATIENT_NAME, "Doe^John")?;
     /// let file = DicomFile::new(FileMeta::new(Dataset::new()), set);
     /// let explicit = TransferSyntax::ExplicitVrLittleEndian;
-    /// let bytes = write_file(&file, explicit, WriteOptions::new())?;
+    /// let bytes = write_file(&file, explicit, WriteOptions::new())?.bytes;
     ///
     /// let mut deidentifier = Deidentifier::new(Profile::BASIC);
     /// let out = deidentifier.deidentify_bytes(&bytes, &ReadOptions::new(), &EditOptions::new())?;
@@ -157,6 +157,7 @@ impl<M: Mapping> Deidentifier<M> {
         changes(before, after, &mut Vec::new(), true, &mut edits);
         let (before, after) = (&original.dataset, &deidentified.dataset);
         changes(before, after, &mut Vec::new(), false, &mut edits);
+        // What the edit would keep and warn about, the profile has removed.
         let mut out = edit_file_with(bytes, &edits, read, edit)
             .map_err(DeidError::Edit)?
             .bytes;
@@ -180,7 +181,8 @@ fn set_item(path: &mut [PathStep], item: Option<usize>) {
 /// `after` inserted, each that differs replaced under the VR read (a UID replaced under UI, as
 /// `after` has it), or where both hold as many items gone through item by item. Group Lengths
 /// (gggg,0000) are left to the edit, which adjusts them, except that one whose group `after`
-/// holds nothing of any more, as it held something before, goes with its group.
+/// holds nothing of any more, as it held something before, goes with its group, and one of a
+/// group a stored data set shall not hold ([`IllegalReason`]) that `after` lacks goes even alone.
 fn changes<'n>(
     before: &Dataset<'_>,
     after: &Dataset<'n>,
@@ -197,7 +199,10 @@ fn changes<'n>(
         .filter(|element| element.tag.is_group_length())
     {
         let group = length.tag.group;
-        if !meta && holds(before, group) && !holds(after, group) {
+        // One of a group the profile removes whole, such as group 0002 in the data set, goes
+        // with it even alone.
+        let removed = IllegalReason::of(length.tag).is_some() && after.get(length.tag).is_none();
+        if !meta && (removed || holds(before, group) && !holds(after, group)) {
             path.push(PathStep::element(length.tag));
             edits.push(Edit::remove(TagPath::new(path.clone())));
             path.pop();

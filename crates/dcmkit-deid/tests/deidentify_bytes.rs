@@ -10,8 +10,8 @@ use dcmkit_edit_oracle::{ChangeKind, Damage, VrChanges, changes, changes_with, d
 use dcmkit_encoding::{EncodeOptions, TransferSyntax};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
 use dcmkit_parser::{
-    EditError, EditOptions, ParseError, PathStep, ReadOptions, TagPath, WriteOptions,
-    encode_dataset, read_file, read_file_with, write_file,
+    EditError, EditOptions, IllegalElements, IllegalReason, ParseError, PathStep, ReadOptions,
+    TagPath, WriteOptions, encode_dataset, read_file, read_file_with, write_file,
 };
 use proptest::prelude::*;
 
@@ -633,6 +633,116 @@ proptest! {
             // An injected odd length cuts the last byte.
             let cut = &value[..value.len() - 1];
             prop_assert!(!contains(&all, cut), "{} remains", String::from_utf8_lossy(cut));
+        }
+    }
+}
+
+/// The elements of `set`, at any depth, that a stored data set shall not hold.
+fn misplaced(set: &Dataset<'_>) -> Vec<Tag> {
+    let mut found = Vec::new();
+    for element in set {
+        if IllegalReason::of(element.tag).is_some() {
+            found.push(element.tag);
+        }
+        for item in element.items().unwrap_or_default() {
+            found.extend(misplaced(item));
+        }
+    }
+    found
+}
+
+#[test]
+fn group_0002_and_the_command_group_are_removed_through_the_edit() {
+    // Covers: REQ-DEID-0002, REQ-DEID-0005
+    // PS3.10 §7.1, PS3.5 §7.1, §7.5.1. A Group Length left alone in its group goes too.
+    let mut set = instance();
+    set.insert(DataElement::bytes(
+        tags::COMMAND_GROUP_LENGTH,
+        Vr::Ul,
+        vec![0; 4],
+    ));
+    // The typed setter forgets the group's Group Length, which goes in after.
+    set.set_str(tags::SOURCE_APPLICATION_ENTITY_TITLE, "HOSPITAL_AE")
+        .unwrap();
+    set.insert(DataElement::bytes(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        Vr::Ul,
+        vec![0; 4],
+    ));
+    let mut item = Dataset::new();
+    item.insert(DataElement::bytes(tags::COMMAND_FIELD, Vr::Us, vec![1, 0]));
+    item.insert(DataElement::bytes(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        Vr::Ul,
+        vec![0; 4],
+    ));
+    item.set_uid(tags::REFERENCED_SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)
+        .unwrap();
+    set.set_sequence(tags::REFERENCED_SERIES_SEQUENCE, vec![item])
+        .unwrap();
+    let keep = WriteOptions::new().with_illegal_elements(IllegalElements::Keep);
+    for ts in UNCOMPRESSED {
+        let file = DicomFile::new(FileMeta::new(Dataset::new()), set.clone());
+        let bytes = write_file(&file, ts, keep).unwrap().bytes;
+        assert_eq!(misplaced(&read_file(&bytes).unwrap().dataset).len(), 5);
+        let out = Deidentifier::new(Profile::BASIC)
+            .deidentify_bytes(&bytes, &read(), &edit())
+            .unwrap();
+        let back = read_file(&out).unwrap();
+        assert_eq!(misplaced(&back.dataset), [], "{ts:?}");
+        assert_eq!(back.meta.transfer_syntax(), Some(ts), "{ts:?}");
+
+        // The oracle takes the lone Group Lengths removed with their groups.
+        let found = changes_with(&bytes, &out, &read(), &edit(), VrChanges::ToUi)
+            .unwrap_or_else(|e| panic!("{ts:?}: {e}"));
+        let lone = [
+            TagPath::element(tags::COMMAND_GROUP_LENGTH),
+            TagPath::from_element_path(
+                &[(tags::REFERENCED_SERIES_SEQUENCE, 0)],
+                tags::FILE_META_INFORMATION_GROUP_LENGTH,
+            ),
+        ];
+        for path in lone {
+            assert!(
+                found
+                    .iter()
+                    .any(|c| c.path == path && !c.meta && c.kind == ChangeKind::Removed),
+                "{ts:?}: {path} removed"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_oracle_refuses_a_lone_group_length_of_another_group_removed() {
+    // Covers: REQ-DEID-0005
+    // Only a group a stored data set shall not hold goes whole with a Group Length alone in it;
+    // any other Group Length stays, adjusted.
+    let mut meta = Dataset::new();
+    meta.set_uid(tags::MEDIA_STORAGE_SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)
+        .unwrap();
+    meta.set_uid(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3.4")
+        .unwrap();
+    let identifying = Tag::new(0x0008, 0x0000);
+    for (lone, rejected) in [(identifying, true), (tags::COMMAND_GROUP_LENGTH, false)] {
+        let mut set = Dataset::new();
+        set.insert(DataElement::bytes(lone, Vr::Ul, vec![0; 4]));
+        set.set_str(tags::PATIENT_NAME, "Doe^John").unwrap();
+        let file = DicomFile::new(FileMeta::new(meta.clone()), set);
+        let explicit = TransferSyntax::ExplicitVrLittleEndian;
+        let keep = WriteOptions::new().with_illegal_elements(IllegalElements::Keep);
+        let bytes = write_file(&file, explicit, keep).unwrap().bytes;
+        let removed = [dcmkit_parser::Edit::remove(TagPath::element(lone))];
+        let out = dcmkit_parser::edit_file(&bytes, &removed, &read())
+            .unwrap()
+            .bytes;
+        let found = changes(&bytes, &out, &read(), &edit());
+        match found {
+            Err(e) => assert!(
+                rejected && e.contains("its group not emptied"),
+                "{lone}: {e}"
+            ),
+            Ok(found) => assert!(!rejected && found.len() == 1, "{lone}: {found:?}"),
         }
     }
 }

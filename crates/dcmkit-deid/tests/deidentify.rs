@@ -774,6 +774,52 @@ fn group_0004_is_removed_at_every_depth() {
 
 // Covers: REQ-DEID-0002
 #[test]
+fn group_0002_and_the_command_group_are_removed_at_every_depth_under_every_option() {
+    // PS3.10 §7.1: group 0002 is the File Meta Information's alone; PS3.5 §7.1, §7.5.1: group
+    // 0000 is a DIMSE command's. Neither belongs in a stored data set, nor survives in one.
+    let misplaced = |set: &mut Dataset<'_>| {
+        set.insert(DataElement::bytes(
+            tags::COMMAND_GROUP_LENGTH,
+            Vr::Ul,
+            vec![0; 4],
+        ));
+        set.insert(DataElement::bytes(tags::COMMAND_FIELD, Vr::Us, vec![1, 0]));
+        set.set_str(tags::SOURCE_APPLICATION_ENTITY_TITLE, "HOSPITAL_AE")
+            .unwrap();
+        set.set_uid(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3.4.5")
+            .unwrap();
+    };
+    let has_misplaced = |set: &Dataset<'_>| {
+        set.iter()
+            .any(|element| matches!(element.tag.group, 0x0000 | 0x0002))
+    };
+    let each: Vec<Vec<ProfileOption>> = std::iter::once(Vec::new())
+        .chain(Options::ALL.iter().map(|option| vec![option]))
+        .collect();
+    for options in &each {
+        let mut set = instance(uids::CT_IMAGE_STORAGE);
+        misplaced(&mut set);
+        let mut item = Dataset::new();
+        misplaced(&mut item);
+        let mut inner = Dataset::new();
+        misplaced(&mut inner);
+        item.set_sequence(tags::REFERENCED_SERIES_SEQUENCE, vec![inner])
+            .unwrap();
+        set.set_sequence(tags::REFERENCED_SERIES_SEQUENCE, vec![item])
+            .unwrap();
+        run(&mut set, options);
+        assert!(!has_misplaced(&set), "{options:?}");
+        let item = &items(&set, tags::REFERENCED_SERIES_SEQUENCE)[0];
+        assert!(!has_misplaced(item), "{options:?}");
+        assert!(
+            !has_misplaced(&items(item, tags::REFERENCED_SERIES_SEQUENCE)[0]),
+            "{options:?}"
+        );
+    }
+}
+
+// Covers: REQ-DEID-0002
+#[test]
 fn the_illegal_groups_are_removed_at_every_depth_under_every_option() {
     // PS3.5 §7.1, §7.8.1: 0001, 0003, 0005, 0007 and FFFF are not private groups, and no row
     // of PS3.15 Table E.1-1 lists them; nothing of them may survive, Retain Safe Private or not.
