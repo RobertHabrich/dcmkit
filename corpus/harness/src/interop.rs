@@ -307,25 +307,31 @@ impl Tools {
                 |dcmdump| beside_dcmdump(dcmdump, "dcmftest"),
             )
         });
-        let python = std::env::var("PYTHON").map_err(|_| ()).or_else(|()| {
-            ["python3", "python"]
-                .into_iter()
-                .find(|python| {
-                    Command::new(python)
-                        .arg("--version")
-                        .output()
-                        .is_ok_and(|output| output.status.success())
-                })
-                .map(str::to_owned)
-                .ok_or_else(|| "no Python: set PYTHON".to_owned())
-        });
         Self {
             dcmdump: absolute_program(&dcmdump_var.unwrap_or_else(|| "dcmdump".to_owned())),
             dcmftest: absolute_program(&dcmftest),
-            python: python.map(|python| absolute_program(&python)),
+            python: python(),
             script: absolute(&root.join("corpus").join("harness").join("interop.py")),
         }
     }
+}
+
+/// The Python to run: `$PYTHON`, else the first of `python3` and `python` that runs, made
+/// absolute if it names a path; or why there is none.
+pub fn python() -> Result<String, String> {
+    let python = std::env::var("PYTHON").map_err(|_| ()).or_else(|()| {
+        ["python3", "python"]
+            .into_iter()
+            .find(|python| {
+                Command::new(python)
+                    .arg("--version")
+                    .output()
+                    .is_ok_and(|output| output.status.success())
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| "no Python: set PYTHON".to_owned())
+    });
+    python.map(|python| absolute_program(&python))
 }
 
 /// `path` made absolute against the current directory, as it is if that fails.

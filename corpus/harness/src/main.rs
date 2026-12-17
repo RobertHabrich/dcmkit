@@ -47,6 +47,12 @@
 //! FILTER selects the files whose id contains it, or that list it among their features. `--only`
 //! limits the run to the checks it names (`CHECKS`).
 //!
+//! - `net [--require-peers] [FILTER]` — C-ECHO between the `dcmkit` binary's `echo` and `listen`
+//!   and DCMTK (`echoscu`, `storescp`, `dcmrecv`) and pynetdicom (`net_peer.py`), in both
+//!   directions: success, a rejected association and an abort, each process with a timeout, the
+//!   logs of each case kept under `$NET_INTEROP_DIR` (else `target/net-interop`; see `net`). It
+//!   needs no corpus file. A peer that is not installed is skipped, and the run says so; with
+//!   `--require-peers` that fails the run. FILTER selects the cases whose name contains it.
 //! - `test --dir PATH` (or `--local`, for `$DCMKIT_LOCAL_CORPUS`) and `scan --dir PATH` run the
 //!   same checks on a local collection of files outside the repository (`local`), by hand only;
 //!   `review --dir PATH --select GLOB --note TEXT` finishes the review of the drafts the glob
@@ -68,6 +74,7 @@ mod json_parity;
 mod json_trip;
 mod local;
 mod manifest;
+mod net;
 mod parity;
 mod raw_dump;
 mod recover;
@@ -80,7 +87,8 @@ use manifest::{
     Class, DumpExpect, Entry, JsonExpect, Manifest, ParseExpect, ReadMode, RoundTripExpect,
 };
 
-const USAGE: &str = "usage: cargo xtask corpus <fetch [FILTER] | test [--parity] [--interop] \
+const USAGE: &str = "usage: cargo xtask corpus <fetch [FILTER] | net [--require-peers] [FILTER] | \
+    test [--parity] [--interop] \
     [--dciodvfy] [--report] [--only CHECKS] [FILTER] | test (--dir PATH | --local) [--parity] \
     [--dciodvfy] [--report] [--readable] [--unreviewed] [--groups | --groups-all] [--only CHECKS] [--jobs N] [FILTER] | \
     scan (--dir PATH | --local) [--only CHECKS] [--jobs N] | review (--dir PATH | --local) \
@@ -160,7 +168,7 @@ impl Cli {
                     });
                 }
                 "--parity" | "--interop" | "--dciodvfy" | "--report" | "--local" | "--readable"
-                | "--unreviewed" | "--groups" | "--groups-all" | "--force" => {
+                | "--unreviewed" | "--groups" | "--groups-all" | "--force" | "--require-peers" => {
                     cli.flags.insert(arg.clone());
                 }
                 other if other.starts_with("--") => return Err(format!("unknown option {other}")),
@@ -272,6 +280,29 @@ fn main() -> ExitCode {
         }
     };
     let root = workspace_root();
+    if cli.command.as_deref() == Some("net") {
+        if let Some(option) = cli.given.iter().find(|option| *option != "--require-peers") {
+            eprintln!("net takes no {option}\n{USAGE}");
+            return ExitCode::FAILURE;
+        }
+        let setup = net::Setup {
+            dcmkit: raw_dump::program(),
+            dir: interop::absolute(
+                &std::env::var_os("NET_INTEROP_DIR")
+                    .map_or_else(|| root.join("target").join("net-interop"), PathBuf::from),
+            ),
+        };
+        return net::run(
+            &root,
+            &setup,
+            cli.flag("--require-peers"),
+            cli.filter.as_deref(),
+        );
+    }
+    if cli.flag("--require-peers") {
+        eprintln!("--require-peers is for net\n{USAGE}");
+        return ExitCode::FAILURE;
+    }
     let options = TestOptions {
         parity: cli.flag("--parity"),
         report: cli.flag("--report"),
@@ -1402,6 +1433,8 @@ mod tests {
             !public.is_local(),
             "the variable alone does not make a run local"
         );
+        let net = Cli::parse(&args(&["net", "--require-peers", "dcmtk"])).expect("parses");
+        assert!(net.flag("--require-peers") && net.filter.as_deref() == Some("dcmtk"));
         for bad in [
             &["test", "--dir"][..],
             &["test", "--jobs", "0"],
