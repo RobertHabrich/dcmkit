@@ -64,6 +64,16 @@ DICOM standard edition: 2026e.
   and `Reassembler` gives both back from the PDUs received, the data set in pieces as they come. A
   sequence the standard forbids, such as fragments of two messages interleaved, is a typed error
   that names the reason of the abort (#557).
+- **net:** associations over tokio in `dcmkit::net::association`, as requestor
+  (`Association::request` on any connection, `Association::connect` over TCP) and as acceptor
+  (`Incoming::receive`, then `accept`, `reject` or `answer` with an `Acceptor`, or
+  `Association::accept` in one call). Messages are sent with `send` and received with `receive`,
+  whose data sets are streamed one PDU at a time in both directions, never held whole; `receive`
+  can be cancelled without loss. `release` resolves a release collision, `abort` ends at once, and
+  a peer's release is answered for the application. Every step goes through the state machine of
+  PS3.8 Table 9-10. `AssociationOptions` bound what a peer can cost: the ARTIM timer, an idle
+  timeout, the connect timeout, and the lengths of what is received; an association that
+  announces no Maximum Length is refused. It needs the feature `tokio`, on by default (#558).
 - **net:** `AssociationRequest::accepted_contexts` also refuses an acceptance that answers what
   was not offered: an Asynchronous Operations Window larger than the one offered, a SOP Class
   Extended Negotiation for a SOP Class without one, or a user identity server response that was
