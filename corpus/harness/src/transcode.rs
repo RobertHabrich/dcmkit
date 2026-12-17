@@ -15,8 +15,11 @@
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{ByteOrder, Length, TransferSyntax, implicit_vr, uses_long_length_form};
+use dcmkit_object::dicomdir::{Directory, DirectoryCode};
 use dcmkit_object::{DataElement, Dataset, DicomFile, Value};
-use dcmkit_parser::{Token, TokenReader, TranscodeError, WriteOptions, read_file, transcode};
+use dcmkit_parser::{
+    Token, TokenReader, TranscodeError, WriteError, WriteOptions, read_file, transcode,
+};
 
 use crate::interop::Sink;
 use crate::roundtrip;
@@ -37,8 +40,13 @@ pub struct Findings {
     /// The trips through Implicit VR that kept tags, order and value bytes, changed nothing the
     /// requirement does not allow, and were byte-identical on the second trip.
     pub through_implicit: usize,
-    /// The trips refused, as they must be for a Media Storage Directory.
+    /// The trips refused, as they must be for a Media Storage Directory to any syntax but
+    /// Explicit VR Little Endian (PS3.10 §8.6).
     pub refused: usize,
+    /// Media Storage Directories in another syntax converted to Explicit VR Little Endian, the
+    /// one trip there is for them: their record offsets written anew, their directory read back
+    /// with the same diagnostics but for the transfer syntax's.
+    pub directories_converted: usize,
     /// The data-set Group Lengths that were wrong and come back corrected: where, and how.
     pub corrected_group_lengths: Vec<String>,
     /// What did not hold.
@@ -49,8 +57,8 @@ impl Findings {
     /// One line, for reports.
     pub fn describe(&self) -> String {
         let mut line = format!(
-            "{} identical, {} through implicit, {} refused",
-            self.identical, self.through_implicit, self.refused
+            "{} identical, {} through implicit, {} refused, {} directories converted",
+            self.identical, self.through_implicit, self.refused, self.directories_converted
         );
         if !self.corrected_group_lengths.is_empty() {
             line.push_str(", group lengths corrected: ");
@@ -72,6 +80,15 @@ pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Option
         return None;
     }
     let mut findings = Findings::default();
+    if is_directory(file) && source != TransferSyntax::ExplicitVrLittleEndian {
+        // A Media Storage Directory is written in Explicit VR Little Endian only (PS3.10 §8.6):
+        // not even to its own syntax, so the one trip is there.
+        match directory_to_explicit(file, sink) {
+            Ok(()) => findings.directories_converted += 1,
+            Err(why) => findings.problems.push(why),
+        }
+        return Some(findings);
+    }
     let options = WriteOptions::pass_through();
     let baseline = match transcode(file, source, options) {
         Ok(baseline) => {
@@ -112,6 +129,40 @@ pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Option
     Some(findings)
 }
 
+/// Converts `file`, a Media Storage Directory in another syntax, to Explicit VR Little Endian,
+/// which writes its record offsets anew: its directory must read back with the diagnostics it had,
+/// but for the transfer syntax's. There is no way back.
+fn directory_to_explicit(file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Result<(), String> {
+    let target = TransferSyntax::ExplicitVrLittleEndian;
+    let there = transcode(file, target, WriteOptions::pass_through())
+        .map_err(|e| format!("to {}: {e}", name(target)))?;
+    sink.keep(|| format!("transcode to {}", name(target)), &there);
+    let read_there = read_file(&there).map_err(|e| format!("reading there: {e}"))?;
+    if read_there.meta.transfer_syntax() != Some(target) {
+        return Err("(0002,0010) does not name the target".to_owned());
+    }
+    right_group_lengths(target, &there).map_err(|why| format!("there: {why}"))?;
+    let codes = |directory: &Directory<'_, '_>| -> Vec<DirectoryCode> {
+        directory
+            .diagnostics()
+            .iter()
+            .map(|d| d.code)
+            .filter(|&code| code != DirectoryCode::NotExplicitVrLittleEndian)
+            .collect()
+    };
+    // A deflated source's records were read in the inflated stream, which may run past the end
+    // of the file.
+    let before = codes(&Directory::new(file, u64::MAX, None));
+    let len = u64::try_from(there.len()).unwrap_or(u64::MAX);
+    let after = codes(&Directory::new(&read_there, len, None));
+    if before != after {
+        return Err(format!(
+            "there: the directory reads back with {after:?}, not {before:?}"
+        ));
+    }
+    Ok(())
+}
+
 /// The trip from `source` to `target` and back.
 fn trip(
     file: &DicomFile<'_>,
@@ -124,8 +175,9 @@ fn trip(
     let options = WriteOptions::pass_through();
     let (from, to) = (name(source), name(target));
     let directory = is_directory(file);
-    let there = match (transcode(file, target, options), directory) {
-        (Err(TranscodeError::MediaStorageDirectory), true) => {
+    let refused = directory && target != TransferSyntax::ExplicitVrLittleEndian;
+    let there = match (transcode(file, target, options), refused) {
+        (Err(TranscodeError::Write(WriteError::DirectoryTransferSyntax { .. })), true) => {
             findings.refused += 1;
             return Ok(());
         }
@@ -139,7 +191,6 @@ fn trip(
         return Err("(0002,0010) does not name the target".to_owned());
     }
     right_group_lengths(target, &there).map_err(|why| format!("there: {why}"))?;
-
     let drops_vrs = source.is_explicit_vr() && !target.is_explicit_vr();
     let vrs = if drops_vrs {
         Vrs::LostToImplicit
@@ -188,8 +239,8 @@ fn trip(
     }
 }
 
-/// Whether `file` is what `transcode` must not change the syntax of: its data set holds a Directory
-/// Record Sequence, or its File Meta Information names the SOP Class.
+/// Whether `file` is what `transcode` converts to Explicit VR Little Endian only: its data set
+/// holds a Directory Record Sequence, or its File Meta Information names the SOP Class.
 fn is_directory(file: &DicomFile<'_>) -> bool {
     let class = file
         .meta
@@ -685,6 +736,35 @@ mod tests {
         let found = run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax");
         assert_eq!(found.problems, Vec::<String>::new());
         assert_eq!(found.refused, 3);
+    }
+
+    #[test]
+    fn a_directory_in_another_syntax_is_converted_to_explicit_vr_little_endian_only() {
+        let mut meta = Dataset::new();
+        for (tag, uid) in [
+            (tags::MEDIA_STORAGE_SOP_CLASS_UID, &b"1.2.3\0"[..]),
+            (tags::MEDIA_STORAGE_SOP_INSTANCE_UID, &b"1.2.3.4\0"[..]),
+            (
+                tags::TRANSFER_SYNTAX_UID,
+                TransferSyntax::ImplicitVrLittleEndian.uid().as_bytes(),
+            ),
+        ] {
+            meta.insert(DataElement::bytes(tag, Vr::Ui, uid.to_vec()));
+        }
+        let set = set_of(vec![DataElement::sequence(
+            tags::DIRECTORY_RECORD_SEQUENCE,
+            vec![],
+        )]);
+        let mut bytes = vec![0; 128];
+        bytes.extend_from_slice(b"DICM");
+        let read = DicomFile::new(FileMeta::new(meta), set);
+        assert_eq!(
+            read.meta.transfer_syntax(),
+            Some(TransferSyntax::ImplicitVrLittleEndian)
+        );
+        let found = run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax");
+        assert_eq!(found.problems, Vec::<String>::new());
+        assert_eq!((found.directories_converted, found.refused), (1, 0));
     }
 
     #[test]

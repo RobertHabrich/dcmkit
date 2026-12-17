@@ -2,12 +2,11 @@
 //! (PS3.5 §7.3, §6.2.2, Annex A.1–A.3, A.5).
 
 use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{TransferSyntax, implicit_vr};
 use dcmkit_object::{Dataset, DicomFile, Value};
 
 use crate::error::WriteError;
-use crate::writer::{Transcoding, WriteOptions, sop_uid, write_file_with};
+use crate::writer::{Transcoding, WriteOptions, check_directory_syntax, write_file_with};
 
 /// Why [`transcode`] refused a file. All of these but [`Write`](Self::Write) are found before
 /// anything is encoded, as are a value left unread and a missing SOP UID; a value too long or of
@@ -36,17 +35,6 @@ pub enum TranscodeError {
         tag: Tag,
     },
 
-    /// The file is a Media Storage Directory, and the transfer syntax would change: its data set
-    /// holds a Directory Record Sequence (0004,1220), or (0002,0002) in its File Meta Information
-    /// names the Media Storage Directory Storage SOP Class, as it still does when a recovering read
-    /// has lost the sequence and kept the root offsets. Its offsets are byte offsets (PS3.3 Annex
-    /// F), which a change of encoding makes stale.
-    #[error(
-        "a Media Storage Directory cannot change transfer syntax: its record offsets are \
-         byte offsets"
-    )]
-    MediaStorageDirectory,
-
     /// A sequence under `tag` would have to be written in an Implicit VR frame, where the
     /// dictionary gives `tag` a VR that holds no items, so a reader could not read it back
     /// (PS3.5 §7.1.3, §7.5).
@@ -59,7 +47,8 @@ pub enum TranscodeError {
     },
 
     /// What [`write_file`](crate::write_file) refuses: a value left unread, a missing SOP UID, a
-    /// value too long for a 16-bit explicit length.
+    /// value too long for a 16-bit explicit length, a Media Storage Directory in a transfer syntax
+    /// other than Explicit VR Little Endian or with an offset that names no record.
     #[error(transparent)]
     Write(#[from] WriteError),
 }
@@ -97,6 +86,13 @@ pub enum TranscodeError {
 /// A UN stays UN, its bytes unswapped, its items Implicit VR Little Endian in any target. `to` the
 /// source's own syntax goes the same way, so it recomputes Group Lengths too.
 ///
+/// # A Media Storage Directory
+/// A DICOMDIR is in Explicit VR Little Endian (PS3.10 §8.6), so that is the only target a file is
+/// converted to whose data set holds a Directory Record Sequence (0004,1220), or whose File Meta
+/// Information names the Media Storage Directory Storage SOP Class. Its record offsets are written
+/// anew, as [`write_file`](crate::write_file) writes them: each names the record it named in the
+/// source, at the position the record now has.
+///
 /// # What a round trip keeps
 /// With [`WriteOptions::pass_through`], for a conformant file that writes back byte for byte
 /// ([`write_file`](crate::write_file), REQ-PARSE-0009), converting from A to B and back to A
@@ -114,9 +110,16 @@ pub enum TranscodeError {
 /// - [`TranscodeError::EncapsulatedTransferSyntax`] if the source or `to` is encapsulated, and
 ///   [`TranscodeError::EncapsulatedPixelData`] for fragments at any depth under an uncompressed
 ///   source: decompressing is not done here.
-/// - [`TranscodeError::MediaStorageDirectory`] for a data set holding a Directory Record Sequence
-///   (0004,1220), or a File Meta Information naming the Media Storage Directory Storage SOP Class,
-///   when `to` differs from the source.
+/// - [`WriteError::DirectoryTransferSyntax`], in [`TranscodeError::Write`], before anything is
+///   encoded, for a Media Storage Directory and a `to` other than Explicit VR Little Endian; and
+///   [`WriteError::DirectoryOffset`] for one of its offsets the writer cannot carry into the file,
+///   as for [`write_file`](crate::write_file). Before anything is encoded:
+///   [`NotOneUl`](crate::DirectoryOffsetProblem::NotOneUl), not one 4-byte UL value;
+///   [`NamesNoRecord`](crate::DirectoryOffsetProblem::NamesNoRecord), no record was read where it
+///   points; [`NamesSeveralRecords`](crate::DirectoryOffsetProblem::NamesSeveralRecords), copies
+///   of one record read all say they were read there. After encoding:
+///   [`BeyondFourGib`](crate::DirectoryOffsetProblem::BeyondFourGib), the record it names is
+///   written past what a 4-byte offset can hold.
 /// - [`TranscodeError::SequenceUnderValueTag`] for a sequence that Implicit VR could not carry.
 /// - [`TranscodeError::Write`] for the rest. A value left unread is
 ///   [`WriteError::DeferredValue`]: call
@@ -170,9 +173,7 @@ pub fn transcode(
     if let Some(tag) = first_with_fragments(&file.dataset) {
         return Err(TranscodeError::EncapsulatedPixelData { tag });
     }
-    if to != from && is_media_storage_directory(file) {
-        return Err(TranscodeError::MediaStorageDirectory);
-    }
+    check_directory_syntax(file, to)?;
     if let Some((tag, vr)) = first_unreadable_sequence(&file.dataset, !to.is_explicit_vr()) {
         return Err(TranscodeError::SequenceUnderValueTag { tag, vr: vr.code() });
     }
@@ -182,13 +183,6 @@ pub fn transcode(
         options,
         Some(Transcoding::new(from)),
     )?)
-}
-
-/// Whether `file` is a Media Storage Directory, by its data set or by its File Meta Information.
-fn is_media_storage_directory(file: &DicomFile<'_>) -> bool {
-    file.dataset.get(tags::DIRECTORY_RECORD_SEQUENCE).is_some()
-        || sop_uid(file.meta.elements(), tags::MEDIA_STORAGE_SOP_CLASS_UID)
-            == Some(uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes())
 }
 
 /// The tag of the first element of `dataset`, in depth-first order, that holds fragments, read or

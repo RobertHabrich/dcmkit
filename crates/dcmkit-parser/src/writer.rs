@@ -10,6 +10,7 @@ use dcmkit_encoding::{
 };
 use dcmkit_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
 
+use crate::dicomdir::{Holder, Links, Placement, is_media_storage_directory, offset_value};
 use crate::error::WriteError;
 use crate::implementation::Implementation;
 use crate::{META_TRANSFER_SYNTAX, PREAMBLE_LEN};
@@ -185,13 +186,41 @@ pub enum IdentityPolicy {
 /// (0002,0010), `transfer_syntax`. Whatever `file.meta` holds for these is replaced. The
 /// implementation identity (0002,0012)/(0002,0013) is decided by `options.identity`. The other
 /// group-0002 elements of `file.meta` — the optional Source Application Entity Title and the
-/// like — are carried over as they are.
+/// like — are carried over as they are. The File Preamble is zeros unless `options.preamble`
+/// preserves the input's.
+///
+/// # A Media Storage Directory
+/// A DICOMDIR — a data set holding a Directory Record Sequence (0004,1220), or a `file.meta`
+/// naming the Media Storage Directory Storage SOP Class — is written in Explicit VR Little Endian
+/// only (PS3.10 §8.6). Its records are linked by byte offsets, positions in the file counted from
+/// the first byte of the File Preamble (PS3.3 §F.3.2.2, Table F.3-3), which any change of length
+/// before a record moves, the File Meta Information's included. So the writer writes each offset
+/// anew: (0004,1200) and (0004,1202) of the data set, (0004,1400) and (0004,1420) of each record.
+/// A non-zero offset names the record that was read at that position
+/// ([`Dataset::item_offset`]), and is written as the position of that record's Item tag in the
+/// output; zero stays zero. Each is a 4-byte UL value, so writing it moves nothing else: a file
+/// read and written back unchanged with [`WriteOptions::pass_through`] keeps its bytes, and a
+/// link that pointed at the wrong record still points at that record.
+///
+/// The positions an offset is matched against are those the records were read at, so the records
+/// must all come from one read: a record taken from another file keeps that file's position,
+/// which an offset of this one names only by accident.
 ///
 /// # Errors
 /// - [`WriteError::MissingSopClassUid`] / [`WriteError::MissingSopInstanceUid`] if neither the
 ///   data set nor `file.meta` has the UID.
-///
-/// The File Preamble is zeros unless `options.preamble` preserves the input's.
+/// - [`WriteError::DirectoryTransferSyntax`] for a Media Storage Directory and a
+///   `transfer_syntax` other than Explicit VR Little Endian, before anything is encoded.
+/// - [`WriteError::DirectoryOffset`] for an offset of a Media Storage Directory the writer cannot
+///   carry into the file, with its [`DirectoryOffsetProblem`](crate::DirectoryOffsetProblem).
+///   Before anything is encoded: [`NotOneUl`](crate::DirectoryOffsetProblem::NotOneUl), not one
+///   4-byte UL value; [`NamesNoRecord`](crate::DirectoryOffsetProblem::NamesNoRecord), no record
+///   was read where it points — broken in the input, or the record replaced by one built in
+///   memory, which has no position; and
+///   [`NamesSeveralRecords`](crate::DirectoryOffsetProblem::NamesSeveralRecords), copies of one
+///   record read, made in memory, all say they were read there. After encoding:
+///   [`BeyondFourGib`](crate::DirectoryOffsetProblem::BeyondFourGib), the record it names is
+///   written past what a 4-byte offset can hold.
 /// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects.
 /// - [`WriteError::DeferredValue`] if a value of the data set or `file.meta`, at any depth, was
 ///   left unread, before anything is encoded: nothing is silently dropped.
@@ -215,6 +244,12 @@ pub(crate) fn write_file_with(
     transcoding: Option<Transcoding>,
 ) -> Result<Vec<u8>, WriteError> {
     check_writable(file)?;
+    let directory = check_directory_syntax(file, transfer_syntax)?;
+    let links = if directory {
+        Some(Links::resolve(&file.dataset)?)
+    } else {
+        None
+    };
     // A Media Storage Directory (DICOMDIR) has no SOP Common Module, so its data set names no
     // SOP Instance (PS3.3 Annex F): the File Meta Information is where its UIDs live.
     let meta = file.meta.elements();
@@ -309,12 +344,60 @@ pub(crate) fn write_file_with(
     };
     if transfer_syntax.is_deflated() {
         let mut dataset = Vec::new();
-        encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset)?;
+        encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset, None)?;
         append_deflated(&dataset, options.deflate_level, &mut out);
     } else {
-        encode_elements(&file.dataset, transfer_syntax, encoder, &mut out)?;
+        append_dataset(&file.dataset, transfer_syntax, encoder, links, &mut out)?;
     }
     Ok(out)
+}
+
+/// Appends `dataset` to `out`, the file so far, in `transfer_syntax`, which is not deflated; with
+/// `links`, those of a Media Storage Directory, written anew.
+fn append_dataset(
+    dataset: &Dataset<'_>,
+    transfer_syntax: TransferSyntax,
+    encoder: Encoder,
+    links: Option<Links>,
+    out: &mut Vec<u8>,
+) -> Result<(), WriteError> {
+    let Some(links) = links else {
+        return Ok(encode_elements(
+            dataset,
+            transfer_syntax,
+            encoder,
+            out,
+            None,
+        )?);
+    };
+    // Encoded straight into the file, so the positions the encoder records are positions in the
+    // file, counted from the first byte of the File Preamble, as the offsets are (PS3.3 Table
+    // F.3-3); a directory is never deflated.
+    let mut placement = Placement::default();
+    let marks = Marks {
+        placement: &mut placement,
+        holder: Holder::Root,
+    };
+    encode_elements(dataset, transfer_syntax, encoder, out, Some(marks))?;
+    links.patch(&placement, out)
+}
+
+/// Whether `file` is a Media Storage Directory (DICOMDIR), which is written in `transfer_syntax`
+/// only if that is Explicit VR Little Endian (PS3.10 §8.6).
+///
+/// # Errors
+/// [`WriteError::DirectoryTransferSyntax`] for a directory and another transfer syntax.
+pub(crate) fn check_directory_syntax(
+    file: &DicomFile<'_>,
+    transfer_syntax: TransferSyntax,
+) -> Result<bool, WriteError> {
+    let directory = is_media_storage_directory(file);
+    if directory && transfer_syntax != TransferSyntax::ExplicitVrLittleEndian {
+        return Err(WriteError::DirectoryTransferSyntax {
+            uid: transfer_syntax.uid(),
+        });
+    }
+    Ok(directory)
 }
 
 /// Appends to `out` the deflated data set of a Deflated Explicit VR Little Endian file: the raw
@@ -373,7 +456,10 @@ pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]
 ///
 /// This writes a bare data set: the Part-10 preamble and File Meta Information are the file
 /// writer's business, and a deflated transfer syntax names the encoding of the bytes produced
-/// here, which the file writer deflates (PS3.5 Annex A.5).
+/// here, which the file writer deflates (PS3.5 Annex A.5). So are the record offsets of a
+/// Media Storage Directory (DICOMDIR): they are positions in the file (PS3.3 Table F.3-3), which
+/// a bare data set cannot know, and are written here as they are; [`write_file`] writes them
+/// anew.
 ///
 /// # Errors
 /// Anything [`encode_element`] rejects — a value too long for its length field, or an odd-length
@@ -399,7 +485,7 @@ pub fn encode_dataset(
         options,
         transcoding: None,
     };
-    encode_elements(dataset, transfer_syntax, encoder, out)
+    encode_elements(dataset, transfer_syntax, encoder, out, None)
 }
 
 /// The mark of `dataset`, or else of the first item in it, in depth-first order, that was read in
@@ -549,12 +635,22 @@ const fn length_bytes(length: u32, order: ByteOrder) -> [u8; LENGTH_FIELD] {
     }
 }
 
-/// Encodes the elements of `dataset`, none of whose values was left unread.
+/// What the encoder records of a Media Storage Directory while it encodes the elements of a
+/// `holder` that has offsets: the top-level data set, or one of its directory records.
+struct Marks<'p> {
+    placement: &'p mut Placement,
+    holder: Holder,
+}
+
+/// Encodes the elements of `dataset`, none of whose values was left unread. With `marks`, it
+/// records where the offsets `dataset` holds have their value, and, for the top-level data set,
+/// where each item of its Directory Record Sequence goes.
 fn encode_elements(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
     encoder: Encoder,
     out: &mut Vec<u8>,
+    mut marks: Option<Marks<'_>>,
 ) -> Result<(), EncodeError> {
     let encoder = encoder.entering(dataset);
     let mut open_group: Option<GroupLength> = None;
@@ -571,6 +667,17 @@ fn encode_elements(
                     transfer_syntax,
                     out,
                 )?;
+                // A 4-byte value ends the element, in any transfer syntax.
+                if let Some(marks) = &mut marks
+                    && marks.holder.has_offset(element.tag)
+                    && offset_value(element).is_some()
+                {
+                    let value_at = out.len() - LENGTH_FIELD;
+                    marks
+                        .placement
+                        .values
+                        .insert((marks.holder, element.tag), value_at);
+                }
                 // A 4-byte value is a Group Length to fill in if its VR is UL or UN, or if the frame
                 // is Implicit VR, where the VR is gone and a reader takes it as UL. Any other stays
                 // as it is. A UN's value is little endian under Explicit VR Big Endian too (PS3.5
@@ -598,6 +705,13 @@ fn encode_elements(
                 transfer_syntax,
                 encoder,
                 out,
+                marks
+                    .as_mut()
+                    .filter(|marks| {
+                        marks.holder == Holder::Root
+                            && element.tag == tags::DIRECTORY_RECORD_SEQUENCE
+                    })
+                    .map(|marks| &mut *marks.placement),
             )?,
             Value::Encapsulated(data) => {
                 encode_encapsulated(element.tag, element.vr, data, transfer_syntax, out)?;
@@ -634,6 +748,9 @@ fn form(read: Option<SequenceLength>, options: EncodeOptions) -> SequenceLength 
 /// The items of a UN sequence are its frame: a reader decodes its Sequence Delimitation Item in
 /// Implicit VR Little Endian too, whatever the outer transfer syntax, and only the UN's own header
 /// is in that one.
+///
+/// With `records`, the sequence is a Directory Record Sequence, and where each item and each
+/// offset it holds go is recorded there.
 #[allow(
     clippy::too_many_arguments,
     reason = "the recursion's state, passed down unchanged"
@@ -646,6 +763,7 @@ fn encode_sequence(
     transfer_syntax: TransferSyntax,
     encoder: Encoder,
     out: &mut Vec<u8>,
+    mut records: Option<&mut Placement>,
 ) -> Result<(), EncodeError> {
     let options = encoder.options;
     let (item_syntax, length_form) = match vr {
@@ -669,13 +787,25 @@ fn encode_sequence(
         ReadLengths::Keep => item.item_length().unwrap_or(item_default),
         ReadLengths::Ignore => item_default,
     };
+    // The item's Item tag is the first thing written for it.
+    let mut encode_items = |out: &mut Vec<u8>| -> Result<(), EncodeError> {
+        for (index, item) in items.iter().enumerate() {
+            let marks = records.as_deref_mut().map(|placement| {
+                placement.records.push(out.len());
+                Marks {
+                    placement,
+                    holder: Holder::Record(index),
+                }
+            });
+            encode_item(item, item_syntax, encoder, item_form(item), out, marks)?;
+        }
+        Ok(())
+    };
 
     match length_form {
         SequenceLength::Undefined => {
             encode_element_header(&undefined(tag, vr), transfer_syntax, out)?;
-            for item in items {
-                encode_item(item, item_syntax, encoder, item_form(item), out)?;
-            }
+            encode_items(out)?;
             encode_header(&Header::SequenceDelimiter, item_syntax, out)?;
         }
         SequenceLength::Defined => {
@@ -684,34 +814,34 @@ fn encode_sequence(
             // is encoded, rather than encoding the items into a buffer of their own.
             encode_element_header(&defined(tag, vr, 0), transfer_syntax, out)?;
             let content = backpatch_from(out, transfer_syntax);
-            for item in items {
-                encode_item(item, item_syntax, encoder, item_form(item), out)?;
-            }
+            encode_items(out)?;
             content.finish(vr, out)?;
         }
     }
     Ok(())
 }
 
-/// Encodes one sequence item and the nested data set it holds (PS3.5 §7.5.1).
+/// Encodes one sequence item and the nested data set it holds (PS3.5 §7.5.1), recording in
+/// `marks` where the offsets of a directory record go.
 fn encode_item(
     item: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
     encoder: Encoder,
     length_form: SequenceLength,
     out: &mut Vec<u8>,
+    marks: Option<Marks<'_>>,
 ) -> Result<(), EncodeError> {
     match length_form {
         SequenceLength::Undefined => {
             encode_header(&Header::Item(Length::Undefined), transfer_syntax, out)?;
-            encode_elements(item, transfer_syntax, encoder, out)?;
+            encode_elements(item, transfer_syntax, encoder, out, marks)?;
             encode_header(&Header::ItemDelimiter, transfer_syntax, out)?;
         }
         SequenceLength::Defined => {
             // An item header is tag plus a 4-byte length in every transfer syntax (Table 7.5-3).
             encode_header(&Header::Item(Length::Defined(0)), transfer_syntax, out)?;
             let content = backpatch_from(out, transfer_syntax);
-            encode_elements(item, transfer_syntax, encoder, out)?;
+            encode_elements(item, transfer_syntax, encoder, out, marks)?;
             // An item is not an element, so no VR names its limit; SQ names the field it shares.
             content.finish(Vr::Sq, out)?;
         }

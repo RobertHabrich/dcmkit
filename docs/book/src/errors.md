@@ -97,8 +97,11 @@ UID (`WriteError::MissingSopClassUid`, `MissingSopInstanceUid`), a file read in 
 [recovering read](reading.md#the-recovering-read) that stopped or one that
 [stopped before a tag](reading.md#reading-the-headers-only) (`PartlyRead`: `file.clear_unread()`
 first, if what was read is what is meant), a value left unread by a
-[deferred read](reading.md#reading-the-headers-only) (`DeferredValue`: load it first), and a
-value the encoder cannot encode, such as one too long for its length field (`Encode`).
+[deferred read](reading.md#reading-the-headers-only) (`DeferredValue`: load it first), a
+DICOMDIR in any transfer syntax but Explicit VR Little Endian (`DirectoryTransferSyntax`) or with
+a record offset that names no directory record read (`DirectoryOffset`, see
+[A DICOMDIR's directory](reading.md#a-dicomdirs-directory)), and a value the encoder cannot
+encode, such as one too long for its length field (`Encode`).
 `transcode` adds what it will not convert, and `edit_file` names the edit it cannot apply
 (`EditError::NotFound`, `VrMismatch`, `Conflicting`, …); either way the result is the error
 alone, never a partial file.
