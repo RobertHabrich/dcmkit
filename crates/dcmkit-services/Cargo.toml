@@ -1,0 +1,27 @@
+[package]
+name = "dcmkit-services"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "DICOM service classes (PS3.4) over the associations of dcmkit-net: the Verification Service Class, C-ECHO as SCU and as SCP on its server."
+
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+# The associations the services run on, and the server their providers plug into.
+dcmkit-net = { path = "../dcmkit-net", version = "0.0.0", features = ["tokio"] }
+# The identity an association announces.
+dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+thiserror = "2"
+# `select!`, which waits for a message and for the shutdown at once.
+tokio = { version = "1", features = ["macros"] }
+
+[dev-dependencies]
+# The tests and examples: a runtime, sockets, in-memory connections, and timers.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[lints]
+workspace = true

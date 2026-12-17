@@ -49,7 +49,7 @@ const FLOOR_VARIABLE: &str = "COVERAGE_MIN_LINES:";
 /// The crates whose API docs are published (`.github/workflows/pages.yml`): the `dcmkit` facade
 /// and the crates it re-exports, documented together so that the links between them resolve.
 /// ci.yml and pages.yml name the same crates.
-const API_CRATES: [&str; 10] = [
+const API_CRATES: [&str; 11] = [
     "dcmkit",
     "dcmkit-core",
     "dcmkit-dictionary",
@@ -60,6 +60,7 @@ const API_CRATES: [&str; 10] = [
     "dcmkit-validate",
     "dcmkit-deid",
     "dcmkit-net",
+    "dcmkit-services",
 ];
 
 pub fn run(root: &Path) -> ExitCode {
