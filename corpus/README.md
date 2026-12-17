@@ -535,7 +535,11 @@ in the `harness` profile, as `test` does.
   `pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt`.
 - **Skips:** a peer that is not there (a DCMTK tool that does not start, a Python that does not
   import pynetdicom) has its cases skipped, and the run says which and why. With
-  `--require-peers` a missing peer fails the run instead.
+  `--require-peers` a missing peer fails the run instead. `cargo xtask check` runs `corpus net`
+  when it finds one peer at least, and names a missing one among its skipped steps.
+- **CI** runs it with `--require-peers` in every run of the `corpus` job
+  (`.github/workflows/ci.yml`), after the corpus run, and uploads the logs as the
+  `net-interop-logs` artifact when that step fails, which a hang does after 10 minutes.
 
 ## `dcmkit dump` parity: normalization rules
 

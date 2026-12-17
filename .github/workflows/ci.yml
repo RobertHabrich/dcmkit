@@ -19,7 +19,8 @@
 #     coverage grows. One job, not a test job and a coverage job running the same tests (#109).
 #   - `corpus` reads the conformance corpus and compares our `dcmkit dump` with DCMTK's dcmdump,
 #     and our DICOM JSON with its dcm2json (#124). It also has DCMTK and pydicom read every file
-#     the corpus run writes (`--interop`, #43).
+#     the corpus run writes (`--interop`, #43), and runs C-ECHO between `dcmkit echo`/`dcmkit
+#     listen` and DCMTK and pynetdicom, in both directions (`cargo xtask corpus net`, #5).
 #   - Windows, macOS and ARM64 Linux run the tests in cross.yml, on the same triggers.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 #   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
@@ -101,6 +102,8 @@ jobs:
   # cached by manifest hash; DCMTK is the official OFFIS build the parity expectations were
   # calibrated against, pinned by SHA-256 and cached by it.
   # DCMTK and pydicom also read every file the run writes (`--interop`, corpus/README.md).
+  # `dcmkit echo` and `dcmkit listen` exchange C-ECHO with DCMTK's echoscu, storescp and dcmrecv
+  # and with pynetdicom, in the same venv as pydicom (`corpus net`, corpus/README.md, #5).
   corpus:
     name: corpus
     runs-on: ubuntu-latest
@@ -167,7 +170,7 @@ jobs:
         with:
           path: ~/.cache/pip
           key: pip-interop-${{ hashFiles('corpus/interop-requirements.txt') }}
-      - name: Install pydicom (pinned by hash)
+      - name: Install pydicom and pynetdicom (pinned by hash)
         run: |
           python3 -m venv "$RUNNER_TEMP/interop-venv"
           "$RUNNER_TEMP/interop-venv/bin/python" -m pip install --require-hashes --only-binary :all: \
@@ -177,6 +180,27 @@ jobs:
       # --parity compares `dcmkit dump`'s listing with dcmdump's, text as stored, and decoded
       # with `dcmdump +U8`, and its DICOM JSON with dcm2json's (corpus/README.md).
       - run: cargo xtask corpus test --parity --interop
+      # C-ECHO in both directions, with a rejection and an abort, against DCMTK and pynetdicom,
+      # each side its own process under a timeout. Needs no corpus file, so it runs whatever the
+      # corpus run did. --require-peers: a peer that is missing fails it here, where a local run
+      # skips it.
+      # Its own timeout, well over its usual seconds: a hang fails this step, not the job, so the
+      # logs are still uploaded.
+      - name: Network interop (C-ECHO with DCMTK and pynetdicom)
+        id: net
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          NET_INTEROP_DIR: ${{ runner.temp }}/net-interop
+        run: cargo xtask corpus net --require-peers
+      # Both sides' output of every case, and what ran, to see why one failed.
+      - name: Keep the network interop's logs
+        if: ${{ failure() && steps.net.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: net-interop-logs
+          path: ${{ runner.temp }}/net-interop
+          if-no-files-found: ignore
 
   test:
     name: test (ubuntu, with coverage)

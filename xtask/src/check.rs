@@ -15,6 +15,13 @@
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
+//! - C-ECHO between `dcmkit echo` and `dcmkit listen` and other toolkits (`cargo xtask corpus
+//!   net`, which needs no corpus file) needs DCMTK's `echoscu`, `storescp` and `dcmrecv`
+//!   (`DCMTK_ECHOSCU`, `DCMTK_STORESCP` and `DCMTK_DCMRECV`, else beside `DCMTK_DCMDUMP`, else
+//!   on the PATH), or a Python that
+//!   imports pynetdicom (as for pydicom, `corpus/interop-requirements.txt`); it runs with the
+//!   peers found, the cases of a missing one skipped and named. CI runs it with both, in the
+//!   corpus job, where a missing peer fails it (`--require-peers`);
 //! - comparing the validator's value-format and enumerated-value findings with dicom3tools'
 //!   dciodvfy (`--dciodvfy`) needs it in `DCIODVFY` or on the PATH; CI runs it in
 //!   `dciodvfy.yml`, weekly and on changes to what it compares, this gate whenever it is there;
@@ -197,6 +204,25 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     } else {
         gate.skip("the conformance corpus: needs its cache (`cargo xtask corpus fetch`)");
     }
+
+    let net_dcmtk = machine.has(Need::NetDcmtk);
+    let net_pynetdicom = machine.has(Need::NetPynetdicom);
+    if net_dcmtk || net_pynetdicom {
+        gate.step(machine, "network interop", Task::Corpus(vec!["net".into()]))?;
+    }
+    if !net_dcmtk {
+        gate.skip(
+            "C-ECHO with DCMTK (`corpus net`): needs its echoscu, storescp and dcmrecv \
+             (DCMTK_ECHOSCU, DCMTK_STORESCP and DCMTK_DCMRECV, else beside DCMTK_DCMDUMP, else \
+             on the PATH)",
+        );
+    }
+    if !net_pynetdicom {
+        gate.skip(
+            "C-ECHO with pynetdicom (`corpus net`): needs a Python that imports pynetdicom \
+             (PYTHON, else python3 or python; corpus/interop-requirements.txt)",
+        );
+    }
     Ok(())
 }
 
@@ -241,6 +267,11 @@ enum Need {
     Interop,
     /// dicom3tools' `dciodvfy`, named in `DCIODVFY` or on the PATH.
     Dciodvfy,
+    /// DCMTK's `echoscu`, `storescp` and `dcmrecv`: named in `DCMTK_ECHOSCU`, `DCMTK_STORESCP`
+    /// and `DCMTK_DCMRECV`, beside `dcmdump`, or on the PATH.
+    NetDcmtk,
+    /// A Python that imports pynetdicom.
+    NetPynetdicom,
 }
 
 /// The machine the gate runs on: what it does for a step, and what it has.
@@ -281,8 +312,14 @@ impl Machine for Local<'_> {
             Need::LlvmCov => runs(&cargo_program(), &["llvm-cov", "--version"]),
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some() && has_dcm2json(),
-            Need::Interop => has_dcmftest() && has_pydicom(),
+            Need::Interop => has_dcmftest() && imports("pydicom"),
             Need::Dciodvfy => has_dciodvfy(),
+            Need::NetDcmtk => {
+                has_net_tool("DCMTK_ECHOSCU", "echoscu")
+                    && has_net_tool("DCMTK_STORESCP", "storescp")
+                    && has_net_tool("DCMTK_DCMRECV", "dcmrecv")
+            }
+            Need::NetPynetdicom => imports("pynetdicom"),
         }
     }
 }
@@ -328,10 +365,24 @@ fn beside_dcmdump(tool: &str) -> Option<PathBuf> {
     })
 }
 
-/// Whether the Python the corpus harness picks imports pydicom, isolated (`-I`) as the harness
+/// Whether the DCMTK `tool` of `corpus net` runs, where the harness looks for it: `variable`,
+/// else beside `DCMTK_DCMDUMP`, else on the PATH.
+fn has_net_tool(variable: &str, tool: &str) -> bool {
+    let program = std::env::var_os(variable)
+        .map(PathBuf::from)
+        .or_else(|| beside_dcmdump(tool))
+        .unwrap_or_else(|| PathBuf::from(tool));
+    Command::new(program)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+/// Whether the Python the corpus harness picks imports `module`, isolated (`-I`) as the harness
 /// runs it: `PYTHON`, else the first of `python3` and `python` that runs.
-fn has_pydicom() -> bool {
-    let import = ["-I", "-c", "import pydicom"];
+fn imports(module: &str) -> bool {
+    let statement = format!("import {module}");
+    let import = ["-I", "-c", statement.as_str()];
     match std::env::var("PYTHON") {
         Ok(python) => runs(&python, &import),
         Err(_) => ["python3", "python"]
@@ -568,6 +619,8 @@ mod tests {
             Need::Dcmtk,
             Need::Interop,
             Need::Dciodvfy,
+            Need::NetDcmtk,
+            Need::NetPynetdicom,
         ];
         let mut machine = Fake::with(&all);
         let mut gate = Gate::default();
@@ -591,6 +644,7 @@ mod tests {
                 "--interop".into(),
                 "--dciodvfy".into(),
             ]),
+            Task::Corpus(vec!["net".into()]),
         ]);
         assert_eq!(machine.ran, expected);
         assert_eq!(gate.passed, expected.len());
@@ -611,7 +665,7 @@ mod tests {
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
         ]);
         assert_eq!(machine.ran, expected);
-        assert_eq!(gate.skipped.len(), 4, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 6, "{:?}", gate.skipped);
         assert!(
             gate.skipped.iter().all(|s| s.contains("needs")),
             "{:?}",
@@ -635,14 +689,14 @@ mod tests {
         steps(&root, &mut machine, &mut gate).expect("every step passes");
         let parity = Task::Corpus(vec!["test".into(), "--parity".into()]);
         assert_eq!(machine.ran.last(), Some(&parity));
-        assert_eq!(gate.skipped.len(), 5, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 7, "{:?}", gate.skipped);
         assert!(
             gate.skipped.iter().any(|s| s.contains("pydicom")),
             "{:?}",
             gate.skipped
         );
         assert!(
-            gate.skipped.last().is_some_and(|s| s.contains("DCIODVFY")),
+            gate.skipped.iter().any(|s| s.contains("DCIODVFY")),
             "{:?}",
             gate.skipped
         );
@@ -669,6 +723,36 @@ mod tests {
             "{:?}",
             gate.skipped
         );
+    }
+
+    /// The network interop runs with either peer, needs no corpus cache, and names the peer it
+    /// lacks.
+    #[test]
+    fn runs_the_network_interop_with_the_peers_it_finds() {
+        let root = crate::repo_root();
+        let net = Task::Corpus(vec!["net".into()]);
+        for (has, missing) in [
+            (Need::NetDcmtk, "pynetdicom"),
+            (Need::NetPynetdicom, "echoscu"),
+        ] {
+            let mut machine = Fake::with(&[has]);
+            let mut gate = Gate::default();
+            steps(&root, &mut machine, &mut gate).expect("every step passes");
+            assert_eq!(machine.ran.last(), Some(&net));
+            let skipped: Vec<_> = gate
+                .skipped
+                .iter()
+                .filter(|s| s.contains("corpus net"))
+                .collect();
+            assert!(
+                skipped.len() == 1 && skipped[0].contains(missing),
+                "{:?}",
+                gate.skipped
+            );
+        }
+        let mut machine = Fake::with(&[]);
+        steps(&root, &mut machine, &mut Gate::default()).expect("every step passes");
+        assert!(!machine.ran.contains(&net), "{:?}", machine.ran);
     }
 
     /// The gate stops at the first failing step, and fails.
