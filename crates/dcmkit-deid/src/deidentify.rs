@@ -11,7 +11,7 @@ use dcmkit_object::{
     DataElement, Dataset, DicomFile, FileMeta, SetError, SpecificCharacterSet, Value, split_values,
     trim_padding,
 };
-use dcmkit_parser::{EditError, TagPath};
+use dcmkit_parser::{EditError, IllegalReason, TagPath};
 
 use crate::dates::{shift_date, shift_date_time};
 use crate::iod_types::{Requirement, Scope};
@@ -109,8 +109,12 @@ pub enum DeidError {
 /// files. Every element of group 0004, which belongs in a DICOMDIR only, is removed, at the top
 /// level and in every item (PS3.15 §E.1.1: "All Data Elements with a Group Number of 0004").
 /// So is every element of the groups 0001, 0003, 0005, 0007 and FFFF, which are neither private
-/// nor standard and shall not be used (PS3.5 §7.1, PS3.5 §7.8.1; [`Tag::is_illegal_group`]): no
-/// row of Table E.1-1 lists them, and no option keeps them, Retain Safe Private included.
+/// nor standard and shall not be used (PS3.5 §7.1, PS3.5 §7.8.1; [`Tag::is_illegal_group`]), and
+/// every element of group 0002 or of the command group 0000 found in the data set, which belong
+/// in the File Meta Information (PS3.10 §7.1) and in a DIMSE command (PS3.5 §7.1, §7.5.1), never
+/// in a stored data set ([`IllegalReason`]): no row of Table E.1-1 vouches for what they hold, and
+/// no option keeps them, Retain Safe Private included. The File Meta Information is
+/// de-identified on its own ([`deidentify_file`](Self::deidentify_file)).
 /// Each other attribute, at the top level and in every item of every sequence, gets the action
 /// of its row of PS3.15 Table E.1-1 for the profile's options ([`rule_for`], [`Rule::action`]):
 /// - `X` removes it; `Z` empties it; `K` keeps it, and a kept sequence has its items
@@ -596,9 +600,11 @@ impl<M: Mapping> Run<'_, M> {
             } else if tag.group == DIRECTORY_GROUP {
                 // A DICOMDIR's alone, at any depth (PS3.15 §E.1.1).
                 dataset.remove(tag);
-            } else if tag.is_illegal_group() {
-                // Neither private nor standard, and not to be used (PS3.5 §7.1, §7.8.1): no row
-                // of Table E.1-1 vouches for what they hold.
+            } else if IllegalReason::of(tag).is_some() {
+                // Neither private nor standard, and not to be used (PS3.5 §7.1, §7.8.1); or the
+                // File Meta Information's or a DIMSE command's, out of place in a stored data set
+                // (PS3.10 §7.1; PS3.5 §7.1, §7.5.1): no row of Table E.1-1 vouches for what they
+                // hold.
                 dataset.remove(tag);
             } else {
                 self.public(dataset, tag, scope, dummied)?;

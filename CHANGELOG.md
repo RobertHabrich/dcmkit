@@ -70,6 +70,9 @@ DICOM standard edition: 2026e.
   stderr. `WriteOptions::pass_through()` keeps them, so that a file still writes back byte for
   byte; the Group Length (gggg,0000) of any other group is kept, and `encode_dataset` writes
   every element, as a DIMSE command set needs (#179, #479).
+- **deid:** `Deidentifier` removes the group 0002 and command group 0000 elements of a data set,
+  at every depth and under every option, as it removes the groups 0001, 0003, 0005, 0007 and
+  FFFF; through the edit, a Group Length left alone in such a group goes too (#179, #479).
 
 ### Added
 - **parser:** `WriteOptions::illegal_elements` and `with_illegal_elements` choose what becomes of
