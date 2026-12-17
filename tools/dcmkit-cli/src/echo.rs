@@ -52,13 +52,14 @@ use std::time::Duration;
 
 use dcmkit_core::Uid;
 use dcmkit_dictionary::uids;
-use dcmkit_net::association::{AssociateError, Association, AssociationError, AssociationOptions};
+use dcmkit_net::association::{
+    AssociateError, Association, AssociationError, AssociationOptions, Timer,
+};
 use dcmkit_net::dimse::{CEchoRsp, Status};
 use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ContextResult, Name, ProposedContext};
 use dcmkit_net::pdu::{Abort, AssociateRj};
 use dcmkit_parser::Implementation;
 use dcmkit_services::verification::{self, EchoError};
-use tokio::net::TcpStream;
 
 use crate::args;
 use crate::json::Object;
@@ -113,8 +114,7 @@ struct Args {
     port: u16,
     ae_title: AeTitle,
     called_ae: AeTitle,
-    connect_timeout: Duration,
-    /// The ARTIM and idle timeouts; the connect timeout is `connect_timeout`.
+    /// The connect, ARTIM and idle timeouts.
     options: AssociationOptions,
     format: Format,
 }
@@ -190,7 +190,6 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         port,
         ae_title,
         called_ae,
-        connect_timeout,
         options: options.with_connect_timeout(Some(connect_timeout)),
         format,
     })
@@ -435,39 +434,35 @@ async fn run(args: &Args) -> Report {
         Ok(contexts) => contexts,
         Err(message) => return Report::failure(Kind::Failed, message),
     };
-    // The connection is opened here, not by `Association::connect`, so that a connection that
-    // cannot be opened is told apart from one that fails afterwards.
-    let connect = TcpStream::connect((args.host.as_str(), args.port));
-    let stream = match tokio::time::timeout(args.connect_timeout, connect).await {
-        Err(_) => {
-            return Report::failure(
-                Kind::Timeout,
-                format!(
-                    "connect timeout: no connection to {} within {} s",
-                    peer(args),
-                    args.connect_timeout.as_secs_f64()
-                ),
-            );
-        }
-        Ok(Err(error)) => {
-            return Report::failure(
-                Kind::Refused,
-                format!("cannot connect to {}: {error}", peer(args)),
-            );
-        }
-        Ok(Ok(stream)) => stream,
-    };
-    // Each PDU goes out at once, as `Association::connect` has it. Without, it goes out a little
-    // later.
-    let _ = stream.set_nodelay(true);
     let request = AssociationRequest::new(
         args.called_ae,
         args.ae_title,
         Implementation::LIBRARY,
         contexts,
     );
-    let mut association = match Association::request(stream, request, &args.options).await {
+    let address = (args.host.as_str(), args.port);
+    let mut association = match Association::connect(address, request, &args.options).await {
         Ok(association) => association,
+        // The connection could not be opened: the messages name the peer.
+        Err(AssociateError::Connect(error)) => {
+            return Report::failure(
+                Kind::Refused,
+                format!("cannot connect to {}: {error}", peer(args)),
+            );
+        }
+        Err(AssociateError::Timeout(Timer::Connect)) => {
+            return Report::failure(
+                Kind::Timeout,
+                format!(
+                    "connect timeout: no connection to {} within {} s",
+                    peer(args),
+                    args.options
+                        .connect_timeout
+                        .unwrap_or(DEFAULT_CONNECT_TIMEOUT)
+                        .as_secs_f64()
+                ),
+            );
+        }
         Err(error) => return Report::not_established(&error),
     };
     let mut report = Report::new(Kind::Success);
@@ -671,7 +666,6 @@ mod tests {
         .unwrap_or_else(|(_, message)| panic!("{message}"));
         assert_eq!(args.ae_title.as_str(), "SCU");
         assert_eq!(args.called_ae.as_str(), "SCP");
-        assert_eq!(args.connect_timeout.as_millis(), 1500);
         assert_eq!(
             args.options.connect_timeout.map(|t| t.as_millis()),
             Some(1500)
@@ -703,7 +697,7 @@ mod tests {
             parse(&["localhost", "11112"]).unwrap_or_else(|(_, message)| panic!("{message}"));
         assert_eq!(args.ae_title.as_str(), "DCMKIT");
         assert_eq!(args.called_ae.as_str(), "ANY-SCP");
-        assert_eq!(args.connect_timeout.as_secs(), 30);
+        assert_eq!(args.options.connect_timeout.map(|t| t.as_secs()), Some(30));
         assert_eq!(args.options.artim_timeout.as_secs(), 30);
         assert_eq!(args.options.idle_timeout.map(|t| t.as_secs()), Some(60));
         assert_eq!(super::peer(&args), "localhost:11112");
