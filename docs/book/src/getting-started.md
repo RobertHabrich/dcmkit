@@ -20,7 +20,7 @@ crate re-exports each of them as a module, so one dependency gives all of them:
 | `dcmkit::iod` | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
 | `dcmkit::validate` | `dcmkit-validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
 | `dcmkit::deid` | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
-| `dcmkit::net` | `dcmkit-net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations, the Upper Layer state machine, the DIMSE-C command sets and their fragments, without any I/O; with the facade's feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`) |
+| `dcmkit::net` | `dcmkit-net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations, the Upper Layer state machine, the DIMSE-C command sets and their fragments, without any I/O; with the facade's feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
 
 The crates are not published on crates.io yet; depend on `dcmkit` from the repository:
 
