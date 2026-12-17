@@ -318,16 +318,18 @@ impl Association<TcpStream> {
     ///
     /// # Errors
     ///
-    /// [`AssociateError::Timeout`] with [`Timer::Connect`] if the connection is not open in time,
-    /// [`AssociateError::Connect`] if it cannot be opened (refused, unreachable, a name that does
-    /// not resolve), or Nagle's algorithm cannot be turned off on it: nothing has been sent then.
-    /// Otherwise as [`request`](Self::request), whose [`AssociateError::Io`] is a failure of the
-    /// connection once open.
+    /// [`AssociateError::Fragment`], before a connection is opened, if the options leave no room
+    /// for a fragment. [`AssociateError::Timeout`] with [`Timer::Connect`] if the connection is
+    /// not open in time, [`AssociateError::Connect`] if it cannot be opened (refused,
+    /// unreachable, a name that does not resolve), or Nagle's algorithm cannot be turned off on
+    /// it: nothing has been sent then. Otherwise as [`request`](Self::request), whose
+    /// [`AssociateError::Io`] is a failure of the connection once open.
     pub async fn connect(
         address: impl ToSocketAddrs,
         request: AssociationRequest,
         options: &AssociationOptions,
     ) -> Result<Self, AssociateError> {
+        check_options(options)?;
         let connect = TcpStream::connect(address);
         let stream = match options.connect_timeout {
             Some(timeout) => tokio::time::timeout(timeout, connect)
