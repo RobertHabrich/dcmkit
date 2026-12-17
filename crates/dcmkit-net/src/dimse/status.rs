@@ -4,7 +4,7 @@ use std::fmt;
 
 use dcmkit_core::Tag;
 
-use super::Text;
+use crate::text::Text;
 
 /// The status of a response (PS3.7 Annex C): the exact 16-bit code, whatever it is.
 ///
