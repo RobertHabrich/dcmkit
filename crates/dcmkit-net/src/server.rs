@@ -124,6 +124,13 @@
 //! completed. Dropping its future instead closes every connection at once, without an A-ABORT
 //! PDU.
 //!
+//! # Testing a handler
+//!
+//! A handler can serve an association over any connection, not only the server's: over one of
+//! `tokio::io::duplex`, for example, with a [`Connection`] made by [`Connection::new`] and a
+//! [`Shutdown`] by [`Shutdown::channel`], whose [`ShutdownTrigger`] requests it, or by
+//! [`Shutdown::never`].
+//!
 //! # Panics
 //!
 //! A handler that panics ends its own association only: the server catches the panic, aborts
@@ -243,6 +250,23 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// A connection with this number and peer, as a server would give it: for the tests of a
+    /// [`Handler`], which can serve an association over any connection, such as one of
+    /// `tokio::io::duplex`, without a server.
+    ///
+    /// ```
+    /// use std::net::{Ipv4Addr, SocketAddr};
+    ///
+    /// use dcmkit_net::server::Connection;
+    ///
+    /// let connection = Connection::new(1, SocketAddr::from((Ipv4Addr::LOCALHOST, 104)));
+    /// assert_eq!(connection.id, 1);
+    /// ```
+    #[must_use]
+    pub const fn new(id: u64, peer: SocketAddr) -> Self {
+        Self { id, peer }
+    }
+
     const fn rejected(self, reason: RejectReason) -> ServerEvent {
         ServerEvent::Rejected {
             connection: self.id,
@@ -270,25 +294,83 @@ impl Connection {
 
 /// Whether the server is shutting down, as a [`Handler`] is told.
 ///
-/// It can be cloned, and kept as long as the handler likes.
+/// It can be cloned, and kept as long as the handler likes. A server gives one to each handler;
+/// [`channel`](Self::channel) and [`never`](Self::never) make one without a server, for the tests
+/// of a handler.
 #[derive(Debug, Clone)]
 pub struct Shutdown {
-    requested: watch::Receiver<bool>,
+    /// The signal, or `None` for one that is never requested.
+    requested: Option<watch::Receiver<bool>>,
 }
 
 impl Shutdown {
+    /// A shutdown, and the trigger that requests it: for the tests of a [`Handler`], without a
+    /// server. Dropping the trigger requests the shutdown too, as a server that is gone does.
+    ///
+    /// ```
+    /// use dcmkit_net::server::Shutdown;
+    ///
+    /// let (trigger, shutdown) = Shutdown::channel();
+    /// assert!(!shutdown.is_requested());
+    /// trigger.trigger();
+    /// assert!(shutdown.is_requested());
+    /// ```
+    #[must_use]
+    pub fn channel() -> (ShutdownTrigger, Self) {
+        let (sender, receiver) = watch::channel(false);
+        (
+            ShutdownTrigger { sender },
+            Self {
+                requested: Some(receiver),
+            },
+        )
+    }
+
+    /// A shutdown that is never requested: [`requested`](Self::requested) waits for ever.
+    #[must_use]
+    pub const fn never() -> Self {
+        Self { requested: None }
+    }
+
     /// Whether the shutdown has been requested.
     #[must_use]
     pub fn is_requested(&self) -> bool {
-        *self.requested.borrow()
+        self.requested
+            .as_ref()
+            .is_some_and(|requested| *requested.borrow())
     }
 
     /// Waits until the shutdown is requested, or the server is gone. It is cancel-safe: in
     /// `tokio::select!` beside [`Association::receive`], for example.
     pub async fn requested(&self) {
-        let mut requested = self.requested.clone();
+        let Some(requested) = &self.requested else {
+            return std::future::pending().await;
+        };
+        let mut requested = requested.clone();
         // An error says that the server is gone, which is as good as a shutdown.
         let _ = requested.wait_for(|requested| *requested).await;
+    }
+}
+
+/// What requests the [`Shutdown`] it was made with by [`Shutdown::channel`]: for the tests of a
+/// [`Handler`], without a server.
+#[derive(Debug)]
+pub struct ShutdownTrigger {
+    sender: watch::Sender<bool>,
+}
+
+impl ShutdownTrigger {
+    /// Requests the shutdown. Requesting it again changes nothing.
+    pub fn trigger(&self) {
+        self.sender.send_replace(true);
+    }
+}
+
+impl Drop for ShutdownTrigger {
+    /// Requests the shutdown: a trigger that is gone can request it no more, as a server that is
+    /// gone cannot.
+    fn drop(&mut self) {
+        self.trigger();
     }
 }
 
@@ -306,7 +388,7 @@ impl Signal {
 
     fn subscribe(&self) -> Shutdown {
         Shutdown {
-            requested: self.sender.subscribe(),
+            requested: Some(self.sender.subscribe()),
         }
     }
 
@@ -819,5 +901,56 @@ mod tests {
         // Too many open files, as the operating system says it.
         let too_many = if cfg!(windows) { 10024 } else { 24 };
         assert!(pauses_after(&io::Error::from_raw_os_error(too_many)));
+    }
+
+    #[test]
+    fn a_connection_is_made_as_given() {
+        let peer = SocketAddr::from(([192, 0, 2, 1], 11112));
+        let connection = Connection::new(7, peer);
+        assert_eq!((connection.id, connection.peer), (7, peer));
+    }
+
+    /// Whether `shutdown` says that it is requested, within a while of the paused clock.
+    async fn requested_soon(shutdown: &Shutdown) -> bool {
+        tokio::time::timeout(Duration::from_hours(1), shutdown.requested())
+            .await
+            .is_ok()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_trigger_requests_its_shutdown_and_every_clone() {
+        let (trigger, shutdown) = Shutdown::channel();
+        let clone = shutdown.clone();
+        assert!(!shutdown.is_requested());
+        assert!(!requested_soon(&shutdown).await);
+        trigger.trigger();
+        trigger.trigger();
+        for shutdown in [&shutdown, &clone, &shutdown.clone()] {
+            assert!(shutdown.is_requested());
+            assert!(requested_soon(shutdown).await);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_trigger_dropped_requests_its_shutdown() {
+        let (trigger, shutdown) = Shutdown::channel();
+        let waiting = tokio::spawn({
+            let shutdown = shutdown.clone();
+            async move { requested_soon(&shutdown).await }
+        });
+        tokio::task::yield_now().await;
+        drop(trigger);
+        assert!(shutdown.is_requested());
+        assert!(requested_soon(&shutdown).await);
+        assert!(waiting.await.expect("the task ends"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shutdown_that_never_comes_is_never_requested() {
+        let shutdown = Shutdown::never();
+        assert!(!shutdown.is_requested());
+        // There is no sender whose drop could pass for a request.
+        assert!(!requested_soon(&shutdown).await);
+        assert!(!requested_soon(&shutdown.clone()).await);
     }
 }
