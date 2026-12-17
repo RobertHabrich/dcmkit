@@ -91,6 +91,21 @@ DICOM standard edition: 2026e.
   announces no Maximum Length is refused. In `dcmkit-net` the feature `tokio` is on by default;
   the facade has it off by default, so that an application that only reads and writes files does
   not depend on tokio (#558).
+- **net:** a server of associations over TCP in `dcmkit::net::server` (feature `tokio`):
+  `Server::bind` (or `Server::from_listener`), then `serve` with a `Handler`, which answers each
+  request and serves each accepted association in a task of its own, until a shutdown future
+  completes. The handler is given the `Connection` (its number and the peer's address).
+  `ServerOptions` bound what peers can cost: at most `max_associations` at once (32); a connection
+  beyond that is rejected as rejected-transient, local-limit-exceeded (PS3.8 §9.3.4), or closed
+  unread when as many wait for that; a connection without a request ends with the ARTIM timer; a
+  handler that does not answer within `negotiation_timeout` (30 s) has its request rejected as
+  temporary-congestion. The shutdown stops accepting, tells the handlers (`Shutdown`), rejects the
+  requests still to be answered, waits up to `shutdown_deadline` (10 s), then aborts what is left
+  and closes every connection without waiting for the peers: `serve` returns at most a little more
+  than `shutdown_deadline` after the shutdown future. The server releases an association when its
+  handler returns, and aborts it if the handler panics, without affecting the others.
+  `Handler::event` gets `ServerEvent`s for a log: opened, rejected, ended and why, and failed
+  connections (#559).
 - **net:** `AssociationRequest::accepted_contexts` also refuses an acceptance that answers what
   was not offered: an Asynchronous Operations Window larger than the one offered, a SOP Class
   Extended Negotiation for a SOP Class without one, or a user identity server response that was

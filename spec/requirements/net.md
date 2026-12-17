@@ -31,7 +31,7 @@
 - statement: The library shall fragment command sets and data sets into Presentation Data Values that respect the peer's negotiated Maximum Length, setting the command/data and last-fragment bits of the Message Control Header, and shall reassemble received PDVs into complete messages. Fragments of different messages shall not be interleaved: the library shall never send them so, and shall abort an association on which it receives them so, as a protocol error.
 
 ## REQ-NET-0006 — Asynchronous association handling
-- status: accepted
+- status: implemented
 - milestone: 0.4
 - reference: PS3.8 §7 (service model); design constraint
 - statement: Associations shall be driven asynchronously on tokio so that an SCP can serve many concurrent associations and an SCU can hold several associations open, with cancellation on shutdown and per-association timeouts, and without blocking a runtime worker on network I/O.

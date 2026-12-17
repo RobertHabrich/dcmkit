@@ -1,0 +1,823 @@
+//! A server of associations over TCP: many at once, within limits, with a shutdown (PS3.8 §7,
+//! PS3.8 §9.2).
+//!
+//! Needs the feature `tokio`, which is on by default in `dcmkit-net`, and off by default in the
+//! `dcmkit` facade.
+//!
+//! A [`Server`] listens on an address and serves each association that a peer requests in a task
+//! of its own, with a [`Handler`]: the handler [answers](Handler::answer) the request, and
+//! [serves](Handler::serve) the association once it is accepted. The server owns the
+//! association: it releases it when the handler returns, and aborts it if the handler panics or a
+//! shutdown cannot wait for it any longer. What happens is told to [`Handler::event`], for a log.
+//!
+//! ```
+//! use dcmkit_core::Uid;
+//! use dcmkit_dictionary::uids;
+//! use dcmkit_net::association::{Association, AssociationOptions, Message, Received};
+//! use dcmkit_net::dimse::{CEchoRq, CEchoRsp, Command, Status};
+//! use dcmkit_net::negotiation::{Acceptor, Answer, AssociationRequest, ProposedContext};
+//! use dcmkit_net::server::{Connection, Handler, Server, ServerEvent, ServerOptions, Shutdown};
+//! use dcmkit_parser::Implementation;
+//! use tokio::io::{AsyncRead, AsyncWrite};
+//!
+//! /// Answers C-ECHO requests.
+//! struct Echo {
+//!     acceptor: Acceptor,
+//! }
+//!
+//! impl Handler for Echo {
+//!     async fn answer(&self, _: &Connection, request: &AssociationRequest) -> Answer {
+//!         self.acceptor.answer(request)
+//!     }
+//!
+//!     async fn serve<S>(
+//!         &self,
+//!         _: &Connection,
+//!         association: &mut Association<S>,
+//!         shutdown: &Shutdown,
+//!     ) where
+//!         S: AsyncRead + AsyncWrite + Unpin + Send,
+//!     {
+//!         while !shutdown.is_requested() {
+//!             let Ok(Received::Message(Message { context_id, command, .. })) =
+//!                 association.receive().await
+//!             else {
+//!                 return; // released, aborted, or failed
+//!             };
+//!             let Ok(Command::CEchoRq(echo)) = command else { continue };
+//!             let response = CEchoRsp::answering(&echo, Status::SUCCESS);
+//!             if association.send(context_id, &response.into(), None::<&[u8]>).await.is_err() {
+//!                 return;
+//!             }
+//!         }
+//!     }
+//!
+//!     fn event(&self, event: &ServerEvent) {
+//!         println!("{event:?}");
+//!     }
+//! }
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+//! let verification = Uid::new(uids::VERIFICATION)?;
+//! let implicit = Uid::new(uids::IMPLICIT_VR_LITTLE_ENDIAN)?;
+//! let identity = Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1")?;
+//! let acceptor = Acceptor::new(identity).with_abstract_syntax(verification, [implicit]);
+//!
+//! // Port 0: the operating system chooses one.
+//! let server = Server::bind("127.0.0.1:0", ServerOptions::new()).await?;
+//! let address = server.local_addr()?;
+//! let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+//! let serving = tokio::spawn(server.serve(Echo { acceptor }, async {
+//!     let _ = stopped.await;
+//! }));
+//!
+//! // A C-ECHO, as a requestor.
+//! let contexts = ProposedContext::numbered([(verification, [implicit])])?;
+//! let request = AssociationRequest::new("ECHO_SCP".parse()?, "ACME".parse()?, identity, contexts);
+//! let options = AssociationOptions::new();
+//! let mut association = Association::connect(address, request, &options).await?;
+//! let echo = CEchoRq::new(association.next_message_id(), verification);
+//! association.send(1, &echo.into(), None::<&[u8]>).await?;
+//! let Received::Message(message) = association.receive().await? else {
+//!     panic!("the response");
+//! };
+//! assert!(matches!(message.command, Ok(Command::CEchoRsp(_))));
+//! association.release().await?;
+//!
+//! // The shutdown: `serve` returns once every association has ended.
+//! let _ = stop.send(());
+//! serving.await?;
+//! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+//! # })?;
+//! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+//! ```
+//!
+//! # Limits
+//!
+//! [`ServerOptions`] bound what untrusted peers can cost the server: how many associations it
+//! holds at once, how long the handler may take to answer, and how long a shutdown waits. A
+//! connection beyond the limit is rejected as PS3.8 §9.3.4 says, not left hanging. Each
+//! association is bounded by its [`AssociationOptions`](crate::association::AssociationOptions):
+//! a connection that never sends a request ends when the ARTIM timer runs out (PS3.8 §9.1.5),
+//! and one that stops answering when the idle timeout does.
+//!
+//! # Shutdown
+//!
+//! [`Server::serve`] takes a future that says when to shut down: a signal handler such as
+//! `tokio::signal::ctrl_c`, a channel, or [`std::future::pending`] for never. When it completes,
+//! the server
+//!
+//! 1. stops accepting connections, and frees the port;
+//! 2. tells the handlers, through the [`Shutdown`] each of them is given;
+//! 3. rejects the requests still to be answered, as rejected-transient by the service-provider,
+//!    with the reason temporary-congestion (PS3.8 §9.3.4);
+//! 4. waits for the connections to end, at most until the
+//!    [`shutdown_deadline`](ServerOptions::shutdown_deadline), whatever they wait for: a
+//!    handler, a request still to come, a rejection or an acceptance to go out, the answer to a
+//!    release;
+//! 5. then stops what is still running: it aborts the associations, as the service-user (AA-1 of
+//!    PS3.8 Table 9-9), and closes every connection at once, without waiting for the peer to close
+//!    it, as AA-2 does when the ARTIM timer runs out. The A-ABORT PDU is given a tenth of a second
+//!    to go out, so that a peer that does not read cannot hold the server.
+//!
+//! So `serve` returns at most a little more than the deadline after the shutdown future has
+//! completed. Dropping its future instead closes every connection at once, without an A-ABORT
+//! PDU.
+//!
+//! # Panics
+//!
+//! A handler that panics ends its own association only: the server catches the panic, aborts
+//! the association, and goes on serving the others. That needs panics to unwind: built with
+//! `panic = "abort"`, a panic ends the process, and no server can keep the others apart.
+
+mod event;
+mod options;
+
+use std::collections::HashMap;
+use std::future::{Future, poll_fn};
+use std::io;
+use std::net::SocketAddr;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::{Pin, pin};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, ready};
+use std::time::Duration;
+
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpListener, TcpStream, ToSocketAddrs};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::task::{self, JoinSet};
+use tokio::time::Sleep;
+
+pub use event::{EndReason, RejectReason, ServerEvent};
+pub use options::ServerOptions;
+
+use crate::association::{Association, Ending, Incoming};
+use crate::negotiation::{Answer, AssociationRequest};
+use crate::pdu::{
+    AssociateRj, PresentationRejectReason, RejectResult, RejectSource, UserRejectReason,
+};
+
+/// What a [`Server`] does with the associations peers request: answers them, and serves them.
+///
+/// The methods are `async fn`s in an implementation, whose futures must be [`Send`]: each
+/// association is served in a task of its own, on any thread of the runtime.
+pub trait Handler: Send + Sync + 'static {
+    /// The answer to `request`, a request of the peer on `connection`: to accept it, usually with
+    /// an [`Acceptor`](crate::negotiation::Acceptor)'s
+    /// [`answer`](crate::negotiation::Acceptor::answer), or to reject it.
+    ///
+    /// It must answer within the
+    /// [`negotiation_timeout`](ServerOptions::negotiation_timeout), or the request is rejected.
+    /// It is stopped, and the request rejected, if the server shuts down in the meantime.
+    fn answer(
+        &self,
+        connection: &Connection,
+        request: &AssociationRequest,
+    ) -> impl Future<Output = Answer> + Send;
+
+    /// Serves `association`, which has just been accepted on `connection`, until it ends or the
+    /// handler is done with it.
+    ///
+    /// When it returns, the server releases the association if it is still open. A handler
+    /// should return soon once `shutdown` is [requested](Shutdown::requested): at the
+    /// [`shutdown_deadline`](ServerOptions::shutdown_deadline), the server stops it wherever it
+    /// waits, and aborts the association.
+    ///
+    /// It is generic over the connection `S`, so that the same handler can serve associations
+    /// over TCP and, later, over TLS.
+    fn serve<S>(
+        &self,
+        connection: &Connection,
+        association: &mut Association<S>,
+        shutdown: &Shutdown,
+    ) -> impl Future<Output = ()> + Send
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send;
+
+    /// Told what has happened on the server, for a log. It is called from the tasks of the
+    /// server, and should not block. By default it does nothing.
+    fn event(&self, event: &ServerEvent) {
+        let _ = event;
+    }
+}
+
+impl<H: Handler> Handler for Arc<H> {
+    fn answer(
+        &self,
+        connection: &Connection,
+        request: &AssociationRequest,
+    ) -> impl Future<Output = Answer> + Send {
+        H::answer(self, connection, request)
+    }
+
+    fn serve<S>(
+        &self,
+        connection: &Connection,
+        association: &mut Association<S>,
+        shutdown: &Shutdown,
+    ) -> impl Future<Output = ()> + Send
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send,
+    {
+        H::serve(self, connection, association, shutdown)
+    }
+
+    fn event(&self, event: &ServerEvent) {
+        H::event(self, event);
+    }
+}
+
+/// A connection the server has accepted, as a [`Handler`] is told.
+///
+/// The [`ServerEvent`]s about it carry the same number and address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Connection {
+    /// The number of the connection: 1, 2, 3 and so on, in the order the server accepts them.
+    /// It is `connection` in the events.
+    pub id: u64,
+    /// The peer's address.
+    pub peer: SocketAddr,
+}
+
+impl Connection {
+    const fn rejected(self, reason: RejectReason) -> ServerEvent {
+        ServerEvent::Rejected {
+            connection: self.id,
+            peer: self.peer,
+            reason,
+        }
+    }
+
+    const fn failed(self, error: crate::association::AssociateError) -> ServerEvent {
+        ServerEvent::ConnectionFailed {
+            connection: self.id,
+            peer: self.peer,
+            error,
+        }
+    }
+
+    const fn ended(self, reason: EndReason) -> ServerEvent {
+        ServerEvent::Ended {
+            connection: self.id,
+            peer: self.peer,
+            reason,
+        }
+    }
+}
+
+/// Whether the server is shutting down, as a [`Handler`] is told.
+///
+/// It can be cloned, and kept as long as the handler likes.
+#[derive(Debug, Clone)]
+pub struct Shutdown {
+    requested: watch::Receiver<bool>,
+}
+
+impl Shutdown {
+    /// Whether the shutdown has been requested.
+    #[must_use]
+    pub fn is_requested(&self) -> bool {
+        *self.requested.borrow()
+    }
+
+    /// Waits until the shutdown is requested, or the server is gone. It is cancel-safe: in
+    /// `tokio::select!` beside [`Association::receive`], for example.
+    pub async fn requested(&self) {
+        let mut requested = self.requested.clone();
+        // An error says that the server is gone, which is as good as a shutdown.
+        let _ = requested.wait_for(|requested| *requested).await;
+    }
+}
+
+/// A signal for [`Shutdown`]s, which the server keeps.
+struct Signal {
+    sender: watch::Sender<bool>,
+}
+
+impl Signal {
+    fn new() -> Self {
+        Self {
+            sender: watch::Sender::new(false),
+        }
+    }
+
+    fn subscribe(&self) -> Shutdown {
+        Shutdown {
+            requested: self.sender.subscribe(),
+        }
+    }
+
+    fn raise(&self) {
+        self.sender.send_replace(true);
+    }
+}
+
+/// A server of associations over TCP.
+///
+/// See the [module documentation](self).
+#[derive(Debug)]
+pub struct Server {
+    listener: TcpListener,
+    options: ServerOptions,
+}
+
+impl Server {
+    /// A server listening on `address`. Port 0 lets the operating system choose a port, which
+    /// [`local_addr`](Self::local_addr) tells.
+    ///
+    /// # Errors
+    ///
+    /// If the address cannot be bound.
+    pub async fn bind(address: impl ToSocketAddrs, options: ServerOptions) -> io::Result<Self> {
+        Ok(Self::from_listener(
+            TcpListener::bind(address).await?,
+            options,
+        ))
+    }
+
+    /// A server listening with `listener`, which the application has set up.
+    #[must_use]
+    pub const fn from_listener(listener: TcpListener, options: ServerOptions) -> Self {
+        Self { listener, options }
+    }
+
+    /// The address the server listens on.
+    ///
+    /// # Errors
+    ///
+    /// If the operating system cannot tell it.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    /// The options of the server.
+    #[must_use]
+    pub const fn options(&self) -> &ServerOptions {
+        &self.options
+    }
+
+    /// Serves the associations peers request, with `handler`, until `shutdown` completes; then
+    /// shuts down, and returns once every connection is done. See the [module
+    /// documentation](self#shutdown).
+    ///
+    /// It needs a tokio runtime with its time driver enabled, as `#[tokio::main]` has it.
+    pub async fn serve<H: Handler>(self, handler: H, shutdown: impl Future<Output = ()> + Send) {
+        let Self { listener, options } = self;
+        let slots = permits(options.max_associations);
+        let shared = Arc::new(Shared {
+            handler,
+            options,
+            shutdown: Signal::new(),
+            deadline: Signal::new(),
+        });
+        let mut tasks = Connections::new();
+        let mut shutdown = pin!(shutdown);
+        // The connections over the limit, which are read only to be rejected.
+        let rejecting = permits(options.max_associations);
+        let mut pause: Option<Pin<Box<Sleep>>> = None;
+        let mut count: u64 = 0;
+        loop {
+            let accepted = poll_fn(|cx| {
+                if shutdown.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(None);
+                }
+                // The tasks that are done, so that they are not kept.
+                let _ = tasks.poll_reap(&shared, cx);
+                if let Some(sleep) = pause.as_mut() {
+                    if sleep.as_mut().poll(cx).is_pending() {
+                        return Poll::Pending;
+                    }
+                    pause = None;
+                }
+                listener.poll_accept(cx).map(Some)
+            })
+            .await;
+            let (stream, peer) = match accepted {
+                None => break,
+                Some(Ok(accepted)) => accepted,
+                Some(Err(error)) => {
+                    let pauses = pauses_after(&error);
+                    shared.emit(&ServerEvent::AcceptFailed { error });
+                    if pauses {
+                        pause = Some(Box::pin(tokio::time::sleep(ACCEPT_PAUSE)));
+                    }
+                    continue;
+                }
+            };
+            count = count.saturating_add(1);
+            // Each PDU goes out at once. Nothing depends on it.
+            let _ = stream.set_nodelay(true);
+            let connection = Connection { id: count, peer };
+            if let Ok(permit) = Arc::clone(&slots).try_acquire_owned() {
+                let opened = Arc::new(AtomicBool::new(false));
+                let task = serve_connection(
+                    Arc::clone(&shared),
+                    stream,
+                    connection,
+                    Arc::clone(&opened),
+                    permit,
+                );
+                tasks.spawn(connection, opened, task);
+            } else if let Ok(permit) = Arc::clone(&rejecting).try_acquire_owned() {
+                let opened = Arc::new(AtomicBool::new(false));
+                let task = refuse_connection(Arc::clone(&shared), stream, connection, permit);
+                tasks.spawn(connection, opened, task);
+            } else {
+                drop(stream);
+                shared.emit(&connection.rejected(RejectReason::Overloaded));
+            }
+        }
+
+        // The shutdown.
+        drop(listener);
+        shared.shutdown.raise();
+        let mut deadline = pin!(tokio::time::sleep(shared.options.shutdown_deadline));
+        let all_done = poll_fn(|cx| {
+            if tasks.poll_reap(&shared, cx).is_ready() {
+                return Poll::Ready(true);
+            }
+            deadline.as_mut().poll(cx).map(|()| false)
+        })
+        .await;
+        if !all_done {
+            shared.deadline.raise();
+            poll_fn(|cx| tasks.poll_reap(&shared, cx)).await;
+        }
+    }
+}
+
+/// How long the server pauses after a connection could not be accepted for want of its own
+/// resources.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
+/// Whether the server pauses after `error` of an accept. Not after an error of the one
+/// connection, which its peer may cause at will: the next connection is accepted at once then.
+/// The others, such as too many open files, are of the server's resources, which tend to last a
+/// little.
+fn pauses_after(error: &io::Error) -> bool {
+    !matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::Interrupted
+    )
+}
+
+/// The tasks of the connections, each with the connection it serves.
+struct Connections {
+    tasks: JoinSet<()>,
+    running: HashMap<task::Id, Running>,
+}
+
+/// A connection whose task runs.
+struct Running {
+    connection: Connection,
+    /// Whether its association has been [opened](ServerEvent::Opened).
+    opened: Arc<AtomicBool>,
+}
+
+impl Connections {
+    fn new() -> Self {
+        Self {
+            tasks: JoinSet::new(),
+            running: HashMap::new(),
+        }
+    }
+
+    fn spawn(
+        &mut self,
+        connection: Connection,
+        opened: Arc<AtomicBool>,
+        task: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let id = self.tasks.spawn(task).id();
+        self.running.insert(id, Running { connection, opened });
+    }
+
+    /// Takes the tasks that are done; ready once none is left. A task that panicked outside the
+    /// handler's calls, which the server catches, has not told how its connection ended: that is
+    /// told here.
+    fn poll_reap<H: Handler>(&mut self, shared: &Shared<H>, cx: &mut Context<'_>) -> Poll<()> {
+        loop {
+            match ready!(self.tasks.poll_join_next_with_id(cx)) {
+                None => return Poll::Ready(()),
+                Some(Ok((id, ()))) => {
+                    self.running.remove(&id);
+                }
+                Some(Err(error)) => {
+                    let Some(running) = self.running.remove(&error.id()) else {
+                        continue;
+                    };
+                    if !error.is_panic() {
+                        continue;
+                    }
+                    shared.emit(&if running.opened.load(Ordering::Acquire) {
+                        running.connection.ended(EndReason::Panicked)
+                    } else {
+                        running.connection.rejected(RejectReason::Panicked)
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// A pool of `count` permits.
+fn permits(count: usize) -> Arc<Semaphore> {
+    Arc::new(Semaphore::new(count.min(Semaphore::MAX_PERMITS)))
+}
+
+/// What the tasks of a server share.
+struct Shared<H> {
+    handler: H,
+    options: ServerOptions,
+    /// Raised when the shutdown begins.
+    shutdown: Signal,
+    /// Raised at the shutdown deadline.
+    deadline: Signal,
+}
+
+impl<H: Handler> Shared<H> {
+    /// Tells the handler about `event`. A panic in there is the handler's own: it ends nothing.
+    fn emit(&self, event: &ServerEvent) {
+        let _ = catch_unwind(AssertUnwindSafe(|| self.handler.event(event)));
+    }
+}
+
+/// The rejection of the server: rejected-transient by the service-provider, in its Presentation
+/// related function (PS3.8 §9.3.4). It is sent once the request has been read, as the answer to
+/// it (AE-8 of PS3.8 Table 9-6), which is why a connection over the limit is read at all.
+const fn provider_rejection(reason: PresentationRejectReason) -> AssociateRj {
+    AssociateRj {
+        result: RejectResult::Transient,
+        source: RejectSource::ProviderPresentation(reason),
+    }
+}
+
+/// The rejection of a request whose handler panicked: rejected-transient by the service-user,
+/// with no reason given (PS3.8 §9.3.4).
+const PANIC_REJECTION: AssociateRj = AssociateRj {
+    result: RejectResult::Transient,
+    source: RejectSource::ServiceUser(UserRejectReason::NoReasonGiven),
+};
+
+/// How long the A-ABORT PDU of an association aborted at the shutdown deadline is given to go
+/// out, before the connection is closed all the same.
+const ABORT_GRACE: Duration = Duration::from_millis(100);
+
+impl<H: Handler> Shared<H> {
+    /// Runs `future` until the shutdown deadline: `None` if it was cut off there.
+    async fn until_deadline<F: Future>(&self, future: F) -> Option<F::Output> {
+        let deadline = self.deadline.subscribe();
+        match race(future, deadline.requested()).await {
+            Either::Left(output) => Some(output),
+            Either::Right(()) => None,
+        }
+    }
+}
+
+/// Waits on `stream` for a request, until the shutdown deadline. `None` if there is none, which
+/// has been told.
+async fn receive<H: Handler>(
+    shared: &Shared<H>,
+    stream: TcpStream,
+    connection: Connection,
+) -> Option<Incoming<TcpStream>> {
+    let received = shared
+        .until_deadline(Incoming::receive(stream, &shared.options.association))
+        .await;
+    match received {
+        Some(Ok(incoming)) => Some(incoming),
+        Some(Err(error)) => {
+            shared.emit(&connection.failed(error));
+            None
+        }
+        None => {
+            shared.emit(&connection.rejected(RejectReason::ShuttingDown));
+            None
+        }
+    }
+}
+
+/// Rejects `incoming` with `rejection`, and tells it with `reason`. At the shutdown deadline the
+/// connection is closed, whether the rejection is out or not.
+async fn reject<H: Handler>(
+    shared: &Shared<H>,
+    incoming: Incoming<TcpStream>,
+    connection: Connection,
+    rejection: AssociateRj,
+    reason: RejectReason,
+) {
+    shared.emit(
+        &match shared.until_deadline(incoming.reject(rejection)).await {
+            Some(Ok(())) | None => connection.rejected(reason),
+            Some(Err(error)) => connection.failed(error),
+        },
+    );
+}
+
+/// Rejects the request on a connection over the limit (PS3.8 §9.3.4).
+async fn refuse_connection<H: Handler>(
+    shared: Arc<Shared<H>>,
+    stream: TcpStream,
+    connection: Connection,
+    _permit: OwnedSemaphorePermit,
+) {
+    let Some(incoming) = receive(&shared, stream, connection).await else {
+        return;
+    };
+    let rejection = provider_rejection(PresentationRejectReason::LocalLimitExceeded);
+    let reason = RejectReason::LimitExceeded;
+    reject(&shared, incoming, connection, rejection, reason).await;
+}
+
+/// Serves the association a peer requests on `stream`: from the request to its end.
+async fn serve_connection<H: Handler>(
+    shared: Arc<Shared<H>>,
+    stream: TcpStream,
+    connection: Connection,
+    opened: Arc<AtomicBool>,
+    _permit: OwnedSemaphorePermit,
+) {
+    let Some(incoming) = receive(&shared, stream, connection).await else {
+        return;
+    };
+    let shutdown = shared.shutdown.subscribe();
+    let congestion = provider_rejection(PresentationRejectReason::TemporaryCongestion);
+    if shutdown.is_requested() {
+        let reason = RejectReason::ShuttingDown;
+        return reject(&shared, incoming, connection, congestion, reason).await;
+    }
+    // Sta3 has no timer (PS3.8 Table 9-10): the negotiation timeout bounds it.
+    let answer = race(
+        tokio::time::timeout(
+            shared.options.negotiation_timeout,
+            // Called in the async block, so that a panic of the call itself is caught too.
+            catching(async { shared.handler.answer(&connection, incoming.request()).await }),
+        ),
+        shutdown.requested(),
+    )
+    .await;
+    let accept = match answer {
+        Either::Left(Ok(Ok(Answer::Accept(accept)))) => accept,
+        Either::Left(Ok(Ok(Answer::Reject(rejection)))) => {
+            let reason = RejectReason::Handler(rejection);
+            return reject(&shared, incoming, connection, rejection, reason).await;
+        }
+        Either::Left(Ok(Err(Panicked))) => {
+            let reason = RejectReason::Panicked;
+            return reject(&shared, incoming, connection, PANIC_REJECTION, reason).await;
+        }
+        Either::Left(Err(_elapsed)) => {
+            let reason = RejectReason::NegotiationTimeout;
+            return reject(&shared, incoming, connection, congestion, reason).await;
+        }
+        Either::Right(()) => {
+            let reason = RejectReason::ShuttingDown;
+            return reject(&shared, incoming, connection, congestion, reason).await;
+        }
+    };
+    let request = incoming.request();
+    let (calling_ae_title, called_ae_title) = (request.calling_ae_title, request.called_ae_title);
+    // Boxed: the acceptance is a large future, one per association.
+    let accepting = Box::pin(incoming.accept(accept));
+    let mut association = match shared.until_deadline(accepting).await {
+        Some(Ok(association)) => association,
+        Some(Err(error)) => return shared.emit(&connection.failed(error)),
+        // The acceptance did not go out by the deadline: the connection is closed.
+        None => return shared.emit(&connection.rejected(RejectReason::ShuttingDown)),
+    };
+    opened.store(true, Ordering::Release);
+    shared.emit(&ServerEvent::Opened {
+        connection: connection.id,
+        peer: connection.peer,
+        calling_ae_title,
+        called_ae_title,
+    });
+    let reason = serve_association(&shared, &connection, &mut association, &shutdown).await;
+    shared.emit(&connection.ended(reason));
+}
+
+/// Has the handler serve `association`, and ends it: how it ended.
+async fn serve_association<H: Handler>(
+    shared: &Shared<H>,
+    connection: &Connection,
+    association: &mut Association<TcpStream>,
+    shutdown: &Shutdown,
+) -> EndReason {
+    let served = shared
+        .until_deadline(
+            // Called in the async block, so that a panic of the call itself is caught too.
+            catching(async {
+                shared
+                    .handler
+                    .serve(connection, association, shutdown)
+                    .await;
+            }),
+        )
+        .await;
+    match served {
+        Some(Ok(())) => {
+            if !association.is_over() {
+                // How it ends is kept as its ending, which says more than the error.
+                let released = shared.until_deadline(association.release_in_place()).await;
+                if released.is_none() {
+                    association.abort_at_once(ABORT_GRACE).await;
+                    return EndReason::ShutDown;
+                }
+            }
+            match association.take_ending() {
+                Some(Ending::ReleaseConfirmed) => EndReason::Released,
+                Some(Ending::Released) => EndReason::PeerReleased,
+                Some(Ending::Aborted(abort)) => EndReason::PeerAborted(abort),
+                Some(Ending::Failed(error)) => EndReason::Failed(error),
+                // Only the server aborts, and not here.
+                Some(Ending::Abandoned) | None => {
+                    EndReason::Failed(crate::association::AssociationError::Ended)
+                }
+            }
+        }
+        Some(Err(Panicked)) => {
+            // AA-1 of PS3.8 Table 9-9: the local application aborts.
+            if shared
+                .until_deadline(association.abort_in_place())
+                .await
+                .is_none()
+            {
+                association.abort_at_once(ABORT_GRACE).await;
+            }
+            EndReason::Panicked
+        }
+        None => {
+            association.abort_at_once(ABORT_GRACE).await;
+            EndReason::ShutDown
+        }
+    }
+}
+
+/// A panic caught in a future.
+#[derive(Debug)]
+struct Panicked;
+
+/// Polls `future` to its end, and catches a panic in it.
+async fn catching<F: Future>(future: F) -> Result<F::Output, Panicked> {
+    let mut future = pin!(future);
+    poll_fn(
+        |cx| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
+            Ok(Poll::Ready(output)) => Poll::Ready(Ok(output)),
+            Ok(Poll::Pending) => Poll::Pending,
+            Err(_) => Poll::Ready(Err(Panicked)),
+        },
+    )
+    .await
+}
+
+/// The output of [`race`].
+enum Either<A, B> {
+    Left(A),
+    Right(B),
+}
+
+/// Waits for whichever of `left` and `right` is done first, `left` if both are, and drops the
+/// other.
+async fn race<A: Future, B: Future>(left: A, right: B) -> Either<A::Output, B::Output> {
+    let mut left = pin!(left);
+    let mut right = pin!(right);
+    poll_fn(|cx| {
+        if let Poll::Ready(output) = left.as_mut().poll(cx) {
+            return Poll::Ready(Either::Left(output));
+        }
+        right.as_mut().poll(cx).map(Either::Right)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pauses_only_for_errors_of_the_server() {
+        use io::ErrorKind::{
+            ConnectionAborted, ConnectionRefused, ConnectionReset, Interrupted, Other, OutOfMemory,
+        };
+        for kind in [
+            ConnectionAborted,
+            ConnectionReset,
+            ConnectionRefused,
+            Interrupted,
+        ] {
+            assert!(!pauses_after(&io::Error::from(kind)), "{kind:?}");
+        }
+        for kind in [OutOfMemory, Other] {
+            assert!(pauses_after(&io::Error::from(kind)), "{kind:?}");
+        }
+        // Too many open files, as the operating system says it.
+        let too_many = if cfg!(windows) { 10024 } else { 24 };
+        assert!(pauses_after(&io::Error::from_raw_os_error(too_many)));
+    }
+}
