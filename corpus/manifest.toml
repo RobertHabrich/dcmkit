@@ -594,7 +594,7 @@ sha256 = "5cc694964c10cb02b501f02585909a7f4ef4656c07a89e603d1833629919c5c6"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Elements in group 0001, which is reserved (PS3.5 §7.1), one of them odd-length (PS3.5 §7.1.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102", "V0111"] }
 
 [[file]]
 id = "pydicom/no_meta.dcm"
@@ -3593,7 +3593,7 @@ sha256 = "f57571a153d22cc0ce8c66177f52466a0a3f3aaeff427f5225ada3364c9ab8dd"
 class = "bad"
 transfer_syntax = "JPEG2000Lossless"
 note = "Encapsulated Pixel Data declared OW (PS3.5 Annex A.4 requires OB) with an odd-length fragment; inconsistent JPEG 2000 SOT markers (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0202", "V0208", "V0302"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0111", "V0202", "V0208", "V0302"] }
 
 [[file]]
 id = "gdcm/OT-MONO2-8-a7.dcm"
@@ -3814,7 +3814,7 @@ sha256 = "fda4f59503e99b9326f371642f12399f24f11b1d93e4de94f432e43b183622a0"
 class = "bad"
 transfer_syntax = "JPEGExtended12Bit"
 note = "File Meta Information Version (0002,0001) is 01H 00H instead of 00H 01H (PS3.10 Table 7.1-1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0201", "V0301", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0111", "V0201", "V0301", "V0302", "V0304"] }
 
 [[file]]
 id = "gdcm/SIEMENS-MR-RGB-16Bits.dcm"
@@ -4087,7 +4087,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0006", "V0009", "V0303"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0006", "V0009", "V0111", "V0303"] }
 
 [[file]]
 id = "gdcm/US-IRAD-NoPreambleStartWith0005.dcm"
@@ -4098,7 +4098,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0006", "V0009"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0006", "V0009", "V0111"] }
 
 [[file]]
 id = "gdcm/US-MONO2-8-8x-execho.dcm"

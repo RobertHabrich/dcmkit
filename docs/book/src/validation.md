@@ -206,6 +206,7 @@ where its condition does not hold. And the attributes the IOD does not list:
 | `V0108` | `Error` | a Type 1C or 2C attribute is present where its condition does not hold: "When the specified conditions are not met, Type 1C Data Elements shall not be included in the Data Set unless it is specified that they may be present otherwise" (PS3.5 §7.4.2; §7.4.4 of Type 2C alike) |
 | `V0109` | `Error` | a data element of group 0002 is at the top level of the data set: "Data Elements with a group of 0002 shall not be used in Data Sets other than within the File Meta Information" (PS3.10 §7.1) |
 | `V0110` | `Error` | a data element of group 0000, 0002 or 0006 is in a sequence item: "Data Elements with a group of 0000, 0002 and 0006 shall not be present within Sequence Items" (PS3.5 §7.5.1) |
+| `V0111` | `Error` | a data element of an illegal group (0001, 0003, 0005, 0007 or FFFF) is in the data set: these odd groups are not private groups (PS3.5 §7.1), and "Elements with Tags (0001,xxxx), (0003,xxxx), (0005,xxxx), (0007,xxxx) and (FFFF,xxxx) shall not be used" (PS3.5 §7.8.1) |
 
 `V0106` is reported once per attribute, whatever its type in the modules of other IODs; private
 data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC),
@@ -229,6 +230,11 @@ as any element's. A group-0002 element gets into a data set read from a file whe
 of the File Meta Information ends the group before its last elements, which the data set then
 begins with, or where a vendor nests a whole data set, its File Meta Information elements with it,
 in a private sequence.
+
+`V0111` is reported once per occurrence too, at the top level and in sequence items at any depth,
+with or without an IOD: Group Lengths and the elements (gggg,0010-00FF) included, which in these
+groups are no Private Creators. Such an element is neither private nor a Standard Extended
+Attribute; its VR, VM and value are checked as those of a tag the data dictionary does not know.
 
 ```rust
 use dcmkit::core::Vr;

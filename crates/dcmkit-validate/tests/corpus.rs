@@ -167,7 +167,7 @@ fn every_corpus_file_validates() {
 /// elements, their VRs, VMs and value formats) is, but for an absent one (V0101) and those about
 /// the File Meta Information as a whole: the missing Part-10 header (V0006) and its encoding
 /// (V0007); so is a group-0002 element in the data set (V0109), and one of group 0000, 0002 or
-/// 0006 in a sequence item (V0110).
+/// 0006 in a sequence item (V0110), and one of an illegal group anywhere (V0111).
 fn names_an_element(finding: &Finding) -> bool {
     (finding.part == Part::FileMeta
         && !matches!(
@@ -176,7 +176,7 @@ fn names_an_element(finding: &Finding) -> bool {
         ))
         || matches!(
             finding.rule,
-            Rule::FileMetaElementInDataset | Rule::ForbiddenGroupInItem
+            Rule::FileMetaElementInDataset | Rule::ForbiddenGroupInItem | Rule::IllegalGroup
         )
 }
 

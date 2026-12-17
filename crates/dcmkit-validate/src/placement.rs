@@ -1,7 +1,9 @@
 //! Data elements of groups the standard keeps out of where they are: "Data Elements with a group
 //! of 0002 shall not be used in Data Sets other than within the File Meta Information" (PS3.10
 //! §7.1), and "Data Elements with a group of 0000, 0002 and 0006 shall not be present within
-//! Sequence Items" (PS3.5 §7.5.1), REQ-VAL-0003.
+//! Sequence Items" (PS3.5 §7.5.1), REQ-VAL-0003; and data elements of the groups 0001, 0003,
+//! 0005, 0007 and FFFF, which are not private groups (PS3.5 §7.1) and "shall not be used"
+//! (PS3.5 §7.8.1), anywhere.
 //!
 //! Every element `(0002,xxxx)` at the top level of the data set is a
 //! [`Rule::FileMetaElementInDataset`]; every element of group 0000, 0002 or 0006 in a sequence
@@ -11,6 +13,9 @@
 //! places the Current Frame Functional Groups Sequence (0006,0001) there, and nothing of PS3.5
 //! or PS3.10 forbids group 0000 there. Whatever else the validator checks of such an element,
 //! its VR, VM and value, it checks as of any other.
+//!
+//! Every element of group 0001, 0003, 0005, 0007 or FFFF, at the top level and in sequence items
+//! at any depth, is a [`Rule::IllegalGroup`], reported once per occurrence likewise.
 
 use dcmkit_core::Tag;
 use dcmkit_dictionary::tags;
@@ -41,8 +46,9 @@ const NOT_IN_ITEMS: [u16; 3] = [
     tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE.group,
 ];
 
-/// Collects a finding for each data element of group 0002 at the top level of `dataset`, and of
-/// group 0000, 0002 or 0006 in its sequence items, until `found` is full.
+/// Collects a finding for each data element of group 0002 at the top level of `dataset`, of
+/// group 0000, 0002 or 0006 in its sequence items, and of an illegal group anywhere, until
+/// `found` is full.
 pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     walk(dataset, &mut Vec::new(), found);
 }
@@ -58,6 +64,8 @@ fn walk(dataset: &Dataset<'_>, path: &mut Vec<PathStep>, found: &mut Collector<'
             report_top_level(element.tag, found);
         } else if !path.is_empty() && NOT_IN_ITEMS.contains(&group) {
             report_in_item(element.tag, path, found);
+        } else if element.tag.is_illegal_group() {
+            report_illegal(element.tag, path, found);
         }
         let Some(items) = element.items() else {
             continue;
@@ -113,4 +121,21 @@ fn report_in_item(tag: Tag, path: &[PathStep], found: &mut Collector<'_>) {
         .chain(std::iter::once(PathStep::element(tag)))
         .collect();
     found.push(Finding::new(Rule::ForbiddenGroupInItem, path, message));
+}
+
+/// Reports the element `tag` of an illegal group (PS3.5 §7.1, §7.8.1) in the data set or the
+/// item `path` leads to.
+fn report_illegal(tag: Tag, path: &[PathStep], found: &mut Collector<'_>) {
+    let message = format!(
+        "{tag}, of group {:04X}, is in the data set: PS3.5 §7.1 makes the groups 0001, 0003, \
+         0005, 0007 and FFFF no private groups, and PS3.5 §7.8.1 says their elements shall not \
+         be used",
+        tag.group
+    );
+    let path: TagPath = path
+        .iter()
+        .copied()
+        .chain(std::iter::once(PathStep::element(tag)))
+        .collect();
+    found.push(Finding::new(Rule::IllegalGroup, path, message));
 }
