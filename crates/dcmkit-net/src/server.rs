@@ -447,87 +447,118 @@ impl Server {
     ///
     /// It needs a tokio runtime with its time driver enabled, as `#[tokio::main]` has it.
     pub async fn serve<H: Handler>(self, handler: H, shutdown: impl Future<Output = ()> + Send) {
-        let Self { listener, options } = self;
-        let slots = permits(options.max_associations);
-        let shared = Arc::new(Shared {
-            handler,
-            options,
-            shutdown: Signal::new(),
-            deadline: Signal::new(),
-        });
-        let mut tasks = Connections::new();
-        let mut shutdown = pin!(shutdown);
-        // The connections over the limit, which are read only to be rejected.
-        let rejecting = permits(options.max_associations);
-        let mut pause: Option<Pin<Box<Sleep>>> = None;
-        let mut count: u64 = 0;
-        loop {
-            let accepted = poll_fn(|cx| {
-                if shutdown.as_mut().poll(cx).is_ready() {
-                    return Poll::Ready(None);
-                }
-                // The tasks that are done, so that they are not kept.
-                let _ = tasks.poll_reap(&shared, cx);
-                if let Some(sleep) = pause.as_mut() {
-                    if sleep.as_mut().poll(cx).is_pending() {
-                        return Poll::Pending;
-                    }
-                    pause = None;
-                }
-                listener.poll_accept(cx).map(Some)
-            })
-            .await;
-            let (stream, peer) = match accepted {
-                None => break,
-                Some(Ok(accepted)) => accepted,
-                Some(Err(error)) => {
-                    let pauses = pauses_after(&error);
-                    shared.emit(&ServerEvent::AcceptFailed { error });
-                    if pauses {
-                        pause = Some(Box::pin(tokio::time::sleep(ACCEPT_PAUSE)));
-                    }
-                    continue;
-                }
-            };
-            count = count.saturating_add(1);
+        serve_from(self.listener, self.options, handler, shutdown).await;
+    }
+}
+
+/// Where the server gets its connections from: a [`TcpListener`], or the tests' own, which can
+/// fail to accept when a test says so.
+trait Listener {
+    /// A connection.
+    type Stream: AsyncRead + AsyncWrite + Unpin + Send + Sync + 'static;
+
+    /// The next connection and its peer's address, as [`TcpListener::poll_accept`] has them.
+    fn poll_accept(&mut self, cx: &mut Context<'_>)
+    -> Poll<io::Result<(Self::Stream, SocketAddr)>>;
+}
+
+impl Listener for TcpListener {
+    type Stream = TcpStream;
+
+    fn poll_accept(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<(TcpStream, SocketAddr)>> {
+        let accepted = ready!(Self::poll_accept(self, cx));
+        if let Ok((stream, _)) = &accepted {
             // Each PDU goes out at once. Nothing depends on it.
             let _ = stream.set_nodelay(true);
-            let connection = Connection { id: count, peer };
-            if let Ok(permit) = Arc::clone(&slots).try_acquire_owned() {
-                let opened = Arc::new(AtomicBool::new(false));
-                let task = serve_connection(
-                    Arc::clone(&shared),
-                    stream,
-                    connection,
-                    Arc::clone(&opened),
-                    permit,
-                );
-                tasks.spawn(connection, opened, task);
-            } else if let Ok(permit) = Arc::clone(&rejecting).try_acquire_owned() {
-                let opened = Arc::new(AtomicBool::new(false));
-                let task = refuse_connection(Arc::clone(&shared), stream, connection, permit);
-                tasks.spawn(connection, opened, task);
-            } else {
-                drop(stream);
-                shared.emit(&connection.rejected(RejectReason::Overloaded));
-            }
         }
+        Poll::Ready(accepted)
+    }
+}
 
-        // The shutdown.
-        drop(listener);
-        shared.shutdown.raise();
-        let mut deadline = pin!(tokio::time::sleep(shared.options.shutdown_deadline));
-        let all_done = poll_fn(|cx| {
-            if tasks.poll_reap(&shared, cx).is_ready() {
-                return Poll::Ready(true);
+/// [`Server::serve`], with the connections of `listener`.
+async fn serve_from<L: Listener, H: Handler>(
+    mut listener: L,
+    options: ServerOptions,
+    handler: H,
+    shutdown: impl Future<Output = ()> + Send,
+) {
+    let slots = permits(options.max_associations);
+    let shared = Arc::new(Shared {
+        handler,
+        options,
+        shutdown: Signal::new(),
+        deadline: Signal::new(),
+    });
+    let mut tasks = Connections::new();
+    let mut shutdown = pin!(shutdown);
+    // The connections over the limit, which are read only to be rejected.
+    let rejecting = permits(options.max_associations);
+    let mut pause: Option<Pin<Box<Sleep>>> = None;
+    let mut count: u64 = 0;
+    loop {
+        let accepted = poll_fn(|cx| {
+            if shutdown.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
             }
-            deadline.as_mut().poll(cx).map(|()| false)
+            // The tasks that are done, so that they are not kept.
+            let _ = tasks.poll_reap(&shared, cx);
+            if let Some(sleep) = pause.as_mut() {
+                if sleep.as_mut().poll(cx).is_pending() {
+                    return Poll::Pending;
+                }
+                pause = None;
+            }
+            listener.poll_accept(cx).map(Some)
         })
         .await;
-        if !all_done {
-            shared.deadline.raise();
-            poll_fn(|cx| tasks.poll_reap(&shared, cx)).await;
+        let (stream, peer) = match accepted {
+            None => break,
+            Some(Ok(accepted)) => accepted,
+            Some(Err(error)) => {
+                let pauses = pauses_after(&error);
+                shared.emit(&ServerEvent::AcceptFailed { error });
+                if pauses {
+                    pause = Some(Box::pin(tokio::time::sleep(ACCEPT_PAUSE)));
+                }
+                continue;
+            }
+        };
+        count = count.saturating_add(1);
+        let connection = Connection { id: count, peer };
+        if let Ok(permit) = Arc::clone(&slots).try_acquire_owned() {
+            let opened = Arc::new(AtomicBool::new(false));
+            let task = serve_connection(
+                Arc::clone(&shared),
+                stream,
+                connection,
+                Arc::clone(&opened),
+                permit,
+            );
+            tasks.spawn(connection, opened, task);
+        } else if let Ok(permit) = Arc::clone(&rejecting).try_acquire_owned() {
+            let opened = Arc::new(AtomicBool::new(false));
+            let task = refuse_connection(Arc::clone(&shared), stream, connection, permit);
+            tasks.spawn(connection, opened, task);
+        } else {
+            drop(stream);
+            shared.emit(&connection.rejected(RejectReason::Overloaded));
         }
+    }
+
+    // The shutdown.
+    drop(listener);
+    shared.shutdown.raise();
+    let mut deadline = pin!(tokio::time::sleep(shared.options.shutdown_deadline));
+    let all_done = poll_fn(|cx| {
+        if tasks.poll_reap(&shared, cx).is_ready() {
+            return Poll::Ready(true);
+        }
+        deadline.as_mut().poll(cx).map(|()| false)
+    })
+    .await;
+    if !all_done {
+        shared.deadline.raise();
+        poll_fn(|cx| tasks.poll_reap(&shared, cx)).await;
     }
 }
 
@@ -664,11 +695,11 @@ impl<H: Handler> Shared<H> {
 
 /// Waits on `stream` for a request, until the shutdown deadline. `None` if there is none, which
 /// has been told.
-async fn receive<H: Handler>(
+async fn receive<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
     shared: &Shared<H>,
-    stream: TcpStream,
+    stream: S,
     connection: Connection,
-) -> Option<Incoming<TcpStream>> {
+) -> Option<Incoming<S>> {
     let received = shared
         .until_deadline(Incoming::receive(stream, &shared.options.association))
         .await;
@@ -687,9 +718,9 @@ async fn receive<H: Handler>(
 
 /// Rejects `incoming` with `rejection`, and tells it with `reason`. At the shutdown deadline the
 /// connection is closed, whether the rejection is out or not.
-async fn reject<H: Handler>(
+async fn reject<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
     shared: &Shared<H>,
-    incoming: Incoming<TcpStream>,
+    incoming: Incoming<S>,
     connection: Connection,
     rejection: AssociateRj,
     reason: RejectReason,
@@ -703,9 +734,9 @@ async fn reject<H: Handler>(
 }
 
 /// Rejects the request on a connection over the limit (PS3.8 §9.3.4).
-async fn refuse_connection<H: Handler>(
+async fn refuse_connection<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
     shared: Arc<Shared<H>>,
-    stream: TcpStream,
+    stream: S,
     connection: Connection,
     _permit: OwnedSemaphorePermit,
 ) {
@@ -718,9 +749,9 @@ async fn refuse_connection<H: Handler>(
 }
 
 /// Serves the association a peer requests on `stream`: from the request to its end.
-async fn serve_connection<H: Handler>(
+async fn serve_connection<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     shared: Arc<Shared<H>>,
-    stream: TcpStream,
+    stream: S,
     connection: Connection,
     opened: Arc<AtomicBool>,
     _permit: OwnedSemaphorePermit,
@@ -785,10 +816,10 @@ async fn serve_connection<H: Handler>(
 }
 
 /// Has the handler serve `association`, and ends it: how it ended.
-async fn serve_association<H: Handler>(
+async fn serve_association<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send>(
     shared: &Shared<H>,
     connection: &Connection,
-    association: &mut Association<TcpStream>,
+    association: &mut Association<S>,
     shutdown: &Shutdown,
 ) -> EndReason {
     let served = shared
