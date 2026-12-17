@@ -1092,6 +1092,24 @@ async fn a_connection_closed_during_negotiation_is_no_connect_error() {
 }
 
 // Covers: REQ-NET-0006
+// Options that leave no room for a fragment open no connection: one made would be waiting at the
+// listener by the time `connect` returns.
+#[tokio::test]
+async fn options_that_cannot_send_anything_open_no_connection() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let options = options().with_max_pdu_len(7);
+    let connected = Association::connect(address, request(), &options).await;
+    assert!(
+        matches!(connected, Err(AssociateError::Fragment(_))),
+        "{connected:?}"
+    );
+    let waiting = listener.accept().map(drop).map_err(|error| error.kind());
+    assert_eq!(waiting, Err(io::ErrorKind::WouldBlock));
+}
+
+// Covers: REQ-NET-0006
 // Options that leave no room for a fragment are refused before anything is sent or read.
 #[tokio::test]
 async fn options_that_cannot_send_anything() {
