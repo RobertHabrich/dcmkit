@@ -1,4 +1,5 @@
-//! The `dcmkit` command itself: its help, and the dispatch to `dump`, `conv` and `validate`.
+//! The `dcmkit` command itself: its help, and the dispatch to `dump`, `conv`, `validate`, `echo`
+//! and `listen`.
 
 use std::process::{Command, Output};
 
@@ -26,6 +27,8 @@ fn help_lists_the_commands_on_stdout_and_exits_with_0() {
         assert!(stdout.contains("\n  dump "), "{stdout}");
         assert!(stdout.contains("\n  conv "), "{stdout}");
         assert!(stdout.contains("\n  validate "), "{stdout}");
+        assert!(stdout.contains("\n  echo "), "{stdout}");
+        assert!(stdout.contains("\n  listen "), "{stdout}");
         assert!(output.stderr.is_empty(), "{args:?}");
     }
 }
@@ -36,6 +39,8 @@ fn help_on_a_command_is_its_own_help() {
         ("dump", "usage: dcmkit dump [--strict]"),
         ("conv", "usage: dcmkit conv [--raw]"),
         ("validate", "usage: dcmkit validate [--format text|json]"),
+        ("echo", "usage: dcmkit echo [--ae-title T]"),
+        ("listen", "usage: dcmkit listen [--ae-title T]"),
     ] {
         let help = dcmkit(&["help", command]);
         let own = dcmkit(&[command, "--help"]);

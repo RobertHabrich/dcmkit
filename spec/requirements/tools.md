@@ -25,7 +25,7 @@
 - statement: The `dcmkit validate` command shall validate one or more files against their IOD and print findings in a human-readable form or as JSON, exiting non-zero when any finding of severity error is present, and, with `--header-only`, validate the header of each file, read up to Pixel Data (7FE0,0010), without judging Pixel Data.
 
 ## REQ-TOOL-0005 — dcmkit echo, and C-ECHO in dcmkit listen
-- status: draft
+- status: implemented
 - milestone: 0.4
 - reference: PS3.4 Annex A; PS3.7 §9.1.5
 - statement: The `dcmkit echo` command shall establish an association, perform C-ECHO, and report the negotiated presentation contexts and status; the `dcmkit listen` command shall accept associations and respond to C-ECHO.

@@ -1,0 +1,374 @@
+//! What the network commands, `echo` and `listen`, share: their options, the runtime they run
+//! on, and how they tell the codes of the DICOM Upper Layer (PS3.8 §9.3) and of DIMSE (PS3.7
+//! Annex C) to people and in JSON.
+
+use std::ffi::OsString;
+use std::io;
+use std::time::Duration;
+
+use dcmkit_net::dimse::{Status, StatusClass};
+use dcmkit_net::negotiation::{AeTitle, ContextResult, Name};
+use dcmkit_net::pdu::{
+    Abort, AbortReason, AcseRejectReason, AssociateRj, PresentationRejectReason, RejectResult,
+    RejectSource, UserRejectReason,
+};
+
+use crate::json::Object;
+
+/// Our own AE title unless `--ae-title` gives another.
+pub(crate) const DEFAULT_AE_TITLE: AeTitle = match AeTitle::new("DCMKIT") {
+    Ok(title) => title,
+    Err(_) => panic!("not an AE title"),
+};
+
+/// What a network command prints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    /// For people to read.
+    Text,
+    /// JSON: an object, or a line of one per event.
+    Json,
+}
+
+/// The format named `name`, or the message of the usage error for it.
+pub(crate) fn parse_format(name: &str) -> Result<Format, String> {
+    match name {
+        "text" => Ok(Format::Text),
+        "json" => Ok(Format::Json),
+        "" => Err("--format needs text or json".to_owned()),
+        other => Err(format!("unknown format {other}")),
+    }
+}
+
+/// The value of option `name`, given as the next argument (`--ae-title X`) or after `=` in this
+/// one (`--ae-title=X`); empty when it is missing or not Unicode. `None` when `option` is not
+/// `name`.
+pub(crate) fn option_value(
+    option: &str,
+    name: &str,
+    args: &mut impl Iterator<Item = OsString>,
+) -> Option<String> {
+    if option == name {
+        let value = args.next().and_then(|value| value.into_string().ok());
+        return Some(value.unwrap_or_default());
+    }
+    option
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix('='))
+        .map(str::to_owned)
+}
+
+/// The AE title `value` of option `option`, 1 to 16 characters of printable ASCII without a
+/// backslash, spaces around them not counted (PS3.8 §9.3.2), or the message of the usage error.
+pub(crate) fn parse_ae_title(option: &str, value: &str) -> Result<AeTitle, String> {
+    AeTitle::new(value).map_err(|error| format!("{option} needs an AE title: {error}"))
+}
+
+/// The duration `value` of option `option` gives, a positive decimal number of seconds such as
+/// `30` or `0.5`, or the message of the usage error.
+pub(crate) fn parse_timeout(option: &str, value: &str) -> Result<Duration, String> {
+    let message = || format!("{option} needs a positive number of seconds, not {value:?}");
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    // Digits only, so that neither a sign, an exponent, nor `inf` or `NaN` passes.
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    if whole.len() + fraction.len() == 0 || !digits(whole) || !digits(fraction) {
+        return Err(message());
+    }
+    let seconds: f64 = value.parse().map_err(|_| message())?;
+    match Duration::try_from_secs_f64(seconds) {
+        Ok(duration) if !duration.is_zero() => Ok(duration),
+        _ => Err(message()),
+    }
+}
+
+/// The port `value` names, 1 to 65535, or 0 too where `zero` allows it, or the message of the
+/// usage error.
+pub(crate) fn parse_port(value: &str, zero: bool) -> Result<u16, String> {
+    // Digits only: `u16::from_str` takes a leading `+` too.
+    let digits = value.bytes().all(|byte| byte.is_ascii_digit());
+    match value.parse::<u16>().ok().filter(|_| digits) {
+        Some(port) if port > 0 || zero => Ok(port),
+        _ => Err(format!(
+            "the port must be a number from {} to 65535, not {value:?}",
+            u8::from(!zero)
+        )),
+    }
+}
+
+/// The runtime a network command runs on: one thread, with the I/O and time drivers.
+pub(crate) fn runtime() -> io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+}
+
+/// A UID as people read it: its name in the registry (PS3.6 Annex A) and the UID, or the UID
+/// alone, or the bytes of a malformed one.
+pub(crate) fn uid_text(name: &Name) -> String {
+    match name.uid() {
+        Some(uid) => match dcmkit_dictionary::uid(uid.as_str()) {
+            Some(entry) => format!("{} ({uid})", entry.name),
+            None => uid.to_string(),
+        },
+        None => name.to_string(),
+    }
+}
+
+/// The name of a C-ECHO status (PS3.7 §9.1.5.1.4), or of its class (PS3.7 Annex C) for a code
+/// the C-ECHO service does not name.
+pub(crate) fn status_name(status: Status) -> &'static str {
+    match status {
+        // The statuses of C-ECHO (PS3.7 §9.1.5.1.4).
+        Status::SUCCESS => "Success",
+        Status::SOP_CLASS_NOT_SUPPORTED => "Refused: SOP Class not supported",
+        Status::DUPLICATE_INVOCATION => "Duplicate invocation",
+        Status::MISTYPED_ARGUMENT => "Mistyped argument",
+        Status::UNRECOGNIZED_OPERATION => "Unrecognized operation",
+        // What an SCP answers a faulty request with (PS3.7 §C.5.21).
+        Status::PROCESSING_FAILURE => "Processing failure",
+        // Any other code by its class (PS3.7 Annex C).
+        other => match other.class() {
+            StatusClass::Success => "Success",
+            StatusClass::Pending => "Pending",
+            StatusClass::Cancel => "Cancel",
+            StatusClass::Warning => "Warning",
+            StatusClass::Failure => "Failure",
+            StatusClass::Unassigned => "unassigned",
+        },
+    }
+}
+
+/// The result of a presentation context (PS3.8 §9.3.3.2): `accepted`, or why it was not.
+pub(crate) fn context_result(result: &ContextResult) -> String {
+    match result {
+        ContextResult::Accepted(_) => "accepted".to_owned(),
+        ContextResult::UserRejection => "user-rejection".to_owned(),
+        ContextResult::NoReason => "no-reason".to_owned(),
+        ContextResult::AbstractSyntaxNotSupported => "abstract-syntax-not-supported".to_owned(),
+        ContextResult::TransferSyntaxesNotSupported => "transfer-syntaxes-not-supported".to_owned(),
+        ContextResult::Other(code) => format!("result {code}"),
+    }
+}
+
+/// The Result of an A-ASSOCIATE-RJ PDU (PS3.8 §9.3.4).
+fn reject_result(result: RejectResult) -> String {
+    match result {
+        RejectResult::Permanent => "rejected-permanent".to_owned(),
+        RejectResult::Transient => "rejected-transient".to_owned(),
+        RejectResult::Other(code) => format!("result {code}"),
+    }
+}
+
+/// The Source of an A-ASSOCIATE-RJ PDU as a token, and as people read it, and its Reason/Diag.
+/// (PS3.8 §9.3.4).
+fn reject_source(source: RejectSource) -> (String, String, String) {
+    let reason = |code| format!("reason {code}");
+    match source {
+        RejectSource::ServiceUser(why) => (
+            "service-user".to_owned(),
+            "the service-user".to_owned(),
+            match why {
+                UserRejectReason::NoReasonGiven => "no-reason-given".to_owned(),
+                UserRejectReason::ApplicationContextNameNotSupported => {
+                    "application-context-name-not-supported".to_owned()
+                }
+                UserRejectReason::CallingAeTitleNotRecognized => {
+                    "calling-AE-title-not-recognized".to_owned()
+                }
+                UserRejectReason::CalledAeTitleNotRecognized => {
+                    "called-AE-title-not-recognized".to_owned()
+                }
+                UserRejectReason::Other(code) => reason(code),
+            },
+        ),
+        RejectSource::ProviderAcse(why) => (
+            "service-provider-acse".to_owned(),
+            "the service-provider (ACSE related function)".to_owned(),
+            match why {
+                AcseRejectReason::NoReasonGiven => "no-reason-given".to_owned(),
+                AcseRejectReason::ProtocolVersionNotSupported => {
+                    "protocol-version-not-supported".to_owned()
+                }
+                AcseRejectReason::Other(code) => reason(code),
+            },
+        ),
+        RejectSource::ProviderPresentation(why) => (
+            "service-provider-presentation".to_owned(),
+            "the service-provider (Presentation related function)".to_owned(),
+            match why {
+                PresentationRejectReason::TemporaryCongestion => "temporary-congestion".to_owned(),
+                PresentationRejectReason::LocalLimitExceeded => "local-limit-exceeded".to_owned(),
+                PresentationRejectReason::Other(code) => reason(code),
+            },
+        ),
+        RejectSource::Other {
+            source,
+            reason: code,
+        } => (
+            format!("source {source}"),
+            format!("source {source}"),
+            reason(code),
+        ),
+    }
+}
+
+/// An A-ASSOCIATE-RJ PDU as people read it, such as `rejected-permanent by the service-user:
+/// called-AE-title-not-recognized`.
+pub(crate) fn rejection_text(rejection: AssociateRj) -> String {
+    let (_, source, reason) = reject_source(rejection.source);
+    format!("{} by {source}: {reason}", reject_result(rejection.result))
+}
+
+/// An A-ASSOCIATE-RJ PDU as a JSON object: `{"result":…,"source":…,"reason":…}`.
+pub(crate) fn rejection_json(rejection: AssociateRj) -> String {
+    let (source, _, reason) = reject_source(rejection.source);
+    Object::new()
+        .string("result", &reject_result(rejection.result))
+        .string("source", &source)
+        .string("reason", &reason)
+        .finish()
+}
+
+/// The Source and Reason/Diag. of an A-ABORT PDU (PS3.8 §9.3.8); no reason for the
+/// service-user, whose reason is not significant.
+fn abort_parts(abort: Abort) -> (String, Option<String>) {
+    match abort {
+        Abort::ServiceUser => ("service-user".to_owned(), None),
+        Abort::ServiceProvider(why) => (
+            "service-provider".to_owned(),
+            Some(match why {
+                AbortReason::NotSpecified => "reason-not-specified".to_owned(),
+                AbortReason::UnrecognizedPdu => "unrecognized-PDU".to_owned(),
+                AbortReason::UnexpectedPdu => "unexpected-PDU".to_owned(),
+                AbortReason::UnrecognizedPduParameter => "unrecognized-PDU parameter".to_owned(),
+                AbortReason::UnexpectedPduParameter => "unexpected-PDU parameter".to_owned(),
+                AbortReason::InvalidPduParameterValue => "invalid-PDU-parameter value".to_owned(),
+                AbortReason::Other(code) => format!("reason {code}"),
+            }),
+        ),
+        Abort::Other { source, reason } => {
+            (format!("source {source}"), Some(format!("reason {reason}")))
+        }
+    }
+}
+
+/// An A-ABORT PDU as people read it, such as `by the service-provider: unexpected-PDU`.
+pub(crate) fn abort_text(abort: Abort) -> String {
+    match abort_parts(abort) {
+        (source, Some(reason)) => format!("by the {source}: {reason}"),
+        (source, None) => format!("by the {source}"),
+    }
+}
+
+/// An A-ABORT PDU as a JSON object: `{"source":…,"reason":…}`, without a reason for the
+/// service-user.
+pub(crate) fn abort_json(abort: Abort) -> String {
+    let (source, reason) = abort_parts(abort);
+    let mut object = Object::new();
+    object.string("source", &source);
+    if let Some(reason) = reason {
+        object.string("reason", &reason);
+    }
+    object.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use dcmkit_net::dimse::Status;
+    use dcmkit_net::pdu::{
+        Abort, AbortReason, AssociateRj, RejectResult, RejectSource, UserRejectReason,
+    };
+
+    use super::{
+        abort_json, abort_text, parse_ae_title, parse_port, parse_timeout, rejection_json,
+        rejection_text, status_name,
+    };
+
+    #[test]
+    fn timeouts_are_positive_decimal_seconds() {
+        for (value, millis) in [("30", 30_000), ("0.5", 500), (".25", 250), ("2.", 2000)] {
+            assert_eq!(
+                parse_timeout("--acse-timeout", value),
+                Ok(Duration::from_millis(millis)),
+                "{value}"
+            );
+        }
+        for value in [
+            "",
+            ".",
+            "0",
+            "0.0",
+            "-1",
+            "+1",
+            "1e3",
+            "inf",
+            "NaN",
+            "1,5",
+            " 1",
+            "1s",
+            "1.2.3",
+            "0.0000000001",
+        ] {
+            let error = parse_timeout("--acse-timeout", value).expect_err(value);
+            assert!(error.starts_with("--acse-timeout needs"), "{error}");
+        }
+        // More seconds than a `Duration` holds.
+        assert!(parse_timeout("--acse-timeout", &"9".repeat(40)).is_err());
+    }
+
+    #[test]
+    fn ports_are_16_bit_and_zero_only_where_allowed() {
+        assert_eq!(parse_port("104", false), Ok(104));
+        assert_eq!(parse_port("65535", false), Ok(65535));
+        assert_eq!(parse_port("0", true), Ok(0));
+        for value in ["0", "65536", "-1", "", "x", "+104"] {
+            assert!(parse_port(value, false).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn ae_titles_are_checked() {
+        assert_eq!(
+            parse_ae_title("--ae-title", " SCU ").map(|t| t.to_string()),
+            Ok("SCU".to_owned())
+        );
+        for value in ["", "   ", "SEVENTEEN-LETTERS", "A\\B", "\u{e9}"] {
+            assert!(parse_ae_title("--ae-title", value).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn codes_are_told_by_their_names_in_the_standard() {
+        let rejection = AssociateRj {
+            result: RejectResult::Permanent,
+            source: RejectSource::ServiceUser(UserRejectReason::CalledAeTitleNotRecognized),
+        };
+        assert_eq!(
+            rejection_text(rejection),
+            "rejected-permanent by the service-user: called-AE-title-not-recognized"
+        );
+        assert_eq!(
+            rejection_json(rejection),
+            "{\"result\":\"rejected-permanent\",\"source\":\"service-user\",\
+             \"reason\":\"called-AE-title-not-recognized\"}"
+        );
+        let abort = Abort::ServiceProvider(AbortReason::UnexpectedPdu);
+        assert_eq!(abort_text(abort), "by the service-provider: unexpected-PDU");
+        assert_eq!(
+            abort_json(abort),
+            "{\"source\":\"service-provider\",\"reason\":\"unexpected-PDU\"}"
+        );
+        assert_eq!(
+            abort_json(Abort::ServiceUser),
+            "{\"source\":\"service-user\"}"
+        );
+        assert_eq!(status_name(Status::SUCCESS), "Success");
+        assert_eq!(
+            status_name(Status::SOP_CLASS_NOT_SUPPORTED),
+            "Refused: SOP Class not supported"
+        );
+        assert_eq!(status_name(Status::from_code(0xC123)), "Failure");
+    }
+}

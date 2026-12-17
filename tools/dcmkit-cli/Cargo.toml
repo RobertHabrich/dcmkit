@@ -6,26 +6,37 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model (conv), and validates files against the IOD of their SOP Class (validate)."
+description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model (conv), validates files against the IOD of their SOP Class (validate), verifies that a DICOM application entity answers a C-ECHO (echo), and answers C-ECHO requests as a Verification SCP (listen)."
 
 # Argument handling and I/O only: the listing is `dcmkit_object::listing`, the JSON
 # `dcmkit_object::json`, the conversion `dcmkit_parser::transcode`, the validation
-# `dcmkit_validate`.
+# `dcmkit_validate`, the associations `dcmkit_net` and the C-ECHO `dcmkit_services`.
 [[bin]]
 name = "dcmkit"
 path = "src/main.rs"
 doc = false
 
 [dependencies]
+# The UIDs `echo` proposes.
+dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
 dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
 dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
 dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
 dcmkit-validate = { path = "../../crates/dcmkit-validate", version = "0.0.0" }
+# `echo` and `listen`: the association and the server (feature `tokio`), and the Verification
+# Service Class on them.
+dcmkit-net = { path = "../../crates/dcmkit-net", version = "0.0.0", features = ["tokio"] }
+dcmkit-services = { path = "../../crates/dcmkit-services", version = "0.0.0" }
+# The runtime `echo` and `listen` run on (`rt`), the TCP connection and the timeout of `echo`
+# (`net`, `time`), waiting for two things at once (`macros`), and the signals that stop
+# `listen` (`signal`).
+tokio = { version = "1", features = ["macros", "net", "rt", "signal", "time"] }
 
 [dev-dependencies]
-# The tests spell out their inputs by tag.
-dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
+# The tests of `echo`: peers in the test process, a Verification SCP whose C-ECHO status they
+# choose, and others that accept no context, on a runtime of their own.
+tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "time"] }
 # The tests parse `dump --format json` output.
 serde_json = "1"
 

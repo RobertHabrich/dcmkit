@@ -80,6 +80,7 @@ use dcmkit_parser::ReadOptions;
 use dcmkit_validate::{Report, Severity, ValidateOptions};
 
 use crate::args;
+use crate::json;
 use crate::out::Stdout;
 
 const USAGE: &str = "usage: dcmkit validate [--format text|json] [--max-findings N]
@@ -342,27 +343,6 @@ fn write_text(out: &mut String, shown: &str, report: &Report) {
     );
 }
 
-/// Appends `value` to `out` as a JSON string (RFC 8259 §7): quoted, with `"`, `\` and the control
-/// characters escaped, everything else as it is, in UTF-8.
-fn json_string(out: &mut String, value: &str) {
-    out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c < '\u{20}' => {
-                // Writing to a `String` cannot fail.
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
 /// Runs the subcommand with the arguments after its name; returns the exit status.
 pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args = match parse_args(args) {
@@ -429,7 +409,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
                     json.push(',');
                 }
                 json.push_str("{\"file\":");
-                json_string(&mut json, &shown);
+                json::string(&mut json, &shown);
                 match result {
                     Ok(report) => {
                         json.push_str(",\"report\":");
@@ -437,7 +417,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
                     }
                     Err(message) => {
                         json.push_str(",\"error\":");
-                        json_string(&mut json, &message);
+                        json::string(&mut json, &message);
                     }
                 }
                 json.push('}');
@@ -459,20 +439,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{counted, json_string};
-
-    #[test]
-    fn strings_are_escaped_as_json() {
-        let value = "C:\\a \"b\"\n\r\t\u{1}\u{1f}\u{7f}é\u{fffd}/";
-        let mut out = String::new();
-        json_string(&mut out, value);
-        assert_eq!(
-            out,
-            "\"C:\\\\a \\\"b\\\"\\n\\r\\t\\u0001\\u001f\u{7f}é\u{fffd}/\""
-        );
-        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
-        assert_eq!(parsed.as_str(), Some(value));
-    }
+    use super::counted;
 
     #[test]
     fn counts_are_singular_for_one() {
