@@ -9,8 +9,9 @@ use crate::error::WriteError;
 use crate::writer::{Transcoding, WriteOptions, check_directory_syntax, write_file_with};
 
 /// Why [`transcode`] refused a file. All of these but [`Write`](Self::Write) are found before
-/// anything is encoded, as are a value left unread and a missing SOP UID; a value too long or of
-/// odd length is found when encoding reaches it. Either way the result is the error alone.
+/// anything is encoded, as are a value left unread, a value under a sequence tag that Implicit VR
+/// cannot carry, and a missing SOP UID; a value too long or of odd length is found when encoding
+/// reaches it. Either way the result is the error alone.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum TranscodeError {
@@ -120,7 +121,14 @@ pub enum TranscodeError {
 ///   of one record read all say they were read there. After encoding:
 ///   [`BeyondFourGib`](crate::DirectoryOffsetProblem::BeyondFourGib), the record it names is
 ///   written past what a 4-byte offset can hold.
-/// - [`TranscodeError::SequenceUnderValueTag`] for a sequence that Implicit VR could not carry.
+/// - [`TranscodeError::SequenceUnderValueTag`] for a sequence that Implicit VR could not carry,
+///   and [`EncodeError::ValueUnderSequenceTag`](dcmkit_encoding::EncodeError::ValueUnderSequenceTag),
+///   in [`WriteError::Encode`] in [`TranscodeError::Write`], before anything is encoded, for the
+///   other way round: a value of bytes under a tag the dictionary gives SQ, landing in an Implicit
+///   VR frame — the target's data set, or the items of a UN in any target — that is not a UN or SQ
+///   whose bytes are items in Implicit VR Little Endian, as
+///   [`encode_dataset`](crate::encode_dataset) says. A UN of such items is written as it is, and
+///   reads back from Implicit VR as the sequence.
 /// - [`TranscodeError::Write`] for the rest. A value left unread is
 ///   [`WriteError::DeferredValue`]: call
 ///   [`Dataset::load_deferred`](dcmkit_object::Dataset::load_deferred) first, as for

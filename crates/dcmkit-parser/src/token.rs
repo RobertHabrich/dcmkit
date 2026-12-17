@@ -769,6 +769,38 @@ impl<'a, S: Source<'a>> Tokens<S> {
     }
 }
 
+/// Checks that `value` is the content of a defined-length sequence in Implicit VR Little Endian,
+/// as a reader would read it: zero or more items that fill exactly `value` (PS3.5 §6.2.2, §7.5),
+/// opening no more than [`TokenReader::MAX_DEPTH`] frames — each sequence, item and encapsulated
+/// Pixel Data one — counting the `depth` frames that enclose the element and the sequence it
+/// opens, as the reader counts them from the root of the stream. Offsets in the error count from
+/// the first byte of `value`; [`TokenError::NestingTooDeep`] is at the item or element whose
+/// frame would go past the limit, or at 0 if the sequence itself would.
+///
+/// One pass over `value`, without copying it: the token reader validates every length against
+/// what is left before acting on it (REQ-PARSE-0006).
+pub(crate) fn check_implicit_items(value: &[u8], depth: usize) -> Result<(), TokenError> {
+    let syntax = TransferSyntax::ImplicitVrLittleEndian;
+    let mut tokens = Tokens::with_base_offset(SliceSource::new(value), syntax, 0);
+    let content = u32::try_from(value.len()).map_err(|_| TokenError::Decode {
+        offset: 0,
+        source: DecodeError::UnexpectedEof,
+    })?;
+    if depth >= MAX_DEPTH {
+        return Err(TokenError::NestingTooDeep { offset: 0 });
+    }
+    tokens.open_frame(FrameKind::Sequence, 0, Length::Defined(content), None)?;
+    // The reader refuses to open a frame once MAX_DEPTH are open; here `depth` fewer are.
+    while let Some(token) = tokens.next_token()? {
+        if depth + tokens.depth() > MAX_DEPTH {
+            return Err(TokenError::NestingTooDeep {
+                offset: token.offset(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// `error`, met reading at `offset`.
 fn token_error(offset: u64, error: SourceError) -> TokenError {
     match error {
