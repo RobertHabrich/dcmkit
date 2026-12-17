@@ -26,7 +26,10 @@
 //!   must be able to regenerate even when they do not compile; this only runs it, in the
 //!   `harness` profile (`dev` with our crates optimized, its debug checks kept on), and for
 //!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`);
-//!   `--dir`/`--local` run it on a local collection of files (`corpus/README.md`).
+//!   `--dir`/`--local` run it on a local collection of files (`corpus/README.md`). `corpus net`
+//!   builds it too, and runs `dcmkit echo` and `dcmkit listen` against DCMTK and pynetdicom,
+//!   C-ECHO in both directions, skipping a peer that is not installed unless `--require-peers`
+//!   is given (`corpus/README.md`, "Network interoperability").
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs (`fuzz/README.md`): those of the reader in
 //!   `fuzz/seeds/` with the `fuzz_seeds` example of `dcmkit-parser`, and those of the network
 //!   protocol in `fuzz/seeds-net/` with the `net_fuzz_seeds` example of `dcmkit-net`, which link the
@@ -83,10 +86,14 @@ fn main() -> ExitCode {
 const HARNESS_PROFILE: &str = "harness";
 
 /// Runs the corpus harness with `args`, in [`HARNESS_PROFILE`], passing its exit status through.
-/// For `test`, builds the `dcmkit` binary first, in the same profile, so that it is beside the
-/// harness's executable, where the harness runs it (`dcmkit dump --raw`, corpus/README.md).
+/// For `test` and `net`, builds the `dcmkit` binary first, in the same profile, so that it is
+/// beside the harness's executable, where the harness runs it (`dcmkit dump --raw`, and
+/// `dcmkit echo` and `dcmkit listen` against other toolkits; corpus/README.md).
 fn run_corpus(args: &[String]) -> ExitCode {
-    if args.first().is_some_and(|command| command == "test") {
+    if args
+        .first()
+        .is_some_and(|command| command == "test" || command == "net")
+    {
         let built = run_cargo(
             &[
                 "build",

@@ -17,6 +17,7 @@ cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
 cargo xtask corpus test --report      # print what each file actually did, warnings counted; never fails
 cargo xtask corpus test --only parse,json   # only those checks (see "Choosing checks")
+cargo xtask corpus net                # C-ECHO with DCMTK and pynetdicom, both directions (no corpus file needed)
 ```
 
 The same harness runs on a collection of your own files outside the repository: see
@@ -483,6 +484,58 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   `pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt`, in a
   virtual environment. `cargo xtask check` passes `--interop` when it finds both.
 - **CI** runs it in every run of the `corpus` job (`.github/workflows/ci.yml`).
+
+## Network interoperability
+
+`cargo xtask corpus net` runs the `dcmkit` binary's `echo` and `listen` against other toolkits,
+C-ECHO in both directions (#5): the exit test of roadmap 0.4, REQ-SVC-0001 and REQ-TOOL-0005 at
+work against peers we did not write. It needs no corpus file; it builds `dcmkit` and the harness
+in the `harness` profile, as `test` does.
+
+- **The cases** (`harness/src/net.rs`, `CASES`), each named `<peer>-<role>-<act>`, the role the
+  peer's:
+  - the peer as the SCP, `dcmkit echo` calling it: a C-ECHO answered with Success and the
+    association released (`echo`); a rejection, by `storescp --refuse` (`refused`,
+    rejected-permanent, service-user, no-reason-given), or by `dcmrecv --aetitle` or
+    pynetdicom's SCP called with a wrong AE title (`wrong-called-ae`,
+    called-AE-title-not-recognized); an abort, by pynetdicom's SCP on the C-ECHO request
+    (`abort`);
+  - the peer as the SCU, calling `dcmkit listen --require-called-ae`: a C-ECHO and the release
+    (`echo`); a call to a wrong AE title, which `dcmkit listen` rejects (`wrong-called-ae`); an
+    abort after the response, by `echoscu --abort` or pynetdicom's `abort()` (`abort`).
+
+  What a peer cannot do is no case, and every run lists it: no DCMTK SCP aborts a C-ECHO
+  (`storescp` aborts only around a C-STORE).
+- **What is judged:** both sides. `dcmkit echo`'s exit status (0, 3 rejected, 4 aborted) and its
+  `--format json` object (`result`, the accepted context and `status`, `rejection`, `abort`);
+  the events `dcmkit listen --format json` prints (`opened`, `echo`, `ended` with `peer_released`
+  or `peer_aborted`, `rejected` with its `rejection`); the peer's exit status and log
+  (`echoscu`, `storescp`, `dcmrecv`), or its JSON output (`net_peer.py`). A DCMTK SCP's log is
+  judged from its second "Association Received" on: the first is the connection the harness
+  made to see it listen.
+- **Processes:** each side runs as its own process, bound to and calling 127.0.0.1 (but for
+  `storescp` and `dcmrecv`, which have no option to bind one address and listen on every
+  interface, at a free port the harness picks, then waits until it accepts connections; started
+  again on another port, up to three times, if it exits before it listens). `dcmkit listen` and
+  pynetdicom's SCP listen at a port the system chooses, and print it first. Each process has a
+  timeout (60 s for an SCU, 20 s to listen, 10 s for the server to log the end of the
+  association); a process that hangs is killed and fails the case. `dcmkit listen` is stopped
+  with SIGINT on Unix, and must then exit with status 0 after its `shutdown` event; on Windows it
+  is killed.
+- **Logs:** the standard output and error of every process of a case (`<program>.out`,
+  `<program>.err`), and its commands and verdict (`case.txt`), are kept in
+  `target/net-interop/<case>/`, or under `$NET_INTEROP_DIR`; a run clears the directories of the
+  cases it runs first. `cargo xtask corpus net FILTER` runs the cases whose name contains FILTER,
+  such as `pynetdicom` or `scu-abort`.
+- **Peers:** DCMTK 3.7.0, the build of `--parity`: `echoscu`, `storescp` and `dcmrecv` from
+  `$DCMTK_ECHOSCU`, `$DCMTK_STORESCP` and `$DCMTK_DCMRECV`, else beside `$DCMTK_DCMDUMP`, else
+  on the PATH (its Linux build with `DCMDICTPATH` set, as for `--parity`). pynetdicom 3.0.4, run
+  by the Python of `--interop` (`$PYTHON`, else `python3` or `python`) through
+  [`harness/net_peer.py`](harness/net_peer.py), installed with pydicom, pinned by hash:
+  `pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt`.
+- **Skips:** a peer that is not there (a DCMTK tool that does not start, a Python that does not
+  import pynetdicom) has its cases skipped, and the run says which and why. With
+  `--require-peers` a missing peer fails the run instead.
 
 ## `dcmkit dump` parity: normalization rules
 
