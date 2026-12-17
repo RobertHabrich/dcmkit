@@ -108,7 +108,10 @@ DICOM standard edition: 2026e.
   timeout, the connect timeout, and the lengths of what is received; an association that
   announces no Maximum Length is refused. In `dcmkit-net` the feature `tokio` is on by default;
   the facade has it off by default, so that an application that only reads and writes files does
-  not depend on tokio (#558).
+  not depend on tokio (#558). `Association::connect` tells a TCP connection it cannot open
+  (refused, unreachable, or a host name that does not resolve: `AssociateError::Connect`) from one
+  that fails once open (`AssociateError::Io`); one not open within the connect timeout is
+  `AssociateError::Timeout(Timer::Connect)` (#606).
 - **net:** a server of associations over TCP in `dcmkit::net::server` (feature `tokio`):
   `Server::bind` (or `Server::from_listener`), then `serve` with a `Handler`, which answers each
   request and serves each accepted association in a task of its own, until a shutdown future
