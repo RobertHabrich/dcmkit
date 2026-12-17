@@ -79,6 +79,8 @@ The rest of this guide takes those steps one at a time:
   findings.
 - [Validating from the command line](validate-command.md): `dcmkit validate`, its text and
   JSON output, and its exit status.
+- [Checking a connection from the command line](echo-listen-commands.md): `dcmkit echo` and
+  `dcmkit listen`, C-ECHO as SCU and SCP, their output and exit statuses.
 - [Error handling](errors.md): the error types, their offsets and stable codes.
 
 The API documentation (`cargo doc --open`) has the details of every item; this guide shows how
@@ -92,7 +94,9 @@ of values the model cannot carry, `--raw` shows text as stored rather than decod
 `dcmkit conv` converts a file between the uncompressed transfer syntaxes (or, with `--from json`,
 writes one from the DICOM JSON Model), and `dcmkit validate`
 validates files against the IOD of their SOP Class ([Validating from the command
-line](validate-command.md)). `dcmkit help` lists them, and `dcmkit help <command>` gives the
+line](validate-command.md)); `dcmkit echo` checks that a DICOM application entity answers a
+C-ECHO, and `dcmkit listen` answers C-ECHO requests ([Checking a connection from the command
+line](echo-listen-commands.md)). `dcmkit help` lists them, and `dcmkit help <command>` gives the
 options of one.
 
 ```text
