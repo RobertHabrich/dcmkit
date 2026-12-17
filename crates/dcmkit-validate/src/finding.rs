@@ -277,6 +277,15 @@ pub enum Rule {
     /// the data set are not reported: PS3.3 §C.7.6.27 places the Current Frame Functional Groups
     /// Sequence (0006,0001) there. Its VR, VM and value are checked as any element's.
     ForbiddenGroupInItem = 110,
+    /// A data element of group 0001, 0003, 0005, 0007 or FFFF is in the data set: these odd
+    /// groups are not private groups (PS3.5 §7.1), and "Elements with Tags (0001,xxxx),
+    /// (0003,xxxx), (0005,xxxx), (0007,xxxx) and (FFFF,xxxx) shall not be used" (PS3.5 §7.8.1;
+    /// [`Tag::is_illegal_group`](dcmkit_core::Tag::is_illegal_group)). Reported once per
+    /// occurrence, at the top level and in sequence items at any depth, with or without an IOD,
+    /// in [`Part::Dataset`]: Group Lengths and the would-be Private Creators `(gggg,0010-00FF)`
+    /// included. Such an element is neither private nor a Standard Extended Attribute; its VR,
+    /// VM and value are checked as those of a tag the data dictionary does not know.
+    IllegalGroup = 111,
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
     /// tag (PS3.5 §6.2; PS3.6 §6): of an entry with several, such as "US or SS", any one is
@@ -481,6 +490,7 @@ impl Rule {
         Self::PresentConditionFalse,
         Self::FileMetaElementInDataset,
         Self::ForbiddenGroupInItem,
+        Self::IllegalGroup,
         Self::VrMismatch,
         Self::VmMismatch,
         Self::LengthNotMultiple,
@@ -536,6 +546,7 @@ impl Rule {
             Self::NotInIod => "PS3.4 §B.4.1",
             Self::TypeThreeEmptySequence => "PS3.5 §7.4.5",
             Self::ForbiddenGroupInItem => "PS3.5 §7.5.1",
+            Self::IllegalGroup => "PS3.5 §7.1, §7.8.1",
             Self::PresentConditionFalse => "PS3.5 §7.4.2, §7.4.4",
             Self::VrMismatch | Self::LengthNotMultiple | Self::ValueTooLong | Self::LegacyForm => {
                 "PS3.5 §6.2"
@@ -578,6 +589,7 @@ impl Rule {
             Self::PresentConditionFalse => Severity::Error,
             Self::FileMetaElementInDataset => Severity::Error,
             Self::ForbiddenGroupInItem => Severity::Error,
+            Self::IllegalGroup => Severity::Error,
             Self::VrMismatch => Severity::Error,
             Self::VmMismatch => Severity::Error,
             Self::LengthNotMultiple => Severity::Error,
@@ -618,7 +630,7 @@ impl fmt::Display for Rule {
 /// Media Storage SOP Class UID (0002,0002) is what named no IOD. A finding about the report as a whole,
 /// [`Rule::Truncated`], is always in [`Part::Dataset`], with the empty path; so is a
 /// [`Rule::FileMetaElementInDataset`], about an element of group 0002 that is in the data set,
-/// where it does not belong, and a [`Rule::ForbiddenGroupInItem`].
+/// where it does not belong, a [`Rule::ForbiddenGroupInItem`] and a [`Rule::IllegalGroup`].
 ///
 /// # Examples
 /// ```
@@ -843,6 +855,7 @@ mod tests {
             (Rule::PresentConditionFalse, 108),
             (Rule::FileMetaElementInDataset, 109),
             (Rule::ForbiddenGroupInItem, 110),
+            (Rule::IllegalGroup, 111),
             (Rule::VrMismatch, 201),
             (Rule::VmMismatch, 202),
             (Rule::LengthNotMultiple, 203),

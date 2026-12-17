@@ -1,7 +1,9 @@
 //! Data elements of group 0002 at the top level of the data set (`V0109`, REQ-VAL-0003): "Data
 //! Elements with a group of 0002 shall not be used in Data Sets other than within the File Meta
 //! Information" (PS3.10 §7.1); and of groups 0000, 0002 and 0006 in sequence items (`V0110`):
-//! they "shall not be present within Sequence Items" (PS3.5 §7.5.1).
+//! they "shall not be present within Sequence Items" (PS3.5 §7.5.1); and of groups 0001, 0003,
+//! 0005, 0007 and FFFF anywhere (`V0111`): not private groups (PS3.5 §7.1), their elements "shall
+//! not be used" (PS3.5 §7.8.1).
 
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
@@ -72,6 +74,21 @@ fn in_items(report: &Report) -> Vec<&Finding> {
         .filter(|finding| finding.rule == Rule::ForbiddenGroupInItem)
         .collect()
 }
+
+/// The `V0111` findings of `report`.
+fn illegal(report: &Report) -> Vec<&Finding> {
+    report
+        .findings
+        .iter()
+        .filter(|finding| finding.rule == Rule::IllegalGroup)
+        .collect()
+}
+
+/// The clause of an element of an illegal group.
+const ILLEGAL: &str = "PS3.5 §7.1, §7.8.1";
+
+/// The groups that are odd but not private (PS3.5 §7.1, §7.8.1).
+const ILLEGAL_GROUPS: [u16; 5] = [0x0001, 0x0003, 0x0005, 0x0007, 0xFFFF];
 
 /// A Referenced Study Sequence (0008,1110) of one item, which holds `elements`.
 fn in_an_item(elements: Vec<DataElement<'static>>) -> DataElement<'static> {
@@ -548,6 +565,176 @@ proptest! {
         prop_assert_eq!(&found[0].path, &TagPath::new(steps));
         let clause = if depth == 0 { TOP_LEVEL } else { IN_ITEM };
         prop_assert_eq!(found[0].clause, clause);
+        prop_assert!(dataset.get_path(&found[0].path).is_some());
+    }
+}
+
+#[test]
+fn an_element_of_an_illegal_group_is_an_error() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0007
+    for group in ILLEGAL_GROUPS {
+        let tag = Tag::new(group, 0x1001);
+        let dataset = ct(vec![element(tag, Vr::Lo, b"Doe^John")]);
+        let report = validate(&dataset);
+        assert!(report.iod.is_some());
+        let found = illegal(&report);
+        assert_eq!(found.len(), 1, "{report:#?}");
+        let finding = found[0];
+        assert_eq!(finding.severity, Severity::Error);
+        assert_eq!(finding.part, Part::Dataset);
+        assert_eq!(finding.path, TagPath::element(tag));
+        assert_eq!(finding.clause, ILLEGAL);
+        assert_eq!(finding.module, None);
+        assert!(dataset.get_path(&finding.path).is_some());
+        // Neither private nor a Standard Extended Attribute.
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|finding| finding.rule == Rule::IllegalGroup
+                    || finding.path != TagPath::element(tag)),
+            "{report:#?}"
+        );
+    }
+    let report = validate(&ct(vec![element(
+        Tag::new(0x0003, 0x3000),
+        Vr::Lo,
+        b"Doe^John",
+    )]));
+    assert_eq!(
+        illegal(&report)[0].to_string(),
+        "V0111 error (0003,3000): (0003,3000), of group 0003, is in the data set: PS3.5 §7.1 \
+         makes the groups 0001, 0003, 0005, 0007 and FFFF no private groups, and PS3.5 §7.8.1 \
+         says their elements shall not be used"
+    );
+    assert_eq!(Rule::IllegalGroup.clause(), ILLEGAL);
+    assert_eq!(Rule::IllegalGroup.severity(), Severity::Error);
+    assert_eq!(Rule::from_number(111), Some(Rule::IllegalGroup));
+}
+
+#[test]
+fn every_tag_of_an_illegal_group_counts_group_length_and_would_be_creators_included() {
+    // Covers: REQ-VAL-0003
+    for group in ILLEGAL_GROUPS {
+        let dataset = ct(vec![
+            element(Tag::new(group, 0x0000), Vr::Ul, &[0; 4]),
+            element(Tag::new(group, 0x0010), Vr::Lo, b"ACME 1.0"),
+            element(Tag::new(group, 0x1000), Vr::Un, &[1, 2]),
+        ]);
+        let report = validate(&dataset);
+        let paths: Vec<TagPath> = illegal(&report)
+            .iter()
+            .map(|finding| finding.path.clone())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                TagPath::element(Tag::new(group, 0x0000)),
+                TagPath::element(Tag::new(group, 0x0010)),
+                TagPath::element(Tag::new(group, 0x1000)),
+            ],
+            "{report:#?}"
+        );
+    }
+}
+
+/// (gggg,0010) of an illegal group is no Private Creator: encoded as UN, it is no VR mismatch,
+/// as a Private Creator encoded as UN is (PS3.5 §6.2.2), and its value is not checked as LO.
+#[test]
+fn a_would_be_creator_of_an_illegal_group_is_not_checked_as_a_private_creator() {
+    // Covers: REQ-VAL-0003, REQ-VAL-0004
+    let creator = |group| Tag::new(group, 0x0010);
+    let mut extra: Vec<DataElement<'static>> = ILLEGAL_GROUPS
+        .iter()
+        .map(|&group| element(creator(group), Vr::Un, b"ACME\\1.0 "))
+        .collect();
+    extra.push(element(creator(0x0009), Vr::Un, b"ACME 1.0"));
+    let report = validate(&ct(extra));
+    let rules = |group| -> Vec<Rule> {
+        report
+            .findings
+            .iter()
+            .filter(|finding| finding.path == TagPath::element(creator(group)))
+            .map(|finding| finding.rule)
+            .collect()
+    };
+    for group in ILLEGAL_GROUPS {
+        assert_eq!(rules(group), [Rule::IllegalGroup], "{report:#?}");
+    }
+    assert_eq!(rules(0x0009), [Rule::VrMismatch], "{report:#?}");
+}
+
+#[test]
+fn every_entry_point_reports_an_illegal_group_with_an_iod_or_without() {
+    // Covers: REQ-VAL-0003
+    let tag = Tag::new(0x0005, 0x1001);
+    let mut no_sop_class = Dataset::new();
+    no_sop_class.insert(element(tag, Vr::Lo, b"Doe^John"));
+    let unknown = {
+        let mut dataset = no_sop_class.clone();
+        dataset
+            .set_str(tags::SOP_CLASS_UID, "1.2.826.0.1.3680043.9.9999.3")
+            .expect("a UID");
+        dataset
+    };
+    let ct = ct(vec![element(tag, Vr::Lo, b"Doe^John")]);
+    let iod = validate(&ct).iod.expect("the CT Image IOD");
+    let file = DicomFile::new(FileMeta::new(Dataset::new()), ct.clone());
+    let reports = [
+        validate(&ct),
+        validate(&no_sop_class),
+        validate(&unknown),
+        validate_with(&ct, &ValidateOptions::new()),
+        validate_against(&no_sop_class, iod),
+        validate_file(&file),
+    ];
+    for report in &reports {
+        let found = illegal(report);
+        assert_eq!(found.len(), 1, "{report:#?}");
+        assert_eq!(found[0].path, TagPath::element(tag));
+    }
+    assert!(illegal(&reports[5])[0].element_in(&file).is_some());
+}
+
+/// A tag of an illegal group, any element number.
+fn illegal_tag() -> impl Strategy<Value = Tag> {
+    (prop::sample::select(ILLEGAL_GROUPS.to_vec()), any::<u16>())
+        .prop_map(|(group, element)| Tag::new(group, element))
+}
+
+proptest! {
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 8))]
+
+    /// An element of an illegal group is reported exactly once, at its path, as a V0111, at the
+    /// top level and in sequence items at any depth, and as nothing of V0109 or V0110.
+    #[test]
+    fn each_illegal_occurrence_is_reported_once_at_its_path(
+        tag in illegal_tag(),
+        depth in 0usize..4,
+        index in 0usize..3,
+    ) {
+        // Covers: REQ-VAL-0003
+        let mut nested = Dataset::new();
+        nested.insert(element(tag, Vr::Un, &[]));
+        let mut steps = vec![PathStep::element(tag)];
+        for _ in 0..depth {
+            let mut items = vec![Dataset::new(); index];
+            items.push(nested);
+            nested = Dataset::new();
+            nested.insert(DataElement::sequence(tags::CONTENT_SEQUENCE, items));
+            steps.insert(0, PathStep::item(tags::CONTENT_SEQUENCE, index));
+        }
+        let mut dataset = ct(vec![]);
+        for element in &nested {
+            dataset.insert(element.clone());
+        }
+        let report = validate(&dataset);
+        prop_assert!(in_dataset(&report).is_empty(), "{:#?}", report);
+        prop_assert!(in_items(&report).is_empty(), "{:#?}", report);
+        let found = illegal(&report);
+        prop_assert_eq!(found.len(), 1, "{:#?}", report);
+        prop_assert_eq!(&found[0].path, &TagPath::new(steps));
+        prop_assert_eq!(found[0].clause, ILLEGAL);
         prop_assert!(dataset.get_path(&found[0].path).is_some());
     }
 }

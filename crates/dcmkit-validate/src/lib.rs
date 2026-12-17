@@ -149,8 +149,10 @@
 //! [`Rule::FileMetaElementInDataset`]: group 0002 belongs to the File Meta Information alone
 //! (PS3.10 §7.1). It is no Standard Extended Attribute. A data element of group 0000, 0002 or
 //! 0006 in a sequence item, at any depth, is an error too, [`Rule::ForbiddenGroupInItem`]: they
-//! "shall not be present within Sequence Items" (PS3.5 §7.5.1). The VR, VM and value of either
-//! are checked as any element's.
+//! "shall not be present within Sequence Items" (PS3.5 §7.5.1). A data element of group 0001,
+//! 0003, 0005, 0007 or FFFF, at the top level or in a sequence item, is an error,
+//! [`Rule::IllegalGroup`]: those odd groups are not private, and their elements "shall not be
+//! used" (PS3.5 §7.1, §7.8.1). The VR, VM and value of each are checked as any element's.
 //!
 //! The presence checks read no values, only their lengths, but for the values a condition tests:
 //! a value left unread by the parser (deferred) counts as present with its length, and a

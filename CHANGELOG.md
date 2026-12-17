@@ -119,6 +119,9 @@ DICOM standard edition: 2026e.
   Extended Negotiation for a SOP Class without one, or a user identity server response that was
   not requested (PS3.7 Annex D.3.3.3, D.3.3.5 and D.3.3.7), with new `AgreementError` variants
   whose abort is the provider's, invalid-PDU-parameter value (#558).
+- **validate:** V0111, an error: a data element of group 0001, 0003, 0005, 0007 or FFFF, at the
+  top level or in a sequence item (PS3.5 §7.1, §7.8.1). Such elements are no longer checked as
+  private ones: (0003,0010) encoded as UN is no V0201 (#116).
 
 ### Changed
 - **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows
