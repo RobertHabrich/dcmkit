@@ -27,8 +27,10 @@
 //!   `harness` profile (`dev` with our crates optimized, its debug checks kept on), and for
 //!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`);
 //!   `--dir`/`--local` run it on a local collection of files (`corpus/README.md`).
-//! - `fuzz-seeds` — regenerate the fuzzers' seed inputs in `fuzz/seeds/` (`fuzz/README.md`), with
-//!   the `fuzz_seeds` example of `dcmkit-parser`, which links the library for the same reason.
+//! - `fuzz-seeds` — regenerate the fuzzers' seed inputs (`fuzz/README.md`): those of the reader in
+//!   `fuzz/seeds/` with the `fuzz_seeds` example of `dcmkit-parser`, and those of the network
+//!   protocol in `fuzz/seeds-net/` with the `net_fuzz_seeds` example of `dcmkit-net`, which link the
+//!   library for the same reason.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
 //! - `check` — the local gate: every check of a pull request's CI, in one command (`check.rs`).
 
@@ -115,23 +117,34 @@ fn run_corpus(args: &[String]) -> ExitCode {
     run_cargo(&command, "the corpus harness")
 }
 
-/// Regenerates `fuzz/seeds/` with the `fuzz_seeds` example.
+/// Regenerates `fuzz/seeds/` with the `fuzz_seeds` example of `dcmkit-parser`, and
+/// `fuzz/seeds-net/` with the `net_fuzz_seeds` example of `dcmkit-net`.
 fn run_fuzz_seeds() -> ExitCode {
-    let dir = repo_root().join("fuzz").join("seeds");
-    let dir = dir.to_string_lossy();
-    run_cargo(
-        &[
-            "run",
-            "--quiet",
-            "--package",
-            "dcmkit-parser",
-            "--example",
-            "fuzz_seeds",
-            "--",
-            &dir,
-        ],
-        "the fuzz seed generator",
-    )
+    let fuzz = repo_root().join("fuzz");
+    for (package, example, dir) in [
+        ("dcmkit-parser", "fuzz_seeds", "seeds"),
+        ("dcmkit-net", "net_fuzz_seeds", "seeds-net"),
+    ] {
+        let dir = fuzz.join(dir);
+        let dir = dir.to_string_lossy();
+        let status = run_cargo(
+            &[
+                "run",
+                "--quiet",
+                "--package",
+                package,
+                "--example",
+                example,
+                "--",
+                &dir,
+            ],
+            "the fuzz seed generator",
+        );
+        if status != ExitCode::SUCCESS {
+            return status;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// Runs `cargo` with `args` from the repository root, passing its exit status through.
