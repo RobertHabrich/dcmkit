@@ -41,11 +41,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Incoming<S> {
     ///
     /// [`AssociateError::Fragment`], before anything is read, if the options leave no room for a
     /// fragment. Otherwise [`AssociateError`] if no request arrives, or it cannot be understood.
-    /// A request that is
-    /// understood and asks for what DICOM does not have, such as another protocol version or
-    /// application context, is rejected by the service-provider, and is a
-    /// [`ProtocolError::Negotiation`] here: its [`reply`](crate::negotiation::NegotiationError::reply)
-    /// is what was sent. The connection is closed then.
+    /// A request that is understood and asks for what DICOM does not have, such as another
+    /// protocol version or application context, is rejected by the service-provider, and is a
+    /// [`ProtocolError::Negotiation`] here: its
+    /// [`reply`](crate::negotiation::NegotiationError::reply) is what was sent. The connection is
+    /// closed then.
     pub async fn receive(stream: S, options: &AssociationOptions) -> Result<Self, AssociateError> {
         check_options(options)?;
         // The limit for P-DATA-TF PDUs is ours once we have answered. Before that, none may come.
@@ -196,9 +196,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// [`AssociateError::NoMaximumLength`] if the request announces none,
     /// [`AssociateError::Fragment`] if the options leave no room for a fragment, and
     /// [`AssociateError::Negotiation`] or [`AssociateError::Encode`] if the request cannot be
-    /// sent: nothing is sent then. [`AssociateError::Rejected`] or [`AssociateError::Aborted`] with the peer's
-    /// answer, [`AssociateError::Agreement`] if its acceptance does not answer the request, and
-    /// the other variants if the connection or the peer fails.
+    /// sent: nothing is sent then. [`AssociateError::Rejected`] or [`AssociateError::Aborted`]
+    /// with the peer's answer, [`AssociateError::Agreement`] if its acceptance does not answer the
+    /// request, and the other variants if the connection or the peer fails.
     pub async fn request(
         stream: S,
         request: AssociationRequest,
