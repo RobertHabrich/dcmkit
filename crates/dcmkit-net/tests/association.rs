@@ -329,6 +329,96 @@ async fn an_unread_data_set_is_skipped() {
     sent.unwrap();
 }
 
+// A data set is taken up again after its reader was dropped, and an answer sent in between: it
+// goes on where the reader stopped, and ends where the data set does.
+#[tokio::test]
+async fn a_data_set_is_read_on_after_a_send() {
+    let (mut scu, mut scp) = pair().await;
+    let data_set: Vec<u8> = (0..300_000_u32).map(|i| (i % 251) as u8).collect();
+    let (sent, ()) = tokio::join!(
+        async {
+            scu.send(3, &store(1), Some(&data_set[..])).await?;
+            let Received::Message(response) = scu.receive().await? else {
+                panic!("no response");
+            };
+            assert!(matches!(response.command, Ok(Command::CStoreRsp(_))));
+            drop(response);
+            scu.send(1, &echo(2), NO_DATA).await
+        },
+        async {
+            let Received::Message(mut message) = scp.receive().await.unwrap() else {
+                panic!("no message");
+            };
+            let mut start = vec![0; 1000];
+            message
+                .data
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut start)
+                .await
+                .unwrap();
+            let Ok(Command::CStoreRq(request)) = message.command else {
+                panic!("a C-STORE-RQ");
+            };
+            let response = CStoreRsp::answering(&request, Status::SUCCESS);
+            scp.send(3, &response.into(), NO_DATA).await.unwrap();
+            let mut rest = Vec::new();
+            scp.data()
+                .expect("the rest of the data set")
+                .read_to_end(&mut rest)
+                .await
+                .unwrap();
+            start.extend_from_slice(&rest);
+            assert!(start == data_set, "the data set as sent");
+            // Read to its end: there is no more.
+            assert!(scp.data().is_none());
+            let (context_id, command) = command_of(scp.receive().await);
+            assert!(matches!((context_id, command), (1, Command::CEchoRq(_))));
+            // A message without a data set has none to take up.
+            assert!(scp.data().is_none());
+        }
+    );
+    sent.unwrap();
+}
+
+// A receive cancelled while it skips the rest of an unread data set leaves nothing to take up:
+// what follows the skipped part is not given as if it came next.
+#[tokio::test]
+async fn a_data_set_cut_off_by_a_cancelled_receive_is_not_taken_up() {
+    let (mut scu, mut scp) = pair().await;
+    // The data set comes in two halves, the second once the test says so.
+    let (mut feed, source) = tokio::io::duplex(1 << 20);
+    let (sent, ()) = tokio::join!(
+        async {
+            scu.send(3, &store(1), Some(source)).await?;
+            scu.send(1, &echo(2), NO_DATA).await
+        },
+        async {
+            feed.write_all(&vec![0x42; 100_000]).await.unwrap();
+            let Received::Message(message) = scp.receive().await.unwrap() else {
+                panic!("no message");
+            };
+            assert!(message.data.is_some());
+            drop(message);
+            assert!(scp.data().is_some());
+            // The next receive skips the first half, and waits for the rest: cancelled there.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(100), scp.receive())
+                    .await
+                    .is_err()
+            );
+            assert!(scp.data().is_none(), "the data set was cut off");
+            feed.write_all(&vec![0x42; 100_000]).await.unwrap();
+            drop(feed);
+            assert!(matches!(
+                command_of(scp.receive().await),
+                (1, Command::CEchoRq(_))
+            ));
+        }
+    );
+    sent.unwrap();
+}
+
 // Covers: REQ-NET-0006
 // PS3.7 §9.3 and the notes of #556: a request with a faulty field is refused, and the
 // association goes on.

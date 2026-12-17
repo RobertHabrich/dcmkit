@@ -134,6 +134,10 @@ use crate::state::{Event, State};
 ///
 /// See the [module documentation](self).
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "four facts of an association, each on its own, not the states of one machine"
+)]
 pub struct Association<S> {
     link: Link<S>,
     requestor: bool,
@@ -146,6 +150,10 @@ pub struct Association<S> {
     /// The bytes of a data set read from its source, at most a fragment of them.
     chunk: Vec<u8>,
     message_id: u16,
+    /// Whether the last call to [`receive`](Self::receive) gave a message with a data set: what
+    /// [`data`](Self::data) may take up. Cleared when the next call begins, so that one cancelled
+    /// while it skips that data set leaves nothing to take up.
+    data_set: bool,
     /// Whether a message is being sent: set until it is out, so that a cancelled call shows.
     sending: bool,
     /// [`Link::written`] when the message began.
@@ -264,6 +272,7 @@ impl<S> Association<S> {
             fragmenter,
             chunk: Vec::new(),
             message_id: 1,
+            data_set: false,
             sending: false,
             message_start: 0,
             ended: false,
@@ -294,6 +303,28 @@ impl<S> Association<S> {
     #[must_use]
     pub const fn is_requestor(&self) -> bool {
         self.requestor
+    }
+
+    /// The data set of the message [`receive`](Self::receive) gave last, from where reading it
+    /// stopped: the same data set as the [`DataReader`] of its [`Message`], taken up again.
+    ///
+    /// The reader of a message borrows the association, so that nothing can be sent while it
+    /// is at hand. With this, a caller can drop it, send, and read on: a service that sends a
+    /// response before it has read the whole data set of the request, for example, or that reads
+    /// it a part at a time between other calls.
+    ///
+    /// `None` if that message has no data set, or it has been read to its end, or another call
+    /// to `receive` has begun since, which skips what was left of it, even if it was cancelled.
+    pub const fn data(&mut self) -> Option<DataReader<'_, S>> {
+        // Once the data set is read to its end, the link is out of the message.
+        if self.data_set && self.link.in_message && !self.ended {
+            Some(DataReader {
+                link: &mut self.link,
+                done: false,
+            })
+        } else {
+            None
+        }
     }
 
     /// A Message ID for a request: 1, 2, 3 and so on, after 65535 again from 1. No two of the
@@ -475,8 +506,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// stopped.
     pub async fn receive(&mut self) -> Result<Received<'_, S>, AssociationError> {
         self.prepare()?;
+        self.data_set = false;
         let message = poll_fn(|cx| poll_message(&mut self.link, cx)).await;
         if let Some((context_id, set)) = message {
+            self.data_set = set.has_data_set();
             let command = Command::from_set(&set);
             let data = set.has_data_set().then_some(DataReader {
                 link: &mut self.link,
