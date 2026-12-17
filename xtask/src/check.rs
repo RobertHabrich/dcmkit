@@ -35,6 +35,11 @@
 //! checks the dependencies of every feature (`deny.toml`): the optional features of the crates
 //! (dcmkit-object's `jiff`) are checked as their default code is.
 //!
+//! What `--all-features` cannot see is checked apart: dcmkit-net without its feature `tokio`,
+//! where it has the protocol parts only (clippy, the tests, the doc tests and the API docs), so
+//! no pure module comes to use the driver or tokio; and the `dcmkit` facade's API docs with its
+//! default features, as an application that asks for none reads them.
+//!
 //! The Windows, macOS and ARM64 Linux test legs (`.github/workflows/cross.yml`), Miri and fuzzing
 //! (`hardening.yml`) are not part of this gate: it runs the tests on this machine only.
 //!
@@ -113,6 +118,20 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     )?;
     gate.step(
         machine,
+        "clippy, dcmkit-net without tokio",
+        cargo(&[
+            "clippy",
+            "-p",
+            "dcmkit-net",
+            "--no-default-features",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ]),
+    )?;
+    gate.step(
+        machine,
         "licenses and advisories",
         cargo(&["deny", "check"]),
     )?;
@@ -130,7 +149,18 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     gate.step(machine, "standard tags", Task::Tags)?;
     gate.step(machine, "standard UIDs", Task::Uids)?;
     gate.step(machine, "citations of the standard", Task::Citations)?;
-    gate.step(machine, "API docs", Task::ApiDocs)?;
+    // Before the API docs, which then leave `target/doc` with every feature.
+    gate.step(
+        machine,
+        "API docs, dcmkit-net without tokio",
+        docs(&["-p", "dcmkit-net", "--no-default-features"]),
+    )?;
+    gate.step(
+        machine,
+        "API docs, dcmkit with its default features",
+        docs(&["-p", "dcmkit"]),
+    )?;
+    gate.step(machine, "API docs", api_docs_task())?;
     if machine.has(Need::Mdbook) {
         gate.step(machine, "user guide", Task::Book)?;
     } else {
@@ -146,6 +176,8 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
             "doc tests",
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
         )?;
+        gate.step(machine, TESTS_WITHOUT_TOKIO, tests_without_tokio())?;
+        gate.step(machine, DOC_TESTS_WITHOUT_TOKIO, doc_tests_without_tokio())?;
         let report = cargo(&[
             "llvm-cov",
             "report",
@@ -162,6 +194,8 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
             "doc tests",
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
         )?;
+        gate.step(machine, TESTS_WITHOUT_TOKIO, tests_without_tokio())?;
+        gate.step(machine, DOC_TESTS_WITHOUT_TOKIO, doc_tests_without_tokio())?;
         gate.skip("the coverage floor: needs cargo-llvm-cov (`cargo install cargo-llvm-cov`)");
     }
 
@@ -240,8 +274,8 @@ enum Task {
     Uids,
     /// `lint-citations`: the PS3.x citations against the vendored edition.
     Citations,
-    /// `cargo doc` of [`API_CRATES`], without their dependencies, with rustdoc's warnings denied.
-    ApiDocs,
+    /// `cargo doc` with these arguments, without the dependencies, with rustdoc's warnings denied.
+    Docs(Vec<String>),
     /// `mdbook build` of the user guide, `docs/book`.
     Book,
     /// The corpus harness with these arguments.
@@ -250,6 +284,42 @@ enum Task {
 
 fn cargo(args: &[&str]) -> Task {
     Task::Cargo(args.iter().map(|arg| (*arg).to_string()).collect())
+}
+
+/// The documentation of the packages and features `args` select.
+fn docs(args: &[&str]) -> Task {
+    Task::Docs(args.iter().map(|arg| (*arg).to_string()).collect())
+}
+
+/// The published API docs: those of [`API_CRATES`] with every feature.
+fn api_docs_task() -> Task {
+    let mut args = vec!["--all-features"];
+    for name in API_CRATES {
+        args.extend(["-p", name]);
+    }
+    docs(&args)
+}
+
+/// The name of the step of [`tests_without_tokio`].
+const TESTS_WITHOUT_TOKIO: &str = "tests, dcmkit-net without tokio";
+
+/// The tests of dcmkit-net's protocol parts, built without the feature `tokio`.
+fn tests_without_tokio() -> Task {
+    cargo(&[
+        "test",
+        "-p",
+        "dcmkit-net",
+        "--no-default-features",
+        "--all-targets",
+    ])
+}
+
+/// The name of the step of [`doc_tests_without_tokio`].
+const DOC_TESTS_WITHOUT_TOKIO: &str = "doc tests, dcmkit-net without tokio";
+
+/// The doc tests of the same, which `--all-targets` leaves out.
+fn doc_tests_without_tokio() -> Task {
+    cargo(&["test", "-p", "dcmkit-net", "--no-default-features", "--doc"])
 }
 
 /// A tool or data that a step needs and a machine may lack.
@@ -299,7 +369,7 @@ impl Machine for Local<'_> {
             Task::Tags => lint::tags::run(self.root),
             Task::Uids => lint::uids::run(self.root),
             Task::Citations => lint::citations::run(self.root),
-            Task::ApiDocs => api_docs(self.root),
+            Task::Docs(args) => build_docs(self.root, args),
             Task::Book => build_book(self.root),
             Task::Corpus(args) => run_corpus(args),
         }
@@ -474,15 +544,12 @@ fn build_book(root: &Path) -> ExitCode {
     }
 }
 
-/// Builds the API docs of [`API_CRATES`] into `target/doc`, failing on a rustdoc warning (a broken
-/// intra-doc link, say), as ci.yml and pages.yml build them.
-fn api_docs(root: &Path) -> ExitCode {
-    let mut command = Command::new(cargo_program());
-    command.args(["doc", "--no-deps", "--all-features"]);
-    for name in API_CRATES {
-        command.args(["-p", name]);
-    }
-    let status = command
+/// Builds the API docs that `args` select into `target/doc`, failing on a rustdoc warning (a
+/// broken intra-doc link, say), as ci.yml builds them and pages.yml the published ones.
+fn build_docs(root: &Path, args: &[String]) -> ExitCode {
+    let status = Command::new(cargo_program())
+        .args(["doc", "--no-deps"])
+        .args(args)
         .env("RUSTDOCFLAGS", "-D warnings")
         .current_dir(root)
         .status();
@@ -532,8 +599,9 @@ mod tests {
     use std::process::ExitCode;
 
     use super::{
-        Gate, Machine, Need, Task, cargo, cargo_program, coverage_floor, floor_in, run_on, runs,
-        standard_editions, steps,
+        Gate, Machine, Need, Task, api_docs_task, cargo, cargo_program, coverage_floor,
+        doc_tests_without_tokio, docs, floor_in, run_on, runs, standard_editions, steps,
+        tests_without_tokio,
     };
 
     /// A machine that has what it is given, records what it is asked to do, and fails `fails`.
@@ -586,6 +654,16 @@ mod tests {
             Task::Markers,
             cargo(&["fmt", "--all", "--check"]),
             clippy(),
+            cargo(&[
+                "clippy",
+                "-p",
+                "dcmkit-net",
+                "--no-default-features",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ]),
             cargo(&["deny", "check"]),
             Task::Trace,
         ];
@@ -599,7 +677,9 @@ mod tests {
             Task::Tags,
             Task::Uids,
             Task::Citations,
-            Task::ApiDocs,
+            docs(&["-p", "dcmkit-net", "--no-default-features"]),
+            docs(&["-p", "dcmkit"]),
+            api_docs_task(),
         ]);
         if book {
             tasks.push(Task::Book);
@@ -631,6 +711,8 @@ mod tests {
         expected.extend([
             cargo(&["llvm-cov", "--no-report", "--workspace", "--all-features"]),
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
+            tests_without_tokio(),
+            doc_tests_without_tokio(),
             cargo(&[
                 "llvm-cov",
                 "report",
@@ -663,6 +745,8 @@ mod tests {
         expected.extend([
             cargo(&["test", "--workspace", "--all-targets", "--all-features"]),
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
+            tests_without_tokio(),
+            doc_tests_without_tokio(),
         ]);
         assert_eq!(machine.ran, expected);
         assert_eq!(gate.skipped.len(), 6, "{:?}", gate.skipped);
