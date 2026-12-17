@@ -4,11 +4,17 @@ use std::fmt;
 
 use dcmkit_core::Uid;
 
+use crate::text::Text;
+
 /// A name in an association item: an application context, an abstract or transfer syntax, a SOP
 /// Class, a service class, or an Implementation Class UID. All are UIDs by PS3.8 Annex F.
 ///
 /// What a peer sends may not be one. It is then kept as received, and nothing is repaired: PS3.8
-/// Annex F.1 allows no padding after the last digit, so a UID that ends in a NUL is malformed.
+/// Annex F.1 allows no padding after the last digit, so in an association item a UID that ends in
+/// a NUL is malformed.
+///
+/// It also names the UIDs of DIMSE commands, where one NUL pads a UID of odd length (PS3.5 §9.1):
+/// decoding a command takes that NUL off.
 ///
 /// [`from_bytes`](Self::from_bytes) gives `Invalid` only for bytes that are no UID, and so does
 /// decoding. An `Invalid` cannot be sent, whatever it holds.
@@ -71,26 +77,6 @@ impl fmt::Debug for Name {
         match self {
             Self::Valid(uid) => f.debug_tuple("Valid").field(uid).finish(),
             Self::Invalid(bytes) => f.debug_tuple("Invalid").field(&Text(bytes)).finish(),
-        }
-    }
-}
-
-/// Received bytes that should be text, for a message: quoted, escaped, and cut off, as a peer
-/// can send 64 KiB of them.
-pub(super) struct Text<'a>(pub(super) &'a [u8]);
-
-impl fmt::Debug for Text<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0.split_at_checked(64) {
-            Some((shown, rest)) if !rest.is_empty() => {
-                write!(
-                    f,
-                    "\"{}\"... ({} bytes)",
-                    shown.escape_ascii(),
-                    self.0.len()
-                )
-            }
-            _ => write!(f, "\"{}\"", self.0.escape_ascii()),
         }
     }
 }

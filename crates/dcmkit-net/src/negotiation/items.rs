@@ -6,7 +6,7 @@ use dcmkit_core::Uid;
 use dcmkit_parser::Implementation;
 
 use super::Name;
-use super::name::Text;
+use crate::text::Text;
 
 /// Bytes of which a `Debug` output shows only the length.
 struct Redacted<'a>(&'a [u8]);
