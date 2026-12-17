@@ -137,7 +137,7 @@ jobs:
       PARTITIONS: 8
       MIRI_PACKAGES: >-
         -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object -p dcmkit-parser
-        -p dcmkit-iod -p dcmkit-validate -p dcmkit-deid -p dcmkit-net -p dcmkit
+        -p dcmkit-iod -p dcmkit-validate -p dcmkit-deid -p dcmkit-net -p dcmkit-services -p dcmkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned nightly + Miri

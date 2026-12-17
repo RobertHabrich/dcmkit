@@ -1,9 +1,9 @@
 # Service class requirements
 
 ## REQ-SVC-0001 — Verification Service Class
-- status: draft
+- status: implemented
 - milestone: 0.4
-- reference: PS3.4 Annex A; PS3.7 §9.1.5
+- reference: PS3.4 Annex A; PS3.7 §9.1.5, §9.3.5, §C.5.23
 - statement: The library shall implement the Verification SOP Class (1.2.840.10008.1.1) as SCU and SCP, issuing and answering C-ECHO with status Success.
 
 ## REQ-SVC-0002 — Storage Service Class

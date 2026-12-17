@@ -401,6 +401,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-services"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-net",
+ "dcmkit-parser",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "dcmkit-test-support"
 version = "0.0.0"
 dependencies = [

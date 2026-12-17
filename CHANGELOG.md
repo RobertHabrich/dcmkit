@@ -118,6 +118,18 @@ DICOM standard edition: 2026e.
   `Connection::new(id, peer)` makes the connection it is given, `Shutdown::channel()` a shutdown
   with the `ShutdownTrigger` that requests it (dropping the trigger requests it too), and
   `Shutdown::never()` one that is never requested (#592).
+- **services:** the new crate `dcmkit-services`, the service classes of PS3.4 over the
+  associations of `dcmkit-net`. The first is the Verification Service Class (PS3.4 Annex A). As SCU,
+  `verification::echo` sends a C-ECHO request on an accepted Verification context and returns the
+  `CEchoRsp`, or an `EchoError`: no such context (nothing sent), the association failed, released
+  or aborted by the peer, or another message than the response. As SCP, `VerificationScp` is a
+  server `Handler` that accepts Verification in Implicit or Explicit VR Little Endian and answers
+  each C-ECHO with the status of its `EchoHandler`, `Success` by default; `verification::serve` is
+  its loop, for an application's own handler. It refuses, and the association goes on: a C-ECHO
+  for another SOP Class with 0122H, one for Verification on a context for another SOP Class with
+  Mistyped argument, 0212H (PS3.7 §9.1.5.1.4), any other request with Unrecognized operation,
+  0211H (PS3.7 §C.5.23), and a request with a faulty field with Processing failure, 0110H.
+  Responses and C-CANCEL requests are ignored (#560).
 - **net:** `AssociationRequest::accepted_contexts` also refuses an acceptance that answers what
   was not offered: an Asynchronous Operations Window larger than the one offered, a SOP Class
   Extended Negotiation for a SOP Class without one, or a user identity server response that was
