@@ -3,9 +3,10 @@
 
 use std::borrow::Cow;
 
+use dcmkit_core::Tag;
 use dcmkit_encoding::{TransferSyntax, inflate};
-use dcmkit_object::DicomFile;
-use dcmkit_parser::WriteOptions;
+use dcmkit_object::{Dataset, DicomFile, TagPath};
+use dcmkit_parser::{IllegalReason, WriteOptions, WriteWarning, WriteWarningKind};
 
 use crate::interop::Sink;
 
@@ -46,19 +47,75 @@ impl Outcome {
 }
 
 /// Writes `file` — read from `original` — back in its own transfer syntax with
-/// [`WriteOptions::pass_through`], and compares. What it writes goes to `sink`.
-pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Outcome {
+/// [`WriteOptions::pass_through`], and compares. What it writes goes to `sink`. Also returns the
+/// warnings of the write: an element kept that a stored data set shall not hold.
+pub fn run(
+    original: &[u8],
+    file: &DicomFile<'_>,
+    sink: &mut Sink<'_>,
+) -> (Outcome, Vec<WriteWarning>) {
     let Some(ts) = file.meta.transfer_syntax() else {
-        return Outcome::Unwritable("no transfer syntax".into());
+        return (Outcome::Unwritable("no transfer syntax".into()), Vec::new());
     };
-    let written = match dcmkit_parser::write_file(file, ts, WriteOptions::pass_through())
-        .map(|written| written.bytes)
-    {
+    let written = match dcmkit_parser::write_file(file, ts, WriteOptions::pass_through()) {
         Ok(written) => written,
-        Err(e) => return Outcome::Unwritable(e.to_string()),
+        Err(e) => return (Outcome::Unwritable(e.to_string()), Vec::new()),
     };
-    sink.keep(|| "roundtrip".to_owned(), &written);
-    compare(ts, &written, original)
+    sink.keep(|| "roundtrip".to_owned(), &written.bytes);
+    (compare(ts, &written.bytes, original), written.warnings)
+}
+
+/// Checks that `file`, whose pass-through write kept the elements `kept` names (#179), written
+/// as `dcmkit conv` writes it, with [`WriteOptions::new`], drops each of them, and reads back
+/// without any element a stored data set shall not hold. `None` if it does, or there were none.
+pub fn dropped(file: &DicomFile<'_>, kept: &[WriteWarning]) -> Option<String> {
+    let ts = file.meta.transfer_syntax()?;
+    if kept.is_empty() {
+        return None;
+    }
+    let written = match dcmkit_parser::write_file(file, ts, WriteOptions::new()) {
+        Ok(written) => written,
+        Err(e) => return Some(format!("written with the defaults: {e}")),
+    };
+    let paths = |warnings: &[WriteWarning], dropped: bool| -> Vec<TagPath> {
+        warnings
+            .iter()
+            .filter(|warning| {
+                matches!(
+                    (warning.kind, dropped),
+                    (WriteWarningKind::Dropped(_), true) | (WriteWarningKind::Kept(_), false)
+                )
+            })
+            .map(|warning| warning.path.clone())
+            .collect()
+    };
+    if paths(&written.warnings, true) != paths(kept, false) {
+        return Some(format!(
+            "written with the defaults, dropped {:?}, where the round trip kept {:?}",
+            paths(&written.warnings, true),
+            paths(kept, false)
+        ));
+    }
+    let read = match dcmkit_parser::read_file(&written.bytes) {
+        Ok(read) => read,
+        Err(e) => return Some(format!("written with the defaults, does not read: {e}")),
+    };
+    let left = illegal(&read.dataset);
+    (!left.is_empty()).then(|| format!("written with the defaults, still holds {left:?}"))
+}
+
+/// The tags of the elements of `dataset`, at any depth, that a stored data set shall not hold.
+fn illegal(dataset: &Dataset<'_>) -> Vec<Tag> {
+    let mut found = Vec::new();
+    for element in dataset {
+        if IllegalReason::of(element.tag).is_some() {
+            found.push(element.tag);
+        }
+        for item in element.items().unwrap_or_default() {
+            found.extend(illegal(item));
+        }
+    }
+    found
 }
 
 /// Compares `written` with `original`, both Part-10 files in `ts`.

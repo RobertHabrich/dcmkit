@@ -974,8 +974,10 @@ fn round_trip(
     if entry.read == ReadMode::Raw || (entry.expect.roundtrip.is_none() && !options.report) {
         return None;
     }
-    let result = roundtrip::run(bytes, file, sink);
+    let (result, kept) = roundtrip::run(bytes, file, sink);
     if !options.report {
+        // What the round trip keeps, a conformant write drops (#179).
+        problems.extend(roundtrip::dropped(file, &kept).map(|problem| format!("write: {problem}")));
         match (&entry.expect.roundtrip, &result) {
             (Some(RoundTripExpect::Exact(_)), result) if *result != roundtrip::Outcome::Exact => {
                 problems.push(format!("round trip: {}", result.describe()));

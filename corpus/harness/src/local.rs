@@ -835,7 +835,7 @@ fn draft(dir: &Path, file: &str, sha256: &str, checks: &Checks) -> Result<String
             if read == ReadMode::Part10 && checks.has("roundtrip") {
                 let entry = scratch_entry(file, sha256);
                 let mut sink = Sink::new(None, &entry);
-                expect.push(match roundtrip::run(&bytes, parsed, &mut sink) {
+                expect.push(match roundtrip::run(&bytes, parsed, &mut sink).0 {
                     roundtrip::Outcome::Exact => "roundtrip = \"exact\"".to_owned(),
                     _ => "roundtrip = { skip = \"draft: writing it back does not reproduce the \
                           file\" }"
