@@ -149,6 +149,15 @@ DICOM standard edition: 2026e.
 - **validate:** V0111, an error: a data element of group 0001, 0003, 0005, 0007 or FFFF, at the
   top level or in a sequence item (PS3.5 §7.1, §7.8.1). Such elements are no longer checked as
   private ones: (0003,0010) encoded as UN is no V0201 (#116).
+- **tools:** `dcmkit echo <host> <port>` opens an association, sends a C-ECHO request and
+  releases the association; it prints the presentation contexts negotiated and the status, as
+  text or, with `--format json`, as one JSON object. Rejected, aborted, refused and timed out
+  are told apart in the message and the exit status (3, 4, 5, 6; 1 for a status other than
+  Success, or an answer that is no response to the request). `dcmkit listen <port>` is a Verification SCP that answers C-ECHO requests and prints
+  a line per event (JSON Lines with `--format json`), until Ctrl-C (or SIGTERM, Ctrl-Break)
+  shuts it down cleanly; `--require-called-ae` rejects a request that calls another AE title
+  than its own. Both take `--ae-title`, `--acse-timeout` and `--dimse-timeout`; `echo` also
+  `--called-ae` and `--connect-timeout`, `listen` `--bind` (#561).
 
 ### Changed
 - **tools:** `dcmkit dump`, `conv` and `validate` accept `--` to end the options: what follows
