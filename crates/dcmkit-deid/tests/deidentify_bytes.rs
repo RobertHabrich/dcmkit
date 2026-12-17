@@ -84,7 +84,7 @@ fn instance() -> Dataset<'static> {
 
 fn part10(set: &Dataset<'_>, ts: TransferSyntax) -> Vec<u8> {
     let file = DicomFile::new(FileMeta::new(Dataset::new()), set.clone());
-    write_file(&file, ts, WriteOptions::new()).unwrap()
+    write_file(&file, ts, WriteOptions::new()).unwrap().bytes
 }
 
 /// `set` without Group Length elements, at any depth: the edit keeps them where the in-memory

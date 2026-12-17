@@ -101,7 +101,10 @@ pub use implementation::{
 pub use options::{Limits, ReadOptions};
 pub use token::{Token, TokenReader};
 pub use transcode::{TranscodeError, transcode};
-pub use writer::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
+pub use writer::{
+    IdentityPolicy, IllegalElements, IllegalReason, PreamblePolicy, WriteOptions, WriteWarning,
+    WriteWarningKind, Written, encode_dataset, write_file,
+};
 
 use std::borrow::Cow;
 use std::io::{self, Read, Seek};
@@ -163,7 +166,7 @@ const META_TRANSFER_SYNTAX: TransferSyntax = TransferSyntax::ExplicitVrLittleEnd
 /// dataset.set_uid(tags::SOP_CLASS_UID, "1.2.3")?;
 /// dataset.set_uid(tags::SOP_INSTANCE_UID, "1.2.3.4")?;
 /// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
-/// let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+/// let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 /// // Its File Meta Information Group Length, four bytes too small.
 /// let length = u32::from_le_bytes(bytes[140..144].try_into()?);
 /// bytes[140..144].copy_from_slice(&(length - 4).to_le_bytes());
@@ -276,7 +279,7 @@ pub fn read_file_with(bytes: &[u8], options: ReadOptions) -> Result<DicomFile<'_
 /// dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![7; 1024]));
 /// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset.clone());
 /// let ts = TransferSyntax::ExplicitVrLittleEndian;
-/// let bytes = write_file(&file, ts, WriteOptions::new())?;
+/// let bytes = write_file(&file, ts, WriteOptions::new())?.bytes;
 ///
 /// // A `File` would do as well, and in practice: `BufReader::new(File::open(path)?)`.
 /// let mut source = BufReader::new(Cursor::new(bytes));
@@ -391,7 +394,7 @@ fn read_source<'a, S: Source<'a>>(
 /// dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 1024]));
 /// let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset);
 /// let ts = TransferSyntax::ExplicitVrLittleEndian;
-/// let mut bytes = write_file(&file, ts, WriteOptions::new())?;
+/// let mut bytes = write_file(&file, ts, WriteOptions::new())?.bytes;
 /// bytes.truncate(bytes.len() - 100);
 ///
 /// let read = read_file_recovering(&bytes, ReadOptions::new())?;
@@ -2496,12 +2499,14 @@ mod tests {
         let bytes = file_from_elsewhere();
         let file = read_file(&bytes).expect("reads");
         let written = crate::write_file(&file, EXPLICIT, crate::WriteOptions::pass_through())
-            .expect("writes");
+            .expect("writes")
+            .bytes;
         assert_eq!(written, bytes);
 
         // Without pass-through, each of the three things it keeps is lost.
-        let default =
-            crate::write_file(&file, EXPLICIT, crate::WriteOptions::new()).expect("writes");
+        let default = crate::write_file(&file, EXPLICIT, crate::WriteOptions::new())
+            .expect("writes")
+            .bytes;
         assert_ne!(default, bytes);
         assert_eq!(&default[..128], &[0; 128][..], "preamble zeroed by default");
     }

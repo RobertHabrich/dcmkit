@@ -9,7 +9,10 @@
 //! by UID, which has no keyword (GE's 1.2.840.113619.5.2: Implicit VR Little Endian with
 //! big-endian Pixel Data), or in its own when `--ts` is absent. The conversion is
 //! `dcmkit_parser::transcode`: values do not change, and the writer stamps this library's
-//! implementation identity and a zero File Preamble on the new encoding.
+//! implementation identity and a zero File Preamble on the new encoding. Elements of the groups
+//! 0000, 0002, 0001, 0003, 0005, 0007 and FFFF found in the data set, at any depth, which a stored
+//! data set shall not hold (PS3.10 §7.1; PS3.5 §7.1, §7.5.1), are left out, with a warning for
+//! each on stderr.
 //!
 //! `--sequence-length` chooses the length form of sequences and items (PS3.5 §7.5): `defined`,
 //! the default, or `undefined` for all of them, or `keep` for the form each was read with.
@@ -66,7 +69,7 @@ use dcmkit_dictionary::tags;
 use dcmkit_encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
 use dcmkit_object::json::JsonDecoder;
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
-use dcmkit_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions};
+use dcmkit_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions, Written};
 
 use bulk_data::BulkData;
 
@@ -371,7 +374,17 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
         .with_encoding(args.encoding)
         .with_deflate_level(args.deflate_level);
     dcmkit_parser::transcode(&file, to, options)
+        .map(warned)
         .map_err(|err| format!("dcmkit conv: cannot convert {input}: {err}"))
+}
+
+/// The bytes `written`, its warnings printed to stderr as those of the read are: what the writer
+/// left out of the data set, such as group 0002 elements in it.
+fn warned(written: Written) -> Vec<u8> {
+    for warning in &written.warnings {
+        eprintln!("dcmkit conv: warning: {warning}");
+    }
+    written.bytes
 }
 
 /// The Part-10 file written from `bytes`, the DICOM JSON Model document `args.input` holds
@@ -457,7 +470,9 @@ fn convert_json(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
         let file = DicomFile::new(FileMeta::new(meta), dataset);
         dcmkit_parser::transcode(&file, to, options)
     };
-    written.map_err(|err| format!("dcmkit conv: cannot convert {input}: {err}"))
+    written
+        .map(warned)
+        .map_err(|err| format!("dcmkit conv: cannot convert {input}: {err}"))
 }
 
 /// The one data set of the JSON document `bytes`: an object, or an array holding exactly one

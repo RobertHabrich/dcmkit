@@ -157,7 +157,9 @@ impl<M: Mapping> Deidentifier<M> {
         changes(before, after, &mut Vec::new(), true, &mut edits);
         let (before, after) = (&original.dataset, &deidentified.dataset);
         changes(before, after, &mut Vec::new(), false, &mut edits);
-        let mut out = edit_file_with(bytes, &edits, read, edit).map_err(DeidError::Edit)?;
+        let mut out = edit_file_with(bytes, &edits, read, edit)
+            .map_err(DeidError::Edit)?
+            .bytes;
         if part10 && let Some(preamble) = out.get_mut(..DicomFile::PREAMBLE_LEN) {
             preamble.fill(0);
         }

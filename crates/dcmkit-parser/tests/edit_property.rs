@@ -124,6 +124,7 @@ fn in_ge(bytes: &[u8]) -> Option<Vec<u8>> {
         TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData,
         WriteOptions::pass_through(),
     )
+    .map(|written| written.bytes)
     .ok()
 }
 
@@ -192,7 +193,9 @@ fn small_file(ts: u8, tags: &[usize], filled: Option<usize>) -> Option<Vec<u8>> 
     ));
     let file = DicomFile::new(FileMeta::new(meta), dataset);
     let ts = INFERRED[usize::from(ts) % INFERRED.len()];
-    write_file(&file, ts, WriteOptions::new()).ok()
+    write_file(&file, ts, WriteOptions::new())
+        .map(|written| written.bytes)
+        .ok()
 }
 
 /// A small file for [`small_file`]: up to eight elements, one value filled three times in four.

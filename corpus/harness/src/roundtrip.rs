@@ -51,7 +51,9 @@ pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Outcom
     let Some(ts) = file.meta.transfer_syntax() else {
         return Outcome::Unwritable("no transfer syntax".into());
     };
-    let written = match dcmkit_parser::write_file(file, ts, WriteOptions::pass_through()) {
+    let written = match dcmkit_parser::write_file(file, ts, WriteOptions::pass_through())
+        .map(|written| written.bytes)
+    {
         Ok(written) => written,
         Err(e) => return Outcome::Unwritable(e.to_string()),
     };

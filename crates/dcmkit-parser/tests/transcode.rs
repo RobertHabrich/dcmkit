@@ -94,7 +94,7 @@ fn instance(elements: impl IntoIterator<Item = DataElement<'static>>) -> Dataset
 /// The bytes of a Part-10 file of `set` in `ts`, as a file from elsewhere would have them.
 fn file_in(ts: TransferSyntax, set: &Dataset<'static>) -> Vec<u8> {
     let file = DicomFile::new(FileMeta::default(), set.clone());
-    write_file(&file, ts, PASS).expect("writes")
+    write_file(&file, ts, PASS).expect("writes").bytes
 }
 
 /// `set`, in memory, declared as read from `ts`.
@@ -109,7 +109,9 @@ fn declared(ts: TransferSyntax, set: Dataset<'static>) -> DicomFile<'static> {
 
 fn there(file: &[u8], to: TransferSyntax) -> Vec<u8> {
     let read = read_file(file).expect("reads");
-    transcode(&read, to, PASS).unwrap_or_else(|e| panic!("to {to:?}: {e}"))
+    transcode(&read, to, PASS)
+        .unwrap_or_else(|e| panic!("to {to:?}: {e}"))
+        .bytes
 }
 
 /// What a file's data set is encoded as: what is before it, and its bytes, inflated if deflated.
@@ -211,7 +213,9 @@ fn binary_values_are_swapped_by_vr_in_nested_sequences() {
         )]);
         // Defined lengths, so that the file ends with the element.
         let file = DicomFile::new(FileMeta::default(), set.clone());
-        let written = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+        let written = write_file(&file, EXPLICIT, WriteOptions::new())
+            .expect("writes")
+            .bytes;
         let out = there(&written, BIG_ENDIAN);
         assert!(
             out.ends_with(&big_endian_element(tag, vr, &reversed(&value, width))),
@@ -286,7 +290,10 @@ fn a_big_endian_file_writes_back_as_it_was() {
     let read = read_file(&file).expect("reads");
     assert_eq!(read.meta.transfer_syntax(), Some(BIG_ENDIAN));
     assert_eq!(read.dataset, set);
-    assert_eq!(write_file(&read, BIG_ENDIAN, PASS).expect("writes"), file);
+    assert_eq!(
+        write_file(&read, BIG_ENDIAN, PASS).expect("writes").bytes,
+        file
+    );
 }
 
 // ---- Typed values ----
@@ -483,7 +490,7 @@ fn a_private_defined_length_sequence_takes_an_undefined_length_in_implicit_vr() 
     let read = read_file(&file_in(EXPLICIT, &set))
         .expect("reads")
         .into_owned();
-    let plain = write_file(&read, IMPLICIT, PASS).expect("writes");
+    let plain = write_file(&read, IMPLICIT, PASS).expect("writes").bytes;
     let plain = read_file(&plain).expect("reads");
     assert!(matches!(
         plain.dataset.get(PRIVATE_SEQUENCE).expect("present").value,
@@ -524,7 +531,7 @@ fn the_preamble_and_identity_go_by_the_options() {
         let mut preamble = [0; 128];
         preamble[0] = 0x7F;
         let file = DicomFile::new(meta, instance([rows()])).with_preamble(preamble);
-        let written = write_file(&file, EXPLICIT, PASS).expect("writes");
+        let written = write_file(&file, EXPLICIT, PASS).expect("writes").bytes;
         read_file(&written).expect("reads").into_owned()
     };
     let class_uid = |file: &[u8]| {
@@ -535,11 +542,15 @@ fn the_preamble_and_identity_go_by_the_options() {
             .expect("present")
             .to_vec()
     };
-    let kept = transcode(&read, BIG_ENDIAN, PASS).expect("transcodes");
+    let kept = transcode(&read, BIG_ENDIAN, PASS)
+        .expect("transcodes")
+        .bytes;
     assert_eq!(kept[0], 0x7F);
     assert_eq!(class_uid(&kept), b"1.2.3.4\0");
 
-    let stamped = transcode(&read, BIG_ENDIAN, WriteOptions::new()).expect("transcodes");
+    let stamped = transcode(&read, BIG_ENDIAN, WriteOptions::new())
+        .expect("transcodes")
+        .bytes;
     assert_eq!(stamped[0], 0);
     assert!(class_uid(&stamped).starts_with(Implementation::LIBRARY.class_uid().as_bytes()));
 }
@@ -557,7 +568,9 @@ fn uniform_lengths_are_written_as_the_options_say() {
         .into_owned();
     let undefined = WriteOptions::new()
         .with_encoding(EncodeOptions::new().with_sequence_length(SequenceLength::Undefined));
-    let out = transcode(&read, BIG_ENDIAN, undefined).expect("transcodes");
+    let out = transcode(&read, BIG_ENDIAN, undefined)
+        .expect("transcodes")
+        .bytes;
     let again = read_file(&out).expect("reads");
     assert_eq!(
         again
@@ -695,7 +708,7 @@ fn refinements_are_for_implicit_sources_and_transcoding_only() {
     let file = file_in(IMPLICIT, &set);
     let read = read_file(&file).expect("reads");
     assert_eq!(smallest_vr(&read.dataset), Vr::Us);
-    let plain = write_file(&read, EXPLICIT, PASS).expect("writes");
+    let plain = write_file(&read, EXPLICIT, PASS).expect("writes").bytes;
     assert_eq!(
         smallest_vr(&read_file(&plain).expect("reads").dataset),
         Vr::Us
@@ -704,7 +717,9 @@ fn refinements_are_for_implicit_sources_and_transcoding_only() {
     // A VR someone set on purpose, in a data set declared Implicit VR, stays.
     let mut set = instance([pixel_representation(1)]);
     set.insert(bytes(tags::LUT_DATA, Vr::Ow, vec![1, 2]));
-    let out = transcode(&declared(IMPLICIT, set), EXPLICIT, PASS).expect("transcodes");
+    let out = transcode(&declared(IMPLICIT, set), EXPLICIT, PASS)
+        .expect("transcodes")
+        .bytes;
     let read = read_file(&out).expect("reads");
     assert_eq!(
         read.dataset.get(tags::LUT_DATA).expect("present").vr,
@@ -751,7 +766,7 @@ fn a_long_value_with_no_long_form_to_take_is_refused() {
             .into_owned();
         for to in WITH_VRS {
             assert_eq!(
-                transcode(&read, to, PASS),
+                transcode(&read, to, PASS).map(|written| written.bytes),
                 Err(TranscodeError::Write(WriteError::Encode(
                     EncodeError::ValueTooLong { vr, length: 65_536 }
                 ))),
@@ -759,7 +774,11 @@ fn a_long_value_with_no_long_form_to_take_is_refused() {
             );
         }
         // Implicit VR has 32 bits of length for it.
-        assert!(transcode(&read, IMPLICIT, PASS).is_ok());
+        assert!(
+            transcode(&read, IMPLICIT, PASS)
+                .map(|written| written.bytes)
+                .is_ok()
+        );
     }
 }
 
@@ -895,7 +914,9 @@ fn a_group_length_counts_a_whole_sequence_of_its_group() {
             .expect("reads")
             .into_owned();
         // With either length form: delimiters count too.
-        let defined = transcode(&read, to, WriteOptions::new()).expect("transcodes");
+        let defined = transcode(&read, to, WriteOptions::new())
+            .expect("transcodes")
+            .bytes;
         assert_eq!(
             declared_group_length(
                 &read_file(&defined).expect("reads").dataset,
@@ -906,7 +927,7 @@ fn a_group_length_counts_a_whole_sequence_of_its_group() {
         );
         let undefined = WriteOptions::new()
             .with_encoding(EncodeOptions::new().with_sequence_length(SequenceLength::Undefined));
-        let out = transcode(&read, to, undefined).expect("transcodes");
+        let out = transcode(&read, to, undefined).expect("transcodes").bytes;
         assert_eq!(
             declared_group_length(
                 &read_file(&out).expect("reads").dataset,
@@ -1103,14 +1124,14 @@ fn encapsulated_transfer_syntaxes_are_refused() {
     let compressed = declared(jpeg(), instance([fragments()]));
     for to in ALL.into_iter().chain([jpeg()]) {
         assert_eq!(
-            transcode(&compressed, to, PASS),
+            transcode(&compressed, to, PASS).map(|written| written.bytes),
             Err(TranscodeError::EncapsulatedTransferSyntax { uid }),
             "{to:?}"
         );
     }
     let plain = declared(EXPLICIT, instance([rows()]));
     assert_eq!(
-        transcode(&plain, jpeg(), PASS),
+        transcode(&plain, jpeg(), PASS).map(|written| written.bytes),
         Err(TranscodeError::EncapsulatedTransferSyntax { uid })
     );
 }
@@ -1128,7 +1149,7 @@ fn fragments_under_an_uncompressed_source_are_refused_at_any_depth() {
             let file = declared(EXPLICIT, instance([element]));
             for to in ALL {
                 assert_eq!(
-                    transcode(&file, to, PASS),
+                    transcode(&file, to, PASS).map(|written| written.bytes),
                     Err(TranscodeError::EncapsulatedPixelData {
                         tag: tags::PIXEL_DATA
                     }),
@@ -1153,7 +1174,7 @@ fn a_file_that_names_no_transfer_syntax_is_refused() {
     );
     for file in [nothing, unknown] {
         assert_eq!(
-            transcode(&file, EXPLICIT, PASS),
+            transcode(&file, EXPLICIT, PASS).map(|written| written.bytes),
             Err(TranscodeError::NoSourceTransferSyntax)
         );
     }
@@ -1169,7 +1190,7 @@ fn a_bare_data_set_read_raw_transcodes_from_the_encoding_inferred() {
         .expect("encodes");
     let read = read_file_with(&body, ReadOptions::new().with_allow_raw(true)).expect("reads");
     assert_eq!(read.meta.transfer_syntax(), Some(BIG_ENDIAN));
-    let out = transcode(&read, EXPLICIT, PASS).expect("transcodes");
+    let out = transcode(&read, EXPLICIT, PASS).expect("transcodes").bytes;
     assert_eq!(read_file(&out).expect("reads").dataset, set);
 }
 
@@ -1199,7 +1220,7 @@ fn a_media_storage_directory_is_converted_to_explicit_vr_little_endian_only() {
     for source in ALL {
         let file = DicomFile::new(meta(source), set.clone());
         for to in ALL {
-            let result = transcode(&file, to, PASS);
+            let result = transcode(&file, to, PASS).map(|written| written.bytes);
             if to == EXPLICIT {
                 assert!(result.is_ok(), "{source:?} -> {to:?}");
             } else {
@@ -1239,9 +1260,9 @@ fn a_file_meta_naming_a_media_storage_directory_is_one_too() {
         for source in ALL {
             for to in ALL {
                 let file = DicomFile::new(meta(source, class), set_of([root_offset(400)]));
-                let result = transcode(&file, to, PASS);
+                let result = transcode(&file, to, PASS).map(|written| written.bytes);
                 let file = DicomFile::new(meta(source, class), set_of([root_offset(0)]));
-                let empty = transcode(&file, to, PASS);
+                let empty = transcode(&file, to, PASS).map(|written| written.bytes);
                 if to == EXPLICIT {
                     assert_eq!(
                         result,
@@ -1268,7 +1289,11 @@ fn a_file_meta_naming_a_media_storage_directory_is_one_too() {
         meta(EXPLICIT, uids::CT_IMAGE_STORAGE.as_bytes()),
         set_of([root_offset(400)]),
     );
-    assert!(transcode(&file, BIG_ENDIAN, PASS).is_ok());
+    assert!(
+        transcode(&file, BIG_ENDIAN, PASS)
+            .map(|written| written.bytes)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -1284,13 +1309,17 @@ fn a_sequence_implicit_vr_could_not_carry_is_refused() {
     let deep = declared(EXPLICIT, instance([nested(sequence.clone())]));
     for file in [&top, &deep] {
         assert_eq!(
-            transcode(file, IMPLICIT, PASS),
+            transcode(file, IMPLICIT, PASS).map(|written| written.bytes),
             Err(TranscodeError::SequenceUnderValueTag {
                 tag: tags::ROWS,
                 vr: "US"
             })
         );
-        assert!(transcode(file, BIG_ENDIAN, PASS).is_ok());
+        assert!(
+            transcode(file, BIG_ENDIAN, PASS)
+                .map(|written| written.bytes)
+                .is_ok()
+        );
     }
     // Nor can a UN's items, whatever the target, as they are Implicit VR too.
     let un = DataElement::new(
@@ -1299,7 +1328,8 @@ fn a_sequence_implicit_vr_could_not_carry_is_refused() {
         Value::Sequence(vec![set_of([sequence])]),
     );
     assert_eq!(
-        transcode(&declared(EXPLICIT, instance([un])), BIG_ENDIAN, PASS),
+        transcode(&declared(EXPLICIT, instance([un])), BIG_ENDIAN, PASS)
+            .map(|written| written.bytes),
         Err(TranscodeError::SequenceUnderValueTag {
             tag: tags::ROWS,
             vr: "US"
@@ -1313,14 +1343,14 @@ fn what_the_writer_refuses_comes_through() {
     // No SOP Instance to name, nor one in the File Meta Information.
     let bare = declared(EXPLICIT, set_of([rows()]));
     assert_eq!(
-        transcode(&bare, BIG_ENDIAN, PASS),
+        transcode(&bare, BIG_ENDIAN, PASS).map(|written| written.bytes),
         Err(TranscodeError::Write(WriteError::MissingSopClassUid))
     );
 
     let mut no_instance = set_of([rows()]);
     no_instance.insert(bytes(tags::SOP_CLASS_UID, Vr::Ui, *b"1.2.3\0"));
     assert_eq!(
-        transcode(&declared(EXPLICIT, no_instance), BIG_ENDIAN, PASS),
+        transcode(&declared(EXPLICIT, no_instance), BIG_ENDIAN, PASS).map(|written| written.bytes),
         Err(TranscodeError::Write(WriteError::MissingSopInstanceUid))
     );
 
@@ -1330,7 +1360,7 @@ fn what_the_writer_refuses_comes_through() {
         instance([bytes(tags::ROWS, Vr::Us, vec![1, 2, 3])]),
     );
     assert_eq!(
-        transcode(&odd, BIG_ENDIAN, PASS),
+        transcode(&odd, BIG_ENDIAN, PASS).map(|written| written.bytes),
         Err(TranscodeError::Write(WriteError::Encode(
             EncodeError::OddLengthValue {
                 vr: "US",
@@ -1363,7 +1393,7 @@ fn a_value_left_unread_is_refused_at_any_depth() {
         let file = declared(EXPLICIT, instance([element]));
         for to in ALL {
             assert_eq!(
-                transcode(&file, to, PASS),
+                transcode(&file, to, PASS).map(|written| written.bytes),
                 Err(TranscodeError::Write(WriteError::DeferredValue {
                     tag: tags::LUT_DATA
                 })),
@@ -1400,7 +1430,7 @@ fn after_loading_deferred_values_the_result_is_an_eager_read_s() {
         );
         for to in ALL {
             assert_eq!(
-                transcode(&lazy, to, PASS),
+                transcode(&lazy, to, PASS).map(|written| written.bytes),
                 Err(TranscodeError::Write(WriteError::DeferredValue {
                     tag: tags::SELECTOR_OW_VALUE
                 })),
@@ -1416,8 +1446,8 @@ fn after_loading_deferred_values_the_result_is_an_eager_read_s() {
         let eager = read_file(&file).expect("reads");
         for to in ALL {
             assert_eq!(
-                encoded(&transcode(&loaded, to, PASS).expect("transcodes"), to),
-                encoded(&transcode(&eager, to, PASS).expect("transcodes"), to),
+                encoded(&transcode(&loaded, to, PASS).expect("transcodes").bytes, to),
+                encoded(&transcode(&eager, to, PASS).expect("transcodes").bytes, to),
                 "{source:?} to {to:?}"
             );
         }
@@ -1627,6 +1657,6 @@ proptest! {
         let file = file_in(BIG_ENDIAN, &set);
         let read = read_file(&file).expect("reads");
         prop_assert_eq!(&read.dataset, &set);
-        prop_assert_eq!(write_file(&read, BIG_ENDIAN, PASS).expect("writes"), file);
+        prop_assert_eq!(write_file(&read, BIG_ENDIAN, PASS).expect("writes").bytes, file);
     }
 }

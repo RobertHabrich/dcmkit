@@ -39,7 +39,7 @@ fn bytes(tag: Tag, vr: Vr, value: &[u8]) -> DataElement<'static> {
 }
 
 fn edit(file: &[u8], edits: &[Edit<'_>]) -> Result<Vec<u8>, EditError> {
-    edit_file(file, edits, &options())
+    edit_file(file, edits, &options()).map(|written| written.bytes)
 }
 
 /// Encodes data set bytes by hand, in one transfer syntax, so that tests control every byte.
@@ -796,7 +796,7 @@ fn a_deflated_data_set_is_edited_inflated_and_deflated_again() {
     // Inflation is bounded by the options' limit.
     let tight = ReadOptions::new().with_limits(Limits::new().with_max_inflated_len(16));
     assert_eq!(
-        edit_file(&file, &edits, &tight),
+        edit_file(&file, &edits, &tight).map(|written| written.bytes),
         Err(EditError::Read(ParseError::Decode {
             offset: u64::try_from(start).expect("fits"),
             source: DecodeError::InflatedSizeExceeded { limit: 16 }
@@ -820,7 +820,9 @@ fn an_edited_deflated_data_set_is_deflated_again_at_the_level_asked() {
     )];
     let at_level = |level: DeflateLevel| {
         let chosen = EditOptions::new().with_deflate_level(level);
-        edit_file_with(&file, &edits, &options(), &chosen).expect("edits")
+        edit_file_with(&file, &edits, &options(), &chosen)
+            .expect("edits")
+            .bytes
     };
     let stored = at_level(DeflateLevel::NONE);
     let best = at_level(DeflateLevel::BEST);
@@ -863,7 +865,8 @@ fn edit_file_is_edit_file_with_the_default_options() {
         let (file, _) = part10(ts, &dataset);
         for edits in [&edits[..], &[][..]] {
             assert_eq!(
-                edit_file_with(&file, edits, &options(), &EditOptions::new()),
+                edit_file_with(&file, edits, &options(), &EditOptions::new())
+                    .map(|written| written.bytes),
                 edit(&file, edits),
                 "{ts:?}: byte for byte"
             );
@@ -877,12 +880,16 @@ fn without_data_set_edits_a_deflated_data_set_is_copied_whatever_the_level() {
     let (file, start) = part10(DEFLATED, &nested(LE, None));
     let stored = EditOptions::new().with_deflate_level(DeflateLevel::NONE);
     assert_eq!(
-        edit_file_with(&file, &[], &options(), &stored).expect("edits"),
+        edit_file_with(&file, &[], &options(), &stored)
+            .expect("edits")
+            .bytes,
         file
     );
     let title = bytes(tags::SOURCE_APPLICATION_ENTITY_TITLE, Vr::Ae, b"STATION1");
     let meta_only = [Edit::insert_meta(TagPath::default(), title)];
-    let edited = edit_file_with(&file, &meta_only, &options(), &stored).expect("edits");
+    let edited = edit_file_with(&file, &meta_only, &options(), &stored)
+        .expect("edits")
+        .bytes;
     let grown = edited.len() - file.len();
     assert_eq!(
         &edited[start + grown..],
@@ -1585,7 +1592,7 @@ fn edit_bare(
     edits: &[Edit<'_>],
     given: Option<TransferSyntax>,
 ) -> Result<Vec<u8>, EditError> {
-    edit_file_with(bare, edits, &raw(), &edit_options(given))
+    edit_file_with(bare, edits, &raw(), &edit_options(given)).map(|written| written.bytes)
 }
 
 /// The edit of Rows in the first item of [`nested`] that grows it by two bytes.
@@ -1736,7 +1743,7 @@ fn a_bare_deflated_data_set_given_is_inflated_edited_and_deflated_again() {
     let tight = raw().with_limits(Limits::new().with_max_inflated_len(16));
     let given = EditOptions::new().with_transfer_syntax(DEFLATED);
     assert_eq!(
-        edit_file_with(&bare, &[rows_edit()], &tight, &given),
+        edit_file_with(&bare, &[rows_edit()], &tight, &given).map(|written| written.bytes),
         Err(EditError::Read(ParseError::Decode {
             offset: 0,
             source: DecodeError::InflatedSizeExceeded { limit: 16 }
@@ -1781,7 +1788,8 @@ fn input_that_is_no_data_set_is_refused_as_the_reader_refuses_it() {
             ParseError::MissingMagic { offset: 128 }
         };
         assert_eq!(
-            edit_file_with(input, &edits, &options(), &edit_options(Some(EXPLICIT))),
+            edit_file_with(input, &edits, &options(), &edit_options(Some(EXPLICIT)))
+                .map(|written| written.bytes),
             Err(EditError::Read(expected))
         );
     }
@@ -1999,7 +2007,8 @@ fn a_part10_file_is_edited_as_before_whatever_allow_raw_and_the_transfer_syntax_
             for read in [options(), raw()] {
                 for given in [None, Some(IMPLICIT), Some(BIG_ENDIAN), Some(DEFLATED)] {
                     assert_eq!(
-                        edit_file_with(file, edits, &read, &edit_options(given)),
+                        edit_file_with(file, edits, &read, &edit_options(given))
+                            .map(|written| written.bytes),
                         before,
                         "allow_raw {}, given {given:?}",
                         read.allow_raw
@@ -2610,7 +2619,8 @@ fn a_meta_naming_no_transfer_syntax_is_edited_only_given_one() {
             assert_eq!(edit(&file, &[]), refused, "{ts:?}, {uid:?}");
             assert_eq!(edit(&file, &[anon()]), refused, "{ts:?}, {uid:?}");
             for read in [options(), raw()] {
-                let given = edit_file_with(&file, &[anon()], &read, &edit_options(Some(ts)));
+                let given = edit_file_with(&file, &[anon()], &read, &edit_options(Some(ts)))
+                    .map(|written| written.bytes);
                 assert_eq!(
                     given,
                     Ok([&file[..start], &anonymous].concat()),
@@ -2637,7 +2647,8 @@ fn a_meta_naming_an_unsupported_transfer_syntax_is_refused_whatever_is_given() {
         uid: Some(private.into()),
     }));
     for given in [None, Some(IMPLICIT)] {
-        let edited = edit_file_with(&file, &[anon()], &options(), &edit_options(given));
+        let edited = edit_file_with(&file, &[anon()], &options(), &edit_options(given))
+            .map(|written| written.bytes);
         assert_eq!(edited, refused, "{given:?}");
     }
 }
@@ -2706,7 +2717,7 @@ fn a_meta_cut_short_is_refused_in_either_vr() {
             source: DecodeError::UnexpectedEof,
         }));
         assert_eq!(
-            edit_file(cut, &[], &options()),
+            edit_file(cut, &[], &options()).map(|written| written.bytes),
             refused,
             "explicit: {}",
             enc.explicit
@@ -2719,7 +2730,7 @@ fn a_meta_cut_short_is_refused_in_either_vr() {
         );
         // Whole, it is edited.
         assert_eq!(
-            edit_file(&file, &[], &options()),
+            edit_file(&file, &[], &options()).map(|written| written.bytes),
             Ok(file.clone()),
             "explicit: {}",
             enc.explicit

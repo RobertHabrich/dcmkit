@@ -160,7 +160,9 @@ fn encapsulated() -> Dataset<'static> {
 
 fn part10(dataset: &Dataset<'_>, ts: TransferSyntax, options: WriteOptions) -> Vec<u8> {
     let file = DicomFile::new(FileMeta::new(Dataset::new()), dataset.clone());
-    write_file(&file, ts, options).expect("the seed data set writes")
+    write_file(&file, ts, options)
+        .expect("the seed data set writes")
+        .bytes
 }
 
 /// A bare data set: no preamble, magic or File Meta Information.

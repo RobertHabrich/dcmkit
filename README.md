@@ -178,7 +178,9 @@ cargo run -p dcmkit-cli -- conv --ts DeflatedExplicitVRLittleEndian --deflate-le
 ```
 
 The values do not change; binary values are swapped for big endian, and Group Lengths are
-recomputed (`dcmkit::parser::transcode`). Without `--ts` the file keeps its transfer syntax.
+recomputed (`dcmkit::parser::transcode`). Elements of the groups 0000, 0002, 0001, 0003, 0005,
+0007 and FFFF found in the data set, at any depth, which a stored data set shall not hold, are left
+out, with a warning for each. Without `--ts` the file keeps its transfer syntax.
 Sequences and items are written with defined lengths unless `--sequence-length undefined` asks for
 delimiters, or `keep` for the form each was read with. `--deflate-level` (0 to 9, 6 by default)
 sets how hard a deflated data set is compressed; any level reads back the same, and it changes
@@ -284,7 +286,7 @@ let edits = [
     Edit::remove(at(tags::PATIENT_BIRTH_DATE)),
     Edit::insert(TagPath::default(), removed), // the top-level data set
 ];
-let edited = edit_file(&bytes, &edits, &ReadOptions::new())?;
+let edited = edit_file(&bytes, &edits, &ReadOptions::new())?.bytes;
 ```
 
 A replacement keeps the element's header and must have the VR it was read with. A damaged file is

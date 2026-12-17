@@ -46,7 +46,8 @@ fn values_cross_between_the_paths() {
         dcmkit_encoding::TransferSyntax::ExplicitVrLittleEndian,
         dcmkit_parser::WriteOptions::new(),
     )
-    .expect("the data set writes");
+    .expect("the data set writes")
+    .bytes;
     let read: dcmkit_object::DicomFile<'_> =
         dcmkit::parser::read_file(&bytes).expect("what was written reads");
     assert_eq!(read.dataset, file.dataset);

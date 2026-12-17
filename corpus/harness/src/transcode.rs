@@ -90,7 +90,7 @@ pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Option
         return Some(findings);
     }
     let options = WriteOptions::pass_through();
-    let baseline = match transcode(file, source, options) {
+    let baseline = match transcode(file, source, options).map(|written| written.bytes) {
         Ok(baseline) => {
             sink.keep(
                 || format!("transcode to its own {}", name(source)),
@@ -135,7 +135,8 @@ pub fn run(original: &[u8], file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Option
 fn directory_to_explicit(file: &DicomFile<'_>, sink: &mut Sink<'_>) -> Result<(), String> {
     let target = TransferSyntax::ExplicitVrLittleEndian;
     let there = transcode(file, target, WriteOptions::pass_through())
-        .map_err(|e| format!("to {}: {e}", name(target)))?;
+        .map_err(|e| format!("to {}: {e}", name(target)))?
+        .bytes;
     sink.keep(|| format!("transcode to {}", name(target)), &there);
     let read_there = read_file(&there).map_err(|e| format!("reading there: {e}"))?;
     if read_there.meta.transfer_syntax() != Some(target) {
@@ -176,7 +177,10 @@ fn trip(
     let (from, to) = (name(source), name(target));
     let directory = is_directory(file);
     let refused = directory && target != TransferSyntax::ExplicitVrLittleEndian;
-    let there = match (transcode(file, target, options), refused) {
+    let there = match (
+        transcode(file, target, options).map(|written| written.bytes),
+        refused,
+    ) {
         (Err(TranscodeError::Write(WriteError::DirectoryTransferSyntax { .. })), true) => {
             findings.refused += 1;
             return Ok(());
@@ -202,7 +206,9 @@ fn trip(
     same_values(&file.dataset, &read_there.dataset, vrs, "")
         .map_err(|why| format!("there: {why}"))?;
 
-    let back = transcode(&read_there, source, options).map_err(|e| format!("back: {e}"))?;
+    let back = transcode(&read_there, source, options)
+        .map_err(|e| format!("back: {e}"))?
+        .bytes;
     sink.keep(|| format!("transcode {from} -> {to} -> {from}"), &back);
     if !drops_vrs {
         return match roundtrip::compare(source, &back, baseline) {
@@ -219,13 +225,17 @@ fn trip(
     // Back out of Implicit VR, where the VRs were lost, a transcode refines them again.
     same_values(&file.dataset, &read_back.dataset, Vrs::FromImplicit, "")
         .map_err(|why| format!("back: {why}"))?;
-    let there_again = transcode(&read_back, target, options).map_err(|e| format!("again: {e}"))?;
+    let there_again = transcode(&read_back, target, options)
+        .map_err(|e| format!("again: {e}"))?
+        .bytes;
     sink.keep(
         || format!("transcode {from} -> {to} -> {from} -> {to}"),
         &there_again,
     );
     let read_again = read_file(&there_again).map_err(|e| format!("reading again: {e}"))?;
-    let back_again = transcode(&read_again, source, options).map_err(|e| format!("again: {e}"))?;
+    let back_again = transcode(&read_again, source, options)
+        .map_err(|e| format!("again: {e}"))?
+        .bytes;
     sink.keep(
         || format!("transcode {from} -> {to} -> {from} -> {to} -> {from}"),
         &back_again,
@@ -677,7 +687,9 @@ mod tests {
 
     fn findings(set: &Dataset<'static>, ts: TransferSyntax) -> Findings {
         let file = DicomFile::new(FileMeta::default(), set.clone());
-        let bytes = write_file(&file, ts, WriteOptions::pass_through()).expect("writes");
+        let bytes = write_file(&file, ts, WriteOptions::pass_through())
+            .expect("writes")
+            .bytes;
         let read = read_file(&bytes).expect("reads");
         run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax")
     }
@@ -730,8 +742,9 @@ mod tests {
         let options = WriteOptions::pass_through();
         assert_eq!(options.encoding.read_lengths, ReadLengths::Keep);
         let file = DicomFile::new(FileMeta::new(meta), set);
-        let bytes =
-            write_file(&file, TransferSyntax::ExplicitVrLittleEndian, options).expect("writes");
+        let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, options)
+            .expect("writes")
+            .bytes;
         let read = read_file(&bytes).expect("reads");
         let found = run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax");
         assert_eq!(found.problems, Vec::<String>::new());
@@ -847,9 +860,13 @@ mod tests {
 
     fn transcoded(set: &Dataset<'static>, ts: TransferSyntax) -> Vec<u8> {
         let file = DicomFile::new(FileMeta::default(), set.clone());
-        let bytes = write_file(&file, ts, WriteOptions::pass_through()).expect("writes");
+        let bytes = write_file(&file, ts, WriteOptions::pass_through())
+            .expect("writes")
+            .bytes;
         let read = read_file(&bytes).expect("reads");
-        transcode(&read, ts, WriteOptions::pass_through()).expect("transcodes")
+        transcode(&read, ts, WriteOptions::pass_through())
+            .expect("transcodes")
+            .bytes
     }
 
     #[test]
@@ -1045,7 +1062,8 @@ mod tests {
             TransferSyntax::ExplicitVrLittleEndian,
             WriteOptions::pass_through(),
         )
-        .expect("writes");
+        .expect("writes")
+        .bytes;
         let read = read_file(&bytes).expect("reads");
         let found = run(&bytes, &read, &mut Sink::none()).expect("an uncompressed syntax");
         assert_eq!(found.problems, Vec::<String>::new());

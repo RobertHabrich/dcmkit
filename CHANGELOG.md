@@ -57,8 +57,27 @@ DICOM standard edition: 2026e.
   `EncodeError::ValueUnderSequenceTag`, giving the tag, the VR and a `SequenceTagProblem`:
   `NotSequenceVr`, or `NotItems` with where in the value the bytes stop being items. It comes
   inside `WriteError::Encode`, `TranscodeError::Write` and `EditError::Unencodable` (#133).
+- **parser:** `write_file`, `transcode`, `edit_file` and `edit_file_with` return a `Written`
+  instead of the bytes: its `bytes` are what they returned before, and its `warnings`
+  (`WriteWarning`, with the element's `TagPath` and a `WriteWarningKind`) say what the writer did
+  that the caller may want to know. Take `.bytes` where the bytes were taken (#179).
+- **parser, dcmkit conv:** `write_file` and `transcode` with `WriteOptions::new()`, and so
+  `dcmkit conv`, leave out of the data set, at any depth, the elements a stored data set shall not
+  hold: group 0002 elements found in the data set (PS3.10 §7.1), elements of the command group
+  0000 (PS3.5 §7.1), and elements of the groups 0001, 0003, 0005, 0007 and FFFF (PS3.5 §7.1,
+  §7.5.1). Before, they were written as read, and DCMTK warned of an invalid element in our
+  output. Each one dropped is a `WriteWarningKind::Dropped` warning, which `dcmkit conv` prints to
+  stderr. `WriteOptions::pass_through()` keeps them, so that a file still writes back byte for
+  byte; the Group Length (gggg,0000) of any other group is kept, and `encode_dataset` writes
+  every element, as a DIMSE command set needs (#179, #479).
 
 ### Added
+- **parser:** `WriteOptions::illegal_elements` and `with_illegal_elements` choose what becomes of
+  the elements a stored data set shall not hold: `IllegalElements::Drop`, the default, or `Keep`,
+  which `pass_through()` sets. `IllegalReason::of` tells why a tag is one of them
+  (`FileMetaGroup`, `CommandGroup`, `IllegalGroup`). The minimal-change edit keeps them, as it
+  keeps everything it is not asked to change, and reports each one left in its output as a
+  `WriteWarningKind::Kept` warning (#179).
 - **object, parser:** a data set read in part says so. `Dataset::unread_from` gives the tag from
   which on its content may be unread, for the data set and each sequence item a read was cut short
   in. `set_unread_from` sets it, and `clear_unread` on `Dataset` and `DicomFile` removes it at

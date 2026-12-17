@@ -978,6 +978,7 @@ mod tests {
             WriteOptions::new(),
         )
         .expect("a file")
+        .bytes
     }
 
     /// The same data set, without File Meta Information: a bare data set.
@@ -1157,6 +1158,7 @@ mod tests {
             WriteOptions::new(),
         )
         .expect("a file")
+        .bytes
     }
 
     /// `scan` drafts the refusal of a file the de-identification refuses, which then passes as

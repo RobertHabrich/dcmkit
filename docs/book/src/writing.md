@@ -7,7 +7,9 @@ elements of a file's bytes and copies every other byte as it is.
 ## Writing a file
 
 `write_file` writes the 128-byte File Preamble, the `DICM` prefix, the File Meta Information and
-the data set in the transfer syntax asked for (PS3.10 §7.1), and returns the bytes:
+the data set in the transfer syntax asked for (PS3.10 §7.1), and returns a `Written`: the
+`bytes`, and the `warnings` the writer has about them (see
+[What a data set shall not hold](#what-a-data-set-shall-not-hold)):
 
 ```rust
 use dcmkit::dictionary::uids;
@@ -21,7 +23,7 @@ let dataset = DatasetBuilder::new()
     .patient_name("Doe^John")
     .build()?;
 let file = DicomFile::new(FileMeta::default(), dataset);
-let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 
 let meta = read_file(&bytes)?.meta;
 assert_eq!(meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrLittleEndian));
@@ -80,9 +82,53 @@ assert_eq!(options.deflate_level.get(), 9);
 - **Preamble.** It is zeros unless `PreamblePolicy::Preserve` keeps the one read: a preamble
   can make a copy of a file readable as something else.
 
+- **Elements a data set shall not hold.** They are left out by default, `IllegalElements::Keep`
+  writes them as they are: see below.
+
 `WriteOptions::pass_through()` writes a file back as it was read: its preamble, its identity,
-and each sequence and item in the length form it was read with. A conformant file read and
-written in the same transfer syntax comes out byte for byte.
+each sequence and item in the length form it was read with, and the elements a data set shall
+not hold. A conformant file read and written in the same transfer syntax comes out byte for byte.
+
+## What a data set shall not hold
+
+Some files hold elements that have no place in a stored data set: group 0002, which belongs in
+the File Meta Information alone (PS3.10 §7.1); the command group 0000, which belongs in a DIMSE
+command (PS3.5 §7.1); and the groups 0001, 0003, 0005, 0007 and FFFF, which shall not be used
+(PS3.5 §7.1, §7.5.1). `write_file` and `transcode` leave each out by default, at any depth, and
+report it in `Written::warnings` with its path and an `IllegalReason`; with
+`IllegalElements::Keep`, as `pass_through` has it, they write it as it is and report it as kept.
+The Group Length (gggg,0000) of any other group is not one of them. `encode_dataset` writes every
+element, as a DIMSE command set needs its group 0000, and `edit_file` keeps them, as it keeps
+everything it is not asked to change, with a warning each.
+
+```rust
+# use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::parser::{IllegalElements, IllegalReason, WriteOptions, WriteWarningKind, write_file};
+
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+// A Transfer Syntax UID in the data set, as some writers leave one.
+dataset.set_uid(tags::TRANSFER_SYNTAX_UID, uids::IMPLICIT_VR_LITTLE_ENDIAN)?;
+let file = DicomFile::new(FileMeta::default(), dataset);
+let explicit = TransferSyntax::ExplicitVrLittleEndian;
+
+let written = write_file(&file, explicit, WriteOptions::new())?;
+assert_eq!(written.warnings[0].kind, WriteWarningKind::Dropped(IllegalReason::FileMetaGroup));
+assert_eq!(
+    written.warnings[0].to_string(),
+    "(0002,0010): dropped: group 0002 belongs in the File Meta Information alone (PS3.10 §7.1)"
+);
+
+let keep = WriteOptions::new().with_illegal_elements(IllegalElements::Keep);
+let kept = write_file(&file, explicit, keep)?;
+assert_eq!(kept.warnings[0].kind, WriteWarningKind::Kept(IllegalReason::FileMetaGroup));
+assert!(kept.bytes.len() > written.bytes.len());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Converting between transfer syntaxes
 
@@ -107,14 +153,14 @@ use dcmkit::parser::{WriteOptions, read_file, transcode};
 #     .build()?;
 # dataset.set_u16s(tags::ROWS, &[512])?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let implicit = write_file(&file, TransferSyntax::ImplicitVrLittleEndian, WriteOptions::new())?;
+# let implicit = write_file(&file, TransferSyntax::ImplicitVrLittleEndian, WriteOptions::new())?.bytes;
 let file = read_file(&implicit)?;
-let big = transcode(&file, TransferSyntax::ExplicitVrBigEndian, WriteOptions::pass_through())?;
+let big = transcode(&file, TransferSyntax::ExplicitVrBigEndian, WriteOptions::pass_through())?.bytes;
 let deflated = transcode(
     &file,
     TransferSyntax::DeflatedExplicitVrLittleEndian,
     WriteOptions::new().with_deflate_level(DeflateLevel::BEST),
-)?;
+)?.bytes;
 
 let rows = |bytes: &[u8]| -> Result<Vec<u16>, Box<dyn std::error::Error>> {
     let file = read_file(bytes)?;
@@ -124,7 +170,7 @@ assert_eq!(rows(&big)?, [512]);
 assert_eq!(rows(&deflated)?, [512]);
 
 // And back, byte for byte.
-let back = transcode(&read_file(&big)?, TransferSyntax::ImplicitVrLittleEndian, WriteOptions::pass_through())?;
+let back = transcode(&read_file(&big)?, TransferSyntax::ImplicitVrLittleEndian, WriteOptions::pass_through())?.bytes;
 assert_eq!(back, implicit);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -166,7 +212,7 @@ use dcmkit::parser::{Edit, PathStep, ReadOptions, TagPath, edit_file, read_file}
 #     .push_item(tags::REFERENCED_IMAGE_SEQUENCE, Dataset::new())?
 #     .set_uid(tags::REFERENCED_SOP_INSTANCE_UID, "1.2.3.5")?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 let at = TagPath::element;
 // (0008,1140)[0].(0008,1155): in the first item of Referenced Image Sequence.
 let nested = TagPath::new(vec![
@@ -179,7 +225,7 @@ let edits = [
     Edit::insert(TagPath::default(), DataElement::bytes(tags::PATIENT_IDENTITY_REMOVED, Vr::Cs, &b"YES "[..])),
     Edit::replace(nested, DataElement::bytes(tags::REFERENCED_SOP_INSTANCE_UID, Vr::Ui, &b"1.2.3.6\0"[..])),
 ];
-let edited = edit_file(&bytes, &edits, &ReadOptions::new())?;
+let edited = edit_file(&bytes, &edits, &ReadOptions::new())?.bytes;
 
 let file = read_file(&edited)?;
 assert!(file.dataset.get(tags::PATIENT_BIRTH_DATE).is_none());
@@ -193,7 +239,10 @@ Implicit VR, whose header holds no VR, another VR is refused. An insertion goes 
 sorts. The empty path is the top-level data set, and
 `Edit::replace_meta` and its siblings edit the File Meta Information. A damaged file is edited up
 to its first defect and copied from there. What cannot be edited so is refused as a whole with an
-`EditError` naming the edit, and nothing is written.
+`EditError` naming the edit, and nothing is written. `edit_file` returns a `Written` as
+`write_file` does: the elements a data set shall not hold that are left in the output are kept,
+each reported in its `warnings` (see
+[What a data set shall not hold](#what-a-data-set-shall-not-hold)).
 
 A damaged File Meta Information is edited too, as far as its end can be found (PS3.10 §7.1): where
 its Group Length (0002,0000) is wrong or missing, or the group is in Implicit VR, it ends at the
@@ -231,11 +280,11 @@ use dcmkit::parser::{EditOptions, edit_file_with};
 #     .patient_name("Doe^John")
 #     .build()?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let bytes = write_file(&file, TransferSyntax::DeflatedExplicitVrLittleEndian, WriteOptions::new())?;
+# let bytes = write_file(&file, TransferSyntax::DeflatedExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 # let name = TagPath::element(tags::PATIENT_NAME);
 # let edits = [Edit::replace(name, DataElement::bytes(tags::PATIENT_NAME, Vr::Pn, &b"ANON"[..]))];
 let options = EditOptions::new().with_deflate_level(DeflateLevel::BEST);
-let edited = edit_file_with(&bytes, &edits, &ReadOptions::new(), &options)?;
+let edited = edit_file_with(&bytes, &edits, &ReadOptions::new(), &options)?.bytes;
 # assert!(dcmkit::parser::read_file(&edited).is_ok());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

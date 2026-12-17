@@ -20,7 +20,7 @@ sets, and encapsulated Pixel Data its offset table and fragments, never decoded.
 #     .patient_name("Doe^John")
 #     .build()?;
 # let written = DicomFile::new(FileMeta::default(), dataset);
-# let bytes = write_file(&written, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let bytes = write_file(&written, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 use dcmkit::object::DicomFile;
 use dcmkit::parser::read_file;
 
@@ -78,7 +78,7 @@ use dcmkit::parser::read_file;
 # dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![1, 0, 2, 0]));
 # let file = DicomFile::new(FileMeta::default(), dataset);
 let ge = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
-# let bytes = write_file(&file, ge, WriteOptions::new())?;
+# let bytes = write_file(&file, ge, WriteOptions::new())?.bytes;
 // On the wire they are big endian: the file ends with them swapped.
 assert!(bytes.ends_with(&[0, 1, 0, 2]));
 
@@ -115,7 +115,7 @@ after one of even length — located where the stream ends in the file: each bec
 #     .patient_id("ABC")
 #     .build()?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 # assert!(bytes.ends_with(b"LO\x04\x00ABC "));
 # let at = bytes.len() - 6;
 # bytes[at] = 3;
@@ -160,7 +160,7 @@ strict recovering read reports the defect as a diagnostic (`P0304`–`P0306`) an
 #     .sop_instance_uid("1.2.3.4")
 #     .build()?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 // A Group Length two bytes too small, as some writers leave it.
 let length = u32::from_le_bytes(bytes[140..144].try_into()?);
 bytes[140..144].copy_from_slice(&(length - 2).to_le_bytes());
@@ -198,7 +198,7 @@ way.
 #     .sop_instance_uid("1.2.3.4")
 #     .build()?;
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let part10 = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let part10 = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 // The file without its preamble and `DICM`, with a Group Length two bytes too small.
 let mut bare = part10[132..].to_vec();
 let length = u32::from_le_bytes(bare[8..12].try_into()?);
@@ -239,7 +239,7 @@ leaves the structure after it unknowable stops the read, and nothing after it is
 #     .build()?;
 # dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 1024]));
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let mut bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 // A file cut short inside its Pixel Data, as an interrupted transfer leaves it.
 bytes.truncate(bytes.len() - 100);
 
@@ -279,7 +279,7 @@ shortened as it is, clear the marks first:
 #     &file,
 #     TransferSyntax::ExplicitVrLittleEndian,
 #     dcmkit::parser::WriteOptions::new(),
-# )?;
+# )?.bytes;
 # bytes.truncate(bytes.len() - 100);
 use dcmkit::parser::{WriteError, WriteOptions, write_file};
 
@@ -291,7 +291,7 @@ let refused = write_file(&file, syntax, WriteOptions::new());
 assert_eq!(refused, Err(WriteError::PartlyRead { from: tags::PIXEL_DATA }));
 
 file.clear_unread(); // what was read is what is meant
-let shortened = write_file(&file, syntax, WriteOptions::new())?;
+let shortened = write_file(&file, syntax, WriteOptions::new())?.bytes;
 # assert!(shortened.len() < bytes.len());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -322,7 +322,7 @@ ends the read before the first top-level element at or past `tag`.
 #     .build()?;
 # dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![7; 64 * 1024]));
 # let file = DicomFile::new(FileMeta::default(), dataset);
-# let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+# let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 # let path = std::env::temp_dir().join(format!("dcmkit-book-{}-index.dcm", std::process::id()));
 # std::fs::write(&path, &bytes)?;
 use std::fs::File;
@@ -414,7 +414,7 @@ link reaches is kept and reported, and the rest of the tree is built all the sam
 #     meta.set_uid(tags::MEDIA_STORAGE_SOP_CLASS_UID, uids::MEDIA_STORAGE_DIRECTORY_STORAGE)?;
 #     meta.set_uid(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, "1.2.3.9")?;
 #     let file = DicomFile::new(FileMeta::new(meta), dataset);
-#     let first = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?;
+#     let first = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 #     let mut read = read_file(&first)?.into_owned();
 #     let item = |index| read.dataset.item(tags::DIRECTORY_RECORD_SEQUENCE, index)?.item_offset();
 #     let (patient, study) = (item(0).ok_or("no offset")?, item(1).ok_or("no offset")?);
@@ -423,7 +423,7 @@ link reaches is kept and reported, and the rest of the tree is built all the sam
 #     read.dataset.set_u32s(last, &[patient])?;
 #     let record = read.dataset.item_mut(tags::DIRECTORY_RECORD_SEQUENCE, 0).ok_or("no item")?;
 #     record.set_u32s(lower, &[study])?;
-#     Ok(write_file(&read, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?)
+#     Ok(write_file(&read, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes)
 # }
 # let bytes = dicomdir()?;
 use dcmkit::object::dicomdir::Directory;

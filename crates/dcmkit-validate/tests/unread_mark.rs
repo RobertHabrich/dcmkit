@@ -425,7 +425,9 @@ fn a_header_of_a_damaged_file_is_missing_no_more_than_was_read() {
     // elements between still to come; with or without the option, they are not absent.
     let file = DicomFile::new(FileMeta::default(), ct());
     let syntax = TransferSyntax::ExplicitVrLittleEndian;
-    let mut bytes = write_file(&file, syntax, WriteOptions::new()).expect("writes");
+    let mut bytes = write_file(&file, syntax, WriteOptions::new())
+        .expect("writes")
+        .bytes;
     bytes.extend([0xD2, 0xAF, 0xFF, 0xD9, 0, 0, 0, 0]);
     let options = ReadOptions::new().with_stop_before(tags::PIXEL_DATA);
     let read = read_file_with(&bytes, options).expect("reads");
@@ -565,7 +567,7 @@ fn files() -> Vec<Vec<u8>> {
                 .with_read_lengths(ReadLengths::Ignore);
             let options = WriteOptions::new().with_encoding(encoding);
             let file = DicomFile::new(FileMeta::default(), set.clone());
-            files.push(write_file(&file, syntax, options).expect("writes"));
+            files.push(write_file(&file, syntax, options).expect("writes").bytes);
         }
     }
     files

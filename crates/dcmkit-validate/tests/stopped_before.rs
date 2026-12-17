@@ -244,6 +244,7 @@ fn ct_file() -> Vec<u8> {
         WriteOptions::default(),
     )
     .expect("writes")
+    .bytes
 }
 
 #[test]

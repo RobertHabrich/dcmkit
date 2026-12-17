@@ -6,7 +6,7 @@ use dcmkit_encoding::{TransferSyntax, implicit_vr};
 use dcmkit_object::{Dataset, DicomFile, Value};
 
 use crate::error::WriteError;
-use crate::writer::{Transcoding, WriteOptions, check_directory_syntax, write_file_with};
+use crate::writer::{Transcoding, WriteOptions, Written, check_directory_syntax, write_file_with};
 
 /// Why [`transcode`] refused a file. All of these but [`Write`](Self::Write) are found before
 /// anything is encoded, as are a value left unread, a value under a sequence tag that Implicit VR
@@ -63,7 +63,9 @@ pub enum TranscodeError {
 /// Transfer Syntax UID (0002,0010) and the rest of the File Meta Information are the writer's, as
 /// in [`write_file`](crate::write_file), and `options` means what it means there:
 /// [`WriteOptions::pass_through`] keeps the preamble, the identity and each sequence's length form,
-/// the default stamps this library's identity on what is, after all, a new encoding.
+/// the default stamps this library's identity on what is, after all, a new encoding, and leaves
+/// out the elements a stored data set shall not hold, reported in [`Written::warnings`]
+/// ([`IllegalElements`](crate::IllegalElements)).
 ///
 /// What a transcode does that [`write_file`](crate::write_file), which writes what the model says,
 /// does not:
@@ -151,24 +153,26 @@ pub enum TranscodeError {
 ///     &DicomFile::new(FileMeta::default(), set),
 ///     TransferSyntax::ImplicitVrLittleEndian,
 ///     WriteOptions::new(),
-/// )?;
+/// )?
+/// .bytes;
 ///
 /// // To big endian, where Rows is swapped, and back, byte for byte.
 /// let options = WriteOptions::pass_through();
 /// let file = read_file(&implicit)?;
-/// let big = transcode(&file, TransferSyntax::ExplicitVrBigEndian, options)?;
+/// let big = transcode(&file, TransferSyntax::ExplicitVrBigEndian, options)?.bytes;
 /// assert!(big.ends_with(&[0x00, 0x28, 0x00, 0x10, b'U', b'S', 0, 2, 0x02, 0x00]));
 ///
 /// let file = read_file(&big)?;
 /// assert_eq!(file.meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrBigEndian));
-/// assert_eq!(transcode(&file, TransferSyntax::ImplicitVrLittleEndian, options)?, implicit);
+/// let back = transcode(&file, TransferSyntax::ImplicitVrLittleEndian, options)?;
+/// assert_eq!(back.bytes, implicit);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn transcode(
     file: &DicomFile<'_>,
     to: TransferSyntax,
     options: WriteOptions,
-) -> Result<Vec<u8>, TranscodeError> {
+) -> Result<Written, TranscodeError> {
     let from = file
         .meta
         .transfer_syntax()

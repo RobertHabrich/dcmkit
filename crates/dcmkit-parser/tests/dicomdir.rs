@@ -25,10 +25,10 @@ use dcmkit_encoding::{
 use dcmkit_object::dicomdir::{Directory, DirectoryCode, Record};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit_parser::{
-    DirectoryOffsetProblem, ErrorCode, IMPLEMENTATION_CLASS_UID, IdentityPolicy, Implementation,
-    ReadOptions, TranscodeError, WriteError, WriteOptions, encode_dataset, read_file,
-    read_file_from, read_file_recovering, read_file_recovering_from, read_file_with, transcode,
-    write_file,
+    DirectoryOffsetProblem, ErrorCode, IMPLEMENTATION_CLASS_UID, IdentityPolicy, IllegalElements,
+    Implementation, ReadOptions, TranscodeError, WriteError, WriteOptions, encode_dataset,
+    read_file, read_file_from, read_file_recovering, read_file_recovering_from, read_file_with,
+    transcode, write_file,
 };
 use proptest::prelude::*;
 
@@ -410,7 +410,8 @@ fn nested_items_record_their_offsets_too() {
         TransferSyntax::ImplicitVrLittleEndian,
         WriteOptions::new(),
     )
-    .expect("writes");
+    .expect("writes")
+    .bytes;
     let read = read_file(&bytes).expect("reads");
     let outer = read.dataset.item(tags::CONTENT_SEQUENCE, 0).expect("item");
     let inner = outer
@@ -968,7 +969,7 @@ fn writing_a_directory_anew_writes_its_offsets_anew() {
     let (bytes, offsets) = conformant_undefined();
     let read = read_file(&bytes).expect("reads");
     for options in moving_options() {
-        let out = write_file(&read, EXPLICIT, options).expect("writes");
+        let out = write_file(&read, EXPLICIT, options).expect("writes").bytes;
         let (codes, shape) = written(&out);
         assert_eq!(codes, [], "{options:?}");
         assert_eq!(shape, CONFORMANT_TREE, "{options:?}");
@@ -1003,7 +1004,9 @@ fn writing_a_directory_anew_writes_its_offsets_anew() {
         );
 
         // As does a transcode to the same syntax.
-        let out = transcode(&read, EXPLICIT, options).expect("transcodes");
+        let out = transcode(&read, EXPLICIT, options)
+            .expect("transcodes")
+            .bytes;
         assert_eq!(
             written(&out),
             (vec![], CONFORMANT_TREE.to_vec()),
@@ -1017,9 +1020,13 @@ fn writing_a_directory_back_unchanged_keeps_its_bytes() {
     // Covers: REQ-PARSE-0009
     for (bytes, _) in [conformant(), conformant_undefined()] {
         let read = read_file(&bytes).expect("reads");
-        let out = write_file(&read, EXPLICIT, WriteOptions::pass_through()).expect("writes");
+        let out = write_file(&read, EXPLICIT, WriteOptions::pass_through())
+            .expect("writes")
+            .bytes;
         assert!(out == bytes, "byte for byte");
-        let out = transcode(&read, EXPLICIT, WriteOptions::pass_through()).expect("transcodes");
+        let out = transcode(&read, EXPLICIT, WriteOptions::pass_through())
+            .expect("transcodes")
+            .bytes;
         assert!(out == bytes, "byte for byte");
     }
 }
@@ -1044,7 +1051,9 @@ fn a_link_to_the_wrong_record_still_names_that_record() {
         ]
     );
     let read = read_file(&bytes).expect("reads");
-    let out = write_file(&read, EXPLICIT, moving_options()[3]).expect("writes");
+    let out = write_file(&read, EXPLICIT, moving_options()[3])
+        .expect("writes")
+        .bytes;
     assert_eq!(written(&out), (before, shape_before));
     let file = read_file(&out).expect("reads");
     let at = item_offsets(&file);
@@ -1078,8 +1087,45 @@ fn records_that_grow_or_shrink_move_what_follows() {
     file.dataset
         .set_str(tags::FILE_SET_ID, "LONGER_FILE_SET")
         .expect("CS");
-    let out = write_file(&file, EXPLICIT, WriteOptions::new()).expect("writes");
+    let out = write_file(&file, EXPLICIT, WriteOptions::new())
+        .expect("writes")
+        .bytes;
     assert_eq!(written(&out), (vec![], CONFORMANT_TREE.to_vec()));
+}
+
+#[test]
+fn elements_dropped_from_records_leave_the_offsets_right() {
+    // Covers: REQ-PARSE-0018, REQ-PARSE-0008
+    // What the writer leaves out of a record moves every record after it: the offsets follow.
+    let (bytes, _) = conformant_undefined();
+    let mut file = read_file(&bytes).expect("reads").into_owned();
+    let records = tags::DIRECTORY_RECORD_SEQUENCE;
+    let odd = Tag::new(0x0003, 0x0010);
+    for index in [0, 2, 8] {
+        let item = file.dataset.item_mut(records, index).expect("item");
+        item.insert(DataElement::bytes(odd, Vr::Lo, &b"ILLEGAL GROUP"[..]));
+        item.set_uid(tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN)
+            .expect("UI");
+    }
+    file.dataset
+        .set_u16s(tags::COMMAND_FIELD, &[1])
+        .expect("US");
+    for options in moving_options() {
+        let out = write_file(&file, EXPLICIT, options).expect("writes");
+        assert_eq!(out.warnings.len(), 7, "{options:?}");
+        assert_eq!(
+            written(&out.bytes),
+            (vec![], CONFORMANT_TREE.to_vec()),
+            "{options:?}"
+        );
+        // Kept (one of the options passes through), they hold together as well.
+        let kept = options.illegal_elements == IllegalElements::Keep;
+        let read = read_file(&out.bytes).expect("reads");
+        let item = read.dataset.item(records, 2).expect("item");
+        assert_eq!(item.get(odd).is_some(), kept, "{options:?}");
+        assert_eq!(item.get(tags::TRANSFER_SYNTAX_UID).is_some(), kept);
+        assert_eq!(read.dataset.get(tags::COMMAND_FIELD).is_some(), kept);
+    }
 }
 
 #[test]
@@ -1111,13 +1157,15 @@ fn a_directory_read_in_another_syntax_converts_to_explicit_vr_little_endian() {
             "{source:?}: resolved where it was read"
         );
         for options in [WriteOptions::new(), WriteOptions::pass_through()] {
-            let out = transcode(&read, EXPLICIT, options).expect("transcodes");
+            let out = transcode(&read, EXPLICIT, options)
+                .expect("transcodes")
+                .bytes;
             assert_eq!(
                 written(&out),
                 (vec![], CONFORMANT_TREE.to_vec()),
                 "{source:?}"
             );
-            let out = write_file(&read, EXPLICIT, options).expect("writes");
+            let out = write_file(&read, EXPLICIT, options).expect("writes").bytes;
             assert_eq!(
                 written(&out),
                 (vec![], CONFORMANT_TREE.to_vec()),
@@ -1139,11 +1187,11 @@ fn a_directory_is_written_in_explicit_vr_little_endian_only() {
     ] {
         let refused = WriteError::DirectoryTransferSyntax { uid: to.uid() };
         assert_eq!(
-            write_file(&read, to, WriteOptions::new()),
+            write_file(&read, to, WriteOptions::new()).map(|written| written.bytes),
             Err(refused.clone())
         );
         assert_eq!(
-            transcode(&read, to, WriteOptions::pass_through()),
+            transcode(&read, to, WriteOptions::pass_through()).map(|written| written.bytes),
             Err(TranscodeError::Write(refused))
         );
     }
@@ -1158,22 +1206,32 @@ fn a_directory_is_written_in_explicit_vr_little_endian_only() {
     }
     let implicit = TransferSyntax::ImplicitVrLittleEndian;
     assert_eq!(
-        write_file(&lost, implicit, WriteOptions::new()),
+        write_file(&lost, implicit, WriteOptions::new()).map(|written| written.bytes),
         Err(WriteError::DirectoryTransferSyntax {
             uid: implicit.uid()
         })
     );
-    assert!(write_file(&lost, EXPLICIT, WriteOptions::new()).is_ok());
+    assert!(
+        write_file(&lost, EXPLICIT, WriteOptions::new())
+            .map(|written| written.bytes)
+            .is_ok()
+    );
 }
 
 /// What writing the directory of `records` refuses.
 fn refusal(records: &[Spec], first: Ptr, last: Ptr) -> WriteError {
     let (bytes, _) = build(records, first, last);
     let read = read_file(&bytes).expect("reads");
-    let refused = write_file(&read, EXPLICIT, WriteOptions::new()).expect_err("refused");
-    let pass = write_file(&read, EXPLICIT, WriteOptions::pass_through()).expect_err("refused");
+    let refused = write_file(&read, EXPLICIT, WriteOptions::new())
+        .map(|written| written.bytes)
+        .expect_err("refused");
+    let pass = write_file(&read, EXPLICIT, WriteOptions::pass_through())
+        .map(|written| written.bytes)
+        .expect_err("refused");
     assert_eq!(pass, refused, "whatever the options");
-    let transcoded = transcode(&read, EXPLICIT, WriteOptions::new()).expect_err("refused");
+    let transcoded = transcode(&read, EXPLICIT, WriteOptions::new())
+        .map(|written| written.bytes)
+        .expect_err("refused");
     assert_eq!(transcoded, TranscodeError::Write(refused.clone()));
     refused
 }
@@ -1236,7 +1294,11 @@ fn an_offset_that_names_no_record_is_refused() {
     // An absent offset has nothing to name.
     let (bytes, _) = build(&simple(|r| r[0].next = Ptr::Absent), Ptr::To(0), Ptr::To(3));
     let read = read_file(&bytes).expect("reads");
-    assert!(write_file(&read, EXPLICIT, WriteOptions::new()).is_ok());
+    assert!(
+        write_file(&read, EXPLICIT, WriteOptions::new())
+            .map(|written| written.bytes)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -1253,7 +1315,7 @@ fn an_offset_naming_a_record_built_in_memory_is_refused() {
         .set_item_offset(None);
     let named = u32::try_from(offsets[1]).expect("fits");
     assert_eq!(
-        write_file(&replaced, EXPLICIT, WriteOptions::new()),
+        write_file(&replaced, EXPLICIT, WriteOptions::new()).map(|written| written.bytes),
         Err(WriteError::DirectoryOffset {
             record: Some(0),
             tag: tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY,
@@ -1281,7 +1343,9 @@ fn an_offset_naming_a_record_built_in_memory_is_refused() {
         .dataset
         .push_item(tags::DIRECTORY_RECORD_SEQUENCE, record.clone())
         .expect("SQ");
-    let out = write_file(&pushed, EXPLICIT, WriteOptions::new()).expect("writes");
+    let out = write_file(&pushed, EXPLICIT, WriteOptions::new())
+        .expect("writes")
+        .bytes;
     assert_eq!(
         written(&out),
         (vec![DirectoryCode::Unreachable], CONFORMANT_TREE.to_vec())
@@ -1300,7 +1364,7 @@ fn an_offset_naming_a_record_built_in_memory_is_refused() {
         .expect("SQ");
     let named = u32::try_from(offsets[8]).expect("fits");
     assert_eq!(
-        write_file(&copied, EXPLICIT, WriteOptions::new()),
+        write_file(&copied, EXPLICIT, WriteOptions::new()).map(|written| written.bytes),
         Err(WriteError::DirectoryOffset {
             record: None,
             tag: tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
@@ -1387,7 +1451,7 @@ proptest! {
                     .with_sequence_length(form)
                     .with_read_lengths(read_lengths),
             );
-        let out = write_file(&file, EXPLICIT, options).expect("writes");
+        let out = write_file(&file, EXPLICIT, options).expect("writes").bytes;
         prop_assert_eq!(written(&out), (vec![], CONFORMANT_TREE.to_vec()));
         let back = read_file(&out).expect("reads");
         prop_assert_eq!(without_offsets(&back.dataset), without_offsets(&file.dataset));
@@ -1559,11 +1623,11 @@ fn every_corpus_dicomdir_written_anew_holds_together_as_before() {
             WriteOptions::new(),
             WriteOptions::new().with_encoding(undefined),
         ] {
-            match write_file(&read, EXPLICIT, options) {
+            match write_file(&read, EXPLICIT, options).map(|written| written.bytes) {
                 Ok(out) => outputs.push((format!("write_file {options:?}"), out)),
                 Err(e) => failures.push(format!("{name}: write_file {options:?}: {e}")),
             }
-            match transcode(&read, EXPLICIT, options) {
+            match transcode(&read, EXPLICIT, options).map(|written| written.bytes) {
                 Ok(out) => outputs.push((format!("transcode {options:?}"), out)),
                 Err(e) => failures.push(format!("{name}: transcode {options:?}: {e}")),
             }

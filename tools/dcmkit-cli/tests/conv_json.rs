@@ -121,7 +121,8 @@ fn write(set: Dataset<'static>, syntax: TransferSyntax, path: &Path) {
         syntax,
         WriteOptions::new(),
     )
-    .expect("writes the fixture");
+    .expect("writes the fixture")
+    .bytes;
     std::fs::write(path, bytes).expect("writes the fixture");
 }
 
@@ -232,7 +233,8 @@ fn the_json_of_a_file_writes_back_the_same_dataset() {
                 syntax,
                 WriteOptions::new().with_encoding(encoding),
             )
-            .expect("transcodes");
+            .expect("transcodes")
+            .bytes;
             assert_eq!(written, expected, "{target}");
         }
     }
@@ -696,7 +698,9 @@ fn the_deflate_level_applies_to_json_input() {
         );
         assert_eq!(
             written,
-            transcode(&source, deflated, options).expect("transcodes"),
+            transcode(&source, deflated, options)
+                .expect("transcodes")
+                .bytes,
             "level {level}"
         );
         assert_eq!(
