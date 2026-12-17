@@ -25,9 +25,10 @@
 # proves: a buffer that must grow, values far larger than an allocation bound.
 #
 # The fuzz job runs each cargo-fuzz target (fuzz/README.md) in parallel, `read_file` seeded with
-# the committed seeds and the conformance corpus: nightly and on demand for 5 minutes each, and as
-# a 60-second smoke run on a PR that changes the targets or this workflow (#214). libFuzzer builds
-# with AddressSanitizer by default, which also covers the C++ of libFuzzer itself.
+# the committed seeds and the conformance corpus, `net` with its own committed seeds (#562):
+# nightly and on demand for 5 minutes each, and as a 60-second smoke run on a PR that changes the
+# targets or this workflow (#214). libFuzzer builds with AddressSanitizer by default, which also
+# covers the C++ of libFuzzer itself.
 #
 # Each schedule below starts one of the jobs, whose `if` names its cron line: change them together.
 #
@@ -175,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [read_file, structured]
+        target: [read_file, structured, net]
     env:
       CORPUS_DIR: ${{ github.workspace }}/../corpus-cache
       # Seconds per target: a smoke run on a PR, a longer search otherwise.
@@ -220,13 +221,23 @@ jobs:
           seeds=()
           if [ "${{ matrix.target }}" = read_file ]; then
             seeds=(seeds regressions "$CORPUS_DIR")
+          elif [ "${{ matrix.target }}" = net ]; then
+            seeds=(seeds-net regressions)
           fi
           # cargo-fuzz defaults to the target it was itself built for, and the prebuilt binary is
           # musl, which has no standard library here and no AddressSanitizer: build for the host.
           host="$(rustc "+$NIGHTLY_TOOLCHAIN" -vV | sed -n 's/^host: //p')"
+          # `net` also fails on any one allocation over 64 MiB: what a peer claims must never
+          # make the library allocate much. Its documented worst case, a PDU full of the
+          # shortest items, is about 24 times the input of at most 64 KiB (`-max_len`).
+          extra=()
+          if [ "${{ matrix.target }}" = net ]; then
+            extra=(-malloc_limit_mb=64)
+          fi
           cargo "+$NIGHTLY_TOOLCHAIN" fuzz run --target "$host" "${{ matrix.target }}" \
             "corpus/${{ matrix.target }}" "${seeds[@]}" \
-            -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048
+            -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 \
+            "${extra[@]}"
       - name: Keep the finding
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

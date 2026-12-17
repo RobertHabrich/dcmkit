@@ -52,7 +52,9 @@ cargo +nightly fuzz run net corpus/net seeds-net -- -max_total_time=60
 libFuzzer is Linux and macOS territory; on Windows, run it in WSL. CI runs the targets in
 parallel (`.github/workflows/hardening.yml`), with `read_file` also seeded from the conformance
 corpus: for 5 minutes each nightly and on demand, and for 60 seconds on a pull request that
-changes this workspace or the workflow.
+changes this workspace or the workflow. `net` runs with `-malloc_limit_mb=64` as well: no length
+a peer claims may make the library allocate much, and its documented worst case is about 24
+times an input of at most 64 KiB.
 
 ## Seeds and regressions
 
