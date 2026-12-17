@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM service classes (PS3.4) over the associations of dcmkit-net: the Verification Service Class, C-ECHO as SCU and as SCP on its server."
+description = "DICOM service classes (PS3.4) over the associations of dcmkit-net: the frame of an SCP, whose services, association policy and context selection are traits with defaults, and the Verification Service Class, C-ECHO as SCU and as SCP."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
@@ -20,8 +20,17 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros"] }
 
 [dev-dependencies]
-# The tests and examples: a runtime, sockets, in-memory connections, and timers.
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+# The tests and examples: a runtime, sockets, in-memory connections, timers, and a clock that can
+# be paused.
+tokio = { version = "1", features = [
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "sync",
+    "test-util",
+    "time",
+] }
 
 [lints]
 workspace = true

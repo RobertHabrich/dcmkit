@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use dcmkit_dictionary::uids;
 use dcmkit_net::association::{Association, Message, Received};
-use dcmkit_net::dimse::{CEchoRq, CEchoRsp, Command, Status};
+use dcmkit_net::dimse::{CEchoRq, CEchoRsp, Command, CommandField, Status};
 use dcmkit_net::negotiation::{Acceptor, AeTitle, Answer, AssociationRequest};
 use dcmkit_net::server::{Connection, Handler, Shutdown};
 use dcmkit_parser::Implementation;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::{VERIFICATION, standard_uid};
+use crate::scp::{Operation, Service, SopClass};
 
 /// What the SCP answers a C-ECHO request with: the application's part of the Verification SOP
 /// Class as SCP.
@@ -258,5 +259,78 @@ pub async fn serve<S, H>(
         {
             return;
         }
+    }
+}
+
+/// The Verification SOP Class as SCP: the [`Service`] of an [`Scp`](crate::scp::Scp) that
+/// answers C-ECHO requests.
+///
+/// It serves the Verification SOP Class in Implicit VR Little Endian, DICOM's default transfer
+/// syntax (PS3.5 §10.1), or Explicit VR Little Endian, with the requestor as SCU, and performs
+/// C-ECHO requests: each is answered with the status of its [`EchoHandler`], [`Success`] unless
+/// [`with_handler`](Self::with_handler) gives another. [`Scp::new`](crate::scp::Scp::new)
+/// registers one with [`Success`]; [`with_service`](crate::scp::Scp::with_service) replaces it.
+///
+/// ```
+/// use dcmkit_parser::Implementation;
+/// use dcmkit_services::scp::Scp;
+/// use dcmkit_services::verification::{Success, Verification};
+///
+/// # let identity = Implementation::LIBRARY;
+/// // What `Scp::new` has already.
+/// let scp = Scp::new(identity).with_service(Verification::new().with_handler(Success));
+/// # let _ = scp;
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct Verification<H = Success> {
+    handler: H,
+}
+
+impl Verification {
+    /// The service, answering every C-ECHO request with Success.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { handler: Success }
+    }
+}
+
+impl<H> Verification<H> {
+    /// This service, answering C-ECHO requests with the status of `handler`.
+    #[must_use]
+    pub fn with_handler<H2: EchoHandler>(self, handler: H2) -> Verification<H2> {
+        Verification { handler }
+    }
+
+    /// The handler of the C-ECHO requests.
+    #[must_use]
+    pub const fn handler(&self) -> &H {
+        &self.handler
+    }
+}
+
+impl<H: EchoHandler> Service for Verification<H> {
+    fn sop_classes(&self) -> Vec<SopClass> {
+        vec![SopClass::new(
+            VERIFICATION,
+            [
+                standard_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN),
+                standard_uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            ],
+        )]
+    }
+
+    fn operations(&self) -> &[CommandField] {
+        &[CommandField::C_ECHO_RQ]
+    }
+
+    async fn perform(&self, operation: &mut Operation<'_>) {
+        let Command::CEchoRq(request) = operation.command().clone() else {
+            return; // not possible: the frame gives C-ECHO requests only
+        };
+        let status = self.handler.echo(operation.connection(), &request).await;
+        let response = CEchoRsp::answering(&request, status);
+        // A status of no class cannot be sent (PS3.7 Annex C), and the frame answers with
+        // Processing failure then. Any other error is one of the association, which is over.
+        let _ = operation.respond(&response.into(), None::<&[u8]>).await;
     }
 }

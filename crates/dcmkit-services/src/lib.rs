@@ -5,16 +5,19 @@
 //!
 //! Each service class has a module, with both roles: the SCU as functions on an
 //! [`Association`](dcmkit_net::association::Association), the SCP as a
-//! [`Handler`](dcmkit_net::server::Handler) for the [`Server`](dcmkit_net::server::Server), whose
-//! behavior an application supplies through a trait of `async fn`s.
+//! [`Service`](scp::Service) that plugs into the frame of the SCP, [`scp`], whose behavior an
+//! application supplies through a trait of `async fn`s.
 //!
+//! - [`scp`]: the frame of an SCP, [`Scp`](scp::Scp), a [`Handler`](dcmkit_net::server::Handler)
+//!   for the [`Server`](dcmkit_net::server::Server) that answers associations and dispatches each
+//!   request to the service of its SOP Class, with the hooks that decide how.
 //! - [`verification`]: the Verification Service Class (PS3.4 Annex A), C-ECHO.
 //!
 //! The services run on tokio, as `dcmkit-net`'s associations do.
 //!
 //! # Examples
 //!
-//! A Verification SCP on a server, and a C-ECHO from an SCU:
+//! A Verification SCP on a server, the defaults of [`Scp`](scp::Scp), and a C-ECHO from an SCU:
 //!
 //! ```
 //! use dcmkit_core::Uid;
@@ -24,7 +27,8 @@
 //! use dcmkit_net::negotiation::{AssociationRequest, ProposedContext};
 //! use dcmkit_net::server::{Server, ServerOptions};
 //! use dcmkit_parser::Implementation;
-//! use dcmkit_services::verification::{self, VerificationScp};
+//! use dcmkit_services::scp::Scp;
+//! use dcmkit_services::verification;
 //!
 //! # if cfg!(miri) {
 //! #     return Ok(()); // Miri cannot open sockets.
@@ -36,7 +40,7 @@
 //! let server = Server::bind("127.0.0.1:0", ServerOptions::new()).await?;
 //! let address = server.local_addr()?;
 //! let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-//! let serving = tokio::spawn(server.serve(VerificationScp::new(identity), async {
+//! let serving = tokio::spawn(server.serve(Scp::new(identity), async {
 //!     let _ = stopped.await;
 //! }));
 //!
@@ -58,4 +62,15 @@
 //! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
 //! ```
 
+pub mod scp;
 pub mod verification;
+
+use dcmkit_core::Uid;
+
+/// A UID of the registry. Evaluated at compile time: an invalid one fails the build.
+const fn standard_uid(uid: &str) -> Uid {
+    match Uid::new(uid) {
+        Ok(uid) => uid,
+        Err(_) => panic!("not a UID"),
+    }
+}
