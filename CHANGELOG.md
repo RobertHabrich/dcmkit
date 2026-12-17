@@ -124,6 +124,10 @@ DICOM standard edition: 2026e.
   handler returns, and aborts it if the handler panics, without affecting the others.
   `Handler::event` gets `ServerEvent`s for a log: opened, rejected, ended and why, and failed
   connections (#559).
+- **net:** a `Handler` can be tested without a server, over `tokio::io::duplex` for example:
+  `Connection::new(id, peer)` makes the connection it is given, `Shutdown::channel()` a shutdown
+  with the `ShutdownTrigger` that requests it (dropping the trigger requests it too), and
+  `Shutdown::never()` one that is never requested (#592).
 - **net:** `AssociationRequest::accepted_contexts` also refuses an acceptance that answers what
   was not offered: an Asynchronous Operations Window larger than the one offered, a SOP Class
   Extended Negotiation for a SOP Class without one, or a user identity server response that was
