@@ -6,7 +6,7 @@
 //! `dcmkit_net::server`, accepts associations that propose the Verification SOP Class (PS3.4
 //! Annex A) in Implicit VR Little Endian or Explicit VR Little Endian, and answers each C-ECHO
 //! request with Success (PS3.7 §9.1.5), refusing any other request, as
-//! `dcmkit_services::verification::VerificationScp` does. Our AE title is `--ae-title`
+//! `dcmkit_services::scp::Scp` does with its defaults. Our AE title is `--ae-title`
 //! (`DCMKIT` by default), 1 to 16 characters of printable ASCII without a backslash (PS3.8
 //! §9.3.2). It answers to any called AE title, unless `--require-called-ae` is given: then a
 //! request that calls another title than ours is rejected as rejected-permanent by the
@@ -56,7 +56,8 @@ use dcmkit_net::server::{
     Connection, EndReason, Handler, RejectReason, Server, ServerEvent, ServerOptions, Shutdown,
 };
 use dcmkit_parser::Implementation;
-use dcmkit_services::verification::{self, EchoHandler, VerificationScp};
+use dcmkit_services::scp::Scp;
+use dcmkit_services::verification::{EchoHandler, Verification};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::args;
@@ -248,13 +249,13 @@ impl EchoHandler for Echoes {
 
 /// The server's handler: the Verification SCP, with its events logged.
 struct Listener {
-    scp: VerificationScp<Echoes>,
+    scp: Scp,
     log: Arc<Log>,
 }
 
 impl Handler for Listener {
-    async fn answer(&self, _: &Connection, request: &AssociationRequest) -> Answer {
-        self.scp.acceptor().answer(request)
+    async fn answer(&self, connection: &Connection, request: &AssociationRequest) -> Answer {
+        self.scp.answer(connection, request).await
     }
 
     async fn serve<S>(
@@ -265,7 +266,7 @@ impl Handler for Listener {
     ) where
         S: AsyncRead + AsyncWrite + Unpin + Send,
     {
-        verification::serve(connection, association, shutdown, self.scp.handler()).await;
+        self.scp.serve(connection, association, shutdown).await;
     }
 
     fn event(&self, event: &ServerEvent) {
@@ -524,9 +525,10 @@ async fn run(args: &Args) -> u8 {
                 .finish()
         },
     );
-    let scp = VerificationScp::new(Implementation::LIBRARY).with_handler(Echoes {
-        log: Arc::clone(&log),
-    });
+    let scp =
+        Scp::new(Implementation::LIBRARY).with_service(Verification::new().with_handler(Echoes {
+            log: Arc::clone(&log),
+        }));
     let scp = if args.require_called_ae {
         scp.with_called_ae_titles([args.ae_title])
     } else {

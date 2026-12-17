@@ -16,7 +16,8 @@ use dcmkit_net::dimse::{CEchoRq, CEchoRsp, Command as Dimse, Status};
 use dcmkit_net::negotiation::{Acceptor, Answer, AssociationRequest};
 use dcmkit_net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
 use dcmkit_parser::Implementation;
-use dcmkit_services::verification::{EchoHandler, VerificationScp};
+use dcmkit_services::scp::Scp;
+use dcmkit_services::verification::{EchoHandler, Verification};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -191,11 +192,11 @@ enum Misbehavior {
 }
 
 /// A Verification SCP that misbehaves on the first message of each association.
-struct Misbehaving(VerificationScp, Misbehavior);
+struct Misbehaving(Scp, Misbehavior);
 
 impl Handler for Misbehaving {
-    async fn answer(&self, _: &Connection, request: &AssociationRequest) -> Answer {
-        self.0.acceptor().answer(request)
+    async fn answer(&self, connection: &Connection, request: &AssociationRequest) -> Answer {
+        self.0.answer(connection, request).await
     }
 
     async fn serve<S>(&self, _: &Connection, association: &mut Association<S>, _: &Shutdown)
@@ -460,8 +461,9 @@ fn an_association_without_the_verification_sop_class_exits_with_3() {
 #[test]
 fn a_status_other_than_success_exits_with_1() {
     // Covers: REQ-TOOL-0005
-    let peer =
-        InProcess::start(VerificationScp::new(Implementation::LIBRARY).with_handler(Refusing));
+    let peer = InProcess::start(
+        Scp::new(Implementation::LIBRARY).with_service(Verification::new().with_handler(Refusing)),
+    );
     let output = echo(&["127.0.0.1", &peer.port()]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stdout = text(&output.stdout);
@@ -491,7 +493,7 @@ fn a_status_other_than_success_exits_with_1() {
 #[test]
 fn a_response_to_another_message_id_exits_with_1() {
     // Covers: REQ-TOOL-0005
-    let scp = VerificationScp::new(Implementation::LIBRARY);
+    let scp = Scp::new(Implementation::LIBRARY);
     let peer = InProcess::start(Misbehaving(scp, Misbehavior::WrongMessageId));
     let output = echo(&["--format", "json", "127.0.0.1", &peer.port()]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -510,7 +512,9 @@ fn a_response_to_another_message_id_exits_with_1() {
 #[test]
 fn a_response_too_late_for_the_dimse_timeout_exits_with_6() {
     // Covers: REQ-TOOL-0005
-    let peer = InProcess::start(VerificationScp::new(Implementation::LIBRARY).with_handler(Slow));
+    let peer = InProcess::start(
+        Scp::new(Implementation::LIBRARY).with_service(Verification::new().with_handler(Slow)),
+    );
     let output = echo(&[
         "--dimse-timeout",
         "0.5",
@@ -535,7 +539,7 @@ fn a_response_too_late_for_the_dimse_timeout_exits_with_6() {
 #[test]
 fn a_release_in_place_of_the_response_exits_with_4() {
     // Covers: REQ-TOOL-0005
-    let scp = VerificationScp::new(Implementation::LIBRARY);
+    let scp = Scp::new(Implementation::LIBRARY);
     let peer = InProcess::start(Misbehaving(scp, Misbehavior::Release));
     let output = echo(&["127.0.0.1", &peer.port()]);
     assert_eq!(output.status.code(), Some(4), "{output:?}");
@@ -548,7 +552,7 @@ fn a_release_in_place_of_the_response_exits_with_4() {
 #[test]
 fn a_release_not_answered_after_success_exits_with_6() {
     // Covers: REQ-TOOL-0005
-    let scp = VerificationScp::new(Implementation::LIBRARY);
+    let scp = Scp::new(Implementation::LIBRARY);
     let peer = InProcess::start(Misbehaving(scp, Misbehavior::Silent));
     // The ACSE timeout bounds the establishment too: long enough for a loaded runner, short
     // against the silent peer's patience.

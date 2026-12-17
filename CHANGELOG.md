@@ -10,6 +10,19 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
 ## [Unreleased]
 
+### Breaking
+- **services:** `verification::VerificationScp` and `verification::serve` are gone: the
+  Verification SCP is the service `verification::Verification` on the new frame of an SCP,
+  `scp::Scp`, which registers it by default. `server.serve(Scp::new(identity), shutdown)` replaces
+  `server.serve(VerificationScp::new(identity), shutdown)`; `.with_handler(h)` becomes
+  `.with_service(Verification::new().with_handler(h))`; an application's own `Handler` delegates
+  to the `Scp`'s `answer` and `serve` where it called `acceptor().answer` and
+  `verification::serve`. `EchoHandler`, `Success`, `echo` and `EchoError` stay. The SCP now checks
+  that the peer is the SCU of the Verification SOP Class on the context of a request (PS3.7 Annex
+  D.3.3.4), and refuses it with 0122H otherwise. Its refusals of a C-ECHO with 0122H and 0212H
+  no longer carry the Affected SOP Class UID (0000,0002), which is optional in a C-ECHO-RSP
+  (U(=) in PS3.7 §9.1.5.1), as none of the frame's refusals do (#538).
+
 ### Added
 - **parser:** `dicomdir::DirectoryBuilder` writes a DICOMDIR from a tree of directory records.
   `add_root` and `add_child` add a record of a `RecordType` with its keys, and refuse a type that

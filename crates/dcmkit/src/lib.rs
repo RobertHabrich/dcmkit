@@ -20,7 +20,7 @@
 //! | [`validate`] | `dcmkit-validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
 //! | [`deid`] | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
 //! | [`net`] | `dcmkit-net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations (`negotiation::Acceptor`), the state machine of the DICOM Upper Layer, the DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
-//! | `services` | `dcmkit-services` | With the feature `tokio`: the service classes of PS3.4 over those associations, as SCU and SCP; the Verification Service Class, C-ECHO (`verification::echo`, `verification::VerificationScp`) |
+//! | `services` | `dcmkit-services` | With the feature `tokio`: the service classes of PS3.4 over those associations, as SCU and SCP; the frame of an SCP (`scp::Scp`, with its `Service`, `AcceptancePolicy` and `ContextSelector` hooks), and the Verification Service Class, C-ECHO (`verification::echo`, `verification::Verification`) |
 //!
 //! Each crate depends only on those above it in the table.
 //!
