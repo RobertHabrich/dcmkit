@@ -153,14 +153,18 @@ impl fmt::Display for Listing<'_> {
 /// What the listing's keyword column shows for `tag`: its dictionary keyword (PS3.6 §6), or a
 /// name or marker for a tag the dictionary does not list.
 ///
+/// - A tag of the groups 0001, 0003, 0005, 0007 and FFFF, which are not private groups but
+///   illegal ones (PS3.5 §7.1, PS3.5 §7.8.1), group length and `(gggg,0010-00FF)` included:
+///   `<illegal>`.
 /// - A tag the dictionary lists, repeating groups such as `(6002,3000)` included: its keyword,
 ///   e.g. `PatientName`, or `<unnamed>` for the few retired entries the standard lists without
 ///   one.
 /// - Any other group length `(gggg,0000)`: `GroupLength`, or `PrivateGroupLength` in a private
 ///   group (PS3.5 §7.2).
-/// - A Private Creator Data Element `(gggg,0010-00FF)` of an odd group: `PrivateCreator`
+/// - A Private Creator Data Element `(gggg,0010-00FF)` of a private group: `PrivateCreator`
 ///   (PS3.5 §7.8.1).
-/// - Any other private (odd-group) tag: `<private>` (PS3.5 §7.8).
+/// - Any other tag of a private group (odd, and not one of the illegal groups above):
+///   `<private>` (PS3.5 §7.8).
 /// - Any other tag: `<unknown>`, a standard tag this edition of the dictionary does not list.
 ///
 /// The column is always one word, so the length and value after it stay unambiguous.
@@ -175,10 +179,13 @@ impl fmt::Display for Listing<'_> {
 /// assert_eq!(keyword(Tag::new(0x0009, 0x0010)), "PrivateCreator");
 /// assert_eq!(keyword(Tag::new(0x0009, 0x1001)), "<private>");
 /// assert_eq!(keyword(Tag::new(0x0010, 0x0001)), "<unknown>");
+/// assert_eq!(keyword(Tag::new(0x0003, 0x0010)), "<illegal>", "not a Private Creator");
 /// ```
 #[must_use]
 pub fn keyword(tag: Tag) -> &'static str {
-    if let Some(entry) = dcmkit_dictionary::get(tag) {
+    if tag.is_illegal_group() {
+        "<illegal>"
+    } else if let Some(entry) = dcmkit_dictionary::get(tag) {
         if entry.keyword.is_empty() {
             "<unnamed>"
         } else {
@@ -594,6 +601,14 @@ mod tests {
         assert_eq!(keyword(Tag::new(0x0009, 0x1001)), "<private>");
         assert_eq!(keyword(Tag::new(0x0009, 0x0001)), "<private>");
         assert_eq!(keyword(Tag::new(0x0010, 0x0001)), "<unknown>");
+        // The groups PS3.5 §7.1 and §7.8.1 make illegal, not private: one marker for all their
+        // elements, group length and the would-be creator elements included.
+        for group in [0x0001, 0x0003, 0x0005, 0x0007, 0xFFFF] {
+            for element in [0x0000, 0x0001, 0x0010, 0x00FF, 0x1001, 0x3000, 0xFFFF] {
+                assert_eq!(keyword(Tag::new(group, element)), "<illegal>");
+            }
+        }
+        assert_eq!(keyword(Tag::new(0xFFFD, 0x0010)), "PrivateCreator");
         // Retired entries the standard lists without a keyword.
         assert_eq!(keyword(Tag::new(0x0028, 0x0020)), "<unnamed>");
         // Never more than one word: the parity harness relies on it.
