@@ -129,7 +129,8 @@ DICOM standard edition: 2026e.
   with the `ShutdownTrigger` that requests it (dropping the trigger requests it too), and
   `Shutdown::never()` one that is never requested (#592).
 - **services:** the new crate `dcmkit-services`, the service classes of PS3.4 over the
-  associations of `dcmkit-net`. The first is the Verification Service Class (PS3.4 Annex A). As SCU,
+  associations of `dcmkit-net`; in the facade as `dcmkit::services`, with its feature `tokio`
+  only. The first is the Verification Service Class (PS3.4 Annex A). As SCU,
   `verification::echo` sends a C-ECHO request on an accepted Verification context and returns the
   `CEchoRsp`, or an `EchoError`: no such context (nothing sent), the association failed, released
   or aborted by the peer, or another message than the response. As SCP, `VerificationScp` is a

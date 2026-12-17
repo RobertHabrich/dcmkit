@@ -1,5 +1,6 @@
 //! What the features of the facade bring into an application's dependency graph: an application
-//! that only reads and writes files has no async runtime in it.
+//! that only reads and writes files has no async runtime in it, nor the service classes that need
+//! one.
 
 use std::process::Command;
 
@@ -24,8 +25,11 @@ fn dependencies(arguments: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn has_tokio(dependencies: &[String]) -> bool {
-    dependencies.iter().any(|line| line.starts_with("tokio "))
+fn has(dependencies: &[String], package: &str) -> bool {
+    dependencies.iter().any(|line| {
+        line.strip_prefix(package)
+            .is_some_and(|rest| rest.starts_with(' '))
+    })
 }
 
 #[test]
@@ -34,6 +38,11 @@ fn tokio_comes_only_with_its_feature() {
     if cfg!(miri) {
         return;
     }
-    assert!(!has_tokio(&dependencies(&[])));
-    assert!(has_tokio(&dependencies(&["--features", "tokio"])));
+    let without = dependencies(&[]);
+    let with = dependencies(&["--features", "tokio"]);
+    assert!(!has(&without, "tokio"));
+    assert!(has(&with, "tokio"));
+    // The service classes, which run on tokio, come with it.
+    assert!(!has(&without, "dcmkit-services"));
+    assert!(has(&with, "dcmkit-services"));
 }

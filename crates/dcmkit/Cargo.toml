@@ -21,14 +21,16 @@ dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
 dcmkit-net = { path = "../dcmkit-net", version = "0.0.0", default-features = false }
 dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+# The service classes, which run on tokio: only with the `tokio` feature below.
+dcmkit-services = { path = "../dcmkit-services", version = "0.0.0", optional = true }
 dcmkit-validate = { path = "../dcmkit-validate", version = "0.0.0" }
 
 [features]
 # Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
 jiff = ["dcmkit-object/jiff"]
-# Associations over tokio (`net::association`) and a server of them (`net::server`), with tokio
-# as a dependency.
-tokio = ["dcmkit-net/tokio"]
+# Associations over tokio (`net::association`), a server of them (`net::server`), and the service
+# classes on them (`services`), with tokio as a dependency.
+tokio = ["dcmkit-net/tokio", "dep:dcmkit-services"]
 
 [lints]
 workspace = true
