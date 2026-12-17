@@ -130,6 +130,9 @@ DICOM standard edition: 2026e.
   so. Text whose Specific Character Set (0008,0005) may be unread is not checked unless it is
   7-bit, and is reported as V0305, for information. The option stays, for a data set that another
   library read (#494).
+- **object, tools:** the keyword column of a listing, and of `dcmkit dump`, marks every tag of
+  the groups 0001, 0003, 0005, 0007 and FFFF `<illegal>`, instead of `<private>`,
+  `PrivateCreator` or `PrivateGroupLength` (#116).
 
 ### Fixed
 - **parser:** `write_file` and `transcode` write a DICOMDIR's record offsets (0004,1200),
