@@ -15,9 +15,10 @@
 //! - [`pdv`]: messages as fragments in P-DATA-TF PDUs, and back.
 //!
 //! All of these are synchronous and do no I/O. `association` drives them over a connection:
-//! associations over tokio, as requestor and acceptor. It needs the feature `tokio`, which is on
-//! by default; without it, the crate does not depend on tokio, and its parts can be driven over
-//! another runtime.
+//! associations over tokio, as requestor and acceptor. `server` serves many of them at once, over
+//! TCP, within limits, with a shutdown. Both need the feature `tokio`, which is on by default;
+//! without it, the crate does not depend on tokio, and its parts can be driven over another
+//! runtime.
 
 #[cfg(feature = "tokio")]
 pub mod association;
@@ -25,4 +26,6 @@ pub mod dimse;
 pub mod negotiation;
 pub mod pdu;
 pub mod pdv;
+#[cfg(feature = "tokio")]
+pub mod server;
 pub mod state;

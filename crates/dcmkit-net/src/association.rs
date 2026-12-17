@@ -102,8 +102,8 @@
 //! # What is not here
 //!
 //! An association sends and receives one message at a time, as DIMSE-C does without an
-//! Asynchronous Operations Window. Matching responses to requests is for the services, as is
-//! serving many associations at once.
+//! Asynchronous Operations Window. Matching responses to requests is for the services. Serving
+//! many associations at once is the [server](crate::server)'s.
 
 mod error;
 mod establish;
@@ -152,6 +152,24 @@ pub struct Association<S> {
     message_start: u64,
     /// Whether a call has reported the end of the association.
     ended: bool,
+    /// How the association ended, as the first call to find it out saw it: for the
+    /// [server](crate::server), which owns the association while a handler serves it.
+    ending: Option<Ending>,
+}
+
+/// How an association ended: its outcome, as an [`Association`] keeps it.
+#[derive(Debug)]
+pub(crate) enum Ending {
+    /// We have released it, and the peer has answered.
+    ReleaseConfirmed,
+    /// The peer has released it, and we have answered.
+    Released,
+    /// The peer has aborted it.
+    Aborted(Abort),
+    /// We have aborted it.
+    Abandoned,
+    /// It failed: a copy of the error the call returned.
+    Failed(AssociationError),
 }
 
 /// What the peer has sent: the result of [`Association::receive`].
@@ -249,6 +267,7 @@ impl<S> Association<S> {
             sending: false,
             message_start: 0,
             ended: false,
+            ending: None,
         }
     }
 
@@ -471,7 +490,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
             }));
         }
         self.ended = true;
-        match self.link.outcome.take() {
+        let outcome = self.link.outcome.take();
+        self.note(outcome.as_ref());
+        match outcome {
             Some(Outcome::Released) => Ok(Received::Released),
             Some(Outcome::Aborted(abort)) => Ok(Received::Aborted(abort)),
             Some(outcome) => Err(outcome.into_error()),
@@ -491,6 +512,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// [`AssociationError::Timeout`] if it does not answer in time, and the other variants if the
     /// association fails.
     pub async fn release(mut self) -> Result<(), AssociationError> {
+        self.release_in_place().await
+    }
+
+    /// [`release`](Self::release), leaving the association in place: for the
+    /// [server](crate::server), which owns it.
+    pub(crate) async fn release_in_place(&mut self) -> Result<(), AssociationError> {
         self.prepare()?;
         if self.link.outcome.is_none() && self.link.state() == State::Sta6 {
             self.link.handle(Event::ReleaseRequest, &[])?;
@@ -511,6 +538,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// [`AssociationError::Broken`] if a cancelled call had broken the association, which was
     /// aborted for that.
     pub async fn abort(mut self) -> Result<(), AssociationError> {
+        self.abort_in_place().await
+    }
+
+    /// [`abort`](Self::abort), leaving the association in place: for the
+    /// [server](crate::server), which owns it.
+    pub(crate) async fn abort_in_place(&mut self) -> Result<(), AssociationError> {
         if self.ended {
             return Ok(());
         }
@@ -523,6 +556,21 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
             Some(Outcome::Failed(AssociationError::Broken)) => Err(AssociationError::Broken),
             _ => Ok(()),
         }
+    }
+
+    /// Aborts the association as the service-user (AA-1 of PS3.8 Table 9-9), whatever a
+    /// cancelled call has left, and gives the A-ABORT PDU at most `grace` to go out. It does not
+    /// wait for the peer to close the connection: dropping the association closes it, as AA-2
+    /// would. For the [server](crate::server) at its shutdown deadline, where neither the peer
+    /// nor the ARTIM timer may hold it up.
+    pub(crate) async fn abort_at_once(&mut self, grace: std::time::Duration) {
+        // A message a cancelled call has cut off is seen to, as anywhere: an error is no matter.
+        let _ = self.prepare();
+        self.ended = true;
+        self.link.set_outcome(Outcome::Abandoned);
+        // Nothing is sent where the association is aborted or closed already.
+        self.link.abort();
+        let _ = tokio::time::timeout(grace, poll_fn(|cx| self.link.poll_flush_tx(cx))).await;
     }
 
     /// Sees to what an earlier call has left: the end of the association, or a message it was
@@ -554,7 +602,37 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// Drives the association to its end, dropping what is received, and takes its outcome.
     async fn conclude(&mut self) -> Option<Outcome> {
         self.ended = true;
-        drive_to_end(&mut self.link).await
+        let outcome = drive_to_end(&mut self.link).await;
+        self.note(outcome.as_ref());
+        outcome
+    }
+}
+
+impl<S> Association<S> {
+    /// Whether a call has found the end of the association: nothing more can be done with it.
+    pub(crate) const fn is_over(&self) -> bool {
+        self.ended
+    }
+
+    /// How the association ended, if a call has found that out.
+    pub(crate) const fn take_ending(&mut self) -> Option<Ending> {
+        self.ending.take()
+    }
+
+    /// Keeps `outcome` as the [`Ending`], if it is the first one found.
+    fn note(&mut self, outcome: Option<&Outcome>) {
+        if self.ending.is_some() {
+            return;
+        }
+        self.ending = outcome.map(|outcome| match outcome {
+            Outcome::ReleaseConfirmed => Ending::ReleaseConfirmed,
+            Outcome::Released => Ending::Released,
+            Outcome::Aborted(abort) => Ending::Aborted(*abort),
+            Outcome::Abandoned => Ending::Abandoned,
+            Outcome::Failed(error) => Ending::Failed(error.duplicate()),
+            // Not after the association was established.
+            Outcome::Refused(_) => Ending::Failed(AssociationError::Ended),
+        });
     }
 }
 

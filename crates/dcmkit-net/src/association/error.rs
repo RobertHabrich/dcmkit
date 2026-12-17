@@ -185,6 +185,31 @@ pub enum ProtocolError {
     },
 }
 
+impl AssociationError {
+    /// A copy of the error, for the [server](crate::server)'s events: an [`io::Error`] is copied
+    /// as its kind and message.
+    pub(crate) fn duplicate(&self) -> Self {
+        let io = |error: &io::Error| io::Error::new(error.kind(), error.to_string());
+        match self {
+            Self::Aborted(abort) => Self::Aborted(*abort),
+            Self::Timeout(timer) => Self::Timeout(*timer),
+            Self::Io(error) => Self::Io(io(error)),
+            Self::Closed => Self::Closed,
+            Self::Protocol(error) => Self::Protocol(error.clone()),
+            Self::Ended => Self::Ended,
+            Self::Broken => Self::Broken,
+            Self::ContextNotAccepted { context_id } => Self::ContextNotAccepted {
+                context_id: *context_id,
+            },
+            Self::DataSetMismatch { follows } => Self::DataSetMismatch { follows: *follows },
+            Self::Command(error) => Self::Command(*error),
+            Self::Fragment(error) => Self::Fragment(*error),
+            Self::Source(error) => Self::Source(io(error)),
+            Self::State(error) => Self::State(*error),
+        }
+    }
+}
+
 impl AssociateError {
     /// The error of an association that failed while it was being established. Only some of the
     /// variants of [`AssociationError`] can come then.
