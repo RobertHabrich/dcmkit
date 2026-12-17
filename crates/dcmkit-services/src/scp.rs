@@ -1,0 +1,435 @@
+//! The frame of an SCP, which every service class plugs into: [`Scp`], a [`Handler`] for the
+//! [`Server`](dcmkit_net::server::Server) that answers association requests, and dispatches each
+//! request to the [`Service`] registered for the SOP Class of its presentation context.
+//!
+//! What it does is supplied through traits, each with a default:
+//!
+//! | Hook | Trait | Default |
+//! |------|-------|---------|
+//! | which presentation contexts are accepted, in which transfer syntax | [`ContextSelector`] | [`OursFirst`] |
+//! | whether the association is accepted | [`AcceptancePolicy`] | [`AcceptAll`] |
+//! | what a request does | [`Service`] | [`Verification`], registered by [`Scp::new`] |
+//!
+//! So `Scp::new(identity)` alone is a Verification SCP, and each further service class is a
+//! [`with_service`](Scp::with_service):
+//!
+//! ```
+//! use dcmkit_net::server::{Server, ServerOptions};
+//! use dcmkit_parser::Implementation;
+//! use dcmkit_services::scp::Scp;
+//!
+//! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+//! let identity = Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1")?;
+//! let scp = Scp::new(identity).with_called_ae_titles(["ECHO_SCP".parse()?]);
+//! let server = Server::bind("0.0.0.0:11112", ServerOptions::new()).await?;
+//! // Serves until the process ends; a shutdown future such as `tokio::signal::ctrl_c` ends it.
+//! server.serve(scp, std::future::pending()).await;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Answering a request
+//!
+//! An association request is rejected if its application context is not DICOM's, or it calls
+//! another AE title than those of [`with_called_ae_titles`](Scp::with_called_ae_titles), as
+//! rejected-permanent by the service-user (PS3.8 §9.3.4). Otherwise the [`ContextSelector`]
+//! answers each presentation context, the roles proposed are answered as the registered
+//! [`SopClass`]es allow (PS3.7 Annex D.3.3.4), an Asynchronous Operations Window with one
+//! operation at a time (PS3.7 Annex D.3.3.3), and the [`AcceptancePolicy`] has the last word: it
+//! sees the acceptance, can change it, or reject the association instead.
+//!
+//! # Serving an association
+//!
+//! The requests are taken one at a time. Each is performed by the service of its context's SOP
+//! Class, through an [`Operation`]; the [`Scp`] refuses what no service performs, and the
+//! association goes on (PS3.7 §9.1.5.1.4, PS3.7 Annex C):
+//!
+//! | Request | Response |
+//! |---------|----------|
+//! | a request of a service, for its SOP Class, on a context for it in which the peer is SCU | what the service sends |
+//! | a request on a context for a SOP Class no service serves | Refused: SOP Class not supported, 0122H (PS3.7 §C.5.6) |
+//! | a request on a context in which the peer may not be SCU (PS3.7 Annex D.3.3.4) | 0122H |
+//! | a request the service does not perform, or one without a type in [`Command`], such as those of DIMSE-N | Unrecognized operation, 0211H (PS3.7 §C.5.23) |
+//! | a request of the service for another SOP Class than its context's | 0122H |
+//! | a C-ECHO for the Verification SOP Class, on a context for another | Mistyped argument, 0212H (PS3.7 §C.5.15) |
+//! | a request with a faulty field | Processing failure, 0110H (PS3.7 §C.5.21), if it has a Message ID |
+//! | a request the service performed without a final response | 0110H |
+//! | another request while an operation waits in [`Operation::cancelled`] or [`Operation::request`] | 0110H; one that comes while it does anything else is taken in turn once it has ended |
+//! | a response, or a C-CANCEL request, outside an operation | none: they are ignored |
+//!
+//! A refused request's data set is skipped. A C-CANCEL for a running operation is given to it
+//! (PS3.7 §7.5.3.3): see [`Operation::cancelled`].
+//!
+//! It serves until the peer releases or aborts the association, the association fails, or the
+//! server's shutdown is requested: then no new request is taken. A running operation sees the
+//! shutdown through [`Operation::shutdown`], and may end; the server's
+//! [`shutdown_deadline`](dcmkit_net::server::ServerOptions::shutdown_deadline) bounds how long it
+//! has. When the [`Scp`] returns, the server releases the association.
+//!
+//! # Testing
+//!
+//! An [`Scp`] serves an association over any connection, as every
+//! [`Handler`] does: one of `tokio::io::duplex`, accepted with its
+//! [`answer`](dcmkit_net::server::Handler::answer), and served with
+//! [`serve`](dcmkit_net::server::Handler::serve), with a
+//! [`Connection::new`](dcmkit_net::server::Connection::new) and a
+//! [`Shutdown::channel`](dcmkit_net::server::Shutdown::channel).
+
+mod operation;
+mod policy;
+mod service;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use dcmkit_core::Uid;
+use dcmkit_net::association::{Association, Message, Received};
+use dcmkit_net::dimse::{Command, CommandField, FieldError, Status};
+use dcmkit_net::negotiation::{Acceptor, AeTitle, AgreedContext, Answer, AssociationRequest, Name};
+use dcmkit_net::pdu::UserRejectReason;
+use dcmkit_net::server::{Connection, Handler, Shutdown};
+use dcmkit_parser::Implementation;
+use tokio::io::{AsyncRead, AsyncWrite};
+
+pub use operation::{Operation, OperationError, RequestData};
+pub use policy::{AcceptAll, AcceptancePolicy, ContextSelector, OursFirst, Rejection};
+pub use service::{Service, SopClass};
+
+use operation::can_invoke;
+use policy::DynPolicy;
+use service::Registered;
+
+use crate::verification::{VERIFICATION, Verification};
+
+/// A future as the trait objects of this module give it.
+type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// An SCP: the services it performs, and how it answers associations. A
+/// [`Handler`] for the [`Server`](dcmkit_net::server::Server).
+///
+/// See the [module documentation](self) for what it does.
+///
+/// ```
+/// use dcmkit_net::dimse::{CEchoRq, Status};
+/// use dcmkit_net::server::Connection;
+/// use dcmkit_parser::Implementation;
+/// use dcmkit_services::scp::Scp;
+/// use dcmkit_services::verification::{EchoHandler, Verification};
+///
+/// /// Answers every C-ECHO with Success, and says so.
+/// struct Logged;
+///
+/// impl EchoHandler for Logged {
+///     async fn echo(&self, connection: &Connection, _: &CEchoRq) -> Status {
+///         println!("C-ECHO from {}", connection.peer);
+///         Status::SUCCESS
+///     }
+/// }
+///
+/// # let identity = Implementation::LIBRARY;
+/// let scp = Scp::new(identity).with_service(Verification::new().with_handler(Logged));
+/// # let _ = scp;
+/// ```
+#[derive(Clone)]
+pub struct Scp {
+    identity: Implementation,
+    called_ae_titles: Option<Vec<AeTitle>>,
+    services: BTreeMap<Uid, Registration>,
+    /// The answer to the optional items, made from the fields above.
+    acceptor: Acceptor,
+    policy: Arc<dyn DynPolicy>,
+    selector: Arc<dyn ContextSelector>,
+}
+
+/// A service, as registered for one of its SOP Classes.
+#[derive(Clone)]
+struct Registration {
+    sop_class: SopClass,
+    service: Arc<dyn Registered>,
+}
+
+impl fmt::Debug for Scp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Scp")
+            .field("identity", &self.identity)
+            .field("called_ae_titles", &self.called_ae_titles)
+            .field(
+                "sop_classes",
+                &self
+                    .services
+                    .keys()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
+impl Scp {
+    /// An SCP of `identity` with the defaults: the Verification Service Class, whose C-ECHO
+    /// requests are answered with Success, in Implicit or Explicit VR Little Endian; every
+    /// called AE title answered; [`OursFirst`] and [`AcceptAll`].
+    ///
+    /// `identity` is the identity of the application, which has no default (PS3.7 Annex
+    /// D.3.3.2).
+    #[must_use]
+    pub fn new(identity: Implementation) -> Self {
+        Self {
+            identity,
+            called_ae_titles: None,
+            services: BTreeMap::new(),
+            acceptor: Acceptor::new(identity),
+            policy: Arc::new(AcceptAll),
+            selector: Arc::new(OursFirst),
+        }
+        .with_service(Verification::new())
+    }
+
+    /// This SCP, with `service` registered for each of its [`sop_classes`](Service::sop_classes).
+    /// It replaces the service registered for one of them before, the default Verification
+    /// service included.
+    #[must_use]
+    pub fn with_service(mut self, service: impl Service) -> Self {
+        let sop_classes = service.sop_classes();
+        let service: Arc<dyn Registered> = Arc::new(service);
+        for sop_class in sop_classes {
+            self.services.insert(
+                sop_class.abstract_syntax,
+                Registration {
+                    sop_class,
+                    service: Arc::clone(&service),
+                },
+            );
+        }
+        self.rebuild();
+        self
+    }
+
+    /// This SCP, without a service for the Verification SOP Class: its contexts are not accepted
+    /// by [`OursFirst`].
+    #[must_use]
+    pub fn without_verification(mut self) -> Self {
+        self.services.remove(&VERIFICATION);
+        self.rebuild();
+        self
+    }
+
+    /// This SCP, answering only to these called AE titles, and rejecting a request for another
+    /// as rejected-permanent by the service-user, called-AE-title-not-recognized (PS3.8
+    /// §9.3.4). Without this call, every title is answered.
+    #[must_use]
+    pub fn with_called_ae_titles(mut self, titles: impl IntoIterator<Item = AeTitle>) -> Self {
+        self.called_ae_titles = Some(titles.into_iter().collect());
+        self.rebuild();
+        self
+    }
+
+    /// This SCP, deciding with `policy` whether to accept an association, in place of
+    /// [`AcceptAll`].
+    #[must_use]
+    pub fn with_policy(mut self, policy: impl AcceptancePolicy) -> Self {
+        self.policy = Arc::new(policy);
+        self
+    }
+
+    /// This SCP, choosing the presentation contexts with `selector`, in place of [`OursFirst`].
+    #[must_use]
+    pub fn with_selector(mut self, selector: impl ContextSelector) -> Self {
+        self.selector = Arc::new(selector);
+        self
+    }
+
+    /// The SOP Classes of the registered services, in the order of their UIDs.
+    pub fn sop_classes(&self) -> impl Iterator<Item = &SopClass> {
+        self.services
+            .values()
+            .map(|registration| &registration.sop_class)
+    }
+
+    /// Makes the acceptor anew from the identity, the titles and the services.
+    fn rebuild(&mut self) {
+        let mut acceptor = Acceptor::new(self.identity);
+        if let Some(titles) = &self.called_ae_titles {
+            acceptor = acceptor.with_called_ae_titles(titles.iter().copied());
+        }
+        for (abstract_syntax, registration) in &self.services {
+            let sop_class = &registration.sop_class;
+            acceptor = acceptor
+                .with_abstract_syntax(
+                    *abstract_syntax,
+                    sop_class.transfer_syntaxes.iter().copied(),
+                )
+                .with_requestor_roles(*abstract_syntax, sop_class.requestor_roles);
+        }
+        self.acceptor = acceptor;
+    }
+
+    /// What to do with a request received on `context_id`.
+    fn dispatch(
+        &self,
+        contexts: &[AgreedContext],
+        requestor: bool,
+        context_id: u8,
+        command: Result<Command, FieldError>,
+    ) -> Dispatch<'_> {
+        let Ok(command) = command else {
+            return Dispatch::Refuse(Status::PROCESSING_FAILURE);
+        };
+        let field = command.command_field();
+        if field.is_response() || field == CommandField::C_CANCEL_RQ {
+            // Nothing to answer (PS3.7 §9.3.2.3): outside an operation, they belong to none.
+            return Dispatch::Ignore;
+        }
+        let Some(affected) = affected_sop_class(&command) else {
+            return Dispatch::Refuse(Status::UNRECOGNIZED_OPERATION);
+        };
+        let Some(context) = contexts.iter().find(|context| context.id == context_id) else {
+            // Not possible: the association receives on accepted contexts only.
+            return Dispatch::Refuse(Status::SOP_CLASS_NOT_SUPPORTED);
+        };
+        if field == CommandField::C_ECHO_RQ
+            && affected.uid() == Some(VERIFICATION)
+            && context.abstract_syntax != VERIFICATION
+        {
+            // "One of the parameters supplied has not been agreed for use on the Association"
+            // (PS3.7 §9.1.5.1.4).
+            return Dispatch::Refuse(Status::MISTYPED_ARGUMENT);
+        }
+        let Some(registration) = self.services.get(&context.abstract_syntax) else {
+            return Dispatch::Refuse(Status::SOP_CLASS_NOT_SUPPORTED);
+        };
+        // The peer invokes operations as the SCU of the SOP Class (PS3.7 Annex D.3.3.4).
+        if !can_invoke(context, !requestor) {
+            return Dispatch::Refuse(Status::SOP_CLASS_NOT_SUPPORTED);
+        }
+        if !registration.service.operations().contains(&field) {
+            return Dispatch::Refuse(Status::UNRECOGNIZED_OPERATION);
+        }
+        if affected.uid() != Some(context.abstract_syntax) {
+            return Dispatch::Refuse(Status::SOP_CLASS_NOT_SUPPORTED);
+        }
+        Dispatch::Perform {
+            service: &*registration.service,
+            context: *context,
+            command,
+        }
+    }
+}
+
+/// What the [`Scp`] does with a request.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "there is one per request, and it is soon taken apart"
+)]
+enum Dispatch<'a> {
+    /// Nothing: it has no response.
+    Ignore,
+    /// Refuses it with this status.
+    Refuse(Status),
+    /// Gives it to `service`.
+    Perform {
+        service: &'a dyn Registered,
+        context: AgreedContext,
+        command: Command,
+    },
+}
+
+/// The Affected SOP Class of a request of DIMSE-C, `None` for another command.
+fn affected_sop_class(command: &Command) -> Option<&Name> {
+    match command {
+        Command::CEchoRq(request) => Some(&request.sop_class),
+        Command::CStoreRq(request) => Some(&request.sop_class),
+        Command::CFindRq(request) => Some(&request.sop_class),
+        Command::CGetRq(request) => Some(&request.sop_class),
+        Command::CMoveRq(request) => Some(&request.sop_class),
+        _ => None,
+    }
+}
+
+impl Handler for Scp {
+    async fn answer(&self, connection: &Connection, request: &AssociationRequest) -> Answer {
+        let chosen = self.acceptor.answer_with(request, |context| {
+            let ours = context
+                .abstract_syntax
+                .uid()
+                .and_then(|abstract_syntax| self.services.get(&abstract_syntax))
+                .map(|registration| registration.sop_class.transfer_syntaxes.as_slice());
+            self.selector.select(context, ours)
+        });
+        let mut accept = match chosen {
+            Ok(Answer::Accept(accept)) => accept,
+            Ok(rejected) => return rejected,
+            // The selector accepted a context with a transfer syntax it does not propose.
+            Err(_) => {
+                return Answer::Reject(Rejection::transient(UserRejectReason::NoReasonGiven));
+            }
+        };
+        match self.policy.decide(connection, request, &mut accept).await {
+            Ok(()) => Answer::Accept(accept),
+            Err(rejection) => Answer::Reject(rejection),
+        }
+    }
+
+    async fn serve<S>(
+        &self,
+        connection: &Connection,
+        association: &mut Association<S>,
+        shutdown: &Shutdown,
+    ) where
+        S: AsyncRead + AsyncWrite + Unpin + Send,
+    {
+        loop {
+            // `receive` is cancel-safe: a message cut off by the shutdown stays for the next call.
+            let received = tokio::select! {
+                biased;
+                () = shutdown.requested() => return,
+                received = association.receive() => received,
+            };
+            // Taken apart in a `let`: the data set is dropped here, and taken up again by the
+            // operation, or skipped by the next call.
+            let Ok(Received::Message(Message {
+                context_id,
+                set,
+                command,
+                ..
+            })) = received
+            else {
+                return; // released, aborted, or failed
+            };
+            let dispatch = self.dispatch(
+                association.contexts(),
+                association.is_requestor(),
+                context_id,
+                command,
+            );
+            match dispatch {
+                Dispatch::Ignore => {}
+                Dispatch::Refuse(status) => {
+                    if let Some(refusal) = set.refusal(status)
+                        && association
+                            .send_command_set(context_id, &refusal, None::<&[u8]>)
+                            .await
+                            .is_err()
+                    {
+                        return;
+                    }
+                }
+                Dispatch::Perform {
+                    service,
+                    context,
+                    command,
+                } => {
+                    let mut operation =
+                        Operation::new(association, connection, shutdown, context, set, command);
+                    service.perform(&mut operation).await;
+                    if !operation.finish().await {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}

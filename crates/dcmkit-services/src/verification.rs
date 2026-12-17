@@ -5,7 +5,8 @@
 //! - As SCP, [`VerificationScp`] is a [`Handler`](dcmkit_net::server::Handler) for the
 //!   [`Server`](dcmkit_net::server::Server): it accepts the Verification SOP Class, and answers
 //!   each C-ECHO request with the status an [`EchoHandler`] gives, [`Success`] by default.
-//!   [`serve`] is its loop, for an application's own `Handler` to call.
+//!   [`serve`] is its loop, for an application's own `Handler` to call. [`Verification`] is the
+//!   same SCP as a [`Service`](crate::scp::Service) of the frame [`Scp`](crate::scp::Scp).
 //!
 //! The SCP refuses what it does not perform, and the association goes on (PS3.7 §9.1.5.1.4,
 //! PS3.7 §C.5.23):
@@ -24,19 +25,13 @@
 mod scp;
 mod scu;
 
-pub use scp::{EchoHandler, Success, VerificationScp, serve};
+pub use scp::{EchoHandler, Success, Verification, VerificationScp, serve};
 pub use scu::{EchoError, echo};
 
 use dcmkit_core::Uid;
 use dcmkit_dictionary::uids;
 
-/// The Verification SOP Class (PS3.4 §A.4).
-const VERIFICATION: Uid = standard_uid(uids::VERIFICATION);
+use crate::standard_uid;
 
-/// A UID of the registry. Evaluated at compile time: an invalid one fails the build.
-const fn standard_uid(uid: &str) -> Uid {
-    match Uid::new(uid) {
-        Ok(uid) => uid,
-        Err(_) => panic!("not a UID"),
-    }
-}
+/// The Verification SOP Class (PS3.4 §A.4).
+pub(crate) const VERIFICATION: Uid = standard_uid(uids::VERIFICATION);

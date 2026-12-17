@@ -23,6 +23,29 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **object:** `dicomdir::RecordType` lists the Directory Record Types of PS3.3 Table F.4-1 and
   which types each one may hold, generated from the standard. `Record::known_record_type` reads a
   record's type as one of them (#546).
+- **services:** `scp`, the frame every service class plugs into (#538). `Scp` is a server
+  `Handler`: it answers association requests, and dispatches each request to the `Service`
+  registered for the SOP Class of its presentation context; `Scp::new(identity)` alone is a
+  Verification SCP. Its hooks are traits with defaults: `ContextSelector` (`OursFirst`: the first
+  of our transfer syntaxes a context proposes) chooses the presentation contexts;
+  `AcceptancePolicy` (`AcceptAll`), an `async fn`, sees the acceptance and may change it or reject
+  the association, with the common rejections in `Rejection`, `Rejection::user_identity()` the
+  rejected-permanent by the ACSE service-provider of PS3.7 Annex D.3.3.7.3; and `Service`, with its
+  `SopClass`es (transfer syntaxes, roles the requestor may have), the operations it performs, and
+  an `async fn perform` on an `Operation`. The operation gives the request and its data set as it
+  arrives (`data()`), sends responses that wait for the peer (`respond`), invokes sub-operations on
+  the same association (`request`, for C-GET), and hears of a C-CANCEL (`cancelled()`, cancel-safe)
+  and of the server's shutdown. The frame refuses, and the association goes on: a request for a
+  SOP Class no service serves, or on a context where the peer may not be SCU, or for another SOP
+  Class than its context's with 0122H; a request the service does not perform, or of DIMSE-N, with
+  0211H; a faulty request, one performed without a final response, or another request that comes
+  while an operation waits in `cancelled()` or `request()` with 0110H (one that comes while the
+  operation does anything else is taken in turn once it has ended). A selector that accepts a
+  transfer syntax the context did not propose gets the association rejected-transient. Once the
+  shutdown is requested, no new request is taken; a running operation may end.
+- **net:** `Association::data` takes up the data set of the message received last where its
+  reader stopped, so that a response can be sent before the request's data set is read to its end
+  (#538).
 
 ## [0.4.0] - 2026-12-17
 
