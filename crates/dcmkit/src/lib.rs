@@ -20,6 +20,7 @@
 //! | [`validate`] | `dcmkit-validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
 //! | [`deid`] | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
 //! | [`net`] | `dcmkit-net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations (`negotiation::Acceptor`), the state machine of the DICOM Upper Layer, the DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
+//! | `services` | `dcmkit-services` | With the feature `tokio`: the service classes of PS3.4 over those associations, as SCU and SCP; the Verification Service Class, C-ECHO (`verification::echo`, `verification::VerificationScp`) |
 //!
 //! Each crate depends only on those above it in the table.
 //!
@@ -27,9 +28,10 @@
 //!
 //! - `jiff` turns on the conversions between `object::{Date, Time, DateTime}` and the `jiff`
 //!   crate's date-time types (see [`object`]'s crate documentation).
-//! - `tokio` turns on `net::association`, associations driven over tokio, and `net::server`, a
-//!   server of them over TCP. Without it, `net` has the protocol without any I/O, and an
-//!   application that reads and writes files has no async runtime among its dependencies.
+//! - `tokio` turns on `net::association`, associations driven over tokio, `net::server`, a
+//!   server of them over TCP, and the module `services`, the service classes on them. Without it,
+//!   `net` has the protocol without any I/O, there is no `services`, and an application that
+//!   reads and writes files has no async runtime among its dependencies.
 //!
 //! The [user guide](https://roberthabrich.github.io/dcmkit/) walks through reading, inspecting,
 //! building and writing files; these [API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/)
@@ -75,5 +77,8 @@ pub use dcmkit_net as net;
 pub use dcmkit_object as object;
 #[doc(inline)]
 pub use dcmkit_parser as parser;
+#[doc(inline)]
+#[cfg(feature = "tokio")]
+pub use dcmkit_services as services;
 #[doc(inline)]
 pub use dcmkit_validate as validate;
