@@ -31,5 +31,8 @@ pub mod validation {}
 #[doc = include_str!("src/validate-command.md")]
 pub mod validate_command {}
 
+#[doc = include_str!("src/echo-listen-commands.md")]
+pub mod echo_listen_commands {}
+
 #[doc = include_str!("src/errors.md")]
 pub mod errors {}

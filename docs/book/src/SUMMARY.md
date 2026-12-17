@@ -7,4 +7,5 @@
 - [The DICOM JSON Model](json.md)
 - [Validation](validation.md)
 - [Validating from the command line](validate-command.md)
+- [Checking a connection from the command line](echo-listen-commands.md)
 - [Error handling](errors.md)
