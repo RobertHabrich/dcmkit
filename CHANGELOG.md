@@ -73,7 +73,9 @@ DICOM standard edition: 2026e.
   a peer's release is answered for the application. Every step goes through the state machine of
   PS3.8 Table 9-10. `AssociationOptions` bound what a peer can cost: the ARTIM timer, an idle
   timeout, the connect timeout, and the lengths of what is received; an association that
-  announces no Maximum Length is refused. It needs the feature `tokio`, on by default (#558).
+  announces no Maximum Length is refused. In `dcmkit-net` the feature `tokio` is on by default;
+  the facade has it off by default, so that an application that only reads and writes files does
+  not depend on tokio (#558).
 - **net:** `AssociationRequest::accepted_contexts` also refuses an acceptance that answers what
   was not offered: an Asynchronous Operations Window larger than the one offered, a SOP Class
   Extended Negotiation for a SOP Class without one, or a user identity server response that was

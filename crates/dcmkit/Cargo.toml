@@ -17,7 +17,8 @@ dcmkit-deid = { path = "../dcmkit-deid", version = "0.0.0" }
 dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
 dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
-dcmkit-net = { path = "../dcmkit-net", version = "0.0.0" }
+# Without the driver of associations, which needs tokio: the `tokio` feature below turns it on.
+dcmkit-net = { path = "../dcmkit-net", version = "0.0.0", default-features = false }
 dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 dcmkit-validate = { path = "../dcmkit-validate", version = "0.0.0" }
@@ -25,6 +26,8 @@ dcmkit-validate = { path = "../dcmkit-validate", version = "0.0.0" }
 [features]
 # Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
 jiff = ["dcmkit-object/jiff"]
+# Associations over tokio (`net::association`), with tokio as a dependency.
+tokio = ["dcmkit-net/tokio"]
 
 [lints]
 workspace = true
