@@ -166,25 +166,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             return Err(usage_error(&format!("unknown option {option}")));
         }
     }
-    let [host, port] = operands.as_slice() else {
-        return Err(usage_error("needs a host and a port"));
-    };
-    let Some(host) = host.to_str().filter(|host| !host.is_empty()) else {
-        return Err(usage_error(&format!(
-            "not a host name or address: {}",
-            host.to_string_lossy()
-        )));
-    };
-    // An IPv6 address may come in brackets, as in a URL (RFC 3986 §3.2.2).
-    let host = host
-        .strip_prefix('[')
-        .and_then(|host| host.strip_suffix(']'))
-        .unwrap_or(host)
-        .to_owned();
-    if host.is_empty() {
-        return Err(usage_error("not a host name or address: []"));
-    }
-    let port = network::parse_port(&port.to_string_lossy(), false).map_err(usage)?;
+    let (host, port) = network::parse_peer(&operands).map_err(usage)?;
     Ok(Args {
         host,
         port,
@@ -403,11 +385,7 @@ fn proposed_contexts() -> Result<Vec<ProposedContext>, String> {
 
 /// The peer as the operands name it: `host:port`, an IPv6 address in brackets.
 fn peer(args: &Args) -> String {
-    if args.host.contains(':') {
-        format!("[{}]:{}", args.host, args.port)
-    } else {
-        format!("{}:{}", args.host, args.port)
-    }
+    network::peer_text(&args.host, args.port)
 }
 
 /// The presentation contexts of `association` as proposed, each with its answer.
