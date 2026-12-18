@@ -1,0 +1,29 @@
+[package]
+name = "dcmkit-fileset"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "DICOM File-sets: the directory records of a DICOMDIR filled from the instances of a set of files, by the record types and keys of PS3.3 Annex F."
+
+[dependencies]
+dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
+dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
+# The key tables of the directory records (PS3.3 Tables F.5-1 to F.5-49) and the IOD of each SOP
+# Class, from which the record type follows.
+dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
+dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
+# Reading the instances' headers, and the DICOMDIR builder the records go into.
+dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
+dcmkit-encoding = { path = "../dcmkit-encoding" }
+
+[lints]
+workspace = true

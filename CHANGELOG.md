@@ -59,6 +59,16 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **net:** `Association::data` takes up the data set of the message received last where its
   reader stopped, so that a response can be sent before the request's data set is read to its end
   (#538).
+- **fileset:** the new crate `dcmkit-fileset`, re-exported as `dcmkit::fileset`, fills the
+  directory records of a DICOMDIR from instances (PS3.3 Annex F). `FileSetBuilder::add_file` and
+  `add_path` (which reads only a file's header) file each instance under a PATIENT, STUDY and
+  SERIES record by its Patient ID, Study Instance UID and Series Instance UID, and give it a record
+  of the type its SOP Class calls for, with the keys of PS3.3 §F.5 taken from it and the
+  Referenced File ID, SOP Class, SOP Instance and Transfer Syntax UIDs in File that reference the
+  file. An instance that lacks a Type 1 key, whose SOP Class has no record type, or that
+  contradicts one added before is refused with an `InstanceError`, adding nothing. `finish` gives
+  the `DirectoryBuilder` that writes the DICOMDIR. `record_type_for_sop_class` and
+  `record_type_for_iod` give the record type of a SOP Class or IOD (#547).
 - **parser:** `DirectoryBuilder::check_file_id` tells whether a File ID is free in the File-set,
   as `set_file_id` would take it, without changing anything (#547).
 

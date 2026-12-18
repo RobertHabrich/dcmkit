@@ -349,6 +349,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-fileset"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-encoding",
+ "dcmkit-iod",
+ "dcmkit-object",
+ "dcmkit-parser",
+ "dcmkit-test-support",
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "dcmkit-iod"
 version = "0.0.0"
 dependencies = [
