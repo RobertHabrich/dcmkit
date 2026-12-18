@@ -217,6 +217,9 @@ pub(crate) struct Output {
     /// `dcmkit-object`'s `record_types.rs`, from PS3.3 Table F.4-1 (see [`crate::record_type`]),
     /// which this reads as it has PS3.3 parsed.
     pub record_types: String,
+    /// `query_tables.rs`, the keys of the Query/Retrieve Information Models from PS3.4 §C.6 (see
+    /// [`crate::query_keys`]), which this reads as it has PS3.4 parsed.
+    pub query_tables: String,
     /// One line for the codegen summary.
     pub summary: String,
 }
@@ -232,6 +235,7 @@ pub(crate) fn render(
     let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
     let value_types = crate::value_type::render(&doc03, edition)?;
     let record_types = crate::record_type::render(&doc03, edition)?;
+    let query_tables = crate::query_keys::render(&doc04, edition, &dict.tags)?;
     let Built {
         mut generator,
         sop_classes,
@@ -263,6 +267,7 @@ pub(crate) fn render(
         report,
         value_types,
         record_types,
+        query_tables,
         summary,
     })
 }
@@ -316,6 +321,9 @@ pub(crate) struct Records {
     pub value_types: Vec<Record>,
     /// The Directory Record Types of Table F.4-1 (see [`crate::record_type`]).
     pub record_types: Vec<Record>,
+    /// The keys of the Query/Retrieve Information Models of PS3.4 §C.6 (see
+    /// [`crate::query_keys`]).
+    pub query_keys: Vec<Record>,
 }
 
 /// Reads PS3.3 and PS3.4 of `edition_dir` as [`render`] does, and returns what `standard diff`
@@ -335,6 +343,7 @@ pub(crate) fn records(
     let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
     let value_types = crate::value_type::records(&doc03)?;
     let record_types = crate::record_type::records(&doc03)?;
+    let query_keys = crate::query_keys::records(&doc04)?;
     let built = build(&doc03, &doc04, dict)?;
     let generator = &built.generator;
     Ok(Records {
@@ -343,6 +352,7 @@ pub(crate) fn records(
         sop_classes: sop_class_records(&built, uid_names),
         value_types,
         record_types,
+        query_keys,
     })
 }
 

@@ -51,6 +51,7 @@ mod gb18030;
 mod iod;
 mod lint;
 mod multibyte;
+mod query_keys;
 mod record_type;
 mod standard;
 mod value_type;

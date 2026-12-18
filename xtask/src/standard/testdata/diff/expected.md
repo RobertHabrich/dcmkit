@@ -17,6 +17,7 @@ Each needs code or a decision, and its own issue, before or with the bump (ADR 0
 - **PS3.4 SOP Classes (Tables B.5-1, GG.3-1, I.4-1, B.6-1)**: `1.2.840.10008.5.1.4.1.1.2.1 Enhanced CT Image Storage`: IOD `CT Image IOD` → `Enhanced CT Image IOD`
 - **PS3.3 Directory Record Types (Table F.4-1)**: added `MADE UP` (a new Directory Record Type)
 - **PS3.3 Directory Record Types (Table F.4-1)**: `SERIES`: lower level `IMAGE, PRIVATE` → `IMAGE, MADE UP, PRIVATE`
+- **PS3.4 Query/Retrieve keys (Tables C.6-1 to C.6-5)**: `StudyRoot Study › (0008,0050)`: type `Required` → `Optional`
 - **PS3.15 Table E.1-1, the attributes of the de-identification profile**: `(0010,0010) Patient's Name`: Basic Prof. `Z` → `D`
 - **PS3.15 Table E.3.10-1, the safe private attributes**: removed `(0009,xx02) ACME 1.0 Scan Mode`
 
@@ -86,6 +87,12 @@ Each needs code or a decision, and its own issue, before or with the bump (ADR 0
 ### Changed (1)
 
 - `SERIES`: lower level `IMAGE, PRIVATE` → `IMAGE, MADE UP, PRIVATE`
+
+## PS3.4 Query/Retrieve keys (Tables C.6-1 to C.6-5)
+
+### Changed (1)
+
+- `StudyRoot Study › (0008,0050)`: type `Required` → `Optional`
 
 ## PS3.16 context groups (CID 7050)
 

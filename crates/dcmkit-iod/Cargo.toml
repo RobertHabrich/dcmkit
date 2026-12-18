@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM IOD, module and macro tables (PS3.3) and SOP Class to IOD mapping (PS3.4), generated from the standard's DocBook sources."
+description = "DICOM IOD, module and macro tables (PS3.3), SOP Class to IOD mapping and the keys of the Query/Retrieve Information Models (PS3.4), generated from the standard's DocBook sources."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }

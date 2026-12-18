@@ -27,6 +27,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **net:** `dimse::DimseService` and `Status::name(service)`, `StatusClass::name()`: the names of
   the statuses of C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET (PS3.7 Annex C, PS3.4 Table B.2-1,
   Table C.4-1 to Table C.4-3), falling back to the name of the class.
+- **iod:** the levels of the Query/Retrieve Information Models and the Unique, Required and
+  Optional Keys of each (`query::Model`, `query::Level`, `query::KeyAttribute`), generated from
+  PS3.4 Tables C.6-1 to C.6-5 (#539).
 - **tools:** `dcmkit probe <host> <port>` tells what a DICOM application entity accepts (#549). It
   proposes the presentation contexts `--context AS[:TS,...]`, `--storage` and `--contexts-file`
   give, by UID or registry keyword (`--each-transfer-syntax` one per transfer syntax), the
