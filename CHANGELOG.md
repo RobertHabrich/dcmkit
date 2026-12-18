@@ -55,6 +55,23 @@ Each release names the edition of the DICOM standard its tables are generated fr
   sends a list of instances over as many associations as that takes, and gives an `Outcome` for
   each: its response, or why it was not sent; a failure ends the run only with
   `with_stop_on_failure`.
+- **services:** the Storage Service Class as SCP (#541). `storage::Storage` is the service of an
+  `Scp` that receives C-STOREs, by default for every Storage SOP Class of the registry, retired
+  ones included, in every transfer syntax of the registry (Explicit, then Implicit VR Little
+  Endian first); `with_sop_classes`, `with_sop_class`, `without_sop_class` and
+  `with_transfer_syntaxes` narrow or extend that. It gives each instance to a `StoreHandler`, an
+  `async fn store` that sees the association's facts and the data set as it arrives, a stream
+  never decoded nor encoded again (`Received`), and answers with a `StoreResponse`: a status of
+  PS3.4 Table B.2-1 (constants such as `OUT_OF_RESOURCES`) with an optional Offending Element and
+  Error Comment. The default handler, `Directory`, writes each instance into a directory as a
+  Part-10 file: File Meta Information with the request's UIDs, the context's transfer syntax, the
+  SCP's implementation and the AE titles, then the data set byte for byte. It writes to a
+  temporary `.part` file, flushes it to disk before answering Success, and moves it to its name,
+  so a transfer cut off leaves no file that looks complete; `Collision` says whether a file that
+  exists is replaced (the default), kept, or the new one numbered. Its `Naming` policy,
+  `<SOP Instance UID>.dcm` by default, refuses a malformed UID with 0117H; every name is a
+  `SafePath`, whose components cannot leave the directory or name a Windows device, whatever the
+  peer sends.
 - **parser:** `dicomdir::DirectoryBuilder` writes a DICOMDIR from a tree of directory records.
   `add_root` and `add_child` add a record of a `RecordType` with its keys, and refuse a type that
   PS3.3 Table F.4-1 does not allow there. `set_file_id` gives a record the File ID of the file it

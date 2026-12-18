@@ -7,7 +7,7 @@
 - statement: The library shall implement the Verification SOP Class (1.2.840.10008.1.1) as SCU and SCP, issuing and answering C-ECHO with status Success.
 
 ## REQ-SVC-0002 — Storage Service Class
-- status: draft
+- status: implemented
 - milestone: 0.5
 - reference: PS3.4 Annex B (B.2, B.4, Table B.2-1)
 - statement: The library shall implement the Storage Service Class as SCU and SCP for every standard storage SOP Class, delivering each received instance to a caller-supplied asynchronous handler that returns the C-STORE status (Success, Warning, or Failure with the status codes of Table B.2-1), with a default handler that writes Part-10 files.
