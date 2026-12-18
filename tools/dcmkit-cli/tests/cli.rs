@@ -29,6 +29,7 @@ fn help_lists_the_commands_on_stdout_and_exits_with_0() {
         assert!(stdout.contains("\n  validate "), "{stdout}");
         assert!(stdout.contains("\n  echo "), "{stdout}");
         assert!(stdout.contains("\n  listen "), "{stdout}");
+        assert!(stdout.contains("\n  store "), "{stdout}");
         assert!(output.stderr.is_empty(), "{args:?}");
     }
 }
@@ -41,6 +42,7 @@ fn help_on_a_command_is_its_own_help() {
         ("validate", "usage: dcmkit validate [--format text|json]"),
         ("echo", "usage: dcmkit echo [--ae-title T]"),
         ("listen", "usage: dcmkit listen [--ae-title T]"),
+        ("store", "usage: dcmkit store [--ae-title T]"),
     ] {
         let help = dcmkit(&["help", command]);
         let own = dcmkit(&[command, "--help"]);

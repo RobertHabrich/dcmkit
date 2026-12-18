@@ -36,6 +36,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   items, a rejected association with its reason, and the C-ECHO status, as text or one JSON
   object (`--format json`). The exit status is the probe's outcome, not the peer's answers: 0
   when every association was answered, 4 aborted, 5 no connection, 6 a timeout.
+- **tools:** `dcmkit store <host> <port> <path>...` sends files and directories by C-STORE
+  (#545), each data set as it is stored, in its own transfer syntax; one the peer does not accept
+  is not sent. Directories are walked in the order of the names, without following links to
+  directories; a file in one without the DICM prefix, or a DICOMDIR, is skipped. `--priority`,
+  `--stop-on-failure`, and the AE title and timeout options of `echo`. It prints a line per file
+  and the counts, or JSON Lines (`--format json`): an `instance` event per file, then a
+  `summary`. The exit status is 0 when every instance was stored, 1 when one was not, and 3 to 6
+  as for `echo` when an association was rejected, aborted, could not be opened, or timed out.
 - **tools:** `dcmkit listen --output-dir DIR` is a Storage SCP beside the Verification SCP
   (#545): it accepts every Storage SOP Class of the registry in every transfer syntax of the
   registry and writes each instance into `DIR` as `<SOP Instance UID>.dcm`, the data set byte for
