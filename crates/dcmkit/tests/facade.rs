@@ -29,6 +29,10 @@ fn each_module_is_its_crate() {
         TypeId::of::<dcmkit::fileset::FileSetBuilder>(),
         TypeId::of::<dcmkit_fileset::FileSetBuilder>()
     );
+    assert_eq!(
+        TypeId::of::<dcmkit::query::Query>(),
+        TypeId::of::<dcmkit_query::Query>()
+    );
 }
 
 #[test]
