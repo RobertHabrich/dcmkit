@@ -95,6 +95,40 @@ pub(crate) fn parse_port(value: &str, zero: bool) -> Result<u16, String> {
     }
 }
 
+/// The host and the port the operands of a requestor name, `<host> <port>`, an IPv6 address
+/// possibly in brackets, or the message of the usage error.
+pub(crate) fn parse_peer(operands: &[OsString]) -> Result<(String, u16), String> {
+    let [host, port] = operands else {
+        return Err("needs a host and a port".to_owned());
+    };
+    let Some(host) = host.to_str().filter(|host| !host.is_empty()) else {
+        return Err(format!(
+            "not a host name or address: {}",
+            host.to_string_lossy()
+        ));
+    };
+    // An IPv6 address may come in brackets, as in a URL (RFC 3986 §3.2.2).
+    let host = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(host)
+        .to_owned();
+    if host.is_empty() {
+        return Err("not a host name or address: []".to_owned());
+    }
+    let port = parse_port(&port.to_string_lossy(), false)?;
+    Ok((host, port))
+}
+
+/// The peer as the operands name it: `host:port`, an IPv6 address in brackets.
+pub(crate) fn peer_text(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
 /// The runtime a network command runs on: one thread, with the I/O and time drivers.
 pub(crate) fn runtime() -> io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
