@@ -1081,6 +1081,38 @@ fn what_is_too_long_to_be_sent() {
 }
 
 // Covers: REQ-NET-0002
+// PS3.8 §9.3.2.2: more contexts than IDs go to more associations.
+#[test]
+fn contexts_are_batched_128_to_an_association() {
+    let contexts = |n: usize| (0..n).map(|_| (uid("1.2"), [uid("1.3")]));
+    let sizes = |n| -> Vec<usize> {
+        ProposedContext::batched(contexts(n))
+            .iter()
+            .map(Vec::len)
+            .collect()
+    };
+    assert!(sizes(0).is_empty());
+    assert_eq!(sizes(1), [1]);
+    assert_eq!(sizes(128), [128]);
+    assert_eq!(sizes(129), [128, 1]);
+    assert_eq!(sizes(256), [128, 128]);
+    assert_eq!(sizes(257), [128, 128, 1]);
+    let batches = ProposedContext::batched(contexts(129));
+    assert_eq!(batches[0][127].id, 255);
+    assert_eq!(batches[1][0].id, 1);
+    // A batch is one association's request.
+    for batch in batches {
+        let request = AssociationRequest::new(
+            AeTitle::new("A").unwrap(),
+            AeTitle::new("B").unwrap(),
+            Implementation::LIBRARY,
+            batch,
+        );
+        assert!(request.to_pdu().is_ok());
+    }
+}
+
+// Covers: REQ-NET-0002
 // PS3.8 §9.3.2 and PS3.5 §6.2.
 #[test]
 fn ae_titles() {

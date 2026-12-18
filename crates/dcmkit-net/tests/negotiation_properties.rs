@@ -380,3 +380,37 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    #![proptest_config(proptest_config(64, 4))]
+
+    // Covers: REQ-NET-0002
+    // PS3.8 §9.3.2.2: at most 128 contexts to an association, with the odd IDs 1 to 255.
+    #[test]
+    fn batches_keep_every_context_in_order(
+        contexts in vec((uid(), vec(uid(), 1..3)), 0..if cfg!(miri) { 140 } else { 400 }),
+    ) {
+        let batches = ProposedContext::batched(contexts.clone());
+        prop_assert_eq!(batches.len(), contexts.len().div_ceil(128));
+        for (index, batch) in batches.iter().enumerate() {
+            prop_assert!(!batch.is_empty() && batch.len() <= 128);
+            // Every batch but the last is full.
+            prop_assert!(index + 1 == batches.len() || batch.len() == 128);
+            let ids: Vec<u8> = batch.iter().map(|context| context.id).collect();
+            let expected: Vec<u8> = (1..=255).step_by(2).take(batch.len()).collect();
+            prop_assert_eq!(ids, expected);
+        }
+        let again: Vec<(Uid, Vec<Uid>)> = batches
+            .iter()
+            .flatten()
+            .map(|context| {
+                let uid = |name: &Name| name.uid().expect("a UID");
+                (
+                    uid(&context.abstract_syntax),
+                    context.transfer_syntaxes.iter().map(uid).collect(),
+                )
+            })
+            .collect();
+        prop_assert_eq!(again, contexts);
+    }
+}

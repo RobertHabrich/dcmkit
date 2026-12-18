@@ -24,6 +24,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (U(=) in PS3.7 §9.1.5.1), as none of the frame's refusals do (#538).
 
 ### Added
+- **net:** `ProposedContext::batched` splits presentation contexts into associations of at most
+  128, each numbered 1, 3, 5 and so on, in the order given (PS3.8 §9.3.2.2) (#549).
 - **parser:** `read_file_header_from` reads a file's File Preamble and File Meta Information,
   and where its data set starts, without reading the data set: the new `FileHeader`. The File
   Meta Information is found as `read_file_from` finds it, a damaged one and a bare data set's
