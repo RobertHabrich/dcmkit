@@ -29,6 +29,18 @@ Each release names the edition of the DICOM standard its tables are generated fr
   Meta Information is found as `read_file_from` finds it, a damaged one and a bare data set's
   leading group 0002 included, and a transfer syntax the library cannot decode is no error
   (#540).
+- **services:** `storage`, the Storage Service Class as SCU (#540). An `Instance` is sent as it
+  is encoded, byte for byte, never decoded or converted: `Instance::open` takes a file, with the
+  UIDs of its File Meta Information and its data set streamed from disk as it is sent, even one
+  that is not conformant or in a private transfer syntax; `Instance::from_dataset` encodes a data
+  set built in memory; `Instance::from_encoded` takes one already encoded. `store` sends one by
+  C-STORE on an association and returns the response, whatever its status, or
+  `StoreError::NotAccepted` without sending anything where no presentation context was accepted
+  for its SOP Class in its transfer syntax. `propose` gives the contexts for a list of instances,
+  one per SOP Class and transfer syntax, split into associations of at most 128. `StoreScu::run`
+  sends a list of instances over as many associations as that takes, and gives an `Outcome` for
+  each: its response, or why it was not sent; a failure ends the run only with
+  `with_stop_on_failure`.
 - **parser:** `dicomdir::DirectoryBuilder` writes a DICOMDIR from a tree of directory records.
   `add_root` and `add_child` add a record of a `RecordType` with its keys, and refuse a type that
   PS3.3 Table F.4-1 does not allow there. `set_file_id` gives a record the File ID of the file it

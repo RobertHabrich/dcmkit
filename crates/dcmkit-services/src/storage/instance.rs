@@ -1,0 +1,373 @@
+//! An instance to send: its UIDs, its transfer syntax, and where its encoded data set is.
+
+use std::fmt;
+use std::io::{self, BufReader, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, ready};
+
+use dcmkit_core::{Tag, Uid, UidError, Vr};
+use dcmkit_dictionary::tags;
+use dcmkit_encoding::{EncodeError, EncodeOptions, TransferSyntax, deflate};
+use dcmkit_object::{Dataset, Origin, trim_padding};
+use dcmkit_parser::{ParseError, ReadOptions, encode_dataset, read_file_header_from};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, ReadBuf, Take};
+
+/// Why an [`Instance`] cannot be made.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum InstanceError {
+    /// The file cannot be opened or read.
+    #[error("cannot read the file: {0}")]
+    Io(#[source] io::Error),
+
+    /// The file's header cannot be read: it is no DICOM file, or its File Meta Information has
+    /// no end that can be found ([`read_file_header_from`]).
+    #[error("cannot read the file's header: {0}")]
+    Read(#[source] ParseError),
+
+    /// The file is a bare data set without File Meta Information, which names no UIDs to send it
+    /// with.
+    #[error("the file has no File Meta Information")]
+    NoFileMeta,
+
+    /// The UID that names what is sent is not there, or is empty: in the File Meta Information of
+    /// a file, Media Storage SOP Class UID (0002,0002), Media Storage SOP Instance UID (0002,0003)
+    /// or Transfer Syntax UID (0002,0010); in a data set, SOP Class UID (0008,0016) or SOP
+    /// Instance UID (0008,0018).
+    #[error("no {tag} UID")]
+    MissingUid {
+        /// The element the UID is missing from.
+        tag: Tag,
+    },
+
+    /// A UID that names what is sent is malformed (PS3.5 §9.1), so it cannot be sent in a
+    /// command (PS3.7 §6.3.1).
+    #[error("the {tag} UID {value:?} is malformed: {source}")]
+    InvalidUid {
+        /// The element.
+        tag: Tag,
+        /// Its value, without its padding, any bytes that are no UTF-8 replaced.
+        value: String,
+        /// What is wrong with it.
+        #[source]
+        source: UidError,
+    },
+
+    /// The data set is empty, or of odd length: it cannot be sent (PS3.5 §7.1, PS3.8 Annex E.1),
+    /// and a peer could not read it.
+    #[error("the data set is {len} bytes long: it is empty, or of odd length")]
+    DataSetLength {
+        /// Its length in bytes.
+        len: u64,
+    },
+
+    /// The data set cannot be encoded in the transfer syntax asked for ([`encode_dataset`]).
+    #[error("cannot encode the data set: {0}")]
+    Encode(#[source] EncodeError),
+}
+
+/// An instance for the Storage SCU to send: its SOP Class, its SOP Instance, the transfer syntax
+/// its data set is encoded in, and where that encoded data set is.
+///
+/// The data set is sent as it is encoded, byte for byte: it is never decoded, nor converted into
+/// another transfer syntax (REQ-SVC-0007). So the transfer syntax is a [`Uid`], which can name
+/// one the library cannot decode, such as a private one, and a file whose data set is not
+/// conformant is sent as it is.
+///
+/// - [`open`](Self::open) takes a file: the data set is the rest of the file after its File Meta
+///   Information, which names the UIDs. It stays on disk, and is read from there as it is sent.
+/// - [`from_dataset`](Self::from_dataset) encodes a data set built in memory, once.
+/// - [`from_encoded`](Self::from_encoded) takes a data set already encoded, with its UIDs.
+///
+/// An instance is cheap to clone: a file's is a path and an offset, an encoded data set is
+/// shared.
+#[derive(Clone)]
+pub struct Instance {
+    sop_class_uid: Uid,
+    sop_instance_uid: Uid,
+    transfer_syntax_uid: Uid,
+    data: Data,
+}
+
+/// Where the encoded data set of an [`Instance`] is.
+#[derive(Clone)]
+enum Data {
+    /// In a file, `len` bytes from `start`.
+    File { path: PathBuf, start: u64, len: u64 },
+    /// In memory.
+    Memory(Arc<[u8]>),
+}
+
+impl fmt::Debug for Instance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut debug = f.debug_struct("Instance");
+        debug
+            .field("sop_class", &self.sop_class_uid)
+            .field("sop_instance", &self.sop_instance_uid)
+            .field("transfer_syntax", &self.transfer_syntax_uid);
+        match &self.data {
+            Data::File { path, start, len } => debug
+                .field("path", path)
+                .field("start", start)
+                .field("len", len),
+            Data::Memory(bytes) => debug.field("len", &bytes.len()),
+        };
+        debug.finish()
+    }
+}
+
+impl Instance {
+    /// The instance stored in the file at `path`: its UIDs from the File Meta Information, Media
+    /// Storage SOP Class UID (0002,0002), Media Storage SOP Instance UID (0002,0003) and Transfer
+    /// Syntax UID (0002,0010) (PS3.10 §7.1), and its data set the rest of the file after the File
+    /// Meta Information, as it is stored (REQ-SVC-0007).
+    ///
+    /// Only the header is read, with [`read_file_header_from`] on a blocking thread of the
+    /// runtime (it needs one: [`spawn_blocking`](tokio::task::spawn_blocking)), as
+    /// [`read_file_from`](dcmkit_parser::read_file_from) reads it: a damaged File Meta
+    /// Information (REQ-PARSE-0017) is found all the same, and so is a bare data set led by one
+    /// (REQ-PARSE-0007). The data set is not read: whether it is conformant, or in a transfer
+    /// syntax the library can decode, does not matter. It is read from the file as it is sent,
+    /// as long as it was when the file was opened.
+    ///
+    /// # Errors
+    ///
+    /// [`InstanceError::Io`] if the file cannot be read, [`InstanceError::Read`] if its header
+    /// cannot, [`InstanceError::NoFileMeta`] for a bare data set without File Meta Information,
+    /// [`InstanceError::MissingUid`] and [`InstanceError::InvalidUid`] for a UID that is not
+    /// there or malformed (for a bare data set, a Transfer Syntax UID the reader inferred is not
+    /// there: a leading group 0002 that names none is [`InstanceError::MissingUid`] if the data
+    /// set's encoding infers, and [`InstanceError::Read`] with
+    /// [`ParseError::UnrecognizedEncoding`] if it does not), and
+    /// [`InstanceError::DataSetLength`] for a data set that is empty or of odd length.
+    pub async fn open(path: impl AsRef<Path>) -> Result<Self, InstanceError> {
+        let path = path.as_ref().to_path_buf();
+        let (header, file_len, path) = tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::open(&path).map_err(InstanceError::Io)?;
+            let file_len = file.metadata().map_err(InstanceError::Io)?.len();
+            let options = ReadOptions::new().with_allow_raw(true);
+            let header = read_file_header_from(&mut BufReader::new(file), options)
+                .map_err(InstanceError::Read)?;
+            Ok::<_, InstanceError>((header, file_len, path))
+        })
+        .await
+        .map_err(|error| InstanceError::Io(io::Error::other(error)))??;
+        match header.origin {
+            Origin::Raw {
+                meta_group: false, ..
+            } => return Err(InstanceError::NoFileMeta),
+            Origin::Raw {
+                transfer_syntax_declared: false,
+                ..
+            } => {
+                return Err(InstanceError::MissingUid {
+                    tag: tags::TRANSFER_SYNTAX_UID,
+                });
+            }
+            _ => {}
+        }
+        let meta = header.meta.elements();
+        let sop_class = uid_in(meta, tags::MEDIA_STORAGE_SOP_CLASS_UID)?;
+        let sop_instance = uid_in(meta, tags::MEDIA_STORAGE_SOP_INSTANCE_UID)?;
+        let transfer_syntax = uid_in(meta, tags::TRANSFER_SYNTAX_UID)?;
+        let len = file_len.saturating_sub(header.dataset_start);
+        check_len(len)?;
+        Ok(Self {
+            sop_class_uid: sop_class,
+            sop_instance_uid: sop_instance,
+            transfer_syntax_uid: transfer_syntax,
+            data: Data::File {
+                path,
+                start: header.dataset_start,
+                len,
+            },
+        })
+    }
+
+    /// The instance of `dataset`, a data set built in memory, encoded once in `transfer_syntax`
+    /// with [`encode_dataset`] and its default options, and kept so: its UIDs are its SOP Class
+    /// UID (0008,0016) and SOP Instance UID (0008,0018). Every element of the data set is
+    /// encoded, as [`encode_dataset`] encodes it. A deflated transfer syntax has the encoded data
+    /// set deflated, and padded to an even length, as PS3.5 Annex A.5 says.
+    ///
+    /// # Errors
+    ///
+    /// [`InstanceError::MissingUid`] and [`InstanceError::InvalidUid`] for a UID that is not
+    /// there or malformed, [`InstanceError::Encode`] if the data set cannot be encoded, and
+    /// [`InstanceError::DataSetLength`] if it is empty.
+    pub fn from_dataset(
+        dataset: &Dataset<'_>,
+        transfer_syntax: TransferSyntax,
+    ) -> Result<Self, InstanceError> {
+        let sop_class = uid_in(dataset, tags::SOP_CLASS_UID)?;
+        let sop_instance = uid_in(dataset, tags::SOP_INSTANCE_UID)?;
+        let mut encoded = Vec::new();
+        encode_dataset(dataset, transfer_syntax, EncodeOptions::new(), &mut encoded)
+            .map_err(InstanceError::Encode)?;
+        if transfer_syntax.is_deflated() {
+            encoded = deflate(&encoded);
+            if encoded.len() % 2 == 1 {
+                encoded.push(0);
+            }
+        }
+        // Every transfer syntax the library knows has a well-formed UID.
+        let uid = Uid::new(transfer_syntax.uid()).map_err(|source| InstanceError::InvalidUid {
+            tag: tags::TRANSFER_SYNTAX_UID,
+            value: transfer_syntax.uid().to_owned(),
+            source,
+        })?;
+        Self::from_encoded(sop_class, sop_instance, uid, encoded)
+    }
+
+    /// The instance of SOP Class `sop_class` and SOP Instance `sop_instance` whose data set is
+    /// `data`, encoded in `transfer_syntax`, and sent as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`InstanceError::DataSetLength`] if `data` is empty or of odd length.
+    pub fn from_encoded(
+        sop_class: Uid,
+        sop_instance: Uid,
+        transfer_syntax: Uid,
+        data: impl Into<Arc<[u8]>>,
+    ) -> Result<Self, InstanceError> {
+        let data = data.into();
+        check_len(data.len() as u64)?;
+        Ok(Self {
+            sop_class_uid: sop_class,
+            sop_instance_uid: sop_instance,
+            transfer_syntax_uid: transfer_syntax,
+            data: Data::Memory(data),
+        })
+    }
+
+    /// The SOP Class, the Affected SOP Class UID (0000,0002) of the C-STORE request.
+    #[must_use]
+    pub const fn sop_class(&self) -> Uid {
+        self.sop_class_uid
+    }
+
+    /// The SOP Instance, the Affected SOP Instance UID (0000,1000) of the C-STORE request.
+    #[must_use]
+    pub const fn sop_instance(&self) -> Uid {
+        self.sop_instance_uid
+    }
+
+    /// The transfer syntax the data set is encoded in, and sent in.
+    #[must_use]
+    pub const fn transfer_syntax(&self) -> Uid {
+        self.transfer_syntax_uid
+    }
+
+    /// The length of the encoded data set in bytes.
+    #[must_use]
+    pub fn data_len(&self) -> u64 {
+        match &self.data {
+            Data::File { len, .. } => *len,
+            Data::Memory(bytes) => bytes.len() as u64,
+        }
+    }
+
+    /// The file the data set is in, if it is in one: an instance [`open`](Self::open)ed.
+    #[must_use]
+    pub fn path(&self) -> Option<&Path> {
+        match &self.data {
+            Data::File { path, .. } => Some(path),
+            Data::Memory(_) => None,
+        }
+    }
+
+    /// The encoded data set, to read as it is sent: from the file, which this opens again, and
+    /// in which it seeks to where the data set starts, or from memory. Nothing is read ahead of
+    /// the reader: the data set is never held whole.
+    ///
+    /// # Errors
+    ///
+    /// The [`io::Error`] of opening the file, or of seeking in it.
+    pub async fn data(&self) -> io::Result<InstanceData> {
+        let inner = match &self.data {
+            Data::File { path, start, len } => {
+                let mut file = tokio::fs::File::open(path).await?;
+                file.seek(SeekFrom::Start(*start)).await?;
+                Inner::File(file.take(*len))
+            }
+            Data::Memory(bytes) => Inner::Memory(io::Cursor::new(Arc::clone(bytes))),
+        };
+        Ok(InstanceData { inner })
+    }
+}
+
+/// The encoded data set of an [`Instance`], read as it is sent: what [`Instance::data`] gives.
+///
+/// Reading a file that has become shorter since the instance was opened fails with an error of
+/// kind [`io::ErrorKind::UnexpectedEof`] where it ends, rather than giving a data set cut short.
+pub struct InstanceData {
+    inner: Inner,
+}
+
+enum Inner {
+    File(Take<tokio::fs::File>),
+    Memory(io::Cursor<Arc<[u8]>>),
+}
+
+impl fmt::Debug for InstanceData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InstanceData").finish_non_exhaustive()
+    }
+}
+
+impl AsyncRead for InstanceData {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        match &mut self.get_mut().inner {
+            Inner::Memory(bytes) => Pin::new(bytes).poll_read(cx, buf),
+            Inner::File(file) => {
+                let before = buf.filled().len();
+                ready!(Pin::new(&mut *file).poll_read(cx, buf))?;
+                if buf.filled().len() == before && buf.remaining() > 0 && file.limit() > 0 {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "the file has become shorter than its data set was",
+                    )));
+                }
+                Poll::Ready(Ok(()))
+            }
+        }
+    }
+}
+
+/// The UID value of `tag` in `dataset`, without its padding.
+fn uid_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Uid, InstanceError> {
+    let missing = || InstanceError::MissingUid { tag };
+    let value = dataset
+        .get(tag)
+        .and_then(|element| element.value_bytes())
+        .and_then(|bytes| trim_padding(Vr::Ui, bytes))
+        .filter(|value| !value.is_empty())
+        .ok_or_else(missing)?;
+    let invalid = |source| InstanceError::InvalidUid {
+        tag,
+        value: String::from_utf8_lossy(value).into_owned(),
+        source,
+    };
+    let text = std::str::from_utf8(value).map_err(|error| {
+        let offset = error.valid_up_to();
+        let byte = value.get(offset).copied().unwrap_or_default();
+        invalid(UidError::InvalidCharacter { byte, offset })
+    })?;
+    Uid::new(text).map_err(invalid)
+}
+
+/// Whether a data set of `len` bytes can be sent: it is not empty, and of even length.
+const fn check_len(len: u64) -> Result<(), InstanceError> {
+    if len == 0 || len % 2 == 1 {
+        Err(InstanceError::DataSetLength { len })
+    } else {
+        Ok(())
+    }
+}

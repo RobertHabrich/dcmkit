@@ -1,0 +1,323 @@
+//! The Storage SOP Classes as SCU: C-STORE on an association, and the presentation contexts to
+//! propose for it.
+
+use std::collections::HashMap;
+use std::io;
+
+use dcmkit_core::Uid;
+use dcmkit_net::association::{Association, AssociationError, Message, Received};
+use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, FieldError, Priority};
+use dcmkit_net::negotiation::{AgreedContext, ProposedContext};
+use dcmkit_net::pdu::Abort;
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use super::Instance;
+
+/// The most presentation contexts an association can have: their IDs are the odd integers from 1
+/// to 255 (PS3.8 §9.3.2.2).
+pub(crate) const MAX_CONTEXTS: usize = 128;
+
+/// Why [`store`] has no response.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum StoreError {
+    /// No presentation context was accepted on the association for the instance's SOP Class in
+    /// its transfer syntax, in which this side can be the SCU. Nothing was sent, nor converted
+    /// into another transfer syntax; the association goes on.
+    #[error("no presentation context was accepted for {sop_class} in {transfer_syntax}")]
+    NotAccepted {
+        /// The SOP Class of the instance.
+        sop_class: Uid,
+        /// The transfer syntax of its data set.
+        transfer_syntax: Uid,
+    },
+
+    /// The instance's data set could not be opened: [`Instance::data`] failed. Nothing was sent,
+    /// and the association goes on. Reading it once it is being sent is
+    /// [`AssociationError::Source`], which ends the association.
+    #[error("cannot open the data set: {0}")]
+    Open(#[source] io::Error),
+
+    /// The association failed, or the request could not be sent, or its data set could not be
+    /// read while it was sent ([`AssociationError::Source`]): [`AssociationError`] says whether
+    /// the association is over.
+    #[error(transparent)]
+    Association(#[from] AssociationError),
+
+    /// The peer released the association before it responded. The association is over.
+    #[error("the peer released the association before it responded")]
+    Released,
+
+    /// The peer aborted the association before it responded, with this A-ABORT PDU. The
+    /// association is over.
+    #[error("the peer aborted the association before it responded: {0:?}")]
+    Aborted(Abort),
+
+    /// The peer sent another message than the C-STORE-RSP: a request of its own, or the response
+    /// of another command, well-formed or not. It has been dropped, with its data set; the
+    /// association goes on, but the response to the request may still come, and be taken for that
+    /// of the next one: see [`store`].
+    #[error("the peer sent a {0} in place of the C-STORE-RSP")]
+    Unexpected(CommandField),
+
+    /// The peer sent a C-STORE-RSP to another Message ID than that of the request, well-formed or
+    /// not. The association goes on, but the responses may be out of step: see [`store`].
+    #[error("the peer responded to Message ID {received}, not to the request's {sent}")]
+    MessageIdMismatch {
+        /// The Message ID of the request.
+        sent: u16,
+        /// The Message ID Being Responded To of the response.
+        received: u16,
+    },
+
+    /// The peer responded to the request with a C-STORE-RSP that has a faulty field, such as one
+    /// without a Status, or with a data set (PS3.7 §9.3.1.2). It has been dropped, with its data
+    /// set; the association goes on, in step: it was the response to this request. A faulty
+    /// message that is not a C-STORE-RSP to its Message ID is [`Unexpected`](Self::Unexpected)
+    /// or [`MessageIdMismatch`](Self::MessageIdMismatch).
+    #[error("the peer sent a faulty message in place of the C-STORE-RSP: {0}")]
+    Malformed(#[source] FieldError),
+}
+
+impl StoreError {
+    /// Whether the responses on the association may be out of step with the requests after this
+    /// error: the peer sent another message in place of the response, which may still come.
+    pub(crate) const fn out_of_step(&self) -> bool {
+        matches!(self, Self::Unexpected(_) | Self::MessageIdMismatch { .. })
+    }
+
+    /// Whether the association is over with this error.
+    pub(crate) const fn ends_association(&self) -> bool {
+        match self {
+            Self::NotAccepted { .. }
+            | Self::Open(_)
+            | Self::Unexpected(_)
+            | Self::MessageIdMismatch { .. }
+            | Self::Malformed(_) => false,
+            Self::Association(error) => !matches!(
+                error,
+                AssociationError::ContextNotAccepted { .. }
+                    | AssociationError::DataSetMismatch { .. }
+                    | AssociationError::Command(_)
+            ),
+            Self::Released | Self::Aborted(_) => true,
+        }
+    }
+}
+
+/// Sends `instance` by C-STORE on `association`, with `priority`, and returns the peer's
+/// response (PS3.4 Annex B, PS3.7 §9.1.1).
+///
+/// The request goes on the first presentation context accepted for the instance's SOP Class in
+/// exactly the transfer syntax of its data set, in which this side can be the SCU: the
+/// requestor by default, the acceptor if the peer has taken the SCP role (PS3.7 Annex D.3.3.4).
+/// Its Affected SOP Class and Instance UIDs are the instance's, and it has the association's
+/// [next Message ID](Association::next_message_id). The data set is sent as it is encoded,
+/// byte for byte (REQ-SVC-0007), read from [`Instance::data`] one PDU at a time, as the peer
+/// takes it: it is never held whole.
+///
+/// Where no such context was accepted, nothing is sent: the data set is never converted into
+/// another transfer syntax ([`StoreError::NotAccepted`]). The response is returned whatever its
+/// status: [`CStoreRsp::status`] says whether the instance was stored, Success, Warning, or
+/// Failure (PS3.4 Table B.2-1).
+///
+/// After [`StoreError::Unexpected`] or [`StoreError::MessageIdMismatch`] the association goes on,
+/// but the peer's response to this request may still come, and would then be received in place
+/// of the response to the next one: the responses may be out of step with the requests. A caller
+/// should usually end the association then, as [`StoreScu`](super::StoreScu)'s run does, which
+/// aborts it.
+///
+/// It waits for the response as long as the association's
+/// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout) allows, and has no
+/// timer of its own. What to do with the association afterwards, whatever the result, is the
+/// caller's: it is not aborted here.
+///
+/// # Errors
+///
+/// [`StoreError`]: no context to send the instance on, a data set that cannot be opened, an
+/// association that fails or that the peer ends, or another message than the response. Each
+/// variant says whether the association goes on.
+///
+/// # Cancel safety
+///
+/// Cancelled while the request is being sent, it leaves the association broken, as
+/// [`Association::send`] does. Cancelled while it waits for the response, the response is left
+/// for the next [`Association::receive`].
+pub async fn store<S>(
+    association: &mut Association<S>,
+    instance: &Instance,
+    priority: Priority,
+) -> Result<CStoreRsp, StoreError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let context_id = context_for(association, instance).ok_or(StoreError::NotAccepted {
+        sop_class: instance.sop_class(),
+        transfer_syntax: instance.transfer_syntax(),
+    })?;
+    let data = instance.data().await.map_err(StoreError::Open)?;
+    send(association, context_id, instance, data, priority).await
+}
+
+/// The ID of the first presentation context of `association` on which `instance` can be sent.
+pub(crate) fn context_for<S>(association: &Association<S>, instance: &Instance) -> Option<u8> {
+    let requestor = association.is_requestor();
+    association
+        .contexts()
+        .iter()
+        .find(|context| is_scu_for(context, instance, requestor))
+        .map(|context| context.id)
+}
+
+/// Sends the C-STORE request of `instance`, its data set read from `data`, on `context_id`, and
+/// receives the response.
+pub(crate) async fn send<S>(
+    association: &mut Association<S>,
+    context_id: u8,
+    instance: &Instance,
+    data: impl AsyncRead + Unpin,
+    priority: Priority,
+) -> Result<CStoreRsp, StoreError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let message_id = association.next_message_id();
+    let request = CStoreRq::new(
+        message_id,
+        instance.sop_class(),
+        instance.sop_instance(),
+        priority,
+    );
+    association
+        .send(context_id, &request.into(), Some(data))
+        .await?;
+    // Taken apart in a `let`: the data set, if one came, is dropped here, and skipped by the next
+    // call on the association.
+    let Message { command, set, .. } = match association.receive().await? {
+        Received::Message(message) => message,
+        Received::Released => return Err(StoreError::Released),
+        Received::Aborted(abort) => return Err(StoreError::Aborted(abort)),
+        // `Received` may have more variants one day. Every one but a message is an end of the
+        // association, which is what a new one would most likely be too.
+        _ => return Err(StoreError::Association(AssociationError::Ended)),
+    };
+    match command {
+        Ok(Command::CStoreRsp(response))
+            if response.message_id_being_responded_to == message_id =>
+        {
+            Ok(response)
+        }
+        Ok(Command::CStoreRsp(response)) => Err(StoreError::MessageIdMismatch {
+            sent: message_id,
+            received: response.message_id_being_responded_to,
+        }),
+        Ok(_) => Err(StoreError::Unexpected(set.command_field())),
+        // A faulty message is the response to this request only if it says so: a C-STORE-RSP
+        // to its Message ID. Then the response is consumed, and the association stays in step
+        // (one that lacks the Message ID Being Responded To, which it must have, is taken for
+        // it). Any other may leave the response still to come, as a well-formed one does.
+        Err(error) => match set.message_id_being_responded_to() {
+            _ if set.command_field() != CommandField::C_STORE_RSP => {
+                Err(StoreError::Unexpected(set.command_field()))
+            }
+            Some(received) if received != message_id => Err(StoreError::MessageIdMismatch {
+                sent: message_id,
+                received,
+            }),
+            _ => Err(StoreError::Malformed(error)),
+        },
+    }
+}
+
+/// Whether this side, the requestor or not, can send `instance` on `context`: it is for the
+/// instance's SOP Class, in exactly the transfer syntax of its data set, and this side can be the
+/// SCU of it.
+fn is_scu_for(context: &AgreedContext, instance: &Instance, requestor: bool) -> bool {
+    let roles = context.requestor_roles;
+    // The acceptor is SCU where the requestor is SCP, and SCP where it is SCU (PS3.7 Annex
+    // D.3.3.4).
+    let scu = if requestor { roles.scu } else { roles.scp };
+    scu && context.abstract_syntax == instance.sop_class()
+        && context.transfer_syntax == instance.transfer_syntax()
+}
+
+/// The presentation contexts to propose for sending `instances`, one association's at a time: one
+/// context for each distinct pair of SOP Class and transfer syntax, in the order the instances
+/// first have it, which proposes exactly that one transfer syntax, as the data set is sent in
+/// the transfer syntax it is encoded in, and in no other.
+///
+/// An association can have at most 128 presentation contexts, whose IDs are the odd integers
+/// from 1 to 255 (PS3.8 §9.3.2.2), so the contexts are split into as many associations as they
+/// need, 128 to each but the last, each numbered 1, 3, 5 and so on. None for no instances.
+///
+/// ```
+/// use dcmkit_core::Uid;
+/// use dcmkit_dictionary::uids;
+/// use dcmkit_services::storage::{Instance, propose};
+///
+/// let ct = Uid::new(uids::CT_IMAGE_STORAGE)?;
+/// let explicit = Uid::new(uids::EXPLICIT_VR_LITTLE_ENDIAN)?;
+/// let mut instances = Vec::new();
+/// for n in 1..=3 {
+///     let sop_instance = Uid::new(&format!("1.2.826.0.1.3680043.9.9999.{n}"))?;
+///     instances.push(Instance::from_encoded(ct, sop_instance, explicit, vec![0; 8])?);
+/// }
+///
+/// let associations = propose(&instances);
+/// assert_eq!(associations.len(), 1);
+/// let [context] = &associations[0][..] else { panic!("one context") };
+/// assert_eq!(context.id, 1);
+/// assert_eq!(context.transfer_syntaxes, [explicit.into()]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub fn propose<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<Vec<ProposedContext>> {
+    plan(instances)
+        .into_iter()
+        .map(|batch| batch.contexts)
+        .collect()
+}
+
+/// The instances one association sends, and the presentation contexts it proposes for them.
+#[derive(Debug)]
+pub(crate) struct Batch {
+    /// The contexts, numbered 1, 3, 5 and so on.
+    pub(crate) contexts: Vec<ProposedContext>,
+    /// The positions of the instances in the order they were given.
+    pub(crate) instances: Vec<usize>,
+}
+
+/// The associations that send `instances`, as [`propose`] has their contexts: each instance goes
+/// with the one that has the context for its SOP Class and transfer syntax, in the order given.
+pub(crate) fn plan<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<Batch> {
+    let mut batches: Vec<Batch> = Vec::new();
+    // The batch each pair of SOP Class and transfer syntax is in.
+    let mut placed = HashMap::new();
+    for (index, instance) in instances.into_iter().enumerate() {
+        let pair = (instance.sop_class(), instance.transfer_syntax());
+        let batch = *placed.entry(pair).or_insert_with(|| {
+            let open = batches
+                .last()
+                .is_some_and(|batch| batch.contexts.len() < MAX_CONTEXTS);
+            if !open {
+                batches.push(Batch {
+                    contexts: Vec::new(),
+                    instances: Vec::new(),
+                });
+            }
+            let last = batches.len() - 1;
+            if let Some(batch) = batches.get_mut(last) {
+                // The IDs are the odd integers from 1 (PS3.8 §9.3.2.2): at most 255 here.
+                let id = u8::try_from(2 * batch.contexts.len() + 1).unwrap_or(u8::MAX);
+                batch
+                    .contexts
+                    .push(ProposedContext::new(id, pair.0, [pair.1]));
+            }
+            last
+        });
+        if let Some(batch) = batches.get_mut(batch) {
+            batch.instances.push(index);
+        }
+    }
+    batches
+}

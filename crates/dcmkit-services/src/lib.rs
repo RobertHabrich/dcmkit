@@ -12,6 +12,8 @@
 //!   for the [`Server`](dcmkit_net::server::Server) that answers associations and dispatches each
 //!   request to the service of its SOP Class, with the hooks that decide how.
 //! - [`verification`]: the Verification Service Class (PS3.4 Annex A), C-ECHO.
+//! - [`storage`]: the Storage Service Class (PS3.4 Annex B), C-STORE, as SCU: stored data sets
+//!   sent as they are stored.
 //!
 //! The services run on tokio, as `dcmkit-net`'s associations do.
 //!
@@ -63,6 +65,7 @@
 //! ```
 
 pub mod scp;
+pub mod storage;
 pub mod verification;
 
 use dcmkit_core::Uid;
