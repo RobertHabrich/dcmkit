@@ -422,6 +422,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcmkit-query"
+version = "0.0.0"
+dependencies = [
+ "dcmkit-core",
+ "dcmkit-dictionary",
+ "dcmkit-iod",
+ "dcmkit-object",
+ "dcmkit-test-support",
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "dcmkit-services"
 version = "0.0.0"
 dependencies = [
