@@ -1,18 +1,28 @@
-//! The record offsets of a Media Storage Directory (DICOMDIR) when it is written: which record each
-//! offset names, and where the writer put that record (PS3.3 §F.3.2.2, Table F.3-3; PS3.10 §8).
+//! Writing a Media Storage Directory (DICOMDIR): [`DirectoryBuilder`] builds one from a tree of
+//! directory records, each file it references named by a [`FileId`] (PS3.3 Annex F, PS3.10 §8).
+//! [`dcmkit_object::dicomdir::Directory`] reads one back.
 //!
+//! # The record offsets
 //! A DICOMDIR links its directory records, the items of the Directory Record Sequence (0004,1220),
 //! by byte offsets: the position of a record's Item tag counted from the first byte of the file,
 //! File Preamble included (PS3.3 Table F.3-3, PS3.10 §7.1). A writer that changes any length before
 //! a record, the File Meta Information's included, moves it, so it writes each offset anew. That
-//! takes two steps, kept apart so that a writer that builds a directory from scratch can take the
-//! second alone:
+//! takes two steps, kept apart so that [`DirectoryBuilder`], which builds a directory from
+//! scratch, takes the second alone:
 //!
-//! 1. [`Links::resolve`]: what each offset of the data set names, as the index of a record in the
-//!    sequence, from where each record was read ([`Dataset::item_offset`]).
-//! 2. [`Links::patch`]: once the data set is encoded, the position of each named record's Item tag
+//! 1. `Links::resolve`: what each offset of the data set names, as the index of a record in the
+//!    sequence, from where each record was read ([`Dataset::item_offset`]). The builder knows it
+//!    from its tree instead.
+//! 2. `Links::patch`: once the data set is encoded, the position of each named record's Item tag
 //!    in the output written into the offset's 4-byte value, which the encoder recorded in a
-//!    [`Placement`]. The value is a UL of fixed width, so writing it moves nothing else.
+//!    `Placement`. The value is a UL of fixed width, so writing it moves nothing else.
+
+mod builder;
+mod file_id;
+
+pub use builder::{DirectoryBuilder, DirectoryError, RecordId};
+pub use dcmkit_object::dicomdir::RecordType;
+pub use file_id::{FileId, FileIdError};
 
 use std::collections::HashMap;
 
@@ -109,6 +119,11 @@ pub(crate) struct Links {
 }
 
 impl Links {
+    /// The links `links`, each naming a record by its index in the Directory Record Sequence.
+    pub(crate) const fn new(links: Vec<Link>) -> Self {
+        Self { links }
+    }
+
     /// What each offset of `dataset`, the top-level data set of a Media Storage Directory, names:
     /// the record of its Directory Record Sequence that was read at the position the offset holds
     /// ([`Dataset::item_offset`]).
