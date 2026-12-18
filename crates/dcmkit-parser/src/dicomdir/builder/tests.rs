@@ -357,6 +357,49 @@ fn a_file_id_is_unique_and_names_no_folder_of_another() {
 }
 
 #[test]
+fn check_file_id_tells_what_set_file_id_would_refuse_and_changes_nothing() {
+    // Covers: REQ-PARSE-0015
+    let mut builder = builder();
+    let series = series(&mut builder);
+    let image = builder
+        .add_child(series, RecordType::Image, Dataset::new())
+        .expect("image");
+    assert_eq!(builder.check_file_id(&id(r"A\B")), Ok(()));
+    builder.set_file_id(image, id(r"A\B")).expect("free");
+    for (file_id, expected) in [
+        (
+            r"A\B",
+            DirectoryError::FileIdTaken {
+                file_id: id(r"A\B"),
+                record: image,
+            },
+        ),
+        (
+            "A",
+            DirectoryError::FileIdClash {
+                file_id: id("A"),
+                other: id(r"A\B"),
+            },
+        ),
+        (
+            r"A\B\C",
+            DirectoryError::FileIdClash {
+                file_id: id(r"A\B\C"),
+                other: id(r"A\B"),
+            },
+        ),
+    ] {
+        assert_eq!(builder.check_file_id(&id(file_id)), Err(expected));
+    }
+    assert_eq!(builder.check_file_id(&id(r"A\C")), Ok(()));
+    // Nothing was registered by checking: "A\C" is still free.
+    let other = builder
+        .add_child(series, RecordType::Image, Dataset::new())
+        .expect("image");
+    builder.set_file_id(other, id(r"A\C")).expect("still free");
+}
+
+#[test]
 fn an_automatic_file_id_has_eight_components_at_most() {
     // Covers: REQ-PARSE-0015
     let mut builder = builder();
