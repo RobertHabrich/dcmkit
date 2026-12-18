@@ -431,22 +431,25 @@ pub fn write_file(
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
 ) -> Result<Written, WriteError> {
-    write_file_with(file, transfer_syntax, options, None)
+    write_file_with(file, transfer_syntax, options, None, None)
 }
 
-/// [`write_file`], with the data set encoded as a transcode asks if `transcoding` says so.
+/// [`write_file`], with the data set encoded as a transcode asks if `transcoding` says so, and,
+/// with `links`, the offsets of a Media Storage Directory written as those say rather than as
+/// [`Links::resolve`] finds them: for a directory built in memory, whose records were not read.
 pub(crate) fn write_file_with(
     file: &DicomFile<'_>,
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
     transcoding: Option<Transcoding>,
+    links: Option<Links>,
 ) -> Result<Written, WriteError> {
     check_writable(file, transfer_syntax)?;
     let directory = check_directory_syntax(file, transfer_syntax)?;
-    let links = if directory {
-        Some(Links::resolve(&file.dataset)?)
-    } else {
-        None
+    let links = match links {
+        Some(links) => Some(links),
+        None if directory => Some(Links::resolve(&file.dataset)?),
+        None => None,
     };
     let meta = file_meta(file, transfer_syntax, options)?;
 

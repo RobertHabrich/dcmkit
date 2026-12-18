@@ -194,6 +194,7 @@ pub fn transcode(
         to,
         options,
         Some(Transcoding::new(from)),
+        None,
     )?)
 }
 
