@@ -36,6 +36,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   items, a rejected association with its reason, and the C-ECHO status, as text or one JSON
   object (`--format json`). The exit status is the probe's outcome, not the peer's answers: 0
   when every association was answered, 4 aborted, 5 no connection, 6 a timeout.
+- **tools:** `dcmkit listen --output-dir DIR` is a Storage SCP beside the Verification SCP
+  (#545): it accepts every Storage SOP Class of the registry in every transfer syntax of the
+  registry and writes each instance into `DIR` as `<SOP Instance UID>.dcm`, the data set byte for
+  byte, with the library's default handler. `--sop-classes AS,...` and `--transfer-syntaxes
+  TS,...` (UIDs or registry keywords) narrow what it accepts, `--on-collision
+  replace|keep|unique` says what becomes of a file that exists already; these need
+  `--output-dir`, without which `listen` is the Verification SCP alone, as before. Each C-STORE
+  is logged, `[n] C-STORE <SOP Instance UID>: <status>`, or a `stored` event in JSON.
 - **net:** `ProposedContext::batched` splits presentation contexts into associations of at most
   128, each numbered 1, 3, 5 and so on, in the order given (PS3.8 §9.3.2.2) (#549).
 - **parser:** `read_file_header_from` reads a file's File Preamble and File Meta Information,

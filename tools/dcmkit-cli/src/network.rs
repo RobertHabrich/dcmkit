@@ -179,14 +179,51 @@ pub(crate) fn status_name(status: Status) -> &'static str {
         // What an SCP answers a faulty request with (PS3.7 §C.5.21).
         Status::PROCESSING_FAILURE => "Processing failure",
         // Any other code by its class (PS3.7 Annex C).
-        other => match other.class() {
-            StatusClass::Success => "Success",
-            StatusClass::Pending => "Pending",
-            StatusClass::Cancel => "Cancel",
-            StatusClass::Warning => "Warning",
-            StatusClass::Failure => "Failure",
-            StatusClass::Unassigned => "unassigned",
-        },
+        other => class_name(other.class()),
+    }
+}
+
+/// The name of a class of statuses (PS3.7 Annex C).
+const fn class_name(class: StatusClass) -> &'static str {
+    match class {
+        StatusClass::Success => "Success",
+        StatusClass::Pending => "Pending",
+        StatusClass::Cancel => "Cancel",
+        StatusClass::Warning => "Warning",
+        StatusClass::Failure => "Failure",
+        StatusClass::Unassigned => "unassigned",
+    }
+}
+
+/// The name of a C-STORE status (PS3.4 Table B.2-1, PS3.7 §9.1.1.1.9), or as [`status_name`]
+/// names it.
+pub(crate) fn store_status_name(status: Status) -> &'static str {
+    match status.code() {
+        // PS3.4 Table B.2-1: the Storage Service Class's own codes, `x` any hexadecimal digit.
+        0xB000 => "Coercion of Data Elements",
+        0xB006 => "Elements Discarded",
+        0xB007 => "Data Set does not match SOP Class",
+        0xA700..=0xA7FF => "Refused: Out of resources",
+        0xA900..=0xA9FF => "Error: Data Set does not match SOP Class",
+        0xC000..=0xCFFF => "Error: Cannot understand",
+        // PS3.7 §9.1.1.1.9: those of C-STORE that C-ECHO does not have.
+        _ if status == Status::INVALID_SOP_INSTANCE => "Invalid SOP Instance",
+        _ if status == Status::NOT_AUTHORIZED => "Refused: Not authorized",
+        _ => status_name(status),
+    }
+}
+
+/// A C-STORE status as people read it: `Success`, or its class, its code and its name, such as
+/// `Failure A700H Refused: Out of resources`, the name left out where it is only that of the
+/// class.
+pub(crate) fn store_status_text(status: Status) -> String {
+    if status == Status::SUCCESS {
+        return "Success".to_owned();
+    }
+    let class = class_name(status.class());
+    match store_status_name(status) {
+        name if name == class => format!("{class} {status}"),
+        name => format!("{class} {status} {name}"),
     }
 }
 
@@ -338,8 +375,37 @@ mod tests {
 
     use super::{
         abort_json, abort_text, parse_ae_title, parse_port, parse_timeout, parse_uid, parse_uids,
-        rejection_json, rejection_text, status_name,
+        rejection_json, rejection_text, status_name, store_status_text,
     };
+
+    #[test]
+    fn store_statuses_are_told_by_their_names_in_table_b_2_1() {
+        let text = |code| store_status_text(Status::from_code(code));
+        assert_eq!(text(0x0000), "Success");
+        assert_eq!(text(0xA700), "Failure A700H Refused: Out of resources");
+        assert_eq!(text(0xA7FF), "Failure A7FFH Refused: Out of resources");
+        assert_eq!(
+            text(0xA901),
+            "Failure A901H Error: Data Set does not match SOP Class"
+        );
+        assert_eq!(text(0xC123), "Failure C123H Error: Cannot understand");
+        assert_eq!(text(0xB000), "Warning B000H Coercion of Data Elements");
+        assert_eq!(text(0xB006), "Warning B006H Elements Discarded");
+        assert_eq!(
+            text(0xB007),
+            "Warning B007H Data Set does not match SOP Class"
+        );
+        assert_eq!(
+            text(0x0122),
+            "Failure 0122H Refused: SOP Class not supported"
+        );
+        assert_eq!(text(0x0117), "Failure 0117H Invalid SOP Instance");
+        assert_eq!(text(0x0124), "Failure 0124H Refused: Not authorized");
+        assert_eq!(text(0x0110), "Failure 0110H Processing failure");
+        // A code no table names: its class alone.
+        assert_eq!(text(0xB123), "Warning B123H");
+        assert_eq!(text(0xA800), "Failure A800H");
+    }
 
     #[test]
     fn uids_are_named_by_value_or_registry_keyword() {
