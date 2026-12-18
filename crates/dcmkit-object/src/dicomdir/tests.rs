@@ -1,4 +1,4 @@
-use super::{Directory, DirectoryCode, Record};
+use super::{Directory, DirectoryCode, Record, RecordType};
 use crate::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit_core::{Tag, Vr};
 use dcmkit_dictionary::{tags, uids};
@@ -270,6 +270,37 @@ fn values_are_trimmed_of_their_padding() {
     let record = directory.records().next().expect("one");
     assert_eq!(record.referenced_file_id(), None, "no components");
     assert_eq!(record.record_type(), None, "absent");
+}
+
+#[test]
+fn a_record_type_reads_as_a_type_of_table_f_4_1() {
+    // Covers: REQ-OBJ-0014
+    let typed = |code: &'static [u8]| {
+        let file = one_record(vec![DataElement::bytes(
+            tags::DIRECTORY_RECORD_TYPE,
+            Vr::Cs,
+            code,
+        )]);
+        let directory = Directory::new(&file, 1000, None);
+        let record = directory.records().next().expect("one");
+        (
+            record.known_record_type(),
+            record.record_type().map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        typed(b"RT DOSE "),
+        (Some(RecordType::RtDose), Some("RT DOSE".to_owned()))
+    );
+    assert_eq!(
+        typed(b"VISIT "),
+        (None, Some("VISIT".to_owned())),
+        "retired: the text only"
+    );
+    assert_eq!(typed(b"patient "), (None, Some("patient".to_owned())));
+    assert_eq!(RecordType::RtStructureSet.to_string(), "RT STRUCTURE SET");
+    assert!(RecordType::Patient.may_be_under(None));
+    assert!(!RecordType::Image.may_be_under(Some(RecordType::Study)));
 }
 
 #[test]

@@ -214,6 +214,9 @@ pub(crate) struct Output {
     /// `dcmkit-dictionary`'s `value_types.rs`, from PS3.3 Table C.17.3-7 (see
     /// [`crate::value_type`]), which this reads as it has PS3.3 parsed.
     pub value_types: String,
+    /// `dcmkit-object`'s `record_types.rs`, from PS3.3 Table F.4-1 (see [`crate::record_type`]),
+    /// which this reads as it has PS3.3 parsed.
+    pub record_types: String,
     /// One line for the codegen summary.
     pub summary: String,
 }
@@ -228,6 +231,7 @@ pub(crate) fn render(
     let doc03 = parse(&part03, edition_dir, "part03.xml", edition)?;
     let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
     let value_types = crate::value_type::render(&doc03, edition)?;
+    let record_types = crate::record_type::render(&doc03, edition)?;
     let Built {
         mut generator,
         sop_classes,
@@ -258,6 +262,7 @@ pub(crate) fn render(
         tables,
         report,
         value_types,
+        record_types,
         summary,
     })
 }
@@ -309,6 +314,8 @@ pub(crate) struct Records {
     pub sop_classes: Vec<Record>,
     /// The Value Types of Table C.17.3-7 (see [`crate::value_type`]).
     pub value_types: Vec<Record>,
+    /// The Directory Record Types of Table F.4-1 (see [`crate::record_type`]).
+    pub record_types: Vec<Record>,
 }
 
 /// Reads PS3.3 and PS3.4 of `edition_dir` as [`render`] does, and returns what `standard diff`
@@ -327,6 +334,7 @@ pub(crate) fn records(
     let doc03 = parse(&part03, edition_dir, "part03.xml", edition)?;
     let doc04 = parse(&part04, edition_dir, "part04.xml", edition)?;
     let value_types = crate::value_type::records(&doc03)?;
+    let record_types = crate::record_type::records(&doc03)?;
     let built = build(&doc03, &doc04, dict)?;
     let generator = &built.generator;
     Ok(Records {
@@ -334,6 +342,7 @@ pub(crate) fn records(
         attributes: generator.attribute_records(names),
         sop_classes: sop_class_records(&built, uid_names),
         value_types,
+        record_types,
     })
 }
 

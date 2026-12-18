@@ -10,6 +10,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
 ## [Unreleased]
 
+### Added
+- **object:** `dicomdir::RecordType` lists the Directory Record Types of PS3.3 Table F.4-1 and
+  which types each one may hold, generated from the standard. `Record::known_record_type` reads a
+  record's type as one of them (#546).
+
 ## [0.4.0] - 2026-12-17
 
 Network foundation. DICOM standard edition: 2026e.

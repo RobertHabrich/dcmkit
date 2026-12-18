@@ -25,6 +25,9 @@
 //! And `crates/dcmkit-dictionary/src/generated/value_types.rs`, the Value Types of SR Content
 //! Items, from PS3.3 Table C.17.3-7 (`part03.xml`; see [`crate::value_type`]).
 //!
+//! And `crates/dcmkit-object/src/generated/record_types.rs`, the Directory Record Types of a
+//! DICOMDIR, from PS3.3 Table F.4-1 (`part03.xml`; see [`crate::record_type`]).
+//!
 //! And `crates/dcmkit-dictionary/src/generated/context_groups.rs`, with `UNPARSED.md` beside it,
 //! from the context groups of PS3.16 the library uses (`part16.xml`; see [`crate::cid`]).
 //!
@@ -150,6 +153,14 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
                 .join("generated")
                 .join("gb18030_tables.rs"),
             gb18030_tables,
+        ),
+        (
+            root.join("crates")
+                .join("dcmkit-object")
+                .join("src")
+                .join("generated")
+                .join("record_types.rs"),
+            iod.record_types,
         ),
         (iod_dir.join("iod_tables.rs"), iod.tables),
         (iod_dir.join("UNPARSED.md"), iod.report),
