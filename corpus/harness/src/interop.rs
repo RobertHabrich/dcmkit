@@ -3,7 +3,8 @@
 //! Every file the round trip and the transcoding trips write is kept, and so are files written as
 //! `dcmkit conv` writes them, for a sample of the files that transcode: to Deflated Explicit VR
 //! Little Endian at every deflate level, and with undefined sequence and item lengths to each
-//! uncompressed transfer syntax. The outputs are stored by content hash, each with every origin
+//! uncompressed transfer syntax; and the DICOMDIR of each source's File-set (`fileset`), which
+//! has no one original. The outputs are stored by content hash, each with every origin
 //! that wrote it, so that identical outputs are read once and reported with all their origins.
 //!
 //! At the end of the run DCMTK and pydicom read every output: DCMTK's `dcmftest` must recognize it
@@ -104,6 +105,17 @@ impl Outputs {
             written: 0,
             errors: Vec::new(),
         })
+    }
+
+    /// Keeps `bytes`, written from several corpus files at once as `what` says, `id` naming them
+    /// (a source's File-set): no one original to compare a rejection with.
+    pub fn keep_written(&mut self, id: &str, what: String, bytes: &[u8]) {
+        let origin = Origin {
+            id: id.to_owned(),
+            sha256: String::new(),
+            what,
+        };
+        self.keep(origin, bytes);
     }
 
     /// Keeps `bytes`, written by `origin`.
@@ -525,6 +537,8 @@ pub fn read_all(
         .filter(|(_, judgement)| !judgement.rejected.is_empty())
         .flat_map(|(hash, _)| outputs.files[*hash].origins.iter())
         .map(|origin| origin.sha256.clone())
+        // An output written from several files, a DICOMDIR, has no one original.
+        .filter(|sha256| !sha256.is_empty())
         .collect();
     shas.sort();
     shas.dedup();

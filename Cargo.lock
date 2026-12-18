@@ -175,6 +175,7 @@ dependencies = [
  "dcmkit-dictionary",
  "dcmkit-edit-oracle",
  "dcmkit-encoding",
+ "dcmkit-fileset",
  "dcmkit-object",
  "dcmkit-parser",
  "dcmkit-validate",

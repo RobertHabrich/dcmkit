@@ -72,6 +72,7 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.validate` | absent — known-good for validation: no finding of severity warning or error, or a file the recovering read refuses; `["V0101", "V0402"]` — known-bad: the rules its findings of those severities are under, sorted, each once (see [Validation categories](#validation-categories)) |
 | `expect.validate_false` | absent — no false finding; `{ rules = ["V0001"], issue = N, why = "…" }` — rules whose findings of those severities on the file are false, a fault of the validator the issue tracks; expected beside `expect.validate`'s |
 | `expect.deid` | absent — the de-identification takes the file, except that a local file known not to read is then not de-identified at all (see [A local collection](#a-local-collection)); `{ refused = "Directory", why = "…", issue = N }` — both runs refuse it with this `DeidError` variant (`Directory`, `Unreadable`, `Unrepresented`, `Edit(Read)`, `Edit`, `Mapping`, `Deferred`, `NotASequence`, `Set`), for the reason given; `issue` where the refusal is a fault of the library being tracked (see [De-identification](#de-identification)) |
+| `expect.fileset` | public corpus only: absent — the file is filed in its source's File-set, or taken out as the same instance as a file before it; `{ refused = "MissingKey", why = "…" }` — the File-set builder refuses it with this `InstanceError` variant (`NoFileMeta`, `NoRecordType`, `MissingKey`, `Unread`, `Conflict`, `Directory`, `Read`), for the reason given, which describes the file's structure, never its values; only on a file that parses as a Part-10 file (see [File-sets](#file-sets)) |
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
 fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
@@ -79,7 +80,8 @@ has no `roundtrip` expectation, since there is no Part-10 header to reproduce; a
 `expect.validate` list, and an `expect.validate_false.rules` one, is not empty, is sorted, names
 each rule once, and names rules of `dcmkit_validate::Rule` only; the two share no rule; and
 `expect.validate_false` references its issue and says why; an `expect.deid` names a refusal
-of that list and says why. A raw file must
+of that list and says why, and so does an `expect.fileset`, on a file that parses as a Part-10
+file. A raw file must
 also be rejected by strict `read_file`, and, when it parses, read as a bare data set. A skip is checked
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
 with `"parity"` or `"exact"`, or, for `dcm2json`, removed.
@@ -104,7 +106,7 @@ good file's Pixel Data must read as fragments.
 
 `--only parse,json` runs only the named checks, in both modes, for example to repeat the one a
 fault was found by. The checks are `parse` (the parse expectation, the transfer syntax, the
-fragments), `recover` (recovering reads of damaged copies), `edit`, `deid`, `json` (the DICOM
+fragments), `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `json` (the DICOM
 JSON Model trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump
 --raw`, and with `--parity` the listing against `dcmdump`), `dcm2json` (with `--parity`) and
 `dciodvfy` (with `--dciodvfy`). A run
@@ -437,6 +439,35 @@ does not decode and of partial binary values as `UN` with their value field as `
 (PS3.18 §F.2.2): it must decode, give each of them back under its tag with the same bytes and
 the other elements as above, and encode to the same text again, whatever `expect.json` says.
 
+## File-sets
+
+The files of each source are also gathered into one File-set (`dcmkit_fileset::FileSetBuilder`,
+REQ-PARSE-0015), and its DICOMDIR written: the exit criterion of roadmap 0.5 for DICOMDIR
+writing, on real instances rather than made-up ones.
+
+- **Members:** the source's files that parse as Part-10 files (`expect.parse = "ok"`, not
+  `read = "raw"`), in manifest order. Each is linked, else copied, into
+  `target/corpus-fileset/<source>/` under the File ID `F0000001`, `F0000002` and so on, and added
+  with `add_path`, which reads up to the Pixel Data; the folder is removed afterwards.
+- **One instance once:** a file whose Media Storage SOP Instance UID (0002,0003) is that of a
+  member before it in manifest order is taken out before building, and counted: the corpus holds
+  some instances in several encodings, and a File-set references an instance once. Which file
+  stays depends on the manifest's order only.
+- **Refusals:** a member the builder refuses passes only if its entry states it, `expect.fileset
+  = { refused = "<InstanceError variant>", why = "…" }`. In the public corpus they are files
+  without a key a record requires as Type 1 (Patient ID, Study Date, Study ID most often), files
+  whose File Meta Information lacks the UIDs a record references the file by, and instances of a
+  SOP Class no Directory Record Type references (retired and private SOP Classes, DICOMDIRs). A
+  refusal by another variant, an unlisted one, a listed file that is filed, and a listed file
+  taken out as a duplicate each fail, so the manifest stays current; `--report` prints a
+  `FILESET` line per member instead.
+- **The DICOMDIR:** written for each source with a filed member, under a File-set UID fixed per
+  source so that each run writes the same bytes, and read back by the directory model
+  (`dcmkit_object::dicomdir::Directory`), which must report no diagnostic. Under `--interop` it
+  joins the outputs that DCMTK and pydicom read ([Interoperability](#interoperability)).
+- **A selection** (`FILTER`) builds the File-set of each source it selects a file of whole, so
+  that duplicates do not depend on it, and checks the selected files and the DICOMDIR.
+
 ## Interoperability
 
 With `--interop`, other toolkits read the files this library writes (#43): independent evidence
@@ -448,7 +479,9 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   SHA-256 starts with `0` (about one in sixteen, the same on every run): to Deflated Explicit VR
   Little Endian at each deflate level 0–9, and to each uncompressed syntax with undefined sequence
   and item lengths. These go through the library calls `dcmkit conv` makes (`transcode` with
-  `WriteOptions::new()`), not the binary.
+  `WriteOptions::new()`), not the binary. And the DICOMDIR of each source's File-set
+  ([File-sets](#file-sets)), written from many files and so without one original: a rejection
+  of it is never inherited.
 - **Where:** `target/interop/` under the workspace, or `$INTEROP_DIR`; about 1 GB for the whole
   corpus. Outputs are stored by SHA-256 (`<sha256>.dcm`), each with every entry and trip that
   wrote it, so identical outputs are read once and reported with all their origins. A run first

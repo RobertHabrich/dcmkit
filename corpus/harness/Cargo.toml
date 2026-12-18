@@ -18,6 +18,8 @@ dcmkit-deid = { path = "../../crates/dcmkit-deid", version = "0.0.0" }
 dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
 dcmkit-edit-oracle = { path = "../../crates/dcmkit-edit-oracle", version = "0.0.0" }
 dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
+# The File-sets of the corpus files (`fileset`).
+dcmkit-fileset = { path = "../../crates/dcmkit-fileset", version = "0.0.0" }
 dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
 dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
 dcmkit-validate = { path = "../../crates/dcmkit-validate", version = "0.0.0" }
