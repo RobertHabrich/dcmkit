@@ -84,6 +84,8 @@ The rest of this guide takes those steps one at a time:
   `dcmkit listen`, C-ECHO as SCU and SCP, their output and exit statuses.
 - [Probing a peer from the command line](probe-command.md): `dcmkit probe`, which presentation
   contexts and negotiation items a peer accepts, its report and exit status.
+- [Storing from the command line](store-command.md): `dcmkit store` and the Storage SCP of
+  `dcmkit listen`, C-STORE as SCU and SCP, their output and exit statuses.
 - [Error handling](errors.md): the error types, their offsets and stable codes.
 
 The API documentation (`cargo doc --open`) has the details of every item; this guide shows how
@@ -101,7 +103,9 @@ line](validate-command.md)); `dcmkit echo` checks that a DICOM application entit
 C-ECHO, and `dcmkit listen` answers C-ECHO requests ([Checking a connection from the command
 line](echo-listen-commands.md)); `dcmkit probe` tells which presentation contexts and negotiation
 items a DICOM application entity accepts ([Probing a peer from the command
-line](probe-command.md)). `dcmkit help` lists them, and `dcmkit help <command>` gives the
+line](probe-command.md)); `dcmkit store` sends files to one by C-STORE, and `dcmkit listen
+--output-dir` stores what it receives ([Storing from the command line](store-command.md)).
+`dcmkit help` lists them, and `dcmkit help <command>` gives the
 options of one.
 
 ```text

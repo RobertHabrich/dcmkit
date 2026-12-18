@@ -146,4 +146,5 @@ the process only about 5 seconds before Windows ends it, so associations still o
 get their 10 seconds. It exits with 1 when it cannot
 listen on the address, or cannot handle the signals, and with 2 for a usage error.
 
-Storing what peers send, the Storage SCP, is not part of `listen` yet.
+With `--output-dir`, `listen` is a Storage SCP too, and writes what peers send into a directory:
+see [Storing from the command line](store-command.md).
