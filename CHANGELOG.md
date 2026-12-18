@@ -24,6 +24,18 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (U(=) in PS3.7 §9.1.5.1), as none of the frame's refusals do (#538).
 
 ### Added
+- **tools:** `dcmkit probe <host> <port>` tells what a DICOM application entity accepts (#549). It
+  proposes the presentation contexts `--context AS[:TS,...]`, `--storage` and `--contexts-file`
+  give, by UID or registry keyword (`--each-transfer-syntax` one per transfer syntax), the
+  Verification SOP Class first for a C-ECHO unless `--no-echo`, and the negotiation items
+  `--max-pdu`, `--role`, `--async`, `--extended`, `--common-extended` and a user identity
+  (`--user` with `--passcode-file`, `--jwt-file`, `--saml-file`, `--kerberos-file`, secrets from
+  files only and never printed, `--positive-response`). More than 128 contexts go to several
+  associations, one report. It reports each context accepted with its transfer syntax or rejected
+  with its reason, the peer's implementation, maximum PDU length and answers to the negotiation
+  items, a rejected association with its reason, and the C-ECHO status, as text or one JSON
+  object (`--format json`). The exit status is the probe's outcome, not the peer's answers: 0
+  when every association was answered, 4 aborted, 5 no connection, 6 a timeout.
 - **net:** `ProposedContext::batched` splits presentation contexts into associations of at most
   128, each numbered 1, 3, 5 and so on, in the order given (PS3.8 §9.3.2.2) (#549).
 - **parser:** `read_file_header_from` reads a file's File Preamble and File Meta Information,

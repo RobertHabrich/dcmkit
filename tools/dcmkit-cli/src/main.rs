@@ -4,8 +4,9 @@
 //! DICOM file, see [`dump`]), `conv` (convert a DICOM file to another uncompressed transfer
 //! syntax, or write one from the DICOM JSON Model, see [`conv`]), `validate` (validate DICOM
 //! files against the IOD of their SOP Class, see [`validate`]), `echo` (verify that a peer
-//! answers a C-ECHO, see [`echo`]) or `listen` (answer C-ECHO requests as a Verification SCP,
-//! see [`listen`]). `dcmkit help <command>` is `dcmkit <command> --help`.
+//! answers a C-ECHO, see [`echo`]), `listen` (answer C-ECHO requests as a Verification SCP,
+//! see [`listen`]) or `probe` (tell what a peer accepts, see [`probe`]). `dcmkit help
+//! <command>` is `dcmkit <command> --help`.
 //!
 //! Exit status: that of the command; 0 for `--help` and `help`; 2 for a usage error, such as no
 //! command or an unknown one.
@@ -21,6 +22,7 @@ mod json;
 mod listen;
 mod network;
 mod out;
+mod probe;
 mod validate;
 
 const USAGE: &str = "usage: dcmkit <command> [<args>]
@@ -33,6 +35,8 @@ Commands:
   echo          verify that a DICOM application entity answers: an association and a
                 C-ECHO
   listen        answer C-ECHO requests as a Verification SCP, until stopped
+  probe         tell what a DICOM application entity accepts: presentation contexts,
+                negotiation items, and a C-ECHO
   help [<command>]
                 print this help, or that of a command
 
@@ -49,6 +53,7 @@ fn command(name: &str) -> Option<Command> {
         "validate" => Some(validate::main),
         "echo" => Some(echo::main),
         "listen" => Some(listen::main),
+        "probe" => Some(probe::main),
         _ => None,
     }
 }
