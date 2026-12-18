@@ -9,4 +9,5 @@
 - [Validation](validation.md)
 - [Validating from the command line](validate-command.md)
 - [Checking a connection from the command line](echo-listen-commands.md)
+- [Probing a peer from the command line](probe-command.md)
 - [Error handling](errors.md)
