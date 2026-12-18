@@ -11,6 +11,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
 ## [Unreleased]
 
 ### Added
+- **parser:** `dicomdir::DirectoryBuilder` writes a DICOMDIR from a tree of directory records.
+  `add_root` and `add_child` add a record of a `RecordType` with its keys, and refuse a type that
+  PS3.3 Table F.4-1 does not allow there. `set_file_id` gives a record the File ID of the file it
+  references; `assign_file_id` chooses one that mirrors the tree, such as
+  `P0000001\S0000001\E0000001\I0000001`. `write` writes the file in Explicit VR Little Endian,
+  with the four record offsets, Record In-use Flag, File-set Consistency Flag and File-set ID
+  filled in, and the File-set UID as the SOP Instance UID. The new `FileId` holds a valid File ID
+  (PS3.10 §8.2, §8.5, §8.6), or gives a `FileIdError` saying why not. The builder refuses a File ID
+  that is already used, or that clashes with the folder of another, with `DirectoryError` (#546).
 - **object:** `dicomdir::RecordType` lists the Directory Record Types of PS3.3 Table F.4-1 and
   which types each one may hold, generated from the standard. `Record::known_record_type` reads a
   record's type as one of them (#546).

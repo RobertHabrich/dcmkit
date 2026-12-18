@@ -78,7 +78,7 @@
 //! A.5).
 
 mod diagnostic;
-mod dicomdir;
+pub mod dicomdir;
 mod edit;
 mod error;
 mod implementation;
