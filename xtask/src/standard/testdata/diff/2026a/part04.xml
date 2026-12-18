@@ -29,4 +29,84 @@
 <thead><tr><th>SOP Class Name</th><th>SOP Class UID</th><th>IOD Specification (defined in PS3.3)</th></tr></thead>
 <tbody/>
 </table>
+<section label="C.6.1.1.2" xml:id="sect_C.6.1.1.2">
+<title>Level</title>
+<table label="C.6-2a" xml:id="table_C.6-2a">
+<caption>Keys</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Usage</th></tr></thead>
+<tbody>
+<tr><td colspan="3"><emphasis>Include <xref linkend="table_C.6-2b"/></emphasis></td></tr>
+<tr><td>Equivalent Code Sequence</td><td>(0008,0121)</td><td>O</td></tr>
+<tr><td colspan="3"><emphasis>&gt;Include <xref linkend="table_C.6-2b"/></emphasis></td></tr>
+</tbody>
+</table>
+<table label="C.6-2b" xml:id="table_C.6-2b">
+<caption>Keys</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Usage</th></tr></thead>
+<tbody>
+<tr><td>Code Value</td><td>(0008,0100)</td><td>OC - May be present only if short.</td></tr>
+<tr><td>Code Meaning</td><td>(0008,0104)</td><td>O</td></tr>
+</tbody>
+</table>
+<table label="C.6-1" xml:id="table_C.6-1">
+<caption>Keys</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th></tr></thead>
+<tbody>
+<tr><td>Patient's Name</td><td>(0010,0010)</td><td>R</td></tr>
+<tr><td>Patient ID</td><td>(0010,0020)</td><td>U</td></tr>
+<tr><td>All other Attributes at Patient Level</td><td/><td>O</td></tr>
+</tbody>
+</table>
+</section>
+<section label="C.6.1.1.3" xml:id="sect_C.6.1.1.3">
+<title>Level</title>
+<table label="C.6-2" xml:id="table_C.6-2">
+<caption>Keys</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th></tr></thead>
+<tbody>
+<tr><td>Study Instance UID</td><td>(0020,000D)</td><td>U</td></tr>
+<tr><td>Procedure Code Sequence</td><td>(0008,1032)</td><td>O</td></tr>
+<tr><td colspan="3"><emphasis>&gt;Include <xref linkend="table_C.6-2a"/></emphasis></td></tr>
+</tbody>
+</table>
+</section>
+<section label="C.6.1.1.4" xml:id="sect_C.6.1.1.4">
+<title>Level</title>
+<table label="C.6-3" xml:id="table_C.6-3">
+<caption>Keys</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th></tr></thead>
+<tbody>
+<tr><td>Series Instance UID</td><td>(0020,000E)</td><td>U</td></tr>
+</tbody>
+</table>
+</section>
+<section label="C.6.1.1.5" xml:id="sect_C.6.1.1.5">
+<title>Level</title>
+<table label="C.6-4" xml:id="table_C.6-4">
+<caption>Keys</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th></tr></thead>
+<tbody>
+<tr><td>SOP Instance UID</td><td>(0008,0018)</td><td>U</td></tr>
+</tbody>
+</table>
+</section>
+<section label="C.6.2.1.2" xml:id="sect_C.6.2.1.2">
+<title>Level</title>
+<table label="C.6-5" xml:id="table_C.6-5">
+<caption>Keys</caption>
+<thead><tr><th>Attribute Name</th><th>Tag</th><th>Type</th></tr></thead>
+<tbody>
+<tr><td>Accession Number</td><td>(0008,0050)</td><td>R</td></tr>
+<tr><td>Study Instance UID</td><td>(0020,000D)</td><td>U</td></tr>
+</tbody>
+</table>
+</section>
+<section label="C.6.2.1.3" xml:id="sect_C.6.2.1.3">
+<title>Level</title>
+<para>The same as <xref linkend="sect_C.6.1.1.4"/>.</para>
+</section>
+<section label="C.6.2.1.4" xml:id="sect_C.6.2.1.4">
+<title>Level</title>
+<para>The same as <xref linkend="sect_C.6.1.1.5"/>.</para>
+</section>
 </book>

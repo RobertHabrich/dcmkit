@@ -18,6 +18,9 @@
 //! And `crates/dcmkit-iod/src/generated/iod_tables.rs`, with `UNPARSED.md` beside it, from PS3.3
 //! and PS3.4 (`part03.xml`, `part04.xml`; see [`crate::iod`]).
 //!
+//! And `crates/dcmkit-iod/src/generated/query_tables.rs`, the keys of the Query/Retrieve
+//! Information Models, from PS3.4 Tables C.6-1 to C.6-5 (`part04.xml`; see [`crate::query_keys`]).
+//!
 //! And `crates/dcmkit-deid/src/generated/profile_tables.rs`, `content_rules.rs` and
 //! `safe_private.rs`, with `UNPARSED.md` beside them, from PS3.15 Tables E.1-1, E.3.4-1 and
 //! E.3.10-1 (`part15.xml`; see [`crate::deid`]).
@@ -164,6 +167,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         ),
         (iod_dir.join("iod_tables.rs"), iod.tables),
         (iod_dir.join("UNPARSED.md"), iod.report),
+        (iod_dir.join("query_tables.rs"), iod.query_tables),
         (generated_dir.join("value_types.rs"), iod.value_types),
         (generated_dir.join("context_groups.rs"), cid.tables),
         (generated_dir.join("UNPARSED.md"), cid.report),

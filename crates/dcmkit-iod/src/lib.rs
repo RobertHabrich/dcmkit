@@ -2,7 +2,8 @@
 //! (PS3.3 Annex A), each module's and macro's attributes with their type and nesting (PS3.3
 //! Annex C, Section 10, Annex F), the IOD each storage SOP Class stores (PS3.4 Table B.5-1,
 //! with Tables GG.3-1 and I.4-1), and the SOP Class that replaces each retired one of PS3.4
-//! Table B.6-1 ([`replacement_sop_class`]).
+//! Table B.6-1 ([`replacement_sop_class`]); and, in [`query`], the levels of the Query/Retrieve
+//! Information Models and the keys of each level (PS3.4 §C.6).
 //!
 //! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
 //! `dcmkit::iod`. These are the tables a validator checks a data set against; checking is not
@@ -88,6 +89,7 @@
 //! ```
 
 mod generated;
+pub mod query;
 
 use std::fmt;
 

@@ -301,6 +301,10 @@ fn read_edition(dir: &Path, side: Side) -> Result<Edition, DiffError> {
                 "PS3.3 Directory Record Types (Table F.4-1)",
                 iod.record_types,
             ),
+            section(
+                "PS3.4 Query/Retrieve keys (Tables C.6-1 to C.6-5)",
+                iod.query_keys,
+            ),
             section(&format!("PS3.16 context groups ({})", cids.join(", ")), cid),
             section(
                 "PS3.15 Table E.1-1, the attributes of the de-identification profile",
