@@ -117,6 +117,140 @@ impl Status {
     }
 }
 
+/// The DIMSE-C service a [`Status`] answers: the same code means different things to different
+/// services, so [`Status::name`] needs to know it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DimseService {
+    /// C-ECHO (PS3.7 §9.1.5), which has the statuses of PS3.7 Annex C only.
+    Echo,
+    /// C-STORE (PS3.7 §9.1.1, PS3.4 Table B.2-1).
+    Store,
+    /// C-FIND (PS3.4 Table C.4-1).
+    Find,
+    /// C-MOVE (PS3.4 Table C.4-2).
+    Move,
+    /// C-GET (PS3.4 Table C.4-3).
+    Get,
+}
+
+impl StatusClass {
+    /// The name of the class (PS3.7 Annex C).
+    ///
+    /// ```
+    /// use dcmkit_net::dimse::StatusClass;
+    ///
+    /// assert_eq!(StatusClass::Warning.name(), "Warning");
+    /// ```
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Success => "Success",
+            Self::Pending => "Pending",
+            Self::Cancel => "Cancel",
+            Self::Warning => "Warning",
+            Self::Failure => "Failure",
+            Self::Unassigned => "unassigned",
+        }
+    }
+}
+
+impl Status {
+    /// The name of the status for `service`: its own name where the service names the code
+    /// (PS3.7 §9.1.1.1.9, §9.1.5.1.4, PS3.4 Table B.2-1, Table C.4-1, Table C.4-2, Table C.4-3),
+    /// else the name PS3.7 Annex C gives it, else that of its [`class`](Self::class).
+    ///
+    /// The names are short forms of the wording of the tables, such as `Matching is complete` for
+    /// `Matching is complete - No final Identifier is supplied`.
+    ///
+    /// ```
+    /// use dcmkit_net::dimse::{DimseService, Status};
+    ///
+    /// let status = Status::from_code(0xA701);
+    /// assert_eq!(
+    ///     status.name(DimseService::Move),
+    ///     "Refused: Out of resources - Unable to calculate number of matches"
+    /// );
+    /// assert_eq!(status.name(DimseService::Store), "Refused: Out of resources");
+    /// assert_eq!(Status::from_code(0xC123).name(DimseService::Echo), "Failure");
+    /// ```
+    #[must_use]
+    pub const fn name(self, service: DimseService) -> &'static str {
+        let specific = match service {
+            DimseService::Echo => None,
+            DimseService::Store => store_name(self),
+            DimseService::Find => find_name(self),
+            DimseService::Move => move_or_get_name(self, true),
+            DimseService::Get => move_or_get_name(self, false),
+        };
+        match specific {
+            Some(name) => name,
+            None => general_name(self),
+        }
+    }
+}
+
+/// The names of PS3.7 Annex C and §9.1.5.1.4 (C-ECHO), or the class's.
+const fn general_name(status: Status) -> &'static str {
+    match status {
+        Status::SUCCESS => "Success",
+        Status::SOP_CLASS_NOT_SUPPORTED => "Refused: SOP Class not supported",
+        Status::DUPLICATE_INVOCATION => "Duplicate invocation",
+        Status::MISTYPED_ARGUMENT => "Mistyped argument",
+        Status::UNRECOGNIZED_OPERATION => "Unrecognized operation",
+        // What an SCP answers a faulty request with (PS3.7 §C.5.21).
+        Status::PROCESSING_FAILURE => "Processing failure",
+        other => other.class().name(),
+    }
+}
+
+/// PS3.4 Table B.2-1, with `x` any hexadecimal digit, and PS3.7 §9.1.1.1.9.
+const fn store_name(status: Status) -> Option<&'static str> {
+    Some(match status.code() {
+        0xB000 => "Coercion of Data Elements",
+        0xB006 => "Elements Discarded",
+        0xB007 => "Data Set does not match SOP Class",
+        0xA700..=0xA7FF => "Refused: Out of resources",
+        0xA900..=0xA9FF => "Error: Data Set does not match SOP Class",
+        0xC000..=0xCFFF => "Error: Cannot understand",
+        _ => match status {
+            Status::INVALID_SOP_INSTANCE => "Invalid SOP Instance",
+            Status::NOT_AUTHORIZED => "Refused: Not authorized",
+            _ => return None,
+        },
+    })
+}
+
+/// PS3.4 Table C.4-1.
+const fn find_name(status: Status) -> Option<&'static str> {
+    Some(match status.code() {
+        0xA700 => "Refused: Out of resources",
+        0xA900 => "Error: Data Set does not match SOP Class",
+        0xC000..=0xCFFF => "Failed: Unable to process",
+        0xFE00 => "Matching terminated due to Cancel request",
+        0x0000 => "Matching is complete",
+        0xFF00 => "Matches are continuing",
+        0xFF01 => "Matches are continuing, some Optional Keys not supported",
+        _ => return None,
+    })
+}
+
+/// PS3.4 Table C.4-2 (C-MOVE) and Table C.4-3 (C-GET), which differ in A801 only.
+const fn move_or_get_name(status: Status, is_move: bool) -> Option<&'static str> {
+    Some(match status.code() {
+        0xA701 => "Refused: Out of resources - Unable to calculate number of matches",
+        0xA702 => "Refused: Out of resources - Unable to perform sub-operations",
+        0xA801 if is_move => "Refused: Move Destination unknown",
+        0xA900 => "Error: Data Set does not match SOP Class",
+        0xC000..=0xCFFF => "Failed: Unable to process",
+        0xFE00 => "Sub-operations terminated due to Cancel Indication",
+        0xB000 => "Sub-operations Complete - Some or all yielding Warning and/or some Failure",
+        0x0000 => "Sub-operations Complete - All yielding Success",
+        0xFF00 => "Sub-operations are continuing",
+        _ => return None,
+    })
+}
+
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:04X}H", self.0)
@@ -292,4 +426,108 @@ pub enum ErrorCommentError {
         /// Where it occurs, a byte position in the text given.
         offset: usize,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DimseService, Status, StatusClass};
+
+    fn name(service: DimseService, code: u16) -> &'static str {
+        Status::from_code(code).name(service)
+    }
+
+    #[test]
+    fn echo_and_general_names() {
+        let echo = |code| name(DimseService::Echo, code);
+        assert_eq!(echo(0x0000), "Success");
+        assert_eq!(echo(0x0122), "Refused: SOP Class not supported");
+        assert_eq!(echo(0x0210), "Duplicate invocation");
+        assert_eq!(echo(0x0212), "Mistyped argument");
+        assert_eq!(echo(0x0211), "Unrecognized operation");
+        assert_eq!(echo(0x0110), "Processing failure");
+        assert_eq!(echo(0xC123), "Failure");
+        assert_eq!(echo(0xB000), "Warning");
+        assert_eq!(echo(0xFF00), "Pending");
+        assert_eq!(echo(0xFE00), "Cancel");
+        assert_eq!(echo(0x0300), "unassigned");
+    }
+
+    #[test]
+    fn store_names_fall_back_to_the_general_ones() {
+        let store = |code| name(DimseService::Store, code);
+        assert_eq!(store(0xB000), "Coercion of Data Elements");
+        assert_eq!(store(0xB006), "Elements Discarded");
+        assert_eq!(store(0xB007), "Data Set does not match SOP Class");
+        assert_eq!(store(0xA7FF), "Refused: Out of resources");
+        assert_eq!(store(0xA9FF), "Error: Data Set does not match SOP Class");
+        assert_eq!(store(0xC000), "Error: Cannot understand");
+        assert_eq!(store(0x0117), "Invalid SOP Instance");
+        assert_eq!(store(0x0124), "Refused: Not authorized");
+        assert_eq!(store(0x0122), "Refused: SOP Class not supported");
+        assert_eq!(store(0xB001), "Warning");
+    }
+
+    #[test]
+    fn find_names() {
+        let find = |code| name(DimseService::Find, code);
+        assert_eq!(find(0xA700), "Refused: Out of resources");
+        assert_eq!(find(0xA900), "Error: Data Set does not match SOP Class");
+        assert_eq!(find(0xCFFF), "Failed: Unable to process");
+        assert_eq!(find(0xFE00), "Matching terminated due to Cancel request");
+        assert_eq!(find(0x0000), "Matching is complete");
+        assert_eq!(find(0xFF00), "Matches are continuing");
+        assert_eq!(
+            find(0xFF01),
+            "Matches are continuing, some Optional Keys not supported"
+        );
+        // Not in Table C.4-1: the class.
+        assert_eq!(find(0xA701), "Failure");
+    }
+
+    #[test]
+    fn move_and_get_names_differ_in_a801() {
+        for service in [DimseService::Move, DimseService::Get] {
+            assert_eq!(
+                name(service, 0xA701),
+                "Refused: Out of resources - Unable to calculate number of matches"
+            );
+            assert_eq!(
+                name(service, 0xA702),
+                "Refused: Out of resources - Unable to perform sub-operations"
+            );
+            assert_eq!(
+                name(service, 0xA900),
+                "Error: Data Set does not match SOP Class"
+            );
+            assert_eq!(name(service, 0xC001), "Failed: Unable to process");
+            assert_eq!(
+                name(service, 0xFE00),
+                "Sub-operations terminated due to Cancel Indication"
+            );
+            assert_eq!(
+                name(service, 0xB000),
+                "Sub-operations Complete - Some or all yielding Warning and/or some Failure"
+            );
+            assert_eq!(
+                name(service, 0x0000),
+                "Sub-operations Complete - All yielding Success"
+            );
+            assert_eq!(name(service, 0xFF00), "Sub-operations are continuing");
+        }
+        assert_eq!(
+            name(DimseService::Move, 0xA801),
+            "Refused: Move Destination unknown"
+        );
+        assert_eq!(name(DimseService::Get, 0xA801), "Failure");
+    }
+
+    #[test]
+    fn class_names() {
+        assert_eq!(StatusClass::Success.name(), "Success");
+        assert_eq!(StatusClass::Pending.name(), "Pending");
+        assert_eq!(StatusClass::Cancel.name(), "Cancel");
+        assert_eq!(StatusClass::Warning.name(), "Warning");
+        assert_eq!(StatusClass::Failure.name(), "Failure");
+        assert_eq!(StatusClass::Unassigned.name(), "unassigned");
+    }
 }
