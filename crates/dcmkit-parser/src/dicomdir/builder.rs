@@ -572,13 +572,20 @@ impl<'a> DirectoryBuilder<'a> {
         }
     }
 
-    /// Makes record `index` reference `file_id`, unique in the File-set and clashing with no
-    /// folder.
-    fn register(&mut self, index: usize, file_id: FileId) -> Result<(), DirectoryError> {
+    /// Checks that a record could be made to reference `file_id`
+    /// ([`set_file_id`](Self::set_file_id)) without changing anything: that no record references
+    /// it already, and that it names no folder of another File ID, nor another one a folder of it.
+    /// What checks a record's File ID before the record is added.
+    ///
+    /// # Errors
+    /// - [`DirectoryError::FileIdTaken`] if a record references `file_id`.
+    /// - [`DirectoryError::FileIdClash`] if `file_id` names a folder of another File ID, or another
+    ///   names a folder of it.
+    pub fn check_file_id(&self, file_id: &FileId) -> Result<(), DirectoryError> {
         let parts = file_id.parts();
         if let Some(&holder) = self.files.get(parts) {
             return Err(DirectoryError::FileIdTaken {
-                file_id,
+                file_id: file_id.clone(),
                 record: RecordId(holder),
             });
         }
@@ -597,10 +604,18 @@ impl<'a> DirectoryBuilder<'a> {
         };
         if let Some(other) = clash {
             return Err(DirectoryError::FileIdClash {
-                file_id,
+                file_id: file_id.clone(),
                 other: FileId::from_valid(other),
             });
         }
+        Ok(())
+    }
+
+    /// Makes record `index` reference `file_id`, unique in the File-set and clashing with no
+    /// folder.
+    fn register(&mut self, index: usize, file_id: FileId) -> Result<(), DirectoryError> {
+        self.check_file_id(&file_id)?;
+        let parts = file_id.parts();
         for folder in (1..parts.len()).filter_map(|n| parts.get(..n)) {
             *self.folders.entry(folder.to_vec()).or_default() += 1;
         }

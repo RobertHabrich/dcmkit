@@ -59,6 +59,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **net:** `Association::data` takes up the data set of the message received last where its
   reader stopped, so that a response can be sent before the request's data set is read to its end
   (#538).
+- **parser:** `DirectoryBuilder::check_file_id` tells whether a File ID is free in the File-set,
+  as `set_file_id` would take it, without changing anything (#547).
 
 ## [0.4.0] - 2026-12-17
 
