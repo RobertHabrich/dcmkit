@@ -22,6 +22,9 @@ pub mod typed_values {}
 #[doc = include_str!("src/writing.md")]
 pub mod writing {}
 
+#[doc = include_str!("src/dicomdir.md")]
+pub mod dicomdir {}
+
 #[doc = include_str!("src/json.md")]
 pub mod json {}
 
