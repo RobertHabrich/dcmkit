@@ -14,9 +14,26 @@
 //! - [`StoreScu`] does both: [`StoreScu::run`] sends a list of instances over as many
 //!   associations as it takes, and gives what became of each as an [`Outcome`].
 //!
+//! As SCP, [`Storage`] is the [`Service`](crate::scp::Service) of an [`Scp`](crate::scp::Scp)
+//! that receives C-STOREs, by default for every Storage SOP Class of the registry in every
+//! transfer syntax, and gives each instance to a [`StoreHandler`], an `async fn` of the
+//! application, as it arrives: its data set is read as a stream ([`Received::data`]), never
+//! decoded nor encoded again, so that what is not conformant survives. The handler answers with
+//! the status of PS3.4 Table B.2-1, as a [`StoreResponse`].
+//!
+//! - [`Directory`], the default handler, writes each instance into a directory as a Part-10 file,
+//!   with its File Meta Information (PS3.10 §7.1) and the data set byte for byte. A partly
+//!   received instance leaves no file that looks complete; a file that exists already is
+//!   replaced, kept or numbered, as [`Collision`] says.
+//! - [`Naming`] is its naming policy, `<SOP Instance UID>.dcm` by default ([`SopInstanceUid`]).
+//!   What names a file comes from the peer, and is untrusted: every path is a [`SafePath`],
+//!   whose components cannot leave the directory, nor name a device.
+//!
 //! # Examples
 //!
-//! An instance built in memory, sent to a Storage SCP of the application:
+//! An instance built in memory, sent to a Storage SCP of the application's own, a
+//! [`Service`](crate::scp::Service) (a [`StoreHandler`] for [`Storage`] does the same in fewer
+//! lines):
 //!
 //! ```
 //! use dcmkit_core::Uid;
@@ -81,12 +98,22 @@
 //! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
 //! ```
 
+mod directory;
 mod instance;
 mod run;
+mod safe_path;
+mod scp;
 mod scu;
 #[cfg(test)]
 mod tests;
 
+pub use directory::{Collision, Directory, Naming, NamingInput, SopInstanceUid};
 pub use instance::{Instance, InstanceData, InstanceError};
 pub use run::{NotSent, Outcome, StoreRun, StoreScu};
+pub use safe_path::{SafePath, SafePathError};
+pub use scp::{
+    CANNOT_UNDERSTAND, COERCION_OF_DATA_ELEMENTS, DATA_SET_DOES_NOT_MATCH_SOP_CLASS,
+    DATA_SET_DOES_NOT_MATCH_SOP_CLASS_WARNING, ELEMENTS_DISCARDED, OUT_OF_RESOURCES, Received,
+    Storage, StoreHandler, StoreResponse,
+};
 pub use scu::{StoreError, propose, store};

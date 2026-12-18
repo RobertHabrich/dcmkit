@@ -431,6 +431,7 @@ dependencies = [
  "dcmkit-net",
  "dcmkit-object",
  "dcmkit-parser",
+ "proptest",
  "thiserror",
  "tokio",
 ]

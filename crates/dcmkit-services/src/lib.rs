@@ -12,8 +12,9 @@
 //!   for the [`Server`](dcmkit_net::server::Server) that answers associations and dispatches each
 //!   request to the service of its SOP Class, with the hooks that decide how.
 //! - [`verification`]: the Verification Service Class (PS3.4 Annex A), C-ECHO.
-//! - [`storage`]: the Storage Service Class (PS3.4 Annex B), C-STORE, as SCU: stored data sets
-//!   sent as they are stored.
+//! - [`storage`]: the Storage Service Class (PS3.4 Annex B), C-STORE, as SCU, stored data sets
+//!   sent as they are stored, and as SCP, received instances given to an asynchronous handler,
+//!   by default written into a directory as Part-10 files.
 //!
 //! The services run on tokio, as `dcmkit-net`'s associations do.
 //!
