@@ -7,7 +7,7 @@ use std::io;
 use std::time::Duration;
 
 use dcmkit_core::Uid;
-use dcmkit_net::dimse::{Status, StatusClass};
+use dcmkit_net::dimse::{DimseService, Status};
 use dcmkit_net::negotiation::{AeTitle, ContextResult, Name};
 use dcmkit_net::pdu::{
     Abort, AbortReason, AcseRejectReason, AssociateRj, PresentationRejectReason, RejectResult,
@@ -169,48 +169,13 @@ pub(crate) fn uid_text(name: &Name) -> String {
 /// The name of a C-ECHO status (PS3.7 §9.1.5.1.4), or of its class (PS3.7 Annex C) for a code
 /// the C-ECHO service does not name.
 pub(crate) fn status_name(status: Status) -> &'static str {
-    match status {
-        // The statuses of C-ECHO (PS3.7 §9.1.5.1.4).
-        Status::SUCCESS => "Success",
-        Status::SOP_CLASS_NOT_SUPPORTED => "Refused: SOP Class not supported",
-        Status::DUPLICATE_INVOCATION => "Duplicate invocation",
-        Status::MISTYPED_ARGUMENT => "Mistyped argument",
-        Status::UNRECOGNIZED_OPERATION => "Unrecognized operation",
-        // What an SCP answers a faulty request with (PS3.7 §C.5.21).
-        Status::PROCESSING_FAILURE => "Processing failure",
-        // Any other code by its class (PS3.7 Annex C).
-        other => class_name(other.class()),
-    }
-}
-
-/// The name of a class of statuses (PS3.7 Annex C).
-const fn class_name(class: StatusClass) -> &'static str {
-    match class {
-        StatusClass::Success => "Success",
-        StatusClass::Pending => "Pending",
-        StatusClass::Cancel => "Cancel",
-        StatusClass::Warning => "Warning",
-        StatusClass::Failure => "Failure",
-        StatusClass::Unassigned => "unassigned",
-    }
+    status.name(DimseService::Echo)
 }
 
 /// The name of a C-STORE status (PS3.4 Table B.2-1, PS3.7 §9.1.1.1.9), or as [`status_name`]
 /// names it.
 pub(crate) fn store_status_name(status: Status) -> &'static str {
-    match status.code() {
-        // PS3.4 Table B.2-1: the Storage Service Class's own codes, `x` any hexadecimal digit.
-        0xB000 => "Coercion of Data Elements",
-        0xB006 => "Elements Discarded",
-        0xB007 => "Data Set does not match SOP Class",
-        0xA700..=0xA7FF => "Refused: Out of resources",
-        0xA900..=0xA9FF => "Error: Data Set does not match SOP Class",
-        0xC000..=0xCFFF => "Error: Cannot understand",
-        // PS3.7 §9.1.1.1.9: those of C-STORE that C-ECHO does not have.
-        _ if status == Status::INVALID_SOP_INSTANCE => "Invalid SOP Instance",
-        _ if status == Status::NOT_AUTHORIZED => "Refused: Not authorized",
-        _ => status_name(status),
-    }
+    status.name(DimseService::Store)
 }
 
 /// A C-STORE status as people read it: `Success`, or its class, its code and its name, such as
@@ -220,7 +185,7 @@ pub(crate) fn store_status_text(status: Status) -> String {
     if status == Status::SUCCESS {
         return "Success".to_owned();
     }
-    let class = class_name(status.class());
+    let class = status.class().name();
     match store_status_name(status) {
         name if name == class => format!("{class} {status}"),
         name => format!("{class} {status} {name}"),
