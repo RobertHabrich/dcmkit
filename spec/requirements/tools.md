@@ -37,7 +37,7 @@
 - statement: The `dcmkit store`, `dcmkit find`, `dcmkit move`, and `dcmkit get` commands shall exercise the corresponding SCU roles, and the `dcmkit listen` command the Storage SCP role, with the library defaults, accepting the common options (called/calling AE titles, host, port, transfer-syntax preferences, output directory).
 
 ## REQ-TOOL-0007 — Association probe for network verification
-- status: draft
+- status: implemented
 - milestone: 0.5
 - reference: PS3.8 §7.1, §9.3.2–9.3.4; PS3.7 Annex D.3.3
 - statement: The `dcmkit probe` command shall connect to a peer, propose a configurable set of abstract and transfer syntaxes and negotiation items, and report which presentation contexts were accepted or rejected (with reasons), the peer's implementation identification, maximum PDU length, role selection, and the C-ECHO result, as a structured report.

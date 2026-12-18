@@ -1,6 +1,6 @@
-//! What the network commands, `echo` and `listen`, share: their options, the runtime they run
-//! on, and how they tell the codes of the DICOM Upper Layer (PS3.8 §9.3) and of DIMSE (PS3.7
-//! Annex C) to people and in JSON.
+//! What the network commands, `echo`, `listen` and `probe`, share: their options, the runtime
+//! they run on, and how they tell the codes of the DICOM Upper Layer (PS3.8 §9.3) and of DIMSE
+//! (PS3.7 Annex C) to people and in JSON.
 
 use std::ffi::OsString;
 use std::io;
