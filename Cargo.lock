@@ -259,6 +259,7 @@ dependencies = [
  "dcmkit-deid",
  "dcmkit-dictionary",
  "dcmkit-encoding",
+ "dcmkit-fileset",
  "dcmkit-iod",
  "dcmkit-net",
  "dcmkit-object",
