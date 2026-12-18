@@ -25,6 +25,10 @@ fn each_module_is_its_crate() {
         TypeId::of::<dcmkit::parser::ParseError>(),
         TypeId::of::<dcmkit_parser::ParseError>()
     );
+    assert_eq!(
+        TypeId::of::<dcmkit::fileset::FileSetBuilder>(),
+        TypeId::of::<dcmkit_fileset::FileSetBuilder>()
+    );
 }
 
 #[test]
