@@ -16,7 +16,8 @@
 //! | [`encoding`] | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
 //! | [`object`] | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
 //! | [`parser`] | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file`, `read_for_edit` |
-//! | [`iod`] | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
+//! | [`iod`] | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, the IOD of each storage SOP Class (`iod_for_sop_class`), and the levels and keys of the Query/Retrieve Information Models (`query`) |
+//! | [`query`] | `dcmkit-query` | Queries of the Query/Retrieve Service Class, without the network: the Patient and Study Root models and their levels (`Model`, `Level`), typed matching keys read from and written to Identifiers (`Query`, `Key`, `Matching`), and a matcher that applies a query to a data set and builds the response (`Query::matches`, `Query::response`) |
 //! | [`validate`] | `dcmkit-validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
 //! | [`deid`] | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
 //! | [`fileset`] | `dcmkit-fileset` | File-sets: the directory records of a DICOMDIR filled from the instances of a set of files, by the record types and keys of PS3.3 Annex F (`FileSetBuilder`), and the record type of each SOP Class (`record_type_for_sop_class`) |
@@ -80,6 +81,8 @@ pub use dcmkit_net as net;
 pub use dcmkit_object as object;
 #[doc(inline)]
 pub use dcmkit_parser as parser;
+#[doc(inline)]
+pub use dcmkit_query as query;
 #[doc(inline)]
 #[cfg(feature = "tokio")]
 pub use dcmkit_services as services;

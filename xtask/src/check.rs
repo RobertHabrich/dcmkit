@@ -61,7 +61,7 @@ const FLOOR_VARIABLE: &str = "COVERAGE_MIN_LINES:";
 /// The crates whose API docs are published (`.github/workflows/pages.yml`): the `dcmkit` facade
 /// and the crates it re-exports, documented together so that the links between them resolve.
 /// ci.yml and pages.yml name the same crates.
-const API_CRATES: [&str; 12] = [
+const API_CRATES: [&str; 13] = [
     "dcmkit",
     "dcmkit-core",
     "dcmkit-dictionary",
@@ -69,6 +69,7 @@ const API_CRATES: [&str; 12] = [
     "dcmkit-object",
     "dcmkit-parser",
     "dcmkit-iod",
+    "dcmkit-query",
     "dcmkit-validate",
     "dcmkit-deid",
     "dcmkit-fileset",

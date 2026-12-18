@@ -265,6 +265,7 @@ dependencies = [
  "dcmkit-net",
  "dcmkit-object",
  "dcmkit-parser",
+ "dcmkit-query",
  "dcmkit-services",
  "dcmkit-validate",
 ]
