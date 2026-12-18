@@ -27,6 +27,21 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **net:** `dimse::DimseService` and `Status::name(service)`, `StatusClass::name()`: the names of
   the statuses of C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET (PS3.7 Annex C, PS3.4 Table B.2-1,
   Table C.4-1 to Table C.4-3), falling back to the name of the class.
+- **query:** a new crate, `dcmkit-query` (`dcmkit::query`), for queries of the Query/Retrieve
+  Service Class without the network (#539). `Query::from_identifier` reads the Identifier of a
+  C-FIND request of the Patient Root or Study Root model (`Model`) as its level (`Level`) and
+  typed keys (`Key`), each with the matching it asks for (`Matching`): Universal, Single Value,
+  List of UID, Wild Card, Range or Sequence Matching (PS3.4 §C.2.2.2). It refuses, with a
+  `QueryError`, an Identifier that breaks the hierarchical rules of the baseline behavior (PS3.4
+  §C.4.1.2.1) or asks for a kind of matching its VR does not allow. `Query::new` and `with_key`
+  build a query and `to_identifier` writes it, which reads back as the same query.
+  `Query::matches` decides whether a data set matches, person names regardless of case unless
+  `MatchOptions` says otherwise, dates and times by meaning; `Query::response` builds the
+  response Identifier of a match. Specific Character Set (0008,0005) decodes the keys and is
+  never matched; Timezone Offset From UTC (0008,0201) and Query/Retrieve View (0008,0053) are
+  carried by the query (`timezone_offset`, `view`) and never matched either. The Unique Key of
+  the query level may ask for any matching its VR allows, a wild card included, beyond the three
+  kinds PS3.4 §C.4.1.2.1 lists.
 - **iod:** the levels of the Query/Retrieve Information Models and the Unique, Required and
   Optional Keys of each (`query::Model`, `query::Level`, `query::KeyAttribute`), generated from
   PS3.4 Tables C.6-1 to C.6-5 (#539).
