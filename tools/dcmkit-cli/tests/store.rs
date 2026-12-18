@@ -1,0 +1,790 @@
+//! `dcmkit store` and the Storage SCP of `dcmkit listen`: files sent to `listen` and written
+//! byte for byte, a SOP Class `listen` refuses, directories with files that are skipped, the
+//! statuses of a Storage SCP in the test process, and the exit statuses of associations that
+//! cannot be established.
+
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::net::{Ipv4Addr, TcpListener};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use dcmkit_core::Tag;
+use dcmkit_dictionary::{tags, uids};
+use dcmkit_net::dimse::{ErrorComment, Status};
+use dcmkit_net::server::{Server, ServerOptions};
+use dcmkit_parser::{Implementation, ReadOptions, read_file_header_from};
+use dcmkit_services::scp::Scp;
+use dcmkit_services::storage::{Received, Storage, StoreHandler, StoreResponse};
+use serde_json::Value;
+
+/// How long a test waits for a line of `listen`.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The timeouts of every `store` of the tests, so that none hangs.
+const TIMEOUTS: [&str; 6] = [
+    "--connect-timeout",
+    "10",
+    "--acse-timeout",
+    "10",
+    "--dimse-timeout",
+    "10",
+];
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Runs `dcmkit store` with the test timeouts first, then `args`.
+fn store(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+        .arg("store")
+        .args(TIMEOUTS)
+        .args(args)
+        .output()
+        .expect("runs dcmkit store")
+}
+
+/// The JSON objects of the lines `store --format json` printed.
+fn json_lines(output: &Output) -> Vec<Value> {
+    text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+        .collect()
+}
+
+/// A directory of its own for test `name`, empty.
+fn scratch(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("dcmkit-store-{name}"));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("makes the directory");
+    dir
+}
+
+/// A data element in Explicit VR Little Endian, with a 2-byte length (PS3.5 §7.1.2).
+fn explicit(tag: Tag, vr: [u8; 2], value: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&tag.group.to_le_bytes());
+    bytes.extend_from_slice(&tag.element.to_le_bytes());
+    bytes.extend_from_slice(&vr);
+    if &vr == b"OB" {
+        bytes.extend_from_slice(&[0, 0]);
+        let len = u32::try_from(value.len()).expect("fits");
+        bytes.extend_from_slice(&len.to_le_bytes());
+    } else {
+        let len = u16::try_from(value.len()).expect("fits");
+        bytes.extend_from_slice(&len.to_le_bytes());
+    }
+    bytes.extend_from_slice(value);
+    bytes
+}
+
+/// A UID value, padded to an even length with a NUL (PS3.5 §9.1).
+fn uid_value(uid: &str) -> Vec<u8> {
+    let mut value = uid.as_bytes().to_vec();
+    if value.len() % 2 == 1 {
+        value.push(0);
+    }
+    value
+}
+
+/// A Part-10 file (PS3.10 §7.1): preamble, `DICM`, the File Meta Information naming
+/// `sop_class`, `sop_instance` and `transfer_syntax`, and `dataset` as it is.
+fn part10(sop_class: &str, sop_instance: &str, transfer_syntax: &str, dataset: &[u8]) -> Vec<u8> {
+    let mut meta = explicit(tags::FILE_META_INFORMATION_VERSION, *b"OB", &[0, 1]);
+    for (tag, uid) in [
+        (tags::MEDIA_STORAGE_SOP_CLASS_UID, sop_class),
+        (tags::MEDIA_STORAGE_SOP_INSTANCE_UID, sop_instance),
+        (tags::TRANSFER_SYNTAX_UID, transfer_syntax),
+        (
+            tags::IMPLEMENTATION_CLASS_UID,
+            "1.2.826.0.1.3680043.9.9999.545",
+        ),
+    ] {
+        meta.extend(explicit(tag, *b"UI", &uid_value(uid)));
+    }
+    let length = u32::try_from(meta.len()).expect("fits").to_le_bytes();
+    let mut bytes = vec![0; 128];
+    bytes.extend_from_slice(b"DICM");
+    bytes.extend(explicit(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        *b"UL",
+        &length,
+    ));
+    bytes.extend(meta);
+    bytes.extend_from_slice(dataset);
+    bytes
+}
+
+/// A data element in Implicit VR Little Endian (PS3.5 §7.1.3).
+fn implicit(tag: Tag, value: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&tag.group.to_le_bytes());
+    bytes.extend_from_slice(&tag.element.to_le_bytes());
+    let len = u32::try_from(value.len()).expect("fits");
+    bytes.extend_from_slice(&len.to_le_bytes());
+    bytes.extend_from_slice(value);
+    bytes
+}
+
+/// A data set in Implicit VR Little Endian that is not conformant: its elements out of order
+/// (PS3.5 §7.1), each of an odd length (PS3.5 §7.1.1), but of an even length in all.
+fn nonconformant_dataset() -> Vec<u8> {
+    let mut dataset = implicit(tags::PATIENT_ID, b"ID542");
+    dataset.extend(implicit(tags::PATIENT_NAME, b"DOE^JON"));
+    assert_eq!(dataset.len() % 2, 0);
+    dataset
+}
+
+/// The SOP Instance UID of instance `n` of the tests.
+fn instance_uid(n: u32) -> String {
+    format!("1.2.826.0.1.3680043.9.9999.545.{n}")
+}
+
+/// Writes a CT Image Storage file of instance `n` with the non-conformant data set at `path`.
+fn ct_file(path: &Path, n: u32) {
+    let bytes = part10(
+        uids::CT_IMAGE_STORAGE,
+        &instance_uid(n),
+        uids::IMPLICIT_VR_LITTLE_ENDIAN,
+        &nonconformant_dataset(),
+    );
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("makes the directory");
+    }
+    fs::write(path, bytes).expect("writes the file");
+}
+
+/// The data set of the Part-10 file at `path`: what follows its File Meta Information.
+fn dataset_of(path: &Path) -> Vec<u8> {
+    let mut file = fs::File::open(path).expect("opens the file");
+    let header = read_file_header_from(&mut file, ReadOptions::default()).expect("a header");
+    let bytes = fs::read(path).expect("reads the file");
+    let start = usize::try_from(header.dataset_start).expect("fits");
+    bytes.get(start..).expect("a data set").to_vec()
+}
+
+/// A running `dcmkit listen`, killed when dropped, and its lines of stdout as they come.
+struct Listen {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+    port: u16,
+}
+
+impl Listen {
+    /// Starts `dcmkit listen --bind 127.0.0.1 --format json <args> 0`, and reads the port from
+    /// its first line.
+    fn start(args: &[&str]) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+            .args(["listen", "--bind", "127.0.0.1", "--format", "json"])
+            .args(args)
+            .arg("0")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("runs dcmkit listen");
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let (sender, lines) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut listen = Self {
+            child,
+            lines,
+            port: 0,
+        };
+        let first = listen.event();
+        assert_eq!(first["event"], "listening", "{first}");
+        listen.port = first["address"]
+            .as_str()
+            .and_then(|address| address.rsplit(':').next())
+            .and_then(|port| port.parse().ok())
+            .expect("a port");
+        listen
+    }
+
+    /// The next event it prints.
+    fn event(&self) -> Value {
+        let line = self
+            .lines
+            .recv_timeout(PATIENCE)
+            .expect("a line from dcmkit listen");
+        serde_json::from_str(&line).unwrap_or_else(|error| panic!("{error}: {line}"))
+    }
+
+    /// The next event named `name`, those before it skipped.
+    fn next(&self, name: &str) -> Value {
+        loop {
+            let event = self.event();
+            if event["event"] == name {
+                return event;
+            }
+        }
+    }
+
+    fn port(&self) -> String {
+        self.port.to_string()
+    }
+}
+
+impl Drop for Listen {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Answers every C-STORE with its status, and an Error Comment for a status other than Success.
+struct Answering(Status);
+
+impl StoreHandler for Answering {
+    async fn store(&self, _: &mut Received<'_>) -> StoreResponse {
+        let response = StoreResponse::new(self.0);
+        if self.0 == Status::SUCCESS {
+            return response;
+        }
+        response.with_error_comment(ErrorComment::new("disk full").expect("a comment"))
+    }
+}
+
+/// A Storage SCP in the test process, on a runtime of its own, which stops when dropped.
+struct InProcess {
+    runtime: Option<tokio::runtime::Runtime>,
+    port: u16,
+}
+
+impl InProcess {
+    fn start(status: Status) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let server = runtime
+            .block_on(Server::bind((Ipv4Addr::LOCALHOST, 0), ServerOptions::new()))
+            .expect("binds");
+        let port = server.local_addr().expect("an address").port();
+        let scp = Scp::new(Implementation::LIBRARY).with_service(Storage::new(Answering(status)));
+        runtime.spawn(server.serve(scp, std::future::pending()));
+        Self {
+            runtime: Some(runtime),
+            port,
+        }
+    }
+
+    fn port(&self) -> String {
+        self.port.to_string()
+    }
+}
+
+impl Drop for InProcess {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+/// A TCP port on 127.0.0.1 with nothing listening on it, as far as one can tell.
+fn closed_port() -> String {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("binds");
+    listener
+        .local_addr()
+        .expect("an address")
+        .port()
+        .to_string()
+}
+
+#[test]
+fn a_nonconformant_file_arrives_byte_for_byte() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("byte-for-byte");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 1);
+    let output_dir = dir.join("received");
+    let listen = Listen::start(&["--output-dir", &output_dir.to_string_lossy()]);
+    let output = store(&[
+        "--ae-title",
+        "STORESCU",
+        "127.0.0.1",
+        &listen.port(),
+        &input.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "{}: Success\n1 stored, 0 failed, 0 not sent, 0 skipped\n",
+            input.display()
+        )
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+
+    let stored = listen.next("stored");
+    assert_eq!(stored["sop_class"], uids::CT_IMAGE_STORAGE);
+    assert_eq!(stored["sop_instance"], instance_uid(1));
+    assert_eq!(stored["transfer_syntax"], uids::IMPLICIT_VR_LITTLE_ENDIAN);
+    assert_eq!(stored["status"], 0);
+    assert!(stored.get("error_comment").is_none(), "{stored}");
+    assert!(stored["connection"].is_u64(), "{stored}");
+
+    let received = output_dir.join(format!("{}.dcm", instance_uid(1)));
+    assert_eq!(dataset_of(&received), nonconformant_dataset());
+    assert_eq!(dataset_of(&input), nonconformant_dataset());
+}
+
+#[test]
+fn store_prints_json_lines() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("json");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 2);
+    let listen = Listen::start(&["--output-dir", &dir.join("received").to_string_lossy()]);
+    let output = store(&[
+        "--format",
+        "json",
+        "--called-ae",
+        "ARCHIVE",
+        "127.0.0.1",
+        &listen.port(),
+        &input.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let lines = json_lines(&output);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let instance = &lines[0];
+    assert_eq!(instance["event"], "instance");
+    assert_eq!(instance["path"], input.to_string_lossy().as_ref());
+    assert_eq!(instance["sop_class"], uids::CT_IMAGE_STORAGE);
+    assert_eq!(instance["sop_instance"], instance_uid(2));
+    assert_eq!(instance["transfer_syntax"], uids::IMPLICIT_VR_LITTLE_ENDIAN);
+    assert_eq!(instance["result"], "stored");
+    assert_eq!(instance["status"], 0);
+    for absent in ["reason", "message", "error_comment", "rejection", "abort"] {
+        assert!(instance.get(absent).is_none(), "{absent}: {instance}");
+    }
+    let summary = &lines[1];
+    assert_eq!(summary["event"], "summary");
+    assert_eq!(summary["result"], "success");
+    assert_eq!(summary["peer"], format!("127.0.0.1:{}", listen.port()));
+    assert_eq!(summary["ae_title"], "DCMKIT");
+    assert_eq!(summary["called_ae"], "ARCHIVE");
+    assert_eq!(
+        summary["counts"],
+        serde_json::json!({"stored": 1, "warning": 0, "failed": 0, "not_sent": 0, "skipped": 0})
+    );
+    assert!(summary.get("message").is_none(), "{summary}");
+}
+
+#[test]
+fn a_sop_class_listen_refuses_is_not_sent_and_exits_with_1() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("refused-sop-class");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 3);
+    let output_dir = dir.join("received");
+    let listen = Listen::start(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--sop-classes",
+        "MRImageStorage",
+    ]);
+    let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.starts_with(&format!(
+            "{}: not sent: no presentation context was accepted for {}",
+            input.display(),
+            uids::CT_IMAGE_STORAGE
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with("\n0 stored, 0 failed, 1 not sent, 0 skipped\n"),
+        "{stdout}"
+    );
+    assert_eq!(
+        text(&output.stderr),
+        "dcmkit store: failed: 1 of 1 not stored\n"
+    );
+
+    let output = store(&[
+        "--format",
+        "json",
+        "127.0.0.1",
+        &listen.port(),
+        &input.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let lines = json_lines(&output);
+    assert_eq!(lines[0]["result"], "not-sent");
+    assert_eq!(lines[0]["reason"], "not-accepted");
+    assert!(lines[0].get("status").is_none(), "{}", lines[0]);
+    assert_eq!(lines[1]["result"], "failed");
+    assert_eq!(lines[1]["counts"]["not_sent"], 1);
+    assert!(!output_dir.join(format!("{}.dcm", instance_uid(3))).exists());
+
+    // The transfer syntax counts too: the file's is not one `listen` accepts.
+    let listen = Listen::start(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--transfer-syntaxes",
+        "ExplicitVRLittleEndian",
+    ]);
+    let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(text(&output.stdout).contains(": not sent: no presentation context was accepted"));
+}
+
+#[test]
+fn a_directory_is_walked_in_order_and_skips_what_is_no_instance() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("directory");
+    let tree = dir.join("tree");
+    ct_file(&tree.join("a").join("1.dcm"), 4);
+    fs::write(tree.join("b.txt"), b"not DICOM").expect("writes the file");
+    let dicomdir = part10(
+        uids::MEDIA_STORAGE_DIRECTORY_STORAGE,
+        &instance_uid(99),
+        uids::EXPLICIT_VR_LITTLE_ENDIAN,
+        &explicit(tags::FILE_SET_ID, *b"CS", b"TEST"),
+    );
+    fs::create_dir_all(tree.join("c")).expect("makes the directory");
+    fs::write(tree.join("c").join("DICOMDIR"), dicomdir).expect("writes the file");
+    ct_file(&tree.join("z.dcm"), 5);
+    let output_dir = dir.join("received");
+    let listen = Listen::start(&["--output-dir", &output_dir.to_string_lossy()]);
+
+    let output = store(&[
+        "--format",
+        "json",
+        "127.0.0.1",
+        &listen.port(),
+        &tree.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let lines = json_lines(&output);
+    let files: Vec<(String, String, String)> = lines
+        .iter()
+        .filter(|line| line["event"] == "instance")
+        .map(|line| {
+            let path = PathBuf::from(line["path"].as_str().expect("a path"));
+            let relative = path.strip_prefix(&tree).expect("in the tree");
+            (
+                relative.to_string_lossy().replace('\\', "/"),
+                line["result"].as_str().unwrap_or_default().to_owned(),
+                line["reason"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("b.txt", "skipped", "not-part-10"),
+        ("c/DICOMDIR", "skipped", "dicomdir"),
+        ("a/1.dcm", "stored", ""),
+        ("z.dcm", "stored", ""),
+    ]
+    .map(|(path, result, reason)| (path.to_owned(), result.to_owned(), reason.to_owned()));
+    assert_eq!(files, expected);
+    let summary = lines.last().expect("a summary");
+    assert_eq!(summary["result"], "success");
+    assert_eq!(summary["counts"]["stored"], 2);
+    assert_eq!(summary["counts"]["skipped"], 2);
+    assert_eq!(lines[1]["sop_class"], uids::MEDIA_STORAGE_DIRECTORY_STORAGE);
+    for n in [4, 5] {
+        assert!(output_dir.join(format!("{}.dcm", instance_uid(n))).exists());
+    }
+
+    // `DICM` and a File Meta Information that cannot be read: no skip, a failure.
+    let mut broken = vec![0; 128];
+    broken.extend_from_slice(b"DICM\x02\x00");
+    fs::write(tree.join("d.dcm"), broken).expect("writes the file");
+    let output = store(&["127.0.0.1", &listen.port(), &tree.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains(&format!(
+            "{}: not sent: cannot open as a Part-10 file: ",
+            tree.join("d.dcm").display()
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with("\n2 stored, 0 failed, 1 not sent, 2 skipped\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_named_file_that_cannot_be_opened_is_a_failure() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("named");
+    let tree = dir.join("tree");
+    fs::create_dir_all(&tree).expect("makes the directory");
+    fs::write(tree.join("b.txt"), b"not DICOM").expect("writes the file");
+    ct_file(&tree.join("z.dcm"), 11);
+    let listen = Listen::start(&["--output-dir", &dir.join("received").to_string_lossy()]);
+
+    let output = store(&[
+        "127.0.0.1",
+        &listen.port(),
+        &tree.join("b.txt").to_string_lossy(),
+        &tree.join("z.dcm").to_string_lossy(),
+        &dir.join("missing.dcm").to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = text(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 4, "{stdout}");
+    assert!(
+        lines[0].starts_with(&format!(
+            "{}: not sent: cannot open as a Part-10 file: ",
+            tree.join("b.txt").display()
+        )),
+        "{stdout}"
+    );
+    assert!(
+        lines[1].starts_with(&format!(
+            "{}: not sent: cannot read: ",
+            dir.join("missing.dcm").display()
+        )),
+        "{stdout}"
+    );
+    assert_eq!(
+        lines[2],
+        format!("{}: Success", tree.join("z.dcm").display())
+    );
+    assert_eq!(lines[3], "1 stored, 0 failed, 2 not sent, 0 skipped");
+
+    // With --stop-on-failure, nothing is sent after such a file.
+    let output = store(&[
+        "--stop-on-failure",
+        "127.0.0.1",
+        &listen.port(),
+        &tree.join("b.txt").to_string_lossy(),
+        &tree.join("z.dcm").to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains(&format!(
+            "{}: not sent: the run stopped before the instance was sent\n",
+            tree.join("z.dcm").display()
+        )),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn statuses_other_than_success_are_reported() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("statuses");
+    let first = dir.join("1.dcm");
+    let second = dir.join("2.dcm");
+    ct_file(&first, 6);
+    ct_file(&second, 7);
+
+    let warning = InProcess::start(Status::from_code(0xB000));
+    let output = store(&["127.0.0.1", &warning.port(), &first.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "{}: Warning B000H Coercion of Data Elements: disk full\n\
+             1 stored (1 with a warning), 0 failed, 0 not sent, 0 skipped\n",
+            first.display()
+        )
+    );
+
+    let failure = InProcess::start(Status::from_code(0xA700));
+    let output = store(&[
+        "--format",
+        "json",
+        "127.0.0.1",
+        &failure.port(),
+        &first.to_string_lossy(),
+        &second.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let lines = json_lines(&output);
+    for line in &lines[..2] {
+        assert_eq!(line["result"], "failed", "{line}");
+        assert_eq!(line["status"], 0xA700, "{line}");
+        assert_eq!(line["error_comment"], "disk full", "{line}");
+    }
+    assert_eq!(lines[2]["result"], "failed");
+    assert_eq!(lines[2]["counts"]["failed"], 2);
+
+    let output = store(&[
+        "--stop-on-failure",
+        "127.0.0.1",
+        &failure.port(),
+        &first.to_string_lossy(),
+        &second.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "{}: Failure A700H Refused: Out of resources: disk full\n\
+             {}: not sent: the run stopped before the instance was sent\n\
+             0 stored, 1 failed, 1 not sent, 0 skipped\n",
+            first.display(),
+            second.display()
+        )
+    );
+}
+
+#[test]
+fn a_rejected_association_exits_with_3() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("rejected");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 8);
+    let listen = Listen::start(&[
+        "--require-called-ae",
+        "--ae-title",
+        "SCP",
+        "--output-dir",
+        &dir.join("received").to_string_lossy(),
+    ]);
+    let output = store(&[
+        "--called-ae",
+        "OTHER",
+        "127.0.0.1",
+        &listen.port(),
+        &input.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let rejection = "rejected-permanent by the service-user: called-AE-title-not-recognized";
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "{}: not sent: {rejection}\n0 stored, 0 failed, 1 not sent, 0 skipped\n",
+            input.display()
+        )
+    );
+    assert_eq!(
+        text(&output.stderr),
+        format!("dcmkit store: rejected: {rejection}\n")
+    );
+
+    let output = store(&[
+        "--format",
+        "json",
+        "--called-ae",
+        "OTHER",
+        "127.0.0.1",
+        &listen.port(),
+        &input.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let lines = json_lines(&output);
+    assert_eq!(lines[0]["reason"], "rejected");
+    assert_eq!(lines[0]["rejection"]["result"], "rejected-permanent");
+    assert_eq!(lines[0]["rejection"]["source"], "service-user");
+    assert_eq!(lines[1]["result"], "rejected");
+    assert_eq!(lines[1]["message"], rejection);
+}
+
+#[test]
+fn no_listener_exits_with_5() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("no-listener");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 9);
+    let port = closed_port();
+    let output = store(&[
+        "--format",
+        "json",
+        "127.0.0.1",
+        &port,
+        &input.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(5), "{output:?}");
+    let lines = json_lines(&output);
+    assert_eq!(lines[0]["result"], "not-sent");
+    assert_eq!(lines[0]["reason"], "refused");
+    assert_eq!(lines[1]["result"], "refused");
+    assert!(
+        lines[1]["message"]
+            .as_str()
+            .expect("a message")
+            .starts_with(&format!("cannot connect to 127.0.0.1:{port}: ")),
+        "{}",
+        lines[1]
+    );
+
+    let output = store(&["127.0.0.1", &port, &input.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(5), "{output:?}");
+    assert!(
+        text(&output.stderr).starts_with("dcmkit store: refused: cannot connect to "),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn listen_logs_text_for_a_store_and_needs_the_output_dir_for_its_options() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("listen-text");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 10);
+    let output_dir = dir.join("received");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+        .args(["listen", "--bind", "127.0.0.1", "--output-dir"])
+        .arg(&output_dir)
+        .arg("0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("runs dcmkit listen");
+    let mut lines = BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
+    let mut line = || lines.next().expect("a line").expect("text");
+    let first = line();
+    assert!(
+        first.ends_with(&format!(
+            " as DCMKIT, storing into {}",
+            output_dir.display()
+        )),
+        "{first}"
+    );
+    let port = first
+        .strip_prefix("listening on ")
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|address| address.rsplit(':').next())
+        .expect("a port")
+        .to_owned();
+    let output = store(&["127.0.0.1", &port, &input.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let _opened = line();
+    assert_eq!(line(), format!("[1] C-STORE {}: Success", instance_uid(10)));
+    let _ = child.kill();
+    let _ = child.wait();
+
+    for (option, value) in [
+        ("--sop-classes", "CTImageStorage"),
+        ("--transfer-syntaxes", "ExplicitVRLittleEndian"),
+        ("--on-collision", "keep"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+            .args(["listen", option, value, "0"])
+            .output()
+            .expect("runs dcmkit listen");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(
+            text(&output.stderr)
+                .starts_with(&format!("dcmkit listen: {option} needs --output-dir")),
+            "{output:?}"
+        );
+    }
+}
