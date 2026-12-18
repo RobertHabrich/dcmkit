@@ -1,7 +1,10 @@
-//! `dcmkit listen` — be the peer that answers: a Verification SCP that answers C-ECHO.
+//! `dcmkit listen` — be the peer that answers: a Verification SCP that answers C-ECHO, and with
+//! `--output-dir` a Storage SCP that writes what it receives into a directory.
 //!
 //! Usage: `dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR] [--acse-timeout S]
-//! [--dimse-timeout S] [--format text|json] [--] <port>`. It listens on `<port>` of `--bind`
+//! [--dimse-timeout S] [--output-dir DIR [--sop-classes AS[,AS...]]
+//! [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]] [--format text|json]
+//! [--] <port>`. It listens on `<port>` of `--bind`
 //! (`0.0.0.0` by default; port 0 lets the operating system choose one) with the server of
 //! `dcmkit_net::server`, accepts associations that propose the Verification SOP Class (PS3.4
 //! Annex A) in Implicit VR Little Endian or Explicit VR Little Endian, and answers each C-ECHO
@@ -12,20 +15,38 @@
 //! request that calls another title than ours is rejected as rejected-permanent by the
 //! service-user, called-AE-title-not-recognized (PS3.8 §9.3.4).
 //!
+//! `--output-dir DIR` adds the Storage SCP (PS3.4 Annex B), `dcmkit_services::storage::Storage`
+//! with its default handler, `dcmkit_services::storage::Directory`: it accepts the Storage SOP
+//! Classes of the registry, retired ones included, in every transfer syntax of the registry, and
+//! writes each instance received into `DIR`, made if it does not exist, as a Part-10 file named
+//! `<SOP Instance UID>.dcm`, with a File Meta Information (PS3.10 §7.1) and the data set as it
+//! arrived, byte for byte. `--sop-classes` accepts only the SOP Classes it names, and
+//! `--transfer-syntaxes` only the transfer syntaxes it names, the preferred one first; each is a
+//! UID or a keyword of the registry (PS3.6 Annex A). A UID the registry names as something else,
+//! such as the Verification SOP Class among the SOP Classes, is a usage error; one it does not
+//! name, a private one, is taken as it is. A presentation context of another SOP Class
+//! or in other transfer syntaxes is not accepted (PS3.8 §9.3.3.2), so the peer cannot send such
+//! an instance. `--on-collision` says what is done when the file exists already: `replace` it
+//! (the default), `keep` it and drop the instance received (answered with Success all the same),
+//! or write a `unique` name, `<name>-1.dcm` and so on. These three options need `--output-dir`.
+//! Without it, `listen` is the Verification SCP alone.
+//!
 //! The timeouts are positive decimal numbers of seconds: `--acse-timeout` (30 by default), the
 //! ARTIM timer of each association, for the request to come and for the peer to close the
 //! connection (PS3.8 §9.1.5), and `--dimse-timeout` (60) for the peer while the association is
 //! established (`AssociationOptions::idle_timeout`).
 //!
 //! It prints a line per event, as it happens: `listening on <address> as <AE title>` first,
-//! with the address bound, then for each connection, by its number, `[n] <peer> opened:
-//! <calling> -> <called>`, `[n] C-ECHO: Success`, `[n] ended: <how>`, or `[n] <peer> rejected:
-//! <why>`, `[n] <peer> connection failed: <why>`, and `accept failed: <why>` for a connection
-//! that could not be accepted; and `shutting down (<signal>)` once asked to stop. The text is
-//! for people to read, not a stable format to parse; for that, `--format json` prints a JSON
-//! object (RFC 8259) per line, JSON Lines, with `event` one of `listening`, `opened`, `echo`,
-//! `rejected`, `ended`, `connection_failed`, `accept_failed` and `shutdown`, the connection's
-//! `connection` and `peer`, and the event's own fields. An event or a reason that a later
+//! with the address bound (and `, storing into <DIR>` with `--output-dir`), then for each
+//! connection, by its number, `[n] <peer> opened: <calling> -> <called>`, `[n] C-ECHO: Success`,
+//! `[n] C-STORE <SOP Instance UID>: <status>` (the status as `dcmkit store` prints it, and the
+//! Error Comment), `[n] ended: <how>`, or `[n] <peer> rejected: <why>`, `[n] <peer> connection
+//! failed: <why>`, and `accept failed: <why>` for a connection that could not be accepted; and
+//! `shutting down (<signal>)` once asked to stop. The text is for people to read, not a stable
+//! format to parse; for that, `--format json` prints a JSON object (RFC 8259) per line, JSON
+//! Lines, with `event` one of `listening`, `opened`, `echo`, `stored`, `rejected`, `ended`,
+//! `connection_failed`, `accept_failed` and `shutdown`, the connection's `connection` and
+//! `peer`, and the event's own fields. An event or a reason that a later
 //! version of `dcmkit_net` adds, which this command does not know, is printed as `other` (in
 //! text, its `Debug` form; in JSON, `"event":"other"` or `"reason":"other"` with a `message`).
 //!
@@ -41,14 +62,18 @@
 //! Output goes through [`crate::out`]; a closed stdout does not stop the server.
 //!
 //! Exit status: 0 after a shutdown asked for by a signal; 1 when it cannot listen (the address
-//! cannot be bound or resolved, or the signals cannot be handled), or a write to stdout failed
+//! cannot be bound or resolved, or the signals cannot be handled), the output directory cannot
+//! be made, or a write to stdout failed
 //! otherwise than for a closed pipe; 2 for a usage error.
 
 use std::ffi::OsString;
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use dcmkit_core::Uid;
+use dcmkit_dictionary::UidEntry;
 use dcmkit_net::association::{Association, AssociationOptions};
 use dcmkit_net::dimse::{CEchoRq, Status};
 use dcmkit_net::negotiation::{AeTitle, Answer, AssociationRequest};
@@ -57,6 +82,9 @@ use dcmkit_net::server::{
 };
 use dcmkit_parser::Implementation;
 use dcmkit_services::scp::Scp;
+use dcmkit_services::storage::{
+    Collision, Directory, Received, Storage, StoreHandler, StoreResponse,
+};
 use dcmkit_services::verification::{EchoHandler, Verification};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -66,15 +94,20 @@ use crate::network::{self, Format};
 use crate::out::Stdout;
 
 const USAGE: &str = "usage: dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR]
-                    [--acse-timeout S] [--dimse-timeout S] [--format text|json]
-                    [--] <port>
+                    [--acse-timeout S] [--dimse-timeout S]
+                    [--output-dir DIR [--sop-classes AS[,AS...]]
+                    [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]]
+                    [--format text|json] [--] <port>
 
 Listens on <port> as a Verification SCP: accepts associations that propose the Verification SOP
-Class and answers each C-ECHO request with Success (PS3.7 §9.1.5). It prints a line per event,
-the first one the address it listens on; the text is for people to read, not a stable format to
-parse; for that, `--format json` prints a JSON object per line. Ctrl-C stops it (and SIGTERM on
-Unix, Ctrl-Break or closing the console on Windows): the associations still open get 10 seconds
-to end (a closed console on Windows gives only about 5 before Windows ends the process).
+Class and answers each C-ECHO request with Success (PS3.7 §9.1.5). With --output-dir it is a
+Storage SCP too (PS3.4 Annex B): it accepts the Storage SOP Classes and writes each instance it
+receives into DIR as a Part-10 file, <SOP Instance UID>.dcm, its data set as it arrived. It
+prints a line per event, the first one the address it listens on; the text is for people to
+read, not a stable format to parse; for that, `--format json` prints a JSON object per line.
+Ctrl-C stops it (and SIGTERM on Unix, Ctrl-Break or closing the console on Windows): the
+associations still open get 10 seconds to end (a closed console on Windows gives only about 5
+before Windows ends the process).
 
   --ae-title T         our AE title (DCMKIT by default)
   --require-called-ae  reject a request that calls another AE title than ours; by default any
@@ -85,9 +118,21 @@ to end (a closed console on Windows gives only about 5 before Windows ends the p
                        the connection after the association (30 by default)
   --dimse-timeout S    seconds to wait for the peer while the association is established (60
                        by default)
+  --output-dir DIR     be a Storage SCP too, and write what is received into DIR, made if it
+                       does not exist
+  --sop-classes AS,... with --output-dir: accept only these SOP Classes, UIDs or keywords of
+                       the registry, such as CTImageStorage (every Storage SOP Class of the
+                       registry by default); a UID the registry names that is no Storage SOP
+                       Class is refused, a private one is taken
+  --transfer-syntaxes TS,...
+                       with --output-dir: accept the SOP Classes only in these transfer
+                       syntaxes, the preferred one first (every one of the registry by default);
+                       a UID the registry names that is no transfer syntax is refused
+  --on-collision C     with --output-dir, where the file exists already: replace it, keep it
+                       and drop the instance, or write a unique name (replace by default)
   --format text        a line per event, such as `[1] C-ECHO: Success` (the default)
   --format json        a JSON object per event and line: event (listening, opened, echo,
-                       rejected, ended, connection_failed, accept_failed, shutdown),
+                       stored, rejected, ended, connection_failed, accept_failed, shutdown),
                        connection, peer, and the event's own fields
   -h, --help           print this help
   --                   end of options: what follows is the port
@@ -95,8 +140,8 @@ to end (a closed console on Windows gives only about 5 before Windows ends the p
 An AE title is 1 to 16 characters of printable ASCII without a backslash; a timeout is a
 positive decimal number of seconds, such as 0.5.
 
-Exit status: 0 after a shutdown by a signal; 1 when it cannot listen on the address, or cannot
-handle the signals; 2 for a usage error.";
+Exit status: 0 after a shutdown by a signal; 1 when it cannot listen on the address, cannot
+handle the signals, or cannot make the output directory; 2 for a usage error.";
 
 /// The address listened on unless `--bind` gives another.
 const DEFAULT_BIND: &str = "0.0.0.0";
@@ -109,11 +154,138 @@ struct Args {
     require_called_ae: bool,
     options: AssociationOptions,
     format: Format,
+    /// The Storage SCP, with `--output-dir`.
+    storage: Option<StorageArgs>,
+}
+
+/// What the command line asks of the Storage SCP.
+struct StorageArgs {
+    /// Where the files go.
+    output_dir: PathBuf,
+    /// The SOP Classes accepted, unless every Storage SOP Class of the registry.
+    sop_classes: Option<Vec<Uid>>,
+    /// The transfer syntaxes accepted, the preferred one first, unless every one of the registry.
+    transfer_syntaxes: Option<Vec<Uid>>,
+    collision: Collision,
 }
 
 /// A usage error: exit status 2 and `message` with the usage after it.
 fn usage_error(message: &str) -> (u8, String) {
     (2, format!("dcmkit listen: {message}\n{USAGE}"))
+}
+
+/// The options of the Storage SCP, as they are read.
+#[derive(Default)]
+struct StorageOptions {
+    output_dir: Option<PathBuf>,
+    sop_classes: Option<Vec<Uid>>,
+    transfer_syntaxes: Option<Vec<Uid>>,
+    collision: Option<Collision>,
+}
+
+impl StorageOptions {
+    /// Reads `option`, and its value from `args`, if it is one of the Storage SCP: `None` if it
+    /// is not, the message of the usage error if its value is wrong.
+    fn read(
+        &mut self,
+        option: &str,
+        args: &mut impl Iterator<Item = OsString>,
+    ) -> Option<Result<(), String>> {
+        let needs_directory = || Err("--output-dir needs a directory".to_owned());
+        if option == "--output-dir" {
+            // A path need not be Unicode.
+            return Some(match args.next().filter(|value| !value.is_empty()) {
+                Some(value) => {
+                    self.output_dir = Some(PathBuf::from(value));
+                    Ok(())
+                }
+                None => needs_directory(),
+            });
+        }
+        if let Some(value) = option.strip_prefix("--output-dir=") {
+            if value.is_empty() {
+                return Some(needs_directory());
+            }
+            self.output_dir = Some(PathBuf::from(value));
+            return Some(Ok(()));
+        }
+        if let Some(value) = network::option_value(option, "--sop-classes", args) {
+            let uids = registry_kind(
+                "--sop-classes",
+                &value,
+                UidEntry::is_storage_sop_class,
+                "Storage SOP Class",
+            );
+            return Some(uids.map(|uids| self.sop_classes = Some(uids)));
+        }
+        if let Some(value) = network::option_value(option, "--transfer-syntaxes", args) {
+            let uids = registry_kind(
+                "--transfer-syntaxes",
+                &value,
+                UidEntry::is_transfer_syntax,
+                "transfer syntax",
+            );
+            return Some(uids.map(|uids| self.transfer_syntaxes = Some(uids)));
+        }
+        let value = network::option_value(option, "--on-collision", args)?;
+        Some(parse_collision(&value).map(|collision| self.collision = Some(collision)))
+    }
+
+    /// The Storage SCP asked for, if `--output-dir` was given, or the message of the usage error
+    /// for an option of it given without.
+    fn finish(self) -> Result<Option<StorageArgs>, String> {
+        let Some(output_dir) = self.output_dir else {
+            let storage_only = [
+                ("--sop-classes", self.sop_classes.is_some()),
+                ("--transfer-syntaxes", self.transfer_syntaxes.is_some()),
+                ("--on-collision", self.collision.is_some()),
+            ];
+            return match storage_only.iter().find(|(_, given)| *given) {
+                Some((option, _)) => Err(format!("{option} needs --output-dir")),
+                None => Ok(None),
+            };
+        };
+        Ok(Some(StorageArgs {
+            output_dir,
+            sop_classes: self.sop_classes,
+            transfer_syntaxes: self.transfer_syntaxes,
+            collision: self.collision.unwrap_or_default(),
+        }))
+    }
+}
+
+/// The UIDs of the list `value` of option `option`, as [`network::parse_uids`] reads them, each
+/// one the registry names (PS3.6 Annex A) a `kind`, as `is_kind` tells; one it does not name, a
+/// private one, is taken as it is. Otherwise the message of the usage error.
+fn registry_kind(
+    option: &str,
+    value: &str,
+    is_kind: fn(&UidEntry) -> bool,
+    kind: &str,
+) -> Result<Vec<Uid>, String> {
+    let uids = network::parse_uids(value).map_err(|error| format!("{option}: {error}"))?;
+    for uid in &uids {
+        if let Some(entry) = dcmkit_dictionary::uid(uid.as_str())
+            && !is_kind(entry)
+        {
+            return Err(format!(
+                "{option}: {uid} is the {}, not a {kind}",
+                entry.name
+            ));
+        }
+    }
+    Ok(uids)
+}
+
+/// What `--on-collision` names, or the message of the usage error.
+fn parse_collision(name: &str) -> Result<Collision, String> {
+    match name {
+        "replace" => Ok(Collision::Replace),
+        "keep" => Ok(Collision::Keep),
+        "unique" => Ok(Collision::Unique),
+        "" => Err("--on-collision needs replace, keep or unique".to_owned()),
+        other => Err(format!("unknown collision policy {other}")),
+    }
 }
 
 /// Parses the arguments after the command name; `Err` carries the exit status and message.
@@ -123,6 +295,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut bind = DEFAULT_BIND.to_owned();
     let mut options = AssociationOptions::new();
     let mut format = Format::Text;
+    let mut storage = StorageOptions::default();
     let mut operands = Vec::new();
     let mut args = args.into_iter();
     let usage = |message: String| usage_error(&message);
@@ -140,6 +313,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         };
         if matches!(option, "-h" | "--help") {
             return Err((0, USAGE.to_owned()));
+        } else if let Some(read) = storage.read(option, &mut args) {
+            read.map_err(usage)?;
         } else if option == "--require-called-ae" {
             require_called_ae = true;
         } else if let Some(value) = network::option_value(option, "--ae-title", &mut args) {
@@ -165,6 +340,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         return Err(usage_error("needs a port"));
     };
     let port = network::parse_port(&port.to_string_lossy(), true).map_err(usage)?;
+    let storage = storage.finish().map_err(usage)?;
     // An IPv6 address may come in brackets, as in a URL (RFC 3986 §3.2.2).
     let bind = bind
         .strip_prefix('[')
@@ -177,6 +353,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         require_called_ae,
         options,
         format,
+        storage,
     })
 }
 
@@ -247,7 +424,55 @@ impl EchoHandler for Echoes {
     }
 }
 
-/// The server's handler: the Verification SCP, with its events logged.
+/// Stores each instance with the default handler, and logs it.
+struct Stores {
+    directory: Directory,
+    log: Arc<Log>,
+}
+
+impl StoreHandler for Stores {
+    async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
+        let response = self.directory.store(received).await;
+        let connection = received.connection();
+        let request = received.request();
+        let comment = response
+            .detail
+            .error_comment
+            .as_ref()
+            .map(ToString::to_string);
+        self.log.line(
+            || {
+                let mut line = format!(
+                    "[{}] C-STORE {}: {}",
+                    connection.id,
+                    request.sop_instance,
+                    network::store_status_text(response.status)
+                );
+                if let Some(comment) = &comment {
+                    line.push_str(": ");
+                    line.push_str(comment);
+                }
+                line
+            },
+            || {
+                let mut object = event_object("stored", connection);
+                object
+                    .string("sop_class", &request.sop_class.to_string())
+                    .string("sop_instance", &request.sop_instance.to_string())
+                    .string("transfer_syntax", received.transfer_syntax().as_str())
+                    .number("status", u64::from(response.status.code()));
+                if let Some(comment) = &comment {
+                    object.string("error_comment", comment);
+                }
+                object.finish()
+            },
+        );
+        response
+    }
+}
+
+/// The server's handler: the Verification SCP, and the Storage SCP if asked for, with their
+/// events logged.
 struct Listener {
     scp: Scp,
     log: Arc<Log>,
@@ -511,24 +736,47 @@ async fn run(args: &Args) -> u8 {
             return 1;
         }
     };
+    if let Some(storage) = &args.storage
+        && let Err(error) = std::fs::create_dir_all(&storage.output_dir)
+    {
+        eprintln!(
+            "dcmkit listen: cannot make the output directory {}: {error}",
+            storage.output_dir.display()
+        );
+        return 1;
+    }
     let log = Arc::new(Log {
         stdout: Mutex::new(Stdout::new("dcmkit listen")),
         format: args.format,
     });
+    let output_dir = args.storage.as_ref().map(|storage| &storage.output_dir);
     log.line(
-        || format!("listening on {address} as {}", args.ae_title),
         || {
-            Object::new()
+            let line = format!("listening on {address} as {}", args.ae_title);
+            match output_dir {
+                Some(dir) => format!("{line}, storing into {}", dir.display()),
+                None => line,
+            }
+        },
+        || {
+            let mut object = Object::new();
+            object
                 .string("event", "listening")
                 .string("address", &address.to_string())
-                .string("ae_title", args.ae_title.as_str())
-                .finish()
+                .string("ae_title", args.ae_title.as_str());
+            if let Some(dir) = output_dir {
+                object.string("output_dir", &dir.to_string_lossy());
+            }
+            object.finish()
         },
     );
-    let scp =
+    let mut scp =
         Scp::new(Implementation::LIBRARY).with_service(Verification::new().with_handler(Echoes {
             log: Arc::clone(&log),
         }));
+    if let Some(storage) = &args.storage {
+        scp = scp.with_service(storage_service(storage, &log));
+    }
     let scp = if args.require_called_ae {
         scp.with_called_ae_titles([args.ae_title])
     } else {
@@ -554,6 +802,22 @@ async fn run(args: &Args) -> u8 {
         })
         .await;
     u8::from(log.failed())
+}
+
+/// The Storage SCP `storage` asks for, logging to `log`.
+fn storage_service(storage: &StorageArgs, log: &Arc<Log>) -> Storage<Stores> {
+    let directory = Directory::new(&storage.output_dir).with_collision(storage.collision);
+    let mut service = Storage::new(Stores {
+        directory,
+        log: Arc::clone(log),
+    });
+    if let Some(sop_classes) = &storage.sop_classes {
+        service = service.with_sop_classes(sop_classes.iter().copied());
+    }
+    if let Some(transfer_syntaxes) = &storage.transfer_syntaxes {
+        service = service.with_transfer_syntaxes(transfer_syntaxes.iter().copied());
+    }
+    service
 }
 
 /// `address` and `port` as one, an IPv6 address in brackets.
@@ -602,6 +866,10 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 mod tests {
     use std::ffi::OsString;
 
+    use dcmkit_core::Uid;
+    use dcmkit_dictionary::uids;
+    use dcmkit_services::storage::Collision;
+
     use super::parse_args;
 
     fn parse(args: &[&str]) -> Result<super::Args, (u8, String)> {
@@ -617,6 +885,145 @@ mod tests {
         assert!(!args.require_called_ae);
         assert_eq!(args.options.artim_timeout.as_secs(), 30);
         assert_eq!(args.options.idle_timeout.map(|t| t.as_secs()), Some(60));
+        assert!(args.storage.is_none());
+    }
+
+    #[test]
+    fn the_storage_options_are_read_with_the_output_dir() {
+        // Covers: REQ-TOOL-0006
+        let args = parse(&["--output-dir", "in", "0"]).unwrap_or_else(|(_, m)| panic!("{m}"));
+        let storage = args.storage.expect("a Storage SCP");
+        assert_eq!(storage.output_dir, std::path::PathBuf::from("in"));
+        assert!(storage.sop_classes.is_none());
+        assert!(storage.transfer_syntaxes.is_none());
+        assert_eq!(storage.collision, Collision::Replace);
+
+        let args = parse(&[
+            "--sop-classes",
+            &format!("CTImageStorage,{}", uids::MR_IMAGE_STORAGE),
+            "--transfer-syntaxes=ExplicitVRLittleEndian",
+            "--on-collision",
+            "unique",
+            "--output-dir=in",
+            "0",
+        ])
+        .unwrap_or_else(|(_, message)| panic!("{message}"));
+        let storage = args.storage.expect("a Storage SCP");
+        let uid = |text: &str| Uid::new(text).expect("a UID");
+        assert_eq!(
+            storage.sop_classes,
+            Some(vec![
+                uid(uids::CT_IMAGE_STORAGE),
+                uid(uids::MR_IMAGE_STORAGE)
+            ])
+        );
+        assert_eq!(
+            storage.transfer_syntaxes,
+            Some(vec![uid(uids::EXPLICIT_VR_LITTLE_ENDIAN)])
+        );
+        assert_eq!(storage.collision, Collision::Unique);
+        // A UID the registry does not name, a private SOP Class or transfer syntax, is taken.
+        let private = "1.2.826.0.1.3680043.9.9999.545";
+        let args = parse(&[
+            "--output-dir",
+            "in",
+            "--sop-classes",
+            private,
+            "--transfer-syntaxes",
+            private,
+            "0",
+        ])
+        .unwrap_or_else(|(_, message)| panic!("{message}"));
+        let storage = args.storage.expect("a Storage SCP");
+        assert_eq!(storage.sop_classes, Some(vec![uid(private)]));
+        assert_eq!(storage.transfer_syntaxes, Some(vec![uid(private)]));
+        for (name, collision) in [("replace", Collision::Replace), ("keep", Collision::Keep)] {
+            let args = parse(&["--output-dir", "in", "--on-collision", name, "0"])
+                .unwrap_or_else(|(_, message)| panic!("{message}"));
+            assert_eq!(
+                args.storage.map(|storage| storage.collision),
+                Some(collision)
+            );
+        }
+    }
+
+    #[test]
+    fn registry_uids_of_another_kind_are_refused() {
+        // Covers: REQ-TOOL-0006
+        for (option, value, uid, name, kind) in [
+            (
+                "--sop-classes",
+                "CTImageStorage,Verification",
+                uids::VERIFICATION,
+                "Verification SOP Class",
+                "Storage SOP Class",
+            ),
+            (
+                "--sop-classes",
+                "ExplicitVRLittleEndian",
+                uids::EXPLICIT_VR_LITTLE_ENDIAN,
+                "Explicit VR Little Endian",
+                "Storage SOP Class",
+            ),
+            (
+                "--transfer-syntaxes",
+                "CTImageStorage",
+                uids::CT_IMAGE_STORAGE,
+                "CT Image Storage",
+                "transfer syntax",
+            ),
+        ] {
+            let (status, text) = parse(&["--output-dir", "in", option, value, "0"])
+                .err()
+                .expect("a usage error");
+            assert_eq!(status, 2, "{option} {value}");
+            let message = format!("dcmkit listen: {option}: {uid} is the {name}, not a {kind}\n");
+            assert!(text.starts_with(&message), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_storage_options_need_the_output_dir() {
+        // Covers: REQ-TOOL-0006
+        for (args, message) in [
+            (
+                &["--sop-classes", "CTImageStorage", "0"][..],
+                "--sop-classes needs --output-dir",
+            ),
+            (
+                &["--transfer-syntaxes", "ExplicitVRLittleEndian", "0"][..],
+                "--transfer-syntaxes needs --output-dir",
+            ),
+            (
+                &["--on-collision", "keep", "0"][..],
+                "--on-collision needs --output-dir",
+            ),
+            (
+                &["--output-dir", "", "0"][..],
+                "--output-dir needs a directory",
+            ),
+            (&["--output-dir="][..], "--output-dir needs a directory"),
+            (&["0", "--output-dir"][..], "--output-dir needs a directory"),
+            (
+                &["--output-dir", "in", "--on-collision", "rename", "0"][..],
+                "unknown collision policy rename",
+            ),
+            (
+                &["--output-dir", "in", "--sop-classes", "NoSuchThing", "0"][..],
+                "--sop-classes: neither a UID nor a keyword of the registry",
+            ),
+            (
+                &["--output-dir", "in", "--transfer-syntaxes", "1.2.", "0"][..],
+                "--transfer-syntaxes: not a UID",
+            ),
+        ] {
+            let (status, text) = parse(args).err().expect("a usage error");
+            assert_eq!(status, 2, "{args:?}");
+            assert!(
+                text.starts_with(&format!("dcmkit listen: {message}")),
+                "{args:?}: {text}"
+            );
+        }
     }
 
     #[test]
