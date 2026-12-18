@@ -91,5 +91,21 @@
 </tbody>
 </table>
 </section>
+<section label="F.4" xml:id="sect_F.4">
+<title>Basic Directory IOD Information Model</title>
+<table label="F.4-1" xml:id="table_F.4-1">
+<caption>Relationship Between Directory Records</caption>
+<thead><tr><th><para>Directory Record Type</para></th><th><para>Section</para></th><th><para>Directory Record Types that may be included in the next lower-level directory Entity</para></th></tr></thead>
+<tbody>
+<tr><td><para>(Root Directory Entity)</para></td><td><para/></td><td><para>PATIENT, PRIVATE</para></td></tr>
+<tr><td><para>PATIENT</para></td><td><para><xref linkend="sect_F.5.1"/></para></td><td><para>STUDY, PRIVATE</para></td></tr>
+<tr><td><para>STUDY</para></td><td><para><xref linkend="sect_F.5.2"/></para></td><td><para>SERIES, PRIVATE</para></td></tr>
+<tr><td><para>SERIES</para></td><td><para><xref linkend="sect_F.5.3"/></para></td><td><para>IMAGE, MADE UP, PRIVATE</para></td></tr>
+<tr><td><para>IMAGE</para></td><td><para><xref linkend="sect_F.5.4"/></para></td><td><para>PRIVATE</para></td></tr>
+<tr><td><para>MADE UP</para></td><td><para><xref linkend="sect_F.5.99"/></para></td><td><para>PRIVATE</para></td></tr>
+<tr><td><para>PRIVATE</para></td><td><para><xref linkend="sect_F.6.1"/></para></td><td><para>PRIVATE, (any of the above as privately defined)</para></td></tr>
+</tbody>
+</table>
+</section>
 </appendix>
 </book>

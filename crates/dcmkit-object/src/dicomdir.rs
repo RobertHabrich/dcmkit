@@ -32,6 +32,35 @@ use crate::element::Value;
 use crate::file::DicomFile;
 use crate::text::{split_values, trim_padding};
 
+pub use crate::generated::record_types::RecordType;
+
+impl RecordType {
+    /// Whether PS3.3 Table F.4-1 lets a record of this type be in the lower-level directory entity
+    /// of a record of type `parent`, or, for `None`, in the root directory entity.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit_object::dicomdir::RecordType;
+    ///
+    /// assert!(RecordType::Study.may_be_under(Some(RecordType::Patient)));
+    /// assert!(!RecordType::Study.may_be_under(None), "a study is under a patient");
+    /// assert!(RecordType::Series.may_be_under(Some(RecordType::Private)));
+    /// ```
+    #[must_use]
+    pub fn may_be_under(self, parent: Option<Self>) -> bool {
+        parent
+            .map_or(Self::ROOT_ENTITY, Self::lower_level)
+            .contains(&self)
+    }
+}
+
+impl fmt::Display for RecordType {
+    /// The Defined Term, such as `RT DOSE`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The stable code of a defect of a DICOMDIR's directory: what a [`DirectoryDiagnostic`]
 /// reports.
 ///
@@ -355,6 +384,14 @@ impl<'r, 'd, 'a> Record<'r, 'd, 'a> {
     pub fn record_type(&self) -> Option<&'d str> {
         let value = trim_padding(Vr::Cs, self.bytes(DIRECTORY_RECORD_TYPE)?)?;
         std::str::from_utf8(trim_leading_spaces(value)).ok()
+    }
+
+    /// Directory Record Type (0004,1430) as one of the types of PS3.3 Table F.4-1; `None` if it is
+    /// absent, unread or not text, as for [`record_type`](Self::record_type), and for a retired
+    /// or unknown type, whose text `record_type` still gives.
+    #[must_use]
+    pub fn known_record_type(&self) -> Option<RecordType> {
+        RecordType::from_code(self.record_type()?)
     }
 
     /// Referenced File ID (0004,1500): the components of the path of the file the record

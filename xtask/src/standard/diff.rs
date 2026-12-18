@@ -4,10 +4,10 @@
 //!
 //! Each edition directory (`standard/2026c`, named for its edition) is read with the generators
 //! of `codegen`, as `codegen` reads it: PS3.6 and PS3.7 ([`crate::codegen`]), PS3.3 and PS3.4
-//! ([`crate::iod`], [`crate::value_type`]), PS3.16 ([`crate::cid`]) and PS3.15
-//! ([`crate::deid`]). Each generator turns what it read into [`Record`]s, one per table row as it
-//! models it, keyed by what identifies the row across editions (a tag, a UID, an IOD's name, the
-//! path of an attribute in its table). The report has a section per table: the records added,
+//! ([`crate::iod`], [`crate::value_type`], [`crate::record_type`]), PS3.16 ([`crate::cid`]) and
+//! PS3.15 ([`crate::deid`]). Each generator turns what it read into [`Record`]s, one per table row
+//! as it models it, keyed by what identifies the row across editions (a tag, a UID, an IOD's name,
+//! the path of an attribute in its table). The report has a section per table: the records added,
 //! removed, retired and changed, with each changed value as old → new; or one line saying the
 //! table is unchanged. A record added under a record that is itself added (the rows of a new
 //! table, the modules of a new IOD) is counted on its parent's line, not listed.
@@ -297,6 +297,10 @@ fn read_edition(dir: &Path, side: Side) -> Result<Edition, DiffError> {
                 iod.sop_classes,
             ),
             section("PS3.3 Value Types (Table C.17.3-7)", iod.value_types),
+            section(
+                "PS3.3 Directory Record Types (Table F.4-1)",
+                iod.record_types,
+            ),
             section(&format!("PS3.16 context groups ({})", cids.join(", ")), cid),
             section(
                 "PS3.15 Table E.1-1, the attributes of the de-identification profile",
