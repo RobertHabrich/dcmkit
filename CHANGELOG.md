@@ -24,6 +24,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (U(=) in PS3.7 §9.1.5.1), as none of the frame's refusals do (#538).
 
 ### Added
+- **parser:** `read_file_header_from` reads a file's File Preamble and File Meta Information,
+  and where its data set starts, without reading the data set: the new `FileHeader`. The File
+  Meta Information is found as `read_file_from` finds it, a damaged one and a bare data set's
+  leading group 0002 included, and a transfer syntax the library cannot decode is no error
+  (#540).
 - **parser:** `dicomdir::DirectoryBuilder` writes a DICOMDIR from a tree of directory records.
   `add_root` and `add_child` add a record of a `RecordType` with its keys, and refuse a type that
   PS3.3 Table F.4-1 does not allow there. `set_file_id` gives a record the File ID of the file it

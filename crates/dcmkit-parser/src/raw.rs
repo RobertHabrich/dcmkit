@@ -63,11 +63,98 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
     decoder: &mut Decoder,
 ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
     let file = |meta: Dataset<'a>, dataset, meta_group, declared| {
-        DicomFile::new(FileMeta::new(meta), dataset).with_origin(Origin::Raw {
-            inferred,
-            meta_group,
-            transfer_syntax_declared: declared,
-        })
+        raw_file(meta, dataset, inferred, meta_group, declared)
+    };
+    let input = Stream::input(source.end());
+    let (mut meta, meta_len) = raw_meta(source, inferred, located, decoder)?;
+    let declared = FileMeta::new(meta.clone())
+        .transfer_syntax_uid()
+        .map(str::to_owned);
+    let transfer_syntax = match &declared {
+        Some(uid) => TransferSyntax::from_uid(uid).ok_or_else(|| {
+            let error = ParseError::UnsupportedTransferSyntax {
+                offset: 0,
+                uid: declared.clone(),
+            };
+            (error, TagPath::element(tags::TRANSFER_SYNTAX_UID))
+        }),
+        None => undeclared_syntax(source, inferred, meta_len),
+    };
+    let transfer_syntax = match transfer_syntax {
+        Ok(transfer_syntax) => transfer_syntax,
+        Err((error, path)) => {
+            let partial = file(meta, unread_dataset(), meta_len > 0, declared.is_some());
+            let stop = Stop::new(error, path, meta_len, input);
+            return Err(Box::new(Stopped::new(partial, stop)));
+        }
+    };
+    if declared.is_none() {
+        meta.insert(transfer_syntax_uid_element(transfer_syntax));
+    }
+
+    let (meta_group, declared) = (meta_len > 0, declared.is_some());
+    match decoder.main_dataset(source, transfer_syntax) {
+        Ok(dataset) => Ok(file(meta, dataset, meta_group, declared)),
+        Err(stopped) => Err(Box::new(
+            stopped.map(|dataset| file(meta, dataset, meta_group, declared)),
+        )),
+    }
+}
+
+/// Reads the File Meta Information of `source`, a bare data set whose first elements are in the
+/// encoding `inferred`, as [`read_raw`] does, and no more: the File Meta Information, its origin,
+/// and where the data set starts. A transfer syntax the group names is not resolved, so one the
+/// library cannot decode is no error; where it names none, the one [`read_raw`] infers for the
+/// data set is added, as it adds it.
+pub(crate) fn read_raw_header<'a, S: Source<'a>>(
+    source: &mut S,
+    inferred: TransferSyntax,
+    located: Option<MetaExtent>,
+    decoder: &mut Decoder,
+) -> Result<(FileMeta<'a>, Origin, u64), ParseError> {
+    let (mut meta, meta_len) =
+        raw_meta(source, inferred, located, decoder).map_err(|stopped| stopped.stop.error)?;
+    let declared = FileMeta::new(meta.clone()).transfer_syntax_uid().is_some();
+    if !declared {
+        let transfer_syntax =
+            undeclared_syntax(source, inferred, meta_len).map_err(|(error, _)| error)?;
+        meta.insert(transfer_syntax_uid_element(transfer_syntax));
+    }
+    let origin = Origin::Raw {
+        inferred,
+        meta_group: meta_len > 0,
+        transfer_syntax_declared: declared,
+    };
+    Ok((FileMeta::new(meta), origin, meta_len))
+}
+
+/// The file [`read_raw`] gives: File Meta Information `meta` and data set `dataset`, of a bare
+/// data set whose first elements are in the encoding `inferred`.
+fn raw_file<'a>(
+    meta: Dataset<'a>,
+    dataset: Dataset<'a>,
+    inferred: TransferSyntax,
+    meta_group: bool,
+    declared: bool,
+) -> DicomFile<'a> {
+    DicomFile::new(FileMeta::new(meta), dataset).with_origin(Origin::Raw {
+        inferred,
+        meta_group,
+        transfer_syntax_declared: declared,
+    })
+}
+
+/// Reads the leading group-0002 File Meta group of `source`, a bare data set whose first elements
+/// are in the encoding `inferred`, as [`read_raw`] says. Returns it, empty if there is none, and
+/// where it ends: where the data set starts.
+fn raw_meta<'a, S: Source<'a>>(
+    source: &mut S,
+    inferred: TransferSyntax,
+    located: Option<MetaExtent>,
+    decoder: &mut Decoder,
+) -> Result<(Dataset<'a>, u64), Box<Stopped<DicomFile<'a>>>> {
+    let file = |meta: Dataset<'a>, dataset, meta_group, declared| {
+        raw_file(meta, dataset, inferred, meta_group, declared)
     };
     // Whether File Meta Information decoded only in part declares the transfer syntax.
     let names_transfer_syntax =
@@ -119,7 +206,7 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
         let unread = unread_dataset();
         failed(io_error(0, &error), 0, unread, meta_len > 0, false)
     })?;
-    let mut meta = match decoder.buffer(meta_bytes, inferred, 0, StreamKind::Input) {
+    let meta = match decoder.buffer(meta_bytes, inferred, 0, StreamKind::Input) {
         Ok(meta) => meta,
         Err(stopped) => {
             return Err(Box::new(stopped.map(|meta| {
@@ -128,42 +215,26 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
             })));
         }
     };
-    let declared = FileMeta::new(meta.clone())
-        .transfer_syntax_uid()
-        .map(str::to_owned);
-    let transfer_syntax = match &declared {
-        Some(uid) => TransferSyntax::from_uid(uid).ok_or_else(|| {
-            let error = ParseError::UnsupportedTransferSyntax {
-                offset: 0,
-                uid: declared.clone(),
-            };
-            (error, TagPath::element(tags::TRANSFER_SYNTAX_UID))
-        }),
-        None if meta_len == 0 || meta_len == source.end() => Ok(inferred),
-        None => match infer(source) {
-            Ok(Some(transfer_syntax)) => Ok(transfer_syntax),
-            Ok(None) => Err((unrecognized_dataset(meta_len), TagPath::root())),
-            Err(error) => Err((error, TagPath::root())),
-        },
-    };
-    let transfer_syntax = match transfer_syntax {
-        Ok(transfer_syntax) => transfer_syntax,
-        Err((error, path)) => {
-            let partial = file(meta, unread_dataset(), meta_len > 0, declared.is_some());
-            let stop = Stop::new(error, path, meta_len, input);
-            return Err(Box::new(Stopped::new(partial, stop)));
-        }
-    };
-    if declared.is_none() {
-        meta.insert(transfer_syntax_uid_element(transfer_syntax));
-    }
+    Ok((meta, meta_len))
+}
 
-    let (meta_group, declared) = (meta_len > 0, declared.is_some());
-    match decoder.main_dataset(source, transfer_syntax) {
-        Ok(dataset) => Ok(file(meta, dataset, meta_group, declared)),
-        Err(stopped) => Err(Box::new(
-            stopped.map(|dataset| file(meta, dataset, meta_group, declared)),
-        )),
+/// The transfer syntax of the data set of `source`, a bare data set whose File Meta Information,
+/// if it has any, names none, and ends at `meta_len`, the position: the encoding `inferred` from
+/// the first elements if there is no such group or nothing follows it, else the one inferred from
+/// the data set's own first elements. The error, and the element it is about, where that infers
+/// none.
+fn undeclared_syntax<'a, S: Source<'a>>(
+    source: &mut S,
+    inferred: TransferSyntax,
+    meta_len: u64,
+) -> Result<TransferSyntax, (ParseError, TagPath)> {
+    if meta_len == 0 || meta_len == source.end() {
+        return Ok(inferred);
+    }
+    match infer(source) {
+        Ok(Some(transfer_syntax)) => Ok(transfer_syntax),
+        Ok(None) => Err((unrecognized_dataset(meta_len), TagPath::root())),
+        Err(error) => Err((error, TagPath::root())),
     }
 }
 
