@@ -906,6 +906,7 @@ fn scratch_entry(id: &str, sha256: &str) -> Entry {
             validate: None,
             validate_false: None,
             deid: None,
+            fileset: None,
         },
         reviewed: false,
     }
@@ -1442,7 +1443,7 @@ mod tests {
     fn a_local_manifest_has_no_sources_and_stays_in_its_folder() {
         let entry = |path: &str| {
             format!(
-                "schema = 7\n[[file]]\nid = \"x\"\npath = {path}\nsha256 = \"{}\"\nclass = \"bad\"\n\
+                "schema = 8\n[[file]]\nid = \"x\"\npath = {path}\nsha256 = \"{}\"\nclass = \"bad\"\n\
                  expect = {{ parse = {{ error = \"MissingMagic\" }} }}\n",
                 "a".repeat(64)
             )
@@ -1454,7 +1455,7 @@ mod tests {
         }
         let with_source = format!(
             "{}[sources.s]\nurl = \"u\"\nterms = \"t\"\n",
-            "schema = 7\n"
+            "schema = 8\n"
         );
         assert!(Manifest::parse(&with_source, true).is_err());
         // The public manifest takes no draft.
@@ -1478,13 +1479,13 @@ mod tests {
         let scanned = super::scan_dir_with(&folder.0, 2, &all, || {
             // A review of the manifest, begun after the scan read it.
             let path = folder.0.join(MANIFEST);
-            std::fs::write(&path, "schema = 7\n# edited meanwhile\n").expect("written");
+            std::fs::write(&path, "schema = 8\n# edited meanwhile\n").expect("written");
         })
         .expect("scans");
         assert_eq!(scanned.added.len(), 4);
         let text = folder.manifest();
         assert!(
-            text.starts_with("schema = 7\n# edited meanwhile\n"),
+            text.starts_with("schema = 8\n# edited meanwhile\n"),
             "{text}"
         );
         assert!(!folder.0.join("manifest.toml.tmp").exists());
@@ -1742,7 +1743,7 @@ mod tests {
             )
         };
         let text = format!(
-            "schema = 7\n{}{}{}",
+            "schema = 8\n{}{}{}",
             entry("a", "{ parse = { error = \"MissingMagic\" } }"),
             entry("b", "{parse={error=\"MissingMagic\"}}"),
             entry("c", "{ parse = { error = \"Other\" } }"),
@@ -1915,7 +1916,7 @@ mod tests {
         let folder = Folder::new("review-inline");
         let hash = "a".repeat(64);
         let text = format!(
-            "schema = 7\nfile = [\n  {{ id = \"x\", path = \"x\", sha256 = \"{hash}\", class = \"bad\", \
+            "schema = 8\nfile = [\n  {{ id = \"x\", path = \"x\", sha256 = \"{hash}\", class = \"bad\", \
              reviewed = false, expect = {{ parse = {{ error = \"MissingMagic\" }} }} }},\n]\n"
         );
         Manifest::parse(&text, true).expect("valid");

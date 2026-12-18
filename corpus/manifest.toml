@@ -4,7 +4,7 @@
 # SHA-256; nothing here is vendored. `cargo xtask corpus test [--parity]` checks each file
 # against `expect`. Edit by hand; keep entries grouped by source and sorted by path.
 
-schema = 7
+schema = 8
 
 [sources.pydicom]
 repo = "https://github.com/pydicom/pydicom"
@@ -45,7 +45,7 @@ path = "693_J2KI.dcm"
 sha256 = "8d5d503fd46b9a59c628762d71d7391ea1a2a5fd8d339ac82ef9e281a15ef65f"
 class = "good"
 transfer_syntax = "JPEG2000"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0208"], fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "pydicom/CT_small.dcm"
@@ -63,7 +63,7 @@ path = "ExplVR_BigEnd.dcm"
 sha256 = "42eb61ea5650f1064e52d48019cd87b118e52cf4dfbc8fa57427ed2ed4c036ea"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/ExplVR_BigEndNoMeta.dcm"
@@ -94,7 +94,7 @@ path = "GDCMJ2K_TextGBR.dcm"
 sha256 = "69f5fb9e92e57a0b2ae176c891e809c3349d5af2d71f5553231847e6343439db"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/J2K_pixelrep_mismatch.dcm"
@@ -140,7 +140,7 @@ path = "JPEGLSNearLossless_08.dcm"
 sha256 = "9dc95a64bc671d410dce98da56832c2424ecfae2c1712735142e595567763bee"
 class = "good"
 transfer_syntax = "JPEGLSNearLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/JPEGLSNearLossless_16.dcm"
@@ -149,7 +149,7 @@ path = "JPEGLSNearLossless_16.dcm"
 sha256 = "dcefcc3f6b95688027ebc1d432d06aee639b6c0fddb2b35f80cd2cf1ec3c4e80"
 class = "good"
 transfer_syntax = "JPEGLSNearLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/JPGExtended.dcm"
@@ -248,7 +248,7 @@ path = "SC_jpeg_no_color_transform.dcm"
 sha256 = "0c9a6d9fea4e4bef22daedd3ab1bfbabebeec18c3296c7e0c8ec3f6a9f42474b"
 class = "good"
 transfer_syntax = "JPEGBaseline8Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/SC_jpeg_no_color_transform_2.dcm"
@@ -257,7 +257,7 @@ path = "SC_jpeg_no_color_transform_2.dcm"
 sha256 = "17f1a680703d86dc337ededf4412157163b041aa6f9f55b77c715d1b4f494344"
 class = "good"
 transfer_syntax = "JPEGBaseline8Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/SC_rgb_dcmtk_+eb+cr.dcm"
@@ -329,7 +329,7 @@ path = "SC_rgb_jls_lossy_line.dcm"
 sha256 = "34fc0ba5adab81baf72ee509d468f8aecdff0d24069ac7be62db074420f18a54"
 class = "good"
 transfer_syntax = "JPEGLSNearLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/SC_rgb_jls_lossy_sample.dcm"
@@ -338,7 +338,7 @@ path = "SC_rgb_jls_lossy_sample.dcm"
 sha256 = "c487f2ac9bf0efc0af85ccc43f4a6296e4e90722678650c63a34bcd7ffba29eb"
 class = "good"
 transfer_syntax = "JPEGLSNearLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/SC_rgb_jpeg.dcm"
@@ -356,7 +356,7 @@ path = "SC_rgb_jpeg_dcmd.dcm"
 sha256 = "1d22b5d7bc796dedc78624f724121afd7773f709209ee16a72d5896afc21d475"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/SC_rgb_jpeg_dcmtk.dcm"
@@ -482,7 +482,7 @@ path = "UN_sequence.dcm"
 sha256 = "09f033e0d40a18c4ade0b08b8d318ab6deb684a84f503d4ec4f00908883dd431"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/badVR.dcm"
@@ -492,7 +492,7 @@ sha256 = "d12583df0cf66146256238b4cada266956a317c0546c7516cb36f56982ce85b2"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "An element with an invalid VR (pydicom README)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0103", "V0302", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0103", "V0302", "V0303"], fileset = { refused = "MissingKey", why = "Instance Number (0020,0013) absent or empty: a Type 1 key of the RT DOSE record (PS3.3 §F.5.19)" } }
 
 [[file]]
 id = "pydicom/empty_charset_LEI.dcm"
@@ -502,7 +502,7 @@ sha256 = "7fd2082a76e9a97cb1306f1da389bafe32ec2f874262a9c6c78b7c475acffb4d"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0002), (0002,0003), Type 1 in PS3.10 Table 7.1-1; the data set has no SOP Class or SOP Instance UID."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0101"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Class UID (0002,0002), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "pydicom/examples_jpeg2k.dcm"
@@ -557,7 +557,7 @@ sha256 = "0029ebbba17e7c6f081408d433cd28b5d1cfee0eeb4cff509b4d972ffa9daf27"
 class = "bad"
 transfer_syntax = "DeflatedExplicitVRLittleEndian"
 note = "The deflate stream of its data set has odd length (4295 bytes) and is followed by 8 bytes that are a gzip trailer (CRC-32, and ISIZE 262682, the inflated length), not the single NULL pad of PS3.5 Annex A.5: a read warns P0303 (DataAfterDeflateStream)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/liver_1frame.dcm"
@@ -594,7 +594,7 @@ sha256 = "5cc694964c10cb02b501f02585909a7f4ef4656c07a89e603d1833629919c5c6"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Elements in group 0001, which is reserved (PS3.5 §7.1), one of them odd-length (PS3.5 §7.1.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102", "V0111"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102", "V0111"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Class UID (0002,0002), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "pydicom/no_meta.dcm"
@@ -614,7 +614,7 @@ sha256 = "76c6af82b4246285f6e5b53f150af44b9b7e2afe7ae25e1b604c549ba3d16733"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1): read up to the first element of another group, with a warning (P0305)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0005", "V0101", "V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, validate = ["V0005", "V0101", "V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/priv_SQ.dcm"
@@ -623,7 +623,7 @@ path = "priv_SQ.dcm"
 sha256 = "025ea791cd965b7977a3f1394d64bd3617e73dbc796627c989bdcbb0641270a2"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/reportsi.dcm"
@@ -632,7 +632,7 @@ path = "reportsi.dcm"
 sha256 = "59ca5f4fbf524bd542a907f8f29028be510e9d907239dbe2f1c82ffc5088538b"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/reportsi_with_empty_number_tags.dcm"
@@ -688,7 +688,7 @@ path = "rtdose_rle.dcm"
 sha256 = "2f83e3a2ef0de355570c38860b233fc2fa6c37626c81ad080d8661c03a413522"
 class = "good"
 transfer_syntax = "RLELossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0208"], fileset = { refused = "MissingKey", why = "Instance Number (0020,0013) absent or empty: a Type 1 key of the RT DOSE record (PS3.3 §F.5.19)" } }
 
 [[file]]
 id = "pydicom/rtdose_rle_1frame.dcm"
@@ -707,7 +707,7 @@ sha256 = "18585dbbd6f7c5d1b7e749d6976d72251802ad89d65bccd31c03006f95aab89b"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Media Storage SOP Instance UID (0002,0003) differs from the data set's SOP Instance UID (PS3.10 §7.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, fileset = { refused = "MissingKey", why = "Instance Number (0020,0013) absent or empty: a Type 1 key of the RT PLAN record (PS3.3 §F.5.21)" } }
 
 [[file]]
 id = "pydicom/rtplan_truncated.dcm"
@@ -736,7 +736,7 @@ path = "test-SR.dcm"
 sha256 = "eebf00a37e97503b5a65022f9c2f89db6e8dac4cc632682aa3456aee1b6c177e"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/waveform_ecg.dcm"
@@ -745,7 +745,7 @@ path = "waveform_ecg.dcm"
 sha256 = "72f1cb0e65e8023321acdaa5425c44125cd507f5aaa148f7fe10516e1d2e688a"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Series Number (0020,0011) absent or empty: a Type 1 key of the SERIES record (PS3.3 §F.5.3)" } }
 
 # --- pydicom-data ----------------------------------------------------------------------------
 
@@ -756,7 +756,7 @@ path = "693_J2KR.dcm"
 sha256 = "c392d8bd1f952ed2d9387d5143d34c5a29ac9d74566688169731a50ac6a82aa2"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "pydicom-data/693_UNCI.dcm"
@@ -765,7 +765,7 @@ path = "693_UNCI.dcm"
 sha256 = "42d6c33d6666bf569a53951211be6fca2ab04956db43c3f75a9720d976ab128c"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "pydicom-data/693_UNCR.dcm"
@@ -783,7 +783,7 @@ path = "HTJ2KLossless_08_RGB.dcm"
 sha256 = "38f8e8adf46b928a12f1905df1405bc8a32c10286733c47562c75be84ceae00e"
 class = "good"
 transfer_syntax = "HTJ2KLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom-data/HTJ2K_08_RGB.dcm"
@@ -792,7 +792,7 @@ path = "HTJ2K_08_RGB.dcm"
 sha256 = "9a7ae1960f18315c4d58876c2a8333a704e89ca3697edd5b69f600773220eb90"
 class = "good"
 transfer_syntax = "HTJ2K"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom-data/JLSL_08_07_0_1F.dcm"
@@ -801,7 +801,7 @@ path = "JLSL_08_07_0_1F.dcm"
 sha256 = "308fb028c8fbdd1e9a93e731978ea4da6b15cb55b40451cf6f21e7c9ba35dd8a"
 class = "good"
 transfer_syntax = "JPEGLSLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom-data/JLSL_16_15_1_1F.dcm"
@@ -810,7 +810,7 @@ path = "JLSL_16_15_1_1F.dcm"
 sha256 = "61f38f250a7dc82c44529c0face2eeab3ffd02ca8b9dfc756dd818eb252104b6"
 class = "good"
 transfer_syntax = "JPEGLSLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom-data/JLSL_RGB_ILV0.dcm"
@@ -881,7 +881,7 @@ path = "JPGLosslessP14SV1_1s_1f_8b.dcm"
 sha256 = "1978d4f058e52d3239fae33f261b3dc74605fdd9f89031fffd57bea6218d0dbf"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0107", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0107", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom-data/MR-SIEMENS-DICOM-WithOverlays.dcm"
@@ -1289,7 +1289,7 @@ path = "color-pl.dcm"
 sha256 = "16bfc3134e59d789985efddfc70d924420b16e1c6d1f21c960bb4544c9e9dbf9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"], fileset = { refused = "NoRecordType", why = "a retired SOP Class, whose IOD the current PS3.3 no longer has: no Directory Record Type references it" } }
 
 [[file]]
 id = "pydicom-data/color-px.dcm"
@@ -1325,7 +1325,7 @@ path = "emri_small.dcm"
 sha256 = "151233ec63f64ebb63b979df51aa827cd612a53422c073f6ef341770c7bc9a56"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0102", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0102", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom-data/emri_small_RLE.dcm"
@@ -1379,7 +1379,7 @@ path = "explicit_VR-UN.dcm"
 sha256 = "28c4a61022d7dbebec97e2f1bbdad0ed097bee2c62727c26a3f3720248c9c6e7"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0208"], fileset = { refused = "MissingKey", why = "Series Number (0020,0011) absent or empty: a Type 1 key of the SERIES record (PS3.3 §F.5.3)" } }
 
 [[file]]
 id = "pydicom-data/gdcm-US-ALOKA-16.dcm"
@@ -2563,7 +2563,7 @@ sha256 = "75bb1d54b5293ff3d9e2076999b08e3d1e5fed7ce1e7a6a29388e05e03f252c7"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "An odd-length Pixel Data fragment (PS3.5 Annex A.4 requires even lengths)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103", "V0202", "V0302", "V0303", "V0304", "V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103", "V0202", "V0302", "V0303", "V0304", "V0401"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/012345.002.050.dcm"
@@ -2608,7 +2608,7 @@ path = "ACUSON-24-YBR_FULL-RLE-b.dcm"
 sha256 = "0e1185e78921f6288044fc4872e9b8ad261dbcff519eab8c40c7bfbaf8459317"
 class = "good"
 transfer_syntax = "RLELossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0304"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/ACUSON-24-YBR_FULL-RLE.dcm"
@@ -2617,7 +2617,7 @@ path = "ACUSON-24-YBR_FULL-RLE.dcm"
 sha256 = "d7fdd5eae02404674de17ab6148d277c583cc3000e359a3e31ba798857fe3f85"
 class = "good"
 transfer_syntax = "RLELossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0304"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/ALOKA_SSD-8-MONO2-RLE-SQ.dcm"
@@ -2685,7 +2685,7 @@ path = "CT-MONO2-16-ankle.dcm"
 sha256 = "731269508545fcec507484bc60c6dd5935698c8828397dd2413c8bb025959053"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/CT-MONO2-16-brain.dcm"
@@ -2694,7 +2694,7 @@ path = "CT-MONO2-16-brain.dcm"
 sha256 = "0a2c2a3f5dde073597739a95ac88ad839d78dc847a4759fd50c4f8cbc2982cb8"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/CT-MONO2-16-chest.dcm"
@@ -2703,7 +2703,7 @@ path = "CT-MONO2-16-chest.dcm"
 sha256 = "ec8bff8dd3a255280b3832d04e4f272e807b95258fcf292190f1230ed4c8f04a"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/CT-MONO2-16-ort.dcm"
@@ -2713,7 +2713,7 @@ sha256 = "c71800ed570444cd56ecfe9d5bc76ebfbc4454b2517f23436ff7e22014806197"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "File Meta Information Version (0002,0001) is 01H 00H instead of 00H 01H (PS3.10 Table 7.1-1); Media Storage SOP Class UID (0002,0002) differs from the data set's SOP Class UID (PS3.10 §7.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/CT-MONO2-8-abdo.dcm"
@@ -2723,7 +2723,7 @@ sha256 = "aaf3ad5402430bcf31d4c2436f966aad420cc03a5cfff2326596950f44f54284"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Spaces inside a UID value (PS3.5 §9.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0101", "V0103", "V0202", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0101", "V0103", "V0202", "V0302", "V0304"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Class UID (0002,0002), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/CT-SIEMENS-Icone-With-PaletteColor.dcm"
@@ -2761,7 +2761,7 @@ path = "DCMTK_JPEGExt_12Bits.dcm"
 sha256 = "733b4901d663ae4c36a3f9a0f7cf2934912a350d7a0bb384e198360436bee9e1"
 class = "good"
 transfer_syntax = "JPEGExtended12Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/DICOMDIR"
@@ -2770,7 +2770,7 @@ path = "DICOMDIR"
 sha256 = "08f60807b01268bf96ee6fc5ab37854df5ce5c6d2c003ab51b523ce2a1dcefbe"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "gdcm/DICOMDIR-Philips-EasyVision-4200-Entries"
@@ -2779,7 +2779,7 @@ path = "DICOMDIR-Philips-EasyVision-4200-Entries"
 sha256 = "a55ac49ef4b4548562119d246953916f590f615c43ad4ce0b6c29042431267c4"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "gdcm/DICOMDIR_MR_B_VA12A"
@@ -2788,7 +2788,7 @@ path = "DICOMDIR_MR_B_VA12A"
 sha256 = "a4e58f1ba12aaa1b744d04960b45d52b24c8bad27c8ae305902ef4c6366d5a81"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "gdcm/DMCPACS_ExplicitImplicit_BogusIOP.dcm"
@@ -2815,7 +2815,7 @@ path = "DX_J2K_0Padding.dcm"
 sha256 = "27076d1bd19b54efc7bf1aa49913d5c1ee3055aebd1ba37be3d2a82edaed4620"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/D_CLUNIE_NM1_JPLY.dcm"
@@ -2853,7 +2853,7 @@ sha256 = "aae4c32a21bbc1cedc68eb63469c5983fb383945a29c3238a92959e6f2e660eb"
 class = "bad"
 transfer_syntax = "JPEG2000"
 note = "Media Storage SOP Instance UID (0002,0003) differs from the data set's SOP Instance UID (PS3.10 §7.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0301", "V0302"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0301", "V0302"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/ELSCINT1_LOSSLESS_RICE.dcm"
@@ -2881,7 +2881,7 @@ sha256 = "3c1f533fde67f16995d22b3dffa645b0b2b2bb0f44abf714fc74eca3e5b32afb"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "Empty icon (GDCM bug 417)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0107", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0107", "V0201"], fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/EnhancedWithIPPPerFrameIOPShared.dcm"
@@ -2890,7 +2890,7 @@ path = "EnhancedWithIPPPerFrameIOPShared.dcm"
 sha256 = "535679f02f157f78072ad8cb5eec20705db616924b6634bca67c28e419789cc8"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm"
@@ -2919,7 +2919,7 @@ path = "FUJI-ffff-MONO1-J2K.dcm"
 sha256 = "5b8c2675765c368c86b13488d2c9e61d7e7a277a80c5be73898fe33d2a959f1b"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/GE_CT_With_Private_compressed-icon.dcm"
@@ -2985,7 +2985,7 @@ path = "GE_LOGIQBook-8-RGB-HugePreview.dcm"
 sha256 = "3837e76e5557542e3fee919ccdc00e23f218a0ee4456d241e3625031510ad7a2"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0110", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0110", "V0304"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/GE_MR_0025xx1bProtocolDataBlock.dcm"
@@ -3003,7 +3003,7 @@ path = "GE_MR_0025xx1bProtocolDataBlockXML.dcm"
 sha256 = "7cd2d187ff26f9d8e282c7f0b082db26595dc1595705a1d2eaa9fbc347e4f4a1"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/GE_RHAPSODE-16-MONO2-JPEG-Fragments.dcm"
@@ -3021,7 +3021,7 @@ path = "HardcopyColor_YBR_RCT_J2K_PC1.dcm"
 sha256 = "6486939b132916b0d29df11a5fdc6f49481974968f4201db49f5c90fb1f3faed"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0303"], fileset = { refused = "NoRecordType", why = "a retired SOP Class, whose IOD the current PS3.3 no longer has: no Directory Record Type references it" } }
 
 [[file]]
 id = "gdcm/IM-0001-0066.CommandTag00.dcm"
@@ -3030,7 +3030,7 @@ path = "IM-0001-0066.CommandTag00.dcm"
 sha256 = "00105146ed3f34b78adc93369a9ebff90acc3400bc761d80401ae6b2cbb8007a"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/IM-0001-0066.dcm"
@@ -3049,7 +3049,7 @@ sha256 = "7641f6153fa232379fe1255840cba5607da1a51e21eb9df43123aa9434db1805"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "Invalid multi-frame Secondary Capture written by ITK/GDCM 1.2.4 (per file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0302"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0302"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/IllegalGroup2ImplicitTS.dcm"
@@ -3059,7 +3059,7 @@ sha256 = "f080d578ba4845fa5691e273fed1ddbec225503a1376a4bf3125f92b56eb7199"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Group 0002 present in an Implicit VR data set (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0109"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0102", "V0109"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/JDDICOM_Sample2-dcmdjpeg.dcm"
@@ -3068,7 +3068,7 @@ path = "JDDICOM_Sample2-dcmdjpeg.dcm"
 sha256 = "6d4d0075e123f2575fce97171bb883c5615bcaf3482df16a653d23fa907ff3fc"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0102", "V0103", "V0208", "V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0102", "V0103", "V0208", "V0401"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/JDDICOM_Sample2.dcm"
@@ -3106,7 +3106,7 @@ path = "JPEGLS_CharLS_10742.dcm"
 sha256 = "aac017cbeed94db49cd3e6b805df2ffaf9ecf318baac194eab88e1ab7eb76e07"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/JPEGLosslessSeNonZero.dcm"
@@ -3116,7 +3116,7 @@ sha256 = "ebc4c79229f80a282e181cd05eda436287c89cdec9e66a765e06b278164aa6b7"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "JPEG lossless stream with a non-zero Se (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/JPEGLosslessYBR_FULL_422.dcm"
@@ -3125,7 +3125,7 @@ path = "JPEGLosslessYBR_FULL_422.dcm"
 sha256 = "60eeb235fe980e8dc8310e280819659fb71656592c12c5fe1307233aea20adab"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/JPEGNote_bogus.dcm"
@@ -3135,7 +3135,7 @@ sha256 = "efe816d5d3a859f4e980d336aa21ff0ad7c85c5eec3e62f944d182115a2a368a"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "Bogus JPEG stream note (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/JPEGNote_empty.dcm"
@@ -3165,7 +3165,7 @@ sha256 = "f5073d7cd2fa77ddec964dfcdb89f387b523a55fa17686d709fa32d401477ef3"
 class = "bad"
 transfer_syntax = "JPEGLSLossless"
 note = "JPEG-LS stream with an invalid escape sequence in COM padding (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0208"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/JPEG_LossyYBR.dcm"
@@ -3174,7 +3174,7 @@ path = "JPEG_LossyYBR.dcm"
 sha256 = "dbdc57a1ea91813c5b6383a4611d7f3d31c0c9f2f00acca50d240f2dcbee9384"
 class = "good"
 transfer_syntax = "JPEGExtended12Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/KODAK-12-MONO1-Odd_Terminated_Sequence.dcm"
@@ -3194,7 +3194,7 @@ path = "KODAK_CompressedIcon.dcm"
 sha256 = "940a41e5da892458fe9887f21eee8d8f409e226128bb537feaa1ed990a7126e8"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item (the icon), which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." }, validate = ["V0302", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item (the icon), which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." }, validate = ["V0302", "V0402"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-JpegLossless.dcm"
@@ -3204,7 +3204,7 @@ sha256 = "6ee8b7ddccf6f0c35f67d30de0192b02df8b121251d2b040ca163d1f502e1e28"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-RLE.dcm"
@@ -3214,7 +3214,7 @@ sha256 = "36642fc4111ca75c44342060d65125b4ad7ad679150a2ba397a292831e5d39c8"
 class = "bad"
 transfer_syntax = "RLELossless"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-16-MONO2-Uncompressed.dcm"
@@ -3224,7 +3224,7 @@ sha256 = "42713f66177f657926b2587d5fb9c506eade48be8284f4379dc3d5c5638ea022"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-JpegLossless.dcm"
@@ -3234,7 +3234,7 @@ sha256 = "2f8b3822faa88dd60c2ba702514ca7ff23a11574be1286cdabbc9e292671becb"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-JpegLossy.dcm"
@@ -3244,7 +3244,7 @@ sha256 = "85abba26bc85930f7f0853e16e44a8abb3d4d2472248d53db84de366e47d0ab2"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-24-RGB-Uncompressed.dcm"
@@ -3254,7 +3254,7 @@ sha256 = "c89dda036deffbf4af478b465605f9e54ab03406a6831ae5b06306992fc67f8e"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-JpegLossy.dcm"
@@ -3264,7 +3264,7 @@ sha256 = "f82a35573af7d5df350afacd67439925abe647be638054dbe435f402c27598a8"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-RLE.dcm"
@@ -3274,7 +3274,7 @@ sha256 = "5fa35dea02c6e5e9c44836f458dab5cb5aa957e746d7d8f3ef6d97fa5a4059a0"
 class = "bad"
 transfer_syntax = "RLELossless"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-MONO2-Uncompressed.dcm"
@@ -3284,7 +3284,7 @@ sha256 = "da5f62ca4b2341b3843b1698b579f5ae7bcdefb5a23624ac2e1b1e44125d1b16"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-PAL-RLE.dcm"
@@ -3294,7 +3294,7 @@ sha256 = "b21508a5911676f2f8b180accf7d7d7199e2ab751aab640481474d5c0b4cc0a7"
 class = "bad"
 transfer_syntax = "RLELossless"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208", "V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0208", "V0401"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LEADTOOLS_FLOWERS-8-PAL-Uncompressed.dcm"
@@ -3304,7 +3304,7 @@ sha256 = "423b1bc85537c6a72b69fb1403b08dbe148f3f8a0a3c49dd4775b72ed17c7f90"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0102", "V0108", "V0201", "V0401"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Instance UID (0002,0003), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/LIBIDO-16-ACR_NEMA-Volume.dcm"
@@ -3346,7 +3346,7 @@ sha256 = "8781b0ec11a746aabe08e53a732d0b5d6b9411dbef9dcbc89e6defd228aff323"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "Lossless JPEG written by a buggy GDCM 1.2 (per file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0303", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0303", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/LengthOfItemLarger.dcm"
@@ -3365,7 +3365,7 @@ sha256 = "f93e05dcffb2edced3c4cc797f8f3d1f3ced8ed1d35de51cf3078c1f6fbf7c36"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "File Meta Information without (0002,0000), which is Type 1 (PS3.10 Table 7.1-1): read up to the first element of another group, with a warning (P0305)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, dcm2json = { skip = "(00E3,101A), a private CS value, holds bytes beyond the default repertoire: ours writes it as UN (InlineBinary), dcm2json as text.", issue = 348 }, validate = ["V0005", "V0101", "V0107", "V0201", "V0301", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, its File Meta Information as PS3.10 has it, so not byte for byte." }, dcm2json = { skip = "(00E3,101A), a private CS value, holds bytes beyond the default repertoire: ours writes it as UN (InlineBinary), dcm2json as text.", issue = 348 }, validate = ["V0005", "V0101", "V0107", "V0201", "V0301", "V0302", "V0304"], fileset = { refused = "MissingKey", why = "Study Time (0008,0030) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/MAROTECH_CT_JP2Lossy.dcm"
@@ -3402,7 +3402,7 @@ path = "MITRA_CORNELL.dcm"
 sha256 = "43e42d00a1f91785760a60c6ae093dd1879ce05cba68091e41e34747b814f51f"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0208"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0208"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/MR-Brucker-CineTagging-NonSquarePixels.dcm"
@@ -3442,7 +3442,7 @@ path = "MR-MONO2-12-shoulder.dcm"
 sha256 = "8733d36f1937e3b58fe016c51eab2e098e89e4ba5854384bdede6c2844686225"
 class = "good"
 transfer_syntax = "JPEGLossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/MR-MONO2-16-head.dcm"
@@ -3451,7 +3451,7 @@ path = "MR-MONO2-16-head.dcm"
 sha256 = "b4ef46ad89a82a603f6a79995845b5864cac0101880f7f556d46897f10640d1d"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0202", "V0304", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0202", "V0304", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/MR-MONO2-8-16x-heart.dcm"
@@ -3460,7 +3460,7 @@ path = "MR-MONO2-8-16x-heart.dcm"
 sha256 = "56949c82cf49d9e26acc0a4330336d7898ef8cfde01ea51c7bda73e385d496ee"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0304", "V0401"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0304", "V0401"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/MR-SIEMENS-DICOM-WithOverlays-extracted-overlays.dcm"
@@ -3574,7 +3574,7 @@ sha256 = "9ff871ebe764bb9e4e1a71ad183888982a0ef362326d56e05fef9afab7f291c8"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0002), (0002,0003), Type 1 in PS3.10 Table 7.1-1; File Meta Information Version (0002,0001) is 01H 00H instead of 00H 01H (PS3.10 Table 7.1-1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0101", "V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0101", "V0103", "V0304"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Class UID (0002,0002), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/NM-PAL-16-PixRep1.dcm"
@@ -3583,7 +3583,7 @@ path = "NM-PAL-16-PixRep1.dcm"
 sha256 = "19cc6337ac8fc0c557ffa544808b43186d4ec566f9d882dd6489ae2abc740bb9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0108", "V0201"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0108", "V0201"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/NM_Kakadu44_SOTmarkerincons.dcm"
@@ -3593,7 +3593,7 @@ sha256 = "f57571a153d22cc0ce8c66177f52466a0a3f3aaeff427f5225ada3364c9ab8dd"
 class = "bad"
 transfer_syntax = "JPEG2000Lossless"
 note = "Encapsulated Pixel Data declared OW (PS3.5 Annex A.4 requires OB) with an odd-length fragment; inconsistent JPEG 2000 SOT markers (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0111", "V0202", "V0208", "V0302"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0111", "V0202", "V0208", "V0302"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/OT-MONO2-8-a7.dcm"
@@ -3633,7 +3633,7 @@ path = "PET-GE-dicomwrite-PixelDataSQUN.dcm"
 sha256 = "57bfbebd78b46c350889d089218b23baa7ccb133d31a203e71539787363f47d6"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0108", "V0201", "V0304", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0108", "V0201", "V0304", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/PET-GE-dicomwrite-PixelDataSQUNv2.dcm"
@@ -3661,7 +3661,7 @@ sha256 = "ded61f92cc464e7f9e40632b71766c2b03b4b64d67711dc5381a648b04a709b6"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Spaces inside the Implementation Class UID (PS3.5 §9.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0302", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0302", "V0303"], fileset = { refused = "NoRecordType", why = "a retired SOP Class, whose IOD the current PS3.3 no longer has: no Directory Record Type references it" } }
 
 [[file]]
 id = "gdcm/PHILIPS_Brilliance_ExtraBytesInOverlay.dcm"
@@ -3736,7 +3736,7 @@ path = "PICKER-16-MONO2-Nested_icon.dcm"
 sha256 = "59f7251b3be3f4e4ead251aad85992df0d213ed23dd1528ca4c9cf80ac9af06a"
 class = "good"
 transfer_syntax = "ImplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0402"], fileset = { refused = "MissingKey", why = "Study Time (0008,0030) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/PICKER-16-MONO2-No_DicomV3_Preamble.dcm"
@@ -3776,7 +3776,7 @@ sha256 = "0da14d462ea860a27215f2698feccd16aa0c9cbb42cc006fc092ce03c0b4fba7"
 class = "bad"
 transfer_syntax = "RLELossless"
 note = "RLE stream from Debian bug 816607 (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/RadBWLossLess.dcm"
@@ -3795,7 +3795,7 @@ path = "SC16BitsAllocated_8BitsStoredJ2K.dcm"
 sha256 = "b27afbb7735cf18df7fe6e9d347cc0f41556ef37e981105b8b361d629d975999"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/SC16BitsAllocated_8BitsStoredJPEG.dcm"
@@ -3804,7 +3804,7 @@ path = "SC16BitsAllocated_8BitsStoredJPEG.dcm"
 sha256 = "0378051471e04e7994045ccd451a9e1a96a8196423cd87261c0463f0ede4c53d"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/SIEMENS-12-Jpeg_Process_2_4-Lossy-a.dcm"
@@ -3942,7 +3942,7 @@ sha256 = "741ff4cdecc915966e8339dc6a6ca48dd48be96562537125b3b05bc54fe1bc3d"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The File Meta Information lacks (0002,0001), (0002,0002), (0002,0003), (0002,0012), Type 1 in PS3.10 Table 7.1-1."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103", "V0201", "V0208", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103", "V0201", "V0208", "V0303"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Class UID (0002,0002), by which a directory record references the file (PS3.3 Table F.3-3)" } }
 
 [[file]]
 id = "gdcm/SIEMENS_MOSAIC_12BitsStored-16BitsJPEG.dcm"
@@ -3972,7 +3972,7 @@ sha256 = "ed0adbfb2faa9edfe66de0b9aa43705c71a3c2e7d8cc2e9e9ef2daae669e9b9d"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "LUT data of the wrong length (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0301", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0301", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/SIEMENS_Sonata-12-MONO2-SQ.dcm"
@@ -4000,7 +4000,7 @@ sha256 = "ca326514457dfbf21c3ed9f2046e4f52d5d0e8f0beecd2ecc1c06cb12407a907"
 class = "bad"
 transfer_syntax = "JPEGLossless"
 note = "Signed lossless JPEG written with a known encoder bug (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0302", "V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0302", "V0303"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/TG18-CH-2k-01.dcm"
@@ -4076,7 +4076,7 @@ path = "US-GE-4AICL142.dcm"
 sha256 = "9e6e5d026c2f8ac6f6b30bbf2385641dfbf827b280030671dc2aaa1a0dcfa574"
 class = "good"
 transfer_syntax = "JPEGBaseline8Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0110", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0110", "V0304"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/US-IRAD-NoPreambleStartWith0003.dcm"
@@ -4107,7 +4107,7 @@ path = "US-MONO2-8-8x-execho.dcm"
 sha256 = "7d3f54806d0315c6cfc8b7371649a242b5ef8f31e0d20221971dd8087f2ff1ea"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"], fileset = { refused = "NoRecordType", why = "a retired SOP Class, whose IOD the current PS3.3 no longer has: no Directory Record Type references it" } }
 
 [[file]]
 id = "gdcm/US-PAL-8-10x-echo.dcm"
@@ -4116,7 +4116,7 @@ path = "US-PAL-8-10x-echo.dcm"
 sha256 = "4a1623b3a82a1ae4f5a78eaf20198bde56ebde07a5c7d94e0748d38ed50be44c"
 class = "good"
 transfer_syntax = "RLELossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/US-RGB-8-epicard.dcm"
@@ -4125,7 +4125,7 @@ path = "US-RGB-8-epicard.dcm"
 sha256 = "10204a2cb948fe1841f5787f56a17f79d5197c582428d28e93b19cfc26806971"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/US-RGB-8-esopecho.dcm"
@@ -4134,7 +4134,7 @@ path = "US-RGB-8-esopecho.dcm"
 sha256 = "ee373ed715da6d7a4d55451126671cd5b4e43d56c785499593aac3e8049c86ab"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0009", "V0304"], fileset = { refused = "NoRecordType", why = "a retired SOP Class, whose IOD the current PS3.3 no longer has: no Directory Record Type references it" } }
 
 [[file]]
 id = "gdcm/US-YBR_FULL_422-EVRLE.dcm"
@@ -4143,7 +4143,7 @@ path = "US-YBR_FULL_422-EVRLE.dcm"
 sha256 = "8482c22d7980e5b74a813cfc4bdaf22783b1ece412aa65867116727b8cca1f0d"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/UnexpectedSequenceDelimiterInFixedLengthSequence.dcm"
@@ -4152,7 +4152,7 @@ path = "UnexpectedSequenceDelimiterInFixedLengthSequence.dcm"
 sha256 = "b34a7d9392dc15a647cc8b82bc8a882292d8da6f3336b7c107c8cb2d930b8bfe"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0107"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0107"], fileset = { refused = "MissingKey", why = "Series Number (0020,0011) absent or empty: a Type 1 key of the SERIES record (PS3.3 §F.5.3)" } }
 
 [[file]]
 id = "gdcm/XA-MONO2-8-12x-catheter.dcm"
@@ -4161,7 +4161,7 @@ path = "XA-MONO2-8-12x-catheter.dcm"
 sha256 = "abba54b308ef8f606285b744572ab708b125f33acf726b58530879e0dc4edf42"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0303", "V0304"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0103", "V0303", "V0304"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/dicomdir_Acusson_WithPrivate_WithSR"
@@ -4170,7 +4170,7 @@ path = "dicomdir_Acusson_WithPrivate_WithSR"
 sha256 = "64d14590e54a97ad7c86a82f4ee56222a3f8db0352196502150bdff837d17d58"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0401"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0401"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "gdcm/dicomdir_Pms_WithVisit_WithPrivate_WithStudyComponents"
@@ -4180,7 +4180,7 @@ sha256 = "766278d24269bf602cd79af8ea8bd5a630a45ed38a2c3e737826bb25ca1c78eb"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "The private element (00A9,0020) is stored before (0010,0030): elements are not in ascending tag order (PS3.5 §7.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0401"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0401"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "gdcm/dicomdir_Pms_With_heavy_embedded_sequence"
@@ -4189,7 +4189,7 @@ path = "dicomdir_Pms_With_heavy_embedded_sequence"
 sha256 = "f3561b3fb72d6dafe96e05d8d597349a43eb9626f05f36aace101c624dd086e9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "gdcm/dicomdir_With_embedded_icons"
@@ -4198,7 +4198,7 @@ path = "dicomdir_With_embedded_icons"
 sha256 = "d702473c33b64ae4d0a3794f28f1fc92ed10d6c5a7c0de3b0470350d2d5d6ae3"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0302"], deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "gdcm/fffc0000UN.dcm"
@@ -4207,7 +4207,7 @@ path = "fffc0000UN.dcm"
 sha256 = "692dd560a3cc872670433fbd0b342c7f1da7b3db31a3ab97ee6ddfb4e4a22106"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0303"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0303"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/gdcm-ACR-LibIDO.acr"
@@ -4227,7 +4227,7 @@ path = "gdcm-CR-DCMTK-16-NonSamplePerPix.dcm"
 sha256 = "cbc2da70fd364c77d891c5c0fd36b1710cee21883129af1a55318da81debf6a1"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002"], fileset = { refused = "NoRecordType", why = "a private SOP Class: no Directory Record Type references it" } }
 
 [[file]]
 id = "gdcm/gdcm-JPEG-Extended.dcm"
@@ -4256,7 +4256,7 @@ sha256 = "9746a02952839501f0d8a657ee8935898f059cee528aa801fa3c94d4da90b3d7"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "File Meta Information Version (0002,0001) is 01H 00H instead of 00H 01H (PS3.10 Table 7.1-1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0301", "V0302", "V0304", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0005", "V0301", "V0302", "V0304", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "gdcm/gdcm-MR-PHILIPS-16-Multi-Seq.dcm"
@@ -4274,7 +4274,7 @@ path = "gdcm-MR-PHILIPS-16-NonSquarePixels.dcm"
 sha256 = "84e5487fc8d66f9f7bc91cab2af79c9aac98da0f330bd62b9fde6e0f7de70fad"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0102", "V0304", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0102", "V0304", "V0402"], fileset = { refused = "MissingKey", why = "Instance Number (0020,0013) absent or empty: a Type 1 key of the IMAGE record (PS3.3 §F.5.4)" } }
 
 [[file]]
 id = "gdcm/gdcm-US-ALOKA-16.dcm"
@@ -4321,7 +4321,7 @@ path = "simpleImageWithIcon.dcm"
 sha256 = "2ab94f7af003ddef5416a8f0af606912757e85231b5daa38270c09516e3e122b"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "gdcm/test.acr"
@@ -4353,7 +4353,7 @@ sha256 = "6a29028f8b6833e04b28211c9f22360b34f533131c66017b27392a2d71b3d37f"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", deid = { refused = "Directory", why = "a DICOMDIR repeats the identifying attributes of the files it indexes: it is rebuilt from the de-identified files, not de-identified on its own (PS3.15 §E.1.1)" }, fileset = { refused = "NoRecordType", why = "a DICOMDIR itself, of Media Storage Directory Storage: no Directory Record Type references one (PS3.3 §F.5)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSARAB"
@@ -4363,7 +4363,7 @@ sha256 = "a4a05404c08d65639a72d39a5d2aeed7bf996092b4c2eb2175f8aba0769e6560"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSFREN"
@@ -4373,7 +4373,7 @@ sha256 = "0c5f3c1431c40f93f7bfca304d3097c9b109d9cb5d7705d2a974db9c2b7106d9"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSGERM"
@@ -4383,7 +4383,7 @@ sha256 = "1ccf6c1f8cb2bb2fb9e170fd28b3a80268f0740535641db1c385243b2e2f936b"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSGREEK"
@@ -4393,7 +4393,7 @@ sha256 = "05e7d4f4d6a2e4ff668855ac9e658c12a5f93640f2a4b7e3186c9bff7a7e3a5c"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSH31"
@@ -4403,7 +4403,7 @@ sha256 = "5563d3fd7b12f4ce543a5b9d6d73bb88c9f37003373e426a359310d2fe5efb43"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSH32"
@@ -4413,7 +4413,7 @@ sha256 = "f2b46c8d02d4c05c8e3c0cba0bd6235dcc084d65ca67886dfe753d0380a99e85"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSHBRW"
@@ -4423,7 +4423,7 @@ sha256 = "0012dde8ed80dec9eaad25cfb9c7384fb9aa6b7a5cf4e47518be763ed46981ce"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSI2"
@@ -4433,7 +4433,7 @@ sha256 = "9d847481fb05649fa409f80cff0250c6d9237970be3c204d65867911a397461e"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSRUSS"
@@ -4443,7 +4443,7 @@ sha256 = "58bdc825e8c577a49da5e57017a1491d74f0e8262a1fcbdc681464898e313082"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSX1"
@@ -4453,7 +4453,7 @@ sha256 = "1af1adde8b6d6c6e36ac988790bd8e7867e9f639e3f41e5212ebb576c7fee51b"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
 
 [[file]]
 id = "dclunie-charset/charsettests/SCSX2"
@@ -4463,4 +4463,4 @@ sha256 = "c289bb5fcd6e8bfb1c7091aa7d72c1c8f5268c6215dc66549bd69894f4e2beee"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }

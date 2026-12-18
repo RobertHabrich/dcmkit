@@ -31,8 +31,12 @@
 //!   criterion of roadmap 0.3; see `validate`).
 //!   Every file that parses is also listed by the `dcmkit` binary with `dump --raw`, which must
 //!   print its undecoded listing byte for byte (see `raw_dump`, which says where the binary is).
+//!   The files of each source that parse are also gathered into a File-set, each refused one as
+//!   its `expect.fileset` lists, and its DICOMDIR written and read back without a diagnostic
+//!   (REQ-PARSE-0015; see `fileset`).
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
-//!   written as `dcmkit conv` writes, in `$INTEROP_DIR` (else `target/interop`), and has DCMTK
+//!   written as `dcmkit conv` writes, and the DICOMDIRs of the File-sets, in `$INTEROP_DIR` (else
+//!   `target/interop`), and has DCMTK
 //!   (`dcmftest`, `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of
 //!   the run; a rejection fails the run unless the output's original gets it too, or a tracked
 //!   exemption covers it (see `interop`).
@@ -69,6 +73,7 @@ mod dciodvfy;
 mod deid;
 mod edit;
 mod fetch;
+mod fileset;
 mod interop;
 mod json_parity;
 mod json_trip;
@@ -205,11 +210,12 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 11] = [
+pub const CHECKS: [&str; 12] = [
     "parse",
     "recover",
     "edit",
     "deid",
+    "fileset",
     "json",
     "roundtrip",
     "transcode",
@@ -915,6 +921,17 @@ fn test(
             failures.push(("dciodvfy parity".into(), stale));
         }
     }
+    // After every file, so that the DICOMDIRs join the outputs the readers read.
+    if checks.has("fileset") {
+        failures.extend(fileset::run(
+            manifest,
+            &entries,
+            dir,
+            &workspace_root().join("target").join("corpus-fileset"),
+            outputs.as_mut(),
+            options.report,
+        ));
+    }
     if let (Some(outputs), Some(interop)) = (&outputs, &options.interop) {
         failures.extend(interop::read_all(
             outputs,
@@ -1487,6 +1504,7 @@ mod tests {
                 validate: None,
                 validate_false: None,
                 deid: None,
+                fileset: None,
             },
             reviewed: true,
         }

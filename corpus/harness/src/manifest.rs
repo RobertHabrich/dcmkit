@@ -6,9 +6,10 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::deid::Refused;
+use crate::fileset;
 
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 7;
+pub const SCHEMA: u32 = 8;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -130,6 +131,21 @@ pub struct Expect {
     /// `deid = { refused = "Directory", why = "…", issue = N }`: the de-identification refuses
     /// the file, in both runs, with this variant of `DeidError`. Absent: it de-identifies it.
     pub deid: Option<DeidExpect>,
+    /// `fileset = { refused = "MissingKey", why = "…" }`: the File-set builder refuses the file
+    /// with this variant of `InstanceError` when the run gathers its source's files into a
+    /// File-set (`fileset`). Absent: it files it, or takes it out as the same instance as a file
+    /// before it. Public corpus only.
+    pub fileset: Option<FilesetExpect>,
+}
+
+/// `expect.fileset`: the File-set builder refuses the file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesetExpect {
+    /// The refusal, as [`fileset::Refused::name`] spells it: `"MissingKey"`, `"Conflict"`.
+    pub refused: fileset::Refused,
+    /// Why the file is refused, by its structure, never by values from it.
+    pub why: String,
 }
 
 /// `expect.deid`: the de-identification refuses the file.
@@ -419,6 +435,22 @@ impl Manifest {
             {
                 problems.push(format!("{id}: expect.deid must say why"));
             }
+            if let Some(expected) = &entry.expect.fileset {
+                if expected.why.trim().is_empty() {
+                    problems.push(format!("{id}: expect.fileset must say why"));
+                }
+                if local {
+                    problems.push(format!(
+                        "{id}: expect.fileset is for the public corpus, whose sources make the \
+                         File-sets"
+                    ));
+                } else if !fileset::is_member(entry) {
+                    problems.push(format!(
+                        "{id}: expect.fileset is for a file that parses as a Part-10 file, the \
+                         members of a File-set"
+                    ));
+                }
+            }
             let dcm2json_skip = entry.expect.dcm2json.as_ref().map(|e| &e.skip);
             if dump_skip
                 .into_iter()
@@ -476,10 +508,11 @@ pub fn is_sha256(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dcm2jsonExpect, DeidExpect, DumpExpect, JsonExpect, Manifest, ParseExpect, ReadMode,
-        RoundTripExpect, ValidateFalse,
+        Dcm2jsonExpect, DeidExpect, DumpExpect, FilesetExpect, JsonExpect, Manifest, ParseExpect,
+        ReadMode, RoundTripExpect, ValidateFalse,
     };
     use crate::deid::Refused;
+    use crate::fileset;
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -496,7 +529,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 7
+            r#"schema = 8
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -812,6 +845,76 @@ expect = {{ parse = "ok", {expect} }}
             r#"deid = "Directory""#,
         ] {
             assert!(parse(&file(expect)).is_err(), "{expect}");
+        }
+    }
+
+    #[test]
+    fn fileset_names_the_refusal_and_says_why() {
+        let file = |read: &str, parse_as: &str, expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/a.dcm"
+source = "s"
+path = "a.dcm"
+sha256 = "{HASH_A}"
+class = "good"
+transfer_syntax = "ExplicitVRLittleEndian"
+{read}
+expect = {{ parse = {parse_as}, {expect} }}
+"#
+            ))
+        };
+        let manifest = parse(&file(
+            "",
+            r#""ok""#,
+            r#"fileset = { refused = "MissingKey", why = "no Patient ID" }"#,
+        ))
+        .expect("valid");
+        assert_eq!(
+            manifest.files[0].expect.fileset,
+            Some(FilesetExpect {
+                refused: fileset::Refused::MissingKey,
+                why: "no Patient ID".into(),
+            })
+        );
+
+        let err = parse(&file(
+            "",
+            r#""ok""#,
+            r#"fileset = { refused = "Conflict", why = "" }"#,
+        ))
+        .unwrap_err();
+        assert!(err.contains("expect.fileset must say why"), "{err}");
+        let err = parse(&file(
+            "",
+            r#""ok""#,
+            r#"fileset = { refused = "Missing", why = "x" }"#,
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("is no refusal of the File-set builder"),
+            "{err}"
+        );
+        // Only a file that parses as a Part-10 file is a member of a File-set.
+        for (read, parse_as) in [
+            (r#"read = "raw""#, r#""ok""#),
+            ("", r#"{ error = "Token.Decode.UnexpectedEof", issue = 1 }"#),
+        ] {
+            let err = parse(&file(
+                read,
+                parse_as,
+                r#"fileset = { refused = "Read", why = "x" }"#,
+            ))
+            .unwrap_err();
+            assert!(err.contains("the members of a File-set"), "{read}: {err}");
+        }
+        for expect in [
+            r#"fileset = { refused = "Read" }"#,
+            r#"fileset = { refused = "Read", why = "x", issue = 1 }"#,
+            r#"fileset = "Read""#,
+        ] {
+            assert!(parse(&file("", r#""ok""#, expect)).is_err(), "{expect}");
         }
     }
 
