@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::io;
 use std::time::Duration;
 
+use dcmkit_core::Uid;
 use dcmkit_net::dimse::{Status, StatusClass};
 use dcmkit_net::negotiation::{AeTitle, ContextResult, Name};
 use dcmkit_net::pdu::{
@@ -127,6 +128,23 @@ pub(crate) fn peer_text(host: &str, port: u16) -> String {
     } else {
         format!("{host}:{port}")
     }
+}
+
+/// The UID `text` names: a UID, or a keyword of the registry (PS3.6 Annex A), such as
+/// `CTImageStorage` or `ExplicitVRLittleEndian`; or the message of the usage error.
+pub(crate) fn parse_uid(text: &str) -> Result<Uid, String> {
+    if text.starts_with(|c: char| c.is_ascii_digit()) {
+        return Uid::new(text).map_err(|error| format!("not a UID: {text:?}: {error}"));
+    }
+    dcmkit_dictionary::uid_by_keyword(text)
+        .and_then(|entry| Uid::new(entry.value).ok())
+        .ok_or_else(|| format!("neither a UID nor a keyword of the registry: {text:?}"))
+}
+
+/// The UIDs of a comma-separated list, each as [`parse_uid`] reads it, none of them empty; or the
+/// message of the usage error.
+pub(crate) fn parse_uids(text: &str) -> Result<Vec<Uid>, String> {
+    text.split(',').map(parse_uid).collect()
 }
 
 /// The runtime a network command runs on: one thread, with the I/O and time drivers.
@@ -315,10 +333,34 @@ mod tests {
         Abort, AbortReason, AssociateRj, RejectResult, RejectSource, UserRejectReason,
     };
 
+    use dcmkit_core::Uid;
+    use dcmkit_dictionary::uids;
+
     use super::{
-        abort_json, abort_text, parse_ae_title, parse_port, parse_timeout, rejection_json,
-        rejection_text, status_name,
+        abort_json, abort_text, parse_ae_title, parse_port, parse_timeout, parse_uid, parse_uids,
+        rejection_json, rejection_text, status_name,
     };
+
+    #[test]
+    fn uids_are_named_by_value_or_registry_keyword() {
+        let uid = |text: &str| Uid::new(text).expect("a UID");
+        assert_eq!(parse_uid("CTImageStorage"), Ok(uid(uids::CT_IMAGE_STORAGE)));
+        assert_eq!(parse_uid("1.2.3"), Ok(uid("1.2.3")));
+        for text in ["", "ctimagestorage", "NoSuchThing", "1.2.", "1..2", "01.2"] {
+            assert!(parse_uid(text).is_err(), "{text:?}");
+        }
+        assert_eq!(
+            parse_uids(&format!(
+                "ExplicitVRLittleEndian,{}",
+                uids::IMPLICIT_VR_LITTLE_ENDIAN
+            )),
+            Ok(vec![
+                uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+                uid(uids::IMPLICIT_VR_LITTLE_ENDIAN)
+            ])
+        );
+        assert!(parse_uids("ExplicitVRLittleEndian,").is_err());
+    }
 
     #[test]
     fn timeouts_are_positive_decimal_seconds() {

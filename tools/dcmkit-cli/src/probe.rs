@@ -105,7 +105,7 @@ use dcmkit_services::verification::{self, EchoError};
 
 use crate::args;
 use crate::json::{self, Object};
-use crate::network::{self, Format};
+use crate::network::{self, Format, parse_uid, parse_uids};
 use crate::out::Stdout;
 
 const USAGE: &str =
@@ -237,21 +237,6 @@ struct Args {
 /// A usage error: exit status 2 and `message` with the usage after it.
 fn usage_error(message: &str) -> (u8, String) {
     (2, format!("dcmkit probe: {message}\n{USAGE}"))
-}
-
-/// The UID `text` names: a UID, or a keyword of the registry (PS3.6 Annex A).
-fn parse_uid(text: &str) -> Result<Uid, String> {
-    if text.starts_with(|c: char| c.is_ascii_digit()) {
-        return Uid::new(text).map_err(|error| format!("not a UID: {text:?}: {error}"));
-    }
-    dcmkit_dictionary::uid_by_keyword(text)
-        .and_then(|entry| Uid::new(entry.value).ok())
-        .ok_or_else(|| format!("neither a UID nor a keyword of the registry: {text:?}"))
-}
-
-/// The UIDs of a comma-separated list, none of them empty.
-fn parse_uids(text: &str) -> Result<Vec<Uid>, String> {
-    text.split(',').map(parse_uid).collect()
 }
 
 /// A presentation context, `AS[:TS[,TS...]]`.
@@ -1514,7 +1499,7 @@ mod tests {
     use dcmkit_dictionary::uids;
     use dcmkit_net::negotiation::{Name, Roles};
 
-    use super::{Kind, parse_args, parse_hex, parse_max_pdu, parse_spec, parse_uid, parse_window};
+    use super::{Kind, parse_args, parse_hex, parse_max_pdu, parse_spec, parse_window};
 
     fn parse(args: &[&str]) -> Result<super::Args, (u8, String)> {
         parse_args(args.iter().map(OsString::from))
@@ -1558,11 +1543,6 @@ mod tests {
 
     #[test]
     fn uids_are_named_by_value_or_registry_keyword() {
-        assert_eq!(parse_uid("CTImageStorage"), Ok(uid(uids::CT_IMAGE_STORAGE)));
-        assert_eq!(parse_uid("1.2.3"), Ok(uid("1.2.3")));
-        for text in ["", "ctimagestorage", "NoSuchThing", "1.2.", "1..2", "01.2"] {
-            assert!(parse_uid(text).is_err(), "{text:?}");
-        }
         let text = format!(
             "CTImageStorage:ExplicitVRLittleEndian,{}",
             uids::IMPLICIT_VR_LITTLE_ENDIAN
