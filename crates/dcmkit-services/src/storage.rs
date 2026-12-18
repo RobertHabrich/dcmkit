@@ -1,0 +1,92 @@
+//! The Storage Service Class (PS3.4 Annex B): C-STORE, which sends an instance to be stored.
+//!
+//! As SCU, an [`Instance`] is what is sent: a SOP Class, a SOP Instance, and a data set encoded
+//! in a transfer syntax, sent as it is encoded, byte for byte (REQ-SVC-0007). An instance opened
+//! from a file has the UIDs of its File Meta Information, and its data set stays on disk until it
+//! is sent, one PDU at a time.
+//!
+//! - [`store`] sends one instance on an association, and returns the response, whatever its
+//!   status. Where no presentation context was accepted for its SOP Class in its transfer
+//!   syntax, it says so, and sends nothing: a data set is never converted into another transfer
+//!   syntax behind the caller's back.
+//! - [`propose`] gives the presentation contexts to propose for a list of instances, split into
+//!   as many associations as they need: one has at most 128 (PS3.8 §9.3.2.2).
+//! - [`StoreScu`] does both: [`StoreScu::run`] sends a list of instances over as many
+//!   associations as it takes, and gives what became of each as an [`Outcome`].
+//!
+//! # Examples
+//!
+//! An instance built in memory, sent to a Storage SCP of the application:
+//!
+//! ```
+//! use dcmkit_core::Uid;
+//! use dcmkit_dictionary::{tags, uids};
+//! use dcmkit_encoding::TransferSyntax;
+//! use dcmkit_net::dimse::{CStoreRsp, Command, CommandField, Status};
+//! use dcmkit_net::server::{Server, ServerOptions};
+//! use dcmkit_object::Dataset;
+//! use dcmkit_parser::Implementation;
+//! use dcmkit_services::scp::{Operation, Scp, Service, SopClass};
+//! use dcmkit_services::storage::{Instance, StoreScu};
+//!
+//! /// Stores nothing, and says it has.
+//! struct Archive;
+//!
+//! impl Service for Archive {
+//!     fn sop_classes(&self) -> Vec<SopClass> {
+//!         let ct = Uid::new(uids::CT_IMAGE_STORAGE).expect("a UID");
+//!         let explicit = Uid::new(uids::EXPLICIT_VR_LITTLE_ENDIAN).expect("a UID");
+//!         vec![SopClass::new(ct, [explicit])]
+//!     }
+//!
+//!     fn operations(&self) -> &[CommandField] {
+//!         &[CommandField::C_STORE_RQ]
+//!     }
+//!
+//!     async fn perform(&self, operation: &mut Operation<'_>) {
+//!         let Command::CStoreRq(request) = operation.command().clone() else { return };
+//!         let response = CStoreRsp::answering(&request, Status::SUCCESS);
+//!         let _ = operation.respond(&response.into(), None::<&[u8]>).await;
+//!     }
+//! }
+//!
+//! # if cfg!(miri) {
+//! #     return Ok(()); // Miri cannot open sockets.
+//! # }
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+//! let identity = Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1")?;
+//! let server = Server::bind("127.0.0.1:0", ServerOptions::new()).await?;
+//! let address = server.local_addr()?;
+//! let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+//! let scp = Scp::new(identity).with_service(Archive);
+//! let serving = tokio::spawn(server.serve(scp, async {
+//!     let _ = stopped.await;
+//! }));
+//!
+//! let mut dataset = Dataset::new();
+//! dataset.set_uid(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)?;
+//! dataset.set_uid(tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.9.9999.1")?;
+//! let instance = Instance::from_dataset(&dataset, TransferSyntax::ExplicitVrLittleEndian)?;
+//!
+//! let scu = StoreScu::new(identity, "ACME".parse()?, "ARCHIVE".parse()?);
+//! let mut run = scu.run(address, [instance]);
+//! let outcome = run.next().await.expect("one instance");
+//! assert!(outcome.is_stored());
+//! assert!(run.next().await.is_none());
+//!
+//! let _ = stop.send(());
+//! serving.await?;
+//! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+//! # })?;
+//! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+//! ```
+
+mod instance;
+mod run;
+mod scu;
+#[cfg(test)]
+mod tests;
+
+pub use instance::{Instance, InstanceData, InstanceError};
+pub use run::{NotSent, Outcome, StoreRun, StoreScu};
+pub use scu::{StoreError, propose, store};

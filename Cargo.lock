@@ -427,7 +427,9 @@ version = "0.0.0"
 dependencies = [
  "dcmkit-core",
  "dcmkit-dictionary",
+ "dcmkit-encoding",
  "dcmkit-net",
+ "dcmkit-object",
  "dcmkit-parser",
  "thiserror",
  "tokio",
