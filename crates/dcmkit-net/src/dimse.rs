@@ -98,7 +98,9 @@ pub use messages::{
     CCancelRq, CEchoRq, CEchoRsp, CFindRq, CFindRsp, CGetRq, CGetRsp, CMoveRq, CMoveRsp, CStoreRq,
     CStoreRsp, Priority, SubOperations,
 };
-pub use status::{Detail, ErrorComment, ErrorCommentError, Status, StatusClass, StatusDetail};
+pub use status::{
+    Detail, DimseService, ErrorComment, ErrorCommentError, Status, StatusClass, StatusDetail,
+};
 
 /// The Command Data Set Type that says that no data set follows (PS3.7 Table E.1-1).
 const NO_DATA_SET: u16 = 0x0101;
