@@ -14,6 +14,10 @@ use super::{
 };
 use crate::pdu::{AssociateRq, PROTOCOL_VERSION, PduType, RawItem};
 
+/// The most presentation contexts an association has: one for each odd ID from 1 to 255 (PS3.8
+/// §9.3.2.2).
+const MAX_CONTEXTS: usize = 128;
+
 /// A request for an association: the content of an A-ASSOCIATE-RQ PDU (PS3.8 §9.3.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -115,6 +119,49 @@ impl ProposedContext {
                 Ok(Self::new(id, abstract_syntax, transfer_syntaxes))
             })
             .collect()
+    }
+
+    /// Contexts for as many associations as they need: in batches of at most 128, one for each
+    /// association, each from an abstract syntax and its transfer syntaxes, in the order given.
+    ///
+    /// An association can have at most 128 presentation contexts, whose IDs are the odd integers
+    /// from 1 to 255 (PS3.8 §9.3.2.2), so every batch but the last has 128, and each is numbered
+    /// 1, 3, 5 and so on, as [`numbered`](Self::numbered) numbers one. Nothing is merged or left
+    /// out: a context given twice is in the batches twice. No contexts give no batches.
+    ///
+    /// ```
+    /// use dcmkit_core::Uid;
+    /// use dcmkit_dictionary::uids;
+    /// use dcmkit_net::negotiation::ProposedContext;
+    ///
+    /// let ct = Uid::new(uids::CT_IMAGE_STORAGE)?;
+    /// let explicit = Uid::new(uids::EXPLICIT_VR_LITTLE_ENDIAN)?;
+    /// let batches = ProposedContext::batched((0..200).map(|_| (ct, [explicit])));
+    /// assert_eq!(batches.len(), 2);
+    /// assert_eq!((batches[0].len(), batches[1].len()), (128, 72));
+    /// assert_eq!((batches[1][0].id, batches[1][71].id), (1, 143));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn batched<T>(contexts: impl IntoIterator<Item = (Uid, T)>) -> Vec<Vec<Self>>
+    where
+        T: IntoIterator<Item = Uid>,
+    {
+        let mut batches: Vec<Vec<Self>> = Vec::new();
+        for (abstract_syntax, transfer_syntaxes) in contexts {
+            if batches
+                .last()
+                .is_none_or(|batch| batch.len() == MAX_CONTEXTS)
+            {
+                batches.push(Vec::new());
+            }
+            if let Some(batch) = batches.last_mut() {
+                // 2 × 127 + 1 = 255 at most, which fits.
+                let id = u8::try_from(2 * batch.len() + 1).unwrap_or(u8::MAX);
+                batch.push(Self::new(id, abstract_syntax, transfer_syntaxes));
+            }
+        }
+        batches
     }
 
     /// Whether `name` is a well-formed transfer syntax that this context proposes.
