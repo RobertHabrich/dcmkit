@@ -81,6 +81,7 @@ mod diagnostic;
 pub mod dicomdir;
 mod edit;
 mod error;
+mod header;
 mod implementation;
 mod materialize;
 mod meta;
@@ -95,6 +96,7 @@ pub use dcmkit_object::{PathStep, TagPath};
 pub use diagnostic::{Diagnostic, ErrorCode, RecoveredFile};
 pub use edit::{Edit, EditError, EditOptions, EditView, edit_file, edit_file_with, read_for_edit};
 pub use error::{DirectoryOffsetProblem, EncodingPart, ParseError, TokenError, WriteError};
+pub use header::{FileHeader, read_file_header_from};
 pub use implementation::{
     IMPLEMENTATION_CLASS_UID, IMPLEMENTATION_VERSION_NAME, Implementation, ImplementationError,
 };
@@ -516,11 +518,44 @@ fn read_part10<'a, S: Source<'a>>(
     decoder: &mut Decoder,
 ) -> Result<DicomFile<'a>, Box<Stopped<DicomFile<'a>>>> {
     let file = |meta: FileMeta<'a>, dataset| DicomFile::new(meta, dataset).with_preamble(preamble);
+    let (meta, meta_end) = part10_meta(source, decoder)
+        .map_err(|stopped| Box::new(stopped.map(|meta| file(meta, unread_dataset()))))?;
+    let input = Stream::input(source.end());
+
+    // Resolve the transfer syntax the data set is encoded in: the one the File Meta Information
+    // names, or, where it names none, the one the caller gives.
+    let given = decoder
+        .transfer_syntax
+        .filter(|_| names_no_transfer_syntax(&meta));
+    let Some(transfer_syntax) = given.or_else(|| meta.transfer_syntax()) else {
+        let error = ParseError::UnsupportedTransferSyntax {
+            offset: META_START,
+            uid: meta.transfer_syntax_uid().map(str::to_owned),
+        };
+        let path = TagPath::element(tags::TRANSFER_SYNTAX_UID);
+        let stop = Stop::new(error, path, meta_end, input);
+        return Err(Box::new(Stopped::new(file(meta, unread_dataset()), stop)));
+    };
+
+    // The rest of the input is the data set, from where reading the File Meta Information left
+    // the source.
+    match decoder.main_dataset(source, transfer_syntax) {
+        Ok(dataset) => Ok(file(meta, dataset)),
+        Err(stopped) => Err(Box::new(stopped.map(|dataset| file(meta, dataset)))),
+    }
+}
+
+/// Reads the File Meta Information of `source`, recognized as a Part-10 file: as [`read_part10`]
+/// says. Returns it, and where it ends: where the data set starts.
+fn part10_meta<'a, S: Source<'a>>(
+    source: &mut S,
+    decoder: &mut Decoder,
+) -> Result<(FileMeta<'a>, u64), Stopped<FileMeta<'a>>> {
     // Input that ends before a first header is cut short, not damaged.
     let room = source.end().saturating_sub(META_START) >= HEADER_LEN;
     let works_around = !decoder.strict || decoder.recovering;
     let located = (room && works_around).then(|| meta::locate(source, META_START));
-    let read_meta = match located {
+    match located {
         Some(Ok(extent)) if let Some(damage) = extent.damage => {
             read_damaged_meta(source, extent, damage, decoder)
         }
@@ -544,31 +579,6 @@ fn read_part10<'a, S: Source<'a>>(
             Err(Stopped::new(partial, Stop::new(error, path, at, input)))
         }
         _ => read_declared_meta(source, decoder),
-    };
-    let (meta, meta_end) =
-        read_meta.map_err(|stopped| Box::new(stopped.map(|meta| file(meta, unread_dataset()))))?;
-    let input = Stream::input(source.end());
-
-    // Resolve the transfer syntax the data set is encoded in: the one the File Meta Information
-    // names, or, where it names none, the one the caller gives.
-    let given = decoder
-        .transfer_syntax
-        .filter(|_| names_no_transfer_syntax(&meta));
-    let Some(transfer_syntax) = given.or_else(|| meta.transfer_syntax()) else {
-        let error = ParseError::UnsupportedTransferSyntax {
-            offset: META_START,
-            uid: meta.transfer_syntax_uid().map(str::to_owned),
-        };
-        let path = TagPath::element(tags::TRANSFER_SYNTAX_UID);
-        let stop = Stop::new(error, path, meta_end, input);
-        return Err(Box::new(Stopped::new(file(meta, unread_dataset()), stop)));
-    };
-
-    // The rest of the input is the data set, from where reading the File Meta Information left
-    // the source.
-    match decoder.main_dataset(source, transfer_syntax) {
-        Ok(dataset) => Ok(file(meta, dataset)),
-        Err(stopped) => Err(Box::new(stopped.map(|dataset| file(meta, dataset)))),
     }
 }
 
