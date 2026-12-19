@@ -795,10 +795,15 @@ impl StoreHandler for Answering {
         let peer = received.peer_implementation().class_uid.to_string();
         let own = received.own_implementation().class_uid.to_string();
         let input = received.naming_input();
+        // Where the peer requested the association, it is the calling AE.
+        assert_eq!(received.peer_ae_title(), received.calling_ae_title());
+        assert_eq!(received.own_ae_title(), received.called_ae_title());
+        assert_eq!(input.peer_ae_title, received.calling_ae_title());
+        assert_eq!(input.own_ae_title, received.called_ae_title());
         self.seen.lock().expect("not poisoned").push(format!(
             "{} {} {} {} {} {} {}",
-            received.calling_ae_title(),
-            received.called_ae_title(),
+            received.peer_ae_title(),
+            received.own_ae_title(),
             peer,
             own,
             input.request.sop_instance,
