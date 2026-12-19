@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM service classes (PS3.4) over the associations of dcmkit-net: the frame of an SCP, whose services, association policy and context selection are traits with defaults, the Verification Service Class, C-ECHO as SCU and as SCP, and the Storage Service Class as SCU, which sends stored data sets unchanged, and as SCP, which gives received instances to an asynchronous handler, by default one that writes Part-10 files."
+description = "DICOM service classes (PS3.4) over the associations of dcmkit-net: the frame of an SCP, whose services, association policy and context selection are traits with defaults, the Verification Service Class, C-ECHO as SCU and as SCP, and the Storage Service Class as SCU, which sends stored data sets unchanged, and as SCP, which gives received instances to an asynchronous handler, by default one that writes Part-10 files, and C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches, and as SCP, which gives typed queries to an asynchronous handler, by default one that matches records in memory."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
@@ -20,10 +20,14 @@ dcmkit-net = { path = "../dcmkit-net", version = "0.0.0", features = ["tokio"] }
 # The identity an association announces; the header of a file to send, and the encoder of a data
 # set built in memory.
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+# The typed queries of C-FIND, read from and written to its Identifiers, and the matcher of the
+# default handler.
+dcmkit-query = { path = "../dcmkit-query", version = "0.0.0" }
 thiserror = "2"
 # `select!`, which waits for a message and for the shutdown at once; the files the Storage SCU
-# sends, read off the runtime's threads.
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt"] }
+# sends, read off the runtime's threads; the channel that hands the matches of a C-FIND handler
+# to the service that sends them.
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync"] }
 
 [dev-dependencies]
 # The properties of the paths the Storage SCP writes to.

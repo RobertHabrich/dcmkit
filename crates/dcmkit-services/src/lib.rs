@@ -15,6 +15,10 @@
 //! - [`storage`]: the Storage Service Class (PS3.4 Annex B), C-STORE, as SCU, stored data sets
 //!   sent as they are stored, and as SCP, received instances given to an asynchronous handler,
 //!   by default written into a directory as Part-10 files.
+//! - [`query_retrieve`]: C-FIND of the Query/Retrieve Service Class (PS3.4 Annex C), for the
+//!   Patient Root and Study Root models, as SCU, the matches streamed as they arrive, and as SCP,
+//!   typed queries given to an asynchronous handler, by default one that matches records held in
+//!   memory.
 //!
 //! The services run on tokio, as `dcmkit-net`'s associations do.
 //!
@@ -65,6 +69,7 @@
 //! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
 //! ```
 
+pub mod query_retrieve;
 pub mod scp;
 pub mod storage;
 pub mod verification;
