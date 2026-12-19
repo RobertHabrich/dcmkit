@@ -19,7 +19,7 @@
 - statement: The library shall implement C-FIND as SCU and SCP for the Patient Root and Study Root information models with hierarchical query levels, supporting single-value, list-of-UID, universal, wild-card, range, and sequence matching on the SCP side through a caller-supplied query handler, and streaming pending responses on the SCU side.
 
 ## REQ-SVC-0004 — Query/Retrieve C-MOVE
-- status: draft
+- status: implemented
 - milestone: 0.5
 - reference: PS3.4 Annex C (C.4.2)
 - statement: The library shall implement C-MOVE as SCU and SCP, where the SCP opens a separate Storage association to the requested destination AE (resolved through a caller-supplied AE registry), reports sub-operation counts in pending and final responses, and honors C-CANCEL.

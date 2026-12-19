@@ -436,7 +436,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FindRun<'_, S> {
 }
 
 /// Whether this side, the requestor or not, can send a request for `sop_class` on `context`.
-fn is_scu_for(context: &AgreedContext, sop_class: Uid, requestor: bool) -> bool {
+pub(super) fn is_scu_for(context: &AgreedContext, sop_class: Uid, requestor: bool) -> bool {
     let roles = context.requestor_roles;
     // The acceptor is SCU where the requestor is SCP, and SCP where it is SCU (PS3.7 Annex
     // D.3.3.4).
@@ -445,7 +445,7 @@ fn is_scu_for(context: &AgreedContext, sop_class: Uid, requestor: bool) -> bool 
 }
 
 /// Whether the response `set` has the status Pending: more responses follow (PS3.7 Annex C).
-fn is_pending(set: &CommandSet) -> bool {
+pub(super) fn is_pending(set: &CommandSet) -> bool {
     set.get(tags::STATUS)
         .and_then(|value| <[u8; 2]>::try_from(value).ok())
         .is_some_and(|code| {

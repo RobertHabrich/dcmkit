@@ -3,18 +3,26 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use dcmkit_dictionary::tags;
+use dcmkit_encoding::TransferSyntax;
 use dcmkit_net::dimse::ErrorComment;
 use dcmkit_object::Dataset;
 use dcmkit_query::{MatchOptions, Query};
 
-use super::{FindFailure, FindHandler, FindRequest, MatchError, Matches};
+use super::{
+    FindFailure, FindHandler, FindRequest, MatchError, Matches, RetrieveFailure, RetrieveHandler,
+    RetrieveRequest,
+};
+use crate::storage::{Instance, InstanceError};
 
 /// The code of Failed: Unable to process with which [`Records`] ends when a match cannot be
-/// encoded in the transfer syntax of the presentation context: C001H.
+/// encoded in the transfer syntax of the presentation context, or a record to send cannot be
+/// encoded: C001H.
 const UNENCODABLE_MATCH: u16 = 0xC001;
 
 /// A [`FindHandler`] that matches records held in memory: the default handler of the C-FIND SCP,
-/// for an application whose data sets fit in memory, and for tests.
+/// for an application whose data sets fit in memory, and for tests. The default
+/// [`RetrieveHandler`] of the C-MOVE SCP too, which sends the records that match.
 ///
 /// Each record is a data set with the attributes of an entity and of the levels above it: a
 /// composite instance's data set has those of its patient, study, series and itself. A query
@@ -23,6 +31,13 @@ const UNENCODABLE_MATCH: u16 = 0xC001;
 /// above (PS3.4 §C.2.2.1.1) are one entity, answered once, with the first of them that matches:
 /// a STUDY query over the instances of a study gives the study once. A record without the Unique
 /// Key of the query's level matches no query of that level.
+///
+/// As a [`RetrieveHandler`], the records that match the query of a retrieve, by its Unique Keys,
+/// are the instances to send, each once, by its SOP Instance UID (0008,0018), the first record
+/// of it: each is encoded with [`Instance::from_dataset`] in Explicit VR Little Endian, with its
+/// SOP Class UID (0008,0016). A record without both of these UIDs is no instance, a study's
+/// attributes alone say, and is skipped. One that cannot be encoded, or whose UIDs are
+/// malformed, fails the retrieve with Failed: Unable to process, C001H, before anything is sent.
 ///
 /// ```
 /// use dcmkit_core::Vr;
@@ -139,4 +154,36 @@ fn entity(query: &Query, record: &Dataset<'_>) -> Vec<Option<Vec<u8>>> {
             Some(bytes.get(start..).unwrap_or_default().to_vec())
         })
         .collect()
+}
+
+impl RetrieveHandler for Records {
+    async fn instances(&self, request: &RetrieveRequest) -> Result<Vec<Instance>, RetrieveFailure> {
+        let query = request.query();
+        let mut sent = HashSet::new();
+        let mut instances = Vec::new();
+        for record in self.records.iter() {
+            if !query.matches_with(record, self.options) {
+                continue;
+            }
+            match Instance::from_dataset(record, TransferSyntax::ExplicitVrLittleEndian) {
+                Ok(instance) => {
+                    if sent.insert(instance.sop_instance()) {
+                        instances.push(instance);
+                    }
+                }
+                // Not an instance: the attributes of an entity above the IMAGE level.
+                Err(InstanceError::MissingUid { tag })
+                    if tag == tags::SOP_CLASS_UID || tag == tags::SOP_INSTANCE_UID => {}
+                Err(_) => {
+                    let failure = RetrieveFailure::unable_to_process(UNENCODABLE_MATCH)
+                        .unwrap_or_else(RetrieveFailure::out_of_resources);
+                    return Err(match ErrorComment::new("a record cannot be encoded") {
+                        Ok(comment) => failure.with_error_comment(comment),
+                        Err(_) => failure,
+                    });
+                }
+            }
+        }
+        Ok(instances)
+    }
 }

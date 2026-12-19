@@ -611,6 +611,18 @@ async fn read_query(
     transfer_syntax: Uid,
     max: usize,
 ) -> Result<Query, Option<FindFailure>> {
+    read_query_with(operation, model, transfer_syntax, max, |dataset| dataset).await
+}
+
+/// [`read_query`], with the decoded Identifier passed through `prepare` before it is read as a
+/// query: for a C-MOVE, which ignores the keys that are not Unique Keys.
+pub(super) async fn read_query_with(
+    operation: &mut Operation<'_>,
+    model: dcmkit_query::Model,
+    transfer_syntax: Uid,
+    max: usize,
+    prepare: impl FnOnce(Dataset<'static>) -> Dataset<'static>,
+) -> Result<Query, Option<FindFailure>> {
     let Some(mut data) = operation.data() else {
         // Not possible: a C-FIND request without an Identifier is faulty, and the frame refuses
         // it (PS3.7 §9.1.2.1.6).
@@ -629,6 +641,7 @@ async fn read_query(
         }
         Err(error) => return Err(Some(unable_to_process(&error.to_string()))),
     };
+    let dataset = prepare(dataset);
     Query::from_identifier(model, &dataset).map_err(|error| {
         let mut failure = commented(FindFailure::does_not_match_sop_class(), &error.to_string());
         if let Some(tag) = offending(&error) {
@@ -665,7 +678,7 @@ fn offending(error: &QueryError) -> Option<Tag> {
 /// `text` as an Error Comment (0000,0902), an LO of at most 64 characters of the default
 /// repertoire without a backslash (PS3.7 Annex C): each other character becomes `?`, and what is
 /// past the 64th is cut off.
-fn comment(text: &str) -> Option<ErrorComment> {
+pub(super) fn comment(text: &str) -> Option<ErrorComment> {
     let printable: String = text
         .chars()
         .map(|c| {
