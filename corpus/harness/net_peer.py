@@ -2,6 +2,7 @@
 
 Usage:
     python -I net_peer.py scp --ae-title T [--require-called-ae] [--abort-on-echo]
+                             [--max-pdu N] [--context JSON]... [--user-identity-response]
     python -I net_peer.py scu --port P --ae-title T --called-ae T [--abort]
 
 `scp` is a Verification SCP (PS3.4 Annex A) on 127.0.0.1, at a port the operating system
@@ -13,6 +14,18 @@ associations, each on its own line: `requested` (`called_ae`, `calling_ae`), `ac
 PS3.8 §9.3.8). With `--require-called-ae` it rejects a request that does not call its AE title
 (rejected-permanent, service-user, called-AE-title-not-recognized). It serves until it is
 stopped.
+
+For `dcmkit probe`, `scp` can also support more than the Verification SOP Class (PS3.8 §9.3.3.2):
+`--context` (repeatable) is a JSON object `{"uid": AS, "ts": [TS, ...], "scu": bool, "scp": bool}`,
+a SOP Class it accepts in these transfer syntaxes (the default ones without `ts`), and, with
+`scu` and `scp`, the roles it grants a requestor that proposes role selection for it (PS3.7 Annex
+D.3.3.4: the requestor's SCU role and SCP role; without them it ignores a proposal). `--max-pdu N`
+is its Maximum Length (PS3.8 Annex D.1). `--user-identity-response` binds a handler to the User
+Identity negotiation (PS3.7 Annex D.3.3.7) that verifies every identity and answers a positive
+response request with a server response; pynetdicom answers one for the Kerberos, SAML and JSON
+Web Token kinds only. Without it the identity is ignored, as pynetdicom does without a handler.
+`requested` then also carries `roles` (`{AS: [scu, scp]}`, the proposed role selection), and the
+handler prints `user_identity` (`user_id_type`, `positive_response_requested`).
 
 `scu` requests an association with the SCP at 127.0.0.1:P, proposing the Verification SOP Class,
 sends a C-ECHO request, and releases the association, or, with `--abort`, aborts it after the
@@ -77,6 +90,16 @@ def rejection(primitive):
 def scp(args):
     ae = AE(ae_title=args.ae_title)
     ae.add_supported_context(Verification)
+    for spec in args.context:
+        context = json.loads(spec)
+        ae.add_supported_context(
+            context["uid"],
+            context.get("ts"),
+            scu_role=context.get("scu"),
+            scp_role=context.get("scp"),
+        )
+    if args.max_pdu is not None:
+        ae.maximum_pdu_size = args.max_pdu
     ae.require_called_aet = args.require_called_ae
     ae.acse_timeout = 30
     ae.dimse_timeout = 30
@@ -85,10 +108,15 @@ def scp(args):
         primitive = event.assoc.requestor.primitive
         if primitive is None:
             return
+        roles = {
+            str(uid): [item.scu_role, item.scp_role]
+            for uid, item in event.assoc.requestor.role_selection.items()
+        }
         emit(
             event="requested",
             called_ae=ae_title(primitive.called_ae_title),
             calling_ae=ae_title(primitive.calling_ae_title),
+            roles=roles,
         )
 
     def accepted(event):
@@ -110,6 +138,18 @@ def scp(args):
     def aborted(event):
         emit(event="aborted")
 
+    def user_identity(event):
+        kind = int(event.user_id_type)
+        emit(
+            event="user_identity",
+            user_id_type=kind,
+            positive_response_requested=bool(
+                event.assoc.requestor.user_identity.positive_response_requested
+            ),
+        )
+        # PS3.7 Annex D.3.3.7: a server response for the Kerberos, SAML and JWT kinds.
+        return True, (b"server-response" if kind in (3, 4, 5) else None)
+
     handlers = [
         (evt.EVT_REQUESTED, requested),
         (evt.EVT_ACCEPTED, accepted),
@@ -118,6 +158,8 @@ def scp(args):
         (evt.EVT_RELEASED, released),
         (evt.EVT_ABORTED, aborted),
     ]
+    if args.user_identity_response:
+        handlers.append((evt.EVT_USER_ID, user_identity))
     server = ae.start_server(("127.0.0.1", 0), block=False, evt_handlers=handlers)
     emit(event="listening", port=server.server_address[1])
     try:
@@ -175,6 +217,9 @@ def main():
     serve.add_argument("--ae-title", required=True)
     serve.add_argument("--require-called-ae", action="store_true")
     serve.add_argument("--abort-on-echo", action="store_true")
+    serve.add_argument("--max-pdu", type=int)
+    serve.add_argument("--context", action="append", default=[])
+    serve.add_argument("--user-identity-response", action="store_true")
     request = commands.add_parser("scu")
     request.add_argument("--port", type=int, required=True)
     request.add_argument("--ae-title", required=True)
