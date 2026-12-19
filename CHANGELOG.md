@@ -46,6 +46,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   last from its establishment. Then the server stops the handler, aborts the association with an
   A-ABORT as the service-user, as at the shutdown deadline, and tells the new
   `EndReason::DurationExceeded` (#632).
+- **cli:** `dcmkit listen --max-associations-per-peer N` (8 by default, `0` for no limit) and
+  `--max-association-duration SECONDS` (no limit by default); the `rejected` event has the new
+  reason `peer_limit_exceeded`, and the `ended` event `duration_exceeded` (#632).
 - **net:** `Server::serve_with_abort`: `serve` with a second future that brings the shutdown
   deadline forward. When it completes during the shutdown, every association still open is
   aborted with an A-ABORT at once and ends with `EndReason::ShutDown`, as at the deadline (#608).
