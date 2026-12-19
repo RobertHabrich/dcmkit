@@ -19,7 +19,7 @@ following three (through MVP) have one epic issue each plus `draft` requirements
 load-bearing behaviors; everything after MVP is narrative only and is decomposed when it comes
 into range.
 
-## Where we are (2026-12-17)
+## Where we are (2026-12-19)
 
 | Milestone | State |
 |---|---|
@@ -27,14 +27,15 @@ into range.
 | 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09, tagged `v0.2.0` |
 | 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
 | 0.4 — Network foundation | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-17, tagged `v0.4.0` |
-| 0.5 – 1.0 | not started; 0.5 (#49) decomposed into issues, 0.6 – 1.0 issues as they came up |
+| 0.5 – 1.0 | not started; 0.5 (#49) and 0.6 (#679) decomposed into issues, 0.7 – 1.0 issues as they came up |
 
 Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed them. The
 crates' own version is still 0.0.0; nothing is published to crates.io yet.
 
 Requirements: 78 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
-ones), and 11 draft (storage and query/retrieve services, their commands and DICOMDIR writing
-for 0.5; TLS and the conformance statement for 1.0). The library reads and
+ones), and 26 draft (storage and query/retrieve services, their commands and DICOMDIR writing
+for 0.5; pixel data, codecs, `encapsulate` and `render` for 0.6; TLS and the conformance
+statement for 1.0). The library reads and
 writes every uncompressed transfer syntax, edits values in place, encodes and decodes the DICOM
 JSON Model, models DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by
 the Basic Profile of PS3.15, and negotiates associations and answers and sends C-ECHO over the
@@ -226,12 +227,28 @@ to any user of the library: no application-specific hook or API.
 
 **Theme:** images, not just bytes.
 
-`dcmkit-codecs`: frame and plane access for native pixel data (photometric interpretation,
-planar configuration, bits allocated/stored, multi-frame); RLE Lossless in pure Rust;
-JPEG (baseline, lossless), JPEG-LS, and JPEG 2000 per the **codec strategy decision** (wrap
-permissive C libraries vs pure Rust; WASM feasibility is a criterion). `dcmkit encapsulate`
-(a JPEG image into a DICOM file) and compressed transcoding. Exit: the codec corpus decodes
-bit-exact against DCMTK/GDCM; `dcmkit encapsulate` output passes `dcmkit validate`.
+**Scope**
+- `dcmkit-codecs` ([ADR 0008](decisions/0008-codec-strategy.md)): the pixel description of the
+  Image Pixel Module, frames of native Pixel Data (loaded or deferred), samples and planes
+  (`REQ-CODEC-0001…0003`); frame boundaries from the Extended Offset Table (`REQ-OBJ-0010`).
+- A public codec interface with a registry by transfer syntax (`REQ-CODEC-0004`). Decoding of
+  RLE, JPEG (Baseline, Extended 12-bit, Lossless), JPEG-LS, JPEG 2000 with HTJ2K, JPEG XL, and
+  Deflated Image Frame; encoding of RLE, JPEG Lossless SV1, JPEG-LS lossless, JPEG 2000
+  lossless and JPEG Baseline (`REQ-CODEC-0005…0010`). RLE, JPEG and JPEG-LS are our own; JPEG
+  2000 and JPEG XL come from pure-Rust crates; no C, and every codec builds for WASM.
+- Compressed transcoding and `dcmkit conv` to and from compressed syntaxes (`REQ-CODEC-0011`,
+  `REQ-TOOL-0003`).
+- `dcmkit encapsulate`: a JPEG image into a DICOM file without re-encoding (`REQ-CODEC-0013`,
+  `REQ-TOOL-0010`).
+- Rendering a frame for display (Modality LUT, VOI LUT or window, palette, YBR) and
+  `dcmkit render` to PNG, for the image preview use case (`REQ-CODEC-0012`, `REQ-TOOL-0011`).
+
+**Exit criteria**
+- The codec corpus decodes exactly as DCMTK or GDCM decode it for every lossless transfer
+  syntax, and within the tolerance stated per syntax for lossy ones.
+- What we encode, DCMTK, GDCM and pydicom decode back to the same samples (lossless syntaxes).
+- `dcmkit encapsulate` output passes `dcmkit validate`.
+- The fuzz target for codestreams runs clean; `dcmkit-codecs` builds for wasm32-unknown-unknown.
 
 ### 0.7 — Browser tools, phase 1
 [GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/7)

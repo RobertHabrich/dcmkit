@@ -53,3 +53,15 @@
 - milestone: 0.3
 - reference: PS3.5 §7.8.1; PS3.5 §6.2, §6.4
 - statement: The `dcmkit validate` command shall accept `--private-dictionary FILE`, repeatable, reading each file as a private dictionary in DCMTK's data dictionary format, in the order given, an entry of a later file replacing that of an earlier one for the same element, and check the VR and VM of the private data elements the merged dictionary describes; a dictionary file that cannot be read or holds a malformed line shall be an error (exit status 2) naming the file and, for a malformed line, its line number, reported before any file is validated.
+
+## REQ-TOOL-0010 — dcmkit encapsulate
+- status: draft
+- milestone: 0.6
+- reference: PS3.5 §8.2.1, Annex A.4.1; PS3.10 §7
+- statement: The `dcmkit encapsulate` command shall write a Part-10 file holding a JPEG file's codestream as its Pixel Data, made as REQ-CODEC-0013 says, taking the patient and study attributes from options or from a data set the caller gives; a file that is not a JPEG image the library can encapsulate shall be an error (exit status 2) naming the file and the reason.
+
+## REQ-TOOL-0011 — dcmkit render
+- status: draft
+- milestone: 0.6
+- reference: PS3.4 §N.2.1, §N.2.2
+- statement: The `dcmkit render` command shall write a frame of a file, the first by default, as a PNG image rendered as REQ-CODEC-0012 says, the frame, the window, and the VOI LUT chosen by options.
