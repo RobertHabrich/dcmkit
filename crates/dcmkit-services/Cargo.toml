@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "DICOM service classes (PS3.4) over the associations of dcmkit-net: the frame of an SCP, whose services, association policy and context selection are traits with defaults, the Verification Service Class, C-ECHO as SCU and as SCP, and the Storage Service Class as SCU, which sends stored data sets unchanged, and as SCP, which gives received instances to an asynchronous handler, by default one that writes Part-10 files, and C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches, and as SCP, which gives typed queries to an asynchronous handler, by default one that matches records in memory."
+description = "DICOM service classes (PS3.4) over the associations of dcmkit-net: the frame of an SCP, whose services, association policy and context selection are traits with defaults, the Verification Service Class, C-ECHO as SCU and as SCP, and the Storage Service Class as SCU, which sends stored data sets unchanged, and as SCP, which gives received instances to an asynchronous handler, by default one that writes Part-10 files, and C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches, and as SCP, which gives typed queries to an asynchronous handler, by default one that matches records in memory, and C-MOVE as SCU, which streams the progress of the sub-operations, and as SCP, which sends the instances an asynchronous handler names to the destination an AE registry resolves."
 
 [dependencies]
 dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }

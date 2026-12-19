@@ -15,10 +15,12 @@
 //! - [`storage`]: the Storage Service Class (PS3.4 Annex B), C-STORE, as SCU, stored data sets
 //!   sent as they are stored, and as SCP, received instances given to an asynchronous handler,
 //!   by default written into a directory as Part-10 files.
-//! - [`query_retrieve`]: C-FIND of the Query/Retrieve Service Class (PS3.4 Annex C), for the
-//!   Patient Root and Study Root models, as SCU, the matches streamed as they arrive, and as SCP,
-//!   typed queries given to an asynchronous handler, by default one that matches records held in
-//!   memory.
+//! - [`query_retrieve`]: C-FIND and C-MOVE of the Query/Retrieve Service Class (PS3.4 Annex C),
+//!   for the Patient Root and Study Root models. C-FIND as SCU, the matches streamed as they
+//!   arrive, and as SCP, typed queries given to an asynchronous handler, by default one that
+//!   matches records held in memory; C-MOVE as SCU, the progress of the sub-operations streamed,
+//!   and as SCP, the instances an asynchronous handler names sent to the Move Destination an AE
+//!   registry resolves, over Storage associations of their own.
 //!
 //! The services run on tokio, as `dcmkit-net`'s associations do.
 //!

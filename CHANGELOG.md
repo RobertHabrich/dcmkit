@@ -172,6 +172,42 @@ Each release names the edition of the DICOM standard its tables are generated fr
   association goes on. The default handler, `Records`, matches data sets held in memory, one
   response per entity of the query's level. Only the baseline behavior is performed: no extended
   negotiation (PS3.4 §C.5.1.1).
+- **services:** C-MOVE of the Query/Retrieve Service Class for the Patient Root and Study Root
+  models, as SCU and SCP (#543). As SCU, `query_retrieve::move_to` (or `move_to_with` and
+  `MoveOptions`: priority, a bound on the final response's Identifier) sends a `Query` and a Move
+  Destination on the context of its model's MOVE SOP Class (`move_sop_class`, and `move_model`
+  back), or `MoveError::NotAccepted` without sending anything, and gives a `MoveRun`: `next()`
+  yields the numbers of sub-operations of each Pending response (`SubOperations`), then `None`, with
+  the final response in `response()` and the Failed SOP Instance UID List (0008,0058) in
+  `failed_instances()`; `cancel()` sends a C-CANCEL-MOVE-RQ. As SCP, `Move::new(handler,
+  destinations)` is the service of an `Scp` for both MOVE SOP Classes (Explicit, then Implicit VR
+  Little Endian by default). Its `Destinations` resolve the Move Destination to a `Destination`, an
+  address and the AE title to call (`AeRegistry`, a map, by default; an unknown one is refused with
+  A801H); its `RetrieveHandler`, given a `RetrieveRequest` (the query, the AE titles, the request as
+  a `RetrieveCommand`), names the instances, or fails with a `RetrieveFailure` (A701H, A900H, or a
+  code of Cxxx), and hears of each sub-operation in `sub_operation`. `Records` is the default
+  handler: the matching records that are instances, sent once each in Explicit VR Little Endian. The
+  instances go to the destination through a `StoreScu`, as they are stored, calling it with the
+  C-MOVE's Called AE Title, with the C-MOVE's Priority, Move Originator AE Title and Message ID, and
+  a Pending response after each. The final status is Success, Warning (B000H), or, when all failed,
+  A702H if the destination could not be reached and C000H otherwise, with the Completed, Failed and
+  Warning counts and, if any failed, the Failed SOP Instance UID List (as UN where it is longer than
+  a UI can be in an Explicit VR transfer syntax, PS3.5 §6.2.2); a C-CANCEL-MOVE or the server's
+  shutdown lets the C-STORE in flight end and answers Cancel with the counts and those not initiated
+  as Remaining. Only the Unique Keys of the Identifier's level and the levels above are read: any
+  other key, of any level, is ignored rather than refused, before the rest is read and refused as
+  C-FIND's Identifiers are (`with_max_identifier_len`, 1 MiB by default). The Unique Key of the
+  Identifier's level must ask for one value or a list of UIDs (PS3.4 §C.4.2.2.1): a universal,
+  wild-card or range value there names no entity, and is refused with A900H naming the key, before
+  the destination is resolved; C-FIND still accepts a wild card there. The refusals (C000H, A900H,
+  A801H, the handler's failure) carry no Identifier, as no sub-operation failed (PS3.4
+  §C.4.2.1.4.2). `with_association_options` and `with_identity` set up the Storage associations. The
+  C-MOVE's SCU sends nothing while the sub-operations run, so the idle timeout of the SCP's
+  associations (`ServerOptions::with_association` with `AssociationOptions::with_idle_timeout`, 60
+  seconds by default) must exceed the longest single C-STORE and the handler's run, or the
+  association is aborted. New statuses: `OUT_OF_RESOURCES_UNABLE_TO_CALCULATE` (A701H),
+  `OUT_OF_RESOURCES_SUB_OPERATIONS` (A702H), `MOVE_DESTINATION_UNKNOWN` (A801H),
+  `SUB_OPERATIONS_WARNING` (B000H). Only the baseline behavior is performed (PS3.4 §C.4.2.3.1).
 - **services:** `storage::Instance::from_file(path, sop_class, sop_instance, transfer_syntax)`, an
   instance whose file is not read until it is sent, when its header is read to find the data set
   (an error then, such as a missing file or another transfer syntax in its File Meta Information,
