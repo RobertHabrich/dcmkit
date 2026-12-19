@@ -43,5 +43,8 @@ pub mod echo_listen_commands {}
 #[doc = include_str!("src/writing-an-scp.md")]
 pub mod writing_an_scp {}
 
+#[doc = include_str!("src/query-retrieve-services.md")]
+pub mod query_retrieve_services {}
+
 #[doc = include_str!("src/errors.md")]
 pub mod errors {}

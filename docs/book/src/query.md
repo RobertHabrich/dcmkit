@@ -275,7 +275,8 @@ Set (0008,0005), if it has one, in which the values copied are encoded. For a se
 keys of its own, the response has the items of the data set's sequence that match them, each
 with only the attributes they ask for. It does not check that the data set matches: call
 `matches` first. The C-FIND SCP's default handler, `dcmkit::services::query_retrieve::Records`,
-matches records held in memory and answers with their responses this way, each entity once.
+matches records held in memory and answers with their responses this way, each entity once
+(see [Query/Retrieve services](query-retrieve-services.md) for the services).
 
 ```rust
 use dcmkit::core::Vr;

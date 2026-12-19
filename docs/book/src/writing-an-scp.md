@@ -541,7 +541,8 @@ read; a requestor that wants the matches reads `Message::data`. Only a C-CANCEL 
 that is running counts: one that names another Message ID, or that comes with no operation
 running, are ignored by the frame. The C-FIND of the Query/Retrieve Service Class
 (`dcmkit::services::query_retrieve`) has a service of this kind ready, with typed queries in place
-of the raw Identifier: this one is for a SOP Class the library has no service class for.
+of the raw Identifier ([Query/Retrieve services](query-retrieve-services.md)): this one is for a
+SOP Class the library has no service class for.
 
 While an operation waits in `cancelled` or `request` (the sub-operations of a C-GET), the frame
 reads the association: a *request* that comes then is beyond the window of one outstanding
