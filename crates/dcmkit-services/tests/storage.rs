@@ -389,7 +389,8 @@ async fn non_conformant_corpus_files_arrive_byte_identical() {
     let stored = capture.stored();
     assert_eq!(stored.len(), files.len());
     for (stored, (id, bytes, instance)) in stored.iter().zip(&files) {
-        let start = bytes.len() - usize::try_from(instance.data_len()).expect("fits");
+        let start =
+            bytes.len() - usize::try_from(instance.data_len().expect("known")).expect("fits");
         assert_eq!(stored.data, bytes[start..], "{id} byte for byte");
         assert_eq!(stored.transfer_syntax, instance.transfer_syntax(), "{id}");
     }
@@ -868,7 +869,7 @@ async fn the_data_set_of_a_file_is_read_from_where_it_starts() {
     let (bytes, start) = non_conformant_file(uid(uids::CT_IMAGE_STORAGE), made_up(5), made_up(78));
     let file = TempFile::with("data.dcm", &bytes);
     let instance = Instance::open(&file.0).await.expect("an instance");
-    assert_eq!(instance.data_len(), (bytes.len() - start) as u64);
+    assert_eq!(instance.data_len(), Some((bytes.len() - start) as u64));
     let mut data = Vec::new();
     instance
         .data()

@@ -7,7 +7,7 @@ use std::io;
 use dcmkit_core::Uid;
 use dcmkit_net::association::{Association, AssociationError, Message, Received};
 use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, FieldError, Priority};
-use dcmkit_net::negotiation::{AgreedContext, ProposedContext};
+use dcmkit_net::negotiation::{AeTitle, AgreedContext, ProposedContext};
 use dcmkit_net::pdu::Abort;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -151,12 +151,44 @@ pub async fn store<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    store_for(association, instance, priority, None).await
+}
+
+/// [`store`], as a sub-operation of the C-MOVE of `originator` if there is one.
+pub(crate) async fn store_for<S>(
+    association: &mut Association<S>,
+    instance: &Instance,
+    priority: Priority,
+    originator: Option<MoveOriginator>,
+) -> Result<CStoreRsp, StoreError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let context_id = context_for(association, instance).ok_or(StoreError::NotAccepted {
         sop_class: instance.sop_class(),
         transfer_syntax: instance.transfer_syntax(),
     })?;
     let data = instance.data().await.map_err(StoreError::Open)?;
-    send(association, context_id, instance, data, priority).await
+    send(
+        association,
+        context_id,
+        instance,
+        data,
+        priority,
+        originator,
+    )
+    .await
+}
+
+/// The C-MOVE operation a C-STORE is a sub-operation of, as its request names it: Move
+/// Originator Application Entity Title (0000,1030) and Move Originator Message ID (0000,1031)
+/// (PS3.7 §9.3.1.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MoveOriginator {
+    /// The AE title of the C-MOVE's SCU.
+    pub(crate) ae_title: AeTitle,
+    /// The Message ID of its C-MOVE-RQ.
+    pub(crate) message_id: u16,
 }
 
 /// The ID of the first presentation context of `association` on which `instance` can be sent.
@@ -169,25 +201,30 @@ pub(crate) fn context_for<S>(association: &Association<S>, instance: &Instance) 
         .map(|context| context.id)
 }
 
-/// Sends the C-STORE request of `instance`, its data set read from `data`, on `context_id`, and
-/// receives the response.
+/// Sends the C-STORE request of `instance`, its data set read from `data`, on `context_id`, as a
+/// sub-operation of the C-MOVE of `originator` if there is one, and receives the response.
 pub(crate) async fn send<S>(
     association: &mut Association<S>,
     context_id: u8,
     instance: &Instance,
     data: impl AsyncRead + Unpin,
     priority: Priority,
+    originator: Option<MoveOriginator>,
 ) -> Result<CStoreRsp, StoreError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let message_id = association.next_message_id();
-    let request = CStoreRq::new(
+    let mut request = CStoreRq::new(
         message_id,
         instance.sop_class(),
         instance.sop_instance(),
         priority,
     );
+    if let Some(originator) = originator {
+        request.move_originator_ae_title = Some(originator.ae_title);
+        request.move_originator_message_id = Some(originator.message_id);
+    }
     association
         .send(context_id, &request.into(), Some(data))
         .await?;

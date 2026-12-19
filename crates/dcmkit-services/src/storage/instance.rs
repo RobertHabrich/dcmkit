@@ -78,10 +78,12 @@ pub enum InstanceError {
 ///
 /// - [`open`](Self::open) takes a file: the data set is the rest of the file after its File Meta
 ///   Information, which names the UIDs. It stays on disk, and is read from there as it is sent.
+/// - [`from_file`](Self::from_file) takes a file whose UIDs the caller knows, a database's, say,
+///   and reads nothing of it until it is sent.
 /// - [`from_dataset`](Self::from_dataset) encodes a data set built in memory, once.
 /// - [`from_encoded`](Self::from_encoded) takes a data set already encoded, with its UIDs.
 ///
-/// An instance is cheap to clone: a file's is a path and an offset, an encoded data set is
+/// An instance is cheap to clone: a file's is a path, and an offset, an encoded data set is
 /// shared.
 #[derive(Clone)]
 pub struct Instance {
@@ -96,6 +98,8 @@ pub struct Instance {
 enum Data {
     /// In a file, `len` bytes from `start`.
     File { path: PathBuf, start: u64, len: u64 },
+    /// In a file, after its File Meta Information, which is found only when it is sent.
+    Lazy { path: PathBuf },
     /// In memory.
     Memory(Arc<[u8]>),
 }
@@ -112,6 +116,7 @@ impl fmt::Debug for Instance {
                 .field("path", path)
                 .field("start", start)
                 .field("len", len),
+            Data::Lazy { path } => debug.field("path", path),
             Data::Memory(bytes) => debug.field("len", &bytes.len()),
         };
         debug.finish()
@@ -184,6 +189,39 @@ impl Instance {
                 len,
             },
         })
+    }
+
+    /// The instance of SOP Class `sop_class` and SOP Instance `sop_instance` stored in the file at
+    /// `path`, its data set encoded in `transfer_syntax`: for an application that knows what its
+    /// files hold, from a database say, and has many of them to send, as a C-MOVE SCP has.
+    ///
+    /// Nothing is read here, and the file need not exist yet. When the instance is sent,
+    /// [`data`](Self::data) reads the file's header, as [`open`](Self::open) does, and sends the
+    /// rest of the file after it, as it is stored (REQ-SVC-0007). What goes wrong then, a file
+    /// that cannot be read, a header that cannot, a data set that is empty or of odd length, or a
+    /// File Meta Information that declares another transfer syntax than `transfer_syntax`, is an
+    /// error of [`data`](Self::data), for which [`store`](super::store) sends nothing and the
+    /// association goes on ([`StoreError::Open`](super::StoreError::Open)). The UIDs are not
+    /// compared with the file's: they are the caller's word.
+    ///
+    /// Unlike [`open`](Self::open), which needs the UIDs of a File Meta Information, this also
+    /// sends a bare data set without one, from its first byte, and one led by a group 0002 that
+    /// declares no Transfer Syntax UID (0002,0010), from its end: in `transfer_syntax`, which
+    /// nothing in the file contradicts then. Whether that is the encoding the data set is in is
+    /// the caller's word too.
+    #[must_use]
+    pub fn from_file(
+        path: impl Into<PathBuf>,
+        sop_class: Uid,
+        sop_instance: Uid,
+        transfer_syntax: Uid,
+    ) -> Self {
+        Self {
+            sop_class_uid: sop_class,
+            sop_instance_uid: sop_instance,
+            transfer_syntax_uid: transfer_syntax,
+            data: Data::Lazy { path: path.into() },
+        }
     }
 
     /// The instance of `dataset`, a data set built in memory, encoded once in `transfer_syntax`
@@ -261,20 +299,23 @@ impl Instance {
         self.transfer_syntax_uid
     }
 
-    /// The length of the encoded data set in bytes.
+    /// The length of the encoded data set in bytes; `None` for an instance
+    /// [`from_file`](Self::from_file), whose data set is found only when it is sent.
     #[must_use]
-    pub fn data_len(&self) -> u64 {
+    pub fn data_len(&self) -> Option<u64> {
         match &self.data {
-            Data::File { len, .. } => *len,
-            Data::Memory(bytes) => bytes.len() as u64,
+            Data::File { len, .. } => Some(*len),
+            Data::Lazy { .. } => None,
+            Data::Memory(bytes) => Some(bytes.len() as u64),
         }
     }
 
-    /// The file the data set is in, if it is in one: an instance [`open`](Self::open)ed.
+    /// The file the data set is in, if it is in one: an instance [`open`](Self::open)ed, or
+    /// made [`from_file`](Self::from_file).
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
         match &self.data {
-            Data::File { path, .. } => Some(path),
+            Data::File { path, .. } | Data::Lazy { path } => Some(path),
             Data::Memory(_) => None,
         }
     }
@@ -283,15 +324,32 @@ impl Instance {
     /// in which it seeks to where the data set starts, or from memory. Nothing is read ahead of
     /// the reader: the data set is never held whole.
     ///
+    /// For an instance [`from_file`](Self::from_file), this first reads the file's header, on a
+    /// blocking thread of the runtime, to find where the data set starts.
+    ///
     /// # Errors
     ///
-    /// The [`io::Error`] of opening the file, or of seeking in it.
+    /// The [`io::Error`] of opening the file, or of seeking in it. For an instance
+    /// [`from_file`](Self::from_file), one of kind [`io::ErrorKind::InvalidData`] too if its
+    /// header cannot be read, its data set is empty or of odd length, or its File Meta
+    /// Information declares another transfer syntax than the instance's.
     pub async fn data(&self) -> io::Result<InstanceData> {
         let inner = match &self.data {
             Data::File { path, start, len } => {
                 let mut file = tokio::fs::File::open(path).await?;
                 file.seek(SeekFrom::Start(*start)).await?;
                 Inner::File(file.take(*len))
+            }
+            Data::Lazy { path } => {
+                let path = path.clone();
+                let transfer_syntax = self.transfer_syntax_uid;
+                let (file, start, len) =
+                    tokio::task::spawn_blocking(move || locate(&path, transfer_syntax))
+                        .await
+                        .map_err(io::Error::other)??;
+                let mut file = tokio::fs::File::from_std(file);
+                file.seek(SeekFrom::Start(start)).await?;
+                Inner::File(file.take(len))
             }
             Data::Memory(bytes) => Inner::Memory(io::Cursor::new(Arc::clone(bytes))),
         };
@@ -339,6 +397,36 @@ impl AsyncRead for InstanceData {
             }
         }
     }
+}
+
+/// Opens the file at `path`, an instance's whose data set is in `transfer_syntax`, and finds its
+/// data set: the file, where the data set starts, and its length.
+fn locate(path: &Path, transfer_syntax: Uid) -> io::Result<(std::fs::File, u64, u64)> {
+    let invalid = |error: InstanceError| io::Error::new(io::ErrorKind::InvalidData, error);
+    let mut file = std::fs::File::open(path)?;
+    let file_len = file.metadata()?.len();
+    let options = ReadOptions::new().with_allow_raw(true);
+    let header = read_file_header_from(&mut BufReader::new(&mut file), options)
+        .map_err(|error| invalid(InstanceError::Read(error)))?;
+    let declared = !matches!(
+        header.origin,
+        Origin::Raw {
+            transfer_syntax_declared: false,
+            ..
+        }
+    );
+    if declared {
+        let stored = uid_in(header.meta.elements(), tags::TRANSFER_SYNTAX_UID).map_err(invalid)?;
+        if stored != transfer_syntax {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("the file's transfer syntax is {stored}, not {transfer_syntax}"),
+            ));
+        }
+    }
+    let len = file_len.saturating_sub(header.dataset_start);
+    check_len(len).map_err(invalid)?;
+    Ok((file, header.dataset_start, len))
 }
 
 /// The UID value of `tag` in `dataset`, without its padding.

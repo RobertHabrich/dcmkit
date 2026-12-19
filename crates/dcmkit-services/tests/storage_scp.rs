@@ -384,7 +384,8 @@ async fn non_conformant_corpus_files_are_written_byte_identical() {
 
     assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
     for (id, bytes, instance) in &files {
-        let start = bytes.len() - usize::try_from(instance.data_len()).expect("fits");
+        let start =
+            bytes.len() - usize::try_from(instance.data_len().expect("known")).expect("fits");
         let path = dir.store().join(format!("{}.dcm", instance.sop_instance()));
         assert_eq!(dataset_of(&path), bytes[start..], "{id} byte for byte");
         assert_eq!(
