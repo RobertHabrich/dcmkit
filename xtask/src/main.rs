@@ -27,9 +27,9 @@
 //!   `harness` profile (`dev` with our crates optimized, its debug checks kept on), and for
 //!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`);
 //!   `--dir`/`--local` run it on a local collection of files (`corpus/README.md`). `corpus net`
-//!   builds it too, and runs `dcmkit echo` and `dcmkit listen` against DCMTK and pynetdicom,
-//!   C-ECHO in both directions, skipping a peer that is not installed unless `--require-peers`
-//!   is given (`corpus/README.md`, "Network interoperability").
+//!   builds it too, and runs `dcmkit echo`, `dcmkit listen` and `dcmkit probe` against DCMTK and
+//!   pynetdicom, C-ECHO in both directions, the probe against their SCPs, skipping a peer that
+//!   is not installed unless `--require-peers` is given (`corpus/README.md`, "Network interoperability").
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs (`fuzz/README.md`): those of the reader in
 //!   `fuzz/seeds/` with the `fuzz_seeds` example of `dcmkit-parser`, and those of the network
 //!   protocol in `fuzz/seeds-net/` with the `net_fuzz_seeds` example of `dcmkit-net`, which link the

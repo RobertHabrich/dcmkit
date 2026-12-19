@@ -15,8 +15,9 @@
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
-//! - C-ECHO between `dcmkit echo` and `dcmkit listen` and other toolkits (`cargo xtask corpus
-//!   net`, which needs no corpus file) needs DCMTK's `echoscu`, `storescp` and `dcmrecv`
+//! - C-ECHO between `dcmkit echo` and `dcmkit listen` and other toolkits, and `dcmkit probe`
+//!   against their SCPs (`cargo xtask corpus net`, which needs no corpus file) needs DCMTK's
+//!   `echoscu`, `storescp` and `dcmrecv`
 //!   (`DCMTK_ECHOSCU`, `DCMTK_STORESCP` and `DCMTK_DCMRECV`, else beside `DCMTK_DCMDUMP`, else
 //!   on the PATH), or a Python that
 //!   imports pynetdicom (as for pydicom, `corpus/interop-requirements.txt`); it runs with the
@@ -248,14 +249,14 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     }
     if !net_dcmtk {
         gate.skip(
-            "C-ECHO with DCMTK (`corpus net`): needs its echoscu, storescp and dcmrecv \
+            "network interop with DCMTK (`corpus net`): needs its echoscu, storescp and dcmrecv \
              (DCMTK_ECHOSCU, DCMTK_STORESCP and DCMTK_DCMRECV, else beside DCMTK_DCMDUMP, else \
              on the PATH)",
         );
     }
     if !net_pynetdicom {
         gate.skip(
-            "C-ECHO with pynetdicom (`corpus net`): needs a Python that imports pynetdicom \
+            "network interop with pynetdicom (`corpus net`): needs a Python that imports pynetdicom \
              (PYTHON, else python3 or python; corpus/interop-requirements.txt)",
         );
     }

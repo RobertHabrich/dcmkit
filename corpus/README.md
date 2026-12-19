@@ -17,7 +17,7 @@ cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
 cargo xtask corpus test --report      # print what each file actually did, warnings counted; never fails
 cargo xtask corpus test --only parse,json   # only those checks (see "Choosing checks")
-cargo xtask corpus net                # C-ECHO with DCMTK and pynetdicom, both directions (no corpus file needed)
+cargo xtask corpus net                # C-ECHO and dcmkit probe against DCMTK and pynetdicom (no corpus file needed)
 ```
 
 The same harness runs on a collection of your own files outside the repository: see
@@ -520,9 +520,10 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 
 ## Network interoperability
 
-`cargo xtask corpus net` runs the `dcmkit` binary's `echo` and `listen` against other toolkits,
-C-ECHO in both directions (#5): the exit test of roadmap 0.4, REQ-SVC-0001 and REQ-TOOL-0005 at
-work against peers we did not write. It needs no corpus file; it builds `dcmkit` and the harness
+`cargo xtask corpus net` runs the `dcmkit` binary's `echo`, `listen` and `probe` against other
+toolkits, C-ECHO in both directions (#5): the exit test of roadmap 0.4, REQ-SVC-0001 and
+REQ-TOOL-0005 at work against peers we did not write, and `dcmkit probe` against their SCPs
+(#658, REQ-TOOL-0007). It needs no corpus file; it builds `dcmkit` and the harness
 in the `harness` profile, as `test` does.
 
 - **The cases** (`harness/src/net.rs`, `CASES`), each named `<peer>-<role>-<act>`, the role the
@@ -537,9 +538,38 @@ in the `harness` profile, as `test` does.
     (`echo`); a call to a wrong AE title, which `dcmkit listen` rejects (`wrong-called-ae`); an
     abort after the response, by `echoscu --abort` or pynetdicom's `abort()` (`abort`).
 
+  - `dcmkit probe --format json` against the peer's SCP, which is configured for what the probe
+    must find (`<peer>-scp-probe-<act>`): `probe-storage`, `--storage --each-transfer-syntax`
+    (every Storage SOP Class of the registry, one context per transfer syntax, so more than 256
+    contexts in several associations), against an SCP that accepts four of them in Implicit and
+    Explicit VR Little Endian and no JPEG Baseline; `probe-roles`, `--role` proposals of
+    `both`, `both`, `scu` and `scp` for four SOP Classes, which the SCP grants as proposed,
+    narrows to the SCP role, grants the SCP role only (so refuses the proposed SCU role), and
+    does not answer (PS3.7 Annex D.3.3.4); `probe-user-identity`, a JSON Web Token with a
+    request for a positive response (`--jwt-file --positive-response`, PS3.7 Annex D.3.3.7),
+    which pynetdicom answers; `probe-user-ignored`, a user name and passcode with the same
+    request, which no peer here answers (DCMTK's `dcmrecv`, pynetdicom without a handler: the
+    association is accepted, `server_response` is `false`). DCMTK's SCPs read an association
+    configuration file the harness writes (`storescp --config-file`: the contexts, transfer
+    syntaxes and role selection it accepts); pynetdicom's takes them as `net_peer.py scp
+    --context` arguments.
+
   What a peer cannot do is no case, and every run lists it: no DCMTK SCP aborts a C-ECHO
-  (`storescp` aborts only around a C-STORE).
-- **What is judged:** both sides. `dcmkit echo`'s exit status (0, 3 rejected, 4 aborted) and its
+  (`storescp` aborts only around a C-STORE), and none answers a user identity (`storescp` and
+  `dcmrecv` have no user identity negotiation). Where two peers answer one proposal differently
+  within the standard, each is judged by its own answer: for a SOP Class proposed with an SCU
+  role that the SCP grants no role of, DCMTK accepts the context with both roles refused
+  (`scu` and `scp` `false`), pynetdicom rejects the context (`user-rejection`) and gives no
+  role.
+- **What is judged:** both sides. For a probe, `dcmkit probe`'s exit status (0) and report
+  against what the peer is configured to accept (every association accepted, with the peer's
+  Maximum Length of 32768 and its implementation; each context with the result the
+  configuration gives it, the transfer syntax chosen one proposed and accepted; 128 contexts
+  to each association but the last; the C-ECHO answered; the roles and the server response as
+  above), and the peer's own log or events against what the probe proposed: the number of
+  associations, the roles proposed (DCMTK's `+v` dump, pynetdicom's `requested` event) and the
+  user identity (the `dcmrecv` dump, pynetdicom's `user_identity` event).
+  For `dcmkit echo`: its exit status (0, 3 rejected, 4 aborted) and its
   `--format json` object (`result`, the accepted context and `status`, `rejection`, `abort`);
   the events `dcmkit listen --format json` prints (`opened`, `echo`, `ended` with `peer_released`
   or `peer_aborted`, `rejected` with its `rejection`); the peer's exit status and log
