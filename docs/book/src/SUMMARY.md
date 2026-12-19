@@ -8,6 +8,7 @@
 - [The DICOM JSON Model](json.md)
 - [Validation](validation.md)
 - [Validating from the command line](validate-command.md)
+- [Querying](query.md)
 - [Checking a connection from the command line](echo-listen-commands.md)
 - [Probing a peer from the command line](probe-command.md)
 - [Storing from the command line](store-command.md)

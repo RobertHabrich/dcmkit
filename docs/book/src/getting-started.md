@@ -17,12 +17,13 @@ crate re-exports each of them as a module, so one dependency gives all of them:
 | `dcmkit::encoding` | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
 | `dcmkit::object` | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
 | `dcmkit::parser` | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file`, `read_for_edit` |
-| `dcmkit::iod` | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, and the IOD of each storage SOP Class (`iod_for_sop_class`) |
+| `dcmkit::iod` | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, the IOD of each storage SOP Class (`iod_for_sop_class`), and the levels and keys of the Query/Retrieve Information Models (`query`) |
 | `dcmkit::validate` | `dcmkit-validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
+| `dcmkit::query` | `dcmkit-query` | Queries of the Query/Retrieve Service Class without the network: the Patient and Study Root models and their levels (`Model`, `Level`), typed matching keys read from and written to Identifiers (`Query`, `Key`, `Matching`), and a matcher that applies a query to a data set and builds the response (`Query::matches`, `Query::response`) |
 | `dcmkit::deid` | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
 | `dcmkit::fileset` | `dcmkit-fileset` | File-sets: the directory records of a DICOMDIR filled from the instances of a set of files, by the record types and keys of PS3.3 Annex F (`FileSetBuilder`), and the record type of each SOP Class (`record_type_for_sop_class`) |
 | `dcmkit::net` | `dcmkit-net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations, the Upper Layer state machine, the DIMSE-C command sets and their fragments, without any I/O; with the facade's feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
-| `dcmkit::services` | `dcmkit-services` | With the facade's feature `tokio` only: the service classes of PS3.4 over those associations, as SCU and SCP; the frame of an SCP (`scp::Scp`, with its `Service`, `AcceptancePolicy` and `ContextSelector` hooks), and the Verification Service Class, C-ECHO (`verification::echo`, `verification::Verification`) |
+| `dcmkit::services` | `dcmkit-services` | With the facade's feature `tokio` only: the service classes of PS3.4 over those associations, as SCU and SCP; the frame of an SCP (`scp::Scp`, with its `Service`, `AcceptancePolicy` and `ContextSelector` hooks), the Verification Service Class, C-ECHO (`verification::echo`, `verification::Verification`), and the Storage Service Class as SCU, which sends stored data sets unchanged (`storage::Instance`, `storage::store`, `storage::StoreScu`), and as SCP, which gives received instances to an asynchronous handler (`storage::Storage`, `storage::StoreHandler`), by default one that writes Part-10 files (`storage::Directory`); C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches (`query_retrieve::find`, `query_retrieve::FindRun`), and as SCP, which gives typed queries to an asynchronous handler (`query_retrieve::Find`, `query_retrieve::FindHandler`), by default one that matches records in memory (`query_retrieve::Records`); C-MOVE as SCU, which streams the progress of the sub-operations (`query_retrieve::move_to`, `query_retrieve::MoveRun`), and as SCP, which sends the instances an asynchronous handler names to the destination an AE registry resolves (`query_retrieve::Move`, `query_retrieve::RetrieveHandler`, `query_retrieve::AeRegistry`) |
 
 The crates are not published on crates.io yet; depend on `dcmkit` from the repository:
 
@@ -80,6 +81,8 @@ The rest of this guide takes those steps one at a time:
   findings.
 - [Validating from the command line](validate-command.md): `dcmkit validate`, its text and
   JSON output, and its exit status.
+- [Querying](query.md): reading the Identifier of a C-FIND request as a query, building one,
+  matching a data set and building the response.
 - [Checking a connection from the command line](echo-listen-commands.md): `dcmkit echo` and
   `dcmkit listen`, C-ECHO as SCU and SCP, their output and exit statuses.
 - [Probing a peer from the command line](probe-command.md): `dcmkit probe`, which presentation
