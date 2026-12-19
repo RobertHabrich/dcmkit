@@ -114,6 +114,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
   replace|keep|unique` says what becomes of a file that exists already; these need
   `--output-dir`, without which `listen` is the Verification SCP alone, as before. Each C-STORE
   is logged, `[n] C-STORE <SOP Instance UID>: <status>`, or a `stored` event in JSON.
+- **tools:** `dcmkit listen --output-dir DIR --naming LAYOUT` chooses where under `DIR` a received
+  instance goes (#666): `flat` (the default, as before), `sop-class`, `calling-ae`, `called-ae`
+  or `calling-ae-sop-class`. An AE title is escaped to a safe directory name (`%XX` for every
+  character but letters, digits, `_` and `-`). `--naming` needs `--output-dir`. The JSON `listening` event has a new `naming` field with
+  `--output-dir`.
 - **net:** `ProposedContext::batched` splits presentation contexts into associations of at most
   128, each numbered 1, 3, 5 and so on, in the order given (PS3.8 §9.3.2.2) (#549).
 - **parser:** `read_file_header_from` reads a file's File Preamble and File Meta Information,

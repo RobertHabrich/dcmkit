@@ -21,6 +21,7 @@ mod dump;
 mod echo;
 mod json;
 mod listen;
+mod listen_naming;
 mod network;
 mod out;
 mod probe;
