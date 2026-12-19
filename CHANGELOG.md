@@ -35,6 +35,31 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (#632).
 
 ### Added
+- **services:** C-GET of the Query/Retrieve Service Class, for the Patient Root and Study Root
+  models, the instances coming back on the same association (PS3.4 §C.4.3). As SCU,
+  `query_retrieve::get` and `get_with` (with `GetOptions`) send a query and give a `GetRun`, whose
+  `next` gives each C-STORE that comes to a `storage::StoreHandler`, the Storage SCP's trait,
+  `Directory` included, answers it, and yields the progress of each Pending response; `cancel`,
+  `response`, `failed_instances` and `refused_storage_sop_classes`, the Storage SOP Classes whose
+  SCP role the peer did not agree. `GetContexts` makes the presentation contexts and SCP/SCU Role
+  Selections of the association request: the two GET SOP Classes and a documented list of 63
+  common Storage SOP Classes (`GetContexts::DEFAULT_STORAGE_SOP_CLASSES`), each with two
+  contexts, one in Explicit and Implicit VR Little Endian and one in Implicit VR Little Endian
+  only, for the instances stored that way: the 128 contexts of an association. The caller
+  replaces the list or adds contexts, a compressed transfer syntax for example, within the 128.
+  Instances are sent as they are stored, never converted: one comes only on a context accepted
+  in its transfer syntax. As SCP, the service `query_retrieve::Get` sends the
+  instances a `RetrieveHandler` names, as they are stored, with sub-operation counts, the Failed
+  SOP Instance UID List, and C-CANCEL as for C-MOVE; an instance without a presentation context
+  fails without a C-STORE, and if the association has no context to store on at all, every
+  sub-operation failing is A702H. Also `query_retrieve::get_sop_class` and `get_model`, and the
+  variant `RetrieveCommand::Get` (#544).
+- **services:** `scp::Service::invoked_sop_classes`, a provided method that is empty by default:
+  the SOP Classes a service invokes on the requestor as sub-operations. The `Scp` accepts their
+  presentation contexts where the requestor proposes the SCP role, in every transfer syntax of
+  the registry, and allows that role, merged with what a service registered for the same SOP
+  Class allows, which keeps its own transfer syntaxes; `Scp::invoked_sop_classes` lists them
+  (#544).
 - **services:** `storage::Received::peer_ae_title` and `own_ae_title`, and the fields of the same
   names of `NamingInput`: the AE titles of the peer, the Storage SCU, and of this side, whichever
   side requested the association. On the SCU of a C-GET the peer is the called AE;

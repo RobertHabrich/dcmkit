@@ -196,7 +196,8 @@ impl<'a> Received<'a> {
         self.request
     }
 
-    /// The connection the association is on.
+    /// The connection the association is on. On the SCU of a C-GET, where no server accepted
+    /// it, the one its [`GetOptions`](crate::query_retrieve::GetOptions) give.
     #[must_use]
     pub const fn connection(&self) -> &Connection {
         &self.facts.connection

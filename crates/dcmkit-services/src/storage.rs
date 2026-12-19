@@ -117,3 +117,7 @@ pub use scp::{
     Storage, StoreHandler, StoreResponse,
 };
 pub use scu::{StoreError, propose, store};
+
+pub(crate) use scp::{
+    Facts, registry_storage_sop_classes, registry_transfer_syntaxes, store_response,
+};

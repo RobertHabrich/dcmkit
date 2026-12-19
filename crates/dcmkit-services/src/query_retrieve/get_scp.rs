@@ -1,0 +1,398 @@
+//! The Query/Retrieve GET SOP Classes as SCP: the service that answers C-GETs, sending the
+//! instances its handler names back to the peer by C-STORE sub-operations on the same
+//! association.
+
+use dcmkit_core::Uid;
+use dcmkit_dictionary::uids;
+use dcmkit_encoding::TransferSyntax;
+use dcmkit_net::association::AssociationError;
+use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, Priority};
+
+use super::retrieve::Tally;
+use super::retrieve_scp::{
+    read, respond_failure, respond_final, respond_pending, respond_stopped, sendable, until_stopped,
+};
+use super::{
+    DEFAULT_MAX_IDENTIFIER_LEN, PATIENT_ROOT_GET, RetrieveCommand, RetrieveHandler, STUDY_ROOT_GET,
+    get_model,
+};
+use crate::scp::{Operation, OperationError, Service, SopClass, can_invoke};
+use crate::standard_uid;
+use crate::storage::{Instance, NotSent, Outcome, StoreError, registry_storage_sop_classes};
+
+/// The Query/Retrieve GET SOP Classes as SCP: the [`Service`] of an [`Scp`](crate::scp::Scp)
+/// that answers C-GETs of the Patient Root and Study Root Query/Retrieve Information Models
+/// (PS3.4 §C.6.1.3, §C.6.2.3). It asks its [`RetrieveHandler`] which instances the query
+/// selects, and sends them back to the peer by C-STORE, as the SCU of the Storage Service Class,
+/// on the same association (PS3.4 §C.4.3.3.1).
+///
+/// It serves both GET SOP Classes in Explicit VR Little Endian, then Implicit VR Little Endian, by
+/// default; [`with_transfer_syntaxes`](Self::with_transfer_syntaxes) changes that. Only the
+/// baseline behavior is performed (PS3.4 §C.4.3.3.1): no extended negotiation is answered, so
+/// relational retrieve and Enhanced Multi-Frame Image Conversion are never agreed.
+///
+/// # Negotiation
+///
+/// The C-STOREs go on presentation contexts of their own SOP Classes, which the peer, the
+/// association-requestor, proposes with an SCP/SCU Role Selection that gives it the SCP role
+/// (PS3.4 §C.5.3, PS3.7 Annex D.3.3.4). The service names them to the
+/// [`Scp`](crate::scp::Scp) as the SOP Classes it [invokes](Service::invoked_sop_classes): every
+/// Storage SOP Class of the registry by default, retired ones included, as stored instances may
+/// be of one; [`with_storage_sop_classes`](Self::with_storage_sop_classes),
+/// [`with_storage_sop_class`](Self::with_storage_sop_class) and
+/// [`without_storage_sop_class`](Self::without_storage_sop_class) change the set. The `Scp`
+/// accepts such a context in every transfer syntax of the registry, as an instance is sent in the
+/// transfer syntax it is stored in, and allows the requestor the SCP role on it. A
+/// [`Storage`](crate::storage::Storage) service registered beside it keeps its own transfer
+/// syntaxes, and receives the peer's C-STOREs on the same contexts.
+///
+/// # Sub-operations
+///
+/// Each instance is sent as it is stored, never converted into another transfer syntax, on the
+/// first context accepted for its SOP Class in exactly its transfer syntax on which the peer has
+/// the SCP role. An instance without one fails, and no C-STORE is attempted for it (PS3.4
+/// §C.4.3.3.1). The C-STOREs have the C-GET's Priority (PS3.4 §C.4.3.1.2), and no Move
+/// Originator.
+///
+/// The peer's contexts decide which instances can go: the SCP accepts each with one transfer
+/// syntax, Explicit VR Little Endian first where it is proposed. A peer that proposes one context
+/// for a SOP Class, in Explicit and Implicit VR Little Endian, receives none of its instances
+/// stored in Implicit VR Little Endian, nor compressed ones, unless it proposes contexts for those
+/// transfer syntaxes too, as [`GetContexts`](super::GetContexts) does for Implicit VR Little
+/// Endian.
+///
+/// For each request:
+///
+/// | The request | The responses |
+/// |-------------|---------------|
+/// | an Identifier longer than [`with_max_identifier_len`](Self::with_max_identifier_len) allows, or that does not decode | Failed: Unable to process, C000H, with an Error Comment |
+/// | an Identifier that is no query of the model, once the keys that are no Unique Keys of its level or of a level above are dropped | Error: Data Set does not match SOP Class, A900H, with an Error Comment, and an Offending Element where the error names an element |
+/// | a Unique Key of the query's level that asks for another matching than Single Value or List of UID Matching: universal, wild card, range (PS3.4 §C.4.3.2.1) | A900H, with an Error Comment, and that key as the Offending Element, before the handler runs |
+/// | a query the handler fails | the handler's [`RetrieveFailure`](super::RetrieveFailure) |
+/// | a query that selects instances | a Pending response, FF00H, after each sub-operation, with the numbers of Remaining, Completed, Failed and Warning ones; then the final response, with Completed, Failed and Warning |
+///
+/// The final status of the sub-operations is Success, 0000H, if all of them succeeded, or there
+/// were none; Warning, B000H, if some had a Warning status, or failed, but not all failed; and if
+/// all failed, Refused: Out of resources - Unable to perform sub-operations, A702H, when the
+/// association has no presentation context on which this side may be the SCU of a Storage SOP
+/// Class (the peer proposed none, or its SCP role was refused), else Failed: Sub-operations
+/// Complete - All yielding Failure, C000H (PS3.4 §C.4.3.3.1, Table C.4-3). A sub-operation fails
+/// with a Failure response, or with none: no context for its instance, the instance could not be
+/// read, or the association failed. Where one failed, the final response has an Identifier, the
+/// Failed SOP Instance UID List (0008,0058) (PS3.4 §C.4.3.1.3.2).
+///
+/// A C-CANCEL-GET request, which the SCP reads while it waits for the response to a C-STORE and
+/// before each sub-operation, or the server's shutdown, lets the C-STORE in flight end, starts no
+/// more, and answers Cancel, FE00H, with the numbers of the sub-operations performed, and those
+/// not initiated as the remaining ones. Before any sub-operation, while the handler runs, it drops
+/// its future, and answers Cancel with no sub-operations. A refusal or a failure carries Completed, Failed and
+/// Warning numbers of zero.
+///
+/// The refusals before any sub-operation, C000H, A900H and the handler's
+/// [`RetrieveFailure`](super::RetrieveFailure), have no Identifier: no sub-operation failed, so
+/// the Failed SOP Instance UID List is absent, and no data set is sent (PS3.4 §C.4.3.1.3.2).
+///
+/// The association goes on after each of them. If it ends during the sub-operations, they stop,
+/// and nothing more is sent.
+///
+/// Only the Unique Keys of the Identifier, those of its level and of the levels above (PS3.4
+/// §C.2.2.1.1), are read, as for a C-MOVE ([`Move`](super::Move)): any other key is ignored.
+///
+/// # Timeouts
+///
+/// While the handler's [`instances`](RetrieveHandler::instances) runs, the C-GET's SCU sends
+/// nothing, and the SCP's association counts as idle: its
+/// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout), 60 seconds by
+/// default, must exceed that run and the C-STORE of the largest instance. The server's
+/// [`ServerOptions::with_association`](dcmkit_net::server::ServerOptions::with_association) sets
+/// it.
+///
+/// ```
+/// use dcmkit_core::Uid;
+/// use dcmkit_dictionary::uids;
+/// use dcmkit_parser::Implementation;
+/// use dcmkit_services::query_retrieve::{Get, Records};
+/// use dcmkit_services::scp::Scp;
+///
+/// let ct = Uid::new(uids::CT_IMAGE_STORAGE)?;
+/// let mr = Uid::new(uids::MR_IMAGE_STORAGE)?;
+/// let service = Get::new(Records::new([])).with_storage_sop_classes([ct, mr]);
+/// # let identity = Implementation::LIBRARY;
+/// let scp = Scp::new(identity).with_service(service);
+/// assert_eq!(scp.sop_classes().count(), 3, "Verification, and the two GET SOP Classes");
+/// assert_eq!(scp.invoked_sop_classes().count(), 2, "CT and MR, for the C-STOREs");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct Get<H> {
+    handler: H,
+    transfer_syntaxes: Vec<Uid>,
+    storage_sop_classes: Vec<Uid>,
+    max_identifier_len: usize,
+}
+
+impl<H: RetrieveHandler> Get<H> {
+    /// The service, asking `handler` for the instances, for both GET SOP Classes in Explicit VR
+    /// Little Endian, then Implicit VR Little Endian, sending instances of every Storage SOP Class
+    /// of the registry, with Identifiers of at most [`DEFAULT_MAX_IDENTIFIER_LEN`] bytes.
+    #[must_use]
+    pub fn new(handler: H) -> Self {
+        Self {
+            handler,
+            transfer_syntaxes: vec![
+                standard_uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+                standard_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN),
+            ],
+            storage_sop_classes: registry_storage_sop_classes(),
+            max_identifier_len: DEFAULT_MAX_IDENTIFIER_LEN,
+        }
+    }
+}
+
+impl<H> Get<H> {
+    /// This service, serving its GET SOP Classes in `transfer_syntaxes`, the preferred one first,
+    /// in place of those it served. A transfer syntax this library cannot read and write
+    /// ([`TransferSyntax::from_uid`] does not know it) is left out. The contexts of the C-STOREs
+    /// are not concerned: see [`with_storage_sop_classes`](Self::with_storage_sop_classes).
+    #[must_use]
+    pub fn with_transfer_syntaxes(
+        mut self,
+        transfer_syntaxes: impl IntoIterator<Item = Uid>,
+    ) -> Self {
+        self.transfer_syntaxes.clear();
+        for transfer_syntax in transfer_syntaxes {
+            if TransferSyntax::from_uid(transfer_syntax.as_str()).is_some()
+                && !self.transfer_syntaxes.contains(&transfer_syntax)
+            {
+                self.transfer_syntaxes.push(transfer_syntax);
+            }
+        }
+        self
+    }
+
+    /// This service, sending instances of exactly `sop_classes`, in place of those it sent: the
+    /// SOP Classes whose contexts, with the peer as SCP, the [`Scp`](crate::scp::Scp) accepts for
+    /// the C-STOREs. An instance of another fails, unless another service has a context for its
+    /// SOP Class accepted with that role.
+    #[must_use]
+    pub fn with_storage_sop_classes(mut self, sop_classes: impl IntoIterator<Item = Uid>) -> Self {
+        self.storage_sop_classes.clear();
+        for sop_class in sop_classes {
+            self = self.with_storage_sop_class(sop_class);
+        }
+        self
+    }
+
+    /// This service, sending instances of `sop_class` too: a private Storage SOP Class, for
+    /// example.
+    #[must_use]
+    pub fn with_storage_sop_class(mut self, sop_class: Uid) -> Self {
+        if !self.storage_sop_classes.contains(&sop_class) {
+            self.storage_sop_classes.push(sop_class);
+        }
+        self
+    }
+
+    /// This service, without `sop_class` among those it sends.
+    #[must_use]
+    pub fn without_storage_sop_class(mut self, sop_class: Uid) -> Self {
+        self.storage_sop_classes.retain(|known| *known != sop_class);
+        self
+    }
+
+    /// This service, answering a request whose Identifier is longer than `len` bytes, as received
+    /// or once inflated, with Failed: Unable to process, C000H, in place of
+    /// [`DEFAULT_MAX_IDENTIFIER_LEN`].
+    #[must_use]
+    pub const fn with_max_identifier_len(mut self, len: usize) -> Self {
+        self.max_identifier_len = len;
+        self
+    }
+
+    /// The handler that names the instances.
+    #[must_use]
+    pub const fn handler(&self) -> &H {
+        &self.handler
+    }
+
+    /// The transfer syntaxes it serves its GET SOP Classes in, the preferred one first.
+    #[must_use]
+    pub fn transfer_syntaxes(&self) -> &[Uid] {
+        &self.transfer_syntaxes
+    }
+
+    /// The Storage SOP Classes of the instances it sends.
+    #[must_use]
+    pub fn storage_sop_classes(&self) -> &[Uid] {
+        &self.storage_sop_classes
+    }
+
+    /// The most bytes an Identifier may have.
+    #[must_use]
+    pub const fn max_identifier_len(&self) -> usize {
+        self.max_identifier_len
+    }
+}
+
+impl<H: RetrieveHandler> Service for Get<H> {
+    fn sop_classes(&self) -> Vec<SopClass> {
+        [PATIENT_ROOT_GET, STUDY_ROOT_GET]
+            .into_iter()
+            .map(|sop_class| SopClass::new(sop_class, self.transfer_syntaxes.iter().copied()))
+            .collect()
+    }
+
+    fn operations(&self) -> &[CommandField] {
+        &[CommandField::C_GET_RQ]
+    }
+
+    fn invoked_sop_classes(&self) -> Vec<Uid> {
+        self.storage_sop_classes.clone()
+    }
+
+    async fn perform(&self, operation: &mut Operation<'_>) {
+        let Command::CGetRq(request) = operation.command().clone() else {
+            return; // not possible: the frame gives C-GET requests only
+        };
+        let Some(model) = get_model(operation.context().abstract_syntax) else {
+            return; // not possible: the frame gives requests of our SOP Classes only
+        };
+        let command = RetrieveCommand::Get(request.clone());
+        let Some((retrieve, transfer_syntax)) =
+            read(operation, command.clone(), model, self.max_identifier_len).await
+        else {
+            return; // refused, or the association has ended
+        };
+        let shutdown = operation.shutdown().clone();
+        let instances =
+            match until_stopped(operation, &shutdown, self.handler.instances(&retrieve)).await {
+                Some(Ok(instances)) => instances,
+                Some(Err(failure)) => {
+                    respond_failure(operation, &command, failure).await;
+                    return;
+                }
+                None => return respond_stopped(operation, &command, &shutdown).await,
+            };
+
+        // Whether any C-STORE can be sent: a context, other than the C-GET's, on which the peer
+        // has the SCP role (PS3.4 §C.5.3).
+        let own_context = operation.context().id;
+        let can_store = operation
+            .contexts()
+            .iter()
+            .any(|context| context.id != own_context && can_invoke(context, false));
+        let priority = sendable(request.priority);
+        let mut tally = Tally::on_the_association(instances.len(), can_store);
+        // Whether the sub-operations are to stop: a C-CANCEL, or the shutdown.
+        let mut stopping = false;
+        // Whether the association has ended.
+        let mut ended = false;
+        for (index, instance) in instances.into_iter().enumerate() {
+            // A C-CANCEL that has come since, even while no C-STORE was in flight: the
+            // sub-operations shall be interrupted (PS3.4 §C.4.3.3.1).
+            if cancel_has_come(operation).await || shutdown.is_requested() {
+                // Not initiated: counted as remaining (PS3.4 §C.4.3.3.1).
+                stopping = true;
+                break;
+            }
+            let (result, lost) = store(operation, &instance, priority).await;
+            let outcome = Outcome {
+                index,
+                instance,
+                result,
+            };
+            tally.record(&outcome);
+            self.handler.sub_operation(&retrieve, &outcome).await;
+            if lost {
+                ended = true;
+                break;
+            }
+            // A C-CANCEL read while the C-STORE was in flight, or since: it has ended, and no more
+            // starts.
+            if cancel_has_come(operation).await || shutdown.is_requested() {
+                stopping = true;
+                break;
+            }
+            if !respond_pending(operation, &command, &tally).await {
+                ended = true;
+                break;
+            }
+        }
+        if !ended {
+            respond_final(operation, &command, &tally, stopping, transfer_syntax).await;
+        }
+    }
+}
+
+/// Whether a C-CANCEL for `operation` has come: one noted already, or one the peer has sent
+/// since, which is received without waiting for more. [`Operation::cancelled`] is polled once: it
+/// is cancel-safe, and loses nothing when it is dropped.
+async fn cancel_has_come(operation: &mut Operation<'_>) -> bool {
+    tokio::select! {
+        biased;
+        () = operation.cancelled() => {}
+        () = std::future::ready(()) => {}
+    }
+    operation.is_cancelled()
+}
+
+/// Sends `instance` by C-STORE, with `priority`, on the first context of the association of
+/// `operation` for its SOP Class in exactly its transfer syntax on which this side, the
+/// acceptor, is SCU: the peer's response, or why there is none; and whether the association is
+/// over.
+async fn store(
+    operation: &mut Operation<'_>,
+    instance: &Instance,
+    priority: Priority,
+) -> (Result<CStoreRsp, NotSent>, bool) {
+    let context_id = operation
+        .contexts()
+        .iter()
+        .find(|context| {
+            can_invoke(context, false)
+                && context.abstract_syntax == instance.sop_class()
+                && context.transfer_syntax == instance.transfer_syntax()
+        })
+        .map(|context| context.id);
+    let Some(context_id) = context_id else {
+        // The peer did not offer an appropriate presentation context: a Failure, and no C-STORE
+        // is attempted (PS3.4 §C.4.3.3.1).
+        let error = StoreError::NotAccepted {
+            sop_class: instance.sop_class(),
+            transfer_syntax: instance.transfer_syntax(),
+        };
+        return (Err(NotSent::Store(error)), false);
+    };
+    let data = match instance.data().await {
+        Ok(data) => data,
+        Err(error) => return (Err(NotSent::Store(StoreError::Open(error))), false),
+    };
+    let message_id = operation.next_message_id();
+    let request = CStoreRq::new(
+        message_id,
+        instance.sop_class(),
+        instance.sop_instance(),
+        priority,
+    );
+    let error = match operation
+        .request(context_id, &request.into(), Some(data))
+        .await
+    {
+        Ok(Command::CStoreRsp(response)) => return (Ok(response), false),
+        // Not possible: `request` gives the response to the request only.
+        Ok(other) => StoreError::Unexpected(other.command_field()),
+        Err(OperationError::Association(error)) => StoreError::Association(error),
+        Err(OperationError::Released) => StoreError::Released,
+        Err(OperationError::Aborted(abort)) => StoreError::Aborted(abort),
+        Err(OperationError::Malformed(error)) => StoreError::Malformed(error),
+        Err(OperationError::Command(error)) => {
+            StoreError::Association(AssociationError::Command(error))
+        }
+        // Not possible: the operation has had no final response, the request is one, and its
+        // context was checked. Taken for the end of the association, which stops the
+        // sub-operations.
+        Err(_) => StoreError::Association(AssociationError::Ended),
+    };
+    let lost = error.ends_association();
+    (Err(NotSent::Store(error)), lost)
+}

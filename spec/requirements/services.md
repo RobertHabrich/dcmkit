@@ -25,7 +25,7 @@
 - statement: The library shall implement C-MOVE as SCU and SCP, where the SCP opens a separate Storage association to the requested destination AE (resolved through a caller-supplied AE registry), reports sub-operation counts in pending and final responses, and honors C-CANCEL.
 
 ## REQ-SVC-0005 — Query/Retrieve C-GET
-- status: draft
+- status: implemented
 - milestone: 0.5
 - reference: PS3.4 Annex C (C.4.3); PS3.7 Annex D.3.3.4
 - statement: The library shall implement C-GET as SCU and SCP, negotiating SCP/SCU Role Selection so that instances are returned on the same association, with sub-operation reporting and C-CANCEL as for C-MOVE.
