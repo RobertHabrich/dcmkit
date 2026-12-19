@@ -24,6 +24,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (U(=) in PS3.7 §9.1.5.1), as none of the frame's refusals do (#538).
 
 ### Added
+- **net:** `PduLimits::max_associate_items` and `AssociationOptions::max_associate_items`
+  (default 4096): the most items and sub-items an A-ASSOCIATE-RQ or A-ASSOCIATE-AC PDU may have,
+  counting its items, the sub-items of its presentation contexts and of its User Information, and
+  in a request the related general SOP Classes of each SOP Class Common Extended Negotiation. A
+  PDU with more is refused with the new `PduError::TooManyItems` before anything of it is copied,
+  and aborts the association as a PDU longer than `max_associate_len` does (#632).
 - **net:** `Server::serve_with_abort`: `serve` with a second future that brings the shutdown
   deadline forward. When it completes during the shutdown, every association still open is
   aborted with an A-ABORT at once and ends with `EndReason::ShutDown`, as at the deadline (#608).
@@ -192,6 +198,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   as `set_file_id` would take it, without changing anything (#547).
 
 ### Fixed
+- **net:** what an association keeps of the request it received is bounded, by the new item limit
+  and by the PDU's length: at most `424 + 176 × N + L` bytes for a request of length `L` with
+  `N` items and sub-items, 1.7 MiB with the defaults, where a request of 1 MiB made of empty items
+  took about 24 MiB before, and kept a third of that for the association's life. Its lists are cut
+  to their size once read, the acceptor no longer holds the raw items of the request while it
+  answers it, and once an association is established its receive buffer is cut down to the
+  Maximum Length announced to the peer, which a large associate PDU no longer keeps it above
+  (#632).
 - **net:** a peer that sends many small PDUs back to back no longer holds up the runtime's
   worker: an association takes each received PDU against tokio's cooperative budget of its task,
   and yields once that is spent, so that the other associations and tasks on the worker are

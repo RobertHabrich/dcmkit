@@ -29,7 +29,8 @@ use crate::state::Event;
 pub struct Incoming<S> {
     link: Link<S>,
     request: AssociationRequest,
-    /// The PDU of the request, whose bytes 11 to 74 the acceptance repeats.
+    /// The PDU of the request, whose bytes 11 to 74 the acceptance repeats; without its items,
+    /// which `request` has read, so that they are not held twice while the request is answered.
     pdu: AssociateRq,
 }
 
@@ -55,7 +56,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Incoming<S> {
         let Some(associate) = poll_fn(|cx| link.poll_associate(cx)).await else {
             return Err(conclude(&mut link).await);
         };
-        let Associate::Request(pdu) = associate else {
+        let Associate::Request(mut pdu) = associate else {
             // `poll_associate` gives only a request in Sta2.
             link.abort();
             return Err(conclude(&mut link).await);
@@ -64,6 +65,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Incoming<S> {
             Ok(request) => {
                 link.handle(Event::AssociateRqPdu { acceptable: true }, &[])
                     .map_err(AssociateError::establishing)?;
+                pdu.items = Vec::new();
                 Ok(Self { link, request, pdu })
             }
             Err(error) => {
@@ -292,6 +294,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
                     return Err(conclude(&mut link).await);
                 }
             };
+        link.fit_rx();
         let max_command_len = link.options().max_command_len;
         link.reassembler = Some(
             Reassembler::new(contexts.iter().map(|context| context.id))

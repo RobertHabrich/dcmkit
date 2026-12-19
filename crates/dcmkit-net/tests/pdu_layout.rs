@@ -602,7 +602,12 @@ fn what_cannot_be_encoded_leaves_the_buffer_as_it_was() {
     // The longest item there is, after what the buffer already holds.
     let longest = Pdu::AssociateRq(AssociateRq::new([b' '; 16], [b' '; 16], vec![fits]));
     encode(&longest, &mut out).expect("encodes");
-    assert_eq!(decode_whole(&out[1..]), longest);
+    // A User Information item of 65535 zeros: 16383 empty sub-items, over the default limit.
+    let unlimited = PduLimits::new().with_max_associate_items(u32::MAX);
+    let Ok(Decoded::Pdu { pdu, .. }) = decode(&out[1..], &unlimited) else {
+        panic!("does not decode");
+    };
+    assert_eq!(pdu, longest);
 }
 
 // Covers: REQ-NET-0001
@@ -673,4 +678,154 @@ fn debug_output_has_no_content() {
         format!("{pdv:?}"),
         "RawPdv { context_id: 1, data: 2 bytes }"
     );
+}
+
+/// An item or sub-item of an associate PDU: type, reserved, Item-length, value.
+fn item(item_type: u8, value: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(value.len()).unwrap().to_be_bytes();
+    [&[item_type, 0][..], &length, value].concat()
+}
+
+/// A field after its 16-bit length, as in a SOP Class Common Extended Negotiation.
+fn counted(field: &[u8]) -> Vec<u8> {
+    [
+        &u16::try_from(field.len()).unwrap().to_be_bytes()[..],
+        field,
+    ]
+    .concat()
+}
+
+/// The bytes of an A-ASSOCIATE-RQ PDU with `items`, and the offset of each item in it.
+fn associate_with(items: &[(u8, Vec<u8>)]) -> (Vec<u8>, Vec<u64>) {
+    let raw = items
+        .iter()
+        .map(|(item_type, value)| RawItem {
+            item_type: *item_type,
+            value: value.clone(),
+        })
+        .collect();
+    let mut bytes = Vec::new();
+    encode(
+        &Pdu::AssociateRq(AssociateRq::new([b' '; 16], [b' '; 16], raw)),
+        &mut bytes,
+    )
+    .unwrap();
+    let mut offsets = Vec::new();
+    let mut offset = 74;
+    for (_, value) in items {
+        offsets.push(offset);
+        offset += 4 + value.len() as u64;
+    }
+    (bytes, offsets)
+}
+
+// Covers: REQ-NET-0001
+// #632: what an associate PDU costs is bounded by the number of its items and sub-items, which
+// are counted before anything is copied: the items, the sub-items of the presentation contexts
+// and of the User Information, and in a request the related general SOP Classes of a SOP Class
+// Common Extended Negotiation (PS3.8 §9.3.2, §9.3.3, PS3.7 Annex D.3.3.6).
+#[test]
+fn the_items_and_sub_items_of_an_associate_pdu_are_counted() {
+    let context = [
+        &[1, 0, 0, 0][..],
+        &item(0x30, b"1"),
+        &item(0x40, b"1"),
+        &item(0x40, b"1.2"),
+    ]
+    .concat();
+    let related = counted(&[counted(b"1"), counted(b""), counted(b"2")].concat());
+    let common_extended = [counted(b"1.2.3"), counted(b"1.2"), related].concat();
+    let user_information = [
+        item(0x51, &[0, 0, 0x40, 0]),
+        item(0x52, b"1.2"),
+        item(0x57, &common_extended),
+    ]
+    .concat();
+    // An item of a type the standard does not define: its value is not looked at.
+    let unknown = [item(0x51, b""), item(0x52, b"")].concat();
+    let (bytes, offsets) = associate_with(&[
+        (0x10, b"1".to_vec()),
+        (0x20, context),
+        (0x50, user_information),
+        (0xEE, unknown),
+    ]);
+    // 1 + (1 + 3) + (1 + 3 + 3) + 1.
+    let limits = |max| PduLimits::new().with_max_associate_items(max);
+    assert!(decode(&bytes, &limits(13)).is_ok());
+    // Each item is checked with its sub-items, before the next one.
+    for (max, offset) in [
+        (12, offsets[3]),
+        (11, offsets[2]),
+        (5, offsets[2]),
+        (4, offsets[1]),
+    ] {
+        let refused = decode(&bytes, &limits(max));
+        assert_eq!(
+            refused,
+            Err(PduError::TooManyItems {
+                pdu_type: PduType::AssociateRq,
+                offset,
+                max
+            }),
+            "{max}"
+        );
+        let error = refused.unwrap_err();
+        assert_eq!(error.abort_reason(), AbortReason::InvalidPduParameterValue);
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("more than {max} items"))
+        );
+    }
+    // In an acceptance, an item of type 20H is not a presentation context, and a SOP Class
+    // Common Extended Negotiation is not read: 1 + 1 + (1 + 3) + 1.
+    let mut accept = bytes.clone();
+    accept[0] = 2;
+    assert!(decode(&accept, &limits(7)).is_ok());
+    assert_eq!(
+        decode(&accept, &limits(6)),
+        Err(PduError::TooManyItems {
+            pdu_type: PduType::AssociateAc,
+            offset: offsets[3],
+            max: 6
+        })
+    );
+}
+
+// Covers: REQ-NET-0001
+// A sub-item that goes past its item is the reader's of the items to refuse: decoding counts the
+// sub-items before it, and refuses nothing for it.
+#[test]
+fn a_faulty_sub_item_is_left_to_the_reader_of_the_items() {
+    let cut = [item(0x51, &[0, 0, 0x40, 0]), vec![0x52, 0, 0, 9, b'1']].concat();
+    let (bytes, _) = associate_with(&[(0x50, cut)]);
+    let limits = |max| PduLimits::new().with_max_associate_items(max);
+    assert!(decode(&bytes, &limits(2)).is_ok());
+    assert!(matches!(
+        decode(&bytes, &limits(1)),
+        Err(PduError::TooManyItems { .. })
+    ));
+}
+
+// Covers: REQ-NET-0001
+#[test]
+fn the_default_limit_is_4096_items() {
+    assert_eq!(PduLimits::new().max_associate_items, 4096);
+    for (count, accepted) in [(4096, true), (4097, false)] {
+        let items = vec![(0xEE, Vec::new()); count];
+        let (bytes, offsets) = associate_with(&items);
+        let decoded = decode(&bytes, &PduLimits::new());
+        if accepted {
+            assert!(matches!(decoded, Ok(Decoded::Pdu { .. })), "{decoded:?}");
+        } else {
+            assert_eq!(
+                decoded,
+                Err(PduError::TooManyItems {
+                    pdu_type: PduType::AssociateRq,
+                    offset: offsets[4096],
+                    max: PduLimits::DEFAULT_MAX_ASSOCIATE_ITEMS
+                })
+            );
+        }
+    }
 }

@@ -25,9 +25,9 @@ use dcmkit_net::negotiation::{
     AsynchronousOperations, ProposedContext,
 };
 use dcmkit_net::pdu::{
-    self, Abort, AbortReason, AcseRejectReason, AssociateRj, Decoded, PData, Pdu, PduError,
-    PduLimits, PduType, PresentationRejectReason, RawPdv, RejectResult, RejectSource,
-    UserRejectReason,
+    self, Abort, AbortReason, AcseRejectReason, AssociateRj, AssociateRq, Decoded, PData, Pdu,
+    PduError, PduLimits, PduType, PresentationRejectReason, RawItem, RawPdv, RejectResult,
+    RejectSource, UserRejectReason,
 };
 use dcmkit_net::pdv::{FragmentError, Fragmenter};
 use dcmkit_parser::Implementation;
@@ -1386,4 +1386,131 @@ async fn options_that_cannot_send_anything() {
     ));
     let mut raw = Raw::new(scu);
     assert_eq!(raw.next().await, None);
+}
+
+/// An item of a type the standard does not define, empty: the least an item can be.
+fn empty_item() -> RawItem {
+    RawItem {
+        item_type: 0xEE,
+        value: Vec::new(),
+    }
+}
+
+/// The items and sub-items of the associate PDU `bytes`, as
+/// [`PduLimits::max_associate_items`] counts them: the least limit it is decoded under.
+fn item_count(bytes: &[u8]) -> u32 {
+    (1..=u32::MAX)
+        .find(|&max| pdu::decode(bytes, &PduLimits::new().with_max_associate_items(max)).is_ok())
+        .unwrap()
+}
+
+/// The PDU of `request()`, with empty items added to have `count` items and sub-items in all.
+fn request_with_items(count: u32) -> AssociateRq {
+    let mut pdu = request().to_pdu().unwrap();
+    let mut bytes = Vec::new();
+    pdu::encode(&Pdu::AssociateRq(pdu.clone()), &mut bytes).unwrap();
+    let base = item_count(&bytes);
+    pdu.items.extend((base..count).map(|_| empty_item()));
+    pdu
+}
+
+/// What becomes of `pdu`, sent by a raw requestor to an acceptor with `options`: the result of
+/// the acceptor, and the bytes of the PDU that answers.
+async fn answer_to(
+    pdu: AssociateRq,
+    options: &AssociationOptions,
+) -> (Result<Association<DuplexStream>, AssociateError>, Vec<u8>) {
+    let (scu, scp) = tokio::io::duplex(64 * 1024);
+    let mut raw = Raw::new(scu);
+    let acceptor = acceptor();
+    tokio::join!(Association::accept(scp, &acceptor, options), async move {
+        raw.send(&Pdu::AssociateRq(pdu)).await;
+        let answer = raw.next().await.expect("an answer");
+        // Closed, so that an acceptor that aborts need not wait for the ARTIM timer.
+        if decoded(&answer).pdu_type() == PduType::Abort {
+            drop(raw);
+        }
+        answer
+    })
+}
+
+// Covers: REQ-NET-0001
+// #632: a request with more items and sub-items than the acceptor allows is aborted, as one
+// longer than it allows is (AA-1 of PS3.8 Table 9-10); one with as many as it allows is accepted.
+#[tokio::test]
+async fn a_request_over_the_item_limit_is_aborted() {
+    const LIMIT: u32 = 64;
+    let limited = options().with_max_associate_items(LIMIT);
+    let (accepted, answer) = answer_to(request_with_items(LIMIT), &limited).await;
+    assert!(accepted.is_ok(), "{:?}", accepted.map(|_| ()));
+    assert_eq!(decoded(&answer).pdu_type(), PduType::AssociateAc);
+
+    let over = request_with_items(LIMIT + 1);
+    let mut bytes = Vec::new();
+    pdu::encode(&Pdu::AssociateRq(over.clone()), &mut bytes).unwrap();
+    assert_eq!(item_count(&bytes), LIMIT + 1);
+    let (refused, answer) = answer_to(over.clone(), &limited).await;
+    let Err(AssociateError::Protocol(ProtocolError::Pdu(error))) = refused else {
+        panic!("{:?}", refused.map(|_| ()));
+    };
+    assert!(
+        matches!(
+            error,
+            PduError::TooManyItems {
+                pdu_type: PduType::AssociateRq,
+                max: LIMIT,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    // The same answer as to a request one byte too long.
+    let length = u32::try_from(bytes.len() - 6).unwrap();
+    let (too_long, same) = answer_to(over, &options().with_max_associate_len(length - 1)).await;
+    assert!(matches!(
+        too_long,
+        Err(AssociateError::Protocol(ProtocolError::Pdu(
+            PduError::TooLong { .. }
+        )))
+    ));
+    assert_eq!(decoded(&answer).pdu_type(), PduType::Abort);
+    assert_eq!(answer, same);
+}
+
+// Covers: REQ-NET-0001
+// #632: the requestor bounds the acceptance as the acceptor bounds the request.
+#[tokio::test]
+async fn an_acceptance_over_the_item_limit_is_aborted() {
+    const LIMIT: u32 = 64;
+    let options = options().with_max_associate_items(LIMIT);
+    let (scu, scp) = tokio::io::duplex(64 * 1024);
+    let mut raw = Raw::new(scp);
+    let (requested, abort) =
+        tokio::join!(Association::request(scu, request(), &options), async move {
+            raw.accept(|accept| {
+                accept.unknown.extend((0..LIMIT).map(|_| empty_item()));
+            })
+            .await;
+            let abort = raw.abort().await;
+            drop(raw);
+            abort
+        });
+    let Err(AssociateError::Protocol(ProtocolError::Pdu(error))) = requested else {
+        panic!("{:?}", requested.map(|_| ()));
+    };
+    assert!(
+        matches!(
+            error,
+            PduError::TooManyItems {
+                pdu_type: PduType::AssociateAc,
+                max: LIMIT,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        abort,
+        Abort::ServiceProvider(AbortReason::InvalidPduParameterValue)
+    );
 }
