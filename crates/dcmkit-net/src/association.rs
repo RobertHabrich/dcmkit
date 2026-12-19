@@ -566,6 +566,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// Aborts the association, as the service-user (PS3.8 §7.3), and waits for the peer to
     /// close the connection, at most for [`artim_timeout`](AssociationOptions::artim_timeout).
     ///
+    /// It is [`abort_in_place`](Self::abort_in_place), which says more, on an association that
+    /// is given up.
+    ///
     /// # Errors
     ///
     /// [`AssociationError::Broken`] if a cancelled call had broken the association, which was
@@ -574,14 +577,57 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
         self.abort_in_place().await
     }
 
-    /// [`abort`](Self::abort), leaving the association in place: for the
-    /// [server](crate::server), which owns it.
-    pub(crate) async fn abort_in_place(&mut self) -> Result<(), AssociationError> {
+    /// Aborts the association, as the service-user (PS3.8 §7.3), leaving the `Association` in
+    /// place: for a [server](crate::server)'s [`Handler::serve`](crate::server::Handler::serve),
+    /// which is given `&mut Association<S>` and cannot call [`abort`](Self::abort), and must
+    /// abort when the peer breaks the rules of a service, for example.
+    ///
+    /// It sends an A-ABORT PDU with the source DICOM UL service-user, and no reason (AA-1 of
+    /// PS3.8 Table 9-9), unless the association is aborted or closed already. Then it waits for
+    /// the peer to close the connection, dropping whatever arrives, at most for
+    /// [`artim_timeout`](AssociationOptions::artim_timeout), and closes it itself if the peer
+    /// has not by then (AA-2). A peer that closes first, or whose connection fails meanwhile,
+    /// changes nothing: the association is aborted all the same.
+    ///
+    /// The association is over afterwards: every later call ([`send`](Self::send),
+    /// [`receive`](Self::receive), [`release`](Self::release) and the others) returns
+    /// [`AssociationError::Ended`], and [`data`](Self::data) gives `None`. Calling this again, or
+    /// on an association that a call has already found ended, does nothing, and returns `Ok`.
+    ///
+    /// Served by a [`Server`](crate::server::Server), the association is not released when the
+    /// handler returns, and the server tells
+    /// [`EndReason::Aborted`](crate::server::EndReason::Aborted).
+    ///
+    /// ```
+    /// # use dcmkit_net::association::{Association, AssociationError};
+    /// # async fn serve(association: &mut Association<tokio::io::DuplexStream>)
+    /// # -> Result<(), AssociationError> {
+    /// association.abort_in_place().await?;
+    /// assert!(matches!(association.receive().await, Err(AssociationError::Ended)));
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`AssociationError::Broken`] if a cancelled call had broken the association, which was
+    /// aborted for that.
+    ///
+    /// # Cancel safety
+    ///
+    /// Cancelled, the association is over all the same, but the A-ABORT PDU may not have gone
+    /// out yet. A [server](crate::server) gives it a tenth of a second to go out once the handler
+    /// returns, and then closes the connection, without waiting for the peer. Anywhere else,
+    /// dropping the association closes the connection, without the A-ABORT PDU if it was not
+    /// out, which the peer takes for a provider abort.
+    pub async fn abort_in_place(&mut self) -> Result<(), AssociationError> {
         if self.ended {
             return Ok(());
         }
         self.prepare()?;
         if self.link.outcome.is_none() {
+            // Noted at once, so that a call cancelled while it waits for the peer leaves it.
+            self.note(Some(&Outcome::Abandoned));
             self.link.set_outcome(Outcome::Abandoned);
             self.link.abort();
         }

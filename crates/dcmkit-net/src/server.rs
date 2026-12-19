@@ -8,7 +8,8 @@
 //! of its own, with a [`Handler`]: the handler [answers](Handler::answer) the request, and
 //! [serves](Handler::serve) the association once it is accepted. The server owns the
 //! association: it releases it when the handler returns, and aborts it if the handler panics or a
-//! shutdown cannot wait for it any longer. What happens is told to [`Handler::event`], for a log.
+//! shutdown cannot wait for it any longer. A handler that must abort it itself calls
+//! [`Association::abort_in_place`]. What happens is told to [`Handler::event`], for a log.
 //!
 //! ```
 //! use dcmkit_core::Uid;
@@ -187,7 +188,9 @@ pub trait Handler: Send + Sync + 'static {
     /// Serves `association`, which has just been accepted on `connection`, until it ends or the
     /// handler is done with it.
     ///
-    /// When it returns, the server releases the association if it is still open. A handler
+    /// When it returns, the server releases the association if it is still open. To abort it
+    /// instead, as the service-user, the handler calls [`Association::abort_in_place`] before it
+    /// returns: the server makes no release then, and tells [`EndReason::Aborted`]. A handler
     /// should return soon once `shutdown` is [requested](Shutdown::requested): at the
     /// [`shutdown_deadline`](ServerOptions::shutdown_deadline), the server stops it wherever it
     /// waits, and aborts the association.
@@ -848,10 +851,14 @@ async fn serve_association<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send>
                 Some(Ending::Released) => EndReason::PeerReleased,
                 Some(Ending::Aborted(abort)) => EndReason::PeerAborted(abort),
                 Some(Ending::Failed(error)) => EndReason::Failed(error),
-                // Only the server aborts, and not here.
-                Some(Ending::Abandoned) | None => {
-                    EndReason::Failed(crate::association::AssociationError::Ended)
+                // The handler aborted it, with `abort_in_place`. If it cancelled the call, the
+                // A-ABORT PDU may not be out yet: it is given its grace, and is not sent twice.
+                Some(Ending::Abandoned) => {
+                    association.abort_at_once(ABORT_GRACE).await;
+                    EndReason::Aborted
                 }
+                // A call of the handler's that ended it was cancelled before it found out how.
+                None => EndReason::Failed(crate::association::AssociationError::Ended),
             }
         }
         Some(Err(Panicked)) => {
