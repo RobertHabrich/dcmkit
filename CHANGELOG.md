@@ -11,6 +11,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
 ## [Unreleased]
 
 ### Breaking
+- **services:** `storage::Instance::data_len` returns `Option<u64>`: `Some` with the length of
+  the encoded data set for an instance made with `open`, `from_dataset` or `from_encoded`, and
+  `None` for one made with the new `from_file`, whose data set is found only when it is sent.
+  Callers of the other three take the length out of the `Some` (#543).
 - **services:** `verification::VerificationScp` and `verification::serve` are gone: the
   Verification SCP is the service `verification::Verification` on the new frame of an SCP,
   `scp::Scp`, which registers it by default. `server.serve(Scp::new(identity), shutdown)` replaces
@@ -143,6 +147,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   association goes on. The default handler, `Records`, matches data sets held in memory, one
   response per entity of the query's level. Only the baseline behavior is performed: no extended
   negotiation (PS3.4 §C.5.1.1).
+- **services:** `storage::Instance::from_file(path, sop_class, sop_instance, transfer_syntax)`, an
+  instance whose file is not read until it is sent, when its header is read to find the data set
+  (an error then, such as a missing file or another transfer syntax in its File Meta Information,
+  is `StoreError::Open` and the association goes on); unlike `open`, it also sends a bare data
+  set without File Meta Information, or one whose group 0002 has no Transfer Syntax UID, in the
+  caller's transfer syntax; `StoreScu::with_move_originator`, which has
+  each C-STORE carry Move Originator Application Entity Title (0000,1030) and Message ID
+  (0000,1031); and `StoreRun::stop`, which ends a run after the C-STORE in flight, releasing the
+  association, the instances not sent being `NotSent::Stopped` (#543).
 - **parser:** `dicomdir::DirectoryBuilder` writes a DICOMDIR from a tree of directory records.
   `add_root` and `add_child` add a record of a `RecordType` with its keys, and refuse a type that
   PS3.3 Table F.4-1 does not allow there. `set_file_id` gives a record the File ID of the file it

@@ -10,8 +10,8 @@ use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ProposedContext};
 use dcmkit_parser::Implementation;
 use tokio::net::{TcpStream, ToSocketAddrs};
 
-use super::scu::plan;
-use super::{Instance, StoreError, store};
+use super::scu::{MoveOriginator, plan, store_for};
+use super::{Instance, StoreError};
 
 /// A Storage SCU, which sends instances to a Storage SCP by C-STORE: what it says of itself, and
 /// how it sends.
@@ -46,6 +46,7 @@ pub struct StoreScu {
     priority: Priority,
     stop_on_failure: bool,
     options: AssociationOptions,
+    originator: Option<MoveOriginator>,
 }
 
 impl StoreScu {
@@ -61,6 +62,7 @@ impl StoreScu {
             priority: Priority::Medium,
             stop_on_failure: false,
             options: AssociationOptions::new(),
+            originator: None,
         }
     }
 
@@ -85,6 +87,19 @@ impl StoreScu {
     #[must_use]
     pub const fn with_association_options(mut self, options: AssociationOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    /// This SCU, sending its C-STOREs as the sub-operations of a C-MOVE (PS3.4 §C.4.2): each
+    /// request carries Move Originator Application Entity Title (0000,1030), `ae_title`, the AE
+    /// title of the C-MOVE's SCU, and Move Originator Message ID (0000,1031), `message_id`, the
+    /// Message ID of its C-MOVE-RQ (PS3.7 §9.3.1.1). By default a request carries neither.
+    #[must_use]
+    pub const fn with_move_originator(mut self, ae_title: AeTitle, message_id: u16) -> Self {
+        self.originator = Some(MoveOriginator {
+            ae_title,
+            message_id,
+        });
         self
     }
 
@@ -180,8 +195,8 @@ pub enum NotSent {
     #[error("the association ended before the instance was sent")]
     AssociationLost,
 
-    /// The run stopped before the instance, at one that was not stored, as
-    /// [`StoreScu::with_stop_on_failure`] has it.
+    /// The run stopped before the instance: at one that was not stored, as
+    /// [`StoreScu::with_stop_on_failure`] has it, or because [`StoreRun::stop`] stopped it.
     #[error("the run stopped before the instance was sent")]
     Stopped,
 }
@@ -230,6 +245,18 @@ impl RunBatch {
                 instance,
                 result: Err(why()),
             })
+    }
+}
+
+impl<A> StoreRun<A> {
+    /// Stops the run: no instance is sent after those whose outcome is known. The next call to
+    /// [`next`](Self::next) gives the outcomes known and not given yet, then releases the
+    /// association open, and gives each instance not sent as [`NotSent::Stopped`].
+    ///
+    /// A C-MOVE SCP stops its sub-operations this way when the C-MOVE is cancelled (PS3.4
+    /// §C.4.2.3.1).
+    pub const fn stop(&mut self) {
+        self.stopped = true;
     }
 }
 
@@ -291,7 +318,13 @@ impl<A: ToSocketAddrs + Clone> StoreRun<A> {
                 self.batches.pop_front();
                 continue;
             };
-            let result = store(association, &instance, self.scu.priority).await;
+            let result = store_for(
+                association,
+                &instance,
+                self.scu.priority,
+                self.scu.originator,
+            )
+            .await;
             let lost = result.as_ref().is_err_and(StoreError::ends_association);
             // The responses may be out of step: each later instance could be told the response
             // to the one before it. The association is ended, as `store` advises.

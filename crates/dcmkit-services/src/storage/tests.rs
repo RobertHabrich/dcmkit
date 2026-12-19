@@ -201,6 +201,113 @@ async fn an_instance_needs_the_uids_of_its_file_meta_information() {
     ));
 }
 
+/// All the bytes of `instance`'s data set, or the error of reading them.
+async fn read_all(instance: &Instance) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    instance.data().await?.read_to_end(&mut bytes).await?;
+    Ok(bytes)
+}
+
+#[cfg_attr(miri, ignore = "Miri cannot run the blocking pool of tokio::fs")]
+#[tokio::test]
+async fn an_instance_from_a_file_is_read_only_when_it_is_sent() {
+    let ct = uid(uids::CT_IMAGE_STORAGE);
+    let file = TempFile::new("lazy.dcm");
+    // Nothing is read: the file does not exist yet.
+    let instance = Instance::from_file(&file.0, ct, made_up(1), explicit());
+    assert_eq!(instance.path(), Some(file.0.as_path()));
+    assert_eq!(instance.data_len(), None);
+    assert_eq!(
+        read_all(&instance).await.map_err(|error| error.kind()),
+        Err(io::ErrorKind::NotFound)
+    );
+
+    let bytes = part10(&[
+        (tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE),
+        (tags::SOP_INSTANCE_UID, made_up(1).as_str()),
+    ]);
+    std::fs::write(&file.0, &bytes).expect("written");
+    let header = dcmkit_parser::read_file_header_from(
+        &mut std::fs::File::open(&file.0).expect("opened"),
+        dcmkit_parser::ReadOptions::new(),
+    )
+    .expect("a header");
+    let start = usize::try_from(header.dataset_start).expect("fits");
+    // The data set as it is stored, after the File Meta Information.
+    assert_eq!(read_all(&instance).await.expect("read"), bytes[start..]);
+
+    // The file declares another transfer syntax than the instance's.
+    let implicit = uid(uids::IMPLICIT_VR_LITTLE_ENDIAN);
+    let mislabelled = Instance::from_file(&file.0, ct, made_up(1), implicit);
+    assert_eq!(
+        read_all(&mislabelled).await.map_err(|error| error.kind()),
+        Err(io::ErrorKind::InvalidData)
+    );
+
+    std::fs::write(&file.0, b"not DICOM at all").expect("written");
+    assert_eq!(
+        read_all(&instance).await.map_err(|error| error.kind()),
+        Err(io::ErrorKind::InvalidData)
+    );
+}
+
+#[cfg_attr(miri, ignore = "Miri cannot run the blocking pool of tokio::fs")]
+#[tokio::test]
+async fn an_instance_from_a_bare_data_set_is_sent_whole_in_the_callers_transfer_syntax() {
+    let ct = uid(uids::CT_IMAGE_STORAGE);
+    let file = TempFile::new("bare-lazy.dcm");
+    let mut dataset = Dataset::new();
+    dataset
+        .set_uid(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)
+        .expect("a UID");
+    dataset
+        .set_uid(tags::SOP_INSTANCE_UID, made_up(1).as_str())
+        .expect("a UID");
+    let mut bare = Vec::new();
+    encode_dataset(
+        &dataset,
+        TransferSyntax::ImplicitVrLittleEndian,
+        EncodeOptions::new(),
+        &mut bare,
+    )
+    .expect("encoded");
+    std::fs::write(&file.0, &bare).expect("written");
+    // `open` refuses it: no File Meta Information names its UIDs.
+    assert!(matches!(
+        Instance::open(&file.0).await,
+        Err(InstanceError::NoFileMeta)
+    ));
+    // `from_file` sends it whole, in the transfer syntax the caller names.
+    let implicit = uid(uids::IMPLICIT_VR_LITTLE_ENDIAN);
+    let instance = Instance::from_file(&file.0, ct, made_up(1), implicit);
+    assert_eq!(read_all(&instance).await.expect("read"), bare);
+
+    // Led by a group 0002 without a Transfer Syntax UID: from the end of the group.
+    let mut explicit_bare = Vec::new();
+    encode_dataset(
+        &dataset,
+        TransferSyntax::ExplicitVrLittleEndian,
+        EncodeOptions::new(),
+        &mut explicit_bare,
+    )
+    .expect("encoded");
+    let mut meta = Dataset::new();
+    meta.set_uid(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, made_up(1).as_str())
+        .expect("a UID");
+    let mut led = Vec::new();
+    encode_dataset(
+        &meta,
+        TransferSyntax::ExplicitVrLittleEndian,
+        EncodeOptions::new(),
+        &mut led,
+    )
+    .expect("encoded");
+    led.extend_from_slice(&explicit_bare);
+    std::fs::write(&file.0, &led).expect("written");
+    let instance = Instance::from_file(&file.0, ct, made_up(1), explicit());
+    assert_eq!(read_all(&instance).await.expect("read"), explicit_bare);
+}
+
 #[test]
 fn a_data_set_needs_its_uids_and_an_even_length() {
     let mut dataset = Dataset::new();
@@ -333,7 +440,8 @@ async fn a_large_file_is_streamed_never_held_whole() {
         out.flush().expect("flushed");
     }
     let instance = Instance::open(&file.0).await.expect("an instance");
-    assert!(instance.data_len() > PIXELS);
+    let data_len = instance.data_len().expect("known");
+    assert!(data_len > PIXELS);
 
     // An SCP that counts what it receives, over a connection in memory that holds 64 KiB.
     let received = Arc::new(AtomicU64::new(0));
@@ -384,12 +492,13 @@ async fn a_large_file_is_streamed_never_held_whole() {
         &instance,
         &mut data,
         Priority::Medium,
+        None,
     )
     .await
     .expect("a response");
     assert_eq!(response.status, Status::SUCCESS);
-    assert_eq!(data.read, instance.data_len());
-    assert_eq!(received.load(Ordering::SeqCst), instance.data_len());
+    assert_eq!(data.read, data_len);
+    assert_eq!(received.load(Ordering::SeqCst), data_len);
     // Ahead of the peer by no more than what the connection holds, a PDU on each side, and the
     // chunk being read: far less than the data set.
     let bound = CAPACITY as u64 + 4 * u64::from(options.max_pdu_len) + 64 * 1024;
@@ -398,7 +507,7 @@ async fn a_large_file_is_streamed_never_held_whole() {
         "read {} bytes ahead of the peer, more than {bound}",
         data.ahead
     );
-    assert!(data.ahead < instance.data_len() / 64);
+    assert!(data.ahead < data_len / 64);
     association.release().await.expect("released");
     serving.await.expect("no panic");
 }
