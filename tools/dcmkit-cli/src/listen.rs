@@ -89,7 +89,6 @@
 //! otherwise than for a closed pipe; 2 for a usage error.
 
 use std::ffi::OsString;
-use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -756,76 +755,10 @@ fn end_reason(reason: &EndReason) -> (&'static str, String) {
     }
 }
 
-/// The signals that stop the server, registered before it listens, so that none that comes once
-/// it says so is missed.
-struct Signals {
-    #[cfg(unix)]
-    interrupt: tokio::signal::unix::Signal,
-    #[cfg(unix)]
-    terminate: tokio::signal::unix::Signal,
-    #[cfg(windows)]
-    interrupt: tokio::signal::windows::CtrlC,
-    #[cfg(windows)]
-    break_key: tokio::signal::windows::CtrlBreak,
-    #[cfg(windows)]
-    close: tokio::signal::windows::CtrlClose,
-}
-
-impl Signals {
-    /// Registers the handlers. Needs the runtime.
-    fn new() -> io::Result<Self> {
-        #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-            Ok(Self {
-                interrupt: signal(SignalKind::interrupt())?,
-                terminate: signal(SignalKind::terminate())?,
-            })
-        }
-        #[cfg(windows)]
-        {
-            use tokio::signal::windows;
-            Ok(Self {
-                interrupt: windows::ctrl_c()?,
-                break_key: windows::ctrl_break()?,
-                close: windows::ctrl_close()?,
-            })
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            Ok(Self {})
-        }
-    }
-
-    /// Waits for one of the signals, and names it.
-    async fn recv(&mut self) -> &'static str {
-        #[cfg(unix)]
-        {
-            tokio::select! {
-                _ = self.interrupt.recv() => "SIGINT",
-                _ = self.terminate.recv() => "SIGTERM",
-            }
-        }
-        #[cfg(windows)]
-        {
-            tokio::select! {
-                _ = self.interrupt.recv() => "Ctrl-C",
-                _ = self.break_key.recv() => "Ctrl-Break",
-                _ = self.close.recv() => "console closed",
-            }
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = tokio::signal::ctrl_c().await;
-            "Ctrl-C"
-        }
-    }
-}
-
 /// The signals are waited for in a task of their own: the first asks the server to shut down, the
 /// second to abort at once. Returns what completes at each, whether the second came, and the task.
 fn wait_for_signals(
-    mut signals: Signals,
+    mut signals: network::Signals,
     log: &Arc<Log>,
 ) -> (
     tokio::sync::oneshot::Receiver<()>,
@@ -868,7 +801,7 @@ fn wait_for_signals(
 
 /// Listens and serves until a signal; returns the exit status.
 async fn run(args: &Args) -> u8 {
-    let signals = match Signals::new() {
+    let signals = match network::Signals::new() {
         Ok(signals) => signals,
         Err(error) => {
             eprintln!("dcmkit listen: cannot handle signals: {error}");
