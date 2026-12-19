@@ -509,6 +509,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
 
     /// Reads until a whole PDU is at the read offset of the receive buffer, or something else
     /// happens.
+    ///
+    /// A PDU is handed out only after the timers have been polled, and against a unit of tokio's
+    /// cooperative budget of the task ([`tokio::task::coop`]), whether it was read now or is in
+    /// the buffer already. So a peer that sends PDUs faster than they are handled, small ones
+    /// above all, can neither keep a timer from running out, as the ARTIM timer of PS3.8 §9.1.5,
+    /// nor keep the runtime's worker from its other tasks: once the budget is spent, this yields,
+    /// and goes on when the task is polled again.
     fn poll_input(&mut self, cx: &mut Context<'_>) -> Poll<Input> {
         loop {
             let needed = if self.poisoned {
@@ -516,7 +523,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
                 1
             } else {
                 match missing(self.unread(), self.limits) {
-                    Ok(0) => return Poll::Ready(Input::Pdu),
+                    Ok(0) => {
+                        if let Poll::Ready(fired) = self.poll_timer(cx) {
+                            return Poll::Ready(Input::Timer(fired));
+                        }
+                        // Pending once the budget is spent, with the task woken to go on.
+                        let budget = ready!(tokio::task::coop::poll_proceed(cx));
+                        budget.made_progress();
+                        return Poll::Ready(Input::Pdu);
+                    }
                     Ok(needed) => needed,
                     Err(error) => return Poll::Ready(Input::Invalid(error)),
                 }
