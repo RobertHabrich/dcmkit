@@ -241,7 +241,7 @@ impl AssociationRequest {
             });
         }
         let (data, own) = request_user_information(items.user_information)?;
-        Ok(Self {
+        let mut request = Self {
             called_ae_title: AeTitle::from_bytes(&pdu.called_ae_title)
                 .map_err(NegotiationError::CalledAeTitle)?,
             calling_ae_title: AeTitle::from_bytes(&pdu.calling_ae_title)
@@ -259,7 +259,28 @@ impl AssociationRequest {
                 unknown: data.unknown,
             },
             unknown: items.unknown,
-        })
+        };
+        request.shrink_to_fit();
+        Ok(request)
+    }
+
+    /// Gives back the room its lists grew into while they were read: a received request is kept
+    /// for as long as its association lasts.
+    fn shrink_to_fit(&mut self) {
+        self.contexts.shrink_to_fit();
+        for context in &mut self.contexts {
+            context.transfer_syntaxes.shrink_to_fit();
+            context.unknown.shrink_to_fit();
+        }
+        let user = &mut self.user_information;
+        user.roles.shrink_to_fit();
+        user.extended.shrink_to_fit();
+        user.common_extended.shrink_to_fit();
+        for negotiation in &mut user.common_extended {
+            negotiation.related_general_sop_classes.shrink_to_fit();
+        }
+        user.unknown.shrink_to_fit();
+        self.unknown.shrink_to_fit();
     }
 
     /// The PDU that makes this request. Items are in ascending order of their types.

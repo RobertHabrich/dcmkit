@@ -27,6 +27,22 @@ pub enum PduError {
         max: u32,
     },
 
+    /// An A-ASSOCIATE-RQ or A-ASSOCIATE-AC PDU has more items and sub-items than
+    /// [`PduLimits::max_associate_items`](crate::pdu::PduLimits::max_associate_items) allows. It
+    /// is found before anything of the PDU is copied.
+    #[error(
+        "{pdu_type} PDU with more than {max} items and sub-items, \
+         the item at byte offset {offset} goes over the limit"
+    )]
+    TooManyItems {
+        /// The type of the PDU.
+        pdu_type: PduType,
+        /// Where the item starts whose own sub-items, or which itself, go over the limit.
+        offset: u64,
+        /// The limit.
+        max: u32,
+    },
+
     /// The PDU-length, at byte offset 2, is not one this type can have: other than 4 for a PDU
     /// of fixed length, or less than the 68 bytes of an associate PDU's fixed fields.
     #[error(
@@ -82,6 +98,7 @@ impl PduError {
         match self {
             Self::UnrecognizedType { .. } => AbortReason::UnrecognizedPdu,
             Self::TooLong { .. }
+            | Self::TooManyItems { .. }
             | Self::InvalidLength { .. }
             | Self::ItemOverrun { .. }
             | Self::EmptyItem { .. }

@@ -819,7 +819,7 @@ mod tests {
     use super::*;
     use crate::dimse::{CEchoRq, CStoreRq, Command, Priority};
     use crate::negotiation::{Acceptor, ProposedContext};
-    use crate::pdu::PduLimits;
+    use crate::pdu::{PduLimits, RawItem};
 
     /// A data set of zeros, made as it is read, which counts what has been read.
     struct Source {
@@ -912,6 +912,55 @@ mod tests {
         let (_, tx) = scu.link.buffer_sizes();
         assert!(tx <= 2 * max_pdu, "send buffer of {tx} bytes");
         assert!(scu.chunk.capacity() <= 64 * 1024);
+    }
+
+    // Covers: REQ-NET-0006
+    // #632: a request of nearly 1 MiB makes the acceptor's receive buffer as large. Once the
+    // association is established, the buffer is cut down to what the P-DATA-TF PDUs of the
+    // Maximum Length it announced may need, and the request it keeps has no room to spare.
+    #[tokio::test]
+    async fn a_large_request_does_not_keep_the_receive_buffer_large() {
+        let items = if cfg!(miri) { 2 } else { 15 };
+        let identity = Implementation::new("1.2.3", "ACME_1").unwrap();
+        let verification = Uid::new(uids::VERIFICATION).unwrap();
+        let implicit = Uid::new(uids::IMPLICIT_VR_LITTLE_ENDIAN).unwrap();
+        let contexts = ProposedContext::numbered([(verification, [implicit])]).unwrap();
+        let mut request = AssociationRequest::new(
+            "SCP".parse().unwrap(),
+            "SCU".parse().unwrap(),
+            identity,
+            contexts,
+        );
+        // Items of a type the standard does not define, which are sent and kept as they are.
+        request.unknown = (0..items)
+            .map(|_| RawItem {
+                item_type: 0xEE,
+                value: vec![7; 65_535],
+            })
+            .collect();
+        let small = NonZeroU32::new(16 * 1024).unwrap();
+        for maximum in [
+            small,
+            NonZeroU32::new(PduLimits::DEFAULT_MAX_DATA_LEN).unwrap(),
+        ] {
+            let acceptor = Acceptor::new(identity)
+                .with_abstract_syntax(verification, [implicit])
+                .with_maximum_length(Some(maximum));
+            let options = AssociationOptions::new();
+            let (scu, scp) = tokio::io::duplex(64 * 1024);
+            let (scu, scp) = tokio::join!(
+                Association::request(scu, request.clone(), &options),
+                Association::accept(scp, &acceptor, &options),
+            );
+            let (scu, scp) = (scu.unwrap(), scp.unwrap());
+            let (rx, _) = scp.link.buffer_sizes();
+            let most = (maximum.get() as usize + 6).max(16 * 1024);
+            assert!(rx <= most, "receive buffer of {rx} bytes, over {most}");
+            let kept = &scp.proposal().unknown;
+            assert_eq!((kept.len(), kept.capacity()), (items, items));
+            let (rx, _) = scu.link.buffer_sizes();
+            assert!(rx <= most, "receive buffer of {rx} bytes, over {most}");
+        }
     }
 
     // Covers: REQ-NET-0006

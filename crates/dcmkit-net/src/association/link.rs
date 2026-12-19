@@ -213,6 +213,7 @@ impl<S> Link<S> {
             options,
             limits: PduLimits::new()
                 .with_max_associate_len(options.max_associate_len)
+                .with_max_associate_items(options.max_associate_items)
                 .with_max_data_len(max_data_len),
             rx: Vec::new(),
             rx_start: 0,
@@ -588,6 +589,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         }
         self.rx_len -= self.rx_start;
         self.rx_start = 0;
+    }
+
+    /// Cuts the receive buffer down to what the PDUs to come may need, once the association is
+    /// established: an associate PDU may have made it larger. After it come P-DATA-TF PDUs of up
+    /// to the Maximum Length we have announced, and PDUs of 10 bytes; and since the buffer grows
+    /// only to the size of the PDU it is to hold, it grows beyond that again only for an
+    /// associate PDU, of up to `max_associate_len`, which ends the association (AA-8 of PS3.8
+    /// Table 9-10).
+    pub(super) fn fit_rx(&mut self) {
+        // Not while the parts of a received PDU are held, whose data are ranges of the buffer.
+        if self.held > 0 || !self.parts.is_empty() {
+            return;
+        }
+        self.compact();
+        let most = (self.limits.max_data_len as usize)
+            .saturating_add(PDU_HEADER_LEN)
+            .max(MIN_READ_BUFFER)
+            .max(self.rx_len);
+        if self.rx.capacity() > most {
+            self.rx.truncate(most);
+            self.rx.shrink_to_fit();
+        }
     }
 
     /// Shuts the connection down, as far as the peer lets it within the ARTIM timeout.

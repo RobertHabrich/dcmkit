@@ -14,6 +14,17 @@ use crate::pdv::{Fragmenter, Reassembler};
 /// most [`max_command_len`](Self::max_command_len)) and one PDU to send (at most
 /// [`max_pdu_len`](Self::max_pdu_len)).
 ///
+/// It also keeps the request and the acceptance, for [`proposal`](super::Association::proposal)
+/// and [`acceptance`](super::Association::acceptance). What is kept of a received associate PDU
+/// of length `L` with `N` items and sub-items is at most `424 + 176 × N + L` bytes (see
+/// [`PduLimits::max_associate_items`]): with the defaults, 1 MiB and 4096, at most 1.7 MiB.
+/// Reading it takes up to about three times that for a moment, besides the PDU, which stays in
+/// the receive buffer while the request is answered. Once
+/// the association is established, the receive buffer is cut down to what the next PDUs may
+/// need: the Maximum Length announced to the peer and the 6-byte header of a PDU, and 16 KiB at
+/// least. It grows beyond that again only for an associate PDU, of up to
+/// [`max_associate_len`](Self::max_associate_len), which ends the association.
+///
 /// The longest P-DATA-TF PDU it receives is not set here: it is the Maximum Length announced to
 /// the peer, in the [`AssociationRequest`](crate::negotiation::AssociationRequest) or the
 /// [`AssociationAccept`](crate::negotiation::AssociationAccept), so that the two cannot differ.
@@ -58,6 +69,15 @@ pub struct AssociationOptions {
     /// [`PduLimits::DEFAULT_MAX_ASSOCIATE_LEN`], 1 MiB.
     pub max_associate_len: u32,
 
+    /// The most items and sub-items of an A-ASSOCIATE-RQ or A-ASSOCIATE-AC PDU received, as
+    /// [`PduLimits::max_associate_items`] counts them. A PDU with more aborts the association
+    /// as one longer than [`max_associate_len`](Self::max_associate_len) does. Default:
+    /// [`PduLimits::DEFAULT_MAX_ASSOCIATE_ITEMS`], 4096.
+    ///
+    /// 0 is no exception: it refuses every associate PDU that has an item, and so every
+    /// association.
+    pub max_associate_items: u32,
+
     /// The longest command set received, in bytes. Default:
     /// [`Reassembler::DEFAULT_MAX_COMMAND_LEN`], 64 KiB.
     pub max_command_len: u32,
@@ -85,6 +105,7 @@ impl AssociationOptions {
             artim_timeout: Self::DEFAULT_ARTIM_TIMEOUT,
             idle_timeout: Some(Self::DEFAULT_IDLE_TIMEOUT),
             max_associate_len: PduLimits::DEFAULT_MAX_ASSOCIATE_LEN,
+            max_associate_items: PduLimits::DEFAULT_MAX_ASSOCIATE_ITEMS,
             max_command_len: Reassembler::DEFAULT_MAX_COMMAND_LEN,
             max_pdu_len: Fragmenter::DEFAULT_MAX_PDU_LEN,
         }
@@ -115,6 +136,13 @@ impl AssociationOptions {
     #[must_use]
     pub const fn with_max_associate_len(mut self, max_associate_len: u32) -> Self {
         self.max_associate_len = max_associate_len;
+        self
+    }
+
+    /// These options with `max_associate_items`.
+    #[must_use]
+    pub const fn with_max_associate_items(mut self, max_associate_items: u32) -> Self {
+        self.max_associate_items = max_associate_items;
         self
     }
 

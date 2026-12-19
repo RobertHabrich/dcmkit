@@ -211,7 +211,7 @@ impl AssociationAccept {
             contexts.push(AnsweredContext::read(Context::read(item, &mut ids)?)?);
         }
         let (data, server_response) = accept_user_information(items.user_information)?;
-        Ok(Self {
+        let mut accept = Self {
             application_context: items.application_context.name(),
             contexts,
             user_information: UserInformationAc {
@@ -224,7 +224,23 @@ impl AssociationAccept {
                 unknown: data.unknown,
             },
             unknown: items.unknown,
-        })
+        };
+        accept.shrink_to_fit();
+        Ok(accept)
+    }
+
+    /// Gives back the room its lists grew into while they were read: a received acceptance is
+    /// kept for as long as its association lasts.
+    fn shrink_to_fit(&mut self) {
+        self.contexts.shrink_to_fit();
+        for context in &mut self.contexts {
+            context.unknown.shrink_to_fit();
+        }
+        let user = &mut self.user_information;
+        user.roles.shrink_to_fit();
+        user.extended.shrink_to_fit();
+        user.unknown.shrink_to_fit();
+        self.unknown.shrink_to_fit();
     }
 
     /// The PDU that gives this answer to `request`, whose bytes 11 to 74 it repeats (PS3.8

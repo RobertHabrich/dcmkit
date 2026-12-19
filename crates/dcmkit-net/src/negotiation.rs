@@ -97,25 +97,25 @@ pub use request::{AssociationRequest, ProposedContext, UserInformationRq};
 pub use title::{AeTitle, AeTitleError};
 
 /// The types of the items and sub-items (PS3.8 §9.3.2, §9.3.3 and Annex D.1, PS3.7 Annex D.3.3).
-mod item_type {
-    pub(super) const APPLICATION_CONTEXT: u8 = 0x10;
-    pub(super) const PROPOSED_CONTEXT: u8 = 0x20;
-    pub(super) const ANSWERED_CONTEXT: u8 = 0x21;
-    pub(super) const ABSTRACT_SYNTAX: u8 = 0x30;
-    pub(super) const TRANSFER_SYNTAX: u8 = 0x40;
-    pub(super) const USER_INFORMATION: u8 = 0x50;
-    pub(super) const MAXIMUM_LENGTH: u8 = 0x51;
-    pub(super) const IMPLEMENTATION_CLASS_UID: u8 = 0x52;
-    pub(super) const ASYNCHRONOUS_OPERATIONS: u8 = 0x53;
-    pub(super) const ROLE_SELECTION: u8 = 0x54;
-    pub(super) const IMPLEMENTATION_VERSION_NAME: u8 = 0x55;
-    pub(super) const EXTENDED_NEGOTIATION: u8 = 0x56;
-    pub(super) const COMMON_EXTENDED_NEGOTIATION: u8 = 0x57;
-    pub(super) const USER_IDENTITY: u8 = 0x58;
-    pub(super) const SERVER_RESPONSE: u8 = 0x59;
+pub(crate) mod item_type {
+    pub(crate) const APPLICATION_CONTEXT: u8 = 0x10;
+    pub(crate) const PROPOSED_CONTEXT: u8 = 0x20;
+    pub(crate) const ANSWERED_CONTEXT: u8 = 0x21;
+    pub(crate) const ABSTRACT_SYNTAX: u8 = 0x30;
+    pub(crate) const TRANSFER_SYNTAX: u8 = 0x40;
+    pub(crate) const USER_INFORMATION: u8 = 0x50;
+    pub(crate) const MAXIMUM_LENGTH: u8 = 0x51;
+    pub(crate) const IMPLEMENTATION_CLASS_UID: u8 = 0x52;
+    pub(crate) const ASYNCHRONOUS_OPERATIONS: u8 = 0x53;
+    pub(crate) const ROLE_SELECTION: u8 = 0x54;
+    pub(crate) const IMPLEMENTATION_VERSION_NAME: u8 = 0x55;
+    pub(crate) const EXTENDED_NEGOTIATION: u8 = 0x56;
+    pub(crate) const COMMON_EXTENDED_NEGOTIATION: u8 = 0x57;
+    pub(crate) const USER_IDENTITY: u8 = 0x58;
+    pub(crate) const SERVER_RESPONSE: u8 = 0x59;
 
     /// Whether the standard defines an item of this type, wherever it belongs.
-    pub(super) const fn is_defined(item_type: u8) -> bool {
+    pub(crate) const fn is_defined(item_type: u8) -> bool {
         matches!(
             item_type,
             APPLICATION_CONTEXT
