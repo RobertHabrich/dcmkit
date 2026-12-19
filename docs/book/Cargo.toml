@@ -15,9 +15,12 @@ description = "The user guide (docs/book), whose Rust examples run as doc tests 
 path = "lib.rs"
 
 # Only the doc tests link it; the crate itself uses none of it. The guide recommends the
-# facade, so its examples use the `dcmkit::…` paths.
+# facade, so its examples use the `dcmkit::…` paths. Its feature `tokio` is on for the chapters
+# on the network (`dcmkit::net::association`, `dcmkit::services`), whose examples run a server
+# and a client in one process over 127.0.0.1, on the tokio runtime of their own.
 [dev-dependencies]
-dcmkit = { path = "../../crates/dcmkit", version = "0.0.0" }
+dcmkit = { path = "../../crates/dcmkit", version = "0.0.0", features = ["tokio"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [lints]
 workspace = true

@@ -89,6 +89,9 @@ The rest of this guide takes those steps one at a time:
   contexts and negotiation items a peer accepts, its report and exit status.
 - [Storing from the command line](store-command.md): `dcmkit store` and the Storage SCP of
   `dcmkit listen`, C-STORE as SCU and SCP, their output and exit statuses.
+- [Writing an SCP](writing-an-scp.md): the frame of an SCP, `dcmkit::services::scp`: a C-ECHO
+  SCP with the defaults, the acceptance policy, the context selector, a service of your own that
+  honors C-CANCEL, and what the frame refuses.
 - [Error handling](errors.md): the error types, their offsets and stable codes.
 
 The API documentation (`cargo doc --open`) has the details of every item; this guide shows how
