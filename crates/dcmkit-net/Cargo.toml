@@ -19,8 +19,9 @@ dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
 dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 thiserror = "2"
 # The driver of associations (the `tokio` feature): sockets, reading and writing, timers; for the
-# server, a task per association (`rt`), and their limit and shutdown (`sync`).
-tokio = { version = "1", features = ["net", "rt", "sync", "time"], optional = true }
+# server, a task per association (`rt`), and their limit and shutdown (`sync`). 1.47 for
+# `task::coop::poll_proceed`, which yields to the runtime under a flood of PDUs.
+tokio = { version = "1.47", features = ["net", "rt", "sync", "time"], optional = true }
 
 [features]
 default = ["tokio"]

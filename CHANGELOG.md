@@ -169,6 +169,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **parser:** `DirectoryBuilder::check_file_id` tells whether a File ID is free in the File-set,
   as `set_file_id` would take it, without changing anything (#547).
 
+### Fixed
+- **net:** a peer that sends many small PDUs back to back no longer holds up the runtime's
+  worker: an association takes each received PDU against tokio's cooperative budget of its task,
+  and yields once that is spent, so that the other associations and tasks on the worker are
+  served meanwhile; it polls its timers before each PDU, so that the ARTIM, reply and idle
+  timeouts run out on time during such a flood; and consuming a PDU no longer moves the bytes
+  received after it (#629).
+
 ## [0.4.0] - 2026-12-17
 
 Network foundation. DICOM standard edition: 2026e.

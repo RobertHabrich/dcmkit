@@ -775,6 +775,128 @@ async fn empty_fragments_do_not_keep_an_association_alive() {
     assert_eq!(start.elapsed(), Duration::from_secs(150));
 }
 
+/// The PDUs of a flood (#629): `count` empty command fragments, not the last ones, of 12 bytes
+/// each, which give no parts and do not count as progress against the idle timeout; and a
+/// C-ECHO-RQ after them.
+async fn flood(raw: &mut Raw, count: usize) {
+    let mut bytes = Vec::new();
+    let empty = Pdu::PData(PData {
+        pdvs: vec![RawPdv {
+            context_id: 1,
+            data: &[0x01],
+        }],
+    });
+    for _ in 0..count {
+        pdu::encode(&empty, &mut bytes).unwrap();
+    }
+    raw.stream.write_all(&bytes).await.unwrap();
+    raw.message(1, &echo(1).to_set().unwrap(), &[]).await;
+}
+
+/// A task of the current runtime, which runs only once the task that spawns it yields. It moves
+/// the paused clock past the default idle timeout, and the flag says whether it has run.
+fn clock_mover() -> (Arc<AtomicBool>, tokio::task::JoinHandle<()>) {
+    let ran = Arc::new(AtomicBool::new(false));
+    let task = tokio::spawn({
+        let ran = Arc::clone(&ran);
+        async move {
+            ran.store(true, Ordering::SeqCst);
+            tokio::time::advance(AssociationOptions::DEFAULT_IDLE_TIMEOUT + Duration::from_secs(1))
+                .await;
+        }
+    });
+    (ran, task)
+}
+
+// Covers: REQ-NET-0006
+// #629: a flood of small PDUs, all of them received already, neither keeps the other tasks of a
+// current-thread runtime from running nor the timers of the association from running out.
+#[tokio::test(start_paused = true)]
+async fn a_flood_of_small_pdus_does_not_hold_up_the_runtime() {
+    const FLOOD: usize = if cfg!(miri) { 1_000 } else { 20_000 };
+    let (scu, scp) = tokio::io::duplex(1024 * 1024);
+    let mut raw = Raw::new(scp);
+    let options = options();
+    let (requested, ()) = tokio::join!(
+        Association::request(scu, request(), &options),
+        raw.accept(|_| {})
+    );
+    let mut scu = requested.unwrap();
+    flood(&mut raw, FLOOD).await;
+
+    let (ran, other) = clock_mover();
+    // Had the flood been handled in one go, the message after it would have been received, and
+    // the other task would not have run before.
+    let received = scu.receive().await;
+    assert!(ran.load(Ordering::SeqCst), "the other task did not run");
+    assert!(
+        matches!(received, Err(AssociationError::Timeout(Timer::Idle))),
+        "{received:?}"
+    );
+    other.await.unwrap();
+    drop(raw);
+}
+
+// Covers: REQ-NET-0006
+// #629: the timers are polled before every PDU taken from the receive buffer, not only before
+// a read. A large PDU first grows the buffer, so that the whole flood comes in one read.
+#[tokio::test(start_paused = true)]
+async fn a_flood_in_one_read_does_not_hold_up_the_timers() {
+    const FLOOD: usize = if cfg!(miri) { 1_000 } else { 20_000 };
+    const LARGE: usize = 512 * 1024;
+    let (scu, scp) = tokio::io::duplex(1024 * 1024);
+    let mut raw = Raw::new(scp);
+    let options = options();
+    let (requested, ()) = tokio::join!(
+        Association::request(scu, request(), &options),
+        raw.accept(|_| {})
+    );
+    let mut scu = requested.unwrap();
+
+    // A C-STORE-RQ whose data set is one PDU of half a megabyte, within the Maximum Length the
+    // driver announces (PduLimits::DEFAULT_MAX_DATA_LEN).
+    let mut fragmenter = Fragmenter::new(NonZeroU32::new(16 * 1024)).unwrap();
+    let mut bytes = Vec::new();
+    fragmenter
+        .start(3, &store(1).to_set().unwrap(), &mut bytes)
+        .unwrap();
+    let mut data = vec![0; LARGE + 1];
+    data[0] = 0x02; // The last fragment of the data set.
+    let large = Pdu::PData(PData {
+        pdvs: vec![RawPdv {
+            context_id: 3,
+            data: &data,
+        }],
+    });
+    pdu::encode(&large, &mut bytes).unwrap();
+    raw.stream.write_all(&bytes).await.unwrap();
+    let Ok(Received::Message(mut message)) = scu.receive().await else {
+        panic!("no message");
+    };
+    let mut read = Vec::new();
+    message
+        .data
+        .as_mut()
+        .unwrap()
+        .read_to_end(&mut read)
+        .await
+        .unwrap();
+    assert_eq!(read.len(), LARGE);
+    drop(message);
+
+    // The flood and the message after it, all of them in the buffer after one read.
+    flood(&mut raw, FLOOD).await;
+    let (ran, other) = clock_mover();
+    let received = scu.receive().await;
+    assert!(ran.load(Ordering::SeqCst), "the other task did not run");
+    assert!(
+        matches!(received, Err(AssociationError::Timeout(Timer::Idle))),
+        "{received:?}"
+    );
+    other.await.unwrap();
+    drop(raw);
+}
+
 // Covers: REQ-NET-0006
 // A send that a peer does not take counts as waiting for it.
 #[tokio::test(start_paused = true)]
