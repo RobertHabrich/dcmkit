@@ -88,8 +88,13 @@ pub enum RejectReason {
     /// ([`max_associations`](super::ServerOptions::max_associations)). Rejected by the
     /// service-provider (Presentation related function), with the reason local-limit-exceeded.
     LimitExceeded,
-    /// The server holds as many associations as it may, and as many connections wait for that
-    /// rejection: the connection was closed at once, unread.
+    /// The peer holds as many associations as one peer may
+    /// ([`max_associations_per_peer`](super::ServerOptions::max_associations_per_peer)).
+    /// Rejected by the service-provider (Presentation related function), with the reason
+    /// local-limit-exceeded.
+    PeerLimitExceeded,
+    /// The server, or the peer, holds as many associations as it may, and as many connections
+    /// wait for that rejection: the connection was closed at once, unread.
     Overloaded,
     /// The [handler](super::Handler::answer) has rejected it, with this A-ASSOCIATE-RJ PDU.
     Handler(AssociateRj),
@@ -130,6 +135,11 @@ pub enum EndReason {
     /// task of the connection panicked elsewhere, such as in a [`Drop`] of the handler's: the
     /// connection was closed then, without an A-ABORT PDU.
     Panicked,
+    /// The association lasted as long as it may
+    /// ([`max_association_duration`](super::ServerOptions::max_association_duration)): the server
+    /// stopped the handler, aborted the association as the service-user, and closed the
+    /// connection without waiting for the peer.
+    DurationExceeded,
     /// The association was still open at the
     /// [`shutdown_deadline`](super::ServerOptions::shutdown_deadline), or its release had not
     /// been answered: the server stopped the handler, aborted the association as the

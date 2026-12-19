@@ -96,8 +96,9 @@
 //! # Limits
 //!
 //! [`ServerOptions`] bound what untrusted peers can cost the server: how many associations it
-//! holds at once, how long the handler may take to answer, and how long a shutdown waits. A
-//! connection beyond the limit is rejected as PS3.8 §9.3.4 says, not left hanging. Each
+//! holds at once, and how many of them one peer address, how long an association may last, how
+//! long the handler may take to answer, and how long a shutdown waits. A connection beyond a
+//! limit is rejected as PS3.8 §9.3.4 says, not left hanging. Each
 //! association is bounded by its [`AssociationOptions`](crate::association::AssociationOptions):
 //! a connection that never sends a request ends when the ARTIM timer runs out (PS3.8 §9.1.5),
 //! and one that stops answering when the idle timeout does.
@@ -148,11 +149,11 @@ mod options;
 use std::collections::HashMap;
 use std::future::{Future, pending, poll_fn};
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::{Pin, pin};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -511,6 +512,7 @@ async fn serve_from<L: Listener, H: Handler>(
     at_once: impl Future<Output = ()> + Send,
 ) {
     let slots = permits(options.max_associations);
+    let peers = Peers::new(options.max_associations_per_peer);
     let shared = Arc::new(Shared {
         handler,
         options,
@@ -561,23 +563,29 @@ async fn serve_from<L: Listener, H: Handler>(
         };
         count = count.saturating_add(1);
         let connection = Connection { id: count, peer };
-        if let Ok(permit) = Arc::clone(&slots).try_acquire_owned() {
-            let opened = Arc::new(AtomicBool::new(false));
-            let task = serve_connection(
-                Arc::clone(&shared),
-                stream,
-                connection,
-                Arc::clone(&opened),
-                permit,
-            );
-            tasks.spawn(connection, opened, task);
-        } else if let Ok(permit) = Arc::clone(&rejecting).try_acquire_owned() {
-            let opened = Arc::new(AtomicBool::new(false));
-            let task = refuse_connection(Arc::clone(&shared), stream, connection, permit);
-            tasks.spawn(connection, opened, task);
-        } else {
-            drop(stream);
-            shared.emit(&connection.rejected(RejectReason::Overloaded));
+        match Place::take(&slots, peers.as_ref(), peer.ip()) {
+            Ok(place) => {
+                let opened = Arc::new(AtomicBool::new(false));
+                let task = serve_connection(
+                    Arc::clone(&shared),
+                    stream,
+                    connection,
+                    Arc::clone(&opened),
+                    place,
+                );
+                tasks.spawn(connection, opened, task);
+            }
+            Err(reason) => {
+                if let Ok(permit) = Arc::clone(&rejecting).try_acquire_owned() {
+                    let opened = Arc::new(AtomicBool::new(false));
+                    let task =
+                        refuse_connection(Arc::clone(&shared), stream, connection, reason, permit);
+                    tasks.spawn(connection, opened, task);
+                } else {
+                    drop(stream);
+                    shared.emit(&connection.rejected(RejectReason::Overloaded));
+                }
+            }
         }
     }
 
@@ -684,6 +692,98 @@ fn permits(count: usize) -> Arc<Semaphore> {
     Arc::new(Semaphore::new(count.min(Semaphore::MAX_PERMITS)))
 }
 
+/// What a connection the server serves takes up until it ends: one of the
+/// [`max_associations`](ServerOptions::max_associations), and one of its peer's
+/// [`max_associations_per_peer`](ServerOptions::max_associations_per_peer) if they are limited.
+struct Place {
+    _permit: OwnedSemaphorePermit,
+    _peer: Option<PeerPlace>,
+}
+
+/// The connections the server serves for each peer address, within
+/// [`max_associations_per_peer`](ServerOptions::max_associations_per_peer).
+struct Peers {
+    limit: usize,
+    /// The number for each address that has any.
+    held: Mutex<HashMap<IpAddr, usize>>,
+}
+
+impl Place {
+    /// The place of a connection from `address`: of `slots`, and of `peers` if they are limited.
+    /// The peer's first, so that a connection over its peer's limit takes none of the server's.
+    /// Otherwise the reason of the rejection.
+    fn take(
+        slots: &Arc<Semaphore>,
+        peers: Option<&Arc<Peers>>,
+        address: IpAddr,
+    ) -> Result<Self, RejectReason> {
+        let peer = match peers {
+            Some(peers) => {
+                Some(Peers::try_acquire(peers, address).ok_or(RejectReason::PeerLimitExceeded)?)
+            }
+            None => None,
+        };
+        let permit = Arc::clone(slots)
+            .try_acquire_owned()
+            .map_err(|_| RejectReason::LimitExceeded)?;
+        Ok(Self {
+            _permit: permit,
+            _peer: peer,
+        })
+    }
+}
+
+impl Peers {
+    /// The count of up to `limit` connections for each address; `None` for no limit.
+    fn new(limit: usize) -> Option<Arc<Self>> {
+        (limit > 0).then(|| {
+            Arc::new(Self {
+                limit,
+                held: Mutex::new(HashMap::new()),
+            })
+        })
+    }
+
+    /// A place for a connection from `address`, unless it has as many as it may. An IPv4-mapped
+    /// IPv6 address counts as the IPv4 address it maps.
+    fn try_acquire(peers: &Arc<Self>, address: IpAddr) -> Option<PeerPlace> {
+        let address = address.to_canonical();
+        let mut held = peers.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = held.entry(address).or_insert(0);
+        if *count >= peers.limit {
+            return None;
+        }
+        *count += 1;
+        Some(PeerPlace {
+            peers: Arc::clone(peers),
+            address,
+        })
+    }
+}
+
+/// One of the places of a peer address: given back when it is dropped.
+struct PeerPlace {
+    peers: Arc<Peers>,
+    address: IpAddr,
+}
+
+impl Drop for PeerPlace {
+    fn drop(&mut self) {
+        // Nothing is left half done under the lock: a poisoned one is as good as any.
+        let mut held = self
+            .peers
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = held.get_mut(&self.address) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                held.remove(&self.address);
+            }
+        }
+    }
+}
+
 /// What the tasks of a server share.
 struct Shared<H> {
     handler: H,
@@ -773,18 +873,19 @@ async fn reject<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
     );
 }
 
-/// Rejects the request on a connection over the limit (PS3.8 §9.3.4).
+/// Rejects the request on a connection over the limit of the server or of its peer, which
+/// `reason` tells (PS3.8 §9.3.4).
 async fn refuse_connection<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
     shared: Arc<Shared<H>>,
     stream: S,
     connection: Connection,
+    reason: RejectReason,
     _permit: OwnedSemaphorePermit,
 ) {
     let Some(incoming) = receive(&shared, stream, connection).await else {
         return;
     };
     let rejection = provider_rejection(PresentationRejectReason::LocalLimitExceeded);
-    let reason = RejectReason::LimitExceeded;
     reject(&shared, incoming, connection, rejection, reason).await;
 }
 
@@ -794,7 +895,7 @@ async fn serve_connection<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send +
     stream: S,
     connection: Connection,
     opened: Arc<AtomicBool>,
-    _permit: OwnedSemaphorePermit,
+    _place: Place,
 ) {
     let Some(incoming) = receive(&shared, stream, connection).await else {
         return;
@@ -862,8 +963,15 @@ async fn serve_association<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send>
     association: &mut Association<S>,
     shutdown: &Shutdown,
 ) -> EndReason {
+    // The maximum duration counts from here, the establishment.
+    let expired = async {
+        match shared.options.max_association_duration {
+            Some(duration) => tokio::time::sleep(duration).await,
+            None => pending().await,
+        }
+    };
     let served = shared
-        .until_deadline(
+        .until_deadline(race(
             // Called in the async block, so that a panic of the call itself is caught too.
             catching(async {
                 shared
@@ -871,10 +979,11 @@ async fn serve_association<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send>
                     .serve(connection, association, shutdown)
                     .await;
             }),
-        )
+            expired,
+        ))
         .await;
     match served {
-        Some(Ok(())) => {
+        Some(Either::Left(Ok(()))) => {
             if !association.is_over() {
                 // How it ends is kept as its ending, which says more than the error.
                 let released = shared.until_deadline(association.release_in_place()).await;
@@ -883,22 +992,18 @@ async fn serve_association<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send>
                     return EndReason::ShutDown;
                 }
             }
-            match association.take_ending() {
-                Some(Ending::ReleaseConfirmed) => EndReason::Released,
-                Some(Ending::Released) => EndReason::PeerReleased,
-                Some(Ending::Aborted(abort)) => EndReason::PeerAborted(abort),
-                Some(Ending::Failed(error)) => EndReason::Failed(error),
-                // The handler aborted it, with `abort_in_place`. If it cancelled the call, the
-                // A-ABORT PDU may not be out yet: it is given its grace, and is not sent twice.
-                Some(Ending::Abandoned) => {
-                    association.abort_at_once(ABORT_GRACE).await;
-                    EndReason::Aborted
-                }
-                // A call of the handler's that ended it was cancelled before it found out how.
-                None => EndReason::Failed(crate::association::AssociationError::Ended),
-            }
+            ending(association).await
         }
-        Some(Err(Panicked)) => {
+        // The handler is stopped where it waits, as at the shutdown deadline. An association
+        // that a call of the handler's found ended has ended as that call found.
+        Some(Either::Right(())) => {
+            if association.is_over() {
+                return ending(association).await;
+            }
+            association.abort_at_once(ABORT_GRACE).await;
+            EndReason::DurationExceeded
+        }
+        Some(Either::Left(Err(Panicked))) => {
             // AA-1 of PS3.8 Table 9-9: the local application aborts.
             if shared
                 .until_deadline(association.abort_in_place())
@@ -913,6 +1018,26 @@ async fn serve_association<H: Handler, S: AsyncRead + AsyncWrite + Unpin + Send>
             association.abort_at_once(ABORT_GRACE).await;
             EndReason::ShutDown
         }
+    }
+}
+
+/// How `association` ended, which a call has found out.
+async fn ending<S: AsyncRead + AsyncWrite + Unpin + Send>(
+    association: &mut Association<S>,
+) -> EndReason {
+    match association.take_ending() {
+        Some(Ending::ReleaseConfirmed) => EndReason::Released,
+        Some(Ending::Released) => EndReason::PeerReleased,
+        Some(Ending::Aborted(abort)) => EndReason::PeerAborted(abort),
+        Some(Ending::Failed(error)) => EndReason::Failed(error),
+        // The handler aborted it, with `abort_in_place`. If it cancelled the call, the A-ABORT
+        // PDU may not be out yet: it is given its grace, and is not sent twice.
+        Some(Ending::Abandoned) => {
+            association.abort_at_once(ABORT_GRACE).await;
+            EndReason::Aborted
+        }
+        // A call of the handler's that ended it was cancelled before it found out how.
+        None => EndReason::Failed(crate::association::AssociationError::Ended),
     }
 }
 
@@ -1067,6 +1192,8 @@ mod tests {
         AcceptFailed(io::ErrorKind),
         Opened(u64),
         PeerReleased(u64),
+        Rejected(u64, RejectReason),
+        DurationExceeded(u64),
         /// Any other. It is not a panic in [`Recording`], which the server would catch.
         Other(String),
     }
@@ -1108,6 +1235,14 @@ mod tests {
                     reason: EndReason::PeerReleased,
                     ..
                 } => Seen::PeerReleased(*connection),
+                ServerEvent::Rejected {
+                    connection, reason, ..
+                } => Seen::Rejected(*connection, *reason),
+                ServerEvent::Ended {
+                    connection,
+                    reason: EndReason::DurationExceeded,
+                    ..
+                } => Seen::DurationExceeded(*connection),
                 other => Seen::Other(format!("{other:?}")),
             };
             let _ = self.events.send(seen);
@@ -1132,6 +1267,10 @@ mod tests {
     }
 
     fn served() -> Served {
+        served_with(ServerOptions::new())
+    }
+
+    fn served_with(options: ServerOptions) -> Served {
         let (verification, implicit, identity) = verification();
         let (connections, next) = mpsc::unbounded_channel();
         let (taken_sender, taken) = mpsc::unbounded_channel();
@@ -1142,12 +1281,15 @@ mod tests {
             taken: taken_sender,
         };
         let handler = Recording {
-            acceptor: Acceptor::new(identity).with_abstract_syntax(verification, [implicit]),
+            // Requests that call another title are rejected by the handler.
+            acceptor: Acceptor::new(identity)
+                .with_abstract_syntax(verification, [implicit])
+                .with_called_ae_titles(["SCP".parse().unwrap()]),
             events: events_sender,
         };
         let serving = tokio::spawn(serve_from(
             listener,
-            ServerOptions::new(),
+            options,
             handler,
             async {
                 let _ = stopped.await;
@@ -1244,5 +1386,214 @@ mod tests {
         // The server was in its pause: it has not taken the connection that waits.
         assert!(served.taken.recv().await.is_some());
         assert_eq!(served.taken.recv().await, None);
+    }
+
+    impl Served {
+        /// Opens a connection from `peer`, and requests an association on it.
+        async fn connect(
+            &self,
+            peer: IpAddr,
+        ) -> Result<Association<DuplexStream>, crate::association::AssociateError> {
+            self.connect_to(peer, "SCP").await
+        }
+
+        /// Opens a connection from `peer`, and requests an association of `called` on it.
+        async fn connect_to(
+            &self,
+            peer: IpAddr,
+            called: &str,
+        ) -> Result<Association<DuplexStream>, crate::association::AssociateError> {
+            let (client, accepted) = tokio::io::duplex(64 * 1024);
+            self.connections
+                .send(Ok((accepted, SocketAddr::new(peer, 11112))))
+                .unwrap();
+            let (verification, implicit, identity) = verification();
+            let contexts = ProposedContext::numbered([(verification, [implicit])]).unwrap();
+            let request = AssociationRequest::new(
+                called.parse().unwrap(),
+                "SCU".parse().unwrap(),
+                identity,
+                contexts,
+            );
+            Association::request(client, request, &AssociationOptions::new()).await
+        }
+    }
+
+    /// The rejection of a connection over a limit (PS3.8 §9.3.4).
+    const LIMIT_EXCEEDED: AssociateRj =
+        provider_rejection(PresentationRejectReason::LocalLimitExceeded);
+
+    // Covers: REQ-NET-0006
+    // #632: one peer address holds at most 8 associations by default, whatever its ports; a
+    // ninth connection is rejected as one over the server's limit is, while another address is
+    // served, and an association that ends gives its place back.
+    #[tokio::test(start_paused = true)]
+    async fn one_peer_holds_at_most_8_associations() {
+        assert_eq!(ServerOptions::new().max_associations_per_peer, 8);
+        let mut served = served();
+        let one = IpAddr::from([192, 0, 2, 1]);
+        let other = IpAddr::from([192, 0, 2, 2]);
+        let mut held = Vec::new();
+        for n in 1..=8 {
+            held.push(served.connect(one).await.expect("one of the 8"));
+            assert_eq!(told(&mut served.events).await, Seen::Opened(n));
+        }
+        // The same address as IPv4-mapped IPv6, as a server listening on both sees it.
+        let mapped = IpAddr::from(std::net::Ipv4Addr::new(192, 0, 2, 1).to_ipv6_mapped());
+        for (n, peer) in [(9, one), (10, mapped)] {
+            let refused = served.connect(peer).await;
+            assert!(
+                matches!(
+                    refused,
+                    Err(crate::association::AssociateError::Rejected(rejection))
+                        if rejection == LIMIT_EXCEEDED
+                ),
+                "{:?}",
+                refused.map(|_| ())
+            );
+            assert_eq!(
+                told(&mut served.events).await,
+                Seen::Rejected(n, RejectReason::PeerLimitExceeded)
+            );
+        }
+        let elsewhere = served.connect(other).await.expect("another address");
+        assert_eq!(told(&mut served.events).await, Seen::Opened(11));
+
+        // Released, the first gives its place back.
+        held.remove(0).release().await.expect("released");
+        assert_eq!(told(&mut served.events).await, Seen::PeerReleased(1));
+        held.push(served.connect(one).await.expect("the freed place"));
+        assert_eq!(told(&mut served.events).await, Seen::Opened(12));
+
+        for association in held.into_iter().chain([elsewhere]) {
+            association.release().await.expect("released");
+        }
+        served.stop.send(()).unwrap();
+        served.serving.await.unwrap();
+    }
+
+    // Covers: REQ-NET-0006
+    // A peer over its limit takes none of the server's places: the rejected connection does not
+    // count against `max_associations`.
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_over_its_limit_takes_no_place_of_the_server() {
+        let options = ServerOptions::new()
+            .with_max_associations(2)
+            .with_max_associations_per_peer(1);
+        let mut served = served_with(options);
+        let one = IpAddr::from([192, 0, 2, 1]);
+        let _first = served.connect(one).await.expect("the first");
+        assert_eq!(told(&mut served.events).await, Seen::Opened(1));
+        assert!(served.connect(one).await.is_err());
+        assert_eq!(
+            told(&mut served.events).await,
+            Seen::Rejected(2, RejectReason::PeerLimitExceeded)
+        );
+        let _second = served
+            .connect(IpAddr::from([192, 0, 2, 2]))
+            .await
+            .expect("the server's second place");
+        assert_eq!(told(&mut served.events).await, Seen::Opened(3));
+        assert!(served.connect(IpAddr::from([192, 0, 2, 3])).await.is_err());
+        assert_eq!(
+            told(&mut served.events).await,
+            Seen::Rejected(4, RejectReason::LimitExceeded)
+        );
+    }
+
+    // Covers: REQ-NET-0006
+    // A connection that ends before an association is established, its request rejected by the
+    // handler, gives its peer's place back: a peer that has had more such connections than its
+    // limit is served all the same.
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_rejected_by_the_handler_gives_its_place_back() {
+        let mut served = served_with(ServerOptions::new().with_max_associations_per_peer(2));
+        let one = IpAddr::from([192, 0, 2, 1]);
+        for n in 1..=3 {
+            let refused = served.connect_to(one, "ELSEWHERE").await;
+            assert!(
+                matches!(
+                    refused,
+                    Err(crate::association::AssociateError::Rejected(rejection))
+                        if rejection.result == RejectResult::Permanent
+                ),
+                "{:?}",
+                refused.map(|_| ())
+            );
+            let Seen::Rejected(connection, RejectReason::Handler(_)) =
+                told(&mut served.events).await
+            else {
+                panic!("not rejected by the handler");
+            };
+            assert_eq!(connection, n);
+        }
+        let mut held = Vec::new();
+        for n in 4..=5 {
+            held.push(served.connect(one).await.expect("a place of the peer"));
+            assert_eq!(told(&mut served.events).await, Seen::Opened(n));
+        }
+        // The limit still holds.
+        assert!(served.connect(one).await.is_err());
+        assert_eq!(
+            told(&mut served.events).await,
+            Seen::Rejected(6, RejectReason::PeerLimitExceeded)
+        );
+        for association in held {
+            association.release().await.expect("released");
+        }
+        served.stop.send(()).unwrap();
+        served.serving.await.unwrap();
+    }
+
+    // Covers: REQ-NET-0006
+    #[tokio::test(start_paused = true)]
+    async fn no_limit_per_peer_with_0() {
+        let mut served = served_with(ServerOptions::new().with_max_associations_per_peer(0));
+        let one = IpAddr::from([192, 0, 2, 1]);
+        let mut held = Vec::new();
+        for n in 1..=12 {
+            held.push(served.connect(one).await.expect("no limit per peer"));
+            assert_eq!(told(&mut served.events).await, Seen::Opened(n));
+        }
+        for association in held {
+            association.release().await.expect("released");
+        }
+    }
+
+    // Covers: REQ-NET-0006
+    // #632: an association that lasts longer than it may is aborted, as the service-user, when
+    // the time since its establishment is up, though the peer and the handler both wait on.
+    #[tokio::test(start_paused = true)]
+    async fn an_association_that_lasts_too_long_is_aborted() {
+        let duration = Duration::from_secs(5);
+        let options = ServerOptions::new().with_max_association_duration(Some(duration));
+        assert_eq!(ServerOptions::new().max_association_duration, None);
+        let mut served = served_with(options);
+        let mut association = served
+            .connect(IpAddr::from([192, 0, 2, 1]))
+            .await
+            .expect("accepted");
+        let established = Instant::now();
+        assert_eq!(told(&mut served.events).await, Seen::Opened(1));
+        let received = association.receive().await;
+        let waited = established.elapsed();
+        assert!(
+            matches!(
+                received,
+                Ok(crate::association::Received::Aborted(
+                    crate::pdu::Abort::ServiceUser
+                ))
+            ),
+            "{:?}",
+            received.map(|_| ())
+        );
+        // A timer of tokio may be a millisecond late.
+        assert!(
+            waited >= duration && waited < duration + Duration::from_secs(1),
+            "{waited:?}"
+        );
+        assert_eq!(told(&mut served.events).await, Seen::DurationExceeded(1));
+        served.stop.send(()).unwrap();
+        served.serving.await.unwrap();
     }
 }

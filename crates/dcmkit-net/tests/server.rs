@@ -506,7 +506,8 @@ async fn closed_within(stream: &mut TcpStream, within: Duration) -> bool {
 #[tokio::test]
 async fn serves_many_associations_at_once() {
     const COUNT: usize = 20;
-    let server = Running::start(ServerOptions::new()).await;
+    // All of them from 127.0.0.1: one peer, which may hold no more than 8 by default.
+    let server = Running::start(ServerOptions::new().with_max_associations_per_peer(0)).await;
     let barrier = Arc::new(tokio::sync::Barrier::new(COUNT));
     let clients: Vec<_> = (0..COUNT)
         .map(|_| {
