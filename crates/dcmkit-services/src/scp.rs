@@ -38,6 +38,11 @@
 //! operation at a time (PS3.7 Annex D.3.3.3), and the [`AcceptancePolicy`] has the last word: it
 //! sees the acceptance, can change it, or reject the association instead.
 //!
+//! The SOP Classes a service invokes sub-operations of on the requestor, as the C-GET SCP does
+//! with C-STOREs, are negotiated too ([`Service::invoked_sop_classes`]): a context for one is
+//! accepted where the requestor proposes the SCP role for it, and that role is allowed, merged
+//! with what a service registered for the same SOP Class allows (PS3.4 §C.5.3).
+//!
 //! # Serving an association
 //!
 //! The requests are taken one at a time. Each is performed by the service of its context's SOP
@@ -79,7 +84,7 @@ mod operation;
 mod policy;
 mod service;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -88,7 +93,9 @@ use std::sync::Arc;
 use dcmkit_core::Uid;
 use dcmkit_net::association::{Association, Message, Received};
 use dcmkit_net::dimse::{Command, CommandField, FieldError, Status};
-use dcmkit_net::negotiation::{Acceptor, AeTitle, AgreedContext, Answer, AssociationRequest, Name};
+use dcmkit_net::negotiation::{
+    Acceptor, AeTitle, AgreedContext, Answer, AssociationRequest, Name, Roles,
+};
 use dcmkit_net::pdu::UserRejectReason;
 use dcmkit_net::server::{Connection, Handler, Shutdown};
 use dcmkit_parser::Implementation;
@@ -98,10 +105,11 @@ pub use operation::{Operation, OperationError, RequestData};
 pub use policy::{AcceptAll, AcceptancePolicy, ContextSelector, OursFirst, Rejection};
 pub use service::{Service, SopClass};
 
-use operation::can_invoke;
+pub(crate) use operation::can_invoke;
 use policy::DynPolicy;
 use service::Registered;
 
+use crate::storage::registry_transfer_syntaxes;
 use crate::verification::{VERIFICATION, Verification};
 
 /// A future as the trait objects of this module give it.
@@ -138,6 +146,12 @@ pub struct Scp {
     identity: Implementation,
     called_ae_titles: Option<Vec<AeTitle>>,
     services: BTreeMap<Uid, Registration>,
+    /// The SOP Classes a service invokes sub-operations of, on the requestor as their SCP
+    /// ([`Service::invoked_sop_classes`]).
+    invoked: BTreeSet<Uid>,
+    /// The transfer syntaxes of a context for a SOP Class that is only invoked: every one of the
+    /// registry.
+    invoked_transfer_syntaxes: Vec<Uid>,
     /// The answer to the optional items, made from the fields above.
     acceptor: Acceptor,
     policy: Arc<dyn DynPolicy>,
@@ -164,6 +178,14 @@ impl fmt::Debug for Scp {
                     .map(ToString::to_string)
                     .collect::<Vec<_>>(),
             )
+            .field(
+                "invoked_sop_classes",
+                &self
+                    .invoked
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -181,6 +203,8 @@ impl Scp {
             identity,
             called_ae_titles: None,
             services: BTreeMap::new(),
+            invoked: BTreeSet::new(),
+            invoked_transfer_syntaxes: registry_transfer_syntaxes(),
             acceptor: Acceptor::new(identity),
             policy: Arc::new(AcceptAll),
             selector: Arc::new(OursFirst),
@@ -190,9 +214,11 @@ impl Scp {
 
     /// This SCP, with `service` registered for each of its [`sop_classes`](Service::sop_classes).
     /// It replaces the service registered for one of them before, the default Verification
-    /// service included.
+    /// service included. The SOP Classes it [invokes](Service::invoked_sop_classes) are added to
+    /// those of the services registered before, and stay when it is replaced.
     #[must_use]
     pub fn with_service(mut self, service: impl Service) -> Self {
+        self.invoked.extend(service.invoked_sop_classes());
         let sop_classes = service.sop_classes();
         let service: Arc<dyn Registered> = Arc::new(service);
         for sop_class in sop_classes {
@@ -242,11 +268,34 @@ impl Scp {
         self
     }
 
-    /// The SOP Classes of the registered services, in the order of their UIDs.
+    /// The SOP Classes of the registered services, in the order of their UIDs, as they registered
+    /// them: without the SCP role a SOP Class the services also
+    /// [invoke](Service::invoked_sop_classes) is allowed.
     pub fn sop_classes(&self) -> impl Iterator<Item = &SopClass> {
         self.services
             .values()
             .map(|registration| &registration.sop_class)
+    }
+
+    /// The SOP Classes the registered services invoke sub-operations of, on the requestor as
+    /// their SCP ([`Service::invoked_sop_classes`]), in the order of their UIDs.
+    pub fn invoked_sop_classes(&self) -> impl Iterator<Item = &Uid> {
+        self.invoked.iter()
+    }
+
+    /// The transfer syntaxes a context for `abstract_syntax` is accepted in, the preferred one
+    /// first, for `request`: those of the service registered for it; for a SOP Class that is only
+    /// invoked, every one of the registry if `request` proposes the SCP role for it, else none.
+    /// `None` for a SOP Class that is neither.
+    fn ours(&self, abstract_syntax: Uid, request: &AssociationRequest) -> Option<&[Uid]> {
+        if let Some(registration) = self.services.get(&abstract_syntax) {
+            return Some(&registration.sop_class.transfer_syntaxes);
+        }
+        let proposes_scp = request.user_information.roles.iter().any(|selection| {
+            selection.roles.scp && selection.sop_class.uid() == Some(abstract_syntax)
+        });
+        (proposes_scp && self.invoked.contains(&abstract_syntax))
+            .then_some(self.invoked_transfer_syntaxes.as_slice())
     }
 
     /// Makes the acceptor anew from the identity, the titles and the services.
@@ -257,12 +306,25 @@ impl Scp {
         }
         for (abstract_syntax, registration) in &self.services {
             let sop_class = &registration.sop_class;
+            let mut roles = sop_class.requestor_roles;
+            // A SOP Class a service invokes: the requestor may be its SCP too (PS3.4 §C.5.3).
+            roles.scp |= self.invoked.contains(abstract_syntax);
             acceptor = acceptor
                 .with_abstract_syntax(
                     *abstract_syntax,
                     sop_class.transfer_syntaxes.iter().copied(),
                 )
-                .with_requestor_roles(*abstract_syntax, sop_class.requestor_roles);
+                .with_requestor_roles(*abstract_syntax, roles);
+        }
+        for abstract_syntax in &self.invoked {
+            if !self.services.contains_key(abstract_syntax) {
+                acceptor = acceptor
+                    .with_abstract_syntax(
+                        *abstract_syntax,
+                        self.invoked_transfer_syntaxes.iter().copied(),
+                    )
+                    .with_requestor_roles(*abstract_syntax, Roles::SCP);
+            }
         }
         self.acceptor = acceptor;
     }
@@ -355,8 +417,7 @@ impl Handler for Scp {
             let ours = context
                 .abstract_syntax
                 .uid()
-                .and_then(|abstract_syntax| self.services.get(&abstract_syntax))
-                .map(|registration| registration.sop_class.transfer_syntaxes.as_slice());
+                .and_then(|abstract_syntax| self.ours(abstract_syntax, request));
             self.selector.select(context, ours)
         });
         let mut accept = match chosen {

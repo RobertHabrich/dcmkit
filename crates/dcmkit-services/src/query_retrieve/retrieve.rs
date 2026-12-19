@@ -1,6 +1,6 @@
-//! What the retrieve SOP Classes as SCP share, C-MOVE now and C-GET to come: the request a
-//! handler is given, the handler that names the instances to send, its failures, the
-//! destinations of a C-MOVE, and the tally of the C-STORE sub-operations.
+//! What the retrieve SOP Classes as SCP share, C-MOVE and C-GET: the request a handler is given,
+//! the handler that names the instances to send, its failures, the destinations of a C-MOVE, and
+//! the tally of the C-STORE sub-operations.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -10,7 +10,7 @@ use dcmkit_core::{Tag, Uid, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_net::dimse::{
-    CMoveRq, ErrorComment, Priority, Status, StatusClass, StatusDetail, SubOperations,
+    CGetRq, CMoveRq, ErrorComment, Priority, Status, StatusClass, StatusDetail, SubOperations,
 };
 use dcmkit_net::negotiation::{AeTitle, ImplementationIdentity, Name};
 use dcmkit_net::server::Connection;
@@ -23,14 +23,17 @@ use super::{
 };
 use crate::storage::{Instance, NotSent, Outcome};
 
-/// The request of a retrieve operation, as it came: what [`RetrieveRequest::request`] gives. A
-/// C-MOVE request now; a C-GET request will be one too.
+/// The request of a retrieve operation, as it came: what [`RetrieveRequest::request`] gives, a
+/// C-MOVE or a C-GET request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RetrieveCommand {
     /// A C-MOVE-RQ (PS3.7 §9.3.4.1): the instances go to its Move Destination, over an
     /// association of their own.
     Move(CMoveRq),
+    /// A C-GET-RQ (PS3.7 §9.3.3.1): the instances come back on the same association, by C-STORE
+    /// sub-operations the SCP invokes on it (PS3.4 §C.4.3.3.1).
+    Get(CGetRq),
 }
 
 impl RetrieveCommand {
@@ -39,6 +42,7 @@ impl RetrieveCommand {
     pub const fn message_id(&self) -> u16 {
         match self {
             Self::Move(request) => request.message_id,
+            Self::Get(request) => request.message_id,
         }
     }
 
@@ -48,24 +52,27 @@ impl RetrieveCommand {
     pub const fn sop_class(&self) -> &Name {
         match self {
             Self::Move(request) => &request.sop_class,
+            Self::Get(request) => &request.sop_class,
         }
     }
 
     /// The Priority of the request, which the C-STORE sub-operations have too (PS3.4
-    /// §C.4.2.1.2).
+    /// §C.4.2.1.2, §C.4.3.1.2).
     #[must_use]
     pub const fn priority(&self) -> Priority {
         match self {
             Self::Move(request) => request.priority,
+            Self::Get(request) => request.priority,
         }
     }
 
     /// The Move Destination (0000,0600) of a C-MOVE request: the AE title the instances go to.
-    /// `None` for a request that has none.
+    /// `None` for a request that has none, a C-GET's.
     #[must_use]
     pub const fn move_destination(&self) -> Option<AeTitle> {
         match self {
             Self::Move(request) => Some(request.move_destination),
+            Self::Get(_) => None,
         }
     }
 }
@@ -103,7 +110,8 @@ impl RetrieveRequest {
     }
 
     /// The AE title of the peer, the SCU of the retrieve: the Calling AE Title of the
-    /// association. The Move Originator of the C-STORE sub-operations of a C-MOVE.
+    /// association. The Move Originator of the C-STORE sub-operations of a C-MOVE, and the Storage
+    /// SCP of those of a C-GET.
     #[must_use]
     pub const fn calling_ae_title(&self) -> AeTitle {
         self.calling_ae_title
@@ -123,8 +131,8 @@ impl RetrieveRequest {
         &self.peer_implementation
     }
 
-    /// The request: its Message ID, Affected SOP Class UID, Priority, and the Move Destination of
-    /// a C-MOVE.
+    /// The request, a C-MOVE or a C-GET: its Message ID, Affected SOP Class UID, Priority, and
+    /// the Move Destination of a C-MOVE.
     #[must_use]
     pub const fn request(&self) -> &RetrieveCommand {
         &self.request
@@ -138,13 +146,14 @@ impl RetrieveRequest {
     }
 }
 
-/// Why a [`RetrieveHandler`] names no instances: a Failure status of PS3.4 Table C.4-2, and what
-/// explains it, Offending Element (0000,0901) and Error Comment (0000,0902) (PS3.7 Annex C).
+/// Why a [`RetrieveHandler`] names no instances: a Failure status of PS3.4 Table C.4-2 (C-MOVE)
+/// or Table C.4-3 (C-GET), and what explains it, Offending Element (0000,0901) and Error Comment
+/// (0000,0902) (PS3.7 Annex C).
 ///
 /// Its status is one of the table's: Refused: Out of resources - Unable to calculate number of
 /// matches, A701H; Error: Data Set does not match SOP Class, A900H; or Failed: Unable to
-/// process, a code of the application's own from C000H to CFFFH (PS3.4 §C.4.2.1.5). The table
-/// relates an Offending Element to the last two only.
+/// process, a code of the application's own from C000H to CFFFH (PS3.4 §C.4.2.1.5,
+/// §C.4.3.1.4). The tables relate an Offending Element to the last two only.
 ///
 /// ```
 /// use dcmkit_net::dimse::ErrorComment;
@@ -230,8 +239,8 @@ impl RetrieveFailure {
     }
 }
 
-/// What a retrieve SCP sends: the application's part of the Query/Retrieve MOVE SOP Classes as
-/// SCP (PS3.4 §C.4.2.3.1), and of the GET SOP Classes to come.
+/// What a retrieve SCP sends: the application's part of the Query/Retrieve MOVE and GET SOP
+/// Classes as SCP (PS3.4 §C.4.2.3.1, §C.4.3.3.1).
 ///
 /// An implementation writes `async fn instances`, whose future must be [`Send`]: each
 /// association is served in a task of its own, on any thread of the runtime. One handler serves
@@ -239,7 +248,8 @@ impl RetrieveFailure {
 /// held in memory that match.
 ///
 /// `instances` names every instance the request selects, all at once, before any is sent: each
-/// Pending response tells the peer how many sub-operations remain (PS3.4 §C.4.2.1.6). An
+/// Pending response tells the peer how many sub-operations remain (PS3.4 §C.4.2.1.6,
+/// §C.4.3.1.5). An
 /// [`Instance::from_file`] reads nothing until it is sent, so a long list costs little. None is
 /// Success, with no sub-operations. An `Err` is sent as the final response, a Failure.
 ///
@@ -277,8 +287,9 @@ pub trait RetrieveHandler: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Vec<Instance>, RetrieveFailure>> + Send;
 
     /// Called after each C-STORE sub-operation of `request`, with what became of it: the
-    /// destination's response, or why there is none. Not called for the instances a C-CANCEL
-    /// left unsent. Does nothing by default.
+    /// Storage SCP's response, or why there is none. Called for the sub-operations of a C-MOVE
+    /// and of a C-GET alike; not called for the instances a C-CANCEL left unsent. Does nothing by
+    /// default.
     fn sub_operation(
         &self,
         request: &RetrieveRequest,
@@ -443,7 +454,7 @@ impl Destinations for AeRegistry {
 }
 
 /// The C-STORE sub-operations of a retrieve, counted as PS3.4 §C.4.2.1.6 to §C.4.2.1.9 and
-/// §C.4.2.3.1 count them.
+/// §C.4.2.3.1 count them for a C-MOVE, and §C.4.3.1.5 to §C.4.3.1.8 and §C.4.3.3.1 for a C-GET.
 #[derive(Debug)]
 pub(super) struct Tally {
     /// How many there are to perform.
@@ -454,12 +465,16 @@ pub(super) struct Tally {
     warning: usize,
     /// The SOP Instances of the failed ones: a Failure status, or none.
     failed: Vec<Uid>,
-    /// Whether an association with the destination was established.
+    /// Whether an association with the destination was established: for a C-MOVE, learnt from
+    /// the outcomes; for a C-GET, whether the association has a context the SCP can store on.
     established: bool,
+    /// Whether [`established`](Self::established) is learnt from the outcomes, a C-MOVE's.
+    learns_established: bool,
 }
 
 impl Tally {
-    /// The tally of `total` sub-operations, none performed.
+    /// The tally of `total` sub-operations of a C-MOVE, none performed, whether an association
+    /// with the destination is established learnt from their outcomes.
     pub(super) const fn new(total: usize) -> Self {
         Self {
             total,
@@ -467,17 +482,34 @@ impl Tally {
             warning: 0,
             failed: Vec::new(),
             established: false,
+            learns_established: true,
+        }
+    }
+
+    /// The tally of `total` sub-operations of a C-GET, none performed, on an association that has
+    /// a presentation context on which the SCP can be the SCU of a Storage SOP Class if
+    /// `can_store`: else none can be performed, and all failing is Refused: Out of resources -
+    /// Unable to perform sub-operations, A702H (PS3.4 Table C.4-3), as for a C-MOVE whose
+    /// destination cannot be reached.
+    pub(super) const fn on_the_association(total: usize, can_store: bool) -> Self {
+        Self {
+            total,
+            completed: 0,
+            warning: 0,
+            failed: Vec::new(),
+            established: can_store,
+            learns_established: false,
         }
     }
 
     /// Counts `outcome`: a Success response as completed, a Warning one as a warning, and
     /// anything else as failed (PS3.4 §C.4.2.3.1): a Failure response, or none, for no
     /// presentation context was accepted for the instance, the destination could not be reached,
-    /// the association was lost, or the instance could not be read.
+    /// the association was lost, or the instance could not be read (PS3.4 §C.4.3.3.1 alike).
     pub(super) fn record(&mut self, outcome: &Outcome) {
         match &outcome.result {
             Ok(response) => {
-                self.established = true;
+                self.established |= self.learns_established;
                 match response.status.class() {
                     StatusClass::Success => self.completed += 1,
                     StatusClass::Warning => self.warning += 1,
@@ -485,7 +517,7 @@ impl Tally {
                 }
             }
             Err(why) => {
-                if !matches!(why, NotSent::Associate(_)) {
+                if self.learns_established && !matches!(why, NotSent::Associate(_)) {
                     self.established = true;
                 }
                 self.failed.push(outcome.instance.sop_instance());
@@ -506,7 +538,7 @@ impl Tally {
     }
 
     /// The numbers of the final response after a C-CANCEL: those of the sub-operations performed,
-    /// and those not initiated as the remaining ones (PS3.4 §C.4.2.3.1).
+    /// and those not initiated as the remaining ones (PS3.4 §C.4.2.3.1, §C.4.3.3.1).
     pub(super) fn cancelled(&self) -> SubOperations {
         self.pending()
     }
@@ -523,10 +555,11 @@ impl Tally {
     }
 
     /// The status of the final response once every sub-operation has been performed (PS3.4
-    /// §C.4.2.3.1): Success if all succeeded, or there were none; Failure if all failed, Refused:
-    /// Out of resources - Unable to perform sub-operations, A702H, if no association with the
-    /// destination could be established, Failed: Sub-operations Complete - All yielding Failure,
-    /// C000H, if one could; Warning, B000H, otherwise.
+    /// §C.4.2.3.1, §C.4.3.3.1): Success if all succeeded, or there were none; Failure if all
+    /// failed, Refused: Out of resources - Unable to perform sub-operations, A702H, if no
+    /// association with the destination could be established (a C-GET: the association has no
+    /// context to store on), Failed: Sub-operations Complete - All yielding Failure, C000H, if one
+    /// could; Warning, B000H, otherwise (PS3.4 Table C.4-2, Table C.4-3).
     pub(super) fn status(&self) -> Status {
         if self.failed.is_empty() && self.warning == 0 {
             Status::SUCCESS

@@ -35,7 +35,9 @@ pub struct SopClass {
     pub transfer_syntaxes: Vec<Uid>,
     /// The roles the association-requestor may have for it, if it proposes them (PS3.7 Annex
     /// D.3.3.4). [`Roles::SCU`] by default: the requestor invokes the operations, and we perform
-    /// them. A requestor that proposes no roles is SCU, whatever is allowed here.
+    /// them. A requestor that proposes no roles is SCU, whatever is allowed here. Where another
+    /// service invokes sub-operations of the SOP Class ([`Service::invoked_sop_classes`]), the
+    /// [`Scp`](super::Scp) allows the SCP role too.
     pub requestor_roles: Roles,
 }
 
@@ -125,11 +127,34 @@ pub trait Service: Send + Sync + 'static {
     /// association's requests one at a time: the next request is not received until it has
     /// returned.
     fn perform(&self, operation: &mut Operation<'_>) -> impl Future<Output = ()> + Send;
+
+    /// The SOP Classes whose operations the service invokes on the peer as sub-operations of its
+    /// own, on the same association, as their SCU where the association-requestor is their SCP:
+    /// the Storage SOP Classes of the C-STOREs of a C-GET (PS3.4 §C.4.3.3.1, §C.5.3). It is asked
+    /// once, when the service is [registered](super::Scp::with_service). None by default.
+    ///
+    /// The [`Scp`](super::Scp) accepts a presentation context for each of them on which the
+    /// requestor proposes the SCP role (PS3.7 Annex D.3.3.4), in every transfer syntax of the
+    /// registry, Explicit VR Little Endian first, as a sub-operation sends an instance in the
+    /// transfer syntax it is stored in, and answers the role with the SCP role allowed. For a SOP
+    /// Class a service is also registered for, as a Storage SCP is, its context is accepted as
+    /// that service's [`SopClass`] says, in its transfer syntaxes, and the roles allowed are
+    /// those of the [`SopClass`] with the SCP role added: the requestor may then send C-STOREs
+    /// to that service, and receive those of the sub-operations, on the same context. A context
+    /// for a SOP Class only invoked, on which the requestor does not propose the SCP role, is
+    /// not accepted: nothing could go on it.
+    fn invoked_sop_classes(&self) -> Vec<Uid> {
+        Vec::new()
+    }
 }
 
 impl<T: Service> Service for Arc<T> {
     fn sop_classes(&self) -> Vec<SopClass> {
         T::sop_classes(self)
+    }
+
+    fn invoked_sop_classes(&self) -> Vec<Uid> {
+        T::invoked_sop_classes(self)
     }
 
     fn operations(&self) -> &[CommandField] {
