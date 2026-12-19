@@ -99,7 +99,7 @@ pub(super) enum Associate {
 
 /// What [`Link::poll_input`] has found.
 enum Input {
-    /// A whole PDU, at the front of the receive buffer.
+    /// A whole PDU, at the read offset of the receive buffer.
     Pdu,
     /// The connection is closed, by the peer or by a failure.
     Closed(Option<io::Error>),
@@ -143,12 +143,19 @@ pub(super) struct Link<S> {
     /// The limits of received PDUs. `max_data_len` is the Maximum Length we have announced.
     pub(super) limits: PduLimits,
 
-    /// Received bytes, `rx_len` of them; the rest is room to read into.
+    /// Received bytes, `rx_len` of them, of which the first `rx_start` have been consumed; the
+    /// rest is room to read into. Consuming a PDU only moves `rx_start` on: the unread bytes are
+    /// moved to the front at most once before a read, so that a run of small PDUs costs no more
+    /// than their bytes.
     rx: Vec<u8>,
+    rx_start: usize,
     rx_len: usize,
-    /// The length of the PDU at the front of `rx` whose parts are in `parts`. It is dropped once
-    /// they have been taken.
+    /// The length of the PDU at `rx_start` whose parts are in `parts`. It is dropped once they
+    /// have been taken.
     held: usize,
+    /// The bytes moved to the front of `rx`, for the tests of what a run of PDUs costs.
+    #[cfg(test)]
+    moved: usize,
     /// Whether the bytes received are no PDUs any more, and are dropped until the connection
     /// closes.
     poisoned: bool,
@@ -186,7 +193,7 @@ impl<S> fmt::Debug for Link<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Link")
             .field("state", &self.machine.state())
-            .field("received", &format_args!("{} bytes", self.rx_len))
+            .field("received", &format_args!("{} bytes", self.unread().len()))
             .field("parts", &self.parts.len())
             .field(
                 "to_send",
@@ -208,8 +215,11 @@ impl<S> Link<S> {
                 .with_max_associate_len(options.max_associate_len)
                 .with_max_data_len(max_data_len),
             rx: Vec::new(),
+            rx_start: 0,
             rx_len: 0,
             held: 0,
+            #[cfg(test)]
+            moved: 0,
             poisoned: false,
             parts: VecDeque::new(),
             reassembler: None,
@@ -248,6 +258,24 @@ impl<S> Link<S> {
     #[cfg(test)]
     pub(super) fn buffer_sizes(&self) -> (usize, usize) {
         (self.rx.capacity(), self.tx.capacity())
+    }
+
+    /// The received bytes that have been moved to the front of the receive buffer, for the tests
+    /// of what a run of PDUs costs.
+    #[cfg(test)]
+    pub(super) const fn moved(&self) -> usize {
+        self.moved
+    }
+
+    /// The received bytes not consumed yet.
+    fn unread(&self) -> &[u8] {
+        self.rx.get(self.rx_start..self.rx_len).unwrap_or_default()
+    }
+
+    /// Drops the received bytes not consumed yet.
+    const fn clear_rx(&mut self) {
+        self.rx_start = 0;
+        self.rx_len = 0;
     }
 
     /// Received bytes, from the receive buffer.
@@ -386,7 +414,7 @@ impl<S> Link<S> {
     /// nothing more is read. The association is over.
     fn begin_close(&mut self) {
         if self.shutdown == Shutdown::Open {
-            self.rx_len = 0;
+            self.clear_rx();
             self.shutdown = Shutdown::Closing;
             self.close_by = later(self.options.artim_timeout);
             self.artim = None;
@@ -479,14 +507,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         }
     }
 
-    /// Reads until a whole PDU is at the front of the receive buffer, or something else happens.
+    /// Reads until a whole PDU is at the read offset of the receive buffer, or something else
+    /// happens.
     fn poll_input(&mut self, cx: &mut Context<'_>) -> Poll<Input> {
         loop {
             let needed = if self.poisoned {
-                self.rx_len = 0;
+                self.clear_rx();
                 1
             } else {
-                match missing(self.rx.get(..self.rx_len).unwrap_or_default(), self.limits) {
+                match missing(self.unread(), self.limits) {
                     Ok(0) => return Poll::Ready(Input::Pdu),
                     Ok(needed) => needed,
                     Err(error) => return Poll::Ready(Input::Invalid(error)),
@@ -497,6 +526,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
             if let Poll::Ready(fired) = self.poll_timer(cx) {
                 return Poll::Ready(Input::Timer(fired));
             }
+            self.compact();
             let room = self.rx_len.saturating_add(needed).max(MIN_READ_BUFFER);
             if self.rx.len() < room {
                 // Exactly: the buffer is to hold one PDU, not twice as much.
@@ -521,11 +551,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         self.machine.state() == State::Sta1 || self.shutdown != Shutdown::Open
     }
 
-    /// Drops the first `len` received bytes.
-    fn consume(&mut self, len: usize) {
-        let len = len.min(self.rx_len);
-        self.rx.copy_within(len..self.rx_len, 0);
-        self.rx_len -= len;
+    /// Drops the first `len` received bytes not consumed yet.
+    const fn consume(&mut self, len: usize) {
+        self.rx_start = self.rx_start.saturating_add(len);
+        if self.rx_start >= self.rx_len {
+            // Nothing left to keep: the next read goes to the front, without moving anything.
+            self.clear_rx();
+        }
+    }
+
+    /// Moves the received bytes not consumed yet to the front of the receive buffer, before a
+    /// read. Not while the parts of a received PDU are held, whose data are ranges of the buffer.
+    fn compact(&mut self) {
+        if self.rx_start == 0 || self.held > 0 || !self.parts.is_empty() {
+            return;
+        }
+        self.rx.copy_within(self.rx_start..self.rx_len, 0);
+        #[cfg(test)]
+        {
+            self.moved = self.moved.saturating_add(self.rx_len - self.rx_start);
+        }
+        self.rx_len -= self.rx_start;
+        self.rx_start = 0;
     }
 
     /// Shuts the connection down, as far as the peer lets it within the ARTIM timeout.
@@ -593,10 +640,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         }
     }
 
-    /// The associate PDU at the front of the receive buffer, if the state waits for it.
+    /// The associate PDU at the read offset of the receive buffer, if the state waits for it.
     fn take_associate(&mut self) -> Option<Associate> {
         let state = self.machine.state();
-        let decoded = pdu::decode(self.rx.get(..self.rx_len).unwrap_or_default(), &self.limits);
+        let unread = self.rx.get(self.rx_start..self.rx_len).unwrap_or_default();
+        let decoded = pdu::decode(unread, &self.limits);
         let (associate, len) = match decoded {
             Ok(Decoded::Pdu {
                 pdu: Pdu::AssociateRq(request),
@@ -678,10 +726,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         self.decide(Event::InvalidPdu(reason));
     }
 
-    /// Handles the PDU at the front of the receive buffer.
+    /// Handles the PDU at the read offset of the receive buffer.
     fn on_pdu(&mut self) {
         let state = self.machine.state();
-        let decoded = pdu::decode(self.rx.get(..self.rx_len).unwrap_or_default(), &self.limits);
+        let unread = self.rx.get(self.rx_start..self.rx_len).unwrap_or_default();
+        let decoded = pdu::decode(unread, &self.limits);
         let (pdu, len) = match decoded {
             Ok(Decoded::Pdu { pdu, len }) => (pdu, len),
             // `poll_input` has seen that the PDU is whole.
