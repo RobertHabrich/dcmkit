@@ -35,6 +35,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (#632).
 
 ### Added
+- **services:** `storage::Received::peer_ae_title` and `own_ae_title`, and the fields of the same
+  names of `NamingInput`: the AE titles of the peer, the Storage SCU, and of this side, whichever
+  side requested the association. On the SCU of a C-GET the peer is the called AE;
+  `calling_ae_title` and `called_ae_title` stay the association's titles as they are. `Directory`
+  writes the peer's title as Source and Sending Application Entity Title and its own as
+  Receiving Application Entity Title, the same as before on a Storage SCP (#544).
 - **net:** `PduLimits::max_associate_items` and `AssociationOptions::max_associate_items`
   (default 4096): the most items and sub-items an A-ASSOCIATE-RQ or A-ASSOCIATE-AC PDU may have,
   counting its items, the sub-items of its presentation contexts and of its User Information, and

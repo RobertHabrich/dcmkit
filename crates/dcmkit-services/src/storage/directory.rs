@@ -29,13 +29,24 @@ use super::{OUT_OF_RESOURCES, Received, SafePath, StoreHandler, StoreResponse};
 pub struct NamingInput<'a> {
     /// The connection the association is on.
     pub connection: Connection,
-    /// The AE title of the peer, the Storage SCU.
+    /// The Calling AE Title of the association: the peer's, the Storage SCU's, where it
+    /// requested the association; this side's on the SCU of a C-GET
+    /// ([`Received::calling_ae_title`]).
     pub calling_ae_title: AeTitle,
-    /// The AE title the peer called, this SCP's.
+    /// The Called AE Title of the association: this SCP's where the peer requested it; the
+    /// peer's on the SCU of a C-GET ([`Received::called_ae_title`]).
     pub called_ae_title: AeTitle,
-    /// The peer's implementation, as its association request announced it.
+    /// The AE title of the peer, the Storage SCU, whichever side requested the association
+    /// ([`Received::peer_ae_title`]).
+    pub peer_ae_title: AeTitle,
+    /// This side's AE title, the Storage SCP's, whichever side requested the association
+    /// ([`Received::own_ae_title`]).
+    pub own_ae_title: AeTitle,
+    /// The peer's implementation, as the association announced it
+    /// ([`Received::peer_implementation`]).
     pub peer_implementation: &'a ImplementationIdentity,
-    /// This SCP's implementation, as the acceptance announced it.
+    /// This side's implementation, as the association announced it
+    /// ([`Received::own_implementation`]).
     pub own_implementation: &'a ImplementationIdentity,
     /// The request, with its Affected SOP Class and Instance UIDs as received; the SOP Instance
     /// UID may be malformed.
@@ -143,8 +154,10 @@ impl Collision {
 /// - Transfer Syntax UID (0002,0010): that of the presentation context;
 /// - Implementation Class UID (0002,0012) and Version Name (0002,0013): this SCP's, the writer's,
 ///   as the acceptance of the association announced it ([`Received::own_implementation`]);
-/// - Source and Sending Application Entity Title (0002,0016), (0002,0017): the calling AE title;
-///   Receiving Application Entity Title (0002,0018): the called AE title.
+/// - Source and Sending Application Entity Title (0002,0016), (0002,0017): the peer's AE title
+///   ([`Received::peer_ae_title`]), the calling one where the peer requested the association,
+///   the called one on the SCU of a C-GET; Receiving Application Entity Title (0002,0018): this
+///   side's ([`Received::own_ae_title`]).
 ///
 /// # Writing
 ///
@@ -462,8 +475,10 @@ impl Drop for Partial {
 fn file_header(received: &Received<'_>) -> Result<Vec<u8>, dcmkit_encoding::EncodeError> {
     let request = received.request();
     let own = received.own_implementation();
-    let calling = received.calling_ae_title();
-    let called = received.called_ae_title();
+    // The peer sent the instance, whichever side requested the association: on the SCU of a
+    // C-GET, it is the called AE.
+    let calling = received.peer_ae_title();
+    let called = received.own_ae_title();
     let transfer_syntax = received.transfer_syntax();
     let mut meta = Dataset::new();
     let elements = [

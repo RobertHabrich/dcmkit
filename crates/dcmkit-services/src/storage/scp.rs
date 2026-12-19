@@ -8,7 +8,9 @@ use dcmkit_core::Uid;
 use dcmkit_dictionary::{transfer_syntaxes, uid_entries, uids};
 use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, Status, StatusClass};
 use dcmkit_net::dimse::{ErrorComment, StatusDetail};
-use dcmkit_net::negotiation::{AeTitle, ImplementationIdentity};
+use dcmkit_net::negotiation::{
+    AeTitle, AssociationAccept, AssociationRequest, ImplementationIdentity,
+};
 use dcmkit_net::server::Connection;
 
 use super::NamingInput;
@@ -96,55 +98,155 @@ impl From<Status> for StoreResponse {
 /// A C-STORE request as the Storage SCP receives it: the instance, as its data set arrives, and
 /// the facts of its association. What a [`StoreHandler`] is given.
 ///
+/// The Storage SCP is the [`Storage`] service of an [`Scp`](crate::scp::Scp), which accepted the
+/// association, or the SCU of a C-GET, which requested it and receives the instances it
+/// retrieves on it (PS3.4 §C.4.3.2.1): [`peer_ae_title`](Self::peer_ae_title) and
+/// [`own_ae_title`](Self::own_ae_title) name the peer, the Storage SCU, and this side for both,
+/// where [`calling_ae_title`](Self::calling_ae_title) and
+/// [`called_ae_title`](Self::called_ae_title) are the association's titles as they are.
+///
 /// The data set, [`data`](Self::data), is read as it arrives, straight from the association's
 /// receive buffer: never decoded nor encoded again, so whatever the peer sends, conformant or
 /// not, compressed or deflated, is what is read, and an instance of any size can be consumed as
 /// a stream. What the handler leaves unread is skipped.
 #[derive(Debug)]
 pub struct Received<'a> {
-    connection: Connection,
-    calling_ae_title: AeTitle,
-    called_ae_title: AeTitle,
-    peer_implementation: ImplementationIdentity,
-    own_implementation: ImplementationIdentity,
+    facts: Facts,
     request: CStoreRq,
     transfer_syntax: Uid,
     data: RequestData<'a>,
 }
 
+/// The facts of an association a [`Received`] gives, whichever side requested it.
+#[derive(Debug, Clone)]
+pub(crate) struct Facts {
+    connection: Connection,
+    calling_ae_title: AeTitle,
+    called_ae_title: AeTitle,
+    /// Whether this side, the Storage SCP, requested the association: the SCU of a C-GET.
+    requestor: bool,
+    peer_implementation: ImplementationIdentity,
+    own_implementation: ImplementationIdentity,
+}
+
+impl Facts {
+    /// The facts of the association of `proposal` and `acceptance`, on `connection`, which this
+    /// side requested if `requestor`.
+    pub(crate) fn of(
+        connection: Connection,
+        proposal: &AssociationRequest,
+        acceptance: &AssociationAccept,
+        requestor: bool,
+    ) -> Self {
+        let requested = proposal.user_information.implementation.clone();
+        let accepted = acceptance.user_information.implementation.clone();
+        let (peer_implementation, own_implementation) = if requestor {
+            (accepted, requested)
+        } else {
+            (requested, accepted)
+        };
+        Self {
+            connection,
+            calling_ae_title: proposal.calling_ae_title,
+            called_ae_title: proposal.called_ae_title,
+            requestor,
+            peer_implementation,
+            own_implementation,
+        }
+    }
+
+    /// The AE title of the peer: the called one where this side requested the association.
+    const fn peer_ae_title(&self) -> AeTitle {
+        if self.requestor {
+            self.called_ae_title
+        } else {
+            self.calling_ae_title
+        }
+    }
+
+    /// This side's AE title: the calling one where it requested the association.
+    const fn own_ae_title(&self) -> AeTitle {
+        if self.requestor {
+            self.calling_ae_title
+        } else {
+            self.called_ae_title
+        }
+    }
+}
+
 impl<'a> Received<'a> {
+    /// The request `request`, on a context in `transfer_syntax`, of an association of `facts`,
+    /// its data set read from `data`.
+    pub(crate) const fn new(
+        facts: Facts,
+        request: CStoreRq,
+        transfer_syntax: Uid,
+        data: RequestData<'a>,
+    ) -> Self {
+        Self {
+            facts,
+            request,
+            transfer_syntax,
+            data,
+        }
+    }
+
+    /// The request, once the handler is done with it.
+    pub(crate) fn into_request(self) -> CStoreRq {
+        self.request
+    }
+
     /// The connection the association is on.
     #[must_use]
     pub const fn connection(&self) -> &Connection {
-        &self.connection
+        &self.facts.connection
     }
 
-    /// The AE title of the peer, the Storage SCU: the Calling AE Title of the association.
+    /// The Calling AE Title of the association: the peer's, the Storage SCU's, where the peer
+    /// requested it; this side's on the SCU of a C-GET. [`peer_ae_title`](Self::peer_ae_title)
+    /// is the peer's either way.
     #[must_use]
     pub const fn calling_ae_title(&self) -> AeTitle {
-        self.calling_ae_title
+        self.facts.calling_ae_title
     }
 
-    /// The AE title the peer called, this SCP's: the Called AE Title of the association.
+    /// The Called AE Title of the association: this side's, where the peer requested it; the
+    /// peer's on the SCU of a C-GET. [`own_ae_title`](Self::own_ae_title) is this side's either
+    /// way.
     #[must_use]
     pub const fn called_ae_title(&self) -> AeTitle {
-        self.called_ae_title
+        self.facts.called_ae_title
     }
 
-    /// The peer's implementation, as its association request announced it (PS3.7 Annex
-    /// D.3.3.2): untrusted, possibly malformed.
+    /// The AE title of the peer, the Storage SCU that sends the instance: the Calling AE Title of
+    /// an association the peer requested, the Called AE Title of one this side requested, as the
+    /// SCU of a C-GET does (PS3.4 §C.4.3.2.1).
+    #[must_use]
+    pub const fn peer_ae_title(&self) -> AeTitle {
+        self.facts.peer_ae_title()
+    }
+
+    /// This side's AE title, the Storage SCP's: the Called AE Title of an association the peer
+    /// requested, the Calling AE Title of one this side requested.
+    #[must_use]
+    pub const fn own_ae_title(&self) -> AeTitle {
+        self.facts.own_ae_title()
+    }
+
+    /// The peer's implementation, as its association request, or on the SCU of a C-GET its
+    /// acceptance, announced it (PS3.7 Annex D.3.3.2): untrusted, possibly malformed.
     #[must_use]
     pub const fn peer_implementation(&self) -> &ImplementationIdentity {
-        &self.peer_implementation
+        &self.facts.peer_implementation
     }
 
-    /// This SCP's implementation, as the acceptance of the association announced it: the
-    /// identity of the [`Scp`](crate::scp::Scp), unless its
-    /// [`AcceptancePolicy`](crate::scp::AcceptancePolicy) changed it. The writer of a file of the
-    /// instance (PS3.10 §7.1).
+    /// This side's implementation, the writer of a file of the instance (PS3.10 §7.1): as the
+    /// acceptance of the association announced it, the identity of the
+    /// [`Scp`](crate::scp::Scp) unless its [`AcceptancePolicy`](crate::scp::AcceptancePolicy)
+    /// changed it; on the SCU of a C-GET, as its association request did.
     #[must_use]
     pub const fn own_implementation(&self) -> &ImplementationIdentity {
-        &self.own_implementation
+        &self.facts.own_implementation
     }
 
     /// The request: Affected SOP Class UID, the abstract syntax of its presentation context;
@@ -174,11 +276,13 @@ impl<'a> Received<'a> {
     #[must_use]
     pub const fn naming_input(&self) -> NamingInput<'_> {
         NamingInput {
-            connection: self.connection,
-            calling_ae_title: self.calling_ae_title,
-            called_ae_title: self.called_ae_title,
-            peer_implementation: &self.peer_implementation,
-            own_implementation: &self.own_implementation,
+            connection: self.facts.connection,
+            calling_ae_title: self.facts.calling_ae_title,
+            called_ae_title: self.facts.called_ae_title,
+            peer_ae_title: self.facts.peer_ae_title(),
+            own_ae_title: self.facts.own_ae_title(),
+            peer_implementation: &self.facts.peer_implementation,
+            own_implementation: &self.facts.own_implementation,
             request: &self.request,
             transfer_syntax: self.transfer_syntax,
         }
@@ -371,45 +475,21 @@ impl<H: StoreHandler> Service for Storage<H> {
         let Command::CStoreRq(request) = operation.command().clone() else {
             return; // not possible: the frame gives C-STORE requests only
         };
-        let proposal = operation.proposal();
-        let calling_ae_title = proposal.calling_ae_title;
-        let called_ae_title = proposal.called_ae_title;
-        let peer_implementation = proposal.user_information.implementation.clone();
-        let own_implementation = operation
-            .acceptance()
-            .user_information
-            .implementation
-            .clone();
-        let connection = *operation.connection();
+        let facts = Facts::of(
+            *operation.connection(),
+            operation.proposal(),
+            operation.acceptance(),
+            false,
+        );
         let transfer_syntax = operation.context().transfer_syntax;
         let Some(data) = operation.data() else {
             // Not possible: a C-STORE request without a data set is faulty, and the frame refuses
             // it with Processing failure (PS3.7 §9.3.1.1).
             return;
         };
-        let mut received = Received {
-            connection,
-            calling_ae_title,
-            called_ae_title,
-            peer_implementation,
-            own_implementation,
-            request,
-            transfer_syntax,
-            data,
-        };
+        let mut received = Received::new(facts, request, transfer_syntax, data);
         let answer = self.handler.store(&mut received).await;
-        let request = received.request;
-        let status = match answer.status.class() {
-            StatusClass::Success | StatusClass::Warning | StatusClass::Failure => answer.status,
-            // No status of a C-STORE response (PS3.4 Table B.2-1, PS3.7 §9.1.1.1.9).
-            StatusClass::Pending | StatusClass::Cancel | StatusClass::Unassigned => {
-                Status::PROCESSING_FAILURE
-            }
-        };
-        let mut response = CStoreRsp::answering(&request, status);
-        if status == answer.status {
-            response.detail = answer.detail;
-        }
+        let response = store_response(&received.into_request(), answer);
         // A detail that cannot be sent is refused before anything is sent, and the frame
         // answers with Processing failure. Any other error is one of the association, which is
         // over.
@@ -417,8 +497,25 @@ impl<H: StoreHandler> Service for Storage<H> {
     }
 }
 
+/// The C-STORE response to `request` that sends `answer`, a handler's: its status and detail;
+/// Processing failure, 0110H, for a status no C-STORE response can have (PS3.4 Table B.2-1,
+/// PS3.7 §9.1.1.1.9), a Pending or a Cancel one.
+pub(crate) fn store_response(request: &CStoreRq, answer: StoreResponse) -> CStoreRsp {
+    let status = match answer.status.class() {
+        StatusClass::Success | StatusClass::Warning | StatusClass::Failure => answer.status,
+        StatusClass::Pending | StatusClass::Cancel | StatusClass::Unassigned => {
+            Status::PROCESSING_FAILURE
+        }
+    };
+    let mut response = CStoreRsp::answering(request, status);
+    if status == answer.status {
+        response.detail = answer.detail;
+    }
+    response
+}
+
 /// Every Storage SOP Class of the registry, retired ones included, in the order of their UIDs.
-fn registry_storage_sop_classes() -> Vec<Uid> {
+pub(crate) fn registry_storage_sop_classes() -> Vec<Uid> {
     uid_entries()
         .iter()
         .filter(|entry| entry.is_storage_sop_class())
@@ -428,7 +525,7 @@ fn registry_storage_sop_classes() -> Vec<Uid> {
 
 /// Every transfer syntax of the registry: Explicit VR Little Endian, Implicit VR Little Endian,
 /// then the others in the order of their UIDs.
-fn registry_transfer_syntaxes() -> Vec<Uid> {
+pub(crate) fn registry_transfer_syntaxes() -> Vec<Uid> {
     let ours = [
         standard_uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
         standard_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN),
