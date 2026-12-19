@@ -118,6 +118,10 @@ pub enum EndReason {
     PeerReleased,
     /// The peer aborted the association, with this A-ABORT PDU.
     PeerAborted(Abort),
+    /// The handler aborted the association, as the service-user, with
+    /// [`Association::abort_in_place`](crate::association::Association::abort_in_place): the
+    /// server made no release after it returned.
+    Aborted,
     /// The association failed: the error the call that found it out returned, or the release
     /// of the server after the handler returned. An [`io::Error`] the handler was given is
     /// copied here as its kind and message.

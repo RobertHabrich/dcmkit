@@ -24,6 +24,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (U(=) in PS3.7 §9.1.5.1), as none of the frame's refusals do (#538).
 
 ### Added
+- **net:** `Association::abort_in_place`: aborts an association as the service-user (PS3.8
+  §7.3) without giving it up, so that a server's `Handler::serve`, which is given
+  `&mut Association`, can abort the association it serves. The server then makes no release, and
+  tells the new `EndReason::Aborted` (#591).
 - **net:** `dimse::DimseService` and `Status::name(service)`, `StatusClass::name()`: the names of
   the statuses of C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET (PS3.7 Annex C, PS3.4 Table B.2-1,
   Table C.4-1 to Table C.4-3), falling back to the name of the class.

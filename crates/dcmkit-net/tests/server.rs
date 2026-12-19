@@ -16,13 +16,13 @@ use std::time::Duration;
 use dcmkit_core::Uid;
 use dcmkit_dictionary::uids;
 use dcmkit_net::association::{
-    AssociateError, Association, AssociationOptions, Message, Received, Timer,
+    AssociateError, Association, AssociationError, AssociationOptions, Message, Received, Timer,
 };
 use dcmkit_net::dimse::{CEchoRq, CEchoRsp, Command, Status};
 use dcmkit_net::negotiation::{Acceptor, AeTitle, Answer, AssociationRequest, ProposedContext};
 use dcmkit_net::pdu::{
-    self, Abort, AssociateRj, Pdu, PresentationRejectReason, RejectResult, RejectSource,
-    UserRejectReason,
+    self, Abort, AssociateRj, Decoded, Pdu, PduLimits, PduType, PresentationRejectReason,
+    RejectResult, RejectSource, UserRejectReason,
 };
 use dcmkit_net::server::{
     Connection, EndReason, Handler, RejectReason, Server, ServerEvent, ServerOptions, Shutdown,
@@ -84,6 +84,7 @@ enum End {
     Released,
     PeerReleased,
     PeerAborted(Abort),
+    Aborted,
     Failed(String),
     Panicked,
     ShutDown,
@@ -107,6 +108,7 @@ fn seen(event: &ServerEvent) -> Seen {
                 EndReason::Released => End::Released,
                 EndReason::PeerReleased => End::PeerReleased,
                 EndReason::PeerAborted(abort) => End::PeerAborted(*abort),
+                EndReason::Aborted => End::Aborted,
                 EndReason::Failed(error) => End::Failed(format!("{error:?}")),
                 EndReason::Panicked => End::Panicked,
                 EndReason::ShutDown => End::ShutDown,
@@ -133,6 +135,12 @@ fn seen(event: &ServerEvent) -> Seen {
 ///   when its future is dropped.
 /// - `FLOOD`: sends C-ECHO responses for ever, deaf to the shutdown.
 /// - `RETURN`: returns at once.
+/// - `ABORT`: aborts the association in place at once, checks that every later call finds it
+///   ended, and returns; it panics if they do not.
+/// - `SHUTDOWN_ABORT`: aborts the association in place when the shutdown is requested, and
+///   returns. It records a call `abort` as it begins.
+/// - `CANCEL_ABORT`: aborts the association in place at once, gives up waiting for the peer to
+///   close after 50 ms, and returns.
 /// - anything else: answers C-ECHO requests, and returns when the shutdown is requested.
 ///
 /// It records the connection of each call.
@@ -190,7 +198,21 @@ impl Handler for TestHandler {
             calling: calling.to_string(),
         });
         assert_ne!(calling, title("PANIC_CALL"), "a handler that panics");
-        echo_until_shutdown(calling, association, shutdown)
+        let calls = Arc::clone(&self.calls);
+        let connection = *connection;
+        async move {
+            if calling == title("SHUTDOWN_ABORT") {
+                shutdown.requested().await;
+                calls.lock().unwrap().push(Call {
+                    method: "abort",
+                    connection,
+                    calling: calling.to_string(),
+                });
+                let _ = association.abort_in_place().await;
+                return;
+            }
+            echo_until_shutdown(calling, association, shutdown).await;
+        }
     }
 
     fn event(&self, event: &ServerEvent) {
@@ -223,6 +245,27 @@ async fn echo_until_shutdown<S>(
         pending::<()>().await;
     }
     if calling == title("RETURN") {
+        return;
+    }
+    if calling == title("ABORT") {
+        association.abort_in_place().await.expect("aborted");
+        assert!(matches!(
+            association.receive().await,
+            Err(AssociationError::Ended)
+        ));
+        let request = CEchoRq::new(1, uid(uids::VERIFICATION));
+        let response = CEchoRsp::answering(&request, Status::SUCCESS).into();
+        assert!(matches!(
+            association.send(1, &response, None::<&[u8]>).await,
+            Err(AssociationError::Ended)
+        ));
+        assert!(association.data().is_none());
+        // Again: nothing to do.
+        association.abort_in_place().await.expect("aborted again");
+        return;
+    }
+    if calling == title("CANCEL_ABORT") {
+        let _ = timeout(Duration::from_millis(50), association.abort_in_place()).await;
         return;
     }
     if calling == title("FLOOD") {
@@ -377,6 +420,43 @@ fn rejection(result: Result<Association<TcpStream>, AssociateError>) -> Associat
         Err(AssociateError::Rejected(rejection)) => rejection,
         Err(error) => panic!("{error}"),
         Ok(_) => panic!("accepted"),
+    }
+}
+
+/// Requests an association of the server at `address` by hand, from `calling`.
+async fn raw_request(address: SocketAddr, calling: &str) -> TcpStream {
+    let mut bytes = Vec::new();
+    pdu::encode(
+        &Pdu::AssociateRq(request(calling).to_pdu().unwrap()),
+        &mut bytes,
+    )
+    .unwrap();
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    stream.write_all(&bytes).await.unwrap();
+    stream
+}
+
+/// The bytes of the next PDU on `stream`, `None` once it is closed. `buf` keeps what has been
+/// read of the PDUs after it.
+async fn next_pdu(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let limits = PduLimits::new().with_max_data_len(u32::MAX);
+    loop {
+        if let Decoded::Pdu { len, .. } = pdu::decode(buf, &limits).unwrap() {
+            return Some(buf.drain(..len).collect());
+        }
+        let mut chunk = [0; 4096];
+        match timeout(PATIENCE, stream.read(&mut chunk)).await.unwrap() {
+            Ok(0) | Err(_) => return None,
+            Ok(read) => buf.extend_from_slice(&chunk[..read]),
+        }
+    }
+}
+
+fn decoded(bytes: &[u8]) -> Pdu<'_> {
+    let limits = PduLimits::new().with_max_data_len(u32::MAX);
+    match pdu::decode(bytes, &limits).unwrap() {
+        Decoded::Pdu { pdu, .. } => pdu,
+        Decoded::Incomplete { .. } => panic!("not whole"),
     }
 }
 
@@ -924,4 +1004,112 @@ async fn peers_cannot_hold_the_shutdown_past_its_deadline() {
     ] {
         assert!(events.contains(&expected), "{expected:?} not in {events:?}");
     }
+}
+
+// Covers: REQ-NET-0006
+// A handler aborts its association in place, as the service-user (PS3.8 §7.3, AA-1 of PS3.8
+// Table 9-9): the A-ABORT PDU has the source 0, the server makes no release after the handler
+// returns, and tells the abort.
+#[tokio::test]
+async fn a_handler_aborts_its_association_in_place() {
+    let server = Running::start(ServerOptions::new()).await;
+    let mut stream = raw_request(server.address, "ABORT").await;
+    let mut buf = Vec::new();
+    let accept = next_pdu(&mut stream, &mut buf)
+        .await
+        .expect("the acceptance");
+    assert_eq!(decoded(&accept).pdu_type(), PduType::AssociateAc);
+    let abort = next_pdu(&mut stream, &mut buf).await.expect("an A-ABORT");
+    assert_eq!(decoded(&abort), Pdu::Abort(Abort::ServiceUser));
+    // PS3.8 §9.3.8: the Source field, byte 9.
+    assert_eq!(abort[8], 0, "{abort:?}");
+    // The peer closes its side, and the server closes the connection in turn, with nothing more
+    // sent: no A-RELEASE-RQ.
+    stream.shutdown().await.unwrap();
+    assert_eq!(next_pdu(&mut stream, &mut buf).await, None);
+
+    server.wait_for(&Seen::Ended(1, End::Aborted)).await;
+    let events = server.shut_down().await;
+    // The handler's checks of the calls after the abort held: it did not panic.
+    assert_eq!(
+        events,
+        [
+            Seen::Opened(1, "ABORT".into()),
+            Seen::Ended(1, End::Aborted)
+        ]
+    );
+}
+
+// Covers: REQ-NET-0006
+// A handler that aborts at the shutdown, while the peer never closes the connection: the wait
+// for the peer is cut off at the shutdown deadline, which ends the association as a shutdown.
+#[tokio::test]
+async fn a_handler_abort_cut_off_at_the_shutdown_deadline_is_a_shutdown() {
+    let deadline = Duration::from_millis(300);
+    let server = Running::start(ServerOptions::new().with_shutdown_deadline(deadline)).await;
+    let mut stream = raw_request(server.address, "SHUTDOWN_ABORT").await;
+    let mut buf = Vec::new();
+    let accept = next_pdu(&mut stream, &mut buf)
+        .await
+        .expect("the acceptance");
+    assert_eq!(decoded(&accept).pdu_type(), PduType::AssociateAc);
+    server
+        .wait_for(&Seen::Opened(1, "SHUTDOWN_ABORT".into()))
+        .await;
+    let calls = Arc::clone(&server.calls);
+
+    let start = Instant::now();
+    let events = server.shut_down().await;
+    assert!(start.elapsed() >= deadline, "{:?}", start.elapsed());
+    assert_eq!(
+        events,
+        [
+            Seen::Opened(1, "SHUTDOWN_ABORT".into()),
+            Seen::Ended(1, End::ShutDown)
+        ]
+    );
+    // The handler was in its abort when the deadline came.
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|call| call.method == "abort"),
+        "{:?}",
+        calls.lock().unwrap()
+    );
+    // One A-ABORT PDU, the handler's, and no release.
+    let abort = next_pdu(&mut stream, &mut buf).await.expect("an A-ABORT");
+    assert_eq!(decoded(&abort), Pdu::Abort(Abort::ServiceUser));
+    assert_eq!(next_pdu(&mut stream, &mut buf).await, None);
+}
+
+// Covers: REQ-NET-0006
+// A handler that cancels its abort in place, while the peer keeps the connection open, has still
+// aborted the association: the A-ABORT PDU goes out once, the server makes no release, and it
+// tells the abort.
+#[tokio::test]
+async fn a_cancelled_abort_of_a_handler_is_still_an_abort() {
+    let server = Running::start(ServerOptions::new()).await;
+    let mut stream = raw_request(server.address, "CANCEL_ABORT").await;
+    let mut buf = Vec::new();
+    let accept = next_pdu(&mut stream, &mut buf)
+        .await
+        .expect("the acceptance");
+    assert_eq!(decoded(&accept).pdu_type(), PduType::AssociateAc);
+    let abort = next_pdu(&mut stream, &mut buf).await.expect("an A-ABORT");
+    assert_eq!(decoded(&abort), Pdu::Abort(Abort::ServiceUser));
+    // The peer does not close: the server closes the connection once the handler has returned,
+    // with nothing more sent.
+    assert_eq!(next_pdu(&mut stream, &mut buf).await, None);
+
+    server.wait_for(&Seen::Ended(1, End::Aborted)).await;
+    let events = server.shut_down().await;
+    assert_eq!(
+        events,
+        [
+            Seen::Opened(1, "CANCEL_ABORT".into()),
+            Seen::Ended(1, End::Aborted)
+        ]
+    );
 }

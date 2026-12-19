@@ -546,6 +546,45 @@ async fn either_side_aborts() {
 }
 
 // Covers: REQ-NET-0006
+// An abort in place (PS3.8 §7.3, AA-1 of PS3.8 Table 9-9): the A-ABORT PDU goes out, the
+// association waits for the peer to close, and every later call finds it ended; another abort
+// does nothing.
+#[tokio::test]
+async fn an_abort_in_place_ends_the_association_for_every_later_call() {
+    let (mut raw, mut scu) = raw_acceptor().await;
+    let (aborted, ()) = tokio::join!(scu.abort_in_place(), async {
+        assert_eq!(raw.abort().await, Abort::ServiceUser);
+        // The peer closes its side: the association has waited for that.
+        raw.stream.shutdown().await.unwrap();
+    });
+    aborted.unwrap();
+
+    assert!(matches!(scu.receive().await, Err(AssociationError::Ended)));
+    assert!(matches!(
+        scu.send(1, &echo(1), NO_DATA).await,
+        Err(AssociationError::Ended)
+    ));
+    assert!(matches!(
+        scu.send_command_set(1, &echo(2).to_set().unwrap(), NO_DATA)
+            .await,
+        Err(AssociationError::Ended)
+    ));
+    assert!(scu.data().is_none());
+    scu.abort_in_place().await.unwrap();
+    assert!(matches!(scu.release().await, Err(AssociationError::Ended)));
+    // Nothing more was sent: no A-RELEASE-RQ.
+    assert_eq!(raw.next().await, None);
+
+    // An association a call has found ended: aborting it does nothing.
+    let (scu, mut scp) = pair().await;
+    let (released, received) = tokio::join!(scu.release(), scp.receive());
+    released.unwrap();
+    assert!(matches!(received, Ok(Received::Released)));
+    scp.abort_in_place().await.unwrap();
+    assert!(matches!(scp.receive().await, Err(AssociationError::Ended)));
+}
+
+// Covers: REQ-NET-0006
 #[tokio::test]
 async fn the_requestor_hears_of_an_abort_with_its_source_and_reason() {
     let (scu, scp) = tokio::io::duplex(64 * 1024);
