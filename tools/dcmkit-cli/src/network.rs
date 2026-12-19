@@ -1,13 +1,13 @@
 //! What the network commands, `echo`, `listen`, `probe` and `store`, share: their options, the
-//! runtime they run on, and how they tell the codes of the DICOM Upper Layer (PS3.8 §9.3) and of
-//! DIMSE (PS3.7 Annex C) to people and in JSON.
+//! runtime they run on, the signals that stop them, and how they tell the codes of the DICOM Upper
+//! Layer (PS3.8 §9.3) and of DIMSE (PS3.7 Annex C) to people and in JSON.
 
 use std::ffi::OsString;
 use std::io;
 use std::time::Duration;
 
 use dcmkit_core::Uid;
-use dcmkit_net::dimse::{DimseService, Status};
+use dcmkit_net::dimse::{DimseService, Priority, Status};
 use dcmkit_net::negotiation::{AeTitle, ContextResult, Name};
 use dcmkit_net::pdu::{
     Abort, AbortReason, AcseRejectReason, AssociateRj, PresentationRejectReason, RejectResult,
@@ -147,6 +147,84 @@ pub(crate) fn parse_uids(text: &str) -> Result<Vec<Uid>, String> {
     text.split(',').map(parse_uid).collect()
 }
 
+/// The priority named `name`, or the message of the usage error.
+pub(crate) fn parse_priority(name: &str) -> Result<Priority, String> {
+    match name {
+        "low" => Ok(Priority::Low),
+        "medium" => Ok(Priority::Medium),
+        "high" => Ok(Priority::High),
+        "" => Err("--priority needs low, medium or high".to_owned()),
+        other => Err(format!("unknown priority {other}")),
+    }
+}
+
+/// The signals that stop a network command, registered before it starts, so that none that comes
+/// once it has started is missed: Ctrl-C everywhere, and SIGTERM on Unix, Ctrl-Break and closing
+/// the console on Windows.
+pub(crate) struct Signals {
+    #[cfg(unix)]
+    interrupt: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    terminate: tokio::signal::unix::Signal,
+    #[cfg(windows)]
+    interrupt: tokio::signal::windows::CtrlC,
+    #[cfg(windows)]
+    break_key: tokio::signal::windows::CtrlBreak,
+    #[cfg(windows)]
+    close: tokio::signal::windows::CtrlClose,
+}
+
+impl Signals {
+    /// Registers the handlers. Needs the runtime.
+    pub(crate) fn new() -> io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Ok(Self {
+                interrupt: signal(SignalKind::interrupt())?,
+                terminate: signal(SignalKind::terminate())?,
+            })
+        }
+        #[cfg(windows)]
+        {
+            use tokio::signal::windows;
+            Ok(Self {
+                interrupt: windows::ctrl_c()?,
+                break_key: windows::ctrl_break()?,
+                close: windows::ctrl_close()?,
+            })
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            Ok(Self {})
+        }
+    }
+
+    /// Waits for one of the signals, and names it.
+    pub(crate) async fn recv(&mut self) -> &'static str {
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = self.interrupt.recv() => "SIGINT",
+                _ = self.terminate.recv() => "SIGTERM",
+            }
+        }
+        #[cfg(windows)]
+        {
+            tokio::select! {
+                _ = self.interrupt.recv() => "Ctrl-C",
+                _ = self.break_key.recv() => "Ctrl-Break",
+                _ = self.close.recv() => "console closed",
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+            "Ctrl-C"
+        }
+    }
+}
+
 /// The runtime a network command runs on: one thread, with the I/O and time drivers.
 pub(crate) fn runtime() -> io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
@@ -172,21 +250,23 @@ pub(crate) fn status_name(status: Status) -> &'static str {
     status.name(DimseService::Echo)
 }
 
-/// The name of a C-STORE status (PS3.4 Table B.2-1, PS3.7 §9.1.1.1.9), or as [`status_name`]
-/// names it.
-pub(crate) fn store_status_name(status: Status) -> &'static str {
-    status.name(DimseService::Store)
-}
-
 /// A C-STORE status as people read it: `Success`, or its class, its code and its name, such as
 /// `Failure A700H Refused: Out of resources`, the name left out where it is only that of the
 /// class.
 pub(crate) fn store_status_text(status: Status) -> String {
+    status_text(DimseService::Store, status)
+}
+
+/// A status of `service` as people read it: `Success`, or its class, its code and its name for
+/// the service (PS3.7 Annex C, PS3.4 Table B.2-1, Table C.4-1 to Table C.4-3), such as
+/// `Failure A801H Refused: Move Destination unknown`, the name left out where it is only that of
+/// the class.
+pub(crate) fn status_text(service: DimseService, status: Status) -> String {
     if status == Status::SUCCESS {
         return "Success".to_owned();
     }
     let class = status.class().name();
-    match store_status_name(status) {
+    match status.name(service) {
         name if name == class => format!("{class} {status}"),
         name => format!("{class} {status} {name}"),
     }

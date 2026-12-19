@@ -146,17 +146,6 @@ fn usage_error(message: &str) -> (u8, String) {
     (2, format!("dcmkit store: {message}\n{USAGE}"))
 }
 
-/// The priority named `name`, or the message of the usage error.
-fn parse_priority(name: &str) -> Result<Priority, String> {
-    match name {
-        "low" => Ok(Priority::Low),
-        "medium" => Ok(Priority::Medium),
-        "high" => Ok(Priority::High),
-        "" => Err("--priority needs low, medium or high".to_owned()),
-        other => Err(format!("unknown priority {other}")),
-    }
-}
-
 /// Parses the arguments after the command name; `Err` carries the exit status and message.
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
     let mut ae_title = network::DEFAULT_AE_TITLE;
@@ -190,7 +179,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         } else if let Some(value) = network::option_value(option, "--called-ae", &mut args) {
             called_ae = network::parse_ae_title("--called-ae", &value).map_err(usage)?;
         } else if let Some(value) = network::option_value(option, "--priority", &mut args) {
-            priority = parse_priority(&value).map_err(usage)?;
+            priority = network::parse_priority(&value).map_err(usage)?;
         } else if let Some(value) = network::option_value(option, "--connect-timeout", &mut args) {
             connect_timeout = network::parse_timeout("--connect-timeout", &value).map_err(usage)?;
         } else if let Some(value) = network::option_value(option, "--acse-timeout", &mut args) {
