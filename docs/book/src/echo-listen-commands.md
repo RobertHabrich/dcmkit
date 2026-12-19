@@ -10,7 +10,7 @@ an association, the server, and C-ECHO as SCU and SCP.
 dcmkit echo [--ae-title T] [--called-ae T] [--connect-timeout S] [--acse-timeout S]
             [--dimse-timeout S] [--format text|json] [--] <host> <port>
 dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR] [--acse-timeout S]
-              [--dimse-timeout S] [--format text|json] [--] <port>
+              [--dimse-timeout S] [--shutdown-deadline S] [--format text|json] [--] <port>
 ```
 
 ```bash
@@ -120,8 +120,8 @@ shutting down (SIGINT)
 
 Each connection has a number, in brackets, that its lines share. `--format json` prints a JSON
 object per event and line (JSON Lines), whose `event` is one of `listening`, `opened`, `echo`,
-`rejected`, `ended`, `connection_failed`, `accept_failed` and `shutdown`; the events of a
-connection carry its `connection` number and `peer` address:
+`rejected`, `ended`, `connection_failed`, `accept_failed`, `shutdown` and `shutdown_at_once`; the
+events of a connection carry its `connection` number and `peer` address:
 
 ```json
 {"event":"listening","address":"0.0.0.0:11112","ae_title":"DCMKIT"}
@@ -141,10 +141,15 @@ a `reason` (`released`, `peer_released`, `peer_aborted` with the `abort` object,
 
 Ctrl-C stops `listen`, on every system; so do SIGTERM on Unix, and Ctrl-Break or closing the
 console on Windows. It stops accepting connections, gives the associations still open 10 seconds
-to end, aborts those that have not, and exits with status 0. Closing the console on Windows gives
-the process only about 5 seconds before Windows ends it, so associations still open then may not
-get their 10 seconds. It exits with 1 when it cannot
-listen on the address, or cannot handle the signals, and with 2 for a usage error.
+to end (`--shutdown-deadline SECONDS` sets the time; `0` aborts them at once), aborts those that
+have not, and exits with status 0. A second signal while it waits, a second Ctrl-C, ends the wait:
+it logs `shutting down at once (SIGINT)` (the `shutdown_at_once` event with `--format json`),
+aborts every association still open with an A-ABORT at once, and exits with status 1: the status is 1
+whenever a second signal was received during the shutdown. Closing the console on Windows gives the
+process only about 5 seconds before Windows ends it, whatever the deadline, and there is no
+second signal to give then, so associations still open may not get their time. It also exits with
+1 when it cannot listen on the address, or cannot handle the signals, and with 2 for a usage
+error.
 
 With `--output-dir`, `listen` is a Storage SCP too, and writes what peers send into a directory:
 see [Storing from the command line](store-command.md).

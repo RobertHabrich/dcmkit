@@ -836,3 +836,140 @@ fn listen_shuts_down_cleanly_on_sigint_and_sigterm() {
         assert_eq!(exit.code(), Some(0), "{signal}: {exit:?}");
     }
 }
+
+/// An association that stays open and idle against `127.0.0.1:port`, held by a thread of its
+/// own, which reports on the channel that it is `connected`; it never answers the server.
+#[cfg(unix)]
+fn hold_association(port: &str) -> mpsc::Receiver<String> {
+    use dcmkit_core::Uid;
+    use dcmkit_net::association::AssociationOptions;
+    use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ProposedContext};
+
+    let port: u16 = port.parse().expect("a port");
+    let (sender, report) = mpsc::channel();
+    thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let uid = |text: &str| Uid::new(text).expect("a UID");
+            let title = |text: &str| text.parse::<AeTitle>().expect("an AE title");
+            let contexts = ProposedContext::numbered([(
+                uid(uids::VERIFICATION),
+                [uid(uids::IMPLICIT_VR_LITTLE_ENDIAN)],
+            )])
+            .expect("contexts");
+            let request = AssociationRequest::new(
+                title("DCMKIT"),
+                title("HOLDER"),
+                Implementation::LIBRARY,
+                contexts,
+            );
+            let options = AssociationOptions::new();
+            let _association = Association::connect((Ipv4Addr::LOCALHOST, port), request, &options)
+                .await
+                .expect("connects");
+            let _ = sender.send("connected".to_owned());
+            // It reads nothing more: the release the server asks for at the shutdown stays
+            // unanswered, and the association open until the server aborts it, which the
+            // server's log tells.
+            tokio::time::sleep(PATIENCE).await;
+        });
+    });
+    report
+}
+
+/// Sends SIGINT to `listen`.
+#[cfg(unix)]
+fn sigint(listen: &Listen) {
+    let status = Command::new("kill")
+        .args(["-INT", &listen.child.id().to_string()])
+        .status()
+        .expect("runs kill");
+    assert!(status.success());
+}
+
+/// Waits for `listen` to exit; its status and how long it took.
+#[cfg(unix)]
+fn exit_of(listen: &mut Listen, since: std::time::Instant) -> (Option<i32>, Duration) {
+    loop {
+        if let Some(exit) = listen.child.try_wait().expect("waits") {
+            return (exit.code(), since.elapsed());
+        }
+        assert!(since.elapsed() < PATIENCE, "dcmkit listen did not exit");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_sigint_aborts_the_associations_at_once_and_exits_with_1() {
+    // Covers: REQ-TOOL-0005
+    for format in ["text", "json"] {
+        let mut listen = Listen::start(&["--shutdown-deadline", "60", "--format", format]);
+        let held = hold_association(&listen.port());
+        assert_eq!(held.recv_timeout(PATIENCE).expect("connected"), "connected");
+        // The association is open: its event came.
+        let opened = listen.line();
+        assert!(opened.contains("opened"), "{opened}");
+
+        let start = std::time::Instant::now();
+        sigint(&listen);
+        let first = listen.line();
+        if format == "json" {
+            let event: Value = serde_json::from_str(&first).expect("JSON");
+            assert_eq!(event["event"], "shutdown");
+        } else {
+            assert_eq!(first, "shutting down (SIGINT)");
+        }
+        // The deadline is far: the association is not aborted, and the process runs on.
+        assert!(
+            listen
+                .lines
+                .recv_timeout(Duration::from_millis(500))
+                .is_err()
+        );
+        assert!(listen.child.try_wait().expect("waits").is_none());
+
+        sigint(&listen);
+        let second = listen.line();
+        if format == "json" {
+            let event: Value = serde_json::from_str(&second).expect("JSON");
+            assert_eq!(event["event"], "shutdown_at_once");
+            assert_eq!(event["signal"], "SIGINT");
+        } else {
+            assert_eq!(second, "shutting down at once (SIGINT)");
+        }
+        let ended = listen.line();
+        assert!(ended.contains("ended"), "{ended}");
+        assert!(
+            ended.contains("shut_down") || ended.contains("at the shutdown"),
+            "{ended}"
+        );
+        let (code, took) = exit_of(&mut listen, start);
+        assert_eq!(code, Some(1), "{format}");
+        assert!(took < Duration::from_secs(30), "{took:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_shutdown_deadline_is_honored() {
+    // Covers: REQ-TOOL-0005
+    let mut listen = Listen::start(&["--shutdown-deadline", "1"]);
+    let held = hold_association(&listen.port());
+    assert_eq!(held.recv_timeout(PATIENCE).expect("connected"), "connected");
+    let opened = listen.line();
+    assert!(opened.contains("opened"), "{opened}");
+
+    let start = std::time::Instant::now();
+    sigint(&listen);
+    assert_eq!(listen.line(), "shutting down (SIGINT)");
+    let ended = listen.line();
+    assert!(ended.contains("aborted at the shutdown"), "{ended}");
+    let (code, took) = exit_of(&mut listen, start);
+    assert_eq!(code, Some(0));
+    assert!(took >= Duration::from_millis(900), "{took:?}");
+    assert!(took < Duration::from_secs(8), "{took:?}");
+}
