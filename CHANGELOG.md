@@ -22,6 +22,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   D.3.3.4), and refuses it with 0122H otherwise. Its refusals of a C-ECHO with 0122H and 0212H
   no longer carry the Affected SOP Class UID (0000,0002), which is optional in a C-ECHO-RSP
   (U(=) in PS3.7 §9.1.5.1), as none of the frame's refusals do (#538).
+- **net:** a server serves at most 8 associations at once from one peer IP address by default
+  (`ServerOptions::max_associations_per_peer`): after an upgrade, a ninth association from one
+  address is rejected, rejected-transient by the service-provider with the reason
+  local-limit-exceeded (PS3.8 §9.3.4), where it was served before. Many hosts behind one NAT
+  gateway or proxy share an address: raise the limit for them with
+  `with_max_associations_per_peer`, or set 0 for none. `dcmkit listen` has the same default
+  (#632).
 
 ### Added
 - **net:** `PduLimits::max_associate_items` and `AssociationOptions::max_associate_items`
@@ -30,6 +37,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   in a request the related general SOP Classes of each SOP Class Common Extended Negotiation. A
   PDU with more is refused with the new `PduError::TooManyItems` before anything of it is copied,
   and aborts the association as a PDU longer than `max_associate_len` does (#632).
+- **net:** `ServerOptions::max_associations_per_peer` (default 8, 0 for none): how many
+  associations one peer IP address may hold at once. A connection beyond it is rejected as one
+  beyond `max_associations` is, rejected-transient by the service-provider with the reason
+  local-limit-exceeded (PS3.8 §9.3.4), and told with the new `RejectReason::PeerLimitExceeded`
+  (#632).
+- **net:** `ServerOptions::max_association_duration` (default none): how long an association may
+  last from its establishment. Then the server stops the handler, aborts the association with an
+  A-ABORT as the service-user, as at the shutdown deadline, and tells the new
+  `EndReason::DurationExceeded` (#632).
 - **net:** `Server::serve_with_abort`: `serve` with a second future that brings the shutdown
   deadline forward. When it completes during the shutdown, every association still open is
   aborted with an A-ABORT at once and ends with `EndReason::ShutDown`, as at the deadline (#608).
