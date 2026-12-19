@@ -10,7 +10,8 @@ dcmkit store [--ae-title T] [--called-ae T] [--priority low|medium|high] [--stop
              [--connect-timeout S] [--acse-timeout S] [--dimse-timeout S]
              [--format text|json] [--] <host> <port> <path>...
 dcmkit listen [...] --output-dir DIR [--sop-classes AS[,AS...]]
-              [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique] <port>
+              [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]
+              [--naming LAYOUT] <port>
 ```
 
 ```bash
@@ -146,8 +147,23 @@ Verification SCP alone.
 | `--on-collision replace` | where the file exists already, replace it (the default) |
 | `--on-collision keep` | keep the file there, and drop the instance received; it is answered with Success all the same |
 | `--on-collision unique` | write `<name>-1.dcm`, `<name>-2.dcm` and so on, the first that is free |
+| `--naming flat` | `<SOP Instance UID>.dcm` in `DIR` (the default) |
+| `--naming sop-class` | `<SOP Class UID>/<SOP Instance UID>.dcm` |
+| `--naming calling-ae` | `<calling AE title>/<SOP Instance UID>.dcm` |
+| `--naming called-ae` | `<called AE title>/<SOP Instance UID>.dcm` |
+| `--naming calling-ae-sop-class` | `<calling AE title>/<SOP Class UID>/<SOP Instance UID>.dcm` |
 
-These three options need `--output-dir`. A presentation context of a SOP Class or in transfer
+An AE title is the peer's word, so it is escaped to a directory name: letters, digits, `_` and
+`-` stay, every other character (a space, a dot, a `/`, a `:`) becomes `%` and its two
+hexadecimal digits, and a name Windows reserves for a device, such as `CON`, has its first
+character escaped as well (`%43ON`). So a title never leaves `DIR`, and two titles never share a
+directory, except on a case-insensitive file system, where titles that differ only in case do
+(the files in it are named by their SOP Instance UIDs). An instance whose UID is malformed is
+refused (Invalid SOP Instance, 0117H) and nothing is written. With a layout other than `flat`, the
+text `listening` line says `named by <layout>`; the JSON `listening` event always has `naming`
+with `--output-dir`.
+
+These four options need `--output-dir`. A presentation context of a SOP Class or in transfer
 syntaxes not accepted is rejected in the association (PS3.8 §9.3.3.2), so the peer cannot send
 such an instance: `store` reports it as `not-accepted`. A file that cannot be written is answered
 with Refused: Out of resources, A700H.

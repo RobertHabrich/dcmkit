@@ -4,7 +4,8 @@
 //! Usage: `dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR] [--acse-timeout S]
 //! [--dimse-timeout S] [--shutdown-deadline S] [--max-associations-per-peer N]
 //! [--max-association-duration S] [--output-dir DIR [--sop-classes AS[,AS...]]
-//! [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]] [--format text|json]
+//! [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]
+//! [--naming LAYOUT]] [--format text|json]
 //! [--] <port>`. It listens on `<port>` of `--bind`
 //! (`0.0.0.0` by default; port 0 lets the operating system choose one) with the server of
 //! `dcmkit_net::server`, accepts associations that propose the Verification SOP Class (PS3.4
@@ -29,7 +30,11 @@
 //! or in other transfer syntaxes is not accepted (PS3.8 §9.3.3.2), so the peer cannot send such
 //! an instance. `--on-collision` says what is done when the file exists already: `replace` it
 //! (the default), `keep` it and drop the instance received (answered with Success all the same),
-//! or write a `unique` name, `<name>-1.dcm` and so on. These three options need `--output-dir`.
+//! or write a `unique` name, `<name>-1.dcm` and so on. `--naming` says where under `DIR` a file goes:
+//! `flat` (the default, `<SOP Instance UID>.dcm`), `sop-class` (`<SOP Class UID>/<uid>.dcm`),
+//! `calling-ae`, `called-ae` (`<AE title>/<uid>.dcm`) or `calling-ae-sop-class`
+//! (`<calling AE title>/<SOP Class UID>/<uid>.dcm`); an AE title is escaped to a safe directory
+//! name (see `listen_naming`). These four options need `--output-dir`.
 //! Without it, `listen` is the Verification SCP alone.
 //!
 //! The timeouts are positive decimal numbers of seconds: `--acse-timeout` (30 by default), the
@@ -109,6 +114,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::args;
 use crate::json::Object;
+use crate::listen_naming::Layout;
 use crate::network::{self, Format};
 use crate::out::Stdout;
 
@@ -116,8 +122,8 @@ const USAGE: &str = "usage: dcmkit listen [--ae-title T] [--require-called-ae] [
                     [--acse-timeout S] [--dimse-timeout S] [--shutdown-deadline S]
                     [--max-associations-per-peer N] [--max-association-duration S]
                     [--output-dir DIR [--sop-classes AS[,AS...]]
-                    [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]]
-                    [--format text|json] [--] <port>
+                    [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]
+                    [--naming LAYOUT]] [--format text|json] [--] <port>
 
 Listens on <port> as a Verification SCP: accepts associations that propose the Verification SOP
 Class and answers each C-ECHO request with Success (PS3.7 §9.1.5). With --output-dir it is a
@@ -159,6 +165,11 @@ before Windows ends the process); a second signal aborts them at once, and the s
                        a UID the registry names that is no transfer syntax is refused
   --on-collision C     with --output-dir, where the file exists already: replace it, keep it
                        and drop the instance, or write a unique name (replace by default)
+  --naming L           with --output-dir, where under DIR a file goes: flat (the default,
+                       <SOP Instance UID>.dcm), sop-class (<SOP Class UID>/), calling-ae or
+                       called-ae (<AE title>/, the title escaped: every character but letters,
+                       digits, _ and - becomes %XX), or calling-ae-sop-class
+                       (<calling AE title>/<SOP Class UID>/)
   --format text        a line per event, such as `[1] C-ECHO: Success` (the default)
   --format json        a JSON object per event and line: event (listening, opened, echo,
                        stored, rejected, ended, connection_failed, accept_failed, shutdown,
@@ -204,6 +215,8 @@ struct StorageArgs {
     /// The transfer syntaxes accepted, the preferred one first, unless every one of the registry.
     transfer_syntaxes: Option<Vec<Uid>>,
     collision: Collision,
+    /// How the files are laid out under `output_dir`.
+    naming: Layout,
 }
 
 /// A usage error: exit status 2 and `message` with the usage after it.
@@ -218,6 +231,7 @@ struct StorageOptions {
     sop_classes: Option<Vec<Uid>>,
     transfer_syntaxes: Option<Vec<Uid>>,
     collision: Option<Collision>,
+    naming: Option<Layout>,
 }
 
 impl StorageOptions {
@@ -264,6 +278,9 @@ impl StorageOptions {
             );
             return Some(uids.map(|uids| self.transfer_syntaxes = Some(uids)));
         }
+        if let Some(value) = network::option_value(option, "--naming", args) {
+            return Some(Layout::parse(&value).map(|layout| self.naming = Some(layout)));
+        }
         let value = network::option_value(option, "--on-collision", args)?;
         Some(parse_collision(&value).map(|collision| self.collision = Some(collision)))
     }
@@ -276,6 +293,7 @@ impl StorageOptions {
                 ("--sop-classes", self.sop_classes.is_some()),
                 ("--transfer-syntaxes", self.transfer_syntaxes.is_some()),
                 ("--on-collision", self.collision.is_some()),
+                ("--naming", self.naming.is_some()),
             ];
             return match storage_only.iter().find(|(_, given)| *given) {
                 Some((option, _)) => Err(format!("{option} needs --output-dir")),
@@ -287,6 +305,7 @@ impl StorageOptions {
             sop_classes: self.sop_classes,
             transfer_syntaxes: self.transfer_syntaxes,
             collision: self.collision.unwrap_or_default(),
+            naming: self.naming.unwrap_or_default(),
         }))
     }
 }
@@ -512,7 +531,7 @@ impl EchoHandler for Echoes {
 
 /// Stores each instance with the default handler, and logs it.
 struct Stores {
-    directory: Directory,
+    directory: Directory<Layout>,
     log: Arc<Log>,
 }
 
@@ -891,27 +910,7 @@ async fn run(args: &Args) -> u8 {
         stdout: Mutex::new(Stdout::new("dcmkit listen")),
         format: args.format,
     });
-    let output_dir = args.storage.as_ref().map(|storage| &storage.output_dir);
-    log.line(
-        || {
-            let line = format!("listening on {address} as {}", args.ae_title);
-            match output_dir {
-                Some(dir) => format!("{line}, storing into {}", dir.display()),
-                None => line,
-            }
-        },
-        || {
-            let mut object = Object::new();
-            object
-                .string("event", "listening")
-                .string("address", &address.to_string())
-                .string("ae_title", args.ae_title.as_str());
-            if let Some(dir) = output_dir {
-                object.string("output_dir", &dir.to_string_lossy());
-            }
-            object.finish()
-        },
-    );
+    log_listening(&log, args, address);
     let mut scp =
         Scp::new(Implementation::LIBRARY).with_service(Verification::new().with_handler(Echoes {
             log: Arc::clone(&log),
@@ -950,9 +949,47 @@ async fn run(args: &Args) -> u8 {
     u8::from(log.failed())
 }
 
+/// Logs the `listening` event: the address bound, and the output directory and layout if any.
+fn log_listening(log: &Log, args: &Args, address: std::net::SocketAddr) {
+    let storage = args.storage.as_ref();
+    let output_dir = storage.map(|storage| &storage.output_dir);
+    let naming = storage.map_or(Layout::Flat, |storage| storage.naming);
+    log.line(
+        || {
+            let line = format!("listening on {address} as {}", args.ae_title);
+            match output_dir {
+                Some(dir) if naming == Layout::Flat => {
+                    format!("{line}, storing into {}", dir.display())
+                }
+                Some(dir) => format!(
+                    "{line}, storing into {} named by {}",
+                    dir.display(),
+                    naming.name()
+                ),
+                None => line,
+            }
+        },
+        || {
+            let mut object = Object::new();
+            object
+                .string("event", "listening")
+                .string("address", &address.to_string())
+                .string("ae_title", args.ae_title.as_str());
+            if let Some(dir) = output_dir {
+                object
+                    .string("output_dir", &dir.to_string_lossy())
+                    .string("naming", naming.name());
+            }
+            object.finish()
+        },
+    );
+}
+
 /// The Storage SCP `storage` asks for, logging to `log`.
 fn storage_service(storage: &StorageArgs, log: &Arc<Log>) -> Storage<Stores> {
-    let directory = Directory::new(&storage.output_dir).with_collision(storage.collision);
+    let directory = Directory::new(&storage.output_dir)
+        .with_collision(storage.collision)
+        .with_naming(storage.naming);
     let mut service = Storage::new(Stores {
         directory,
         log: Arc::clone(log),

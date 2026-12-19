@@ -788,3 +788,159 @@ fn listen_logs_text_for_a_store_and_needs_the_output_dir_for_its_options() {
         );
     }
 }
+
+/// Sends instance `n` from `input` as `calling` to a `dcmkit listen` with `listen_args`, called
+/// as `called`, and waits for its `stored` event.
+fn send_as(listen: &Listen, calling: &str, called: &str, input: &Path) -> Value {
+    let output = store(&[
+        "--ae-title",
+        calling,
+        "--called-ae",
+        called,
+        "127.0.0.1",
+        &listen.port(),
+        &input.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    listen.next("stored")
+}
+
+#[test]
+fn naming_lays_the_files_out_per_layout() {
+    // Covers: REQ-TOOL-0006
+    let uid = instance_uid(20);
+    let class = uids::CT_IMAGE_STORAGE;
+    for (layout, expected) in [
+        ("flat", format!("{uid}.dcm")),
+        ("sop-class", format!("{class}/{uid}.dcm")),
+        ("calling-ae", format!("STORESCU/{uid}.dcm")),
+        ("called-ae", format!("PACS/{uid}.dcm")),
+        (
+            "calling-ae-sop-class",
+            format!("STORESCU/{class}/{uid}.dcm"),
+        ),
+    ] {
+        let dir = scratch(&format!("naming-{layout}"));
+        let input = dir.join("ct.dcm");
+        ct_file(&input, 20);
+        let output_dir = dir.join("received");
+        let listen = Listen::start(&[
+            "--output-dir",
+            &output_dir.to_string_lossy(),
+            "--naming",
+            layout,
+        ]);
+        // The first event is `listening`, with the layout.
+        send_as(&listen, "STORESCU", "PACS", &input);
+        let received = output_dir.join(&expected);
+        assert_eq!(dataset_of(&received), nonconformant_dataset(), "{layout}");
+    }
+}
+
+#[test]
+fn naming_is_shown_in_the_listening_event() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("naming-listening");
+    let output_dir = dir.join("received");
+    let listen_args = [
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--naming",
+        "called-ae",
+    ];
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+        .args(["listen", "--bind", "127.0.0.1", "--format", "json"])
+        .args(listen_args)
+        .arg("0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("runs dcmkit listen");
+    let mut lines = BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
+    let first: Value =
+        serde_json::from_str(&lines.next().expect("a line").expect("text")).expect("json");
+    assert_eq!(first["event"], "listening");
+    assert_eq!(first["naming"], "called-ae");
+    let _ = child.kill();
+    let _ = child.wait();
+
+    // The text line: the layout is named unless it is `flat`, whose line is as it was.
+    for (naming, suffix) in [("sop-class", " named by sop-class"), ("flat", "")] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+            .args(["listen", "--bind", "127.0.0.1", "--output-dir"])
+            .arg(&output_dir)
+            .args(["--naming", naming, "0"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("runs dcmkit listen");
+        let mut lines = BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
+        let first = lines.next().expect("a line").expect("text");
+        assert!(
+            first.ends_with(&format!(", storing into {}{suffix}", output_dir.display())),
+            "{first}"
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[test]
+fn naming_escapes_hostile_ae_titles() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("naming-hostile");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 21);
+    let output_dir = dir.join("received");
+    let listen = Listen::start(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--naming",
+        "calling-ae",
+        "--on-collision",
+        "unique",
+    ]);
+    let uid = instance_uid(21);
+    for (calling, directory) in [
+        ("../..", "%2E%2E%2F%2E%2E"),
+        ("..", "%2E%2E"),
+        ("a b/c:d", "a%20b%2Fc%3Ad"),
+        ("CON", "%43ON"),
+        ("lpt1", "%6Cpt1"),
+        ("trail.", "trail%2E"),
+    ] {
+        let stored = send_as(&listen, calling, "PACS", &input);
+        assert_eq!(stored["status"], 0, "{calling}: {stored}");
+        let received = output_dir.join(directory).join(format!("{uid}.dcm"));
+        assert_eq!(dataset_of(&received), nonconformant_dataset(), "{calling}");
+    }
+    // Nothing was written beside, or above, the output directory.
+    let names: Vec<_> = fs::read_dir(&dir)
+        .expect("reads")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+}
+
+#[test]
+fn naming_needs_the_output_dir_and_a_known_layout() {
+    // Covers: REQ-TOOL-0006
+    for (args, message) in [
+        (vec!["--naming", "flat", "0"], "--naming needs --output-dir"),
+        (
+            vec!["--output-dir", "in", "--naming", "study-series", "0"],
+            "unknown naming layout study-series",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+            .arg("listen")
+            .args(&args)
+            .output()
+            .expect("runs dcmkit listen");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(
+            text(&output.stderr).starts_with(&format!("dcmkit listen: {message}")),
+            "{output:?}"
+        );
+    }
+}
