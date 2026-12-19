@@ -12,4 +12,5 @@
 - [Checking a connection from the command line](echo-listen-commands.md)
 - [Probing a peer from the command line](probe-command.md)
 - [Storing from the command line](store-command.md)
+- [Writing an SCP](writing-an-scp.md)
 - [Error handling](errors.md)

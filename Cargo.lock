@@ -275,6 +275,7 @@ name = "dcmkit-book"
 version = "0.0.0"
 dependencies = [
  "dcmkit",
+ "tokio",
 ]
 
 [[package]]
