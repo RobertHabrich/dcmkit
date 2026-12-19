@@ -2,7 +2,8 @@
 //! `--output-dir` a Storage SCP that writes what it receives into a directory.
 //!
 //! Usage: `dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR] [--acse-timeout S]
-//! [--dimse-timeout S] [--shutdown-deadline S] [--output-dir DIR [--sop-classes AS[,AS...]]
+//! [--dimse-timeout S] [--shutdown-deadline S] [--max-associations-per-peer N]
+//! [--max-association-duration S] [--output-dir DIR [--sop-classes AS[,AS...]]
 //! [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]] [--format text|json]
 //! [--] <port>`. It listens on `<port>` of `--bind`
 //! (`0.0.0.0` by default; port 0 lets the operating system choose one) with the server of
@@ -35,6 +36,15 @@
 //! ARTIM timer of each association, for the request to come and for the peer to close the
 //! connection (PS3.8 §9.1.5), and `--dimse-timeout` (60) for the peer while the association is
 //! established (`AssociationOptions::idle_timeout`).
+//!
+//! Each peer, by its IP address, may hold 8 associations at once, `--max-associations-per-peer`
+//! if given, `0` for no limit of its own (`ServerOptions::max_associations_per_peer`); a
+//! connection beyond that is rejected as rejected-transient by the service-provider,
+//! local-limit-exceeded (PS3.8 §9.3.4), as one beyond the 32 associations of the server is. Hosts
+//! behind one NAT gateway share an address, and so the limit. `--max-association-duration`, a
+//! positive number of seconds, aborts an association that has lasted as long since it was
+//! established (`ServerOptions::max_association_duration`); by default an association may last
+//! for ever.
 //!
 //! It prints a line per event, as it happens: `listening on <address> as <AE title>` first,
 //! with the address bound (and `, storing into <DIR>` with `--output-dir`), then for each
@@ -104,6 +114,7 @@ use crate::out::Stdout;
 
 const USAGE: &str = "usage: dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR]
                     [--acse-timeout S] [--dimse-timeout S] [--shutdown-deadline S]
+                    [--max-associations-per-peer N] [--max-association-duration S]
                     [--output-dir DIR [--sop-classes AS[,AS...]]
                     [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]]
                     [--format text|json] [--] <port>
@@ -130,6 +141,12 @@ before Windows ends the process); a second signal aborts them at once, and the s
   --shutdown-deadline S
                        seconds the associations still open get to end after Ctrl-C or SIGTERM
                        before they are aborted (10 by default); 0 aborts them at once
+  --max-associations-per-peer N
+                       associations one peer address may hold at once (8 by default); 0 for
+                       no limit, as hosts behind one NAT gateway share an address
+  --max-association-duration S
+                       seconds an association may last once established, after which it is
+                       aborted (no limit by default)
   --output-dir DIR     be a Storage SCP too, and write what is received into DIR, made if it
                        does not exist
   --sop-classes AS,... with --output-dir: accept only these SOP Classes, UIDs or keywords of
@@ -169,6 +186,10 @@ struct Args {
     options: AssociationOptions,
     /// How long the associations still open get at the shutdown.
     shutdown_deadline: Duration,
+    /// How many associations one peer address may hold at once, 0 for no limit.
+    max_associations_per_peer: usize,
+    /// How long an association may last once established, `None` for ever.
+    max_association_duration: Option<Duration>,
     format: Format,
     /// The Storage SCP, with `--output-dir`.
     storage: Option<StorageArgs>,
@@ -323,13 +344,26 @@ fn parse_deadline(value: &str) -> Result<Duration, String> {
     }
 }
 
+/// The number of associations `value` gives for `--max-associations-per-peer`: digits, 0 too.
+/// Otherwise the message of the usage error.
+fn parse_per_peer(value: &str) -> Result<usize, String> {
+    // Digits only: `usize::from_str` takes a leading `+` too.
+    let digits = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
+    value.parse().ok().filter(|_| digits).ok_or_else(|| {
+        format!("--max-associations-per-peer needs a number, 0 or more, not {value:?}")
+    })
+}
+
 /// Parses the arguments after the command name; `Err` carries the exit status and message.
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
     let mut ae_title = network::DEFAULT_AE_TITLE;
     let mut require_called_ae = false;
     let mut bind = DEFAULT_BIND.to_owned();
     let mut options = AssociationOptions::new();
-    let mut shutdown_deadline = ServerOptions::new().shutdown_deadline;
+    let defaults = ServerOptions::new();
+    let mut shutdown_deadline = defaults.shutdown_deadline;
+    let mut max_associations_per_peer = defaults.max_associations_per_peer;
+    let mut max_association_duration = defaults.max_association_duration;
     let mut format = Format::Text;
     let mut storage = StorageOptions::default();
     let mut operands = Vec::new();
@@ -369,6 +403,16 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         } else if let Some(value) = network::option_value(option, "--shutdown-deadline", &mut args)
         {
             shutdown_deadline = parse_deadline(&value).map_err(usage)?;
+        } else if let Some(value) =
+            network::option_value(option, "--max-associations-per-peer", &mut args)
+        {
+            max_associations_per_peer = parse_per_peer(&value).map_err(usage)?;
+        } else if let Some(value) =
+            network::option_value(option, "--max-association-duration", &mut args)
+        {
+            let duration =
+                network::parse_timeout("--max-association-duration", &value).map_err(usage)?;
+            max_association_duration = Some(duration);
         } else if let Some(name) = network::option_value(option, "--format", &mut args) {
             format = network::parse_format(&name).map_err(usage)?;
         } else {
@@ -392,6 +436,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         require_called_ae,
         options,
         shutdown_deadline,
+        max_associations_per_peer,
+        max_association_duration,
         format,
         storage,
     })
@@ -650,6 +696,10 @@ fn reject_reason(reason: RejectReason) -> (&'static str, String) {
             "limit_exceeded",
             "too many associations at once (local-limit-exceeded)".to_owned(),
         ),
+        RejectReason::PeerLimitExceeded => (
+            "peer_limit_exceeded",
+            "too many associations from this peer at once (local-limit-exceeded)".to_owned(),
+        ),
         RejectReason::Overloaded => (
             "overloaded",
             "too many associations at once, closed unread".to_owned(),
@@ -679,6 +729,10 @@ fn end_reason(reason: &EndReason) -> (&'static str, String) {
         EndReason::Failed(error) => ("failed", format!("failed: {error}")),
         EndReason::Panicked => ("panicked", "aborted: the handler failed".to_owned()),
         EndReason::ShutDown => ("shut_down", "aborted at the shutdown".to_owned()),
+        EndReason::DurationExceeded => (
+            "duration_exceeded",
+            "aborted: it lasted as long as an association may".to_owned(),
+        ),
         _ => ("other", format!("{reason:?}")),
     }
 }
@@ -804,7 +858,9 @@ async fn run(args: &Args) -> u8 {
     };
     let options = ServerOptions::new()
         .with_association(args.options)
-        .with_shutdown_deadline(args.shutdown_deadline);
+        .with_shutdown_deadline(args.shutdown_deadline)
+        .with_max_associations_per_peer(args.max_associations_per_peer)
+        .with_max_association_duration(args.max_association_duration);
     let server = match Server::bind((args.bind.as_str(), args.port), options).await {
         Ok(server) => server,
         Err(error) => {
@@ -976,6 +1032,8 @@ mod tests {
         assert_eq!(args.options.artim_timeout.as_secs(), 30);
         assert_eq!(args.options.idle_timeout.map(|t| t.as_secs()), Some(60));
         assert_eq!(args.shutdown_deadline.as_secs(), 10);
+        assert_eq!(args.max_associations_per_peer, 8);
+        assert_eq!(args.max_association_duration, None);
         assert!(args.storage.is_none());
     }
 
@@ -1144,6 +1202,57 @@ mod tests {
             .expect("a usage error");
         assert_eq!(status, 2);
         assert!(text.contains("--shutdown-deadline"), "{text}");
+    }
+
+    #[test]
+    fn the_limits_of_a_peer_are_read() {
+        // Covers: REQ-TOOL-0005
+        for (value, count) in [("3", 3), ("0", 0), ("00", 0), ("1000", 1000)] {
+            let args = parse(&["--max-associations-per-peer", value, "0"])
+                .unwrap_or_else(|(_, message)| panic!("{message}"));
+            assert_eq!(args.max_associations_per_peer, count, "{value}");
+        }
+        let args = parse(&["--max-associations-per-peer=2", "0"]).expect("parses");
+        assert_eq!(args.max_associations_per_peer, 2);
+        for value in ["", "-1", "+1", "1.5", "x", "99999999999999999999999"] {
+            let (status, text) = parse(&["--max-associations-per-peer", value, "0"])
+                .err()
+                .expect("a usage error");
+            assert_eq!(status, 2, "{value:?}");
+            assert!(
+                text.starts_with("dcmkit listen: --max-associations-per-peer needs a number"),
+                "{value:?}: {text}"
+            );
+        }
+
+        for (value, millis) in [("3", 3000), ("0.25", 250), ("3600", 3_600_000)] {
+            let args = parse(&["--max-association-duration", value, "0"])
+                .unwrap_or_else(|(_, message)| panic!("{message}"));
+            assert_eq!(
+                args.max_association_duration.map(|d| d.as_millis()),
+                Some(millis),
+                "{value}"
+            );
+        }
+        let args = parse(&["--max-association-duration=2", "0"]).expect("parses");
+        assert_eq!(args.max_association_duration.map(|d| d.as_secs()), Some(2));
+        for value in ["", "0", "0.0", "-1", "inf", "x"] {
+            let (status, text) = parse(&["--max-association-duration", value, "0"])
+                .err()
+                .expect("a usage error");
+            assert_eq!(status, 2, "{value:?}");
+            assert!(
+                text.starts_with(
+                    "dcmkit listen: --max-association-duration needs a positive number of seconds"
+                ),
+                "{value:?}: {text}"
+            );
+        }
+        for option in ["--max-associations-per-peer", "--max-association-duration"] {
+            let (status, text) = parse(&[option]).err().expect("a usage error");
+            assert_eq!(status, 2);
+            assert!(text.contains(option), "{text}");
+        }
     }
 
     #[test]

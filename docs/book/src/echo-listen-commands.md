@@ -10,7 +10,8 @@ an association, the server, and C-ECHO as SCU and SCP.
 dcmkit echo [--ae-title T] [--called-ae T] [--connect-timeout S] [--acse-timeout S]
             [--dimse-timeout S] [--format text|json] [--] <host> <port>
 dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR] [--acse-timeout S]
-              [--dimse-timeout S] [--shutdown-deadline S] [--format text|json] [--] <port>
+              [--dimse-timeout S] [--shutdown-deadline S] [--max-associations-per-peer N]
+              [--max-association-duration S] [--format text|json] [--] <port>
 ```
 
 ```bash
@@ -42,6 +43,12 @@ The timeouts are in seconds, a positive decimal number such as `30` or `0.5`; no
 | `--connect-timeout` | 30 | `echo`: opening the TCP connection |
 | `--acse-timeout` | 30 | the answer to the association request and to its release; `listen`: the request to come, and the peer to close the connection afterwards (the ARTIM timer, PS3.8 §9.1.5) |
 | `--dimse-timeout` | 60 | while the association is established: the response to the C-ECHO, the peer's next message |
+| `--max-association-duration` | none | `listen`: how long an association may last once established; then it is aborted |
+
+`listen` holds at most 32 associations at once, and one peer, by its IP address, at most 8:
+`--max-associations-per-peer N` sets that number, `0` for no limit of its own, as hosts behind
+one NAT gateway share an address. A connection beyond either limit is rejected,
+rejected-transient by the service-provider with the reason local-limit-exceeded (PS3.8 §9.3.4).
 
 ## dcmkit echo
 
@@ -132,10 +139,10 @@ events of a connection carry its `connection` number and `peer` address:
 ```
 
 A `rejected` event has a `reason` (`policy` for a request the SCP rejected, with the
-`rejection` object as `echo` prints it; `limit_exceeded`, `overloaded`, `negotiation_timeout`,
-`shutting_down` or `panicked` for the server's own reasons) and a `message`. An `ended` event has
-a `reason` (`released`, `peer_released`, `peer_aborted` with the `abort` object, `failed`,
-`panicked` or `shut_down`) and a `message`; `connection_failed` and `accept_failed` have a
+`rejection` object as `echo` prints it; `limit_exceeded`, `peer_limit_exceeded`, `overloaded`,
+`negotiation_timeout`, `shutting_down` or `panicked` for the server's own reasons) and a
+`message`. An `ended` event has a `reason` (`released`, `peer_released`, `peer_aborted` with the
+`abort` object, `failed`, `panicked`, `duration_exceeded` or `shut_down`) and a `message`; `connection_failed` and `accept_failed` have a
 `message`. A reason or an event that a later version of the library adds, and this version of
 `listen` does not know, is printed as `other`, with a `message` that describes it.
 
