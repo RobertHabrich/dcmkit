@@ -125,6 +125,10 @@
 //! completed. Dropping its future instead closes every connection at once, without an A-ABORT
 //! PDU.
 //!
+//! [`Server::serve_with_abort`] takes a second future, which brings the deadline forward: when it
+//! completes, step 5 follows at once, so that an application can let a second Ctrl-C end the
+//! shutdown without the wait.
+//!
 //! # Testing a handler
 //!
 //! A handler can serve an association over any connection, not only the server's: over one of
@@ -142,7 +146,7 @@ mod event;
 mod options;
 
 use std::collections::HashMap;
-use std::future::{Future, poll_fn};
+use std::future::{Future, pending, poll_fn};
 use std::io;
 use std::net::SocketAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -450,7 +454,27 @@ impl Server {
     ///
     /// It needs a tokio runtime with its time driver enabled, as `#[tokio::main]` has it.
     pub async fn serve<H: Handler>(self, handler: H, shutdown: impl Future<Output = ()> + Send) {
-        serve_from(self.listener, self.options, handler, shutdown).await;
+        serve_from(self.listener, self.options, handler, shutdown, pending()).await;
+    }
+
+    /// [`serve`](Self::serve), with a second future, `at_once`, that brings the shutdown
+    /// deadline forward: when it completes while the server is shutting down, the server goes
+    /// on to step 5 of the [shutdown](self#shutdown) at once, without waiting for the
+    /// [`shutdown_deadline`](ServerOptions::shutdown_deadline) to pass. Every association still
+    /// open is aborted with an A-ABORT PDU, and ends with [`EndReason::ShutDown`], as at the
+    /// deadline. An application's second Ctrl-C is the use case.
+    ///
+    /// If `at_once` completes before `shutdown` does, it shuts the server down as well, and at
+    /// once.
+    ///
+    /// It needs a tokio runtime with its time driver enabled, as `#[tokio::main]` has it.
+    pub async fn serve_with_abort<H: Handler>(
+        self,
+        handler: H,
+        shutdown: impl Future<Output = ()> + Send,
+        at_once: impl Future<Output = ()> + Send,
+    ) {
+        serve_from(self.listener, self.options, handler, shutdown, at_once).await;
     }
 }
 
@@ -484,6 +508,7 @@ async fn serve_from<L: Listener, H: Handler>(
     options: ServerOptions,
     handler: H,
     shutdown: impl Future<Output = ()> + Send,
+    at_once: impl Future<Output = ()> + Send,
 ) {
     let slots = permits(options.max_associations);
     let shared = Arc::new(Shared {
@@ -494,13 +519,21 @@ async fn serve_from<L: Listener, H: Handler>(
     });
     let mut tasks = Connections::new();
     let mut shutdown = pin!(shutdown);
+    let mut at_once = pin!(at_once);
+    // Whether `at_once` completed: it is polled no more then.
+    let mut hurried = false;
     // The connections over the limit, which are read only to be rejected.
     let rejecting = permits(options.max_associations);
     let mut pause: Option<Pin<Box<Sleep>>> = None;
     let mut count: u64 = 0;
     loop {
         let accepted = poll_fn(|cx| {
+            // Either future ends the serving.
             if shutdown.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            if at_once.as_mut().poll(cx).is_ready() {
+                hurried = true;
                 return Poll::Ready(None);
             }
             // The tasks that are done, so that they are not kept.
@@ -555,6 +588,10 @@ async fn serve_from<L: Listener, H: Handler>(
     let all_done = poll_fn(|cx| {
         if tasks.poll_reap(&shared, cx).is_ready() {
             return Poll::Ready(true);
+        }
+        if hurried || at_once.as_mut().poll(cx).is_ready() {
+            hurried = true;
+            return Poll::Ready(false);
         }
         deadline.as_mut().poll(cx).map(|()| false)
     })
@@ -1108,9 +1145,15 @@ mod tests {
             acceptor: Acceptor::new(identity).with_abstract_syntax(verification, [implicit]),
             events: events_sender,
         };
-        let serving = tokio::spawn(serve_from(listener, ServerOptions::new(), handler, async {
-            let _ = stopped.await;
-        }));
+        let serving = tokio::spawn(serve_from(
+            listener,
+            ServerOptions::new(),
+            handler,
+            async {
+                let _ = stopped.await;
+            },
+            pending(),
+        ));
         Served {
             connections,
             taken,
