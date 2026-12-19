@@ -27,6 +27,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **net:** `Server::serve_with_abort`: `serve` with a second future that brings the shutdown
   deadline forward. When it completes during the shutdown, every association still open is
   aborted with an A-ABORT at once and ends with `EndReason::ShutDown`, as at the deadline (#608).
+- **cli:** `dcmkit listen --shutdown-deadline SECONDS` sets how long the associations still open
+  get to end after Ctrl-C or SIGTERM (10 by default; `0` aborts them at once), and a second
+  signal during the wait aborts them at once, logs `shutting down at once (<signal>)` (the
+  `shutdown_at_once` event in JSON), and exits with status 1: the status is 1 whenever a second
+  signal was received during the shutdown (#608).
 - **net:** `Association::abort_in_place`: aborts an association as the service-user (PS3.8
   §7.3) without giving it up, so that a server's `Handler::serve`, which is given
   `&mut Association`, can abort the association it serves. The server then makes no release, and

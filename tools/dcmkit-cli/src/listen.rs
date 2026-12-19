@@ -2,7 +2,7 @@
 //! `--output-dir` a Storage SCP that writes what it receives into a directory.
 //!
 //! Usage: `dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR] [--acse-timeout S]
-//! [--dimse-timeout S] [--output-dir DIR [--sop-classes AS[,AS...]]
+//! [--dimse-timeout S] [--shutdown-deadline S] [--output-dir DIR [--sop-classes AS[,AS...]]
 //! [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]] [--format text|json]
 //! [--] <port>`. It listens on `<port>` of `--bind`
 //! (`0.0.0.0` by default; port 0 lets the operating system choose one) with the server of
@@ -42,35 +42,44 @@
 //! `[n] C-STORE <SOP Instance UID>: <status>` (the status as `dcmkit store` prints it, and the
 //! Error Comment), `[n] ended: <how>`, or `[n] <peer> rejected: <why>`, `[n] <peer> connection
 //! failed: <why>`, and `accept failed: <why>` for a connection that could not be accepted; and
-//! `shutting down (<signal>)` once asked to stop. The text is for people to read, not a stable
-//! format to parse; for that, `--format json` prints a JSON object (RFC 8259) per line, JSON
-//! Lines, with `event` one of `listening`, `opened`, `echo`, `stored`, `rejected`, `ended`,
-//! `connection_failed`, `accept_failed` and `shutdown`, the connection's `connection` and
+//! `shutting down (<signal>)` once asked to stop, and `shutting down at once (<signal>)` when
+//! asked again. The text is for people to read, not a stable format to parse; for that,
+//! `--format json` prints a JSON object (RFC 8259) per line, JSON Lines, with `event` one of
+//! `listening`, `opened`, `echo`, `stored`, `rejected`, `ended`, `connection_failed`,
+//! `accept_failed`, `shutdown` and `shutdown_at_once`, the connection's `connection` and
 //! `peer`, and the event's own fields. An event or a reason that a later
 //! version of `dcmkit_net` adds, which this command does not know, is printed as `other` (in
 //! text, its `Debug` form; in JSON, `"event":"other"` or `"reason":"other"` with a `message`).
 //!
 //! Ctrl-C stops it, everywhere; and SIGTERM on Unix, Ctrl-Break and closing the console on
 //! Windows. It then stops accepting connections, lets the associations still open end, for at
-//! most 10 seconds, after which it aborts them, and exits with status 0, as
-//! `dcmkit_net::server::Server::serve` shuts down. Closing the console on Windows gives the
-//! process only about 5 seconds before Windows ends it, so associations still open then may not
-//! get the 10 seconds.
+//! most the shutdown deadline, 10 seconds unless `--shutdown-deadline` gives another, after
+//! which it aborts them, and exits with status 0, as
+//! `dcmkit_net::server::Server::serve_with_abort` shuts down. `--shutdown-deadline` is a number
+//! of seconds, `0` included, which aborts the associations at once, without waiting for any.
+//! A second signal while it waits ends the wait: every association still open is aborted
+//! with an A-ABORT at once, as at the deadline, and the exit status is 1, whenever a second
+//! signal was received during the shutdown. The second signal is logged as
+//! `shutting down at once (<signal>)`, whatever the first was. Closing the console on Windows
+//! gives the process only about 5 seconds before Windows ends it, whatever the deadline, and
+//! there is no second signal to give then: associations still open may not get their time.
 //!
 //! `--` ends the options: the argument after it is the port.
 //!
 //! Output goes through [`crate::out`]; a closed stdout does not stop the server.
 //!
-//! Exit status: 0 after a shutdown asked for by a signal; 1 when it cannot listen (the address
-//! cannot be bound or resolved, or the signals cannot be handled), the output directory cannot
-//! be made, or a write to stdout failed
+//! Exit status: 0 after a shutdown asked for by a signal; 1 when a second signal was received during the
+//! shutdown, when it cannot listen (the address cannot be bound or resolved, or the signals cannot
+//! be handled), the output directory cannot be made, or a write to stdout failed
 //! otherwise than for a closed pipe; 2 for a usage error.
 
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use dcmkit_core::Uid;
 use dcmkit_dictionary::UidEntry;
@@ -94,7 +103,7 @@ use crate::network::{self, Format};
 use crate::out::Stdout;
 
 const USAGE: &str = "usage: dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR]
-                    [--acse-timeout S] [--dimse-timeout S]
+                    [--acse-timeout S] [--dimse-timeout S] [--shutdown-deadline S]
                     [--output-dir DIR [--sop-classes AS[,AS...]]
                     [--transfer-syntaxes TS[,TS...]] [--on-collision replace|keep|unique]]
                     [--format text|json] [--] <port>
@@ -107,7 +116,7 @@ prints a line per event, the first one the address it listens on; the text is fo
 read, not a stable format to parse; for that, `--format json` prints a JSON object per line.
 Ctrl-C stops it (and SIGTERM on Unix, Ctrl-Break or closing the console on Windows): the
 associations still open get 10 seconds to end (a closed console on Windows gives only about 5
-before Windows ends the process).
+before Windows ends the process); a second signal aborts them at once, and the status is 1.
 
   --ae-title T         our AE title (DCMKIT by default)
   --require-called-ae  reject a request that calls another AE title than ours; by default any
@@ -118,6 +127,9 @@ before Windows ends the process).
                        the connection after the association (30 by default)
   --dimse-timeout S    seconds to wait for the peer while the association is established (60
                        by default)
+  --shutdown-deadline S
+                       seconds the associations still open get to end after Ctrl-C or SIGTERM
+                       before they are aborted (10 by default); 0 aborts them at once
   --output-dir DIR     be a Storage SCP too, and write what is received into DIR, made if it
                        does not exist
   --sop-classes AS,... with --output-dir: accept only these SOP Classes, UIDs or keywords of
@@ -132,16 +144,18 @@ before Windows ends the process).
                        and drop the instance, or write a unique name (replace by default)
   --format text        a line per event, such as `[1] C-ECHO: Success` (the default)
   --format json        a JSON object per event and line: event (listening, opened, echo,
-                       stored, rejected, ended, connection_failed, accept_failed, shutdown),
+                       stored, rejected, ended, connection_failed, accept_failed, shutdown,
+                       shutdown_at_once),
                        connection, peer, and the event's own fields
   -h, --help           print this help
   --                   end of options: what follows is the port
 
 An AE title is 1 to 16 characters of printable ASCII without a backslash; a timeout is a
-positive decimal number of seconds, such as 0.5.
+positive decimal number of seconds, such as 0.5 (--shutdown-deadline may be 0 too).
 
-Exit status: 0 after a shutdown by a signal; 1 when it cannot listen on the address, cannot
-handle the signals, or cannot make the output directory; 2 for a usage error.";
+Exit status: 0 after a shutdown by a signal; 1 when a second signal was received during the
+shutdown, or when it cannot listen on the address, cannot handle the signals, or cannot make the output directory;
+2 for a usage error.";
 
 /// The address listened on unless `--bind` gives another.
 const DEFAULT_BIND: &str = "0.0.0.0";
@@ -153,6 +167,8 @@ struct Args {
     ae_title: AeTitle,
     require_called_ae: bool,
     options: AssociationOptions,
+    /// How long the associations still open get at the shutdown.
+    shutdown_deadline: Duration,
     format: Format,
     /// The Storage SCP, with `--output-dir`.
     storage: Option<StorageArgs>,
@@ -288,12 +304,32 @@ fn parse_collision(name: &str) -> Result<Collision, String> {
     }
 }
 
+/// The shutdown deadline `value` gives: a number of seconds as [`network::parse_timeout`] reads
+/// it, or zero, which aborts the associations at once. Otherwise the message of the usage error.
+fn parse_deadline(value: &str) -> Result<Duration, String> {
+    if let Ok(timeout) = network::parse_timeout("--shutdown-deadline", value) {
+        return Ok(timeout);
+    }
+    // Zero is spelled with digits and at most one point, all of them zeros.
+    let zero = value.bytes().any(|byte| byte == b'0')
+        && value.bytes().all(|byte| byte == b'0' || byte == b'.')
+        && value.bytes().filter(|byte| *byte == b'.').count() <= 1;
+    if zero {
+        Ok(Duration::ZERO)
+    } else {
+        Err(format!(
+            "--shutdown-deadline needs a number of seconds, 0 or more, not {value:?}"
+        ))
+    }
+}
+
 /// Parses the arguments after the command name; `Err` carries the exit status and message.
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
     let mut ae_title = network::DEFAULT_AE_TITLE;
     let mut require_called_ae = false;
     let mut bind = DEFAULT_BIND.to_owned();
     let mut options = AssociationOptions::new();
+    let mut shutdown_deadline = ServerOptions::new().shutdown_deadline;
     let mut format = Format::Text;
     let mut storage = StorageOptions::default();
     let mut operands = Vec::new();
@@ -330,6 +366,9 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         } else if let Some(value) = network::option_value(option, "--dimse-timeout", &mut args) {
             let timeout = network::parse_timeout("--dimse-timeout", &value).map_err(usage)?;
             options = options.with_idle_timeout(Some(timeout));
+        } else if let Some(value) = network::option_value(option, "--shutdown-deadline", &mut args)
+        {
+            shutdown_deadline = parse_deadline(&value).map_err(usage)?;
         } else if let Some(name) = network::option_value(option, "--format", &mut args) {
             format = network::parse_format(&name).map_err(usage)?;
         } else {
@@ -352,6 +391,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         ae_title,
         require_called_ae,
         options,
+        shutdown_deadline,
         format,
         storage,
     })
@@ -709,16 +749,62 @@ impl Signals {
     }
 }
 
+/// The signals are waited for in a task of their own: the first asks the server to shut down, the
+/// second to abort at once. Returns what completes at each, whether the second came, and the task.
+fn wait_for_signals(
+    mut signals: Signals,
+    log: &Arc<Log>,
+) -> (
+    tokio::sync::oneshot::Receiver<()>,
+    tokio::sync::oneshot::Receiver<()>,
+    Arc<AtomicBool>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (first_sent, first) = tokio::sync::oneshot::channel::<()>();
+    let (second_sent, second) = tokio::sync::oneshot::channel::<()>();
+    let forced = Arc::new(AtomicBool::new(false));
+    let signals_log = Arc::clone(log);
+    let signals_forced = Arc::clone(&forced);
+    let waiting = tokio::spawn(async move {
+        let signal = signals.recv().await;
+        signals_log.line(
+            || format!("shutting down ({signal})"),
+            || {
+                Object::new()
+                    .string("event", "shutdown")
+                    .string("signal", signal)
+                    .finish()
+            },
+        );
+        let _ = first_sent.send(());
+        let signal = signals.recv().await;
+        signals_forced.store(true, Ordering::SeqCst);
+        signals_log.line(
+            || format!("shutting down at once ({signal})"),
+            || {
+                Object::new()
+                    .string("event", "shutdown_at_once")
+                    .string("signal", signal)
+                    .finish()
+            },
+        );
+        let _ = second_sent.send(());
+    });
+    (first, second, forced, waiting)
+}
+
 /// Listens and serves until a signal; returns the exit status.
 async fn run(args: &Args) -> u8 {
-    let mut signals = match Signals::new() {
+    let signals = match Signals::new() {
         Ok(signals) => signals,
         Err(error) => {
             eprintln!("dcmkit listen: cannot handle signals: {error}");
             return 1;
         }
     };
-    let options = ServerOptions::new().with_association(args.options);
+    let options = ServerOptions::new()
+        .with_association(args.options)
+        .with_shutdown_deadline(args.shutdown_deadline);
     let server = match Server::bind((args.bind.as_str(), args.port), options).await {
         Ok(server) => server,
         Err(error) => {
@@ -786,21 +872,25 @@ async fn run(args: &Args) -> u8 {
         scp,
         log: Arc::clone(&log),
     };
-    let shutdown_log = Arc::clone(&log);
+    let (first, second, forced, waiting) = wait_for_signals(signals, &log);
     server
-        .serve(listener, async move {
-            let signal = signals.recv().await;
-            shutdown_log.line(
-                || format!("shutting down ({signal})"),
-                || {
-                    Object::new()
-                        .string("event", "shutdown")
-                        .string("signal", signal)
-                        .finish()
-                },
-            );
-        })
+        .serve_with_abort(
+            listener,
+            async move {
+                // A task that ended without a signal is a shutdown as well, not a hang.
+                let _ = first.await;
+            },
+            async move {
+                if second.await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            },
+        )
         .await;
+    waiting.abort();
+    if forced.load(Ordering::SeqCst) {
+        return 1;
+    }
     u8::from(log.failed())
 }
 
@@ -885,6 +975,7 @@ mod tests {
         assert!(!args.require_called_ae);
         assert_eq!(args.options.artim_timeout.as_secs(), 30);
         assert_eq!(args.options.idle_timeout.map(|t| t.as_secs()), Some(60));
+        assert_eq!(args.shutdown_deadline.as_secs(), 10);
         assert!(args.storage.is_none());
     }
 
@@ -1024,6 +1115,35 @@ mod tests {
                 "{args:?}: {text}"
             );
         }
+    }
+
+    #[test]
+    fn the_shutdown_deadline_is_read() {
+        // Covers: REQ-TOOL-0005
+        for (value, millis) in [("3", 3000), ("0.25", 250), ("0", 0), ("0.0", 0), ("00", 0)] {
+            let args = parse(&["--shutdown-deadline", value, "0"])
+                .unwrap_or_else(|(_, message)| panic!("{message}"));
+            assert_eq!(args.shutdown_deadline.as_millis(), millis, "{value}");
+        }
+        let args = parse(&["--shutdown-deadline=2", "0"]).expect("parses");
+        assert_eq!(args.shutdown_deadline.as_secs(), 2);
+        for value in [
+            "", ".", "-1", "1e3", "inf", "NaN", "1.2.3", "..", "0..0", "x",
+        ] {
+            let (status, text) = parse(&["--shutdown-deadline", value, "0"])
+                .err()
+                .expect("a usage error");
+            assert_eq!(status, 2, "{value:?}");
+            assert!(
+                text.starts_with("dcmkit listen: --shutdown-deadline needs a number of seconds"),
+                "{value:?}: {text}"
+            );
+        }
+        let (status, text) = parse(&["--shutdown-deadline"])
+            .err()
+            .expect("a usage error");
+        assert_eq!(status, 2);
+        assert!(text.contains("--shutdown-deadline"), "{text}");
     }
 
     #[test]
