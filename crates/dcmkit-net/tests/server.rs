@@ -306,6 +306,7 @@ async fn echo_until_shutdown<S>(
 struct Running {
     address: SocketAddr,
     stop: oneshot::Sender<()>,
+    at_once: oneshot::Sender<()>,
     serving: JoinHandle<()>,
     events: Arc<Mutex<Vec<Seen>>>,
     answering: Arc<Notify>,
@@ -327,12 +328,23 @@ impl Running {
         };
         let (stop, stopped) = oneshot::channel();
         // Through the implementation for `Arc`.
-        let serving = tokio::spawn(server.serve(Arc::new(handler), async {
-            let _ = stopped.await;
-        }));
+        let (at_once, hurried) = oneshot::channel();
+        let serving = tokio::spawn(server.serve_with_abort(
+            Arc::new(handler),
+            async {
+                let _ = stopped.await;
+            },
+            async {
+                // Dropping the sender is no call to hurry.
+                if hurried.await.is_err() {
+                    pending::<()>().await;
+                }
+            },
+        ));
         Self {
             address,
             stop,
+            at_once,
             serving,
             events,
             answering,
@@ -362,6 +374,7 @@ impl Running {
         let _ = self.stop.send(());
         Stopping {
             serving: self.serving,
+            at_once: self.at_once,
             events: self.events,
         }
     }
@@ -379,10 +392,27 @@ impl Running {
 /// A server shutting down.
 struct Stopping {
     serving: JoinHandle<()>,
+    at_once: oneshot::Sender<()>,
     events: Arc<Mutex<Vec<Seen>>>,
 }
 
 impl Stopping {
+    /// Brings the deadline forward.
+    fn hurry(self) -> Self {
+        let Self {
+            serving,
+            at_once,
+            events,
+        } = self;
+        let _ = at_once.send(());
+        let (kept, _) = oneshot::channel();
+        Self {
+            serving,
+            at_once: kept,
+            events,
+        }
+    }
+
     /// Waits until `serve` returns, and gives the events.
     async fn done(self) -> Vec<Seen> {
         timeout(PATIENCE, self.serving)
@@ -703,6 +733,76 @@ async fn a_shutdown_releases_what_ends_and_aborts_the_rest_at_the_deadline() {
         events.contains(&Seen::Ended(2, End::ShutDown)),
         "{events:?}"
     );
+    drop(TcpListener::bind(address).await.unwrap());
+}
+
+// Covers: REQ-NET-0006
+// The second future of `serve_with_abort` brings the deadline forward: a handler that does not
+// return is stopped at once, with the A-ABORT, and ends as a shutdown.
+#[tokio::test]
+async fn a_second_call_aborts_the_associations_before_the_deadline() {
+    let deadline = Duration::from_secs(30);
+    let server = Running::start(ServerOptions::new().with_shutdown_deadline(deadline)).await;
+    let address = server.address;
+    let mut stuck = server.connect("STUCK").await.unwrap();
+    let start = Instant::now();
+    let stopping = server.request_shutdown();
+    // Not aborted while the deadline is far.
+    assert!(
+        timeout(Duration::from_millis(200), stuck.receive())
+            .await
+            .is_err()
+    );
+    let stopping = stopping.hurry();
+    match timeout(PATIENCE, stuck.receive()).await.unwrap() {
+        Ok(Received::Aborted(abort)) => assert_eq!(abort, Abort::ServiceUser),
+        other => panic!("{other:?}"),
+    }
+    let events = stopping.done().await;
+    assert!(start.elapsed() < deadline / 2, "{:?}", start.elapsed());
+    assert!(
+        events.contains(&Seen::Ended(1, End::ShutDown)),
+        "{events:?}"
+    );
+    drop(TcpListener::bind(address).await.unwrap());
+}
+
+// Covers: REQ-NET-0006
+// The second future completing before the first shuts the server down at once, and is not polled
+// again after it completed.
+#[tokio::test]
+async fn the_second_call_before_the_shutdown_shuts_down_at_once() {
+    let deadline = Duration::from_secs(30);
+    let server = Running::start(ServerOptions::new().with_shutdown_deadline(deadline)).await;
+    let address = server.address;
+    let mut stuck = server.connect("STUCK").await.unwrap();
+    let start = Instant::now();
+    let Running {
+        stop,
+        at_once,
+        serving,
+        events,
+        ..
+    } = server;
+    let _ = at_once.send(());
+    match timeout(PATIENCE, stuck.receive()).await.unwrap() {
+        Ok(Received::Aborted(abort)) => assert_eq!(abort, Abort::ServiceUser),
+        other => panic!("{other:?}"),
+    }
+    timeout(PATIENCE, serving)
+        .await
+        .expect("serve returns")
+        .expect("without a panic");
+    assert!(start.elapsed() < deadline / 2, "{:?}", start.elapsed());
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .contains(&Seen::Ended(1, End::ShutDown)),
+        "{:?}",
+        events.lock().unwrap()
+    );
+    drop(stop);
     drop(TcpListener::bind(address).await.unwrap());
 }
 
