@@ -13,7 +13,7 @@
 - statement: The library shall implement the Storage Service Class as SCU and SCP for every standard storage SOP Class, delivering each received instance to a caller-supplied asynchronous handler that returns the C-STORE status (Success, Warning, or Failure with the status codes of Table B.2-1), with a default handler that writes Part-10 files.
 
 ## REQ-SVC-0003 — Query/Retrieve C-FIND
-- status: draft
+- status: implemented
 - milestone: 0.5
 - reference: PS3.4 Annex C (C.2.2.2, C.4.1, C.6)
 - statement: The library shall implement C-FIND as SCU and SCP for the Patient Root and Study Root information models with hierarchical query levels, supporting single-value, list-of-UID, universal, wild-card, range, and sequence matching on the SCP side through a caller-supplied query handler, and streaming pending responses on the SCU side.

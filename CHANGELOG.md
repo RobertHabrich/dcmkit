@@ -121,6 +121,28 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `<SOP Instance UID>.dcm` by default, refuses a malformed UID with 0117H; every name is a
   `SafePath`, whose components cannot leave the directory or name a Windows device, whatever the
   peer sends.
+- **services:** `query_retrieve`, C-FIND of the Query/Retrieve Service Class for the Patient
+  Root and Study Root models, as SCU and SCP (#542). As SCU, `find` (or `find_with` and
+  `FindOptions`: priority, a bound on a match's Identifier) sends a `dcmkit_query::Query` on the
+  context of its model's FIND SOP Class (`find_sop_class`), or `FindError::NotAccepted` without
+  sending anything, and gives a `FindRun`: `next()` yields each Pending response as a `Match`, its
+  Identifier decoded and whether every Optional Key was supported (FF00H or FF01H), then `None`,
+  with the final response in `response()`; `cancel()` sends a C-CANCEL-FIND-RQ, after which the
+  matches still in flight are yielded, then the final Cancel. A match whose Identifier does not
+  decode or is too long is an error of its own, and the run goes on. As SCP, `Find` is the service
+  of an `Scp` for both FIND SOP Classes (Explicit, then Implicit VR Little Endian by default;
+  `with_transfer_syntaxes` leaves out those the library cannot read) that
+  gives each query to a `FindHandler`, an `async fn find` that sends each match through `Matches`
+  (`send`, FF00H; `send_optional_keys_unsupported`, FF01H), which waits until the response is out,
+  so a slow peer holds the handler back, and returns Success or a `FindFailure` (A700H, A900H, or a
+  code of Cxxx, with Error Comment and Offending Element; no Offending Element is sent with
+  A700H, as PS3.4 Table C.4-1 relates none to it). A C-CANCEL-FIND, or the server's
+  shutdown, drops the handler's future and answers Cancel, FE00H. An Identifier that does not
+  decode, or is longer than `with_max_identifier_len` (1 MiB by default), is answered with
+  C000H, and one that is no query of the model with A900H, the offending element named; the
+  association goes on. The default handler, `Records`, matches data sets held in memory, one
+  response per entity of the query's level. Only the baseline behavior is performed: no extended
+  negotiation (PS3.4 §C.5.1.1).
 - **parser:** `dicomdir::DirectoryBuilder` writes a DICOMDIR from a tree of directory records.
   `add_root` and `add_child` add a record of a `RecordType` with its keys, and refuse a type that
   PS3.3 Table F.4-1 does not allow there. `set_file_id` gives a record the File ID of the file it
