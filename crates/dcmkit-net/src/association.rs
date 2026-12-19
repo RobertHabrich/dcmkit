@@ -817,7 +817,7 @@ mod tests {
     use tokio::io::AsyncReadExt;
 
     use super::*;
-    use crate::dimse::{CStoreRq, Priority};
+    use crate::dimse::{CEchoRq, CStoreRq, Command, Priority};
     use crate::negotiation::{Acceptor, ProposedContext};
     use crate::pdu::PduLimits;
 
@@ -912,5 +912,55 @@ mod tests {
         let (_, tx) = scu.link.buffer_sizes();
         assert!(tx <= 2 * max_pdu, "send buffer of {tx} bytes");
         assert!(scu.chunk.capacity() <= 64 * 1024);
+    }
+
+    // Covers: REQ-NET-0006
+    // #629: consuming a PDU does not move what is received after it; only the rest of a PDU cut
+    // off by the end of a read is moved, once, before the next read.
+    #[tokio::test]
+    async fn small_pdus_are_consumed_without_moving_the_buffer() {
+        const MESSAGES: u16 = if cfg!(miri) { 100 } else { 2_000 };
+        let identity = Implementation::new("1.2.3", "ACME_1").unwrap();
+        let verification = Uid::new(uids::VERIFICATION).unwrap();
+        let implicit = Uid::new(uids::IMPLICIT_VR_LITTLE_ENDIAN).unwrap();
+        let contexts = ProposedContext::numbered([(verification, [implicit])]).unwrap();
+        let request = AssociationRequest::new(
+            "SCP".parse().unwrap(),
+            "SCU".parse().unwrap(),
+            identity,
+            contexts,
+        );
+        let acceptor = Acceptor::new(identity).with_abstract_syntax(verification, [implicit]);
+        let options = AssociationOptions::new();
+        let (scu, scp) = tokio::io::duplex(1024 * 1024);
+        let (scu, scp) = tokio::join!(
+            Association::request(scu, request, &options),
+            Association::accept(scp, &acceptor, &options),
+        );
+        let (mut scu, mut scp) = (scu.unwrap(), scp.unwrap());
+
+        // Messages of one small PDU each, all of them sent before the first is received.
+        let start = scu.link.written();
+        for id in 1..=MESSAGES {
+            let command = CEchoRq::new(id, verification).into();
+            scu.send(1, &command, None::<&[u8]>).await.unwrap();
+        }
+        let sent = usize::try_from(scu.link.written() - start).unwrap();
+        let pdu_len = sent / usize::from(MESSAGES);
+        for _ in 0..MESSAGES {
+            let Ok(Received::Message(message)) = scp.receive().await else {
+                panic!("no message");
+            };
+            assert!(matches!(message.command, Ok(Command::CEchoRq(_))));
+        }
+
+        // At most the rest of one PDU per read of 16 KiB: moving the buffer per PDU would have
+        // moved several kilobytes per PDU.
+        let moved = scp.link.moved();
+        let reads = sent.div_ceil(16 * 1024 - pdu_len) + 1;
+        assert!(
+            moved < reads * pdu_len,
+            "{moved} bytes moved, {sent} received"
+        );
     }
 }
