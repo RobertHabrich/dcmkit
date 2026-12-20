@@ -54,6 +54,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
   fails without a C-STORE, and if the association has no context to store on at all, every
   sub-operation failing is A702H. Also `query_retrieve::get_sop_class` and `get_model`, and the
   variant `RetrieveCommand::Get` (#544).
+- **parser:** `transcode_dataset` converts a bare data set, one without File Meta Information
+  such as the data set of a DIMSE message, between the uncompressed transfer syntaxes, as
+  `transcode` converts the data set of a file: VRs from the dictionary for an Implicit VR
+  source, Group Lengths recomputed, the same refusals, and `WriteOptions` deciding the encoding,
+  the elements a stored data set shall not hold and the deflate level (#730).
 - **services:** `scp::Service::invoked_sop_classes`, a provided method that is empty by default:
   the SOP Classes a service invokes on the requestor as sub-operations. The `Scp` accepts their
   presentation contexts where the requestor proposes the SCP role, in every transfer syntax of
