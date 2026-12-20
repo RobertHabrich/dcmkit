@@ -33,8 +33,8 @@ use dcmkit_object::{DataElement, Dataset};
 use dcmkit_parser::{Implementation, ReadOptions, read_file_header_from};
 use dcmkit_services::scp::Scp;
 use dcmkit_services::storage::{
-    self, Collision, Directory, Instance, NamingInput, Outcome, SafePath, Storage, StoreHandler,
-    StoreResponse, StoreScu,
+    self, Collision, Directory, Instance, Naming, NamingInput, Outcome, Placement, SafePath,
+    SopInstanceUid, Storage, StoreHandler, StoreResponse, StoreScu, Written,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, DuplexStream, ReadBuf};
 use tokio::sync::oneshot;
@@ -438,6 +438,155 @@ async fn a_collision_replaces_keeps_or_numbers_as_asked() {
         "both, the second numbered"
     );
     assert_eq!(Collision::default(), Collision::Replace);
+}
+
+/// A handler of the application's that writes each instance with [`Directory::write`], and
+/// keeps what it reported.
+struct Reporting {
+    directory: Directory<Box<dyn Naming>>,
+    written: Arc<Mutex<Vec<Written>>>,
+}
+
+impl StoreHandler for Reporting {
+    async fn store(&self, received: &mut storage::Received<'_>) -> StoreResponse {
+        let written = match self.directory.write(received).await {
+            Ok(written) => written,
+            Err(response) => return response,
+        };
+        self.written.lock().expect("not poisoned").push(written);
+        Status::SUCCESS.into()
+    }
+}
+
+/// SOP Instance 1 sent once per patient in `patients`, in order, to a [`Reporting`] handler
+/// writing into `dir` with `naming` and `collision`: what it reported for each, and the data set
+/// of each as it was sent.
+async fn reported(
+    dir: &TempDir,
+    naming: Box<dyn Naming>,
+    collision: Collision,
+    patients: &[&str],
+) -> (Vec<Written>, Vec<Vec<u8>>) {
+    let instances: Vec<_> = patients
+        .iter()
+        .map(|patient| ct(1, patient, TransferSyntax::ExplicitVrLittleEndian))
+        .collect();
+    let mut data = Vec::new();
+    for instance in &instances {
+        data.push(data_of(instance).await);
+    }
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let handler = Reporting {
+        directory: Directory::new(dir.store())
+            .with_naming(naming)
+            .with_collision(collision),
+        written: Arc::clone(&written),
+    };
+    let outcomes = send_to(handler, instances).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    let written = written.lock().expect("not poisoned").clone();
+    (written, data)
+}
+
+/// What `written` reports: its path relative to `dir`, with `/` between components, and its
+/// placement.
+fn report(dir: &TempDir, written: &Written) -> (String, Placement) {
+    let relative = written
+        .path()
+        .strip_prefix(&dir.base)
+        .expect("in the directory");
+    (
+        relative.to_string_lossy().replace('\\', "/"),
+        written.placement(),
+    )
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_handler_that_writes_learns_the_file_replaced() {
+    let dir = TempDir::new();
+    let (written, data) = reported(
+        &dir,
+        Box::new(SopInstanceUid),
+        Collision::Replace,
+        &["FIRST", "SECOND"],
+    )
+    .await;
+    let name = format!("store/{}.dcm", made_up(1));
+    let reports: Vec<_> = written.iter().map(|w| report(&dir, w)).collect();
+    assert_eq!(
+        reports,
+        [
+            (name.clone(), Placement::Written),
+            (name.clone(), Placement::Written)
+        ]
+    );
+    // The file at the path holds the instance received last.
+    assert_eq!(dataset_of(written[1].path()), data[1]);
+    assert_eq!(written[1].clone().into_path(), dir.base.join(&name));
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_handler_that_writes_learns_the_file_kept() {
+    let dir = TempDir::new();
+    let (written, data) = reported(
+        &dir,
+        Box::new(SopInstanceUid),
+        Collision::Keep,
+        &["FIRST", "SECOND"],
+    )
+    .await;
+    let name = format!("store/{}.dcm", made_up(1));
+    let reports: Vec<_> = written.iter().map(|w| report(&dir, w)).collect();
+    assert_eq!(
+        reports,
+        [(name.clone(), Placement::Written), (name, Placement::Kept)]
+    );
+    // The file at the path is the one that existed: the first instance, not the second.
+    assert_eq!(dataset_of(written[1].path()), data[0]);
+    assert_ne!(data[0], data[1]);
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_handler_that_writes_learns_the_file_numbered_in_its_subdirectory() {
+    let dir = TempDir::new();
+    // A closure, boxed: `<calling AE title>/<SOP Instance UID>.dcm`.
+    let by_sender = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+        let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+        Ok(SafePath::from_components([
+            input.calling_ae_title.as_str(),
+            &file_name,
+        ])?)
+    };
+    let (written, data) = reported(
+        &dir,
+        Box::new(by_sender),
+        Collision::Unique,
+        &["FIRST", "SECOND", "THIRD"],
+    )
+    .await;
+    let uid = made_up(1);
+    let reports: Vec<_> = written.iter().map(|w| report(&dir, w)).collect();
+    assert_eq!(
+        reports,
+        [
+            (format!("store/STORE_SCU/{uid}.dcm"), Placement::Written),
+            (
+                format!("store/STORE_SCU/{uid}-1.dcm"),
+                Placement::Numbered(1)
+            ),
+            (
+                format!("store/STORE_SCU/{uid}-2.dcm"),
+                Placement::Numbered(2)
+            ),
+        ]
+    );
+    // Each file at its path holds the instance it was written for.
+    for (written, data) in written.iter().zip(&data) {
+        assert_eq!(dataset_of(written.path()), *data);
+    }
 }
 
 // --- Over a connection in memory ---
