@@ -341,6 +341,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   as `set_file_id` would take it, without changing anything (#547).
 
 ### Fixed
+- **services:** a C-MOVE or a C-FIND run (`MoveRun::next`, `FindRun::next`) answers a request
+  from the peer, such as a C-ECHO-RQ, with Unrecognized operation, 0211H (PS3.7 §C.5.23), as
+  `GetRun::next` does, and skips its data set; the call still returns `Unexpected`, and the run
+  goes on (#732).
 - **services:** `Scp::sop_classes` reports the SCP role for a SOP Class a registered service
   invokes (`Service::invoked_sop_classes`), where it listed the roles as the service declared
   them; and a service that `with_service` replaces, or `without_verification` removes, no longer
