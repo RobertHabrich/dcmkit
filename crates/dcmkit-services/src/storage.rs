@@ -27,7 +27,9 @@
 //!   replaced, kept or numbered, as [`Collision`] says.
 //! - [`Naming`] is its naming policy, `<SOP Instance UID>.dcm` by default ([`SopInstanceUid`]).
 //!   What names a file comes from the peer, and is untrusted: every path is a [`SafePath`],
-//!   whose components cannot leave the directory, nor name a device.
+//!   whose components cannot leave the directory, nor name a device. A policy refuses with `?`:
+//!   [`NamingInput::sop_instance_uid`] gives Invalid SOP Instance, 0117H, for a malformed UID,
+//!   and a [`SafePathError`] converts into Processing failure, 0110H.
 //!
 //! # Examples
 //!

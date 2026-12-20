@@ -55,12 +55,34 @@ pub struct NamingInput<'a> {
     pub transfer_syntax: Uid,
 }
 
+impl NamingInput<'_> {
+    /// The request's Affected SOP Instance UID, or, where it is malformed, the response that
+    /// refuses the request with Invalid SOP Instance, 0117H: a UID that violates the UID
+    /// construction rules (PS3.7 §C.5.12, §9.1.1.1.9; PS3.5 §9.1). A [`Naming`] policy returns it
+    /// with `?`.
+    ///
+    /// # Errors
+    ///
+    /// The response with the status Invalid SOP Instance, 0117H, and no detail, where the UID is
+    /// malformed.
+    pub fn sop_instance_uid(&self) -> Result<Uid, StoreResponse> {
+        self.request
+            .sop_instance
+            .uid()
+            .ok_or_else(|| Status::INVALID_SOP_INSTANCE.into())
+    }
+}
+
 /// How [`Directory`] names the file of a received instance: a path relative to the directory,
 /// or the response to send instead, with nothing written.
 ///
 /// It only computes, so it is an ordinary method, not an `async` one (ADR 0007 §6). A closure
 /// `Fn(&NamingInput<'_>) -> Result<SafePath, StoreResponse>` is one, as is [`SopInstanceUid`],
 /// the default.
+///
+/// The usual refusals need no mapping: [`NamingInput::sop_instance_uid`] gives the SOP Instance
+/// UID or Invalid SOP Instance, 0117H, and a [`SafePathError`](super::SafePathError) converts
+/// into Processing failure, 0110H, so both go with `?`.
 ///
 /// ```
 /// use dcmkit_net::dimse::Status;
@@ -72,10 +94,8 @@ pub struct NamingInput<'a> {
 /// impl Naming for BySopClass {
 ///     fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
 ///         let sop_class = input.request.sop_class.uid().ok_or(Status::PROCESSING_FAILURE)?;
-///         let sop_instance = input.request.sop_instance.uid().ok_or(Status::INVALID_SOP_INSTANCE)?;
-///         let file_name = format!("{sop_instance}.dcm");
-///         SafePath::from_components([sop_class.as_str(), &file_name])
-///             .map_err(|_| Status::PROCESSING_FAILURE.into())
+///         let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///         Ok(SafePath::from_components([sop_class.as_str(), &file_name])?)
 ///     }
 /// }
 /// ```
@@ -113,9 +133,12 @@ pub struct SopInstanceUid;
 
 impl Naming for SopInstanceUid {
     fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
-        let refused = || StoreResponse::from(Status::INVALID_SOP_INSTANCE);
-        let uid = input.request.sop_instance.uid().ok_or_else(refused)?;
-        SafePath::new(&format!("{uid}.dcm")).map_err(|_| refused())
+        // A well-formed UID and `.dcm` always make a safe path: the conversion of the error is
+        // never used.
+        Ok(SafePath::new(&format!(
+            "{}.dcm",
+            input.sop_instance_uid()?
+        ))?)
     }
 }
 
@@ -555,7 +578,70 @@ fn file_header(received: &Received<'_>) -> Result<Vec<u8>, dcmkit_encoding::Enco
 
 #[cfg(test)]
 mod tests {
-    use super::{is_temporary_name, numbered};
+    use std::net::SocketAddr;
+
+    use dcmkit_core::Uid;
+    use dcmkit_dictionary::uids;
+    use dcmkit_net::dimse::{CStoreRq, Priority, Status, StatusDetail};
+    use dcmkit_net::negotiation::{ImplementationIdentity, Name};
+    use dcmkit_net::server::Connection;
+    use dcmkit_parser::Implementation;
+
+    use super::{Naming, NamingInput, SafePath, SopInstanceUid, is_temporary_name, numbered};
+
+    fn uid(text: &str) -> Uid {
+        Uid::new(text).expect("a UID")
+    }
+
+    /// What a policy is given for `request`.
+    fn input<'a>(
+        request: &'a CStoreRq,
+        implementation: &'a ImplementationIdentity,
+    ) -> NamingInput<'a> {
+        let title = "STORE_SCU".parse().expect("a title");
+        NamingInput {
+            connection: Connection::new(1, SocketAddr::from(([127, 0, 0, 1], 104))),
+            calling_ae_title: title,
+            called_ae_title: title,
+            peer_ae_title: title,
+            own_ae_title: title,
+            peer_implementation: implementation,
+            own_implementation: implementation,
+            request,
+            transfer_syntax: uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+        }
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn the_sop_instance_uid_or_invalid_sop_instance() {
+        let implementation = ImplementationIdentity::from(Implementation::LIBRARY);
+        let instance = uid("1.2.826.0.1.3680043.9.9999.759.1");
+        let mut request = CStoreRq::new(1, uid(uids::CT_IMAGE_STORAGE), instance, Priority::Medium);
+        assert_eq!(
+            input(&request, &implementation).sop_instance_uid(),
+            Ok(instance)
+        );
+        assert_eq!(
+            SopInstanceUid.name(&input(&request, &implementation)).ok(),
+            SafePath::new("1.2.826.0.1.3680043.9.9999.759.1.dcm").ok()
+        );
+        for malformed in [&b"../x"[..], b"1.02", b"", b"1.2.\0"] {
+            request.sop_instance = Name::Invalid(malformed.to_vec());
+            for refused in [
+                input(&request, &implementation)
+                    .sop_instance_uid()
+                    .map(|_| ()),
+                SopInstanceUid
+                    .name(&input(&request, &implementation))
+                    .map(|_| ()),
+            ] {
+                let response = refused.expect_err("refused");
+                assert_eq!(response.status, Status::INVALID_SOP_INSTANCE);
+                assert_eq!(response.detail, StatusDetail::new());
+            }
+        }
+    }
 
     #[test]
     fn the_names_of_temporary_files_are_known() {
