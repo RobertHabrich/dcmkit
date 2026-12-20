@@ -20,6 +20,16 @@
 //! peer is configured to accept ([`judge_probe`]), and the peer's own log or events against what
 //! `dcmkit probe` proposed: the number of associations, and the role selection and user identity
 //! it saw. The report is as the peer answers: what it cannot answer is listed in [`UNSUPPORTED`].
+//! The remaining options of `dcmkit probe` have a case each: an [`Act::ProbeContextsFile`]
+//! proposes contexts from a file (`--contexts-file`, with a comment and a blank line in it), some
+//! of which the peer accepts and some it rejects, and the peer's own log or events show the
+//! contexts it was proposed; an [`Act::ProbeExtended`] proposes SOP Class Extended Negotiation
+//! items (`--extended`, PS3.7 Annex D.3.3.5) of which the peer answers one, and the report's
+//! `extended` is that answer; an [`Act::ProbeAsync`] an Asynchronous Operations Window (`--async`,
+//! PS3.7 Annex D.3.3.3), which pynetdicom answers with a window of its own and DCMTK ignores (the
+//! report has no `asynchronous_operations`); an [`Act::ProbeCommonExtended`] SOP Class Common
+//! Extended Negotiation items (`--common-extended`, PS3.7 Annex D.3.3.6), which no peer answers
+//! and the report carries no answer to, so that only pynetdicom shows what it was proposed.
 //!
 //! Both sides are judged: `dcmkit echo`'s exit status and its `--format json` object, the events
 //! `dcmkit listen --format json` prints, and the peer's exit status and output. Each process runs
@@ -39,7 +49,9 @@
 //!   `$DCMTK_DCMRECV`, else beside `$DCMTK_DCMDUMP`, else on the PATH. The probe cases write an
 //!   association configuration file (`--config-file`, which names the presentation contexts,
 //!   transfer syntaxes and role selection the SCP accepts) and run `storescp`, or `dcmrecv` for
-//!   [`Act::ProbeUserIgnored`];
+//!   [`Act::ProbeUserIgnored`]. Its `+v` dump of the association request shows the contexts and
+//!   the SOP Class Extended Negotiation items proposed; it shows neither the Asynchronous
+//!   Operations Window nor the SOP Class Common Extended Negotiation items, which it ignores;
 //! - pynetdicom: `net_peer.py` beside this crate's manifest, run by the Python of `--interop`
 //!   (`$PYTHON`, else `python3` or `python`), which must import pynetdicom.
 //!
@@ -180,6 +192,18 @@ pub enum Act {
     /// `dcmkit probe --user --passcode-file --positive-response`, against an SCP that has no
     /// answer to give for it: the association is accepted, with no server response.
     ProbeUserIgnored,
+    /// `dcmkit probe --contexts-file`, against an SCP that accepts some of the contexts of the
+    /// file and rejects others (PS3.8 §9.3.3.2).
+    ProbeContextsFile,
+    /// `dcmkit probe --extended`, against an SCP that answers the SOP Class Extended Negotiation
+    /// of one SOP Class and not of the other (PS3.7 Annex D.3.3.5).
+    ProbeExtended,
+    /// `dcmkit probe --common-extended` (PS3.7 Annex D.3.3.6): the SCP is shown the items, and
+    /// answers none.
+    ProbeCommonExtended,
+    /// `dcmkit probe --async` (PS3.7 Annex D.3.3.3), against an SCP that answers with a window of
+    /// its own, or none.
+    ProbeAsync,
 }
 
 impl Act {
@@ -191,6 +215,10 @@ impl Act {
                 | Self::ProbeRoles
                 | Self::ProbeUserIdentity
                 | Self::ProbeUserIgnored
+                | Self::ProbeContextsFile
+                | Self::ProbeExtended
+                | Self::ProbeCommonExtended
+                | Self::ProbeAsync
         )
     }
 
@@ -204,6 +232,10 @@ impl Act {
             Self::ProbeRoles => "probe-roles",
             Self::ProbeUserIdentity => "probe-user-identity",
             Self::ProbeUserIgnored => "probe-user-ignored",
+            Self::ProbeContextsFile => "probe-contexts-file",
+            Self::ProbeExtended => "probe-extended",
+            Self::ProbeCommonExtended => "probe-common-extended",
+            Self::ProbeAsync => "probe-async",
         }
     }
 
@@ -214,7 +246,11 @@ impl Act {
             Self::ProbeStorage
             | Self::ProbeRoles
             | Self::ProbeUserIdentity
-            | Self::ProbeUserIgnored => Expect::Success,
+            | Self::ProbeUserIgnored
+            | Self::ProbeContextsFile
+            | Self::ProbeExtended
+            | Self::ProbeCommonExtended
+            | Self::ProbeAsync => Expect::Success,
             Self::Refuse => Expect::Rejected("no-reason-given"),
             Self::WrongCalledAe => Expect::Rejected("called-AE-title-not-recognized"),
             Self::Abort => Expect::Aborted,
@@ -260,7 +296,7 @@ impl Case {
 }
 
 /// The cases, each peer in each role, with what it can produce (see [`UNSUPPORTED`]).
-pub const CASES: [Case; 19] = [
+pub const CASES: [Case; 27] = [
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::Echo),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::Refuse),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::WrongCalledAe),
@@ -270,6 +306,10 @@ pub const CASES: [Case; 19] = [
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeStorage),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeRoles),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeUserIgnored),
+    Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeContextsFile),
+    Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeExtended),
+    Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeCommonExtended),
+    Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeAsync),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::Echo),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::WrongCalledAe),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::Abort),
@@ -280,6 +320,10 @@ pub const CASES: [Case; 19] = [
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeRoles),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeUserIdentity),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeUserIgnored),
+    Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeContextsFile),
+    Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeExtended),
+    Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeCommonExtended),
+    Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeAsync),
 ];
 
 /// What a peer cannot produce, and why, for the run to say so.
@@ -334,6 +378,28 @@ struct Accept {
     proposes: Option<&'static str>,
     /// What the peer grants of the roles proposed, `None` when it is not configured to answer.
     grant: Option<Grant>,
+    /// The SOP Class Extended Negotiation `dcmkit probe --extended` proposes for it, if any.
+    extended: Option<Extended>,
+}
+
+/// A SOP Class Extended Negotiation item (PS3.7 Annex D.3.3.5): the application information
+/// `dcmkit probe --extended` proposes for a SOP Class, and the information the peer answers with.
+#[derive(Debug, Clone, Copy)]
+struct Extended {
+    /// The information proposed, in hexadecimal (lowercase, as `dcmkit probe` reports it).
+    proposes: &'static str,
+    /// The information the peer answers with, `None` when it answers nothing for this SOP Class.
+    answers: Option<&'static str>,
+}
+
+/// A SOP Class Common Extended Negotiation item (PS3.7 Annex D.3.3.6) `dcmkit probe
+/// --common-extended` proposes.
+#[derive(Debug, Clone, Copy)]
+struct CommonExtended {
+    sop_class: &'static str,
+    service_class: &'static str,
+    /// The related general SOP Classes, none for an item with no list.
+    related: &'static [&'static str],
 }
 
 impl Accept {
@@ -342,6 +408,20 @@ impl Accept {
             abstract_syntax,
             proposes: None,
             grant: None,
+            extended: None,
+        }
+    }
+
+    const fn extended(
+        abstract_syntax: &'static str,
+        proposes: &'static str,
+        answers: Option<&'static str>,
+    ) -> Self {
+        Self {
+            abstract_syntax,
+            proposes: None,
+            grant: None,
+            extended: Some(Extended { proposes, answers }),
         }
     }
 
@@ -355,6 +435,7 @@ impl Accept {
             abstract_syntax,
             proposes: Some(proposes),
             grant: Some(Grant { scu, scp }),
+            extended: None,
         }
     }
 
@@ -403,11 +484,105 @@ fn probe_accepts(act: Act) -> Vec<Accept> {
                 abstract_syntax: uids::X_RAY_ANGIOGRAPHIC_IMAGE_STORAGE,
                 proposes: Some("scp"),
                 grant: None,
+                extended: None,
             },
+        ],
+        // Accepted, as the contexts of the file that name them are; the file's others are not
+        // the peer's.
+        Act::ProbeContextsFile => vec![
+            Accept::new(uids::CT_IMAGE_STORAGE),
+            Accept::new(uids::MR_IMAGE_STORAGE),
+        ],
+        // Proposed for both SOP Classes, answered for the first, with other information than
+        // was proposed, and not for the second.
+        Act::ProbeExtended => vec![
+            Accept::extended(uids::CT_IMAGE_STORAGE, "0001", Some("0102")),
+            Accept::extended(uids::MR_IMAGE_STORAGE, "aabb", None),
+        ],
+        Act::ProbeCommonExtended => vec![
+            Accept::new(uids::CT_IMAGE_STORAGE),
+            Accept::new(uids::MR_IMAGE_STORAGE),
         ],
         _ => Vec::new(),
     }
 }
+
+/// The transfer syntaxes `dcmkit probe` proposes for a context that names none, in this order.
+const DEFAULT_PROPOSED: [&str; 2] = [
+    uids::IMPLICIT_VR_LITTLE_ENDIAN,
+    uids::EXPLICIT_VR_LITTLE_ENDIAN,
+];
+
+/// The contexts of the file of an [`Act::ProbeContextsFile`], in order, as `dcmkit probe` reports
+/// them, with the transfer syntaxes it proposes for each (none given: [`DEFAULT_PROPOSED`]); and
+/// the line each is written as. The peer accepts the first two, knows the SOP Class of the last
+/// but not its transfer syntax, and does not know the third.
+fn file_contexts() -> [(&'static str, Vec<&'static str>, String); 4] {
+    [
+        (
+            uids::CT_IMAGE_STORAGE,
+            DEFAULT_PROPOSED.to_vec(),
+            uids::CT_IMAGE_STORAGE.to_owned(),
+        ),
+        (
+            uids::MR_IMAGE_STORAGE,
+            vec![uids::EXPLICIT_VR_LITTLE_ENDIAN],
+            format!(
+                "{}:{}",
+                uids::MR_IMAGE_STORAGE,
+                uids::EXPLICIT_VR_LITTLE_ENDIAN
+            ),
+        ),
+        // A UID the registry does not name.
+        (
+            "1.2.3.4.5",
+            DEFAULT_PROPOSED.to_vec(),
+            "1.2.3.4.5".to_owned(),
+        ),
+        // A transfer syntax by its keyword.
+        (
+            uids::CT_IMAGE_STORAGE,
+            vec![uids::JPEG_BASELINE8_BIT],
+            format!("{}:JPEGBaseline8Bit", uids::CT_IMAGE_STORAGE),
+        ),
+    ]
+}
+
+/// The text of the file of an [`Act::ProbeContextsFile`]: a comment, a blank line, an indented
+/// comment, and a context on each of the other lines ([`file_contexts`]).
+fn contexts_file_text() -> String {
+    let mut text = String::from("# the contexts of the probe\n\n");
+    for (n, (_, _, line)) in file_contexts().iter().enumerate() {
+        if n == 2 {
+            text.push_str("\n   # a SOP Class the peer does not know\n");
+        }
+        let _ = writeln!(text, "{line}");
+    }
+    text
+}
+
+/// The window `dcmkit probe --async` proposes: invoked and performed.
+const ASYNC_PROPOSED: (u16, u16) = (4, 2);
+
+/// The window the peer answers an [`Act::ProbeAsync`] with, if it answers one: pynetdicom's is one
+/// operation of each, whatever its handler returns; DCMTK has no answer.
+fn async_answered(act: Act, peer: PeerKind) -> Option<(u16, u16)> {
+    (act == Act::ProbeAsync && peer == PeerKind::Pynetdicom).then_some((1, 1))
+}
+
+/// The items `dcmkit probe --common-extended` proposes.
+const COMMON_EXTENDED: [CommonExtended; 2] = [
+    CommonExtended {
+        sop_class: uids::CT_IMAGE_STORAGE,
+        service_class: uids::STORAGE,
+        related: &[uids::MR_IMAGE_STORAGE, uids::ULTRASOUND_IMAGE_STORAGE],
+    },
+    CommonExtended {
+        sop_class: uids::MR_IMAGE_STORAGE,
+        service_class: uids::STORAGE,
+        related: &[],
+    },
+];
 
 /// Whether the peer answers the user identity `act` proposes with a server response; `None` for
 /// an act that proposes none.
@@ -488,6 +663,79 @@ fn after_probe(text: &str) -> Option<&str> {
         .and_then(|(at, _)| text.get(at..))
 }
 
+/// How DCMTK's `+v` dump names a UID: `=` and its name for the UIDs of its dictionary that the
+/// probe cases propose, the UID as it is for the others.
+fn dcmtk_name(uid: &str) -> String {
+    let name = match uid {
+        uids::VERIFICATION => "VerificationSOPClass",
+        uids::CT_IMAGE_STORAGE => "CTImageStorage",
+        uids::MR_IMAGE_STORAGE => "MRImageStorage",
+        uids::IMPLICIT_VR_LITTLE_ENDIAN => "LittleEndianImplicit",
+        uids::EXPLICIT_VR_LITTLE_ENDIAN => "LittleEndianExplicit",
+        uids::JPEG_BASELINE8_BIT => "JPEGBaseline",
+        other => return other.to_owned(),
+    };
+    format!("={name}")
+}
+
+/// The presentation contexts a DCMTK dump of an association request lists: the abstract syntax
+/// and the transfer syntaxes of each, as the dump names them.
+fn dcmtk_contexts(request: &str) -> Vec<(String, Vec<String>)> {
+    let mut contexts: Vec<(String, Vec<String>)> = Vec::new();
+    let mut in_syntaxes = false;
+    for line in request.lines() {
+        let line = line.trim_start_matches("I:").trim();
+        if line.starts_with("Context ID:") {
+            contexts.push((String::new(), Vec::new()));
+            in_syntaxes = false;
+        } else if let Some(name) = line.strip_prefix("Abstract Syntax:") {
+            if let Some(context) = contexts.last_mut() {
+                context.0 = name.trim().to_owned();
+            }
+        } else if line.starts_with("Proposed Transfer Syntax(es):") {
+            in_syntaxes = true;
+        } else if in_syntaxes && !line.is_empty() && !line.contains(':') {
+            if let Some(context) = contexts.last_mut() {
+                context.1.push(line.to_owned());
+            }
+        } else {
+            in_syntaxes = false;
+        }
+    }
+    contexts
+}
+
+/// The SOP Class Extended Negotiation items a DCMTK dump lists under `header`: the SOP Class
+/// UID, in parentheses after its name, and the application information as the bytes of the
+/// line below it, in lowercase hexadecimal.
+fn dcmtk_extended(dump: &str, header: &str) -> Vec<(String, String)> {
+    let mut items: Vec<(String, String)> = Vec::new();
+    let mut lines = dump.lines().skip_while(|line| !line.contains(header));
+    // The header, then the items, which are indented more than it.
+    lines.next();
+    for line in lines {
+        let Some(item) = line.strip_prefix("I:  ") else {
+            break;
+        };
+        let item = item.trim();
+        if let Some(bytes) = item
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            let hex: String = bytes
+                .split(',')
+                .filter_map(|byte| byte.trim().strip_prefix("0x"))
+                .collect();
+            if let Some(last) = items.last_mut() {
+                last.1 = hex;
+            }
+        } else if let Some((_, uid)) = item.rsplit_once('(') {
+            items.push((uid.trim_end_matches(')').to_owned(), String::new()));
+        }
+    }
+    items
+}
+
 /// The name of the profile of the configuration file of a DCMTK SCP of a probe case.
 const DCMTK_PROFILE: &str = "Probe";
 
@@ -531,12 +779,31 @@ fn dcmtk_config(accepts: &[Accept]) -> Result<String, String> {
     if !roles.is_empty() {
         let _ = write!(text, "[[SCPSCURoleSelection]]\n[Roles]\n{roles}");
     }
+    // The information the SCP answers a SOP Class Extended Negotiation with: hexadecimal, after
+    // the SOP Class and a backslash (DCMTK's `asconfig.txt`, 2.4).
+    let mut extended = String::new();
+    for (uid, answer) in accepts
+        .iter()
+        .filter_map(|a| Some((a.abstract_syntax, a.extended?.answers?)))
+    {
+        let _ = writeln!(
+            extended,
+            "ExtendedNegotiation{} = {uid}\\{answer}",
+            extended.lines().count() + 1
+        );
+    }
+    if !extended.is_empty() {
+        let _ = write!(text, "[[ExtendedNegotiation]]\n[Extended]\n{extended}");
+    }
     let _ = write!(
         text,
         "[[Profiles]]\n[{DCMTK_PROFILE}]\nPresentationContexts = Contexts\n"
     );
     if !roles.is_empty() {
         text.push_str("SCPSCURoleSelection = Roles\n");
+    }
+    if !extended.is_empty() {
+        text.push_str("ExtendedNegotiation = Extended\n");
     }
     Ok(text)
 }
@@ -605,7 +872,13 @@ impl Peer for Dcmtk {
             }
             // The contexts, transfer syntaxes and roles it accepts are those of a configuration
             // file, which the SCP reads from its working directory, the case's.
-            Act::ProbeStorage | Act::ProbeRoles | Act::ProbeUserIgnored => {
+            Act::ProbeStorage
+            | Act::ProbeRoles
+            | Act::ProbeUserIgnored
+            | Act::ProbeContextsFile
+            | Act::ProbeExtended
+            | Act::ProbeCommonExtended
+            | Act::ProbeAsync => {
                 const CONFIG: &str = "association.cfg";
                 let config = dcmtk_config(&probe_accepts(act))?;
                 fs::write(dir.join(CONFIG), config)
@@ -652,7 +925,11 @@ impl Peer for Dcmtk {
             | Act::ProbeStorage
             | Act::ProbeRoles
             | Act::ProbeUserIdentity
-            | Act::ProbeUserIgnored => return Err(unsupported(self.kind(), Role::Scu, act)),
+            | Act::ProbeUserIgnored
+            | Act::ProbeContextsFile
+            | Act::ProbeExtended
+            | Act::ProbeCommonExtended
+            | Act::ProbeAsync => return Err(unsupported(self.kind(), Role::Scu, act)),
         }
         command.args([LOCALHOST, &port.to_string()]);
         Ok(Program {
@@ -737,6 +1014,68 @@ impl Peer for Dcmtk {
                     "Positive Response requested: Yes",
                 ],
             ));
+        }
+        if act == Act::ProbeContextsFile {
+            let mut wanted = vec![(
+                dcmtk_name(uids::VERIFICATION),
+                DEFAULT_PROPOSED.map(dcmtk_name).to_vec(),
+            )];
+            wanted.extend(file_contexts().map(|(uid, syntaxes, _)| {
+                (
+                    dcmtk_name(uid),
+                    syntaxes.into_iter().map(dcmtk_name).collect::<Vec<_>>(),
+                )
+            }));
+            let seen = dcmtk_contexts(request);
+            if seen != wanted {
+                problems.push(format!(
+                    "the DCMTK SCP saw the contexts {seen:?} proposed, expected {wanted:?}"
+                ));
+            }
+        }
+        if act == Act::ProbeExtended {
+            // What it was proposed, and what it answered, in the dumps of the request and of the
+            // acceptance.
+            let proposed: Vec<(String, String)> = probe_accepts(act)
+                .iter()
+                .filter_map(|a| {
+                    Some((
+                        a.abstract_syntax.to_owned(),
+                        a.extended?.proposes.to_owned(),
+                    ))
+                })
+                .collect();
+            let answered: Vec<(String, String)> = probe_accepts(act)
+                .iter()
+                .filter_map(|a| {
+                    Some((
+                        a.abstract_syntax.to_owned(),
+                        a.extended?.answers?.to_owned(),
+                    ))
+                })
+                .collect();
+            let acknowledged = text
+                .split_once("END A-ASSOCIATE-RQ")
+                .map_or("", |(_, rest)| rest);
+            for (what, seen, wanted) in [
+                (
+                    "proposed",
+                    dcmtk_extended(request, "Requested Extended Negotiation:"),
+                    proposed,
+                ),
+                (
+                    "answered",
+                    dcmtk_extended(acknowledged, "Accepted Extended Negotiation:"),
+                    answered,
+                ),
+            ] {
+                if seen != wanted {
+                    problems.push(format!(
+                        "the DCMTK SCP saw the SOP Class Extended Negotiation {seen:?} {what}, \
+                         expected {wanted:?}"
+                    ));
+                }
+            }
         }
         problems
     }
@@ -848,7 +1187,11 @@ impl Peer for Pynetdicom {
             Act::ProbeStorage
             | Act::ProbeRoles
             | Act::ProbeUserIdentity
-            | Act::ProbeUserIgnored => {
+            | Act::ProbeUserIgnored
+            | Act::ProbeContextsFile
+            | Act::ProbeExtended
+            | Act::ProbeCommonExtended
+            | Act::ProbeAsync => {
                 for accept in probe_accepts(act) {
                     let mut context = json!({
                         "uid": accept.abstract_syntax,
@@ -859,7 +1202,17 @@ impl Peer for Pynetdicom {
                         context["scp"] = json!(grant.scp);
                     }
                     command.arg("--context").arg(context.to_string());
+                    if let Some(answer) = accept.extended.and_then(|e| e.answers) {
+                        command
+                            .arg("--extended-answer")
+                            .arg(format!("{}={answer}", accept.abstract_syntax));
+                    }
                 }
+                match act {
+                    Act::ProbeAsync => command.arg("--async-ops"),
+                    Act::ProbeCommonExtended => command.arg("--common-extended"),
+                    _ => &mut command,
+                };
                 command.arg("--max-pdu").arg(PEER_MAX_PDU.to_string());
                 if act == Act::ProbeUserIdentity {
                     command.arg("--user-identity-response");
@@ -896,7 +1249,11 @@ impl Peer for Pynetdicom {
             | Act::ProbeStorage
             | Act::ProbeRoles
             | Act::ProbeUserIdentity
-            | Act::ProbeUserIgnored => return Err(unsupported(self.kind(), Role::Scu, act)),
+            | Act::ProbeUserIgnored
+            | Act::ProbeContextsFile
+            | Act::ProbeExtended
+            | Act::ProbeCommonExtended
+            | Act::ProbeAsync => return Err(unsupported(self.kind(), Role::Scu, act)),
         }
         Ok(Program {
             name: "pynetdicom-scu",
@@ -984,6 +1341,54 @@ impl Peer for Pynetdicom {
                      of type 5 (JSON Web Token) with a positive response requested"
                 ));
             }
+        }
+        // What the handlers of the negotiation items saw proposed, in each association.
+        let once = |name: &str, wanted: Value| -> Option<String> {
+            let seen: Vec<&Value> = named(name);
+            (seen.len() != associations || seen.iter().any(|event| !same_fields(event, &wanted)))
+                .then(|| {
+                    format!(
+                        "the pynetdicom SCP reports the {name:?} events {seen:?}, expected \
+                         {associations} of {wanted}"
+                    )
+                })
+        };
+        match act {
+            Act::ProbeContextsFile => {
+                let mut contexts = vec![json!([uids::VERIFICATION, DEFAULT_PROPOSED])];
+                contexts.extend(file_contexts().map(|(uid, syntaxes, _)| json!([uid, syntaxes])));
+                let seen: Vec<&Value> = named("requested")
+                    .into_iter()
+                    .filter_map(|event| event.get("contexts"))
+                    .collect();
+                if seen != [&json!(contexts)] {
+                    problems.push(format!(
+                        "the pynetdicom SCP saw the contexts {seen:?} proposed, expected {contexts:?}"
+                    ));
+                }
+            }
+            Act::ProbeExtended => problems.extend(once(
+                "extended",
+                json!({"app_info": probe_accepts(act)
+                    .iter()
+                    .filter_map(|a| Some((a.abstract_syntax, a.extended?.proposes)))
+                    .collect::<std::collections::BTreeMap<_, _>>()}),
+            )),
+            Act::ProbeAsync => problems.extend(once(
+                "async_ops",
+                json!({"invoked": ASYNC_PROPOSED.0, "performed": ASYNC_PROPOSED.1}),
+            )),
+            Act::ProbeCommonExtended => problems.extend(once(
+                "common_extended",
+                json!({"items": COMMON_EXTENDED
+                    .iter()
+                    .map(|item| (item.sop_class, json!({
+                        "service_class": item.service_class,
+                        "related": item.related,
+                    })))
+                    .collect::<std::collections::BTreeMap<_, _>>()}),
+            )),
+            _ => {}
         }
         problems
     }
@@ -1092,6 +1497,16 @@ fn missing_lines(who: &str, text: &str, wanted: &[&str]) -> Vec<String> {
         .filter(|line| !text.contains(*line))
         .map(|line| format!("{who} did not log {line:?}"))
         .collect()
+}
+
+/// Whether the object `event` has the fields of the object `wanted`, with the same values (and
+/// perhaps more fields).
+fn same_fields(event: &Value, wanted: &Value) -> bool {
+    wanted.as_object().is_some_and(|wanted| {
+        wanted
+            .iter()
+            .all(|(name, value)| event.get(name) == Some(value))
+    })
 }
 
 /// The JSON objects of `text`, one per line, skipping the lines that are none.
@@ -1582,6 +1997,38 @@ fn probe_args(act: Act, dir: &Path) -> Result<Vec<String>, String> {
                 .map(str::to_owned),
             );
         }
+        Act::ProbeContextsFile => {
+            write("contexts.txt", &contexts_file_text())?;
+            args.extend(["--contexts-file", "contexts.txt"].map(str::to_owned));
+        }
+        Act::ProbeExtended | Act::ProbeCommonExtended => {
+            for accept in probe_accepts(act) {
+                args.extend(["--context".to_owned(), accept.abstract_syntax.to_owned()]);
+            }
+            for accept in probe_accepts(act) {
+                if let Some(extended) = accept.extended {
+                    args.extend([
+                        "--extended".to_owned(),
+                        format!("{}:{}", accept.abstract_syntax, extended.proposes),
+                    ]);
+                }
+            }
+            if act == Act::ProbeCommonExtended {
+                for item in COMMON_EXTENDED {
+                    let mut value = format!("{}:{}", item.sop_class, item.service_class);
+                    if !item.related.is_empty() {
+                        let _ = write!(value, ":{}", item.related.join(","));
+                    }
+                    args.extend(["--common-extended".to_owned(), value]);
+                }
+            }
+        }
+        Act::ProbeAsync => {
+            args.extend([
+                "--async".to_owned(),
+                format!("{}:{}", ASYNC_PROPOSED.0, ASYNC_PROPOSED.1),
+            ]);
+        }
         Act::Echo | Act::Refuse | Act::WrongCalledAe | Act::Abort => {}
     }
     Ok(args)
@@ -1863,6 +2310,9 @@ fn judge_probe(act: Act, peer: PeerKind, finished: &Finished) -> Vec<String> {
         if let Some(problem) = judge_roles_and_identity(act, peer, n, association, &accepts) {
             problems.push(format!("{who}: {problem}"));
         }
+        if let Some(problem) = judge_negotiation_items(act, peer, n, association, &accepts) {
+            problems.push(format!("{who}: {problem}"));
+        }
     }
     for context in &contexts {
         if let Some(problem) = judge_context(peer, context, &accepts) {
@@ -1872,7 +2322,88 @@ fn judge_probe(act: Act, peer: PeerKind, finished: &Finished) -> Vec<String> {
     if act == Act::ProbeStorage {
         problems.extend(judge_storage(&contexts, associations, &accepts));
     }
+    if act == Act::ProbeContextsFile {
+        // The Verification SOP Class first, then the contexts of the file in their order, the
+        // comment and the blank lines skipped.
+        let proposed: Vec<(&str, Vec<&str>)> = contexts
+            .iter()
+            .map(|c| {
+                let syntaxes = c
+                    .get("transfer_syntaxes")
+                    .and_then(Value::as_array)
+                    .map_or(&[][..], Vec::as_slice)
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect();
+                (str_at(c, "abstract_syntax").unwrap_or(""), syntaxes)
+            })
+            .collect();
+        let mut wanted = vec![(uids::VERIFICATION, DEFAULT_PROPOSED.to_vec())];
+        wanted.extend(file_contexts().map(|(uid, syntaxes, _)| (uid, syntaxes)));
+        if proposed != wanted {
+            problems.push(format!(
+                "dcmkit probe proposed the contexts {proposed:?}, expected {wanted:?}"
+            ));
+        }
+    }
     problems
+}
+
+/// What is wrong with the answers to the negotiation items of one association of `act`'s report:
+/// the SOP Class Extended Negotiation the peer answers, and its Asynchronous Operations Window;
+/// both absent where the act does not propose them, or the peer does not answer.
+fn judge_negotiation_items(
+    act: Act,
+    peer: PeerKind,
+    n: usize,
+    association: &Value,
+    accepts: &[Accept],
+) -> Option<String> {
+    let reported = association.get("extended").and_then(Value::as_array);
+    if act == Act::ProbeExtended && n == 0 {
+        let mut reported: Vec<(&str, String)> = reported
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter_map(|e| {
+                Some((
+                    str_at(e, "sop_class")?,
+                    str_at(e, "information")?.to_ascii_lowercase(),
+                ))
+            })
+            .collect();
+        let mut wanted: Vec<(&str, String)> = accepts
+            .iter()
+            .filter_map(|a| Some((a.abstract_syntax, a.extended?.answers?.to_owned())))
+            .collect();
+        wanted.sort_unstable();
+        reported.sort_unstable();
+        if reported != wanted {
+            return Some(format!(
+                "the SOP Class Extended Negotiation is {reported:?}, expected {wanted:?}"
+            ));
+        }
+    } else if act != Act::ProbeExtended && reported.is_some() {
+        return Some(format!(
+            "the report has the extended negotiation {reported:?}, none was proposed"
+        ));
+    }
+    let window = association
+        .get("asynchronous_operations")
+        .map(|w| (w.get("invoked"), w.get("performed")));
+    let answered = window.map(|(invoked, performed)| {
+        (
+            invoked.and_then(Value::as_u64),
+            performed.and_then(Value::as_u64),
+        )
+    });
+    let expected = async_answered(act, peer)
+        .map(|(invoked, performed)| (Some(u64::from(invoked)), Some(u64::from(performed))));
+    if answered != expected {
+        return Some(format!(
+            "the asynchronous operations window is {answered:?}, expected {expected:?}"
+        ));
+    }
+    None
 }
 
 /// What is wrong with the result of one context: the one the peer's configuration gives it.
@@ -2248,6 +2779,27 @@ mod tests {
             "{args:?}"
         );
         assert!(!args.contains(&"--user-identity-response".as_ref()));
+        let flags = |act| {
+            let scp = pynetdicom.scp(act, 1, Path::new(".")).expect("a probe SCP");
+            scp.program
+                .command
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let extended = flags(Act::ProbeExtended);
+        assert_eq!(
+            extended
+                .iter()
+                .filter(|a| *a == "--extended-answer")
+                .count(),
+            1,
+            "{extended:?}"
+        );
+        assert!(extended.contains(&format!("{}=0102", uids::CT_IMAGE_STORAGE)));
+        assert!(flags(Act::ProbeAsync).contains(&"--async-ops".to_owned()));
+        assert!(flags(Act::ProbeCommonExtended).contains(&"--common-extended".to_owned()));
+        assert!(!flags(Act::ProbeStorage).contains(&"--async-ops".to_owned()));
         assert!(pynetdicom.scu(Act::Refuse, 1, "X").is_err());
         let scu = pynetdicom.scu(Act::Abort, 104, "DCMKIT").expect("an SCU");
         let args: Vec<_> = scu.command.get_args().collect();
@@ -2509,6 +3061,12 @@ mod tests {
                     vec![uids::JPEG_BASELINE8_BIT],
                 ));
             }
+            Act::ProbeContextsFile => {
+                proposed.push((uids::VERIFICATION.to_owned(), default.to_vec()));
+                for (uid, syntaxes, _) in super::file_contexts() {
+                    proposed.push((uid.to_owned(), syntaxes));
+                }
+            }
             _ => {
                 proposed.push((uids::VERIFICATION.to_owned(), default.to_vec()));
                 for accept in &accepts {
@@ -2567,6 +3125,15 @@ mod tests {
                         .collect::<Vec<_>>()
                 );
             }
+            if batch == 0 && act == Act::ProbeExtended {
+                association["extended"] = json!([
+                    {"sop_class": uids::CT_IMAGE_STORAGE, "information": "0102"}
+                ]);
+            }
+            if let Some((invoked, performed)) = super::async_answered(act, peer) {
+                association["asynchronous_operations"] =
+                    json!({"invoked": invoked, "performed": performed});
+            }
             if let Some(answered) = super::user_identity_answered(act, peer) {
                 association["user_identity"] = json!({"server_response": answered});
             }
@@ -2588,6 +3155,10 @@ mod tests {
                 Act::ProbeRoles,
                 Act::ProbeUserIdentity,
                 Act::ProbeUserIgnored,
+                Act::ProbeContextsFile,
+                Act::ProbeExtended,
+                Act::ProbeCommonExtended,
+                Act::ProbeAsync,
             ] {
                 let report = probe_report(act, peer);
                 assert_eq!(judged(act, peer, &report), Vec::<String>::new(), "{act:?}");
@@ -2650,6 +3221,86 @@ mod tests {
         report["associations"][0]["roles"][1]["scu"] = true.into();
         assert_eq!(judged(Act::ProbeRoles, PeerKind::Dcmtk, &report).len(), 1);
 
+        // The negotiation items: what the peer answers, and nothing it does not.
+        let extended = probe_report(Act::ProbeExtended, PeerKind::Dcmtk);
+        let mut report = extended.clone();
+        report["associations"][0]["extended"][0]["information"] = "0001".into();
+        assert_eq!(
+            judged(Act::ProbeExtended, PeerKind::Dcmtk, &report).len(),
+            1
+        );
+        let mut report = extended.clone();
+        report["associations"][0]["extended"][0]["information"] = "0102".to_uppercase().into();
+        assert!(judged(Act::ProbeExtended, PeerKind::Dcmtk, &report).is_empty());
+        let mut report = extended.clone();
+        report["associations"][0]["extended"]
+            .as_array_mut()
+            .expect("extended")
+            .push(serde_json::json!({"sop_class": uids::MR_IMAGE_STORAGE, "information": "aabb"}));
+        assert_eq!(
+            judged(Act::ProbeExtended, PeerKind::Dcmtk, &report).len(),
+            1
+        );
+        let mut report = extended;
+        report["associations"][0]
+            .as_object_mut()
+            .expect("an association")
+            .remove("extended");
+        assert_eq!(
+            judged(Act::ProbeExtended, PeerKind::Dcmtk, &report).len(),
+            1
+        );
+        // An act that proposes none has none in its report.
+        let mut report = probe_report(Act::ProbeCommonExtended, PeerKind::Dcmtk);
+        report["associations"][0]["extended"] = serde_json::json!([]);
+        assert_eq!(
+            judged(Act::ProbeCommonExtended, PeerKind::Dcmtk, &report).len(),
+            1
+        );
+        // pynetdicom's window of 1 and 1, and DCMTK's none.
+        let window = probe_report(Act::ProbeAsync, PeerKind::Pynetdicom);
+        assert_eq!(
+            window["associations"][0]["asynchronous_operations"]["invoked"],
+            1
+        );
+        assert_eq!(
+            judged(Act::ProbeAsync, PeerKind::Dcmtk, &window).len(),
+            2,
+            "a window DCMTK does not answer (and its implementation)"
+        );
+        let mut report = window.clone();
+        report["associations"][0]["asynchronous_operations"]["performed"] = 2.into();
+        assert_eq!(
+            judged(Act::ProbeAsync, PeerKind::Pynetdicom, &report).len(),
+            1
+        );
+        let mut report = window;
+        report["associations"][0]
+            .as_object_mut()
+            .expect("an association")
+            .remove("asynchronous_operations");
+        assert_eq!(
+            judged(Act::ProbeAsync, PeerKind::Pynetdicom, &report).len(),
+            1
+        );
+
+        // The contexts of the file, in their order, none lost to the comment or blank lines.
+        let file = probe_report(Act::ProbeContextsFile, PeerKind::Dcmtk);
+        assert_eq!(
+            file["associations"][0]["contexts"].as_array().map(Vec::len),
+            Some(5)
+        );
+        let mut report = file.clone();
+        report["associations"][0]["contexts"]
+            .as_array_mut()
+            .expect("contexts")
+            .swap(1, 2);
+        assert!(!judged(Act::ProbeContextsFile, PeerKind::Dcmtk, &report).is_empty());
+        let mut report = file;
+        report["associations"][0]["contexts"][2]["transfer_syntaxes"] =
+            serde_json::json!([uids::IMPLICIT_VR_LITTLE_ENDIAN]);
+        assert!(!judged(Act::ProbeContextsFile, PeerKind::Dcmtk, &report).is_empty());
+
         // User identity: pynetdicom's positive response, and nobody else's.
         let identity = probe_report(Act::ProbeUserIdentity, PeerKind::Pynetdicom);
         assert_eq!(
@@ -2698,6 +3349,83 @@ mod tests {
                 .judge_probe_scp(Act::ProbeUserIgnored, 1, &roles)
                 .len(),
             3
+        );
+
+        // The contexts of a file, and the extended negotiation of a request and its answer.
+        let context = |id: u32, syntax: &str, syntaxes: &[&str]| {
+            let mut text = format!(
+                "I:   Context ID:        {id} (Proposed)\nI:     Abstract Syntax: {syntax}\n\
+                 I:     Proposed SCP/SCU Role: Default\nI:     Proposed Transfer Syntax(es):\n"
+            );
+            for syntax in syntaxes {
+                text.push_str(&format!("I:       {syntax}\n"));
+            }
+            text
+        };
+        let (implicit, explicit) = ("=LittleEndianImplicit", "=LittleEndianExplicit");
+        let both = [implicit, explicit];
+        let mut dump = String::from(
+            "I: Association Received\nI: Association Received\nI: BEGIN A-ASSOCIATE-RQ\n\
+             I: Presentation Contexts:\n",
+        );
+        dump += &context(1, "=VerificationSOPClass", &both);
+        dump += &context(3, "=CTImageStorage", &both);
+        dump += &context(5, "=MRImageStorage", &[explicit]);
+        dump += &context(7, "1.2.3.4.5", &both);
+        dump += &context(9, "=CTImageStorage", &["=JPEGBaseline"]);
+        let file = stderr(&format!(
+            "{dump}I: Requested Extended Negotiation: none\nI: END A-ASSOCIATE-RQ\n\
+             I: Association Release\n"
+        ));
+        // The counts of associations are not what is looked at here.
+        let about = |act, log: &Logs, what: &str| -> usize {
+            dcmtk
+                .judge_probe_scp(act, 1, log)
+                .iter()
+                .filter(|problem| problem.contains(what))
+                .count()
+        };
+        assert_eq!(about(Act::ProbeContextsFile, &file, "saw the contexts"), 0);
+        let swapped = stderr(&file.stderr.replace("1.2.3.4.5", "1.2.3.4.6").replace(
+            "I:     Abstract Syntax: =MRImageStorage",
+            "I:     Abstract Syntax: =CTImageStorage",
+        ));
+        assert_eq!(
+            about(Act::ProbeContextsFile, &swapped, "saw the contexts"),
+            1
+        );
+        assert_eq!(about(Act::ProbeRoles, &file, "saw the contexts"), 0);
+        let acknowledged = |extended: &str| {
+            stderr(&format!(
+                "I: Association Received\nI: Association Received\nI: BEGIN A-ASSOCIATE-RQ\n\
+                 I: Requested Extended Negotiation:\nI:   =CTImageStorage \
+                 (1.2.840.10008.5.1.4.1.1.2)\nI:     [0x00, 0x01]\nI:   =MRImageStorage \
+                 (1.2.840.10008.5.1.4.1.1.4)\nI:     [0xaa, 0xbb]\n\
+                 I: Accepted Extended Negotiation:  none\nI: END A-ASSOCIATE-RQ\n\
+                 I: Association Acknowledged (Max Send PDV: 131060)\n\
+                 I: Requested Extended Negotiation:\nI:   =CTImageStorage \
+                 (1.2.840.10008.5.1.4.1.1.2)\nI:     [0x00, 0x01]\n\
+                 I: Accepted Extended Negotiation:{extended}\nI: Requested User Identity \
+                 Negotiation: none\nI: Association Release\n"
+            ))
+        };
+        let answered = acknowledged(&format!(
+            "\nI:   =CTImageStorage ({})\nI:     [0x01, 0x02]",
+            uids::CT_IMAGE_STORAGE
+        ));
+        assert_eq!(
+            about(Act::ProbeExtended, &answered, "Extended Negotiation"),
+            0
+        );
+        let unanswered = acknowledged("  none");
+        assert_eq!(
+            about(Act::ProbeExtended, &unanswered, "Extended Negotiation"),
+            1
+        );
+        let unproposed = stderr(&answered.stderr.replace("[0xaa, 0xbb]", "[0xaa, 0xbc]"));
+        assert_eq!(
+            about(Act::ProbeExtended, &unproposed, "Extended Negotiation"),
+            1
         );
 
         let pynetdicom = Pynetdicom {
@@ -2752,6 +3480,102 @@ mod tests {
                 .len(),
             2
         );
+
+        // The handlers of the negotiation items.
+        let (ct, mr) = (uids::CT_IMAGE_STORAGE, uids::MR_IMAGE_STORAGE);
+        let extended =
+            format!(r#"{{"event": "extended", "app_info": {{"{ct}": "0001", "{mr}": "aabb"}}}}"#);
+        let log = events(&[requested, &extended, accepted, released]);
+        assert!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeExtended, 1, &log)
+                .is_empty()
+        );
+        let wrong = events(&[
+            requested,
+            &extended.replace("aabb", "aabc"),
+            accepted,
+            released,
+        ]);
+        assert_eq!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeExtended, 1, &wrong)
+                .len(),
+            1
+        );
+        let none = events(&[requested, accepted, released]);
+        for act in [
+            Act::ProbeExtended,
+            Act::ProbeAsync,
+            Act::ProbeCommonExtended,
+        ] {
+            assert_eq!(
+                pynetdicom.judge_probe_scp(act, 1, &none).len(),
+                1,
+                "{act:?}"
+            );
+        }
+        let window = r#"{"event": "async_ops", "invoked": 4, "performed": 2}"#;
+        let log = events(&[requested, window, accepted, released]);
+        assert!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeAsync, 1, &log)
+                .is_empty()
+        );
+        let log = events(&[requested, &window.replace("4", "5"), accepted, released]);
+        assert_eq!(
+            pynetdicom.judge_probe_scp(Act::ProbeAsync, 1, &log).len(),
+            1
+        );
+        let common = format!(
+            r#"{{"event": "common_extended", "items": {{"{ct}": {{"service_class": "{}", "related": ["{mr}", "{}"]}}, "{mr}": {{"service_class": "{}", "related": []}}}}}}"#,
+            uids::STORAGE,
+            uids::ULTRASOUND_IMAGE_STORAGE,
+            uids::STORAGE,
+        );
+        let log = events(&[requested, &common, accepted, released]);
+        assert!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeCommonExtended, 1, &log)
+                .is_empty()
+        );
+        let log = events(&[requested, &common.replace(mr, ct), accepted, released]);
+        assert_eq!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeCommonExtended, 1, &log)
+                .len(),
+            1
+        );
+
+        // The contexts of the file, as the request event lists them.
+        let listed = |contexts: &str| {
+            events(&[
+                &format!(r#"{{"event": "requested", "contexts": {contexts}}}"#),
+                accepted,
+                released,
+            ])
+        };
+        let (implicit, explicit) = (
+            uids::IMPLICIT_VR_LITTLE_ENDIAN,
+            uids::EXPLICIT_VR_LITTLE_ENDIAN,
+        );
+        let contexts = format!(
+            r#"[["{}", ["{implicit}", "{explicit}"]], ["{ct}", ["{implicit}", "{explicit}"]], ["{mr}", ["{explicit}"]], ["1.2.3.4.5", ["{implicit}", "{explicit}"]], ["{ct}", ["{}"]]]"#,
+            uids::VERIFICATION,
+            uids::JPEG_BASELINE8_BIT
+        );
+        assert!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeContextsFile, 1, &listed(&contexts))
+                .is_empty()
+        );
+        let fewer = contexts.replace(r#", ["1.2.3.4.5", ["#, r#", ["1.2.3.4.6", ["#);
+        assert_eq!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeContextsFile, 1, &listed(&fewer))
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -2778,6 +3602,17 @@ mod tests {
         assert!(!text.contains("Role4"), "{text}");
         let storage = dcmtk_config(&probe_accepts(Act::ProbeStorage)).expect("a configuration");
         assert!(!storage.contains("SCPSCURoleSelection"), "{storage}");
+        assert!(!storage.contains("ExtendedNegotiation"), "{storage}");
+        // The information answered, for the SOP Class that has some, in the profile too.
+        let extended = dcmtk_config(&probe_accepts(Act::ProbeExtended)).expect("a configuration");
+        for wanted in [
+            "[[ExtendedNegotiation]]\n[Extended]\n".to_owned(),
+            format!("ExtendedNegotiation1 = {}\\0102\n", uids::CT_IMAGE_STORAGE),
+            "ExtendedNegotiation = Extended\n".to_owned(),
+        ] {
+            assert!(extended.contains(&wanted), "{wanted:?} in {extended}");
+        }
+        assert!(!extended.contains("ExtendedNegotiation2"), "{extended}");
         let none = [super::Accept::role(
             uids::CT_IMAGE_STORAGE,
             "both",
@@ -2804,6 +3639,40 @@ mod tests {
         assert!(args(Act::ProbeUserIgnored).contains(&"--passcode-file".to_owned()));
         assert!(dir.join("identity.jwt").is_file() && dir.join("passcode.txt").is_file());
         assert!(args(Act::Echo).is_empty());
+        let extended = args(Act::ProbeExtended);
+        assert_eq!(extended.iter().filter(|a| *a == "--context").count(), 2);
+        assert!(extended.contains(&format!("{}:0001", uids::CT_IMAGE_STORAGE)));
+        assert!(extended.contains(&format!("{}:aabb", uids::MR_IMAGE_STORAGE)));
+        assert!(!extended.contains(&"--common-extended".to_owned()));
+        let common = args(Act::ProbeCommonExtended);
+        assert!(common.contains(&format!(
+            "{}:{}:{},{}",
+            uids::CT_IMAGE_STORAGE,
+            uids::STORAGE,
+            uids::MR_IMAGE_STORAGE,
+            uids::ULTRASOUND_IMAGE_STORAGE
+        )));
+        assert!(common.contains(&format!("{}:{}", uids::MR_IMAGE_STORAGE, uids::STORAGE)));
+        assert_eq!(args(Act::ProbeAsync), ["--async", "4:2"]);
+        // The file: a comment, a blank line and an indented comment skipped, four contexts.
+        assert_eq!(
+            args(Act::ProbeContextsFile),
+            ["--contexts-file", "contexts.txt"]
+        );
+        let file = std::fs::read_to_string(dir.join("contexts.txt")).expect("the file");
+        assert_eq!(
+            file.lines().filter(|l| l.trim().starts_with('#')).count(),
+            2
+        );
+        assert_eq!(file.lines().filter(|l| l.trim().is_empty()).count(), 2);
+        assert_eq!(
+            file.lines()
+                .filter(|l| !l.trim().is_empty() && !l.trim().starts_with('#'))
+                .count(),
+            4,
+            "{file}"
+        );
+        assert!(file.contains(":JPEGBaseline8Bit"), "{file}");
         let _ = std::fs::remove_dir_all(&dir);
 
         // What the role of each SOP Class comes to, proposed and granted.
