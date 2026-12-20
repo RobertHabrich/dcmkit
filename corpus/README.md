@@ -549,10 +549,24 @@ in the `harness` profile, as `test` does.
     request for a positive response (`--jwt-file --positive-response`, PS3.7 Annex D.3.3.7),
     which pynetdicom answers; `probe-user-ignored`, a user name and passcode with the same
     request, which no peer here answers (DCMTK's `dcmrecv`, pynetdicom without a handler: the
-    association is accepted, `server_response` is `false`). DCMTK's SCPs read an association
-    configuration file the harness writes (`storescp --config-file`: the contexts, transfer
-    syntaxes and role selection it accepts); pynetdicom's takes them as `net_peer.py scp
-    --context` arguments.
+    association is accepted, `server_response` is `false`); `probe-contexts-file`,
+    `--contexts-file` with a file of a comment, a blank line, an indented comment and four
+    contexts (one by UID, one with a transfer syntax by UID, one for a SOP Class the peer does not
+    know, one with a transfer syntax by keyword), of which the peer accepts two, so that the
+    report is asserted to hold the Verification SOP Class and then the file's contexts in order,
+    each with its result; `probe-extended`, `--extended` for two SOP Classes (PS3.7 Annex
+    D.3.3.5), which the peer answers for one, with other information than proposed: the report's
+    `extended` is that one answer, and the peer saw both items; `probe-common-extended`,
+    `--common-extended` for two SOP Classes, one with two related general SOP Classes (PS3.7 Annex
+    D.3.3.6), of which the report holds no answer, so that it is asserted only to complete, and
+    pynetdicom's `EVT_SOP_COMMON` handler to see the items proposed; `probe-async`, `--async 4:2`
+    (PS3.7 Annex D.3.3.3), which pynetdicom answers with a window of 1 and 1 (its own, whatever
+    its handler returns: the report's `asynchronous_operations`) and DCMTK does not answer at all
+    (the key is absent). DCMTK's SCPs read an association configuration file the harness writes
+    (`storescp --config-file`: the contexts, transfer syntaxes, role selection and extended
+    negotiation answers it accepts, the `[[ExtendedNegotiation]]` section of DCMTK's
+    `asconfig.txt`); pynetdicom's takes them as `net_peer.py scp --context`,
+    `--extended-answer UID=HEX`, `--async-ops` and `--common-extended` arguments.
 
   What a peer cannot do is no case, and every run lists it: no DCMTK SCP aborts a C-ECHO
   (`storescp` aborts only around a C-STORE), and none answers a user identity (`storescp` and
@@ -561,14 +575,24 @@ in the `harness` profile, as `test` does.
   role that the SCP grants no role of, DCMTK accepts the context with both roles refused
   (`scu` and `scp` `false`), pynetdicom rejects the context (`user-rejection`) and gives no
   role.
+
+  DCMTK's `+v` dump of the association request shows the contexts and the SOP Class Extended
+  Negotiation items proposed, and the answers; it shows neither the Asynchronous Operations
+  Window nor the SOP Class Common Extended Negotiation items, which it ignores (nothing of
+  either in its dump, also with `--debug`). So `dcmtk-scp-probe-async` and
+  `dcmtk-scp-probe-common-extended` assert only what `dcmkit probe` reports (completed, the
+  window absent) and that DCMTK accepted and released the association, not that it saw the items.
 - **What is judged:** both sides. For a probe, `dcmkit probe`'s exit status (0) and report
   against what the peer is configured to accept (every association accepted, with the peer's
   Maximum Length of 32768 and its implementation; each context with the result the
   configuration gives it, the transfer syntax chosen one proposed and accepted; 128 contexts
   to each association but the last; the C-ECHO answered; the roles and the server response as
   above), and the peer's own log or events against what the probe proposed: the number of
-  associations, the roles proposed (DCMTK's `+v` dump, pynetdicom's `requested` event) and the
-  user identity (the `dcmrecv` dump, pynetdicom's `user_identity` event).
+  associations, the roles proposed (DCMTK's `+v` dump, pynetdicom's `requested` event), the user
+  identity (the `dcmrecv` dump, pynetdicom's `user_identity` event), the contexts proposed (the
+  dump, the `requested` event), the SOP Class Extended Negotiation (the dump of the request and
+  of the acceptance, the `extended` event), the Asynchronous Operations Window (`async_ops`) and
+  the SOP Class Common Extended Negotiation (`common_extended`).
   For `dcmkit echo`: its exit status (0, 3 rejected, 4 aborted) and its
   `--format json` object (`result`, the accepted context and `status`, `rejection`, `abort`);
   the events `dcmkit listen --format json` prints (`opened`, `echo`, `ended` with `peer_released`
