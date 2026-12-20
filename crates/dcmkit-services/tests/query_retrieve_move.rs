@@ -870,7 +870,7 @@ async fn an_scu_that_drops_the_association_stops_the_sub_operations() {
 // --- The SCP's handler, and what it is given ---
 
 /// A handler that keeps the request it is given, names `instances`, and counts the
-/// sub-operations it is told of.
+/// sub-operations it is told of, keeping the transfer syntax each was sent in.
 #[derive(Default)]
 struct Watch {
     query: Mutex<Option<Query>>,
@@ -879,6 +879,7 @@ struct Watch {
     instances: Vec<Instance>,
     told: AtomicUsize,
     stored: AtomicUsize,
+    sent_in: Mutex<Vec<Option<Uid>>>,
 }
 
 impl RetrieveHandler for Watch {
@@ -891,6 +892,10 @@ impl RetrieveHandler for Watch {
 
     async fn sub_operation(&self, _: &RetrieveRequest, outcome: &Outcome) {
         self.told.fetch_add(1, Ordering::SeqCst);
+        self.sent_in
+            .lock()
+            .expect("not poisoned")
+            .push(outcome.transfer_syntax);
         if outcome.is_stored() {
             self.stored.fetch_add(1, Ordering::SeqCst);
         }
@@ -947,6 +952,11 @@ async fn the_handler_sees_only_the_unique_keys_and_hears_of_each_sub_operation()
     );
     assert_eq!(watch.told.load(Ordering::SeqCst), 3);
     assert_eq!(watch.stored.load(Ordering::SeqCst), 2);
+    // Each sent as stored, the one refused too.
+    assert_eq!(
+        *watch.sent_in.lock().expect("not poisoned"),
+        [Some(explicit()); 3]
+    );
     archive.stop().await;
     workstation.stop().await;
 }

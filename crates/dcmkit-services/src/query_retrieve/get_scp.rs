@@ -2,12 +2,17 @@
 //! instances its handler names back to the peer by C-STORE sub-operations on the same
 //! association.
 
+use std::io;
+
 use dcmkit_core::Uid;
 use dcmkit_dictionary::uids;
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_net::association::AssociationError;
 use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, Priority};
+use dcmkit_parser::{ReadOptions, WriteOptions, read_file_with, transcode_dataset};
+use tokio::io::AsyncReadExt;
 
+use super::identifier::part10_prefix;
 use super::retrieve::Tally;
 use super::retrieve_scp::{
     read, respond_failure, respond_final, respond_pending, respond_stopped, sendable, until_stopped,
@@ -18,7 +23,59 @@ use super::{
 };
 use crate::scp::{Operation, OperationError, Service, SopClass, can_invoke};
 use crate::standard_uid;
-use crate::storage::{Instance, NotSent, Outcome, StoreError, registry_storage_sop_classes};
+use crate::storage::{
+    ConvertError, Instance, InstanceData, NotSent, Outcome, StoreError,
+    registry_storage_sop_classes,
+};
+
+/// Whether a C-GET SCP ([`Get`]) converts an instance into another transfer syntax for the peer,
+/// where no presentation context was accepted for its SOP Class in the transfer syntax it is
+/// stored in.
+///
+/// The SCP accepts each presentation context the peer proposes with one transfer syntax, at
+/// negotiation, before it knows the instances a C-GET will select (PS3.4 §C.5.3); an instance
+/// without a context accepted for its SOP Class in a transfer syntax it can be sent in fails, and
+/// no C-STORE is attempted for it (PS3.4 §C.4.3.3.1). A peer that proposes one context for each
+/// Storage SOP Class, with both Explicit and Implicit VR Little Endian, has Explicit VR Little
+/// Endian accepted, and would receive none of the instances stored in Implicit VR Little Endian if
+/// they were sent as stored only.
+///
+/// Whatever this says, an instance goes on a context in the transfer syntax it is stored in where
+/// one was accepted, byte for byte as it is stored.
+///
+/// ```
+/// use dcmkit_services::query_retrieve::{Conversion, Get, Records};
+///
+/// let service = Get::new(Records::new([]));
+/// assert_eq!(service.conversion(), Conversion::UncompressedLittleEndian);
+/// let strict = service.with_conversion(Conversion::AsStored);
+/// assert_eq!(strict.conversion(), Conversion::AsStored);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Conversion {
+    /// Between Explicit VR Little Endian and Implicit VR Little Endian, both ways: an instance
+    /// stored in one of them, without a context accepted in it, goes on a context accepted for
+    /// its SOP Class in the other, its data set encoded anew for it (PS3.5 §7.1, Annex A.1, A.2),
+    /// as [`transcode_dataset`] encodes it. The values do not change; the VRs of a data set stored
+    /// in Implicit VR Little Endian are those of the dictionary, UN for a private or unknown
+    /// element, and a data-set Group Length is recomputed. Every element is kept, those a stored
+    /// data set shall not hold too ([`WriteOptions::pass_through`]). An instance stored in any
+    /// other transfer syntax is sent as stored, or not at all. The default.
+    ///
+    /// The data set converted is read whole into memory, decoded, and encoded again there: an
+    /// instance claims about twice its size while it is converted and sent, on top of what is
+    /// read as it is sent for the others. No limit bounds it, as the instances are the SCP's
+    /// own; one for which the memory to read it cannot be allocated fails with
+    /// [`StoreError::Open`], an error of kind [`io::ErrorKind::OutOfMemory`]. A data set that does
+    /// not decode in the transfer syntax it is stored in, or does not encode in the other, fails,
+    /// with [`StoreError::Convert`]. Either way no C-STORE is attempted for it.
+    #[default]
+    UncompressedLittleEndian,
+    /// None: each instance is sent as it is stored, byte for byte, on a context accepted in its
+    /// transfer syntax, or fails with [`StoreError::NotAccepted`].
+    AsStored,
+}
 
 /// The Query/Retrieve GET SOP Classes as SCP: the [`Service`] of an [`Scp`](crate::scp::Scp)
 /// that answers C-GETs of the Patient Root and Study Root Query/Retrieve Information Models
@@ -48,18 +105,26 @@ use crate::storage::{Instance, NotSent, Outcome, StoreError, registry_storage_so
 ///
 /// # Sub-operations
 ///
-/// Each instance is sent as it is stored, never converted into another transfer syntax, on the
-/// first context accepted for its SOP Class in exactly its transfer syntax on which the peer has
-/// the SCP role. An instance without one fails, and no C-STORE is attempted for it (PS3.4
-/// §C.4.3.3.1). The C-STOREs have the C-GET's Priority (PS3.4 §C.4.3.1.2), and no Move
-/// Originator.
+/// Each instance is sent as it is stored, byte for byte, on the first context accepted for its
+/// SOP Class in exactly its transfer syntax on which the peer has the SCP role. Where there is
+/// none, an instance stored in Explicit VR Little Endian or Implicit VR Little Endian is converted
+/// into the other, and sent on the first such context accepted in that one, as
+/// [`with_conversion`](Self::with_conversion) allows by default
+/// ([`Conversion::UncompressedLittleEndian`]). An instance without a context it can go on fails,
+/// and no C-STORE is attempted for it (PS3.4 §C.4.3.3.1), and so does one whose data set could
+/// not be converted ([`StoreError::Convert`]). The [`Outcome`] given to the handler's
+/// [`sub_operation`](RetrieveHandler::sub_operation) says the transfer syntax the data set was
+/// sent in ([`Outcome::transfer_syntax`]). The C-STOREs have the C-GET's Priority (PS3.4
+/// §C.4.3.1.2), and no Move Originator.
 ///
 /// The peer's contexts decide which instances can go: the SCP accepts each with one transfer
-/// syntax, Explicit VR Little Endian first where it is proposed. A peer that proposes one context
-/// for a SOP Class, in Explicit and Implicit VR Little Endian, receives none of its instances
-/// stored in Implicit VR Little Endian, nor compressed ones, unless it proposes contexts for those
-/// transfer syntaxes too, as [`GetContexts`](super::GetContexts) does for Implicit VR Little
-/// Endian.
+/// syntax, Explicit VR Little Endian first where it is proposed (PS3.4 §C.5.3). A peer that
+/// proposes one context for a SOP Class, in Explicit and Implicit VR Little Endian, receives its
+/// instances stored in Implicit VR Little Endian converted into Explicit VR Little Endian, unless
+/// it proposes a context in Implicit VR Little Endian alone too, as
+/// [`GetContexts`](super::GetContexts) does, on which they go as stored. With
+/// [`Conversion::AsStored`] it receives none of them. It receives compressed instances only where
+/// it proposes contexts for their transfer syntaxes.
 ///
 /// For each request:
 ///
@@ -129,12 +194,15 @@ pub struct Get<H> {
     transfer_syntaxes: Vec<Uid>,
     storage_sop_classes: Vec<Uid>,
     max_identifier_len: usize,
+    conversion: Conversion,
 }
 
 impl<H: RetrieveHandler> Get<H> {
     /// The service, asking `handler` for the instances, for both GET SOP Classes in Explicit VR
     /// Little Endian, then Implicit VR Little Endian, sending instances of every Storage SOP Class
-    /// of the registry, with Identifiers of at most [`DEFAULT_MAX_IDENTIFIER_LEN`] bytes.
+    /// of the registry, converted between Explicit and Implicit VR Little Endian where they must
+    /// be ([`Conversion::UncompressedLittleEndian`]), with Identifiers of at most
+    /// [`DEFAULT_MAX_IDENTIFIER_LEN`] bytes.
     #[must_use]
     pub fn new(handler: H) -> Self {
         Self {
@@ -145,6 +213,7 @@ impl<H: RetrieveHandler> Get<H> {
             ],
             storage_sop_classes: registry_storage_sop_classes(),
             max_identifier_len: DEFAULT_MAX_IDENTIFIER_LEN,
+            conversion: Conversion::UncompressedLittleEndian,
         }
     }
 }
@@ -207,6 +276,23 @@ impl<H> Get<H> {
     pub const fn with_max_identifier_len(mut self, len: usize) -> Self {
         self.max_identifier_len = len;
         self
+    }
+
+    /// This service, converting an instance into another transfer syntax where no context was
+    /// accepted in its own as `conversion` says, in place of
+    /// [`Conversion::UncompressedLittleEndian`]: [`Conversion::AsStored`] sends each instance as
+    /// stored, or not at all.
+    #[must_use]
+    pub const fn with_conversion(mut self, conversion: Conversion) -> Self {
+        self.conversion = conversion;
+        self
+    }
+
+    /// Whether it converts an instance into another transfer syntax where no context was accepted
+    /// in its own.
+    #[must_use]
+    pub const fn conversion(&self) -> Conversion {
+        self.conversion
     }
 
     /// The handler that names the instances.
@@ -295,11 +381,13 @@ impl<H: RetrieveHandler> Service for Get<H> {
                 stopping = true;
                 break;
             }
-            let (result, lost) = store(operation, &instance, priority).await;
+            let (result, lost, transfer_syntax) =
+                store(operation, &instance, priority, self.conversion).await;
             let outcome = Outcome {
                 index,
                 instance,
                 result,
+                transfer_syntax,
             };
             tally.record(&outcome);
             self.handler.sub_operation(&retrieve, &outcome).await;
@@ -338,34 +426,34 @@ async fn cancel_has_come(operation: &mut Operation<'_>) -> bool {
 
 /// Sends `instance` by C-STORE, with `priority`, on the first context of the association of
 /// `operation` for its SOP Class in exactly its transfer syntax on which this side, the
-/// acceptor, is SCU: the peer's response, or why there is none; and whether the association is
-/// over.
+/// acceptor, is SCU; else, as `conversion` allows, converted on the first such context in the
+/// other uncompressed Little Endian transfer syntax: the peer's response, or why there is none;
+/// whether the association is over; and the transfer syntax of the context the request went on,
+/// if it was sent.
 async fn store(
     operation: &mut Operation<'_>,
     instance: &Instance,
     priority: Priority,
-) -> (Result<CStoreRsp, NotSent>, bool) {
-    let context_id = operation
-        .contexts()
-        .iter()
-        .find(|context| {
-            can_invoke(context, false)
-                && context.abstract_syntax == instance.sop_class()
-                && context.transfer_syntax == instance.transfer_syntax()
-        })
-        .map(|context| context.id);
-    let Some(context_id) = context_id else {
+    conversion: Conversion,
+) -> (Result<CStoreRsp, NotSent>, bool, Option<Uid>) {
+    let not_sent = |error| (Err(NotSent::Store(error)), false, None);
+    let Some(target) = target(operation, instance, conversion) else {
         // The peer did not offer an appropriate presentation context: a Failure, and no C-STORE
         // is attempted (PS3.4 §C.4.3.3.1).
-        let error = StoreError::NotAccepted {
+        return not_sent(StoreError::NotAccepted {
             sop_class: instance.sop_class(),
             transfer_syntax: instance.transfer_syntax(),
-        };
-        return (Err(NotSent::Store(error)), false);
+        });
     };
-    let data = match instance.data().await {
-        Ok(data) => data,
-        Err(error) => return (Err(NotSent::Store(StoreError::Open(error))), false),
+    let body = match target.convert {
+        None => match instance.data().await {
+            Ok(data) => Body::Stored(data),
+            Err(error) => return not_sent(StoreError::Open(error)),
+        },
+        Some((from, to)) => match convert(instance, from, to, target.transfer_syntax).await {
+            Ok(data) => Body::Converted(data),
+            Err(error) => return not_sent(error),
+        },
     };
     let message_id = operation.next_message_id();
     let request = CStoreRq::new(
@@ -373,12 +461,24 @@ async fn store(
         instance.sop_class(),
         instance.sop_instance(),
         priority,
-    );
-    let error = match operation
-        .request(context_id, &request.into(), Some(data))
-        .await
-    {
-        Ok(Command::CStoreRsp(response)) => return (Ok(response), false),
+    )
+    .into();
+    let sent = match body {
+        Body::Stored(data) => {
+            operation
+                .request(target.context_id, &request, Some(data))
+                .await
+        }
+        Body::Converted(data) => {
+            operation
+                .request(target.context_id, &request, Some(data.as_slice()))
+                .await
+        }
+    };
+    let error = match sent {
+        Ok(Command::CStoreRsp(response)) => {
+            return (Ok(response), false, Some(target.transfer_syntax));
+        }
         // Not possible: `request` gives the response to the request only.
         Ok(other) => StoreError::Unexpected(other.command_field()),
         Err(OperationError::Association(error)) => StoreError::Association(error),
@@ -394,5 +494,115 @@ async fn store(
         Err(_) => StoreError::Association(AssociationError::Ended),
     };
     let lost = error.ends_association();
-    (Err(NotSent::Store(error)), lost)
+    (
+        Err(NotSent::Store(error)),
+        lost,
+        Some(target.transfer_syntax),
+    )
+}
+
+/// The data set of a C-STORE request: as stored, read as it is sent, or converted, whole.
+enum Body {
+    Stored(InstanceData),
+    Converted(Vec<u8>),
+}
+
+/// The presentation context an instance goes on, and whether its data set is converted for it.
+struct Target {
+    /// The context's ID.
+    context_id: u8,
+    /// Its transfer syntax: the one the data set is sent in.
+    transfer_syntax: Uid,
+    /// The transfer syntaxes to convert the data set from and to, if it is converted.
+    convert: Option<(TransferSyntax, TransferSyntax)>,
+}
+
+/// The context of the association of `operation` that `instance` goes on: the first accepted for
+/// its SOP Class in exactly its transfer syntax on which this side, the acceptor, is SCU, else, as
+/// `conversion` allows, the first such context in the other uncompressed Little Endian transfer
+/// syntax. A context in the stored transfer syntax always wins, wherever it is in the list.
+fn target(
+    operation: &Operation<'_>,
+    instance: &Instance,
+    conversion: Conversion,
+) -> Option<Target> {
+    let context_in = |transfer_syntax: Uid| {
+        operation
+            .contexts()
+            .iter()
+            .find(|context| {
+                can_invoke(context, false)
+                    && context.abstract_syntax == instance.sop_class()
+                    && context.transfer_syntax == transfer_syntax
+            })
+            .map(|context| context.id)
+    };
+    if let Some(context_id) = context_in(instance.transfer_syntax()) {
+        return Some(Target {
+            context_id,
+            transfer_syntax: instance.transfer_syntax(),
+            convert: None,
+        });
+    }
+    let from = TransferSyntax::from_uid(instance.transfer_syntax().as_str())?;
+    let to = match (conversion, from) {
+        (Conversion::UncompressedLittleEndian, TransferSyntax::ExplicitVrLittleEndian) => {
+            TransferSyntax::ImplicitVrLittleEndian
+        }
+        (Conversion::UncompressedLittleEndian, TransferSyntax::ImplicitVrLittleEndian) => {
+            TransferSyntax::ExplicitVrLittleEndian
+        }
+        _ => return None,
+    };
+    let transfer_syntax = Uid::new(to.uid()).ok()?;
+    Some(Target {
+        context_id: context_in(transfer_syntax)?,
+        transfer_syntax,
+        convert: Some((from, to)),
+    })
+}
+
+/// How many bytes of a data set to convert are read at a time.
+const READ_CHUNK: usize = 64 * 1024;
+
+/// The data set of `instance`, stored in `from`, converted into `to`, whose UID is `to_uid`: read
+/// whole, decoded in exactly `from`, and encoded in `to` with every element kept
+/// ([`WriteOptions::pass_through`]), on a blocking thread of the runtime. Memory for the data set
+/// read that cannot be allocated is [`StoreError::Open`] with an error of kind
+/// [`io::ErrorKind::OutOfMemory`].
+async fn convert(
+    instance: &Instance,
+    from: TransferSyntax,
+    to: TransferSyntax,
+    to_uid: Uid,
+) -> Result<Vec<u8>, StoreError> {
+    let mut data = instance.data().await.map_err(StoreError::Open)?;
+    // Decoded as the data set of a Part-10 file whose File Meta Information names the transfer
+    // syntax it is stored in, so that it is decoded in exactly that one, as an Identifier is.
+    let mut file = part10_prefix(instance.transfer_syntax(), 0);
+    // Memory that cannot be had fails the sub-operation rather than the process: a length known
+    // is reserved exactly, once, and what is read grows the buffer only by `try_reserve`.
+    let out_of_memory = || StoreError::Open(io::Error::from(io::ErrorKind::OutOfMemory));
+    if let Some(len) = instance.data_len() {
+        let len = usize::try_from(len).map_err(|_| out_of_memory())?;
+        file.try_reserve_exact(len).map_err(|_| out_of_memory())?;
+    }
+    let mut chunk = vec![0; READ_CHUNK];
+    loop {
+        let read = data.read(&mut chunk).await.map_err(StoreError::Open)?;
+        let Some(read) = chunk.get(..read).filter(|read| !read.is_empty()) else {
+            break;
+        };
+        file.try_reserve(read.len()).map_err(|_| out_of_memory())?;
+        file.extend_from_slice(read);
+    }
+    let converted = tokio::task::spawn_blocking(move || {
+        let read = read_file_with(&file, ReadOptions::new()).map_err(ConvertError::Decode)?;
+        transcode_dataset(&read.dataset, from, to, WriteOptions::pass_through())
+            .map(|written| written.bytes)
+            .map_err(ConvertError::Encode)
+    })
+    .await
+    .map_err(|error| StoreError::Open(io::Error::other(error)))?;
+    converted.map_err(|source| StoreError::Convert { to: to_uid, source })
 }

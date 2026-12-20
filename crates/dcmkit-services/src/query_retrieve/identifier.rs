@@ -99,13 +99,22 @@ pub(super) fn encode(
 /// Preamble, the `DICM` prefix, and a File Meta Information of its Group Length and Transfer
 /// Syntax UID (0002,0010), in Explicit VR Little Endian (PS3.10 §7.1).
 fn part10(dataset: &[u8], transfer_syntax: Uid) -> Vec<u8> {
+    let mut file = part10_prefix(transfer_syntax, dataset.len());
+    file.extend_from_slice(dataset);
+    file
+}
+
+/// What [`part10`] puts before the data set: the File Preamble, the `DICM` prefix, and the File
+/// Meta Information naming `transfer_syntax`, with room for a data set of `dataset_len` bytes
+/// after them.
+pub(super) fn part10_prefix(transfer_syntax: Uid, dataset_len: usize) -> Vec<u8> {
     let mut uid = transfer_syntax.as_str().as_bytes().to_vec();
     if uid.len() % 2 == 1 {
         uid.push(0); // UI pads with NUL (PS3.5 §6.2)
     }
     // A UID has at most 64 characters (PS3.5 §9.1).
     let uid_len = u16::try_from(uid.len()).unwrap_or(u16::MAX);
-    let mut file = Vec::with_capacity(132 + 12 + 8 + uid.len() + dataset.len());
+    let mut file = Vec::with_capacity((132 + 12 + 8 + uid.len()).saturating_add(dataset_len));
     file.resize(128, 0);
     file.extend_from_slice(b"DICM");
     let group_length = tags::FILE_META_INFORMATION_GROUP_LENGTH;
@@ -120,7 +129,6 @@ fn part10(dataset: &[u8], transfer_syntax: Uid) -> Vec<u8> {
     file.extend_from_slice(b"UI");
     file.extend_from_slice(&uid_len.to_le_bytes());
     file.extend_from_slice(&uid);
-    file.extend_from_slice(dataset);
     file
 }
 
@@ -132,7 +140,7 @@ mod tests {
     use dcmkit_object::{DataElement, Dataset};
     use proptest::prelude::*;
 
-    use super::{IdentifierError, decode, encode, read_bounded};
+    use super::{IdentifierError, decode, encode, part10_prefix, read_bounded};
 
     const SYNTAXES: [TransferSyntax; 4] = [
         TransferSyntax::ImplicitVrLittleEndian,
@@ -179,6 +187,14 @@ mod tests {
             let decoded = decode(&encoded, uid_of(transfer_syntax), 1 << 20).expect("decoded");
             prop_assert_eq!(decoded, dataset);
         }
+    }
+
+    #[test]
+    fn the_prefix_is_as_long_as_storage_error_docs_say() {
+        // `ConvertError::Decode` gives these lengths, to take the offsets back to the data set.
+        let explicit = part10_prefix(uid_of(TransferSyntax::ExplicitVrLittleEndian), 0);
+        let implicit = part10_prefix(uid_of(TransferSyntax::ImplicitVrLittleEndian), 0);
+        assert_eq!((explicit.len(), implicit.len()), (172, 170));
     }
 
     #[test]

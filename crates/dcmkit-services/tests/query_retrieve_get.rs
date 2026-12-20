@@ -1,8 +1,9 @@
 //! C-GET: the SCU against the SCP over 127.0.0.1, the instances coming back on the same
 //! association: all the sub-operations succeeding, some failing or warning, an instance without
-//! a presentation context, role selections refused in part and in whole, cancel, a C-STORE the
-//! SCU refuses, the default handler on the SCU, and the negotiation of the SCP, whose services
-//! name the SOP Classes they invoke.
+//! a presentation context, one converted between Explicit and Implicit VR Little Endian for the
+//! context there is or sent as stored only, role selections refused in part and in whole, cancel,
+//! a C-STORE the SCU refuses, the default handler on the SCU, and the negotiation of the SCP,
+//! whose services name the SOP Classes they invoke.
 //!
 //! The timers are real, and short: a paused clock would run ahead while the runtime waits for a
 //! socket.
@@ -19,7 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dcmkit_core::{Uid, Vr};
+use dcmkit_core::{Tag, Uid, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_net::association::{Association, AssociationOptions};
@@ -30,17 +31,18 @@ use dcmkit_net::negotiation::{
     AeTitle, Answer, AssociationRequest, ContextResult, Name, ProposedContext, RoleSelection, Roles,
 };
 use dcmkit_net::server::{Connection, Handler, Server, ServerOptions};
-use dcmkit_object::{DataElement, Dataset};
-use dcmkit_parser::{Implementation, ReadOptions, read_file_with};
+use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit_parser::{Implementation, ReadOptions, WriteOptions, read_file_with, write_file};
 use dcmkit_query::{Key, KeyValue, Level, Matching, Model, Query};
 use dcmkit_services::query_retrieve::{
-    self, Get, GetContexts, GetOptions, OUT_OF_RESOURCES_SUB_OPERATIONS, Records, RetrieveCommand,
-    RetrieveFailure, RetrieveHandler, RetrieveRequest, SUB_OPERATIONS_WARNING, UNABLE_TO_PROCESS,
-    get_sop_class,
+    self, Conversion, Get, GetContexts, GetOptions, OUT_OF_RESOURCES_SUB_OPERATIONS, Records,
+    RetrieveCommand, RetrieveFailure, RetrieveHandler, RetrieveRequest, SUB_OPERATIONS_WARNING,
+    UNABLE_TO_PROCESS, get_sop_class,
 };
 use dcmkit_services::scp::{Operation, Scp, Service, SopClass};
 use dcmkit_services::storage::{
-    Directory, Instance, Outcome, Received, Storage, StoreHandler, StoreResponse,
+    ConvertError, Directory, Instance, NotSent, Outcome, Received, Storage, StoreError,
+    StoreHandler, StoreResponse,
 };
 use tokio::io::AsyncReadExt;
 use tokio::sync::{Notify, oneshot};
@@ -545,35 +547,323 @@ async fn an_instance_stored_in_implicit_vr_comes_back_on_the_second_default_cont
     assert_eq!(kept.len(), 2);
     assert_eq!(kept[0].transfer_syntax, explicit());
     assert_eq!(kept[0].data, bytes_of(&explicit_one).await);
-    // Sent as stored, never converted.
+    // Sent as stored, byte for byte: a context in its transfer syntax was accepted.
     assert_eq!(kept[1].transfer_syntax, implicit());
     assert_eq!(kept[1].data, bytes_of(&implicit_one).await);
 
     // One context for CT, in both: the SCP accepts it in Explicit VR Little Endian, and the
-    // instance stored in Implicit VR Little Endian has no context.
-    let contexts = ProposedContext::numbered([
-        (study_root(), vec![explicit()]),
-        (ct(), vec![explicit(), implicit()]),
-    ])
-    .expect("contexts");
+    // instance stored in Implicit VR Little Endian goes on it, converted.
+    let keep = Keep::new();
+    let mut association = connect_proposing(archive.address, &[vec![explicit(), implicit()]]).await;
+    let got = get_on(&mut association, &study_query(), &keep).await;
+    soon(association.release()).await.expect("released");
+    assert_eq!(got.response.status, Status::SUCCESS);
+    assert_eq!(got.response.sub_operations, performed(2, 0, 0));
+    let kept = keep.kept();
+    assert_eq!(kept[1].transfer_syntax, explicit());
+    assert_same_values(
+        &decode(&kept[1].data, TransferSyntax::ExplicitVrLittleEndian),
+        &record(ct(), 2),
+    );
+    archive.stop().await;
+
+    // Sent as stored only: that instance has no context.
+    let handler = Fixed(Arc::new(Mutex::new(vec![explicit_one, implicit_one])));
+    let archive = serve_get(Get::new(handler).with_conversion(Conversion::AsStored)).await;
+    let mut association = connect_proposing(archive.address, &[vec![explicit(), implicit()]]).await;
+    let got = get_on(&mut association, &study_query(), &Keep::new()).await;
+    soon(association.release()).await.expect("released");
+    assert_eq!(got.response.status, SUB_OPERATIONS_WARNING);
+    assert_eq!(got.response.sub_operations, performed(1, 1, 0));
+    assert_eq!(got.failed, names([2]));
+    assert_eq!(got.received, 1);
+    archive.stop().await;
+}
+
+// --- Conversion between Explicit and Implicit VR Little Endian ---
+
+/// An association of the SCU with the SCP at `address`, proposing the Study Root GET SOP Class
+/// in Explicit VR Little Endian, and a context for CT in each list of `ct_contexts`, with the SCP
+/// role.
+async fn connect_proposing(
+    address: SocketAddr,
+    ct_contexts: &[Vec<Uid>],
+) -> Association<tokio::net::TcpStream> {
+    let mut contexts = vec![(study_root(), vec![explicit()])];
+    contexts.extend(ct_contexts.iter().map(|syntaxes| (ct(), syntaxes.clone())));
+    let contexts = ProposedContext::numbered(contexts).expect("contexts");
     let mut request =
         AssociationRequest::new(title(ARCHIVE), title(VIEWER), scu_identity(), contexts);
     request.user_information.roles = vec![RoleSelection {
         sop_class: ct().into(),
         roles: Roles::SCP,
     }];
-    let mut association = soon(Association::connect(
-        archive.address,
+    soon(Association::connect(
+        address,
         request,
         &AssociationOptions::new(),
     ))
     .await
-    .expect("an association");
-    let got = get_on(&mut association, &study_query(), &Keep::new()).await;
+    .expect("an association")
+}
+
+/// `data`, a data set encoded in `transfer_syntax`, decoded: read as the data set of a Part-10
+/// file whose File Meta Information names that transfer syntax.
+fn decode(data: &[u8], transfer_syntax: TransferSyntax) -> Dataset<'static> {
+    let mut uids = Dataset::new();
+    uids.set_uid(tags::SOP_CLASS_UID, ct().as_str())
+        .expect("a UID");
+    uids.set_uid(tags::SOP_INSTANCE_UID, made_up(1).as_str())
+        .expect("a UID");
+    let file = DicomFile::new(FileMeta::default(), uids);
+    let written = write_file(&file, transfer_syntax, WriteOptions::new()).expect("written");
+    let group = u32::from_le_bytes(written.bytes[140..144].try_into().expect("4 bytes"));
+    let meta_end = 144 + usize::try_from(group).expect("fits");
+    let mut bytes = written.bytes[..meta_end].to_vec();
+    bytes.extend_from_slice(data);
+    read_file_with(&bytes, ReadOptions::new())
+        .expect("decodes")
+        .dataset
+        .into_owned()
+}
+
+/// Asserts that `theirs` and `ours` hold the same tags in the same order, and the same value bytes
+/// at every depth, whatever their VRs.
+fn assert_same_values(theirs: &Dataset<'_>, ours: &Dataset<'_>) {
+    let a: Vec<_> = theirs.iter().map(|element| element.tag).collect();
+    let b: Vec<_> = ours.iter().map(|element| element.tag).collect();
+    assert_eq!(a, b, "tags and order");
+    for (x, y) in theirs.iter().zip(ours) {
+        match (x.items(), y.items()) {
+            (Some(p), Some(q)) => {
+                assert_eq!(p.len(), q.len(), "{}", x.tag);
+                for (p, q) in p.iter().zip(q) {
+                    assert_same_values(p, q);
+                }
+            }
+            _ => assert_eq!(x.value_bytes(), y.value_bytes(), "{}", x.tag),
+        }
+    }
+}
+
+/// A CT record numbered `n`, with what Implicit VR cannot say the VR of: a private element, a
+/// binary value, and a sequence.
+fn rich_record(n: usize) -> Dataset<'static> {
+    let mut record = record(ct(), n);
+    record.insert(DataElement::bytes(
+        tags::ROWS,
+        Vr::Us,
+        512_u16.to_le_bytes().to_vec(),
+    ));
+    record.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x0010),
+        Vr::Lo,
+        b"ACME".to_vec(),
+    ));
+    record.insert(DataElement::bytes(
+        Tag::new(0x0009, 0x1001),
+        Vr::Ul,
+        7_u32.to_le_bytes().to_vec(),
+    ));
+    let mut item = Dataset::new();
+    item.set_uid(tags::REFERENCED_SOP_INSTANCE_UID, made_up(n + 100).as_str())
+        .expect("a UID");
+    record.insert(DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![item],
+    ));
+    record
+}
+
+/// What became of each sub-operation: the transfer syntax it was sent in, and its error, if any.
+type Outcomes = Arc<Mutex<Vec<(Option<Uid>, Option<String>)>>>;
+
+/// A handler that names the same instances, whatever the query, and keeps what became of each
+/// sub-operation.
+struct Watched {
+    instances: Vec<Instance>,
+    outcomes: Outcomes,
+}
+
+impl Watched {
+    fn new(instances: Vec<Instance>) -> (Self, Outcomes) {
+        let outcomes = Arc::default();
+        let watched = Self {
+            instances,
+            outcomes: Arc::clone(&outcomes),
+        };
+        (watched, outcomes)
+    }
+}
+
+impl RetrieveHandler for Watched {
+    async fn instances(&self, _: &RetrieveRequest) -> Result<Vec<Instance>, RetrieveFailure> {
+        Ok(self.instances.clone())
+    }
+
+    async fn sub_operation(&self, _: &RetrieveRequest, outcome: &Outcome) {
+        let error = match &outcome.result {
+            Ok(_) => None,
+            Err(NotSent::Store(StoreError::NotAccepted { .. })) => Some("NotAccepted".to_owned()),
+            Err(NotSent::Store(StoreError::Convert {
+                source: ConvertError::Decode(_),
+                ..
+            })) => Some("Convert(Decode)".to_owned()),
+            Err(NotSent::Store(StoreError::Convert {
+                source: ConvertError::Encode(_),
+                ..
+            })) => Some("Convert(Encode)".to_owned()),
+            Err(other) => Some(other.to_string()),
+        };
+        self.outcomes
+            .lock()
+            .expect("not poisoned")
+            .push((outcome.transfer_syntax, error));
+    }
+}
+
+// Covers: REQ-SVC-0005
+#[tokio::test]
+async fn an_instance_is_converted_for_a_context_in_the_other_little_endian_syntax() {
+    let stored_implicit =
+        Instance::from_dataset(&rich_record(1), TransferSyntax::ImplicitVrLittleEndian)
+            .expect("an instance");
+    let stored_explicit =
+        Instance::from_dataset(&rich_record(2), TransferSyntax::ExplicitVrLittleEndian)
+            .expect("an instance");
+    let cases = [
+        (
+            stored_implicit,
+            explicit(),
+            TransferSyntax::ExplicitVrLittleEndian,
+            1,
+        ),
+        (
+            stored_explicit,
+            implicit(),
+            TransferSyntax::ImplicitVrLittleEndian,
+            2,
+        ),
+    ];
+    for (instance, only, syntax, n) in cases {
+        let (handler, outcomes) = Watched::new(vec![instance]);
+        let archive = serve_get(Get::new(handler)).await;
+        let keep = Keep::new();
+        let mut association = connect_proposing(archive.address, &[vec![only]]).await;
+        let got = get_on(&mut association, &study_query(), &keep).await;
+        soon(association.release()).await.expect("released");
+        assert_eq!(got.response.status, Status::SUCCESS, "{syntax:?}");
+        assert_eq!(got.response.sub_operations, performed(1, 0, 0));
+        let kept = keep.kept();
+        let [kept] = &kept[..] else {
+            panic!("one instance: {kept:?}")
+        };
+        assert_eq!(kept.transfer_syntax, only);
+        let received = decode(&kept.data, syntax);
+        assert_same_values(&received, &rich_record(n));
+        if syntax == TransferSyntax::ExplicitVrLittleEndian {
+            // The VRs of the dictionary, and UN where Implicit VR could not say.
+            let vr_of = |tag| received.get(tag).expect("present").vr;
+            assert_eq!(vr_of(tags::ROWS), Vr::Us);
+            assert_eq!(vr_of(tags::REFERENCED_IMAGE_SEQUENCE), Vr::Sq);
+            assert_eq!(vr_of(Tag::new(0x0009, 0x1001)), Vr::Un);
+        }
+        // The hook is told the transfer syntax it was sent in.
+        let outcomes = outcomes.lock().expect("not poisoned").clone();
+        assert_eq!(outcomes, [(Some(only), None)]);
+        archive.stop().await;
+    }
+}
+
+// Covers: REQ-SVC-0005
+#[tokio::test]
+async fn sent_as_stored_only_neither_is_converted() {
+    let stored_implicit =
+        Instance::from_dataset(&rich_record(1), TransferSyntax::ImplicitVrLittleEndian)
+            .expect("an instance");
+    let stored_explicit =
+        Instance::from_dataset(&rich_record(2), TransferSyntax::ExplicitVrLittleEndian)
+            .expect("an instance");
+    for (instance, only, n) in [
+        (stored_implicit, explicit(), 1),
+        (stored_explicit, implicit(), 2),
+    ] {
+        let (handler, outcomes) = Watched::new(vec![instance]);
+        let service = Get::new(handler).with_conversion(Conversion::AsStored);
+        assert_eq!(service.conversion(), Conversion::AsStored);
+        let archive = serve_get(service).await;
+        let keep = Keep::new();
+        let mut association = connect_proposing(archive.address, &[vec![only]]).await;
+        let got = get_on(&mut association, &study_query(), &keep).await;
+        soon(association.release()).await.expect("released");
+        // Failed: Sub-operations Complete - All yielding Failure, and no C-STORE.
+        assert_eq!(got.response.status, UNABLE_TO_PROCESS);
+        assert_eq!(got.response.sub_operations, performed(0, 1, 0));
+        assert_eq!(got.failed, names([n]));
+        assert_eq!(got.received, 0);
+        let outcomes = outcomes.lock().expect("not poisoned").clone();
+        assert_eq!(outcomes, [(None, Some("NotAccepted".to_owned()))]);
+        archive.stop().await;
+    }
+}
+
+// Covers: REQ-SVC-0005
+#[tokio::test]
+async fn a_context_in_the_stored_syntax_wins_over_conversion() {
+    let instance = Instance::from_dataset(&rich_record(1), TransferSyntax::ImplicitVrLittleEndian)
+        .expect("an instance");
+    let (handler, outcomes) = Watched::new(vec![instance.clone()]);
+    let archive = serve_get(Get::new(handler)).await;
+    let keep = Keep::new();
+    // The context in Explicit VR Little Endian first: the one in Implicit wins all the same.
+    let mut association =
+        connect_proposing(archive.address, &[vec![explicit()], vec![implicit()]]).await;
+    let got = get_on(&mut association, &study_query(), &keep).await;
+    soon(association.release()).await.expect("released");
+    assert_eq!(got.response.status, Status::SUCCESS);
+    let kept = keep.kept();
+    let [kept] = &kept[..] else {
+        panic!("one instance: {kept:?}")
+    };
+    assert_eq!(kept.transfer_syntax, implicit());
+    assert_eq!(kept.data, bytes_of(&instance).await, "byte for byte");
+    let outcomes = outcomes.lock().expect("not poisoned").clone();
+    assert_eq!(outcomes, [(Some(implicit()), None)]);
+    archive.stop().await;
+}
+
+// Covers: REQ-SVC-0005
+#[tokio::test]
+async fn a_data_set_that_does_not_convert_fails_without_a_c_store() {
+    // A length that runs past the end of the data set: it does not decode.
+    let broken = vec![
+        0x08, 0x00, 0x52, 0x00, 0xF0, 0xFF, 0xFF, 0x7F, b'S', b'T', b'U', b'D',
+    ];
+    let instance =
+        Instance::from_encoded(ct(), made_up(1), implicit(), broken).expect("an instance");
+    let good = Instance::from_dataset(&rich_record(2), TransferSyntax::ImplicitVrLittleEndian)
+        .expect("an instance");
+    let (handler, outcomes) = Watched::new(vec![instance, good]);
+    let archive = serve_get(Get::new(handler)).await;
+    let keep = Keep::new();
+    let mut association = connect_proposing(archive.address, &[vec![explicit()]]).await;
+    let got = get_on(&mut association, &study_query(), &keep).await;
     soon(association.release()).await.expect("released");
     assert_eq!(got.response.status, SUB_OPERATIONS_WARNING);
     assert_eq!(got.response.sub_operations, performed(1, 1, 0));
-    assert_eq!(got.failed, names([2]));
+    assert_eq!(got.failed, names([1]));
+    assert_eq!(
+        got.received, 1,
+        "no C-STORE for the one that does not convert"
+    );
+    let outcomes = outcomes.lock().expect("not poisoned").clone();
+    assert_eq!(
+        outcomes,
+        [
+            (None, Some("Convert(Decode)".to_owned())),
+            (Some(explicit()), None)
+        ]
+    );
     archive.stop().await;
 }
 
@@ -585,6 +875,33 @@ async fn no_instances_is_a_success_without_sub_operations() {
     assert!(got.pending.is_empty());
     assert_eq!(got.response.status, Status::SUCCESS);
     assert_eq!(got.response.sub_operations, performed(0, 0, 0));
+    archive.stop().await;
+}
+
+// Covers: REQ-SVC-0005
+#[tokio::test]
+async fn a_data_set_that_does_not_encode_in_the_other_syntax_fails_without_a_c_store() {
+    // An LO value longer than its 16-bit length in Explicit VR can hold: Implicit VR stores it
+    // with its 32-bit length, Explicit VR cannot, and the value is not relabelled. This changes
+    // when #134 lands, which relabels such a value as UN.
+    let mut long = rich_record(1);
+    long.insert(DataElement::bytes(
+        tags::STUDY_DESCRIPTION,
+        Vr::Lo,
+        vec![b'A'; 70_000],
+    ));
+    let instance =
+        Instance::from_dataset(&long, TransferSyntax::ImplicitVrLittleEndian).expect("an instance");
+    let (handler, outcomes) = Watched::new(vec![instance]);
+    let archive = serve_get(Get::new(handler)).await;
+    let mut association = connect_proposing(archive.address, &[vec![explicit()]]).await;
+    let got = get_on(&mut association, &study_query(), &Keep::new()).await;
+    soon(association.release()).await.expect("released");
+    assert_eq!(got.response.status, UNABLE_TO_PROCESS);
+    assert_eq!(got.response.sub_operations, performed(0, 1, 0));
+    assert_eq!(got.received, 0, "no C-STORE");
+    let outcomes = outcomes.lock().expect("not poisoned").clone();
+    assert_eq!(outcomes, [(None, Some("Convert(Encode)".to_owned()))]);
     archive.stop().await;
 }
 

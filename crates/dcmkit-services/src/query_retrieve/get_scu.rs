@@ -696,15 +696,19 @@ impl<S, H> GetRun<'_, S, H> {
 /// only. 2 + 2 × 63 = 128 contexts, all an association can have.
 ///
 /// The SCP accepts a context with one transfer syntax, the one it prefers of those proposed:
-/// Explicit VR Little Endian, most likely, for the first context of a SOP Class. An instance is
-/// sent in the transfer syntax it is stored in, and only on a context accepted with exactly that
-/// one, never converted (PS3.4 §C.4.3.3.1): the second context is there for the instances stored
-/// in Implicit VR Little Endian. A compressed instance, JPEG for example, needs a context of its
-/// own, which [`with_storage_context`](Self::with_storage_context) adds, in place of some of the
-/// default SOP Classes ([`with_storage_sop_classes`](Self::with_storage_sop_classes)) to stay
-/// within 128. An instance without a context accepted in its transfer syntax fails. An SCU that
-/// proposes one context for each SOP Class receives the instances stored in Implicit VR Little
-/// Endian, or compressed, only where that is the transfer syntax the SCP accepted.
+/// Explicit VR Little Endian, most likely, for the first context of a SOP Class (PS3.4 §C.5.3).
+/// Many SCPs send an instance only in the transfer syntax it is stored in, and a sub-operation
+/// without an appropriate presentation context fails (PS3.4 §C.4.3.3.1): the second context is
+/// there for the instances stored in Implicit VR Little Endian, which then go as stored. (The
+/// C-GET SCP of this library, [`Get`](super::Get), converts such an instance into Explicit VR
+/// Little Endian where it has no context in its own, unless configured not to.) A compressed
+/// instance, JPEG for example, needs a context of its own, which
+/// [`with_storage_context`](Self::with_storage_context) adds, in place of some of the default SOP
+/// Classes ([`with_storage_sop_classes`](Self::with_storage_sop_classes)) to stay within 128.
+/// From an SCP that sends instances only as stored, an instance without a context accepted in its
+/// transfer syntax fails, and an SCU that proposes one context for each SOP Class receives the
+/// instances stored in Implicit VR Little Endian, or compressed, only where that is the transfer
+/// syntax the SCP accepted.
 ///
 /// An association has at most 128 presentation contexts (PS3.8 §9.3.2.2): more is
 /// [`NegotiationEncodeError::TooManyContexts`].

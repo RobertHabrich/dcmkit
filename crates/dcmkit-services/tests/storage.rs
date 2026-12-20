@@ -495,6 +495,13 @@ async fn a_refused_context_is_reported_and_nothing_is_converted_or_sent() {
             Ok(Status::SUCCESS)
         ]
     );
+    // Sent in the transfer syntax it is stored in, or not at all.
+    let sent: Vec<_> = outcomes
+        .iter()
+        .map(|outcome| outcome.transfer_syntax)
+        .collect();
+    let explicit = Uid::new(explicit).expect("a UID");
+    assert_eq!(sent, [None, None, Some(explicit)]);
     let stored = capture.stored();
     assert_eq!(stored.len(), 2, "the CT in Explicit VR, twice");
     for stored in &stored {

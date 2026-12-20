@@ -116,7 +116,7 @@ pub use scp::{
     DATA_SET_DOES_NOT_MATCH_SOP_CLASS_WARNING, ELEMENTS_DISCARDED, OUT_OF_RESOURCES, Received,
     Storage, StoreHandler, StoreResponse,
 };
-pub use scu::{StoreError, propose, store};
+pub use scu::{ConvertError, StoreError, propose, store};
 
 pub(crate) use scp::{
     Facts, registry_storage_sop_classes, registry_transfer_syntaxes, store_response,
