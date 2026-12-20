@@ -1434,3 +1434,83 @@ async fn a_service_registered_for_an_invoked_sop_class_keeps_its_syntaxes_and_ga
         assert!(roles.is_empty());
     }
 }
+
+/// A service for the SOP Classes of a C-GET service, which replaces it, that invokes nothing and
+/// does nothing.
+struct Quiet;
+
+impl Service for Quiet {
+    fn sop_classes(&self) -> Vec<SopClass> {
+        Get::new(records(0)).sop_classes()
+    }
+
+    fn operations(&self) -> &[CommandField] {
+        &[]
+    }
+
+    async fn perform(&self, _: &mut Operation<'_>) {}
+}
+
+// Covers: REQ-SVC-0005, REQ-SVC-0006
+#[tokio::test]
+async fn sop_classes_reports_the_scp_role_of_the_invoked_ones_only() {
+    let storage = Storage::new(Keep::new()).with_sop_classes([ct(), mr()]);
+    let get = Get::new(records(1)).with_storage_sop_classes([ct()]);
+    let scp = Scp::new(identity()).with_service(storage).with_service(get);
+    let role_of = |scp: &Scp, sop_class: Uid| {
+        scp.sop_classes()
+            .find(|registered| registered.abstract_syntax == sop_class)
+            .map(|registered| registered.requestor_roles)
+    };
+    assert_eq!(role_of(&scp, ct()), Some(Roles::BOTH));
+    assert_eq!(role_of(&scp, mr()), Some(Roles::SCU));
+
+    // Registering again does not ratchet: replaced, CT is SCU only once more.
+    let scp = scp.with_service(Quiet);
+    assert_eq!(role_of(&scp, ct()), Some(Roles::SCU));
+    assert_eq!(role_of(&scp, mr()), Some(Roles::SCU));
+}
+
+// Covers: REQ-SVC-0005, REQ-SVC-0006
+#[tokio::test]
+async fn a_replaced_service_no_longer_invokes_its_sop_classes() {
+    let get = Get::new(records(1)).with_storage_sop_classes([ct(), mr()]);
+    let scp = Scp::new(identity()).with_service(get);
+    assert_eq!(scp.invoked_sop_classes().count(), 2);
+
+    // Replaced for the same SOP Class by one that invokes nothing.
+    let scp = scp.with_service(Quiet);
+    assert_eq!(scp.invoked_sop_classes().count(), 0);
+    let request = negotiation(&[(ct(), &[explicit()], Some(Roles::SCP))]);
+    let (results, roles) = answered(&scp, &request).await;
+    assert_eq!(results[0], ContextResult::AbstractSyntaxNotSupported);
+    assert!(roles.is_empty());
+}
+
+/// A service for the Verification SOP Class that invokes CT and does nothing.
+struct Invoker;
+
+impl Service for Invoker {
+    fn sop_classes(&self) -> Vec<SopClass> {
+        vec![SopClass::new(uid(uids::VERIFICATION), [explicit()])]
+    }
+
+    fn operations(&self) -> &[CommandField] {
+        &[]
+    }
+
+    fn invoked_sop_classes(&self) -> Vec<Uid> {
+        vec![ct()]
+    }
+
+    async fn perform(&self, _: &mut Operation<'_>) {}
+}
+
+// Covers: REQ-SVC-0005, REQ-SVC-0006
+#[tokio::test]
+async fn a_removed_service_no_longer_invokes_its_sop_classes() {
+    let scp = Scp::new(identity()).with_service(Invoker);
+    assert_eq!(scp.invoked_sop_classes().collect::<Vec<_>>(), [&ct()]);
+    let scp = scp.without_verification();
+    assert_eq!(scp.invoked_sop_classes().count(), 0);
+}

@@ -341,6 +341,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   as `set_file_id` would take it, without changing anything (#547).
 
 ### Fixed
+- **services:** `Scp::sop_classes` reports the SCP role for a SOP Class a registered service
+  invokes (`Service::invoked_sop_classes`), where it listed the roles as the service declared
+  them; and a service that `with_service` replaces, or `without_verification` removes, no longer
+  leaves what it invoked behind: `Scp::invoked_sop_classes` and the contexts accepted with the
+  SCP role follow the services registered now, where a replaced C-GET service kept Storage
+  contexts accepted that nothing sent on (#731).
 - **net:** what an association keeps of the request it received is bounded, by the new item limit
   and by the PDU's length: at most `424 + 176 × N + L` bytes for a request of length `L` with
   `N` items and sub-items, 1.7 MiB with the defaults, where a request of 1 MiB made of empty items

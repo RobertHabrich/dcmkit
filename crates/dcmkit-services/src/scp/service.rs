@@ -142,7 +142,8 @@ pub trait Service: Send + Sync + 'static {
     /// those of the [`SopClass`] with the SCP role added: the requestor may then send C-STOREs
     /// to that service, and receive those of the sub-operations, on the same context. A context
     /// for a SOP Class only invoked, on which the requestor does not propose the SCP role, is
-    /// not accepted: nothing could go on it.
+    /// not accepted: nothing could go on it. A service whose [`sop_classes`](Self::sop_classes)
+    /// is empty is never registered, so what it invokes is ignored.
     fn invoked_sop_classes(&self) -> Vec<Uid> {
         Vec::new()
     }

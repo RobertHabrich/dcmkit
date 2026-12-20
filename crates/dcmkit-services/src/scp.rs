@@ -41,7 +41,9 @@
 //! The SOP Classes a service invokes sub-operations of on the requestor, as the C-GET SCP does
 //! with C-STOREs, are negotiated too ([`Service::invoked_sop_classes`]): a context for one is
 //! accepted where the requestor proposes the SCP role for it, and that role is allowed, merged
-//! with what a service registered for the same SOP Class allows (PS3.4 §C.5.3).
+//! with what a service registered for the same SOP Class allows (PS3.4 §C.5.3). A service that is
+//! replaced or removed no longer invokes anything: [`Scp::sop_classes`] and
+//! [`Scp::invoked_sop_classes`] follow the services registered now.
 //!
 //! # Serving an association
 //!
@@ -146,8 +148,9 @@ pub struct Scp {
     identity: Implementation,
     called_ae_titles: Option<Vec<AeTitle>>,
     services: BTreeMap<Uid, Registration>,
-    /// The SOP Classes a service invokes sub-operations of, on the requestor as their SCP
-    /// ([`Service::invoked_sop_classes`]).
+    /// The SOP Classes the registered services invoke sub-operations of, on the requestor as
+    /// their SCP ([`Service::invoked_sop_classes`]): the union over the registrations, made anew
+    /// by `rebuild`.
     invoked: BTreeSet<Uid>,
     /// The transfer syntaxes of a context for a SOP Class that is only invoked: every one of the
     /// registry.
@@ -161,7 +164,14 @@ pub struct Scp {
 /// A service, as registered for one of its SOP Classes.
 #[derive(Clone)]
 struct Registration {
+    /// As the service declared it, except that `requestor_roles` is the merged roles: the
+    /// declared ones, with the SCP role added where a service invokes the SOP Class
+    /// ([`Scp::rebuild`] sets it).
     sop_class: SopClass,
+    /// The roles the service declared for the SOP Class, before the merge.
+    declared_roles: Roles,
+    /// The SOP Classes of the service's [`Service::invoked_sop_classes`], asked once.
+    invoked: Arc<[Uid]>,
     service: Arc<dyn Registered>,
 }
 
@@ -215,17 +225,20 @@ impl Scp {
     /// This SCP, with `service` registered for each of its [`sop_classes`](Service::sop_classes).
     /// It replaces the service registered for one of them before, the default Verification
     /// service included. The SOP Classes it [invokes](Service::invoked_sop_classes) are added to
-    /// those of the services registered before, and stay when it is replaced.
+    /// those of the other registered services. A service it replaces, for all of its SOP Classes,
+    /// no longer counts: what it invoked is dropped with it.
     #[must_use]
     pub fn with_service(mut self, service: impl Service) -> Self {
-        self.invoked.extend(service.invoked_sop_classes());
+        let invoked: Arc<[Uid]> = service.invoked_sop_classes().into();
         let sop_classes = service.sop_classes();
         let service: Arc<dyn Registered> = Arc::new(service);
         for sop_class in sop_classes {
             self.services.insert(
                 sop_class.abstract_syntax,
                 Registration {
+                    declared_roles: sop_class.requestor_roles,
                     sop_class,
+                    invoked: Arc::clone(&invoked),
                     service: Arc::clone(&service),
                 },
             );
@@ -268,9 +281,9 @@ impl Scp {
         self
     }
 
-    /// The SOP Classes of the registered services, in the order of their UIDs, as they registered
-    /// them: without the SCP role a SOP Class the services also
-    /// [invoke](Service::invoked_sop_classes) is allowed.
+    /// The SOP Classes of the registered services, in the order of their UIDs, with the roles the
+    /// requestor may take as the [`Scp`] allows them: those the service declared, and the SCP role
+    /// too for a SOP Class a registered service [invokes](Service::invoked_sop_classes).
     pub fn sop_classes(&self) -> impl Iterator<Item = &SopClass> {
         self.services
             .values()
@@ -278,7 +291,8 @@ impl Scp {
     }
 
     /// The SOP Classes the registered services invoke sub-operations of, on the requestor as
-    /// their SCP ([`Service::invoked_sop_classes`]), in the order of their UIDs.
+    /// their SCP ([`Service::invoked_sop_classes`]), in the order of their UIDs. A service that is
+    /// replaced or removed no longer counts.
     pub fn invoked_sop_classes(&self) -> impl Iterator<Item = &Uid> {
         self.invoked.iter()
     }
@@ -300,15 +314,22 @@ impl Scp {
 
     /// Makes the acceptor anew from the identity, the titles and the services.
     fn rebuild(&mut self) {
+        self.invoked = self
+            .services
+            .values()
+            .flat_map(|registration| registration.invoked.iter().copied())
+            .collect();
         let mut acceptor = Acceptor::new(self.identity);
         if let Some(titles) = &self.called_ae_titles {
             acceptor = acceptor.with_called_ae_titles(titles.iter().copied());
         }
-        for (abstract_syntax, registration) in &self.services {
-            let sop_class = &registration.sop_class;
-            let mut roles = sop_class.requestor_roles;
+        for (abstract_syntax, registration) in &mut self.services {
             // A SOP Class a service invokes: the requestor may be its SCP too (PS3.4 §C.5.3).
+            // Always from the declared roles, so that the SCP role does not outlive the invoker.
+            let mut roles = registration.declared_roles;
             roles.scp |= self.invoked.contains(abstract_syntax);
+            registration.sop_class.requestor_roles = roles;
+            let sop_class = &registration.sop_class;
             acceptor = acceptor
                 .with_abstract_syntax(
                     *abstract_syntax,
