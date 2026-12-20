@@ -13,7 +13,7 @@ use dcmkit_net::negotiation::{
 };
 use dcmkit_net::server::Connection;
 
-use super::NamingInput;
+use super::{NamingInput, SafePathError};
 use crate::scp::{Operation, RequestData, Service, SopClass};
 use crate::standard_uid;
 
@@ -87,11 +87,48 @@ impl StoreResponse {
         self.detail = self.detail.with_error_comment(comment);
         self
     }
+
+    /// Whether the response says the instance is stored: its status is Success, or a Warning,
+    /// such as Coercion of Data Elements, B000H, by which the instance is stored all the same
+    /// (PS3.4 Table B.2-1, PS3.7 Annex C).
+    ///
+    /// ```
+    /// use dcmkit_net::dimse::Status;
+    /// use dcmkit_services::storage::{ELEMENTS_DISCARDED, OUT_OF_RESOURCES, StoreResponse};
+    ///
+    /// assert!(StoreResponse::from(Status::SUCCESS).is_stored());
+    /// assert!(StoreResponse::from(ELEMENTS_DISCARDED).is_stored());
+    /// assert!(!StoreResponse::from(OUT_OF_RESOURCES).is_stored());
+    /// ```
+    #[must_use]
+    pub const fn is_stored(&self) -> bool {
+        matches!(
+            self.status.class(),
+            StatusClass::Success | StatusClass::Warning
+        )
+    }
 }
 
 impl From<Status> for StoreResponse {
     fn from(status: Status) -> Self {
         Self::new(status)
+    }
+}
+
+/// A path that is not safe refuses the request with Processing failure, 0110H (PS3.7 §C.5.21,
+/// §9.1.1.1.9), and no detail: the error names what the peer sent, which the response does not
+/// echo. So a [`Naming`](super::Naming) policy returns it with `?`.
+///
+/// ```
+/// use dcmkit_net::dimse::Status;
+/// use dcmkit_services::storage::{SafePath, StoreResponse};
+///
+/// let refused = StoreResponse::from(SafePath::new("../x").expect_err("unsafe"));
+/// assert_eq!(refused.status, Status::PROCESSING_FAILURE);
+/// ```
+impl From<SafePathError> for StoreResponse {
+    fn from(_: SafePathError) -> Self {
+        Self::new(Status::PROCESSING_FAILURE)
     }
 }
 
@@ -361,16 +398,13 @@ impl<H: StoreHandler> StoreHandler for Arc<H> {
 /// [`SafePath`](super::SafePath) refuses those that would leave the directory:
 ///
 /// ```
-/// use dcmkit_net::dimse::Status;
 /// use dcmkit_parser::Implementation;
 /// use dcmkit_services::scp::Scp;
 /// use dcmkit_services::storage::{Directory, NamingInput, SafePath, Storage, StoreResponse};
 ///
 /// let by_sender = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
-///     let uid = input.request.sop_instance.uid().ok_or(Status::INVALID_SOP_INSTANCE)?;
-///     let file_name = format!("{uid}.dcm");
-///     SafePath::from_components([input.calling_ae_title.as_str(), &file_name])
-///         .map_err(|_| Status::PROCESSING_FAILURE.into())
+///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///     Ok(SafePath::from_components([input.calling_ae_title.as_str(), &file_name])?)
 /// };
 /// let storage = Storage::new(Directory::new("incoming").with_naming(by_sender));
 /// # let identity = Implementation::LIBRARY;
@@ -607,5 +641,62 @@ mod tests {
             .map(|sop_class| (sop_class.abstract_syntax, sop_class.transfer_syntaxes))
             .collect();
         assert_eq!(served, [(ct, vec![explicit]), (private, vec![explicit])]);
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn a_response_says_stored_for_success_and_every_warning() {
+        use dcmkit_net::dimse::Status;
+
+        use super::{
+            CANNOT_UNDERSTAND, COERCION_OF_DATA_ELEMENTS, DATA_SET_DOES_NOT_MATCH_SOP_CLASS,
+            DATA_SET_DOES_NOT_MATCH_SOP_CLASS_WARNING, ELEMENTS_DISCARDED, OUT_OF_RESOURCES,
+        };
+
+        // PS3.4 Table B.2-1: Success and the Warnings store; the Failures do not.
+        for status in [
+            Status::SUCCESS,
+            COERCION_OF_DATA_ELEMENTS,
+            DATA_SET_DOES_NOT_MATCH_SOP_CLASS_WARNING,
+            ELEMENTS_DISCARDED,
+        ] {
+            assert!(StoreResponse::from(status).is_stored(), "{status}");
+        }
+        for status in [
+            OUT_OF_RESOURCES,
+            DATA_SET_DOES_NOT_MATCH_SOP_CLASS,
+            CANNOT_UNDERSTAND,
+            Status::PROCESSING_FAILURE,
+            Status::INVALID_SOP_INSTANCE,
+            Status::SOP_CLASS_NOT_SUPPORTED,
+            Status::CANCEL,
+            Status::from_code(0xFF00),
+        ] {
+            assert!(!StoreResponse::from(status).is_stored(), "{status}");
+        }
+        // Every code: stored exactly for 0000H and the Warning codes of PS3.7 Annex C.
+        for code in 0..=u16::MAX {
+            let warning = matches!(code, 0x0001 | 0x0107 | 0x0116 | 0xB000..=0xBFFF);
+            assert_eq!(
+                StoreResponse::from(Status::from_code(code)).is_stored(),
+                code == 0 || warning,
+                "{code:04X}"
+            );
+        }
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn an_unsafe_path_is_a_processing_failure_without_detail() {
+        use dcmkit_net::dimse::{Status, StatusDetail};
+
+        use crate::storage::SafePath;
+
+        for hostile in ["../x", "a//b", "CON", "a:b", ""] {
+            let error = SafePath::new(hostile).expect_err("unsafe");
+            let response = StoreResponse::from(error);
+            assert_eq!(response.status, Status::PROCESSING_FAILURE, "{hostile:?}");
+            assert_eq!(response.detail, StatusDetail::new(), "{hostile:?}");
+        }
     }
 }
