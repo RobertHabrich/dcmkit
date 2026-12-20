@@ -31,7 +31,7 @@
 - statement: The `dcmkit echo` command shall establish an association, perform C-ECHO, and report the negotiated presentation contexts and status; the `dcmkit listen` command shall accept associations and respond to C-ECHO.
 
 ## REQ-TOOL-0006 — Storage and Query/Retrieve commands
-- status: draft
+- status: implemented
 - milestone: 0.5
 - reference: PS3.4 Annex B, Annex C
 - statement: The `dcmkit store`, `dcmkit find`, `dcmkit move`, and `dcmkit get` commands shall exercise the corresponding SCU roles, and the `dcmkit listen` command the Storage SCP role, with the library defaults, accepting the common options (called/calling AE titles, host, port, transfer-syntax preferences, output directory).

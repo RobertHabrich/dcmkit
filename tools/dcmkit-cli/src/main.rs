@@ -5,9 +5,11 @@
 //! syntax, or write one from the DICOM JSON Model, see [`conv`]), `validate` (validate DICOM
 //! files against the IOD of their SOP Class, see [`validate`]), `echo` (verify that a peer
 //! answers a C-ECHO, see [`echo`]), `listen` (answer C-ECHO requests as a Verification SCP,
-//! see [`listen`]), `probe` (tell what a peer accepts, see [`probe`]) or `store` (send files to a
-//! peer by C-STORE, see [`store`]). `dcmkit help
-//! <command>` is `dcmkit <command> --help`.
+//! see [`listen`]), `probe` (tell what a peer accepts, see [`probe`]), `store` (send files to a
+//! peer by C-STORE, see [`store`]), `find` (query a peer by C-FIND, see [`find`]), `move` (have
+//! a peer send what a query selects to an AE title by C-MOVE, see [`move_to`]) or `get`
+//! (retrieve what a query selects from a peer by C-GET, see [`get`]). `dcmkit help <command>` is
+//! `dcmkit <command> --help`.
 //!
 //! Exit status: that of the command; 0 for `--help` and `help`; 2 for a usage error, such as no
 //! command or an unknown one.
@@ -19,12 +21,16 @@ mod args;
 mod conv;
 mod dump;
 mod echo;
+mod find;
+mod get;
 mod json;
 mod listen;
 mod listen_naming;
+mod move_to;
 mod network;
 mod out;
 mod probe;
+mod query_retrieve;
 mod store;
 mod validate;
 
@@ -42,6 +48,11 @@ Commands:
                 negotiation items, and a C-ECHO
   store         send DICOM files and directories to a DICOM application entity by
                 C-STORE
+  find          query a DICOM application entity by C-FIND
+  move          have a DICOM application entity send what a query selects to an AE
+                title by C-MOVE
+  get           retrieve what a query selects from a DICOM application entity by
+                C-GET, into a directory
   help [<command>]
                 print this help, or that of a command
 
@@ -60,6 +71,9 @@ fn command(name: &str) -> Option<Command> {
         "listen" => Some(listen::main),
         "probe" => Some(probe::main),
         "store" => Some(store::main),
+        "find" => Some(find::main),
+        "move" => Some(move_to::main),
+        "get" => Some(get::main),
         _ => None,
     }
 }

@@ -1,6 +1,7 @@
-//! What the network commands, `echo`, `listen`, `probe` and `store`, share: their options, the
-//! runtime they run on, the signals that stop them, and how they tell the codes of the DICOM Upper
-//! Layer (PS3.8 §9.3) and of DIMSE (PS3.7 Annex C) to people and in JSON.
+//! What the network commands, `echo`, `listen`, `probe`, `store`, `find`, `move` and `get`,
+//! share: their options, the runtime they run on, the signals that stop them, and how they tell
+//! the codes of the DICOM Upper Layer (PS3.8 §9.3) and of DIMSE (PS3.7 Annex C) to people and in
+//! JSON.
 
 use std::ffi::OsString;
 use std::io;
@@ -222,6 +223,82 @@ impl Signals {
             let _ = tokio::signal::ctrl_c().await;
             "Ctrl-C"
         }
+    }
+}
+
+/// The signals a requestor has received, counted by a task that waits for them: the first asks
+/// the command to cancel its operation, the second to give up at once.
+pub(crate) struct Interrupts {
+    /// How many signals have come, and the name of the last.
+    received: tokio::sync::watch::Receiver<(u32, &'static str)>,
+    /// How many of them [`next`](Self::next) has given.
+    seen: u32,
+}
+
+impl Interrupts {
+    /// Registers the [`Signals`], and waits for them in a task of the runtime, which it gives.
+    /// Needs the runtime.
+    pub(crate) fn listen() -> io::Result<(Self, tokio::task::JoinHandle<()>)> {
+        let mut signals = Signals::new()?;
+        let (sender, received) = tokio::sync::watch::channel((0, ""));
+        let waiting = tokio::spawn(async move {
+            loop {
+                let name = signals.recv().await;
+                sender.send_modify(|(count, last)| {
+                    *count += 1;
+                    *last = name;
+                });
+            }
+        });
+        Ok((Self { received, seen: 0 }, waiting))
+    }
+
+    /// Interrupts that come from the sender, for the tests: each call of `send_modify` that adds
+    /// one to the count is a signal.
+    #[cfg(test)]
+    pub(crate) fn manual() -> (tokio::sync::watch::Sender<(u32, &'static str)>, Self) {
+        let (sender, received) = tokio::sync::watch::channel((0, ""));
+        (sender, Self { received, seen: 0 })
+    }
+
+    /// Waits for the next signal not given yet, and names it; for ever once no more can come.
+    ///
+    /// # Cancel safety
+    ///
+    /// Cancelled, it loses no signal: the next call gives it.
+    pub(crate) async fn next(&mut self) -> &'static str {
+        loop {
+            let (count, name) = *self.received.borrow_and_update();
+            if count > self.seen {
+                self.seen += 1;
+                return name;
+            }
+            if self.received.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    /// Waits until `count` signals have come, given by [`next`](Self::next) or not; for ever if
+    /// they never do.
+    ///
+    /// # Cancel safety
+    ///
+    /// Cancelled, it loses nothing.
+    pub(crate) async fn until(&mut self, count: u32) {
+        loop {
+            if self.received.borrow_and_update().0 >= count {
+                return;
+            }
+            if self.received.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    /// How many signals have come so far, given by [`next`](Self::next) or not.
+    pub(crate) fn count(&self) -> u32 {
+        self.received.borrow().0
     }
 }
 
