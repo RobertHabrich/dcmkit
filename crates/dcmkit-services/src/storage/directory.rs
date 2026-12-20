@@ -151,7 +151,8 @@ pub enum Collision {
     #[default]
     Replace,
     /// The old file stays as it is, and the instance received is dropped; the response is
-    /// Success all the same, as the instance is stored.
+    /// Success all the same, as the instance is stored. [`Directory::write`] reports the old
+    /// file, with [`Stored::kept`] set.
     Keep,
     /// The new file takes the first free name of `name-1.dcm`, `name-2.dcm`, and so on, the
     /// number before the extension, up to [`MAX_UNIQUE`](Self::MAX_UNIQUE); no existing file is
@@ -266,25 +267,81 @@ impl<N> Directory<N> {
     }
 }
 
+impl<N: Naming> Directory<N> {
+    /// Writes the instance `received` as [`store`](StoreHandler::store) does, and says where:
+    /// for a [`StoreHandler`] of the application that stores as this one does, and then acts on
+    /// the file, or answers otherwise. `store` is this, answering Success where it gives `Ok`.
+    ///
+    /// It waits for the data set to arrive and for the disk, so it is `async` (ADR 0007 §6).
+    ///
+    /// A handler that writes each instance as `Directory` does, and then hands the file on:
+    ///
+    /// ```
+    /// use dcmkit_net::dimse::Status;
+    /// use dcmkit_services::storage::{Directory, Received, StoreHandler, StoreResponse};
+    ///
+    /// struct Archive(Directory);
+    ///
+    /// impl StoreHandler for Archive {
+    ///     async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
+    ///         match self.0.write(received).await {
+    ///             Ok(stored) => println!("stored {}", stored.path.display()),
+    ///             Err(response) => return response,
+    ///         }
+    ///         Status::SUCCESS.into()
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The response that refuses the request, where the instance is not stored; nothing is
+    /// left under a name then (see [Writing](Directory#writing)):
+    ///
+    /// - the [`Naming`] policy's own, where it refuses to name the file;
+    /// - Processing failure, 0110H, where the name has the form of a temporary file's, with an
+    ///   Error Comment that says so, or where the File Meta Information cannot be encoded, or the
+    ///   data set cannot be read to its end, as the association ended;
+    /// - Refused: Out of resources, A700H, where the file cannot be written, or moved to its name,
+    ///   or every name [`Collision::Unique`] tries is taken (PS3.4 Table B.2-1).
+    pub async fn write(&self, received: &mut Received<'_>) -> Result<Stored, StoreResponse> {
+        let name = self.naming.name(&received.naming_input())?;
+        let header =
+            file_header(received).map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?;
+        self.write_file(&name, &header, received.data())
+            .await
+            .map_err(|failure| match failure {
+                Failure::Peer => Status::PROCESSING_FAILURE.into(),
+                Failure::Disk => out_of_resources(),
+                Failure::TemporaryName => with_comment(
+                    Status::PROCESSING_FAILURE,
+                    "the name is that of a temporary file",
+                ),
+            })
+    }
+}
+
 impl<N: Naming> StoreHandler for Directory<N> {
     async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
-        let name = match self.naming.name(&received.naming_input()) {
-            Ok(name) => name,
-            Err(response) => return response,
-        };
-        let Ok(header) = file_header(received) else {
-            return Status::PROCESSING_FAILURE.into();
-        };
-        match self.write(&name, &header, received.data()).await {
-            Ok(()) => Status::SUCCESS.into(),
-            Err(Failure::Peer) => Status::PROCESSING_FAILURE.into(),
-            Err(Failure::Disk) => out_of_resources(),
-            Err(Failure::TemporaryName) => with_comment(
-                Status::PROCESSING_FAILURE,
-                "the name is that of a temporary file",
-            ),
+        match self.write(received).await {
+            Ok(_) => Status::SUCCESS.into(),
+            Err(response) => response,
         }
     }
+}
+
+/// Where [`Directory::write`] stored an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Stored {
+    /// The file: the directory ([`Directory::root`], as it was given) joined with the name the
+    /// [`Naming`] policy gave, or, under [`Collision::Unique`], the numbered name the file took.
+    pub path: PathBuf,
+    /// Whether the file was there already and kept, under [`Collision::Keep`]: the instance
+    /// received was dropped, and the file at [`path`](Self::path) is the one stored before it.
+    /// Under the default naming, that is the same SOP Instance received again. `false` where the
+    /// file is the instance received.
+    pub kept: bool,
 }
 
 /// Why [`Directory`] has not stored an instance.
@@ -331,13 +388,13 @@ fn is_temporary_name(file_name: &str) -> bool {
 const PART_EXTENSION: &str = ".part";
 
 impl<N> Directory<N> {
-    /// Writes the file `name`: `header`, then the data set read from `data`.
-    async fn write(
+    /// Writes the file `name`: `header`, then the data set read from `data`; says where it is.
+    async fn write_file(
         &self,
         name: &SafePath,
         header: &[u8],
         data: &mut (impl AsyncRead + Unpin),
-    ) -> Result<(), Failure> {
+    ) -> Result<Stored, Failure> {
         if is_temporary_name(name.file_name()) {
             return Err(Failure::TemporaryName);
         }
@@ -359,36 +416,41 @@ impl<N> Directory<N> {
         file.sync_all().await?;
         // Closed before it is moved, which Windows may otherwise refuse.
         drop(partial.file.take());
-        match self.collision {
+        let mut kept = false;
+        let path = match self.collision {
             Collision::Replace => {
                 tokio::fs::rename(&partial.path, &target).await?;
                 partial.moved = true;
                 sync_directory(&directory).await?;
+                target
             }
             Collision::Keep => {
                 if link_no_clobber(&partial.path, &target).await? {
                     sync_directory(&directory).await?;
+                } else {
+                    kept = true;
                 }
+                target
             }
             Collision::Unique => {
-                let mut placed = link_no_clobber(&partial.path, &target).await?;
+                let mut placed = link_no_clobber(&partial.path, &target)
+                    .await?
+                    .then_some(target);
                 let mut n = 1;
-                while !placed && n <= Collision::MAX_UNIQUE {
+                while placed.is_none() && n <= Collision::MAX_UNIQUE {
                     let numbered = name
                         .with_file_name(&numbered(name.file_name(), n))
                         .map_err(|_| Failure::Disk)?;
-                    placed =
-                        link_no_clobber(&partial.path, &self.root.join(numbered.to_path_buf()))
-                            .await?;
+                    let path = self.root.join(numbered.to_path_buf());
+                    placed = link_no_clobber(&partial.path, &path).await?.then_some(path);
                     n += 1;
                 }
-                if !placed {
-                    return Err(Failure::Disk);
-                }
+                let path = placed.ok_or(Failure::Disk)?;
                 sync_directory(&directory).await?;
+                path
             }
-        }
-        Ok(())
+        };
+        Ok(Stored { path, kept })
     }
 }
 
