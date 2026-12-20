@@ -339,6 +339,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `record_type_for_iod` give the record type of a SOP Class or IOD (#547).
 - **parser:** `DirectoryBuilder::check_file_id` tells whether a File ID is free in the File-set,
   as `set_file_id` would take it, without changing anything (#547).
+- **services:** `storage::Directory::write` writes an instance as the default Storage SCP handler
+  does and gives where, as `storage::Stored`: the file's `path`, the numbered one under
+  `Collision::Unique`, and whether it was `kept`, the file already there under `Collision::Keep`.
+  A handler of the application that wraps `Directory` and acts on the stored file is a few lines,
+  and no longer asks the naming policy again. `NamingInput::sop_instance_uid` gives the SOP
+  Instance UID or the response Invalid SOP Instance, 0117H, a `SafePathError` converts into the
+  response Processing failure, 0110H, so a naming policy refuses with `?`, and
+  `StoreResponse::is_stored` tells whether a response's status is Success or a Warning (PS3.4
+  Table B.2-1) (#759).
 
 ### Fixed
 - **services:** a C-MOVE or a C-FIND run (`MoveRun::next`, `FindRun::next`) answers a request

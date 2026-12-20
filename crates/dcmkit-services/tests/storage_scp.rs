@@ -34,7 +34,7 @@ use dcmkit_parser::{Implementation, ReadOptions, read_file_header_from};
 use dcmkit_services::scp::Scp;
 use dcmkit_services::storage::{
     self, Collision, Directory, Instance, NamingInput, Outcome, SafePath, Storage, StoreHandler,
-    StoreResponse, StoreScu,
+    StoreResponse, StoreScu, Stored,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, DuplexStream, ReadBuf};
 use tokio::sync::oneshot;
@@ -438,6 +438,68 @@ async fn a_collision_replaces_keeps_or_numbers_as_asked() {
         "both, the second numbered"
     );
     assert_eq!(Collision::default(), Collision::Replace);
+}
+
+/// Writes each instance as `Directory` does, and keeps what [`Directory::write`] said of it.
+struct Reporting {
+    directory: Directory,
+    stored: Arc<Mutex<Vec<Stored>>>,
+}
+
+impl StoreHandler for Reporting {
+    async fn store(&self, received: &mut storage::Received<'_>) -> StoreResponse {
+        match self.directory.write(received).await {
+            Ok(stored) => self.stored.lock().expect("not poisoned").push(stored),
+            Err(response) => return response,
+        }
+        Status::SUCCESS.into()
+    }
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_handler_wrapping_the_directory_is_told_the_file_under_every_collision() {
+    let name = |suffix: &str| format!("{}{suffix}.dcm", made_up(1));
+    for (collision, expected) in [
+        (Collision::Replace, [(name(""), false), (name(""), false)]),
+        (Collision::Keep, [(name(""), false), (name(""), true)]),
+        (Collision::Unique, [(name(""), false), (name("-1"), false)]),
+    ] {
+        let dir = TempDir::new();
+        let first = ct(1, "FIRST", TransferSyntax::ExplicitVrLittleEndian);
+        let second = ct(1, "SECOND", TransferSyntax::ExplicitVrLittleEndian);
+        let data = [data_of(&first).await, data_of(&second).await];
+        let stored = Arc::new(Mutex::new(Vec::new()));
+        let handler = Reporting {
+            directory: Directory::new(dir.store()).with_collision(collision),
+            stored: Arc::clone(&stored),
+        };
+        let outcomes = send_to(handler, vec![first, second]).await;
+        assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+        let stored = stored.lock().expect("not poisoned").clone();
+        let reported: Vec<_> = stored
+            .iter()
+            .map(|stored| {
+                let relative = stored
+                    .path
+                    .strip_prefix(dir.store())
+                    .expect("in the directory");
+                (relative.to_string_lossy().into_owned(), stored.kept)
+            })
+            .collect();
+        assert_eq!(reported, expected, "{collision:?}");
+        // The file reported is the instance received, or, where it was kept, the first.
+        for (n, stored) in stored.iter().enumerate() {
+            let instance = if stored.kept { 0 } else { n };
+            if collision != Collision::Replace || n == 1 {
+                assert_eq!(
+                    dataset_of(&stored.path),
+                    data[instance],
+                    "{collision:?} {n}"
+                );
+            }
+        }
+    }
 }
 
 // --- Over a connection in memory ---
