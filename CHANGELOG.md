@@ -47,13 +47,27 @@ Each release names the edition of the DICOM standard its tables are generated fr
   contexts, one in Explicit and Implicit VR Little Endian and one in Implicit VR Little Endian
   only, for the instances stored that way: the 128 contexts of an association. The caller
   replaces the list or adds contexts, a compressed transfer syntax for example, within the 128.
-  Instances are sent as they are stored, never converted: one comes only on a context accepted
-  in its transfer syntax. As SCP, the service `query_retrieve::Get` sends the
-  instances a `RetrieveHandler` names, as they are stored, with sub-operation counts, the Failed
-  SOP Instance UID List, and C-CANCEL as for C-MOVE; an instance without a presentation context
-  fails without a C-STORE, and if the association has no context to store on at all, every
-  sub-operation failing is A702H. Also `query_retrieve::get_sop_class` and `get_model`, and the
+  The SCU receives each instance as the SCP sends it, on a context accepted in that transfer
+  syntax. As SCP, the service `query_retrieve::Get` sends the instances a `RetrieveHandler`
+  names, as they are stored where a context in their transfer syntax is accepted (see the entry
+  on its conversion between Explicit and Implicit VR Little Endian), with sub-operation counts,
+  the Failed SOP Instance UID List, and C-CANCEL as for C-MOVE; an instance without a
+  presentation context fails without a C-STORE, and if the association has no context to store
+  on at all, every sub-operation failing is A702H. Also `query_retrieve::get_sop_class` and `get_model`, and the
   variant `RetrieveCommand::Get` (#544).
+- **services:** the C-GET SCP, `query_retrieve::Get`, converts an instance stored in Explicit VR
+  Little Endian or Implicit VR Little Endian into the other where the peer accepted no context
+  for its SOP Class in its own but one in the other, as a peer proposing one context per SOP
+  Class with both has Explicit VR Little Endian accepted (PS3.4 §C.5.3): the data set is read
+  whole, decoded, and encoded again for that context, every element kept. A context in the
+  stored transfer syntax still wins, and the instance then goes byte for byte. The new
+  `query_retrieve::Conversion`, `UncompressedLittleEndian` by default, set with
+  `Get::with_conversion` and read with `Get::conversion`: `Conversion::AsStored` sends each
+  instance as stored, or not at all. `storage::Outcome` has the new field
+  `transfer_syntax`, the transfer syntax the data set was sent in (`None` where no C-STORE was
+  sent), for the Storage SCU's runs and the sub-operations of the C-MOVE and C-GET SCPs; a
+  conversion that fails is the new `storage::StoreError::Convert`, with a
+  `storage::ConvertError`, and no C-STORE is attempted (#730).
 - **parser:** `transcode_dataset` converts a bare data set, one without File Meta Information
   such as the data set of a DIMSE message, between the uncompressed transfer syntaxes, as
   `transcode` converts the data set of a file: VRs from the dictionary for an Implicit VR

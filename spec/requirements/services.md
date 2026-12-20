@@ -27,8 +27,8 @@
 ## REQ-SVC-0005 — Query/Retrieve C-GET
 - status: implemented
 - milestone: 0.5
-- reference: PS3.4 Annex C (C.4.3); PS3.7 Annex D.3.3.4
-- statement: The library shall implement C-GET as SCU and SCP, negotiating SCP/SCU Role Selection so that instances are returned on the same association, with sub-operation reporting and C-CANCEL as for C-MOVE.
+- reference: PS3.4 Annex C (C.4.3, C.5.3); PS3.7 Annex D.3.3.4
+- statement: The library shall implement C-GET as SCU and SCP, negotiating SCP/SCU Role Selection so that instances are returned on the same association, with sub-operation reporting and C-CANCEL as for C-MOVE. The SCP shall send each instance as stored where a presentation context in its transfer syntax is accepted, and otherwise, unless configured not to, convert it between Explicit and Implicit VR Little Endian for a context accepted in the other, reporting the transfer syntax it was sent in.
 
 ## REQ-SVC-0006 — Trait-based extensibility with defaults
 - status: draft

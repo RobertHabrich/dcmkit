@@ -74,7 +74,10 @@ pub enum InstanceError {
 /// The data set is sent as it is encoded, byte for byte: it is never decoded, nor converted into
 /// another transfer syntax (REQ-SVC-0007). So the transfer syntax is a [`Uid`], which can name
 /// one the library cannot decode, such as a private one, and a file whose data set is not
-/// conformant is sent as it is.
+/// conformant is sent as it is. The one exception is a C-GET SCP
+/// ([`Get`](crate::query_retrieve::Get)) whose peer accepted no context in the instance's
+/// transfer syntax: it converts a data set between Explicit and Implicit VR Little Endian, as its
+/// [`Conversion`](crate::query_retrieve::Conversion) says.
 ///
 /// - [`open`](Self::open) takes a file: the data set is the rest of the file after its File Meta
 ///   Information, which names the UIDs. It stays on disk, and is read from there as it is sent.

@@ -9,6 +9,7 @@ use dcmkit_net::association::{Association, AssociationError, Message, Received};
 use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, FieldError, Priority};
 use dcmkit_net::negotiation::{AeTitle, AgreedContext, ProposedContext};
 use dcmkit_net::pdu::Abort;
+use dcmkit_parser::{ParseError, TranscodeError};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::Instance;
@@ -22,8 +23,11 @@ pub(crate) const MAX_CONTEXTS: usize = 128;
 #[non_exhaustive]
 pub enum StoreError {
     /// No presentation context was accepted on the association for the instance's SOP Class in
-    /// its transfer syntax, in which this side can be the SCU. Nothing was sent, nor converted
-    /// into another transfer syntax; the association goes on.
+    /// its transfer syntax, in which this side can be the SCU. Nothing was sent; the association
+    /// goes on. [`store`] never converts a data set into another transfer syntax; a C-GET SCP
+    /// ([`Get`](crate::query_retrieve::Get)) converts one between Explicit and Implicit VR Little
+    /// Endian where it can, as its [`Conversion`](crate::query_retrieve::Conversion) says, and
+    /// fails with this where it cannot.
     #[error("no presentation context was accepted for {sop_class} in {transfer_syntax}")]
     NotAccepted {
         /// The SOP Class of the instance.
@@ -32,11 +36,28 @@ pub enum StoreError {
         transfer_syntax: Uid,
     },
 
-    /// The instance's data set could not be opened: [`Instance::data`] failed. Nothing was sent,
-    /// and the association goes on. Reading it once it is being sent is
+    /// The instance's data set could not be opened: [`Instance::data`] failed, or, for a data set
+    /// a C-GET SCP converts into another transfer syntax, reading it whole failed, or the memory
+    /// to read it into could not be allocated (an error of kind [`io::ErrorKind::OutOfMemory`]).
+    /// Nothing was sent, and the association goes on. Reading it once it is being sent is
     /// [`AssociationError::Source`], which ends the association.
     #[error("cannot open the data set: {0}")]
     Open(#[source] io::Error),
+
+    /// The instance's data set was to be converted into the transfer syntax `to`, that of the
+    /// presentation context accepted for its SOP Class, and could not be: it does not decode in
+    /// the transfer syntax it is stored in, or does not encode in `to`. Only a C-GET SCP
+    /// ([`Get`](crate::query_retrieve::Get)) converts, between Explicit and Implicit VR Little
+    /// Endian, as its [`Conversion`](crate::query_retrieve::Conversion) says. Nothing was sent,
+    /// and the association goes on.
+    #[error("cannot convert the data set into {to}: {source}")]
+    Convert {
+        /// The transfer syntax it was to be sent in.
+        to: Uid,
+        /// Why it could not be.
+        #[source]
+        source: ConvertError,
+    },
 
     /// The association failed, or the request could not be sent, or its data set could not be
     /// read while it was sent ([`AssociationError::Source`]): [`AssociationError`] says whether
@@ -79,7 +100,39 @@ pub enum StoreError {
     Malformed(#[source] FieldError),
 }
 
+/// Why the data set of an instance could not be converted into another transfer syntax:
+/// [`StoreError::Convert`].
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ConvertError {
+    /// It does not decode as a data set in the transfer syntax it is stored in (PS3.5 §7). It is
+    /// decoded as the data set of a Part-10 file whose File Meta Information names that transfer
+    /// syntax, and the byte offsets of the error are in that file: those in the data set, plus
+    /// what comes before it. That is the 128-byte File Preamble, the 4-byte `DICM` prefix, the
+    /// 12-byte File Meta Information Group Length (0002,0000), and the 8-byte header of Transfer
+    /// Syntax UID (0002,0010) with its UID padded to an even length: 172 bytes for Explicit VR
+    /// Little Endian, 170 for Implicit VR Little Endian, the two a data set is converted from.
+    /// Subtract it for the offset in the data set.
+    #[error("the data set does not decode in its transfer syntax: {0}")]
+    Decode(#[source] ParseError),
+
+    /// It decodes, but cannot be encoded in the other transfer syntax: a value too long for the
+    /// 16-bit length of its VR there, or a sequence Implicit VR cannot carry, for example
+    /// ([`transcode_dataset`](dcmkit_parser::transcode_dataset)).
+    #[error("the data set cannot be encoded: {0}")]
+    Encode(#[source] TranscodeError),
+}
+
 impl StoreError {
+    /// Whether this error came before a C-STORE request was sent: no context to send it on, a
+    /// data set that could not be opened or converted. Nothing was sent then.
+    pub(crate) const fn before_request(&self) -> bool {
+        matches!(
+            self,
+            Self::NotAccepted { .. } | Self::Open(_) | Self::Convert { .. }
+        )
+    }
+
     /// Whether the responses on the association may be out of step with the requests after this
     /// error: the peer sent another message in place of the response, which may still come.
     pub(crate) const fn out_of_step(&self) -> bool {
@@ -91,6 +144,7 @@ impl StoreError {
         match self {
             Self::NotAccepted { .. }
             | Self::Open(_)
+            | Self::Convert { .. }
             | Self::Unexpected(_)
             | Self::MessageIdMismatch { .. }
             | Self::Malformed(_) => false,

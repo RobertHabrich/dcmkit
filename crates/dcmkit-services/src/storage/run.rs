@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use dcmkit_core::Uid;
 use dcmkit_net::association::{AssociateError, Association, AssociationOptions};
 use dcmkit_net::dimse::{CStoreRsp, Priority, StatusClass};
 use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ProposedContext};
@@ -147,17 +148,26 @@ impl StoreScu {
     }
 }
 
-/// What became of one instance of a [`StoreRun`].
+/// What became of one instance of a [`StoreRun`], or of a C-STORE sub-operation of a C-MOVE or
+/// C-GET SCP ([`RetrieveHandler::sub_operation`](crate::query_retrieve::RetrieveHandler::sub_operation)).
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Outcome {
-    /// Its position in the instances given to [`StoreScu::run`].
+    /// Its position in the instances given to [`StoreScu::run`], or named by the retrieve
+    /// handler.
     pub index: usize,
     /// The instance.
     pub instance: Instance,
     /// The peer's response, whatever its status, Success, Warning or Failure (PS3.4 Table
     /// B.2-1), or why there is none.
     pub result: Result<CStoreRsp, NotSent>,
+    /// The transfer syntax the data set was sent in: that of the presentation context the
+    /// C-STORE request went on, whether or not a response came. It is the instance's own
+    /// ([`Instance::transfer_syntax`]), but where a C-GET SCP converted the data set into another
+    /// ([`Conversion`](crate::query_retrieve::Conversion)). `None` where no request was sent: no
+    /// context was accepted for it, its data set could not be opened or converted, or it was
+    /// never reached ([`NotSent::Associate`], [`NotSent::AssociationLost`], [`NotSent::Stopped`]).
+    pub transfer_syntax: Option<Uid>,
 }
 
 impl Outcome {
@@ -244,6 +254,7 @@ impl RunBatch {
                 index,
                 instance,
                 result: Err(why()),
+                transfer_syntax: None,
             })
     }
 }
@@ -329,10 +340,16 @@ impl<A: ToSocketAddrs + Clone> StoreRun<A> {
             // The responses may be out of step: each later instance could be told the response
             // to the one before it. The association is ended, as `store` advises.
             let out_of_step = result.as_ref().is_err_and(StoreError::out_of_step);
+            // Sent as it is stored, never converted.
+            let transfer_syntax = match &result {
+                Err(error) if error.before_request() => None,
+                _ => Some(instance.transfer_syntax()),
+            };
             let outcome = Outcome {
                 index,
                 instance,
                 result: result.map_err(NotSent::Store),
+                transfer_syntax,
             };
             if out_of_step && let Some(association) = self.association.take() {
                 let _ = association.abort().await;

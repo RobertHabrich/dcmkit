@@ -61,8 +61,9 @@
 //! As SCU, [`GetContexts`] makes the presentation contexts and Role Selections of the association
 //! request: the GET SOP Classes, and a documented list of 63 common Storage SOP Classes by
 //! default, each with a context in Explicit and Implicit VR Little Endian and one in Implicit VR
-//! Little Endian only, for the instances stored that way, as instances are sent as stored: the
-//! 128 contexts of an association. The caller replaces the list or adds contexts, one for a
+//! Little Endian only, for the instances stored that way, which go on it as stored, where an SCP
+//! sends instances as stored or not at all (the SCP here converts them between the two Little
+//! Endian transfer syntaxes otherwise): the 128 contexts of an association. The caller replaces the list or adds contexts, one for a
 //! compressed transfer syntax for example.
 //! [`get`] sends a query, and gives a [`GetRun`], whose [`next`](GetRun::next) gives each C-STORE
 //! request that comes to a [`StoreHandler`](crate::storage::StoreHandler), the same trait as the
@@ -80,8 +81,12 @@
 //! models. It asks its [`RetrieveHandler`] for the instances the query selects ([`Records`] by
 //! default), and sends each as it is stored on the first context for its SOP Class in exactly its
 //! transfer syntax on which the peer is SCP, with a Pending response after each: the baseline
-//! behavior of PS3.4 §C.4.3.3.1. An instance without such a context fails, and no C-STORE is
-//! attempted for it. It names its Storage SOP Classes, every one of the registry by default, to
+//! behavior of PS3.4 §C.4.3.3.1. Where there is none, an instance stored in Explicit or Implicit
+//! VR Little Endian goes converted into the other on a context accepted in that one, unless
+//! [`Get::with_conversion`] says [`Conversion::AsStored`]; the
+//! [`Outcome`](crate::storage::Outcome) of each sub-operation says the transfer syntax it was
+//! sent in. An instance without a context it can go on fails, and no C-STORE is attempted for
+//! it. It names its Storage SOP Classes, every one of the registry by default, to
 //! the [`Scp`](crate::scp::Scp) as those it invokes
 //! ([`Service::invoked_sop_classes`](crate::scp::Service::invoked_sop_classes)), which accepts
 //! their contexts with the requestor's SCP role. The final status follows from the counts as for
@@ -354,7 +359,7 @@ mod retrieve_scp;
 mod scp;
 mod scu;
 
-pub use get_scp::Get;
+pub use get_scp::{Conversion, Get};
 pub use get_scu::{GetContexts, GetError, GetOptions, GetRun, get, get_with};
 pub use identifier::IdentifierError;
 pub use move_scp::Move;
