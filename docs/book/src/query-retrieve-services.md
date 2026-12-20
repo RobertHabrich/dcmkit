@@ -620,8 +620,9 @@ Selection (PS3.4 §C.4.3, §C.5.3, PS3.7 Annex D.3.3.4). That is what the SCU's 
 
 - `GetContexts` makes the association request: the GET SOP Classes, and by default 63 common
   Storage SOP Classes, each with two contexts, one in Explicit and Implicit VR Little Endian and
-  one in Implicit VR Little Endian only, as an instance is sent in exactly the transfer syntax it
-  is stored in: with the GET SOP Classes' own, that fills the 128 contexts of an association.
+  one in Implicit VR Little Endian only, so that an instance goes as stored whether it is stored in
+  Explicit or Implicit VR Little Endian: with the GET SOP Classes' own, that fills the 128 contexts
+  of an association.
   `with_storage_sop_classes` and `with_storage_context` replace the list, or add a context, one
   for a compressed transfer syntax for example.
 - `get` takes a `StoreHandler`, the trait of the Storage SCP (see [Storing from the command
@@ -631,11 +632,16 @@ Selection (PS3.4 §C.4.3, §C.5.3, PS3.7 Annex D.3.3.4). That is what the SCU's 
   difference that the run answers the C-STOREs in flight until the final response.
 
 The SCP, `Get`, takes a `RetrieveHandler` as `Move` does, `Records` for one of the library's own, and
-no `Destinations`. It sends each instance on the first context for its SOP Class in exactly its
-transfer syntax in which the peer is the SCP; an instance with none fails, and no C-STORE is
-attempted for it. `Records` stores each in Explicit VR Little Endian, so an SCU that proposes
-only a context for the Implicit one gets failed sub-operations, which the converting C-GET SCP of
-[#730](https://github.com/RobertHabrich/dcmkit/issues/730) would avoid.
+no `Destinations`. It sends each instance as stored, on the first context for its SOP Class in exactly
+its transfer syntax in which the peer is the SCP. Where there is none, an instance stored in Explicit
+or Implicit VR Little Endian is converted into the other and sent on a context accepted in that one,
+which `Conversion::UncompressedLittleEndian`, the default, allows; compressed instances are never
+converted. An instance with no context it can go on, or whose data set cannot be converted, fails,
+and no C-STORE is attempted for it (PS3.4 §C.4.3.3.1). `Records` stores each in Explicit VR Little
+Endian, so an SCU that proposes only a context for the Implicit one gets them converted;
+`Get::with_conversion(Conversion::AsStored)` keeps the strict behavior, which fails them. The
+`Outcome` given to the handler's `sub_operation` says in which transfer syntax each was sent
+(`Outcome::transfer_syntax`).
 
 ```rust
 use std::sync::atomic::{AtomicUsize, Ordering};
