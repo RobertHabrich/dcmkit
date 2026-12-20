@@ -71,8 +71,9 @@ pub enum FindError {
         error: IdentifierError,
     },
 
-    /// The peer sent another message than a C-FIND-RSP: a request of its own, or the response of
-    /// another command. It has been dropped, with its data set; the run goes on.
+    /// The peer sent another message than a C-FIND-RSP: a request of its own, which has been
+    /// refused with Unrecognized operation, 0211H (PS3.7 §C.5.23), or the response of another
+    /// command, which has been dropped. Its data set has been skipped; the run goes on.
     #[error("the peer sent a {0} in place of a C-FIND-RSP")]
     Unexpected(CommandField),
 
@@ -281,6 +282,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FindRun<'_, S> {
     /// Identifier cannot be had ([`FindError::Identifier`]), leaves the run going: the next call
     /// receives the next response. One for the end of the association ends it.
     ///
+    /// A request from the peer in place of a response is refused with Unrecognized operation,
+    /// 0211H (PS3.7 §C.5.23), its data set skipped, and reported as `Unexpected`.
+    ///
     /// It waits as long as the association's
     /// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout) allows, and has
     /// no timer of its own.
@@ -306,7 +310,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FindRun<'_, S> {
             }
         };
         let Message {
-            command, set, data, ..
+            context_id,
+            command,
+            set,
+            data,
+            ..
         } = match received {
             Received::Message(message) => message,
             Received::Released => {
@@ -356,13 +364,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FindRun<'_, S> {
                 sent: self.message_id,
                 received: response.message_id_being_responded_to,
             }),
-            Ok(_) => Err(FindError::Unexpected(set.command_field())),
+            Ok(_) => Err(self.unexpected(context_id, &set).await),
             // A faulty message is a response of this run only if it says so: a C-FIND-RSP to its
             // Message ID (one that lacks the Message ID Being Responded To, which it must have,
             // is taken for one).
             Err(error) => match set.message_id_being_responded_to() {
                 _ if set.command_field() != CommandField::C_FIND_RSP => {
-                    Err(FindError::Unexpected(set.command_field()))
+                    Err(self.unexpected(context_id, &set).await)
                 }
                 Some(received) if received != self.message_id => {
                     Err(FindError::MessageIdMismatch {
@@ -378,6 +386,25 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FindRun<'_, S> {
                 }
             },
         }
+    }
+
+    /// The error for a request received on `context_id` with the command set `set`, or the
+    /// response of another command: a request is refused with Unrecognized operation, 0211H
+    /// (PS3.7 §C.5.23), and its data set is skipped by the next call; the run goes on.
+    async fn unexpected(&mut self, context_id: u8, set: &CommandSet) -> FindError {
+        let field = set.command_field();
+        let Some(refusal) = set.refusal(Status::UNRECOGNIZED_OPERATION) else {
+            return FindError::Unexpected(field);
+        };
+        if let Err(error) = self
+            .association
+            .send_command_set(context_id, &refusal, None::<&[u8]>)
+            .await
+        {
+            self.over = true;
+            return FindError::Association(error);
+        }
+        FindError::Unexpected(field)
     }
 
     /// Asks the peer to cancel the operation: sends a C-CANCEL-FIND request (PS3.4 §C.4.1.2.1,

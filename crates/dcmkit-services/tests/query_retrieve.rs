@@ -21,7 +21,7 @@ use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{EncodeOptions, TransferSyntax};
 use dcmkit_net::association::{Association, AssociationOptions, Incoming, Message, Received};
 use dcmkit_net::dimse::{
-    CFindRq, CFindRsp, Command, CommandField, ErrorComment, Priority, Status, StatusClass,
+    CEchoRq, CFindRq, CFindRsp, Command, CommandField, ErrorComment, Priority, Status, StatusClass,
     StatusDetail,
 };
 use dcmkit_net::negotiation::{Answer, AssociationRequest, ContextResult, ProposedContext};
@@ -1037,4 +1037,80 @@ async fn a_request_in_a_transfer_syntax_the_library_cannot_read_is_unable_to_pro
     let response = raw_find(&mut find.association, 1, b"\x08\x00\x52\x00").await;
     assert_eq!(response.status, UNABLE_TO_PROCESS);
     find.release().await;
+}
+
+// Covers: REQ-SVC-0003
+#[tokio::test]
+async fn a_request_from_the_peer_during_a_find_is_refused_with_0211_and_the_run_goes_on() {
+    let scp = Arc::new(find_scp(records()));
+    let (client_end, server_end) = tokio::io::duplex(64 * 1024);
+    let options = AssociationOptions::new();
+    let accepting = {
+        let scp = Arc::clone(&scp);
+        async move {
+            let incoming = Incoming::receive(server_end, &options)
+                .await
+                .expect("a request");
+            let Answer::Accept(accept) = scp.answer(&connection(), incoming.request()).await else {
+                panic!("rejected");
+            };
+            incoming.accept(accept).await.expect("accepted")
+        }
+    };
+    let contexts = ProposedContext::numbered([(study_root(), [explicit()])]).expect("contexts");
+    let request = AssociationRequest::new(
+        "FIND_SCP".parse().expect("a title"),
+        "FIND_SCU".parse().expect("a title"),
+        Implementation::new("1.2.3", "ACME_SCU").expect("an identity"),
+        contexts,
+    );
+    let (requested, mut peer) = tokio::join!(
+        Association::request(client_end, request, &options),
+        accepting
+    );
+    let mut association = requested.expect("requested");
+
+    let peer = tokio::spawn(async move {
+        let Ok(Received::Message(Message {
+            context_id,
+            command: Ok(Command::CFindRq(request)),
+            ..
+        })) = peer.receive().await
+        else {
+            panic!("a C-FIND-RQ");
+        };
+        let echo = CEchoRq::new(request.message_id.wrapping_add(50), uid(uids::VERIFICATION));
+        peer.send(context_id, &echo.into(), None::<&[u8]>)
+            .await
+            .expect("sent");
+        let Ok(Received::Message(Message {
+            command: Ok(Command::CEchoRsp(refusal)),
+            ..
+        })) = peer.receive().await
+        else {
+            panic!("a C-ECHO-RSP");
+        };
+        let done = CFindRsp::answering(&request, Status::SUCCESS);
+        peer.send(context_id, &done.into(), None::<&[u8]>)
+            .await
+            .expect("sent");
+        (peer, refusal)
+    });
+
+    let mut run = soon(query_retrieve::find(&mut association, &study_query()))
+        .await
+        .expect("sent");
+    let first = soon(run.next()).await;
+    assert!(
+        matches!(first, Err(FindError::Unexpected(CommandField::C_ECHO_RQ))),
+        "{first:?}"
+    );
+    assert!(soon(run.next()).await.expect("a response").is_none());
+    assert_eq!(
+        run.response().map(|response| response.status),
+        Some(Status::SUCCESS)
+    );
+    let (_peer, refusal) = soon(peer).await.expect("no panic");
+    assert_eq!(refusal.status, Status::UNRECOGNIZED_OPERATION);
+    // The association is dropped, not released: the peer here only drives the messages.
 }
