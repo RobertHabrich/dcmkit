@@ -205,17 +205,17 @@ struct Args {
     storage: Option<StorageArgs>,
 }
 
-/// What the command line asks of the Storage SCP.
-struct StorageArgs {
+/// What the command line asks of the Storage SCP; of `get` too, which is one.
+pub(crate) struct StorageArgs {
     /// Where the files go.
-    output_dir: PathBuf,
+    pub(crate) output_dir: PathBuf,
     /// The SOP Classes accepted, unless every Storage SOP Class of the registry.
-    sop_classes: Option<Vec<Uid>>,
+    pub(crate) sop_classes: Option<Vec<Uid>>,
     /// The transfer syntaxes accepted, the preferred one first, unless every one of the registry.
-    transfer_syntaxes: Option<Vec<Uid>>,
-    collision: Collision,
+    pub(crate) transfer_syntaxes: Option<Vec<Uid>>,
+    pub(crate) collision: Collision,
     /// How the files are laid out under `output_dir`.
-    naming: Layout,
+    pub(crate) naming: Layout,
 }
 
 /// A usage error: exit status 2 and `message` with the usage after it.
@@ -223,9 +223,10 @@ fn usage_error(message: &str) -> (u8, String) {
     (2, format!("dcmkit listen: {message}\n{USAGE}"))
 }
 
-/// The options of the Storage SCP, as they are read.
+/// The options of the Storage SCP, as they are read: `--output-dir`, `--sop-classes`,
+/// `--transfer-syntaxes`, `--on-collision` and `--naming`, which `get` shares.
 #[derive(Default)]
-struct StorageOptions {
+pub(crate) struct StorageOptions {
     output_dir: Option<PathBuf>,
     sop_classes: Option<Vec<Uid>>,
     transfer_syntaxes: Option<Vec<Uid>>,
@@ -236,7 +237,7 @@ struct StorageOptions {
 impl StorageOptions {
     /// Reads `option`, and its value from `args`, if it is one of the Storage SCP: `None` if it
     /// is not, the message of the usage error if its value is wrong.
-    fn read(
+    pub(crate) fn read(
         &mut self,
         option: &str,
         args: &mut impl Iterator<Item = OsString>,
@@ -286,8 +287,8 @@ impl StorageOptions {
 
     /// The Storage SCP asked for, if `--output-dir` was given, or the message of the usage error
     /// for an option of it given without.
-    fn finish(self) -> Result<Option<StorageArgs>, String> {
-        let Some(output_dir) = self.output_dir else {
+    fn finish(mut self) -> Result<Option<StorageArgs>, String> {
+        let Some(output_dir) = self.output_dir.take() else {
             let storage_only = [
                 ("--sop-classes", self.sop_classes.is_some()),
                 ("--transfer-syntaxes", self.transfer_syntaxes.is_some()),
@@ -299,13 +300,24 @@ impl StorageOptions {
                 None => Ok(None),
             };
         };
-        Ok(Some(StorageArgs {
+        Ok(Some(self.finish_in(output_dir)))
+    }
+
+    /// The Storage SCP asked for, writing into `--output-dir` if given, else into `output_dir`.
+    pub(crate) fn finish_or(mut self, output_dir: PathBuf) -> StorageArgs {
+        let output_dir = self.output_dir.take().unwrap_or(output_dir);
+        self.finish_in(output_dir)
+    }
+
+    /// The Storage SCP asked for, writing into `output_dir`.
+    fn finish_in(self, output_dir: PathBuf) -> StorageArgs {
+        StorageArgs {
             output_dir,
             sop_classes: self.sop_classes,
             transfer_syntaxes: self.transfer_syntaxes,
             collision: self.collision.unwrap_or_default(),
             naming: self.naming.unwrap_or_default(),
-        }))
+        }
     }
 }
 

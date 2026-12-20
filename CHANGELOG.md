@@ -150,6 +150,26 @@ Each release names the edition of the DICOM standard its tables are generated fr
   or `calling-ae-sop-class`. An AE title is escaped to a safe directory name (`%XX` for every
   character but letters, digits, `_` and `-`). `--naming` needs `--output-dir`. The JSON `listening` event has a new `naming` field with
   `--output-dir`.
+- **tools:** `dcmkit find`, `dcmkit move` and `dcmkit get <host> <port>` query and retrieve as a
+  Query/Retrieve SCU of the Study Root (the default) or Patient Root model (#548). `--model
+  study|patient`, `--level` (`STUDY` by default) and `-k KEY[=VALUE]`, repeatable, select what:
+  `KEY` a keyword or a tag, `VALUE` the value matched, its kind of matching read from it (none
+  for Universal, `*` and `?` for Wild Card, `-` for a range, `\` between UIDs for a list). A query
+  that breaks the hierarchical rules of PS3.4 §C.4.1.2.1 is a usage error; `find` adds the Unique
+  Key of the level. `move` and `get` take the Unique Keys of the level and of the levels above it
+  alone, each with one value, or that of the level with a list of UIDs (PS3.4 §C.4.2.2.1,
+  §C.4.3.2.1): any other key, or a value that names no entity, is a usage error. `find` prints
+  each match's Identifier, `move --destination T` the progress and the final numbers of
+  sub-operations, and `get` writes each instance into `--output-dir` (the current directory by
+  default) as `listen --output-dir` does, with its `--on-collision` and `--naming`,
+  `--sop-classes` and `--transfer-syntaxes` choosing the presentation contexts proposed. The
+  association options are those of `store`, but `move` has no `--dimse-timeout` limit unless
+  given, as its Pending responses are optional; `--format json` prints JSON Lines, each match as
+  the DICOM JSON Model. Ctrl-C sends a C-CANCEL (`get`: once the instance in hand, if any, is
+  written), a second aborts the association, a third stops waiting for the abort. The exit status
+  is 0 on success (for `find`, with or without matches; for `move` and `get`, without a failed
+  sub-operation; a peer that finished before it took a C-CANCEL succeeds too), 1 on another final
+  status, a failed sub-operation, or a cancel, and 3 to 6 as for `store`.
 - **net:** `ProposedContext::batched` splits presentation contexts into associations of at most
   128, each numbered 1, 3, 5 and so on, in the order given (PS3.8 §9.3.2.2) (#549).
 - **parser:** `read_file_header_from` reads a file's File Preamble and File Meta Information,

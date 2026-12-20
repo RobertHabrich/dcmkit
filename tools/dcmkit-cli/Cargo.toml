@@ -6,11 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model (conv), validates files against the IOD of their SOP Class (validate), verifies that a DICOM application entity answers a C-ECHO (echo), answers C-ECHO requests as a Verification SCP and stores the instances it receives as a Storage SCP (listen), tells which presentation contexts and negotiation items a DICOM application entity accepts (probe), and sends files to one by C-STORE (store)."
+description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model (conv), validates files against the IOD of their SOP Class (validate), verifies that a DICOM application entity answers a C-ECHO (echo), answers C-ECHO requests as a Verification SCP and stores the instances it receives as a Storage SCP (listen), tells which presentation contexts and negotiation items a DICOM application entity accepts (probe), sends files to one by C-STORE (store), queries one by C-FIND (find), and retrieves from one by C-MOVE (move) and C-GET (get)."
 
 # Argument handling and I/O only: the listing is `dcmkit_object::listing`, the JSON
 # `dcmkit_object::json`, the conversion `dcmkit_parser::transcode`, the validation
-# `dcmkit_validate`, the associations `dcmkit_net` and the C-ECHO and C-STORE `dcmkit_services`.
+# `dcmkit_validate`, the associations `dcmkit_net`, the C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET
+# `dcmkit_services`, and the queries `dcmkit_query`.
 [[bin]]
 name = "dcmkit"
 path = "src/main.rs"
@@ -28,10 +29,12 @@ dcmkit-validate = { path = "../../crates/dcmkit-validate", version = "0.0.0" }
 # Verification Service Class on them.
 dcmkit-net = { path = "../../crates/dcmkit-net", version = "0.0.0", features = ["tokio"] }
 dcmkit-services = { path = "../../crates/dcmkit-services", version = "0.0.0" }
-# The runtime `echo`, `listen` and `probe` run on (`rt`), the TCP connection and the timeout of
-# `echo` and `probe` (`net`, `time`), waiting for two things at once (`macros`), and the signals
-# that stop `listen` (`signal`).
-tokio = { version = "1", features = ["macros", "net", "rt", "signal", "time"] }
+# `find`, `move` and `get`: the queries, their models, levels and keys.
+dcmkit-query = { path = "../../crates/dcmkit-query", version = "0.0.0" }
+# The runtime the network commands run on (`rt`), the TCP connection and the timeouts (`net`,
+# `time`), waiting for two things at once (`macros`), the signals that stop `listen` and cancel
+# `find`, `move` and `get` (`signal`), and the count of those signals (`sync`).
+tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
 # The tests of `echo` and `probe`: peers in the test process, a Verification SCP whose C-ECHO
