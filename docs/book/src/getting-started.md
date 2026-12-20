@@ -89,6 +89,9 @@ The rest of this guide takes those steps one at a time:
   contexts and negotiation items a peer accepts, its report and exit status.
 - [Storing from the command line](store-command.md): `dcmkit store` and the Storage SCP of
   `dcmkit listen`, C-STORE as SCU and SCP, their output and exit statuses.
+- [Querying and retrieving from the command line](query-retrieve-commands.md): `dcmkit find`,
+  `dcmkit move` and `dcmkit get`, C-FIND, C-MOVE and C-GET as SCU, their output and exit
+  statuses.
 - [Writing an SCP](writing-an-scp.md): the frame of an SCP, `dcmkit::services::scp`: a C-ECHO
   SCP with the defaults, the acceptance policy, the context selector, a service of your own that
   honors C-CANCEL, and what the frame refuses.
@@ -113,7 +116,10 @@ C-ECHO, and `dcmkit listen` answers C-ECHO requests ([Checking a connection from
 line](echo-listen-commands.md)); `dcmkit probe` tells which presentation contexts and negotiation
 items a DICOM application entity accepts ([Probing a peer from the command
 line](probe-command.md)); `dcmkit store` sends files to one by C-STORE, and `dcmkit listen
---output-dir` stores what it receives ([Storing from the command line](store-command.md)).
+--output-dir` stores what it receives ([Storing from the command line](store-command.md));
+`dcmkit find` queries one by C-FIND, `dcmkit move` has it send what a query selects to an AE
+title by C-MOVE, and `dcmkit get` retrieves that by C-GET into a directory ([Querying and
+retrieving from the command line](query-retrieve-commands.md)).
 `dcmkit help` lists them, and `dcmkit help <command>` gives the
 options of one.
 
