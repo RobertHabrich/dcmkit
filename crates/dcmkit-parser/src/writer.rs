@@ -642,12 +642,36 @@ pub(crate) fn check_directory_syntax(
     transfer_syntax: TransferSyntax,
 ) -> Result<bool, WriteError> {
     let directory = is_media_storage_directory(file);
+    refuse_directory_syntax(directory, transfer_syntax)?;
+    Ok(directory)
+}
+
+/// [`check_directory_syntax`] for a bare data set, which has no File Meta Information to name the
+/// Media Storage Directory Storage SOP Class: `dataset` is a directory if it holds a Directory
+/// Record Sequence (0004,1220), and is then written in Explicit VR Little Endian only (PS3.10
+/// §8.6).
+///
+/// # Errors
+/// [`WriteError::DirectoryTransferSyntax`] for a directory and another transfer syntax.
+pub(crate) fn check_bare_directory_syntax(
+    dataset: &Dataset<'_>,
+    transfer_syntax: TransferSyntax,
+) -> Result<(), WriteError> {
+    let directory = dataset.get(tags::DIRECTORY_RECORD_SEQUENCE).is_some();
+    refuse_directory_syntax(directory, transfer_syntax)
+}
+
+/// Refuses a `directory` in a `transfer_syntax` other than Explicit VR Little Endian.
+fn refuse_directory_syntax(
+    directory: bool,
+    transfer_syntax: TransferSyntax,
+) -> Result<(), WriteError> {
     if directory && transfer_syntax != TransferSyntax::ExplicitVrLittleEndian {
         return Err(WriteError::DirectoryTransferSyntax {
             uid: transfer_syntax.uid(),
         });
     }
-    Ok(directory)
+    Ok(())
 }
 
 /// Appends to `out` the deflated data set of a Deflated Explicit VR Little Endian file: the raw
@@ -666,18 +690,57 @@ pub(crate) fn append_deflated(dataset: &[u8], level: DeflateLevel, out: &mut Vec
 /// What refuses `file`, to be written in `transfer_syntax`, up front, before anything is encoded.
 /// The File Meta Information is Explicit VR Little Endian, which [`encode_dataset`] checks.
 fn check_writable(file: &DicomFile<'_>, transfer_syntax: TransferSyntax) -> Result<(), WriteError> {
-    let parts = [file.meta.elements(), &file.dataset];
-    if let Some(from) = parts.into_iter().find_map(first_unread) {
+    check_parts(&[file.meta.elements(), &file.dataset], transfer_syntax)
+}
+
+/// What refuses `parts`, to be written, up front, before anything is encoded: a part, or an item
+/// in one, read in part, then a value left unread, then a value under a sequence tag that the
+/// last part, the data set, in `transfer_syntax`, cannot carry.
+fn check_parts(parts: &[&Dataset<'_>], transfer_syntax: TransferSyntax) -> Result<(), WriteError> {
+    if let Some(from) = parts.iter().find_map(|part| first_unread(part)) {
         return Err(WriteError::PartlyRead { from });
     }
-    if let Some(tag) = parts.into_iter().find_map(first_deferred) {
+    if let Some(tag) = parts.iter().find_map(|part| first_deferred(part)) {
         return Err(WriteError::DeferredValue { tag });
     }
     let implicit = !transfer_syntax.is_explicit_vr();
-    match first_value_under_sequence_tag(&file.dataset, implicit, 0) {
+    match parts
+        .last()
+        .and_then(|dataset| first_value_under_sequence_tag(dataset, implicit, 0))
+    {
         Some(error) => Err(error.into()),
         None => Ok(()),
     }
+}
+
+/// `dataset`, read from the transfer syntax `transcoding` names, written bare in `transfer_syntax`
+/// as [`transcode`](crate::transcode) writes the data set of a file: with `options.encoding`, the
+/// elements a stored data set shall not hold as `options.illegal_elements` says, and deflated at
+/// `options.deflate_level` for a deflated `transfer_syntax`, padded to an even length (PS3.5
+/// Annex A.5). No File Preamble, no File Meta Information, and the offsets of a Media Storage
+/// Directory written as they are.
+pub(crate) fn write_dataset_with(
+    dataset: &Dataset<'_>,
+    transfer_syntax: TransferSyntax,
+    options: WriteOptions,
+    transcoding: Transcoding,
+) -> Result<Written, WriteError> {
+    check_parts(&[dataset], transfer_syntax)?;
+    let encoder = Encoder {
+        options: options.encoding,
+        transcoding: Some(transcoding),
+        drop_illegal: options.illegal_elements == IllegalElements::Drop,
+    };
+    let mut out = Vec::new();
+    if transfer_syntax.is_deflated() {
+        let mut plain = Vec::new();
+        encode_elements(dataset, transfer_syntax, encoder, &mut plain, None)?;
+        append_deflated(&plain, options.deflate_level, &mut out);
+    } else {
+        encode_elements(dataset, transfer_syntax, encoder, &mut out, None)?;
+    }
+    let warnings = illegal_warnings(dataset, options.illegal_elements);
+    Ok(Written::new(out, warnings))
 }
 
 /// The value of the UID element `tag` of `dataset` with its padding trimmed, or `None` if it is

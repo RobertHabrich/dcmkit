@@ -17,7 +17,7 @@ use dcmkit_object::{
 };
 use dcmkit_parser::{
     DirectoryOffsetProblem, Implementation, ReadOptions, TranscodeError, WriteError, WriteOptions,
-    read_file, read_file_from, read_file_with, transcode, write_file,
+    read_file, read_file_from, read_file_with, transcode, transcode_dataset, write_file,
 };
 use proptest::prelude::*;
 
@@ -1658,5 +1658,263 @@ proptest! {
         let read = read_file(&file).expect("reads");
         prop_assert_eq!(&read.dataset, &set);
         prop_assert_eq!(write_file(&read, BIG_ENDIAN, PASS).expect("writes").bytes, file);
+    }
+}
+
+// ---- A bare data set ----
+
+/// Where the data set of `file`, a Part-10 file, starts: past its File Meta Information.
+fn meta_end(file: &[u8]) -> usize {
+    let group = u32::from_le_bytes(file[140..144].try_into().expect("4 bytes"));
+    144 + usize::try_from(group).expect("fits")
+}
+
+/// The data set of `file`, read from `from`, converted bare to `to`.
+fn bare(file: &[u8], to: TransferSyntax) -> Vec<u8> {
+    let read = read_file(file).expect("reads");
+    let from = read.meta.transfer_syntax().expect("named");
+    transcode_dataset(&read.dataset, from, to, PASS)
+        .unwrap_or_else(|e| panic!("{from:?} to {to:?}: {e}"))
+        .bytes
+}
+
+#[test]
+fn a_bare_data_set_is_what_transcode_writes_after_the_file_meta() {
+    // Covers: REQ-PARSE-0010
+    let set = instance([
+        rows(),
+        patient_name(),
+        smallest(-1),
+        pixel_representation(1),
+        bytes(PRIVATE_CREATOR, Vr::Lo, *b"ACME"),
+        bytes(PRIVATE_VALUE, Vr::Ul, 7_u32.to_le_bytes()),
+        group_length(PATIENT_GROUP_LENGTH, 1),
+        nested(patient_name()),
+    ]);
+    for from in ALL {
+        let file = file_in(from, &set);
+        for to in ALL {
+            let whole = there(&file, to);
+            assert_eq!(
+                bare(&file, to),
+                whole[meta_end(&whole)..],
+                "{from:?} to {to:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn implicit_to_explicit_takes_the_vrs_of_the_dictionary_and_un_for_private_tags() {
+    // Covers: REQ-PARSE-0010
+    let set = instance([
+        rows(),
+        smallest(-1),
+        pixel_representation(1),
+        bytes(PRIVATE_CREATOR, Vr::Lo, *b"ACME"),
+        bytes(PRIVATE_VALUE, Vr::Ul, 7_u32.to_le_bytes()),
+    ]);
+    let stored = file_in(IMPLICIT, &set);
+    let read = read_file(&stored).expect("reads");
+    let explicit = transcode_dataset(&read.dataset, IMPLICIT, EXPLICIT, PASS).expect("converts");
+    let mut file = there(&stored, EXPLICIT);
+    let end = meta_end(&file);
+    file.truncate(end);
+    file.extend_from_slice(&explicit.bytes);
+    let back = read_file(&file).expect("reads back");
+    let vr_of = |tag| back.dataset.get(tag).expect("present").vr;
+    assert_eq!(vr_of(tags::ROWS), Vr::Us);
+    assert_eq!(vr_of(tags::SMALLEST_IMAGE_PIXEL_VALUE), Vr::Ss);
+    assert_eq!(vr_of(PRIVATE_VALUE), Vr::Un, "Implicit VR could not say");
+    assert_same_values(&read.dataset, &back.dataset);
+}
+
+#[test]
+fn a_bare_data_set_drops_or_keeps_what_a_stored_one_shall_not_hold() {
+    // Covers: REQ-PARSE-0010
+    let illegal = Tag::new(0x0003, 0x0010);
+    let set = set_of([rows(), bytes(illegal, Vr::Lo, *b"ODD ")]);
+    let dropped =
+        transcode_dataset(&set, EXPLICIT, IMPLICIT, WriteOptions::new()).expect("converts");
+    let [warning] = &dropped.warnings[..] else {
+        panic!("one warning: {:?}", dropped.warnings)
+    };
+    assert_eq!(
+        warning.kind,
+        dcmkit_parser::WriteWarningKind::Dropped(dcmkit_parser::IllegalReason::IllegalGroup)
+    );
+    let mut rows_only = Vec::new();
+    dcmkit_parser::encode_dataset(
+        &set_of([rows()]),
+        IMPLICIT,
+        EncodeOptions::new(),
+        &mut rows_only,
+    )
+    .expect("encodes");
+    assert_eq!(dropped.bytes, rows_only);
+
+    let kept = transcode_dataset(&set, EXPLICIT, IMPLICIT, PASS).expect("converts");
+    let mut everything = Vec::new();
+    dcmkit_parser::encode_dataset(&set, IMPLICIT, EncodeOptions::new(), &mut everything)
+        .expect("encodes");
+    assert_eq!(kept.bytes, everything);
+    assert_eq!(kept.warnings.len(), 1, "reported as kept");
+}
+
+#[test]
+fn a_bare_deflated_data_set_is_deflated_and_even() {
+    // Covers: REQ-PARSE-0010
+    let set = instance([rows(), patient_name()]);
+    let deflated = transcode_dataset(&set, IMPLICIT, DEFLATED, PASS).expect("converts");
+    assert_eq!(deflated.bytes.len() % 2, 0);
+    let explicit = transcode_dataset(&set, IMPLICIT, EXPLICIT, PASS).expect("converts");
+    assert_eq!(
+        inflate(&deflated.bytes, usize::MAX).expect("inflates"),
+        explicit.bytes
+    );
+}
+
+#[test]
+fn a_bare_directory_converts_to_explicit_vr_little_endian_only_with_its_offsets_as_they_are() {
+    // Covers: REQ-PARSE-0010, REQ-PARSE-0018
+    let offset = bytes(
+        tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY,
+        Vr::Ul,
+        1234_u32.to_le_bytes(),
+    );
+    let set = set_of([
+        offset,
+        DataElement::sequence(tags::DIRECTORY_RECORD_SEQUENCE, vec![set_of([rows()])]),
+    ]);
+    for from in ALL {
+        let written = transcode_dataset(&set, from, EXPLICIT, PASS).expect("converts");
+        let mut expected = Vec::new();
+        dcmkit_parser::encode_dataset(&set, EXPLICIT, EncodeOptions::new(), &mut expected)
+            .expect("encodes");
+        assert_eq!(written.bytes, expected, "from {from:?}");
+    }
+    for to in [IMPLICIT, BIG_ENDIAN, DEFLATED] {
+        assert_eq!(
+            transcode_dataset(&set, EXPLICIT, to, PASS).map(|written| written.bytes),
+            Err(TranscodeError::Write(WriteError::DirectoryTransferSyntax {
+                uid: to.uid()
+            })),
+            "{to:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bare_data_set_is_refused_as_a_file_is() {
+    // Covers: REQ-PARSE-0010
+    let uid = jpeg().uid();
+    let plain = instance([rows()]);
+    for (from, to) in [(jpeg(), EXPLICIT), (EXPLICIT, jpeg())] {
+        assert_eq!(
+            transcode_dataset(&plain, from, to, PASS).map(|written| written.bytes),
+            Err(TranscodeError::EncapsulatedTransferSyntax { uid })
+        );
+    }
+    let with_fragments = instance([nested(fragments())]);
+    assert_eq!(
+        transcode_dataset(&with_fragments, EXPLICIT, IMPLICIT, PASS).map(|written| written.bytes),
+        Err(TranscodeError::EncapsulatedPixelData {
+            tag: tags::PIXEL_DATA
+        })
+    );
+    let sequence = DataElement::new(
+        tags::ROWS,
+        Vr::Sq,
+        Value::Sequence(vec![set_of([patient_name()])]),
+    );
+    assert_eq!(
+        transcode_dataset(&instance([sequence]), EXPLICIT, IMPLICIT, PASS)
+            .map(|written| written.bytes),
+        Err(TranscodeError::SequenceUnderValueTag {
+            tag: tags::ROWS,
+            vr: "US"
+        })
+    );
+    assert_eq!(
+        transcode_dataset(
+            &instance([nested(deferred_element())]),
+            EXPLICIT,
+            IMPLICIT,
+            PASS
+        )
+        .map(|written| written.bytes),
+        Err(TranscodeError::Write(WriteError::DeferredValue {
+            tag: tags::LUT_DATA
+        }))
+    );
+    let mut partly = instance([rows()]);
+    partly.set_unread_from(Some(tags::PIXEL_DATA));
+    assert_eq!(
+        transcode_dataset(&partly, EXPLICIT, IMPLICIT, PASS).map(|written| written.bytes),
+        Err(TranscodeError::Write(WriteError::PartlyRead {
+            from: tags::PIXEL_DATA
+        }))
+    );
+    let odd = set_of([bytes(tags::ROWS, Vr::Us, vec![1, 2, 3])]);
+    assert_eq!(
+        transcode_dataset(&odd, EXPLICIT, BIG_ENDIAN, PASS).map(|written| written.bytes),
+        Err(TranscodeError::Write(WriteError::Encode(
+            EncodeError::OddLengthValue {
+                vr: "US",
+                length: 3
+            }
+        )))
+    );
+    // A bare data set needs no SOP UIDs: it has no File Meta Information to copy them into.
+    assert!(transcode_dataset(&set_of([rows()]), EXPLICIT, IMPLICIT, PASS).is_ok());
+}
+
+proptest! {
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 2))]
+
+    #[test]
+    fn a_bare_data_set_agrees_with_transcode(
+        // Covers: REQ-PARSE-0010
+        set in dataset(),
+    ) {
+        let set = instance(set.iter().cloned());
+        for from in ALL {
+            let file = file_in(from, &set);
+            for to in ALL {
+                let whole = there(&file, to);
+                prop_assert_eq!(
+                    &bare(&file, to),
+                    &whole[meta_end(&whole)..],
+                    "{:?} to {:?}", from, to
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_bare_data_set_implicit_to_explicit_and_back_is_byte_identical(
+        // Covers: REQ-PARSE-0010
+        set in dataset(),
+    ) {
+        let set = instance(set.iter().cloned());
+        let file = file_in(IMPLICIT, &set);
+        // Its Group Lengths recomputed: what any conversion writes.
+        let stored = baseline(&file, IMPLICIT);
+        let stored = &stored[meta_end(&stored)..];
+
+        let read = read_file(&file).expect("reads");
+        let explicit = transcode_dataset(&read.dataset, IMPLICIT, EXPLICIT, PASS)
+            .expect("converts")
+            .bytes;
+        // Read back as the data set of an Explicit VR Little Endian file.
+        let mut explicit_file = there(&file, EXPLICIT);
+        let end = meta_end(&explicit_file);
+        explicit_file.truncate(end);
+        explicit_file.extend_from_slice(&explicit);
+        let read = read_file(&explicit_file).expect("reads back");
+        let back = transcode_dataset(&read.dataset, EXPLICIT, IMPLICIT, PASS)
+            .expect("converts back")
+            .bytes;
+        prop_assert_eq!(&back[..], stored);
     }
 }

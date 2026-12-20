@@ -6,12 +6,16 @@ use dcmkit_encoding::{TransferSyntax, implicit_vr};
 use dcmkit_object::{Dataset, DicomFile, Value};
 
 use crate::error::WriteError;
-use crate::writer::{Transcoding, WriteOptions, Written, check_directory_syntax, write_file_with};
+use crate::writer::{
+    Transcoding, WriteOptions, Written, check_bare_directory_syntax, check_directory_syntax,
+    write_dataset_with, write_file_with,
+};
 
-/// Why [`transcode`] refused a file. All of these but [`Write`](Self::Write) are found before
-/// anything is encoded, as are a value left unread, a value under a sequence tag that Implicit VR
-/// cannot carry, and a missing SOP UID; a value too long or of odd length is found when encoding
-/// reaches it. Either way the result is the error alone.
+/// Why [`transcode`] refused a file, or [`transcode_dataset`] a data set. All of these but
+/// [`Write`](Self::Write) are found before anything is encoded, as are a value left unread, a
+/// value under a sequence tag that Implicit VR cannot carry, and a missing SOP UID; a value too
+/// long or of odd length is found when encoding reaches it. Either way the result is the error
+/// alone.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum TranscodeError {
@@ -177,18 +181,9 @@ pub fn transcode(
         .meta
         .transfer_syntax()
         .ok_or(TranscodeError::NoSourceTransferSyntax)?;
-    for syntax in [from, to] {
-        if syntax.is_encapsulated() {
-            return Err(TranscodeError::EncapsulatedTransferSyntax { uid: syntax.uid() });
-        }
-    }
-    if let Some(tag) = first_with_fragments(&file.dataset) {
-        return Err(TranscodeError::EncapsulatedPixelData { tag });
-    }
+    check_uncompressed(&file.dataset, from, to)?;
     check_directory_syntax(file, to)?;
-    if let Some((tag, vr)) = first_unreadable_sequence(&file.dataset, !to.is_explicit_vr()) {
-        return Err(TranscodeError::SequenceUnderValueTag { tag, vr: vr.code() });
-    }
+    check_sequences(&file.dataset, to)?;
     Ok(write_file_with(
         file,
         to,
@@ -196,6 +191,132 @@ pub fn transcode(
         Some(Transcoding::new(from)),
         None,
     )?)
+}
+
+/// Converts `dataset`, read from the uncompressed transfer syntax `from`, to the uncompressed
+/// transfer syntax `to`, as a bare data set: what [`transcode`] writes after the File Meta
+/// Information of a file, for a data set that travels without one, such as the data set of a
+/// DIMSE message (PS3.7 §6.3.1), whose presentation context names its transfer syntax (PS3.5
+/// §7.3, §6.2.2, Annex A.1–A.3, A.5).
+///
+/// The values do not change, and the data set is encoded as [`transcode`] encodes it: byte order
+/// follows `to`, a data-set Group Length is recomputed, a data set read from Implicit VR Little
+/// Endian has the VRs the dictionary gives it (UN for a private or unknown tag, as the read gave
+/// it), US or SS by the nearest Pixel Representation (0028,0103), and a value too long for the
+/// short form of the VR it was read as another its entry lists with a long length form; a sequence
+/// written into Implicit VR whose tag does not resolve to SQ takes an undefined length. What a
+/// trip there and back keeps is what it keeps for [`transcode`].
+///
+/// Of `options`, the encoding ([`WriteOptions::encoding`]), the elements a stored data set shall
+/// not hold ([`WriteOptions::illegal_elements`]: left out by default, and reported in
+/// [`Written::warnings`], as [`transcode`] has them) and the deflate level
+/// ([`WriteOptions::deflate_level`]) count; the File Preamble and the implementation identity
+/// have no place in a bare data set, and are ignored. [`WriteOptions::pass_through`] keeps every
+/// element and each sequence's length form: right for sending a stored data set on.
+///
+/// Unlike [`encode_dataset`](crate::encode_dataset), which writes a data set's encoding, this
+/// gives the data set as `to` has it: deflated for Deflated Explicit VR Little Endian, one raw
+/// `deflate` stream padded with a NULL byte to an even length, as [`transcode`] deflates the data
+/// set of a file (PS3.5 Annex A.5). `from` deflated is a data set read from one, already inflated.
+///
+/// # What a bare data set leaves out
+/// There is no File Preamble and no File Meta Information, so neither is checked or written.
+///
+/// # A Media Storage Directory
+/// A data set holding a Directory Record Sequence (0004,1220) is a DICOMDIR's, which is in
+/// Explicit VR Little Endian (PS3.10 §8.6): that is the only target it is converted to, as for
+/// [`transcode`]. Its record offsets are positions in a file (PS3.3 Table F.3-3), which a bare
+/// data set cannot know, so they are written as they are, as
+/// [`encode_dataset`](crate::encode_dataset) writes them; [`transcode`] writes those of a
+/// DICOMDIR file anew.
+///
+/// # Errors
+/// What [`transcode`] refuses but for what concerns a file alone, found before anything is
+/// encoded unless said otherwise:
+/// - [`TranscodeError::EncapsulatedTransferSyntax`] if `from` or `to` is encapsulated, and
+///   [`TranscodeError::EncapsulatedPixelData`] for fragments at any depth, read or left unread.
+/// - [`WriteError::DirectoryTransferSyntax`], in [`TranscodeError::Write`], for a data set holding
+///   a Directory Record Sequence and a `to` other than Explicit VR Little Endian.
+/// - [`TranscodeError::SequenceUnderValueTag`] for a sequence that Implicit VR could not carry.
+/// - In [`TranscodeError::Write`]: [`WriteError::PartlyRead`] for a data set, or an item at any
+///   depth, read in part; [`WriteError::DeferredValue`] for a value left unread;
+///   [`WriteError::Encode`] with
+///   [`EncodeError::ValueUnderSequenceTag`](dcmkit_encoding::EncodeError::ValueUnderSequenceTag)
+///   for a value of bytes under a sequence tag that an Implicit VR frame cannot carry; and, once
+///   encoding reaches it, [`WriteError::Encode`] for a value too long for the 16-bit length of its
+///   VR, or of odd length with no padding byte.
+///
+/// [`TranscodeError::NoSourceTransferSyntax`] never comes from here: `from` names the source.
+///
+/// # Examples
+/// ```
+/// use dcmkit_core::Vr;
+/// use dcmkit_dictionary::tags;
+/// use dcmkit_encoding::{EncodeOptions, TransferSyntax};
+/// use dcmkit_object::{DataElement, Dataset};
+/// use dcmkit_parser::{WriteOptions, encode_dataset, transcode_dataset};
+///
+/// // As read from Implicit VR: signed pixels, and a US or SS element read as US.
+/// let mut set = Dataset::new();
+/// set.insert(DataElement::bytes(tags::PIXEL_REPRESENTATION, Vr::Us, &[1, 0][..]));
+/// set.insert(DataElement::bytes(tags::SMALLEST_IMAGE_PIXEL_VALUE, Vr::Us, &[0xFF, 0xFF][..]));
+/// let implicit = TransferSyntax::ImplicitVrLittleEndian;
+/// let explicit = TransferSyntax::ExplicitVrLittleEndian;
+///
+/// let options = WriteOptions::pass_through();
+/// let converted = transcode_dataset(&set, implicit, explicit, options)?;
+/// assert!(converted.bytes.ends_with(&[0x28, 0x00, 0x06, 0x01, b'S', b'S', 2, 0, 0xFF, 0xFF]));
+///
+/// // And back: Implicit VR holds no VR, so the stored bytes come back.
+/// let mut read = set.clone();
+/// read.insert(DataElement::bytes(tags::SMALLEST_IMAGE_PIXEL_VALUE, Vr::Ss, &[0xFF, 0xFF][..]));
+/// let back = transcode_dataset(&read, explicit, implicit, options)?;
+/// let mut stored = Vec::new();
+/// encode_dataset(&set, implicit, EncodeOptions::new(), &mut stored)?;
+/// assert_eq!(back.bytes, stored);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn transcode_dataset(
+    dataset: &Dataset<'_>,
+    from: TransferSyntax,
+    to: TransferSyntax,
+    options: WriteOptions,
+) -> Result<Written, TranscodeError> {
+    check_uncompressed(dataset, from, to)?;
+    check_bare_directory_syntax(dataset, to)?;
+    check_sequences(dataset, to)?;
+    Ok(write_dataset_with(
+        dataset,
+        to,
+        options,
+        Transcoding::new(from),
+    )?)
+}
+
+/// Refuses an encapsulated `from` or `to`, and fragments at any depth of `dataset`: decompressing
+/// is not done here.
+fn check_uncompressed(
+    dataset: &Dataset<'_>,
+    from: TransferSyntax,
+    to: TransferSyntax,
+) -> Result<(), TranscodeError> {
+    for syntax in [from, to] {
+        if syntax.is_encapsulated() {
+            return Err(TranscodeError::EncapsulatedTransferSyntax { uid: syntax.uid() });
+        }
+    }
+    match first_with_fragments(dataset) {
+        Some(tag) => Err(TranscodeError::EncapsulatedPixelData { tag }),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a sequence of `dataset` that an Implicit VR frame in `to` could not carry.
+fn check_sequences(dataset: &Dataset<'_>, to: TransferSyntax) -> Result<(), TranscodeError> {
+    match first_unreadable_sequence(dataset, !to.is_explicit_vr()) {
+        Some((tag, vr)) => Err(TranscodeError::SequenceUnderValueTag { tag, vr: vr.code() }),
+        None => Ok(()),
+    }
 }
 
 /// The tag of the first element of `dataset`, in depth-first order, that holds fragments, read or

@@ -75,7 +75,8 @@
 //! [`transcode`] converts a file among the uncompressed transfer syntaxes (Implicit and Explicit
 //! VR Little Endian, Explicit VR Big Endian, Deflated Explicit VR Little Endian) without touching
 //! its values, and says what a trip there and back keeps (PS3.5 §7.3, §6.2.2, Annex A.1–A.3,
-//! A.5).
+//! A.5); [`transcode_dataset`] converts a bare data set so, one that travels without File Meta
+//! Information, such as that of a DIMSE message.
 
 mod diagnostic;
 pub mod dicomdir;
@@ -102,7 +103,7 @@ pub use implementation::{
 };
 pub use options::{Limits, ReadOptions};
 pub use token::{Token, TokenReader};
-pub use transcode::{TranscodeError, transcode};
+pub use transcode::{TranscodeError, transcode, transcode_dataset};
 pub use writer::{
     IdentityPolicy, IllegalElements, IllegalReason, PreamblePolicy, WriteOptions, WriteWarning,
     WriteWarningKind, Written, encode_dataset, write_file,
