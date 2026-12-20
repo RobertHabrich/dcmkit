@@ -13,6 +13,7 @@
 - [Probing a peer from the command line](probe-command.md)
 - [Storing from the command line](store-command.md)
 - [Querying and retrieving from the command line](query-retrieve-commands.md)
+- [Networking: the storage workflow](networking.md)
 - [Writing an SCP](writing-an-scp.md)
 - [Query/Retrieve services](query-retrieve-services.md)
 - [Error handling](errors.md)
