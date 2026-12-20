@@ -92,6 +92,9 @@ The rest of this guide takes those steps one at a time:
 - [Querying and retrieving from the command line](query-retrieve-commands.md): `dcmkit find`,
   `dcmkit move` and `dcmkit get`, C-FIND, C-MOVE and C-GET as SCU, their output and exit
   statuses.
+- [Networking: the storage workflow](networking.md): the map of the network part for an
+  application that replaces DCMTK's storage tools: a Storage SCP with a handler of your own, the
+  Storage SCU, C-FIND and C-GET into a directory, the hooks, and the application's identity.
 - [Writing an SCP](writing-an-scp.md): the frame of an SCP, `dcmkit::services::scp`: a C-ECHO
   SCP with the defaults, the acceptance policy, the context selector, a service of your own that
   honors C-CANCEL, and what the frame refuses.
