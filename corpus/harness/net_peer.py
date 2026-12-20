@@ -3,6 +3,7 @@
 Usage:
     python -I net_peer.py scp --ae-title T [--require-called-ae] [--abort-on-echo]
                              [--max-pdu N] [--context JSON]... [--user-identity-response]
+                             [--extended-answer UID=HEX]... [--async-ops] [--common-extended]
     python -I net_peer.py scu --port P --ae-title T --called-ae T [--abort]
 
 `scp` is a Verification SCP (PS3.4 Annex A) on 127.0.0.1, at a port the operating system
@@ -24,8 +25,20 @@ is its Maximum Length (PS3.8 Annex D.1). `--user-identity-response` binds a hand
 Identity negotiation (PS3.7 Annex D.3.3.7) that verifies every identity and answers a positive
 response request with a server response; pynetdicom answers one for the Kerberos, SAML and JSON
 Web Token kinds only. Without it the identity is ignored, as pynetdicom does without a handler.
-`requested` then also carries `roles` (`{AS: [scu, scp]}`, the proposed role selection), and the
+`requested` then also carries `roles` (`{AS: [scu, scp]}`, the proposed role selection) and
+`contexts` (`[[AS, [TS, ...]], ...]`, the presentation contexts proposed, in order), and the
 handler prints `user_identity` (`user_id_type`, `positive_response_requested`).
+
+Three more negotiation items are bound to a handler by a flag each, which prints an event and
+answers as pynetdicom does. `--extended-answer UID=HEX` (repeatable) binds the SOP Class Extended
+Negotiation handler (PS3.7 Annex D.3.3.5): it prints `extended` (`app_info`, `{AS: HEX}`, the
+application information proposed) and answers with the information `HEX` for each `UID` given,
+and for no other SOP Class. `--async-ops` binds the Asynchronous Operations Window handler (PS3.7
+Annex D.3.3.3): it prints `async_ops` (`invoked`, `performed`, as proposed); pynetdicom answers a
+window of 1 and 1 whatever the handler returns. `--common-extended` binds the SOP Class Common
+Extended Negotiation handler (PS3.7 Annex D.3.3.6): it prints `common_extended` (`items`,
+`{AS: {"service_class": UID, "related": [UID, ...]}}`) and accepts none, as nothing of it is
+answered.
 
 `scu` requests an association with the SCP at 127.0.0.1:P, proposing the Verification SOP Class,
 sends a C-ECHO request, and releases the association, or, with `--abort`, aborts it after the
@@ -42,6 +55,7 @@ import logging
 import sys
 import threading
 
+from pydicom.uid import UID
 from pynetdicom import AE, evt
 from pynetdicom.sop_class import Verification
 
@@ -101,6 +115,7 @@ def scp(args):
     if args.max_pdu is not None:
         ae.maximum_pdu_size = args.max_pdu
     ae.require_called_aet = args.require_called_ae
+    answers = dict(answer.split("=", 1) for answer in args.extended_answer)
     ae.acse_timeout = 30
     ae.dimse_timeout = 30
 
@@ -112,11 +127,16 @@ def scp(args):
             str(uid): [item.scu_role, item.scp_role]
             for uid, item in event.assoc.requestor.role_selection.items()
         }
+        contexts = [
+            [str(context.abstract_syntax), [str(syntax) for syntax in context.transfer_syntax]]
+            for context in event.assoc.requestor.requested_contexts
+        ]
         emit(
             event="requested",
             called_ae=ae_title(primitive.called_ae_title),
             calling_ae=ae_title(primitive.calling_ae_title),
             roles=roles,
+            contexts=contexts,
         )
 
     def accepted(event):
@@ -150,6 +170,29 @@ def scp(args):
         # PS3.7 Annex D.3.3.7: a server response for the Kerberos, SAML and JWT kinds.
         return True, (b"server-response" if kind in (3, 4, 5) else None)
 
+    def extended(event):
+        emit(
+            event="extended",
+            app_info={str(uid): bytes(info).hex() for uid, info in event.app_info.items()},
+        )
+        return {UID(uid): bytes.fromhex(info) for uid, info in answers.items()}
+
+    def async_ops(event):
+        emit(event="async_ops", invoked=int(event.nr_invoked), performed=int(event.nr_performed))
+
+    def common_extended(event):
+        emit(
+            event="common_extended",
+            items={
+                str(uid): {
+                    "service_class": str(item.service_class_uid),
+                    "related": [str(related) for related in item.related_general_sop_class_identification],
+                }
+                for uid, item in event.items.items()
+            },
+        )
+        return {}
+
     handlers = [
         (evt.EVT_REQUESTED, requested),
         (evt.EVT_ACCEPTED, accepted),
@@ -160,6 +203,12 @@ def scp(args):
     ]
     if args.user_identity_response:
         handlers.append((evt.EVT_USER_ID, user_identity))
+    if answers:
+        handlers.append((evt.EVT_SOP_EXTENDED, extended))
+    if args.async_ops:
+        handlers.append((evt.EVT_ASYNC_OPS, async_ops))
+    if args.common_extended:
+        handlers.append((evt.EVT_SOP_COMMON, common_extended))
     server = ae.start_server(("127.0.0.1", 0), block=False, evt_handlers=handlers)
     emit(event="listening", port=server.server_address[1])
     try:
@@ -220,6 +269,9 @@ def main():
     serve.add_argument("--max-pdu", type=int)
     serve.add_argument("--context", action="append", default=[])
     serve.add_argument("--user-identity-response", action="store_true")
+    serve.add_argument("--extended-answer", action="append", default=[])
+    serve.add_argument("--async-ops", action="store_true")
+    serve.add_argument("--common-extended", action="store_true")
     request = commands.add_parser("scu")
     request.add_argument("--port", type=int, required=True)
     request.add_argument("--ae-title", required=True)
