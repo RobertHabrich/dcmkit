@@ -23,9 +23,11 @@ use std::time::Duration;
 use dcmkit_core::{Tag, Uid, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::TransferSyntax;
-use dcmkit_net::association::{Association, AssociationOptions};
+use dcmkit_net::association::{
+    Association, AssociationOptions, Incoming, Message, Received as Inbound,
+};
 use dcmkit_net::dimse::{
-    CGetRsp, CStoreRq, Command, CommandField, Priority, Status, StatusClass, SubOperations,
+    CEchoRq, CGetRsp, CStoreRq, Command, CommandField, Priority, Status, StatusClass, SubOperations,
 };
 use dcmkit_net::negotiation::{
     AeTitle, Answer, AssociationRequest, ContextResult, Name, ProposedContext, RoleSelection, Roles,
@@ -35,9 +37,9 @@ use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit_parser::{Implementation, ReadOptions, WriteOptions, read_file_with, write_file};
 use dcmkit_query::{Key, KeyValue, Level, Matching, Model, Query};
 use dcmkit_services::query_retrieve::{
-    self, Conversion, Get, GetContexts, GetOptions, OUT_OF_RESOURCES_SUB_OPERATIONS, Records,
-    RetrieveCommand, RetrieveFailure, RetrieveHandler, RetrieveRequest, SUB_OPERATIONS_WARNING,
-    UNABLE_TO_PROCESS, get_sop_class,
+    self, Conversion, Get, GetContexts, GetError, GetOptions, OUT_OF_RESOURCES_SUB_OPERATIONS,
+    Records, RetrieveCommand, RetrieveFailure, RetrieveHandler, RetrieveRequest,
+    SUB_OPERATIONS_WARNING, UNABLE_TO_PROCESS, get_sop_class,
 };
 use dcmkit_services::scp::{Operation, Scp, Service, SopClass};
 use dcmkit_services::storage::{
@@ -1513,4 +1515,78 @@ async fn a_removed_service_no_longer_invokes_its_sop_classes() {
     assert_eq!(scp.invoked_sop_classes().collect::<Vec<_>>(), [&ct()]);
     let scp = scp.without_verification();
     assert_eq!(scp.invoked_sop_classes().count(), 0);
+}
+
+// Covers: REQ-SVC-0005
+#[tokio::test]
+async fn a_request_from_the_peer_during_a_get_is_refused_with_0211_and_the_run_goes_on() {
+    let scp = Scp::new(identity()).with_service(Get::new(records(1)));
+    let (client_end, server_end) = tokio::io::duplex(64 * 1024);
+    let options = AssociationOptions::new();
+    let accepting = async {
+        let incoming = Incoming::receive(server_end, &options)
+            .await
+            .expect("a request");
+        let connection = Connection::new(7, SocketAddr::from(([127, 0, 0, 1], 104)));
+        let Answer::Accept(accept) = scp.answer(&connection, incoming.request()).await else {
+            panic!("rejected");
+        };
+        incoming.accept(accept).await.expect("accepted")
+    };
+    let request = GetContexts::new()
+        .request(title(ARCHIVE), title(VIEWER), scu_identity())
+        .expect("at most 128 contexts");
+    let (requested, mut peer) = tokio::join!(
+        Association::request(client_end, request, &options),
+        accepting
+    );
+    let mut association = requested.expect("requested");
+
+    // The peer: receives the C-GET-RQ, sends a C-ECHO-RQ, and ends the run once the SCU has
+    // answered it.
+    let peer = tokio::spawn(async move {
+        let Ok(Inbound::Message(Message {
+            context_id,
+            command: Ok(Command::CGetRq(request)),
+            ..
+        })) = peer.receive().await
+        else {
+            panic!("a C-GET-RQ");
+        };
+        let echo = CEchoRq::new(request.message_id.wrapping_add(50), uid(uids::VERIFICATION));
+        peer.send(context_id, &echo.into(), None::<&[u8]>)
+            .await
+            .expect("sent");
+        let Ok(Inbound::Message(Message {
+            command: Ok(Command::CEchoRsp(refusal)),
+            ..
+        })) = peer.receive().await
+        else {
+            panic!("a C-ECHO-RSP");
+        };
+        let mut done = CGetRsp::answering(&request, Status::SUCCESS);
+        done.sub_operations = performed(1, 0, 0);
+        peer.send(context_id, &done.into(), None::<&[u8]>)
+            .await
+            .expect("sent");
+        (peer, refusal)
+    });
+
+    let keep = Keep::new();
+    let mut run = soon(query_retrieve::get(&mut association, &study_query(), &keep))
+        .await
+        .expect("sent");
+    let first = soon(run.next()).await;
+    assert!(
+        matches!(first, Err(GetError::Unexpected(CommandField::C_ECHO_RQ))),
+        "{first:?}"
+    );
+    assert!(soon(run.next()).await.expect("a response").is_none());
+    assert_eq!(
+        run.response().map(|response| response.status),
+        Some(Status::SUCCESS)
+    );
+    let (_peer, refusal) = soon(peer).await.expect("no panic");
+    assert_eq!(refusal.status, Status::UNRECOGNIZED_OPERATION);
+    // The association is dropped, not released: the peer here only drives the messages.
 }
