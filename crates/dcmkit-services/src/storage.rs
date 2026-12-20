@@ -24,7 +24,9 @@
 //! - [`Directory`], the default handler, writes each instance into a directory as a Part-10 file,
 //!   with its File Meta Information (PS3.10 §7.1) and the data set byte for byte. A partly
 //!   received instance leaves no file that looks complete; a file that exists already is
-//!   replaced, kept or numbered, as [`Collision`] says.
+//!   replaced, kept or numbered, as [`Collision`] says. A handler of the application's writes as
+//!   it does with [`Directory::write`], which gives the file that holds the instance
+//!   ([`Written`]), and then acts on it.
 //! - [`Naming`] is its naming policy, `<SOP Instance UID>.dcm` by default ([`SopInstanceUid`]).
 //!   What names a file comes from the peer, and is untrusted: every path is a [`SafePath`],
 //!   whose components cannot leave the directory, nor name a device.
@@ -107,7 +109,9 @@ mod scu;
 #[cfg(test)]
 mod tests;
 
-pub use directory::{Collision, Directory, Naming, NamingInput, SopInstanceUid};
+pub use directory::{
+    Collision, Directory, Naming, NamingInput, Placement, SopInstanceUid, Written,
+};
 pub use instance::{Instance, InstanceData, InstanceError};
 pub use run::{NotSent, Outcome, StoreRun, StoreScu};
 pub use safe_path::{SafePath, SafePathError};

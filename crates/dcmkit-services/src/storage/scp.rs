@@ -87,6 +87,17 @@ impl StoreResponse {
         self.detail = self.detail.with_error_comment(comment);
         self
     }
+
+    /// Whether it says the instance is stored: its status is Success, or a Warning, such as
+    /// Coercion of Data Elements, B000H, which says the instance was stored all the same (PS3.4
+    /// Table B.2-1).
+    #[must_use]
+    pub const fn is_stored(&self) -> bool {
+        matches!(
+            self.status.class(),
+            StatusClass::Success | StatusClass::Warning
+        )
+    }
 }
 
 impl From<Status> for StoreResponse {
@@ -361,16 +372,13 @@ impl<H: StoreHandler> StoreHandler for Arc<H> {
 /// [`SafePath`](super::SafePath) refuses those that would leave the directory:
 ///
 /// ```
-/// use dcmkit_net::dimse::Status;
 /// use dcmkit_parser::Implementation;
 /// use dcmkit_services::scp::Scp;
 /// use dcmkit_services::storage::{Directory, NamingInput, SafePath, Storage, StoreResponse};
 ///
 /// let by_sender = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
-///     let uid = input.request.sop_instance.uid().ok_or(Status::INVALID_SOP_INSTANCE)?;
-///     let file_name = format!("{uid}.dcm");
-///     SafePath::from_components([input.calling_ae_title.as_str(), &file_name])
-///         .map_err(|_| Status::PROCESSING_FAILURE.into())
+///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///     Ok(SafePath::from_components([input.calling_ae_title.as_str(), &file_name])?)
 /// };
 /// let storage = Storage::new(Directory::new("incoming").with_naming(by_sender));
 /// # let identity = Implementation::LIBRARY;

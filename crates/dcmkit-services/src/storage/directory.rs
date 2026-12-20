@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dcmkit_core::{Uid, Vr};
@@ -15,7 +16,7 @@ use dcmkit_object::{DataElement, Dataset, DicomFile};
 use dcmkit_parser::encode_dataset;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-use super::{OUT_OF_RESOURCES, Received, SafePath, StoreHandler, StoreResponse};
+use super::{OUT_OF_RESOURCES, Received, SafePath, SafePathError, StoreHandler, StoreResponse};
 
 /// The facts of a received C-STORE request a [`Naming`] policy names its file from: those of
 /// [`Received`], without the data set, which is written to disk as it arrives and never parsed.
@@ -55,12 +56,34 @@ pub struct NamingInput<'a> {
     pub transfer_syntax: Uid,
 }
 
+impl NamingInput<'_> {
+    /// The request's Affected SOP Instance UID, if it is well-formed (PS3.5 §9.1): digits and
+    /// dots, at most 64 characters, each component without a leading zero. A malformed one is
+    /// refused with Invalid SOP Instance, 0117H (PS3.4 §B.2.3, PS3.7 §C.5.12), the response a
+    /// [`Naming`] policy returns as it is.
+    ///
+    /// # Errors
+    ///
+    /// The response Invalid SOP Instance, 0117H, where the UID is malformed.
+    pub fn sop_instance_uid(&self) -> Result<Uid, StoreResponse> {
+        self.request
+            .sop_instance
+            .uid()
+            .ok_or_else(|| StoreResponse::from(Status::INVALID_SOP_INSTANCE))
+    }
+}
+
 /// How [`Directory`] names the file of a received instance: a path relative to the directory,
 /// or the response to send instead, with nothing written.
 ///
 /// It only computes, so it is an ordinary method, not an `async` one (ADR 0007 §6). A closure
 /// `Fn(&NamingInput<'_>) -> Result<SafePath, StoreResponse>` is one, as is [`SopInstanceUid`],
-/// the default.
+/// the default, and a `Box<dyn Naming>` or an `Arc<dyn Naming>`: a [`Directory`] whose policy is
+/// chosen at run time, or is a closure, can be named in a field as `Directory<Box<dyn Naming>>`.
+///
+/// A policy's errors are responses: [`NamingInput::sop_instance_uid`] refuses a malformed SOP
+/// Instance UID with Invalid SOP Instance, 0117H, and a [`SafePathError`] converts into
+/// Processing failure, 0110H, so `?` returns either.
 ///
 /// ```
 /// use dcmkit_net::dimse::Status;
@@ -72,10 +95,8 @@ pub struct NamingInput<'a> {
 /// impl Naming for BySopClass {
 ///     fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
 ///         let sop_class = input.request.sop_class.uid().ok_or(Status::PROCESSING_FAILURE)?;
-///         let sop_instance = input.request.sop_instance.uid().ok_or(Status::INVALID_SOP_INSTANCE)?;
-///         let file_name = format!("{sop_instance}.dcm");
-///         SafePath::from_components([sop_class.as_str(), &file_name])
-///             .map_err(|_| Status::PROCESSING_FAILURE.into())
+///         let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///         Ok(SafePath::from_components([sop_class.as_str(), &file_name])?)
 ///     }
 /// }
 /// ```
@@ -103,6 +124,18 @@ where
     }
 }
 
+impl Naming for Box<dyn Naming> {
+    fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+        (**self).name(input)
+    }
+}
+
+impl Naming for Arc<dyn Naming> {
+    fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+        (**self).name(input)
+    }
+}
+
 /// The default [`Naming`] of [`Directory`]: `<SOP Instance UID>.dcm`, flat in the directory.
 ///
 /// Only a well-formed UID names a file (PS3.5 §9.1): digits and dots, at most 64 characters,
@@ -113,9 +146,10 @@ pub struct SopInstanceUid;
 
 impl Naming for SopInstanceUid {
     fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
-        let refused = || StoreResponse::from(Status::INVALID_SOP_INSTANCE);
-        let uid = input.request.sop_instance.uid().ok_or_else(refused)?;
-        SafePath::new(&format!("{uid}.dcm")).map_err(|_| refused())
+        let uid = input.sop_instance_uid()?;
+        // A well-formed UID is a safe file name; were it not, the UID is what is wrong.
+        SafePath::new(&format!("{uid}.dcm"))
+            .map_err(|_| StoreResponse::from(Status::INVALID_SOP_INSTANCE))
     }
 }
 
@@ -139,6 +173,55 @@ pub enum Collision {
 impl Collision {
     /// The highest number [`Collision::Unique`] tries.
     pub const MAX_UNIQUE: u32 = 1000;
+}
+
+/// What [`Directory::write`] did with an instance: the file that now holds it, and how it got
+/// there.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Written {
+    path: PathBuf,
+    placement: Placement,
+}
+
+impl Written {
+    /// The file that holds the instance, the directory joined with its name: the file written,
+    /// the numbered one under [`Collision::Unique`], or under [`Collision::Keep`] the file that
+    /// existed already and was left as it was. Under [`Collision::Keep`], where what has the name
+    /// is a directory, not a file, it is that directory's path, as [`Placement::Kept`] says.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// How the file came to hold the instance.
+    #[must_use]
+    pub const fn placement(&self) -> Placement {
+        self.placement
+    }
+
+    /// The file that holds the instance, as [`path`](Self::path) gives it.
+    #[must_use]
+    pub fn into_path(self) -> PathBuf {
+        self.path
+    }
+}
+
+/// How the file of [`Written`] came to hold the instance, as [`Collision`] says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Placement {
+    /// The file was written under the name the [`Naming`] policy gave: a new file, or one that
+    /// replaced the file of the name under [`Collision::Replace`].
+    Written,
+    /// A file of the name existed, and was left as it was under [`Collision::Keep`]: the instance
+    /// received was dropped, and the file is the one stored before. Anything of the name counts:
+    /// where a directory has it, the instance is dropped all the same, and the path is the
+    /// directory's.
+    Kept,
+    /// A file of the name existed, and the file was written under [`Collision::Unique`] with the
+    /// number `n` before its extension, `name-n.dcm`, beside the name.
+    Numbered(u32),
 }
 
 /// The default [`StoreHandler`]: writes each instance into a directory, as a Part-10 file, under
@@ -175,6 +258,9 @@ impl Collision {
 /// `.part` in any case, is never written: the [`Naming`] policy could otherwise name another
 /// transfer's temporary file, and have its instance moved over the other's. It is answered with
 /// Processing failure, 0110H, whose Error Comment names no path.
+///
+/// A handler of the application's that writes as this one does and then acts on the file, with
+/// the path it was written under, calls [`write`](Self::write).
 ///
 /// ```
 /// use dcmkit_parser::Implementation;
@@ -243,23 +329,72 @@ impl<N> Directory<N> {
     }
 }
 
+impl<N: Naming> Directory<N> {
+    /// Writes `received` as [`store`](StoreHandler::store) does, and gives the file that holds
+    /// the instance, or the response to send instead: what a handler of the application's calls
+    /// to write as this one does, then act on the file.
+    ///
+    /// The file is the one [`Collision`] leads to, which the [`Naming`] policy alone does not
+    /// tell: a numbered one under [`Collision::Unique`], the one that existed already under
+    /// [`Collision::Keep`]. The instance is stored where this returns `Ok`, and the response
+    /// to it is Success; a handler that does more with the file can answer with a Warning or a
+    /// Failure all the same.
+    ///
+    /// A handler that writes each instance, and prints the path of its file:
+    ///
+    /// ```
+    /// use dcmkit_net::dimse::Status;
+    /// use dcmkit_services::storage::{Directory, Naming, Received, StoreHandler, StoreResponse};
+    ///
+    /// struct Announce(Directory<Box<dyn Naming>>);
+    ///
+    /// impl StoreHandler for Announce {
+    ///     async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
+    ///         let written = match self.0.write(received).await {
+    ///             Ok(written) => written,
+    ///             Err(response) => return response,
+    ///         };
+    ///         println!("stored {}", written.path().display());
+    ///         Status::SUCCESS.into()
+    ///     }
+    /// }
+    /// # let naming: Box<dyn Naming> = Box::new(dcmkit_services::storage::SopInstanceUid);
+    /// # let _ = dcmkit_services::storage::Storage::new(Announce(Directory::new("incoming").with_naming(naming)));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The response to send where the instance is not stored: the policy's own response where
+    /// it names no file; Processing failure, 0110H (PS3.4 §B.2.3, PS3.7 §C.5.21), where the
+    /// File Meta Information cannot be encoded, the association ends before the data set does,
+    /// or the name has the form of a temporary file's; Refused: Out of resources, A700H (PS3.4
+    /// Table B.2-1), where the file cannot be written, or every numbered name is taken.
+    ///
+    /// Nothing is left under the name then, but in one case: where the file was moved to its
+    /// name and the directory's entry could not be flushed to disk after, the response is
+    /// Refused: Out of resources, A700H, and the file may be under its name already, whole.
+    pub async fn write(&self, received: &mut Received<'_>) -> Result<Written, StoreResponse> {
+        let name = self.naming.name(&received.naming_input())?;
+        let header =
+            file_header(received).map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?;
+        self.write_file(&name, &header, received.data())
+            .await
+            .map_err(|failure| match failure {
+                Failure::Peer => Status::PROCESSING_FAILURE.into(),
+                Failure::Disk => out_of_resources(),
+                Failure::TemporaryName => with_comment(
+                    Status::PROCESSING_FAILURE,
+                    "the name is that of a temporary file",
+                ),
+            })
+    }
+}
+
 impl<N: Naming> StoreHandler for Directory<N> {
     async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
-        let name = match self.naming.name(&received.naming_input()) {
-            Ok(name) => name,
-            Err(response) => return response,
-        };
-        let Ok(header) = file_header(received) else {
-            return Status::PROCESSING_FAILURE.into();
-        };
-        match self.write(&name, &header, received.data()).await {
-            Ok(()) => Status::SUCCESS.into(),
-            Err(Failure::Peer) => Status::PROCESSING_FAILURE.into(),
-            Err(Failure::Disk) => out_of_resources(),
-            Err(Failure::TemporaryName) => with_comment(
-                Status::PROCESSING_FAILURE,
-                "the name is that of a temporary file",
-            ),
+        match self.write(received).await {
+            Ok(_) => Status::SUCCESS.into(),
+            Err(response) => response,
         }
     }
 }
@@ -277,6 +412,15 @@ enum Failure {
 impl From<io::Error> for Failure {
     fn from(_: io::Error) -> Self {
         Self::Disk
+    }
+}
+
+/// A path a [`Naming`] policy cannot make is answered with Processing failure, 0110H (PS3.4
+/// §B.2.3, PS3.7 §C.5.21), without a comment: what was refused comes from the peer, and a
+/// response does not echo it.
+impl From<SafePathError> for StoreResponse {
+    fn from(_: SafePathError) -> Self {
+        Self::new(Status::PROCESSING_FAILURE)
     }
 }
 
@@ -308,13 +452,14 @@ fn is_temporary_name(file_name: &str) -> bool {
 const PART_EXTENSION: &str = ".part";
 
 impl<N> Directory<N> {
-    /// Writes the file `name`: `header`, then the data set read from `data`.
-    async fn write(
+    /// Writes the file `name`: `header`, then the data set read from `data`; gives the file
+    /// that holds it.
+    async fn write_file(
         &self,
         name: &SafePath,
         header: &[u8],
         data: &mut (impl AsyncRead + Unpin),
-    ) -> Result<(), Failure> {
+    ) -> Result<Written, Failure> {
         if is_temporary_name(name.file_name()) {
             return Err(Failure::TemporaryName);
         }
@@ -336,36 +481,52 @@ impl<N> Directory<N> {
         file.sync_all().await?;
         // Closed before it is moved, which Windows may otherwise refuse.
         drop(partial.file.take());
-        match self.collision {
+        let (path, placement) = match self.collision {
             Collision::Replace => {
                 tokio::fs::rename(&partial.path, &target).await?;
                 partial.moved = true;
                 sync_directory(&directory).await?;
+                (target, Placement::Written)
             }
             Collision::Keep => {
                 if link_no_clobber(&partial.path, &target).await? {
                     sync_directory(&directory).await?;
+                    (target, Placement::Written)
+                } else {
+                    (target, Placement::Kept)
                 }
             }
             Collision::Unique => {
-                let mut placed = link_no_clobber(&partial.path, &target).await?;
-                let mut n = 1;
-                while !placed && n <= Collision::MAX_UNIQUE {
-                    let numbered = name
-                        .with_file_name(&numbered(name.file_name(), n))
-                        .map_err(|_| Failure::Disk)?;
-                    placed =
-                        link_no_clobber(&partial.path, &self.root.join(numbered.to_path_buf()))
-                            .await?;
-                    n += 1;
+                if link_no_clobber(&partial.path, &target).await? {
+                    sync_directory(&directory).await?;
+                    (target, Placement::Written)
+                } else {
+                    let (path, n) = self.place_numbered(name, &partial.path).await?;
+                    sync_directory(&directory).await?;
+                    (path, Placement::Numbered(n))
                 }
-                if !placed {
-                    return Err(Failure::Disk);
-                }
-                sync_directory(&directory).await?;
+            }
+        };
+        Ok(Written { path, placement })
+    }
+
+    /// Puts the file `from` under the first free name of `name-1`, `name-2`, and so on, up to
+    /// [`Collision::MAX_UNIQUE`], beside `name`: the file it is under, and its number.
+    async fn place_numbered(
+        &self,
+        name: &SafePath,
+        from: &Path,
+    ) -> Result<(PathBuf, u32), Failure> {
+        for n in 1..=Collision::MAX_UNIQUE {
+            let numbered = name
+                .with_file_name(&numbered(name.file_name(), n))
+                .map_err(|_| Failure::Disk)?;
+            let path = self.root.join(numbered.to_path_buf());
+            if link_no_clobber(from, &path).await? {
+                return Ok((path, n));
             }
         }
-        Ok(())
+        Err(Failure::Disk)
     }
 }
 
@@ -555,7 +716,118 @@ fn file_header(received: &Received<'_>) -> Result<Vec<u8>, dcmkit_encoding::Enco
 
 #[cfg(test)]
 mod tests {
-    use super::{is_temporary_name, numbered};
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+
+    use dcmkit_core::Uid;
+    use dcmkit_dictionary::uids;
+    use dcmkit_net::dimse::{CStoreRq, Priority, Status};
+    use dcmkit_net::negotiation::{ImplementationIdentity, Name};
+    use dcmkit_net::server::Connection;
+    use dcmkit_parser::Implementation;
+
+    use super::{Naming, NamingInput, SopInstanceUid, is_temporary_name, numbered};
+    use crate::storage::{
+        COERCION_OF_DATA_ELEMENTS, ELEMENTS_DISCARDED, OUT_OF_RESOURCES, SafePath, StoreResponse,
+    };
+
+    fn uid(text: &str) -> Uid {
+        Uid::new(text).expect("a UID")
+    }
+
+    /// A C-STORE request for a CT image, with `sop_instance` as its Affected SOP Instance UID.
+    fn request(sop_instance: &[u8]) -> CStoreRq {
+        let mut request = CStoreRq::new(
+            1,
+            uid(uids::CT_IMAGE_STORAGE),
+            uid("1.2.826.0.1.3680043.9.9999.759.1"),
+            Priority::Medium,
+        );
+        request.sop_instance = Name::from_bytes(sop_instance);
+        request
+    }
+
+    /// What a naming policy is given for `request`.
+    fn input<'a>(request: &'a CStoreRq, identity: &'a ImplementationIdentity) -> NamingInput<'a> {
+        NamingInput {
+            connection: Connection::new(1, SocketAddr::from(([127, 0, 0, 1], 104))),
+            calling_ae_title: "STORE_SCU".parse().expect("a title"),
+            called_ae_title: "STORE_SCP".parse().expect("a title"),
+            peer_ae_title: "STORE_SCU".parse().expect("a title"),
+            own_ae_title: "STORE_SCP".parse().expect("a title"),
+            peer_implementation: identity,
+            own_implementation: identity,
+            request,
+            transfer_syntax: uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+        }
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn stored_is_success_or_a_warning() {
+        assert!(StoreResponse::from(Status::SUCCESS).is_stored());
+        assert!(StoreResponse::from(COERCION_OF_DATA_ELEMENTS).is_stored());
+        assert!(StoreResponse::from(ELEMENTS_DISCARDED).is_stored());
+        assert!(!StoreResponse::from(OUT_OF_RESOURCES).is_stored());
+        assert!(!StoreResponse::from(Status::INVALID_SOP_INSTANCE).is_stored());
+        assert!(!StoreResponse::from(Status::CANCEL).is_stored());
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn a_path_that_is_not_safe_is_a_processing_failure() {
+        let error = SafePath::new("../escape.dcm").expect_err("refused");
+        let response = StoreResponse::from(error);
+        assert_eq!(response, StoreResponse::new(Status::PROCESSING_FAILURE));
+        assert!(response.detail.error_comment.is_none(), "echoes nothing");
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn a_malformed_sop_instance_uid_is_an_invalid_sop_instance() {
+        let identity = ImplementationIdentity::from(Implementation::LIBRARY);
+        let well_formed = request(b"1.2.826.0.1.3680043.9.9999.759.2");
+        assert_eq!(
+            input(&well_formed, &identity).sop_instance_uid(),
+            Ok(uid("1.2.826.0.1.3680043.9.9999.759.2"))
+        );
+        for malformed in [&b"1.02.3"[..], b"../../x", b"", b"1.2.3."] {
+            let malformed = request(malformed);
+            assert_eq!(
+                input(&malformed, &identity).sop_instance_uid(),
+                Err(StoreResponse::new(Status::INVALID_SOP_INSTANCE))
+            );
+            assert_eq!(
+                SopInstanceUid.name(&input(&malformed, &identity)),
+                Err(StoreResponse::new(Status::INVALID_SOP_INSTANCE))
+            );
+        }
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn a_boxed_or_shared_naming_names_as_its_policy_does() {
+        let identity = ImplementationIdentity::from(Implementation::LIBRARY);
+        let request = request(b"1.2.826.0.1.3680043.9.9999.759.3");
+        let input = input(&request, &identity);
+        let by_sender = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+            let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+            Ok(SafePath::from_components([
+                input.peer_ae_title.as_str(),
+                &file_name,
+            ])?)
+        };
+        let boxed: Box<dyn Naming> = Box::new(by_sender);
+        let shared: Arc<dyn Naming> = Arc::new(by_sender);
+        let expected = SafePath::new("STORE_SCU/1.2.826.0.1.3680043.9.9999.759.3.dcm");
+        assert_eq!(boxed.name(&input), expected.clone().map_err(Into::into));
+        assert_eq!(shared.name(&input), expected.map_err(Into::into));
+        let default: Box<dyn Naming> = Box::new(SopInstanceUid);
+        assert_eq!(
+            default.name(&input),
+            SafePath::new("1.2.826.0.1.3680043.9.9999.759.3.dcm").map_err(Into::into)
+        );
+    }
 
     #[test]
     fn the_names_of_temporary_files_are_known() {

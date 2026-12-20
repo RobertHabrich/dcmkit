@@ -339,6 +339,16 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `record_type_for_iod` give the record type of a SOP Class or IOD (#547).
 - **parser:** `DirectoryBuilder::check_file_id` tells whether a File ID is free in the File-set,
   as `set_file_id` would take it, without changing anything (#547).
+- **services:** `storage::Directory::write` writes a received instance as the default handler
+  does and gives the file that now holds it, as a `storage::Written`: its `path` and its
+  `placement` (`storage::Placement`), the file written, the one left in place under
+  `Collision::Keep`, or the numbered one under `Collision::Unique`, with its number. A handler of
+  the application's that acts on each stored file, as storescp's `--exec-on-reception` does, is
+  a few lines. `Naming` is implemented for `Box<dyn Naming>` and `Arc<dyn Naming>`, so a handler
+  can hold a `Directory<Box<dyn Naming>>` with a closure as its policy.
+  `NamingInput::sop_instance_uid` refuses a malformed SOP Instance UID with 0117H, a
+  `SafePathError` converts into a `StoreResponse` of 0110H, and `StoreResponse::is_stored` says
+  whether a response is Success or a Warning (PS3.4 Table B.2-1) (#759).
 
 ### Fixed
 - **services:** a C-MOVE or a C-FIND run (`MoveRun::next`, `FindRun::next`) answers a request
