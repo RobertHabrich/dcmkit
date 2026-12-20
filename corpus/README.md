@@ -562,7 +562,17 @@ in the `harness` profile, as `test` does.
     pynetdicom's `EVT_SOP_COMMON` handler to see the items proposed; `probe-async`, `--async 4:2`
     (PS3.7 Annex D.3.3.3), which pynetdicom answers with a window of 1 and 1 (its own, whatever
     its handler returns: the report's `asynchronous_operations`) and DCMTK does not answer at all
-    (the key is absent). DCMTK's SCPs read an association configuration file the harness writes
+    (the key is absent); `probe-refused` (`storescp --refuse`) and `probe-wrong-called-ae`
+    (`dcmrecv --aetitle`, pynetdicom's `require_called_aet`), `--storage --each-transfer-syntax`
+    against an SCP that rejects every request: a rejection is the peer's answer, not a failure of
+    the probe, so every association is tried and reported `rejected` with its A-ASSOCIATE-RJ
+    result, source and reason (PS3.8 §9.3.4), the C-ECHO is `not-accepted`, no context was
+    negotiated, the exit status is 0, and the peer's log shows as many refused associations as the
+    report holds; `probe-aborted` (pynetdicom's SCP aborting at the C-ECHO, PS3.8 §9.3.8), where
+    the probe stops: exit status 4, `aborted`, the C-ECHO `failed`, the first association
+    `aborted` with the abort's source, the others `not-tried` with their contexts
+    `not-negotiated` and no message, and the peer sees one association only (#549 D4). DCMTK's
+    SCPs read an association configuration file the harness writes
     (`storescp --config-file`: the contexts, transfer syntaxes, role selection and extended
     negotiation answers it accepts, the `[[ExtendedNegotiation]]` section of DCMTK's
     `asconfig.txt`); pynetdicom's takes them as `net_peer.py scp --context`,
@@ -582,7 +592,8 @@ in the `harness` profile, as `test` does.
   either in its dump, also with `--debug`). So `dcmtk-scp-probe-async` and
   `dcmtk-scp-probe-common-extended` assert only what `dcmkit probe` reports (completed, the
   window absent) and that DCMTK accepted and released the association, not that it saw the items.
-- **What is judged:** both sides. For a probe, `dcmkit probe`'s exit status (0) and report
+- **What is judged:** both sides. For a probe, `dcmkit probe`'s exit status (0, but for the rejecting
+  and aborting peers above) and report
   against what the peer is configured to accept (every association accepted, with the peer's
   Maximum Length of 32768 and its implementation; each context with the result the
   configuration gives it, the transfer syntax chosen one proposed and accepted; 128 contexts
