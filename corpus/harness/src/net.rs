@@ -31,6 +31,15 @@
 //! Extended Negotiation items (`--common-extended`, PS3.7 Annex D.3.3.6), which no peer answers
 //! and the report carries no answer to, so that only pynetdicom shows what it was proposed.
 //!
+//! A peer that rejects or aborts is a case of its own (#727, #549 D4): an [`Act::ProbeRefused`]
+//! (`storescp --refuse`) and an [`Act::ProbeWrongCalledAe`] (`dcmrecv --aetitle`, pynetdicom's
+//! `require_called_aet`) run `--storage --each-transfer-syntax` against an SCP that rejects every
+//! association. A rejection is an answer, not a failure: every association is tried and reported
+//! `rejected` with its A-ASSOCIATE-RJ fields, the C-ECHO is `not-accepted`, and the exit status
+//! is 0. An [`Act::ProbeAborted`] (pynetdicom's `--abort-on-echo`) aborts the first association
+//! at the C-ECHO: exit status 4, `aborted`, the C-ECHO `failed`, and the associations left
+//! `not-tried`, which the peer never sees (see [`judge_probe_failed`]).
+//!
 //! Both sides are judged: `dcmkit echo`'s exit status and its `--format json` object, the events
 //! `dcmkit listen --format json` prints, and the peer's exit status and output. Each process runs
 //! with a timeout, after which it is killed and the case fails, so a hanging peer cannot hang the
@@ -204,6 +213,19 @@ pub enum Act {
     /// `dcmkit probe --async` (PS3.7 Annex D.3.3.3), against an SCP that answers with a window of
     /// its own, or none.
     ProbeAsync,
+    /// `dcmkit probe --storage --each-transfer-syntax`, against an SCP that rejects every request
+    /// (`storescp --refuse`): rejected-permanent, by the service-user, no-reason-given (PS3.8
+    /// §9.3.4). A rejection is an answer: every association is tried and reported `rejected`,
+    /// and the exit status is 0.
+    ProbeRefused,
+    /// `dcmkit probe --storage --each-transfer-syntax`, calling an AE title the SCP does not
+    /// have: rejected-permanent, by the service-user, called-AE-title-not-recognized (PS3.8
+    /// §9.3.4), for every association, as with [`Act::ProbeRefused`].
+    ProbeWrongCalledAe,
+    /// `dcmkit probe --storage --each-transfer-syntax`, against an SCP that aborts the
+    /// association (an A-ABORT of the service-user, PS3.8 §9.3.8) instead of answering the
+    /// C-ECHO: exit status 4, the associations left reported `not-tried`.
+    ProbeAborted,
 }
 
 impl Act {
@@ -219,6 +241,9 @@ impl Act {
                 | Self::ProbeExtended
                 | Self::ProbeCommonExtended
                 | Self::ProbeAsync
+                | Self::ProbeRefused
+                | Self::ProbeWrongCalledAe
+                | Self::ProbeAborted
         )
     }
 
@@ -236,6 +261,9 @@ impl Act {
             Self::ProbeExtended => "probe-extended",
             Self::ProbeCommonExtended => "probe-common-extended",
             Self::ProbeAsync => "probe-async",
+            Self::ProbeRefused => "probe-refused",
+            Self::ProbeWrongCalledAe => "probe-wrong-called-ae",
+            Self::ProbeAborted => "probe-aborted",
         }
     }
 
@@ -251,9 +279,11 @@ impl Act {
             | Self::ProbeExtended
             | Self::ProbeCommonExtended
             | Self::ProbeAsync => Expect::Success,
-            Self::Refuse => Expect::Rejected("no-reason-given"),
-            Self::WrongCalledAe => Expect::Rejected("called-AE-title-not-recognized"),
-            Self::Abort => Expect::Aborted,
+            Self::Refuse | Self::ProbeRefused => Expect::Rejected("no-reason-given"),
+            Self::WrongCalledAe | Self::ProbeWrongCalledAe => {
+                Expect::Rejected("called-AE-title-not-recognized")
+            }
+            Self::Abort | Self::ProbeAborted => Expect::Aborted,
         }
     }
 }
@@ -296,7 +326,7 @@ impl Case {
 }
 
 /// The cases, each peer in each role, with what it can produce (see [`UNSUPPORTED`]).
-pub const CASES: [Case; 27] = [
+pub const CASES: [Case; 31] = [
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::Echo),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::Refuse),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::WrongCalledAe),
@@ -310,6 +340,8 @@ pub const CASES: [Case; 27] = [
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeExtended),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeCommonExtended),
     Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeAsync),
+    Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeRefused),
+    Case::new(PeerKind::Dcmtk, Role::Scp, Act::ProbeWrongCalledAe),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::Echo),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::WrongCalledAe),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::Abort),
@@ -324,10 +356,12 @@ pub const CASES: [Case; 27] = [
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeExtended),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeCommonExtended),
     Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeAsync),
+    Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeWrongCalledAe),
+    Case::new(PeerKind::Pynetdicom, Role::Scp, Act::ProbeAborted),
 ];
 
 /// What a peer cannot produce, and why, for the run to say so.
-pub const UNSUPPORTED: [(PeerKind, Role, Act, &str); 3] = [
+pub const UNSUPPORTED: [(PeerKind, Role, Act, &str); 5] = [
     (
         PeerKind::Dcmtk,
         Role::Scp,
@@ -347,6 +381,20 @@ pub const UNSUPPORTED: [(PeerKind, Role, Act, &str); 3] = [
         Act::ProbeUserIdentity,
         "storescp and dcmrecv have no user identity negotiation: they ignore the item and send no \
          server response (probe-user-ignored)",
+    ),
+    (
+        PeerKind::Pynetdicom,
+        Role::Scp,
+        Act::ProbeRefused,
+        "its SCP rejects a request by the called AE title (require_called_aet), the rejection \
+         probe-wrong-called-ae is run with",
+    ),
+    (
+        PeerKind::Dcmtk,
+        Role::Scp,
+        Act::ProbeAborted,
+        "storescp aborts only around a C-STORE (--abort-after, --abort-during), never on a C-ECHO, \
+         which dcmkit probe sends",
     ),
 ];
 
@@ -853,21 +901,21 @@ impl Peer for Dcmtk {
         // storescp and dcmrecv listen on every interface: neither has an option to bind one
         // address.
         let (name, ae_title, mut command) = match act {
-            Act::Echo | Act::Refuse => {
+            Act::Echo | Act::Refuse | Act::ProbeRefused => {
                 let mut command = Command::new(&self.storescp);
                 command.args(["--verbose", "--ignore", "--aetitle", STORESCP_AE_TITLE]);
-                if act == Act::Refuse {
+                if act != Act::Echo {
                     command.arg("--refuse");
                 }
                 ("storescp", STORESCP_AE_TITLE, command)
             }
             // dcmrecv rejects a request that calls another AE title than its own.
-            Act::WrongCalledAe => {
+            Act::WrongCalledAe | Act::ProbeWrongCalledAe => {
                 let mut command = Command::new(&self.dcmrecv);
                 command.args(["--verbose", "--aetitle", DCMRECV_AE_TITLE]);
                 ("dcmrecv", DCMRECV_AE_TITLE, command)
             }
-            Act::Abort | Act::ProbeUserIdentity => {
+            Act::Abort | Act::ProbeUserIdentity | Act::ProbeAborted => {
                 return Err(unsupported(self.kind(), Role::Scp, act));
             }
             // The contexts, transfer syntaxes and roles it accepts are those of a configuration
@@ -929,7 +977,10 @@ impl Peer for Dcmtk {
             | Act::ProbeContextsFile
             | Act::ProbeExtended
             | Act::ProbeCommonExtended
-            | Act::ProbeAsync => return Err(unsupported(self.kind(), Role::Scu, act)),
+            | Act::ProbeAsync
+            | Act::ProbeRefused
+            | Act::ProbeWrongCalledAe
+            | Act::ProbeAborted => return Err(unsupported(self.kind(), Role::Scu, act)),
         }
         command.args([LOCALHOST, &port.to_string()]);
         Ok(Program {
@@ -963,6 +1014,31 @@ impl Peer for Dcmtk {
         };
         let mut problems = Vec::new();
         let count = |line: &str| text.lines().filter(|l| l.contains(line)).count();
+        if let Expect::Rejected(reason) = act.expect() {
+            // Every association received and refused, none acknowledged or released.
+            let refusing = if reason == "called-AE-title-not-recognized" {
+                "Refusing Association (called AE title not recognized)"
+            } else {
+                "Refusing Association"
+            };
+            for (what, found, wanted) in [
+                ("Association Received", count(DCMTK_RECEIVED), associations),
+                (refusing, count(refusing), associations),
+                (
+                    "Association Acknowledged",
+                    count("Association Acknowledged"),
+                    0,
+                ),
+                ("Association Release", count("Association Release"), 0),
+            ] {
+                if found != wanted {
+                    problems.push(format!(
+                        "the DCMTK SCP logged {what:?} {found} times, expected {wanted}"
+                    ));
+                }
+            }
+            return problems;
+        }
         for (what, found) in [
             ("Association Received", count(DCMTK_RECEIVED)),
             (
@@ -1218,13 +1294,15 @@ impl Peer for Pynetdicom {
                     command.arg("--user-identity-response");
                 }
             }
-            Act::WrongCalledAe => {
+            Act::WrongCalledAe | Act::ProbeWrongCalledAe => {
                 command.arg("--require-called-ae");
             }
-            Act::Abort => {
+            Act::Abort | Act::ProbeAborted => {
                 command.arg("--abort-on-echo");
             }
-            Act::Refuse => return Err(unsupported(self.kind(), Role::Scp, act)),
+            Act::Refuse | Act::ProbeRefused => {
+                return Err(unsupported(self.kind(), Role::Scp, act));
+            }
         }
         Ok(Scp {
             program: Program {
@@ -1253,7 +1331,10 @@ impl Peer for Pynetdicom {
             | Act::ProbeContextsFile
             | Act::ProbeExtended
             | Act::ProbeCommonExtended
-            | Act::ProbeAsync => return Err(unsupported(self.kind(), Role::Scu, act)),
+            | Act::ProbeAsync
+            | Act::ProbeRefused
+            | Act::ProbeWrongCalledAe
+            | Act::ProbeAborted => return Err(unsupported(self.kind(), Role::Scu, act)),
         }
         Ok(Program {
             name: "pynetdicom-scu",
@@ -1283,6 +1364,44 @@ impl Peer for Pynetdicom {
                 .collect()
         };
         let mut problems = Vec::new();
+        if let Expect::Rejected(reason) = act.expect() {
+            // Every association rejected as it was configured to, none accepted.
+            let rejected = named("rejected");
+            if rejected.len() != associations {
+                problems.push(format!(
+                    "the pynetdicom SCP reports {} \"rejected\" events, expected {associations}",
+                    rejected.len()
+                ));
+            }
+            for event in rejected {
+                problems.extend(rejection_problems("the pynetdicom SCP", event, reason));
+            }
+            for name in ["accepted", "released", "aborted"] {
+                if !named(name).is_empty() {
+                    problems.push(format!("the pynetdicom SCP reports a {name:?} event"));
+                }
+            }
+            return problems;
+        }
+        if act == Act::ProbeAborted {
+            // The first association accepted and aborted at the C-ECHO, and no other requested.
+            for (name, wanted) in [
+                ("requested", 1),
+                ("accepted", 1),
+                ("echo", 1),
+                ("aborted", 1),
+                ("released", 0),
+                ("rejected", 0),
+            ] {
+                let found = named(name).len();
+                if found != wanted {
+                    problems.push(format!(
+                        "the pynetdicom SCP reports {found} {name:?} events, expected {wanted}"
+                    ));
+                }
+            }
+            return problems;
+        }
         for name in ["requested", "accepted", "released"] {
             let found = named(name).len();
             if found != associations {
@@ -1906,8 +2025,13 @@ fn against_scp_probe(
 ) -> Result<Vec<String>, String> {
     // Covers: REQ-TOOL-0007
     let (mut server, port, ae_title) = start_scp(act, peer, dir, record)?;
+    let called_ae = if act == Act::ProbeWrongCalledAe {
+        WRONG_AE_TITLE
+    } else {
+        ae_title
+    };
     let mut command = Command::new(&setup.dcmkit);
-    command.args(["probe", "--format", "json", "--called-ae", ae_title]);
+    command.args(["probe", "--format", "json", "--called-ae", called_ae]);
     command.args(["--connect-timeout", DCMKIT_TIMEOUT]);
     command.args(["--acse-timeout", DCMKIT_TIMEOUT]);
     command.args(["--dimse-timeout", DCMKIT_TIMEOUT]);
@@ -1926,18 +2050,23 @@ fn against_scp_probe(
         Err(problem) => return Ok(vec![problem]),
     };
     let mut problems = judge_probe(act, peer.kind(), &finished);
-    // The peer-side judge is told how many associations the report holds, as a cross-check of
-    // what the peer saw. The fallback of 1 is harmless: `judge_probe` has already failed on a
-    // report that does not parse.
-    let associations = serde_json::from_str::<Value>(finished.logs.stdout.trim())
-        .ok()
-        .and_then(|report| {
-            report
-                .get("associations")
-                .and_then(Value::as_array)
-                .map(Vec::len)
-        })
-        .unwrap_or(1);
+    // The peer-side judge is told how many associations the peer should have seen, as a
+    // cross-check: those the report holds, but for the ones after an abort, which are not tried.
+    // The fallback of 1 is harmless: `judge_probe` has already failed on a report that does not
+    // parse.
+    let associations = if act == Act::ProbeAborted {
+        1
+    } else {
+        serde_json::from_str::<Value>(finished.logs.stdout.trim())
+            .ok()
+            .and_then(|report| {
+                report
+                    .get("associations")
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+            })
+            .unwrap_or(1)
+    };
     if !server.wait_for(SETTLE_TIMEOUT, |logs| peer.scp_settled(logs, associations)) {
         problems.push(format!(
             "the {} SCP did not log the end of {associations} association(s) within {} s",
@@ -1958,6 +2087,11 @@ fn probe_args(act: Act, dir: &Path) -> Result<Vec<String>, String> {
     };
     let mut args: Vec<String> = Vec::new();
     match act {
+        // The same, for a peer that rejects or aborts: the associations the probe must go on
+        // with, or not.
+        Act::ProbeRefused | Act::ProbeWrongCalledAe | Act::ProbeAborted => {
+            args.extend(["--storage".to_owned(), "--each-transfer-syntax".to_owned()]);
+        }
         Act::ProbeStorage => {
             // Every Storage SOP Class of the registry in each of the default transfer syntaxes,
             // one context each, and one that proposes a transfer syntax the peer does not
@@ -2219,6 +2353,12 @@ fn judge_echo(expect: Expect, finished: &Finished) -> Vec<String> {
 /// answered; and what `act` adds: the Storage SOP Classes accepted in every association that
 /// holds them, the answers to role selection, the server response to a user identity.
 fn judge_probe(act: Act, peer: PeerKind, finished: &Finished) -> Vec<String> {
+    if matches!(
+        act,
+        Act::ProbeRefused | Act::ProbeWrongCalledAe | Act::ProbeAborted
+    ) {
+        return judge_probe_failed(act, finished);
+    }
     let mut problems = Vec::new();
     if finished.status.code() != Some(0) {
         problems.push(format!(
@@ -2344,6 +2484,136 @@ fn judge_probe(act: Act, peer: PeerKind, finished: &Finished) -> Vec<String> {
             problems.push(format!(
                 "dcmkit probe proposed the contexts {proposed:?}, expected {wanted:?}"
             ));
+        }
+    }
+    problems
+}
+
+/// What is wrong with the exit status and JSON report of `dcmkit probe --storage
+/// --each-transfer-syntax` against a peer that rejects every request ([`Act::ProbeRefused`],
+/// [`Act::ProbeWrongCalledAe`]) or aborts the first association ([`Act::ProbeAborted`]); the
+/// shared shape: nothing on stderr, nothing negotiated, more than one association.
+///
+/// A rejection is the peer's answer, not a failure of the probe: exit status 0, `completed`,
+/// every association tried and `rejected` with the A-ASSOCIATE-RJ fields (PS3.8 §9.3.4), no
+/// C-ECHO (`not-accepted`: no association accepted the Verification SOP Class). An abort stops
+/// it: exit status 4, `aborted`, the C-ECHO `failed`, the first association `aborted` with the
+/// A-ABORT's source (PS3.8 §9.3.8), the others `not-tried`, and no message of theirs (#549, D4).
+fn judge_probe_failed(act: Act, finished: &Finished) -> Vec<String> {
+    let aborted = act == Act::ProbeAborted;
+    let (code, result) = if aborted {
+        (4, "aborted")
+    } else {
+        (0, "completed")
+    };
+    let mut problems = Vec::new();
+    if finished.status.code() != Some(code) {
+        problems.push(format!(
+            "dcmkit probe exited with {}, expected exit status {code}",
+            finished.status
+        ));
+    }
+    if !finished.logs.stderr.trim().is_empty() {
+        problems.push(format!(
+            "dcmkit probe --format json printed on stderr: {:?}",
+            finished.logs.stderr.trim()
+        ));
+    }
+    let Ok(report) = serde_json::from_str::<Value>(finished.logs.stdout.trim()) else {
+        problems.push(format!(
+            "dcmkit probe printed no JSON object: {:?}",
+            finished.logs.text().trim()
+        ));
+        return problems;
+    };
+    if str_at(&report, "result") != Some(result) {
+        problems.push(format!(
+            "dcmkit probe reports {:?}, expected {result}",
+            report.get("result")
+        ));
+    }
+    let echo = report.get("echo");
+    if aborted {
+        if echo.and_then(|echo| str_at(echo, "result")) != Some("failed") {
+            problems.push(format!(
+                "dcmkit probe reports the echo {echo:?}, expected failed"
+            ));
+        }
+    } else if echo != Some(&json!({"result": "not-accepted"})) {
+        problems.push(format!(
+            "dcmkit probe reports the echo {echo:?}, expected not-accepted"
+        ));
+    }
+    let associations = report
+        .get("associations")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    if associations.len() < 2 {
+        problems.push(format!(
+            "dcmkit probe reports {} association(s), expected several",
+            associations.len()
+        ));
+    }
+    for (n, association) in associations.iter().enumerate() {
+        let who = format!("association {}", n + 1);
+        let wanted = match (aborted, n) {
+            (false, _) => "rejected",
+            (true, 0) => "aborted",
+            (true, _) => "not-tried",
+        };
+        if str_at(association, "result") != Some(wanted) {
+            problems.push(format!(
+                "{who} is {:?}, expected {wanted}",
+                association.get("result")
+            ));
+        }
+        match (wanted, act.expect()) {
+            ("rejected", Expect::Rejected(reason)) => match association.get("rejection") {
+                Some(rejection) => problems.extend(rejection_problems(&who, rejection, reason)),
+                None => problems.push(format!("{who} reports no rejection")),
+            },
+            ("aborted", _) => {
+                let source = association
+                    .get("abort")
+                    .and_then(|abort| str_at(abort, "source"));
+                if source != Some("service-user") {
+                    problems.push(format!(
+                        "{who} reports the abort {:?}, expected one by the service-user",
+                        association.get("abort")
+                    ));
+                }
+            }
+            _ => {}
+        }
+        // Whatever the peer answered, only an accepted association has these.
+        for key in ["implementation", "max_pdu_length"] {
+            if association.get(key).is_some() && wanted != "aborted" {
+                problems.push(format!(
+                    "{who} reports {key}, which it was not accepted for"
+                ));
+            }
+        }
+        if wanted == "not-tried" && association.get("message").is_some() {
+            problems.push(format!("{who} is not tried and reports a message"));
+        }
+        let contexts = association
+            .get("contexts")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        if contexts.is_empty() || (n + 1 < associations.len() && contexts.len() != 128) {
+            problems.push(format!(
+                "{who} has {} contexts, expected 128 but for the last one's",
+                contexts.len()
+            ));
+        }
+        // Not tried, or not accepted: nothing was negotiated. The aborted association was
+        // accepted, so its contexts are the peer's answers.
+        if wanted != "aborted"
+            && contexts
+                .iter()
+                .any(|context| str_at(context, "result") != Some("not-negotiated"))
+        {
+            problems.push(format!("{who} reports a context that was negotiated"));
         }
     }
     problems
@@ -2801,6 +3071,29 @@ mod tests {
         assert!(flags(Act::ProbeCommonExtended).contains(&"--common-extended".to_owned()));
         assert!(!flags(Act::ProbeStorage).contains(&"--async-ops".to_owned()));
         assert!(pynetdicom.scu(Act::Refuse, 1, "X").is_err());
+        assert!(
+            pynetdicom
+                .scp(Act::ProbeRefused, 1, Path::new("."))
+                .is_err()
+        );
+        assert!(dcmtk.scp(Act::ProbeAborted, 1, Path::new(".")).is_err());
+        let called = |act| {
+            pynetdicom
+                .scp(act, 1, Path::new("."))
+                .expect("an SCP")
+                .program
+                .command
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert!(called(Act::ProbeWrongCalledAe).contains(&"--require-called-ae".to_owned()));
+        assert!(called(Act::ProbeAborted).contains(&"--abort-on-echo".to_owned()));
+        assert!(
+            dcmtk
+                .scp(Act::ProbeRefused, 104, Path::new("."))
+                .is_ok_and(|scp| scp.program.command.get_args().any(|a| a == "--refuse"))
+        );
         let scu = pynetdicom.scu(Act::Abort, 104, "DCMKIT").expect("an SCU");
         let args: Vec<_> = scu.command.get_args().collect();
         assert!(args.contains(&"--abort".as_ref()), "{args:?}");
@@ -3573,6 +3866,225 @@ mod tests {
         assert_eq!(
             pynetdicom
                 .judge_probe_scp(Act::ProbeContextsFile, 1, &listed(&fewer))
+                .len(),
+            1
+        );
+    }
+
+    /// The report of `dcmkit probe --storage --each-transfer-syntax` of a peer that rejects every
+    /// request, or aborts the first association, in three associations.
+    fn failed_probe_report(act: Act) -> serde_json::Value {
+        use serde_json::json;
+        let contexts = |n: usize, result: &str| -> Vec<serde_json::Value> {
+            (0..n)
+                .map(|i| json!({"id": 2 * i + 1, "abstract_syntax": "1.2.3", "result": result}))
+                .collect()
+        };
+        let Expect::Rejected(reason) = act.expect() else {
+            let mut first = json!({
+                "result": "aborted",
+                "abort": {"source": "service-user"},
+                "message": "C-ECHO: the peer aborted",
+                "implementation": {"class_uid": "1.2"},
+                "max_pdu_length": 16382,
+            });
+            first["contexts"] = contexts(128, "accepted").into();
+            return json!({
+                "result": "aborted",
+                "echo": {"result": "failed", "message": "aborted"},
+                "associations": [
+                    first,
+                    {"result": "not-tried", "contexts": contexts(128, "not-negotiated")},
+                    {"result": "not-tried", "contexts": contexts(10, "not-negotiated")},
+                ],
+            });
+        };
+        let rejected = |n| {
+            json!({
+                "result": "rejected",
+                "rejection": {
+                    "result": "rejected-permanent",
+                    "source": "service-user",
+                    "reason": reason,
+                },
+                "contexts": contexts(n, "not-negotiated"),
+            })
+        };
+        json!({
+            "result": "completed",
+            "echo": {"result": "not-accepted"},
+            "associations": [rejected(128), rejected(128), rejected(10)],
+        })
+    }
+
+    #[test]
+    fn judges_dcmkit_probe_against_a_peer_that_rejects_or_aborts() {
+        // Covers: REQ-TOOL-0007
+        for act in [
+            Act::ProbeRefused,
+            Act::ProbeWrongCalledAe,
+            Act::ProbeAborted,
+        ] {
+            let report = failed_probe_report(act);
+            let code = if act == Act::ProbeAborted { 4 } else { 0 };
+            let judge = |code, report: &serde_json::Value, stderr: &str| {
+                judge_probe(
+                    act,
+                    PeerKind::Dcmtk,
+                    &finished(code, &report.to_string(), stderr),
+                )
+            };
+            assert_eq!(judge(code, &report, ""), Vec::<String>::new(), "{act:?}");
+            // The exit status, anything on stderr, and a report that is none.
+            assert_eq!(judge(code ^ 4, &report, "").len(), 1, "{act:?}");
+            assert_eq!(judge(code, &report, "oops").len(), 1, "{act:?}");
+            assert_eq!(
+                judge_probe(act, PeerKind::Dcmtk, &finished(code, "", "")).len(),
+                1
+            );
+            // A single association, and a result that is not the one of the act.
+            let mut few = report.clone();
+            few["associations"]
+                .as_array_mut()
+                .expect("associations")
+                .truncate(1);
+            few["associations"][0]["contexts"] = report["associations"][2]["contexts"].clone();
+            assert!(!judge(code, &few, "").is_empty(), "{act:?}");
+            let mut stopped = report.clone();
+            stopped["associations"][1]["result"] = "accepted".into();
+            assert!(!judge(code, &stopped, "").is_empty(), "{act:?}");
+            // A message of an association that was not tried.
+            let mut tried = report.clone();
+            tried["associations"][2]["message"] = "failed".into();
+            assert_eq!(
+                judge(code, &tried, "").len(),
+                usize::from(act == Act::ProbeAborted),
+                "{act:?}"
+            );
+        }
+        // After a rejection the next association is still tried; after an abort it is not.
+        let mut report = failed_probe_report(Act::ProbeRefused);
+        report["associations"][1]["result"] = "not-tried".into();
+        assert!(!judged_failed(Act::ProbeRefused, 0, &report).is_empty());
+        let mut report = failed_probe_report(Act::ProbeAborted);
+        report["associations"][1]["result"] = "rejected".into();
+        assert!(!judged_failed(Act::ProbeAborted, 4, &report).is_empty());
+        // The rejection's reason is the act's.
+        let mut report = failed_probe_report(Act::ProbeRefused);
+        report["associations"][0]["rejection"]["reason"] = "called-AE-title-not-recognized".into();
+        assert_eq!(judged_failed(Act::ProbeRefused, 0, &report).len(), 1);
+        // The echo of a rejected probe is not accepted, of an aborted one failed.
+        let mut report = failed_probe_report(Act::ProbeRefused);
+        report["echo"] = serde_json::json!({"status": 0});
+        assert_eq!(judged_failed(Act::ProbeRefused, 0, &report).len(), 1);
+    }
+
+    fn judged_failed(act: Act, code: i32, report: &serde_json::Value) -> Vec<String> {
+        judge_probe(
+            act,
+            PeerKind::Dcmtk,
+            &finished(code, &report.to_string(), ""),
+        )
+    }
+
+    #[test]
+    fn judges_what_a_rejecting_or_aborting_probe_scp_saw() {
+        let dcmtk = Dcmtk {
+            echoscu: String::new(),
+            storescp: String::new(),
+            dcmrecv: String::new(),
+        };
+        let log = |text: &str| Logs {
+            stdout: String::new(),
+            stderr: text.to_owned(),
+        };
+        let refused = log(
+            "I: Association Received\nI: Association Received\nI: Refusing Association\n\
+             I: Association Received\nI: Refusing Association\n",
+        );
+        assert!(dcmtk.scp_settled(&refused, 2));
+        assert!(
+            dcmtk
+                .judge_probe_scp(Act::ProbeRefused, 2, &refused)
+                .is_empty()
+        );
+        assert_eq!(
+            dcmtk.judge_probe_scp(Act::ProbeRefused, 3, &refused).len(),
+            2
+        );
+        let acknowledged = log(
+            "I: Association Received\nI: Association Received\nI: Association Acknowledged\n\
+             I: Association Release\n",
+        );
+        assert_eq!(
+            dcmtk
+                .judge_probe_scp(Act::ProbeRefused, 1, &acknowledged)
+                .len(),
+            3
+        );
+        // The called AE title is named in the reason.
+        let wrong = log("I: Association Received\nI: Association Received\n\
+             I: Refusing Association (called AE title not recognized)\n");
+        assert!(
+            dcmtk
+                .judge_probe_scp(Act::ProbeWrongCalledAe, 1, &wrong)
+                .is_empty()
+        );
+        assert_eq!(
+            dcmtk
+                .judge_probe_scp(Act::ProbeWrongCalledAe, 1, &refused)
+                .len(),
+            2
+        );
+
+        let pynetdicom = Pynetdicom {
+            python: String::new(),
+            script: "net_peer.py".into(),
+        };
+        let events = |lines: &[&str]| Logs {
+            stdout: lines.join("\n"),
+            stderr: String::new(),
+        };
+        let rejected = r#"{"event": "rejected", "result": "rejected-permanent", "source": "service-user", "reason": "called-AE-title-not-recognized"}"#;
+        let log = events(&[rejected, rejected]);
+        assert!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeWrongCalledAe, 2, &log)
+                .is_empty()
+        );
+        assert_eq!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeWrongCalledAe, 3, &log)
+                .len(),
+            1
+        );
+        assert_eq!(
+            pynetdicom.judge_probe_scp(Act::ProbeRefused, 2, &log).len(),
+            2
+        );
+        let aborted = events(&[
+            r#"{"event": "requested"}"#,
+            r#"{"event": "accepted"}"#,
+            r#"{"event": "echo"}"#,
+            r#"{"event": "aborted"}"#,
+        ]);
+        assert!(pynetdicom.scp_settled(&aborted, 1));
+        assert!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeAborted, 1, &aborted)
+                .is_empty()
+        );
+        // A second association, which dcmkit probe must not try after an abort.
+        let more = events(&[
+            r#"{"event": "requested"}"#,
+            r#"{"event": "accepted"}"#,
+            r#"{"event": "echo"}"#,
+            r#"{"event": "aborted"}"#,
+            r#"{"event": "requested"}"#,
+        ]);
+        assert_eq!(
+            pynetdicom
+                .judge_probe_scp(Act::ProbeAborted, 1, &more)
                 .len(),
             1
         );
