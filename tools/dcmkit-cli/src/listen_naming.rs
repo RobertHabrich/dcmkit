@@ -101,23 +101,16 @@ impl Naming for Layout {
         if *self == Layout::Flat {
             return SopInstanceUid.name(input);
         }
-        let refused = |status: Status| StoreResponse::from(status);
-        let instance = input
-            .request
-            .sop_instance
-            .uid()
-            .ok_or_else(|| refused(Status::INVALID_SOP_INSTANCE))?;
-        let file_name = format!("{instance}.dcm");
-        let ae = |title: &AeTitle| {
-            ae_component(title).ok_or_else(|| refused(Status::PROCESSING_FAILURE))
-        };
+        let refused = || StoreResponse::from(Status::PROCESSING_FAILURE);
+        let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+        let ae = |title: &AeTitle| ae_component(title).ok_or_else(refused);
         let sop_class = || {
             input
                 .request
                 .sop_class
                 .uid()
                 .map(|uid| uid.as_str().to_owned())
-                .ok_or_else(|| refused(Status::PROCESSING_FAILURE))
+                .ok_or_else(refused)
         };
         let directories = match self {
             Layout::Flat => Vec::new(),
@@ -126,13 +119,14 @@ impl Naming for Layout {
             Layout::CalledAe => vec![ae(&input.called_ae_title)?],
             Layout::CallingAeSopClass => vec![ae(&input.calling_ae_title)?, sop_class()?],
         };
-        SafePath::from_components(
+        // Each component is safe, and the whole is shorter than `SafePath::MAX_LEN`: the
+        // conversion of the error is never used.
+        Ok(SafePath::from_components(
             directories
                 .iter()
                 .map(String::as_str)
                 .chain([file_name.as_str()]),
-        )
-        .map_err(|_| refused(Status::INVALID_SOP_INSTANCE))
+        )?)
     }
 }
 
