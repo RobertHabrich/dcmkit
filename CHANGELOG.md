@@ -374,6 +374,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   came while it ran are dropped unsent, and an operation without its final response gets none;
   the operation has ended, the `Scp` serves the association no longer, and the server makes no
   release and tells `EndReason::Aborted` (#676).
+- **cli:** `dcmkit listen` logs an association its SCP aborted as `aborted by the handler`, with
+  the reason `aborted` in its JSON `ended` event (#676).
 
 ### Fixed
 - **services:** a C-MOVE, C-GET or C-FIND SCP is no longer aborted by its own association's idle
