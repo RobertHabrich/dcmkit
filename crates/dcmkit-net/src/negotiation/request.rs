@@ -14,10 +14,6 @@ use super::{
 };
 use crate::pdu::{AssociateRq, PROTOCOL_VERSION, PduType, RawItem};
 
-/// The most presentation contexts an association has: one for each odd ID from 1 to 255 (PS3.8
-/// §9.3.2.2).
-const MAX_CONTEXTS: usize = 128;
-
 /// A request for an association: the content of an A-ASSOCIATE-RQ PDU (PS3.8 §9.3.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -84,6 +80,10 @@ pub struct UserInformationRq {
 }
 
 impl ProposedContext {
+    /// The most presentation contexts an association has: one for each odd ID from 1 to 255
+    /// (PS3.8 §9.3.2.2).
+    pub const MAX_CONTEXTS: usize = 128;
+
     /// A context with its ID, which [`AssociationRequest::to_pdu`] checks.
     #[must_use]
     pub fn new(
@@ -104,7 +104,8 @@ impl ProposedContext {
     ///
     /// # Errors
     ///
-    /// [`NegotiationEncodeError::TooManyContexts`] for more than 128, as there are no more IDs.
+    /// [`NegotiationEncodeError::TooManyContexts`] for more than
+    /// [`MAX_CONTEXTS`](Self::MAX_CONTEXTS), as there are no more IDs.
     pub fn numbered<T>(
         contexts: impl IntoIterator<Item = (Uid, T)>,
     ) -> Result<Vec<Self>, NegotiationEncodeError>
@@ -121,8 +122,9 @@ impl ProposedContext {
             .collect()
     }
 
-    /// Contexts for as many associations as they need: in batches of at most 128, one for each
-    /// association, each from an abstract syntax and its transfer syntaxes, in the order given.
+    /// Contexts for as many associations as they need: in batches of at most
+    /// [`MAX_CONTEXTS`](Self::MAX_CONTEXTS), one for each association, each from an abstract
+    /// syntax and its transfer syntaxes, in the order given.
     ///
     /// An association can have at most 128 presentation contexts, whose IDs are the odd integers
     /// from 1 to 255 (PS3.8 §9.3.2.2), so every batch but the last has 128, and each is numbered
@@ -151,7 +153,7 @@ impl ProposedContext {
         for (abstract_syntax, transfer_syntaxes) in contexts {
             if batches
                 .last()
-                .is_none_or(|batch| batch.len() == MAX_CONTEXTS)
+                .is_none_or(|batch| batch.len() == Self::MAX_CONTEXTS)
             {
                 batches.push(Vec::new());
             }
