@@ -734,10 +734,11 @@ the Storage SCP.
   a process of its own, in its container, and none of its code is in the library.
 - **Skips:** a missing peer, the example that does not build, or a corpus file not in the cache
   skips the cases that need it, and the run says why; with `--require-peers` it fails the run.
-- **Time:** the C-ECHO and probe cases run first, one after the other, with nothing else
-  running: under load, pynetdicom's requestor can take a rejection that comes fast for an abort.
-  Then the cases of the services run several at once (4 to 8, `$NET_INTEROP_JOBS`), each on ports
-  of its own: the whole run takes seconds once the image is pulled.
+- **Time:** the cases run several at once (4 to 8, `$NET_INTEROP_JOBS`), the C-ECHO and probe
+  cases first: the whole run takes seconds once the image is pulled.
+- **Ports:** each case has ports of its own. A server told where to listen gets one of 20000 to
+  31999 that no other case, and no other run on the machine, is given
+  (`harness/src/net/ports.rs`); the others listen at port 0.
 
 ## `dcmkit dump` parity: normalization rules
 
