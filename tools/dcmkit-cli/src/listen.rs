@@ -113,7 +113,7 @@ use dcmkit_net::server::{
 use dcmkit_parser::Implementation;
 use dcmkit_services::scp::Scp;
 use dcmkit_services::storage::{
-    Collision, Directory, Received, Storage, StoreHandler, StoreResponse, Stored,
+    Collision, Directory, Placement, Received, Storage, StoreHandler, StoreResponse, Stored,
 };
 use dcmkit_services::verification::{EchoHandler, Verification};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -563,7 +563,7 @@ pub(crate) async fn write_instance(
 
 /// Ends the text `line` of an instance stored with its file, and says whether it was kept.
 pub(crate) fn push_stored(line: &mut String, stored: &Stored) {
-    let what = if stored.kept {
+    let what = if stored.placement == Placement::Kept {
         "kept the existing"
     } else {
         "stored in"
@@ -574,9 +574,14 @@ pub(crate) fn push_stored(line: &mut String, stored: &Stored) {
 
 /// Adds `path` and `kept` to the JSON `stored` event of an instance stored.
 pub(crate) fn add_stored(object: &mut Object, stored: &Stored) {
-    object
-        .string("path", &stored.path.to_string_lossy())
-        .raw("kept", if stored.kept { "true" } else { "false" });
+    object.string("path", &stored.path.to_string_lossy()).raw(
+        "kept",
+        if stored.placement == Placement::Kept {
+            "true"
+        } else {
+            "false"
+        },
+    );
 }
 
 /// Stores each instance with the default handler, and logs it.

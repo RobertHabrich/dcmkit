@@ -33,8 +33,8 @@ use dcmkit_object::{DataElement, Dataset};
 use dcmkit_parser::{Implementation, ReadOptions, read_file_header_from};
 use dcmkit_services::scp::Scp;
 use dcmkit_services::storage::{
-    self, Collision, Directory, Instance, NamingInput, Outcome, SafePath, Storage, StoreHandler,
-    StoreResponse, StoreScu, Stored,
+    self, Collision, Directory, Instance, Naming, NamingInput, Outcome, Placement, SafePath,
+    Storage, StoreHandler, StoreResponse, StoreScu, Stored,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, DuplexStream, ReadBuf};
 use tokio::sync::oneshot;
@@ -460,21 +460,41 @@ impl StoreHandler for Reporting {
 #[tokio::test]
 async fn a_handler_wrapping_the_directory_is_told_the_file_under_every_collision() {
     let name = |suffix: &str| format!("{}{suffix}.dcm", made_up(1));
+    let written = |suffix| (name(suffix), Placement::Written);
     for (collision, expected) in [
-        (Collision::Replace, [(name(""), false), (name(""), false)]),
-        (Collision::Keep, [(name(""), false), (name(""), true)]),
-        (Collision::Unique, [(name(""), false), (name("-1"), false)]),
+        (Collision::Replace, [written(""), written(""), written("")]),
+        (
+            Collision::Keep,
+            [
+                written(""),
+                (name(""), Placement::Kept),
+                (name(""), Placement::Kept),
+            ],
+        ),
+        (
+            Collision::Unique,
+            [
+                written(""),
+                (name("-1"), Placement::Numbered(1)),
+                (name("-2"), Placement::Numbered(2)),
+            ],
+        ),
     ] {
         let dir = TempDir::new();
-        let first = ct(1, "FIRST", TransferSyntax::ExplicitVrLittleEndian);
-        let second = ct(1, "SECOND", TransferSyntax::ExplicitVrLittleEndian);
-        let data = [data_of(&first).await, data_of(&second).await];
+        let sent: Vec<_> = ["FIRST", "SECOND", "THIRD"]
+            .into_iter()
+            .map(|patient| ct(1, patient, TransferSyntax::ExplicitVrLittleEndian))
+            .collect();
+        let mut data = Vec::new();
+        for instance in &sent {
+            data.push(data_of(instance).await);
+        }
         let stored = Arc::new(Mutex::new(Vec::new()));
         let handler = Reporting {
             directory: Directory::new(dir.store()).with_collision(collision),
             stored: Arc::clone(&stored),
         };
-        let outcomes = send_to(handler, vec![first, second]).await;
+        let outcomes = send_to(handler, sent).await;
         assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
         let stored = stored.lock().expect("not poisoned").clone();
         let reported: Vec<_> = stored
@@ -484,14 +504,18 @@ async fn a_handler_wrapping_the_directory_is_told_the_file_under_every_collision
                     .path
                     .strip_prefix(dir.store())
                     .expect("in the directory");
-                (relative.to_string_lossy().into_owned(), stored.kept)
+                (relative.to_string_lossy().into_owned(), stored.placement)
             })
             .collect();
         assert_eq!(reported, expected, "{collision:?}");
         // The file reported is the instance received, or, where it was kept, the first.
         for (n, stored) in stored.iter().enumerate() {
-            let instance = if stored.kept { 0 } else { n };
-            if collision != Collision::Replace || n == 1 {
+            let instance = if stored.placement == Placement::Kept {
+                0
+            } else {
+                n
+            };
+            if collision != Collision::Replace || n == 2 {
                 assert_eq!(
                     dataset_of(&stored.path),
                     data[instance],
@@ -711,6 +735,47 @@ async fn a_name_of_the_form_of_a_temporary_file_is_refused() {
     }
     peer.release().await;
     assert!(dir.contents().is_empty(), "{:?}", dir.contents());
+}
+
+/// A naming policy other than the default: `<Calling AE Title>/<SOP Instance UID>.dcm`.
+fn by_calling_title(input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+    let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    Ok(SafePath::from_components([
+        input.calling_ae_title.as_str(),
+        &file_name,
+    ])?)
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_closure_in_a_box_or_an_arc_of_dyn_naming_names_files_as_its_policy_does() {
+    let boxed: Box<dyn Naming> = Box::new(|input: &NamingInput<'_>| by_calling_title(input));
+    let shared: Arc<dyn Naming> = Arc::new(|input: &NamingInput<'_>| by_calling_title(input));
+    let expected = [
+        "store".to_owned(),
+        "store/STORE_SCU".to_owned(),
+        format!("store/STORE_SCU/{}.dcm", made_up(1)),
+        format!("store/STORE_SCU/{}.dcm", made_up(2)),
+    ];
+    let instances = || {
+        vec![
+            ct(1, "DOE^JOHN", TransferSyntax::ExplicitVrLittleEndian),
+            ct(2, "DOE^JANE", TransferSyntax::ExplicitVrLittleEndian),
+        ]
+    };
+
+    let dir = TempDir::new();
+    let handler: Directory<Box<dyn Naming>> = Directory::new(dir.store()).with_naming(boxed);
+    let outcomes = send_to(handler, instances()).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    assert_eq!(dir.contents(), expected, "boxed");
+
+    let dir = TempDir::new();
+    let handler: Directory<Arc<dyn Naming>> =
+        Directory::new(dir.store()).with_naming(Arc::clone(&shared));
+    let outcomes = send_to(handler, instances()).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    assert_eq!(dir.contents(), expected, "shared");
 }
 
 // Covers: REQ-SVC-0002, REQ-SVC-0006
