@@ -518,11 +518,15 @@ fn get_writes_the_instances_into_the_directory() {
     );
     for n in [1, 2] {
         let uid = instance_uid(STUDY_1, n);
+        let path = dir.join(format!("{uid}.dcm"));
         assert!(
-            stdout.contains(&format!("C-STORE {uid}: Success\n")),
+            stdout.contains(&format!(
+                "C-STORE {uid}: Success, stored in {}\n",
+                path.display()
+            )),
             "{stdout}"
         );
-        let file = fs::read(dir.join(format!("{uid}.dcm"))).expect("the file");
+        let file = fs::read(path).expect("the file");
         assert_eq!(file.get(128..132), Some(&b"DICM"[..]));
     }
     assert!(
@@ -567,6 +571,120 @@ fn get_writes_the_instances_into_the_directory() {
     assert_eq!(summary["received"], 1);
     assert_eq!(summary["counts"]["completed"], 1);
     assert_eq!(summary["refused_sop_classes"], serde_json::json!([]));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Runs `get` of one image into a directory three times with `--on-collision collision`: the
+/// first stores it; the second, in text, and the third, in JSON, log the file `names` gives, and
+/// whether it was `kept`.
+fn get_logs_a_collision(collision: &str, names: [&str; 2], kept: bool) {
+    let peers = Peers::new();
+    let port = peers.archive();
+    let dir = scratch(&format!("get-collision-{collision}"));
+    let uid = instance_uid(STUDY_1, 1);
+    let get = |format: &str| {
+        let output = dcmkit(
+            "get",
+            &[
+                "--format",
+                format,
+                "--on-collision",
+                collision,
+                "--output-dir",
+                &dir.to_string_lossy(),
+                "--level",
+                "IMAGE",
+                "-k",
+                &format!("StudyInstanceUID={STUDY_1}"),
+                "-k",
+                &format!("SeriesInstanceUID={STUDY_1}.1"),
+                "-k",
+                &format!("SOPInstanceUID={uid}"),
+                "127.0.0.1",
+                &port,
+            ],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stdout));
+        output
+    };
+    let file = |name: &str| dir.join(name.replace("<uid>", &uid));
+    let line = |what: &str, name: &str| {
+        format!("C-STORE {uid}: Success, {what} {}\n", file(name).display())
+    };
+
+    let stdout = text(&get("text").stdout);
+    assert!(
+        stdout.starts_with(&line("stored in", "<uid>.dcm")),
+        "{stdout}"
+    );
+
+    let what = if kept {
+        "kept the existing"
+    } else {
+        "stored in"
+    };
+    let stdout = text(&get("text").stdout);
+    assert!(stdout.starts_with(&line(what, names[0])), "{stdout}");
+
+    let lines = json_lines(&get("json"));
+    assert_eq!(lines[0]["event"], "stored", "{lines:?}");
+    assert_eq!(
+        lines[0]["path"],
+        file(names[1]).to_string_lossy().as_ref(),
+        "{lines:?}"
+    );
+    assert_eq!(lines[0]["kept"], kept, "{lines:?}");
+    assert!(file(names[1]).is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn get_names_a_kept_file_and_says_it_was_kept() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0006
+    get_logs_a_collision("keep", ["<uid>.dcm", "<uid>.dcm"], true);
+}
+
+#[test]
+fn get_logs_a_unique_name_as_the_file_it_is() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0006
+    get_logs_a_collision("unique", ["<uid>-1.dcm", "<uid>-2.dcm"], false);
+}
+
+#[test]
+fn get_logs_an_instance_not_stored_without_a_file() {
+    // Covers: REQ-TOOL-0006
+    let peers = Peers::new();
+    let port = peers.archive();
+    let dir = scratch("get-not-stored");
+    // A file where the layout needs a directory: the instances cannot be written.
+    fs::write(dir.join(uids::CT_IMAGE_STORAGE), b"in the way").expect("writes");
+    let output = dcmkit(
+        "get",
+        &[
+            "--format",
+            "json",
+            "--naming",
+            "sop-class",
+            "--output-dir",
+            &dir.to_string_lossy(),
+            "-k",
+            &format!("StudyInstanceUID={STUDY_1}"),
+            "127.0.0.1",
+            &port,
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
+    let lines = json_lines(&output);
+    let stored: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["event"] == "stored")
+        .collect();
+    assert_eq!(stored.len(), 2, "{lines:?}");
+    for line in stored {
+        assert_eq!(line["status"], 0xA700, "{line}");
+        assert!(line.get("path").is_none(), "{line}");
+        assert!(line.get("kept").is_none(), "{line}");
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 

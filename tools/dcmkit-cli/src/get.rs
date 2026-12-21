@@ -37,14 +37,19 @@
 //! The options of the association are those of `store`.
 //!
 //! `--format text`, the default, prints a line per instance received, `C-STORE <SOP Instance
-//! UID>: <status>`, the status this side answered as `dcmkit store` prints it, and a line per
+//! UID>: <status>`, the status this side answered as `dcmkit store` prints it, and for an
+//! instance stored `, stored in <file>`, or `, kept the existing <file>` where
+//! `--on-collision keep` kept the file that was there and dropped the instance, and a line per
 //! Pending response, `<n> remaining, <n> completed, <n> failed, <n> warning`, then the final
 //! status, as `Success` or its class, code and name (PS3.4 Table C.4-3), with its Error Comment,
 //! and the numbers of sub-operations, and a line `failed: <SOP Instance UID>` for each instance of
 //! the Failed SOP Instance UID List (0008,0058). It is for people to read, not a stable format to
 //! parse. A failure is on stderr as `dcmkit get: <kind>: <detail>`. `--format json` prints a JSON
 //! object per line, JSON Lines, and nothing on stderr: a `stored` event per instance received, a
-//! `progress` event per Pending response, `cancel` and `error` events, and a `summary` event.
+//! `progress` event per Pending response, `cancel` and `error` events, and a `summary` event. A
+//! `stored` event of an instance stored has `path`, the file, and `kept`, `true` where it was
+//! there already and was kept; one that was not stored has neither. The file is printed as
+//! `dcmkit listen` prints it.
 //!
 //! Ctrl-C (and SIGTERM on Unix, Ctrl-Break or closing the console on Windows) sends a
 //! C-CANCEL-GET request (PS3.7 §9.3.3.3): at once while `get` waits for a message, and once it
@@ -85,7 +90,7 @@ use tokio::net::TcpStream;
 
 use crate::args;
 use crate::json::Object;
-use crate::listen::{StorageArgs, StorageOptions};
+use crate::listen::{StorageArgs, StorageOptions, add_stored, push_stored, write_instance};
 use crate::listen_naming::Layout;
 use crate::network::{self, Interrupts};
 use crate::out::Stdout;
@@ -141,12 +146,15 @@ and the exit status follows it. A second signal aborts the association, waiting 
                        release (30 by default)
   --dimse-timeout S    seconds to wait for each message, while the association is established
                        (60 by default)
-  --format text        a line per instance, `C-STORE <UID>: <status>`, and per Pending
+  --format text        a line per instance, `C-STORE <UID>: <status>`, then for one stored
+                       `, stored in <file>` or `, kept the existing <file>`; a line per Pending
                        response, `<n> remaining, <n> completed, <n> failed, <n> warning`, then
                        `<status>; <numbers>` and `failed: <UID>` lines; a failure on stderr as
                        `dcmkit get: <kind>: <detail>` (the default)
   --format json        a JSON object per line: {\"event\":\"stored\"} with sop_class,
-                       sop_instance, transfer_syntax, status, error_comment;
+                       sop_instance, transfer_syntax, status, error_comment, and for a
+                       stored instance path, its file, and kept, true where the existing file
+                       was kept;
                        {\"event\":\"progress\"} with remaining, completed, failed, warning;
                        {\"event\":\"cancel\"} with signal; {\"event\":\"error\"} with message; then
                        {\"event\":\"summary\"} with result, peer, ae_title, called_ae, model,
@@ -283,7 +291,7 @@ impl StoreHandler for Store {
 impl Store {
     /// Writes the instance `received`, and prints it; gives the response.
     async fn store_and_log(&self, received: &mut Received<'_>) -> StoreResponse {
-        let response = self.directory.store(received).await;
+        let (response, stored) = write_instance(&self.directory, received).await;
         let request = received.request();
         let comment = response
             .detail
@@ -301,6 +309,9 @@ impl Store {
                     line.push_str(": ");
                     line.push_str(comment);
                 }
+                if let Some(stored) = &stored {
+                    push_stored(&mut line, stored);
+                }
                 line
             },
             || {
@@ -313,6 +324,9 @@ impl Store {
                     .number("status", u64::from(response.status.code()));
                 if let Some(comment) = &comment {
                     object.string("error_comment", comment);
+                }
+                if let Some(stored) = &stored {
+                    add_stored(&mut object, stored);
                 }
                 object.finish()
             },
