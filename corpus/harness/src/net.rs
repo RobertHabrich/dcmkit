@@ -89,7 +89,7 @@
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::sync::Mutex;
@@ -99,8 +99,11 @@ use std::time::{Duration, Instant};
 use dcmkit_dictionary::uids;
 use serde_json::{Value, json};
 
+use ports::free_port;
+
 use crate::interop;
 
+mod ports;
 mod services;
 
 /// Every address bound and called: the loopback interface only.
@@ -1811,14 +1814,6 @@ impl Drop for Running {
     }
 }
 
-/// A port of 127.0.0.1 that is free now: bound, and let go.
-fn free_port() -> Result<u16, String> {
-    TcpListener::bind((LOCALHOST, 0))
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .map_err(|e| format!("cannot find a free port: {e}"))
-}
-
 /// Waits until `server` accepts connections at `port`, within `timeout`.
 fn wait_accepting(server: &mut Running, port: u16, timeout: Duration) -> Result<(), String> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
@@ -2319,7 +2314,8 @@ fn probe_args(act: Act, dir: &Path) -> Result<Vec<String>, String> {
 
 /// How many times an SCP that listens on a port given to it is started, each time on another
 /// free port, while it exits before it listens: another process may take the port
-/// [`free_port`] found between the moment it is let go and the SCP binding it.
+/// [`free_port`] found between the moment it is let go and the SCP binding it, which no case of a
+/// run does, but another program may.
 const SCP_ATTEMPTS: usize = 3;
 
 /// Starts the peer's SCP for `act` and waits until it listens; it, its port, and its AE title.
