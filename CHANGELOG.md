@@ -366,6 +366,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   exemption ends with the call (#723).
 
 ### Fixed
+- **services:** a C-MOVE, C-GET or C-FIND SCP is no longer aborted by its own association's idle
+  timeout, 60 seconds by default, when a single sub-operation or the handler takes longer than
+  that: `Operation::cancelled`, which listens for a C-CANCEL while the operation runs, receives
+  with `receive_while_busy`, so that the C-MOVE now ends with its final response. Raising the
+  SCP's idle timeout for long operations, as the documentation of `Move` advised, is no longer
+  needed. The wait of a C-GET SCP for each C-STORE response stays bounded by it, and the SCU's
+  own idle timeout must still exceed the longest time between two responses, since Pending
+  responses are optional (PS3.7 §9.1.4.2) (#723).
 - **net:** an A-ASSOCIATE-AC that repeats the SCP/SCU Role Selection item of a SOP Class with the
   same roles is read, the repeat dropped, where it was refused with `DuplicateSopClass` and the
   association aborted: DCMTK's `dcmqrscp` answers one item per presentation context, so a SOP

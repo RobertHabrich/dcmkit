@@ -287,7 +287,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> MoveRun<'_, S> {
     ///
     /// It waits as long as the association's
     /// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout) allows, and has
-    /// no timer of its own: the sub-operations of a C-MOVE can take longer than a C-FIND.
+    /// no timer of its own: the sub-operations of a C-MOVE can take longer than a C-FIND. That
+    /// timeout must exceed the longest time the SCP may take between two responses: Pending
+    /// responses are optional (PS3.7 §9.1.4.2), so it can be a whole sub-operation, or the time
+    /// before the first, and the SCP does not abort its side for that.
     ///
     /// # Errors
     ///

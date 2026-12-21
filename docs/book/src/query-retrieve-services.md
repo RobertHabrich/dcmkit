@@ -124,7 +124,8 @@ response of the run, a match's Identifier cannot be had, or the association is o
 two leave the run going. `find_with` takes `FindOptions`: the Priority of the request, and the
 most bytes a match's Identifier may have, 1 MiB by default (`DEFAULT_MAX_IDENTIFIER_LEN`), since
 the peer decides how long it is. `find` has no timer of its own: it waits as long as the
-association's idle timeout allows.
+association's idle timeout allows, which must exceed the longest time the SCP takes to find the
+next match.
 
 A `FindRun` borrows the association until it is dropped. One dropped before the final response
 leaves the responses still to come on the association, where the next operation finds them
@@ -599,17 +600,17 @@ it did not start. The responses sent before it took the C-CANCEL still come, as 
 cancel while the destination is resolved, or the handler's `instances` runs, drops that future,
 and answers Cancel with no sub-operations; the same goes for the server's shutdown.
 
-While the sub-operations run, the SCU sends nothing, and the SCP, which waits for a C-CANCEL, counts
-the association as idle: it is aborted if a single sub-operation, a C-STORE of the largest instance
-to the slowest destination, or the handler, takes longer than the association's idle timeout, 60
-seconds by default. `ServerOptions::with_association` takes an `AssociationOptions` whose
-`with_idle_timeout` sets it, as the API documentation of `Move` shows.
+While the sub-operations run, the SCU sends nothing, and the SCP only listens for a C-CANCEL. That
+wait does not count as idle (`Operation::cancelled`, on `Association::receive_while_busy`): a
+single sub-operation, a C-STORE of the largest instance to the slowest destination, or the handler,
+may take longer than the idle timeout of the C-MOVE's association. The idle timeouts of the Storage
+associations, from `Move::with_association_options`, bound the wait for each C-STORE response.
 
-The SCU is bound the same way: `MoveRun::next` and `GetRun::next` wait between Pending responses
-under the idle timeout of the SCU's association, and a single sub-operation, or a run of the
-handler, longer than that aborts the SCU's wait too. The SCU sets it in the `AssociationOptions`
-it passes to `Association::connect`. Both sides are tracked in
-[#723](https://github.com/RobertHabrich/dcmkit/issues/723).
+The SCU waits for an answer: `MoveRun::next` and `GetRun::next` wait between responses under the
+idle timeout of the SCU's association, 60 seconds by default. Pending responses are optional (PS3.7
+§9.1.4.2 for C-MOVE, §9.1.3.2 for C-GET), so that timeout must exceed the longest time the SCP may
+take between two of them: a single sub-operation, or the run of the handler. The SCU sets it in the
+`AssociationOptions` it passes to `Association::connect`.
 
 ## C-GET: the instances on the same association
 

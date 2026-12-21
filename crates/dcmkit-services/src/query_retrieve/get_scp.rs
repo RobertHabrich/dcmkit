@@ -166,9 +166,11 @@ pub enum Conversion {
 /// # Timeouts
 ///
 /// While the handler's [`instances`](RetrieveHandler::instances) runs, the C-GET's SCU sends
-/// nothing, and the SCP's association counts as idle: its
-/// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout), 60 seconds by
-/// default, must exceed that run and the C-STORE of the largest instance. The server's
+/// nothing, and the SCP only listens for a C-CANCEL, which does not count as idle
+/// ([`Operation::cancelled`](crate::scp::Operation::cancelled)): that run may take longer than
+/// the association's [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout).
+/// The wait for each C-STORE response is a wait for the peer's answer, and that timeout, 60
+/// seconds by default, bounds it, as it bounds the sending of the instance: the server's
 /// [`ServerOptions::with_association`](dcmkit_net::server::ServerOptions::with_association) sets
 /// it.
 ///

@@ -88,32 +88,15 @@ use crate::storage::{NotSent, StoreScu};
 /// C-FIND accepts a wild card too: anything else names no entity to send, and is refused with
 /// A900H.
 ///
-/// # Timeouts
-///
-/// While the sub-operations run, the C-MOVE's SCU sends nothing: it waits for the responses, and
-/// the SCP waits for a C-CANCEL. The SCP's association then counts as idle, and is aborted once
-/// its [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout) runs out, 60
-/// seconds by default. That timeout must exceed the longest single sub-operation, a C-STORE of
-/// the largest instance to the slowest destination, and the run of the handler's
-/// [`instances`](RetrieveHandler::instances) and of the [`Destinations`]: the server's
-/// [`ServerOptions::with_association`], with [`AssociationOptions::with_idle_timeout`], sets it:
-///
-/// ```
-/// use std::time::Duration;
-///
-/// use dcmkit_net::association::AssociationOptions;
-/// use dcmkit_net::server::ServerOptions;
-///
-/// let idle = AssociationOptions::new().with_idle_timeout(Some(Duration::from_secs(600)));
-/// let options = ServerOptions::new().with_association(idle);
-/// # let _ = options;
-/// ```
-///
-/// The Storage associations have their own, from
-/// [`with_association_options`](Self::with_association_options).
-///
-/// [`ServerOptions::with_association`]: dcmkit_net::server::ServerOptions::with_association
-/// [`AssociationOptions::with_idle_timeout`]: dcmkit_net::association::AssociationOptions::with_idle_timeout
+/// While the sub-operations run, the C-MOVE's SCU sends nothing, and the SCP only listens for a
+/// C-CANCEL, which does not count as idle ([`Operation::cancelled`](crate::scp::Operation::cancelled)):
+/// a sub-operation, or the run of the handler's [`instances`](RetrieveHandler::instances) and of
+/// the [`Destinations`], may take longer than the C-MOVE association's
+/// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout). The Storage
+/// associations have timeouts of their own, from
+/// [`with_association_options`](Self::with_association_options): their idle timeout bounds the
+/// wait for each C-STORE response. The SCU's idle timeout must exceed the longest time between
+/// two responses (see [`MoveRun::next`](super::MoveRun::next)).
 ///
 /// ```
 /// use dcmkit_services::query_retrieve::{AeRegistry, Move, Records};
