@@ -178,8 +178,30 @@ impl Listen {
     /// Starts `dcmkit listen --bind 127.0.0.1 --format json <args> 0`, and reads the port from
     /// its first line.
     fn start(args: &[&str]) -> Self {
+        let mut listen = Self::spawn(&[&["--format", "json"], args].concat());
+        let first = listen.event();
+        assert_eq!(first["event"], "listening", "{first}");
+        listen.port = port_of(first["address"].as_str().expect("an address"));
+        listen
+    }
+
+    /// As [`start`](Self::start), printing text; its first line too.
+    fn start_text(args: &[&str]) -> (Self, String) {
+        let mut listen = Self::spawn(args);
+        let first = listen.line();
+        let address = first
+            .strip_prefix("listening on ")
+            .and_then(|rest| rest.split_once(" as "))
+            .unwrap_or_else(|| panic!("{first}"))
+            .0;
+        listen.port = port_of(address);
+        (listen, first)
+    }
+
+    /// Starts `dcmkit listen --bind 127.0.0.1 <args> 0`, its port not yet known.
+    fn spawn(args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
-            .args(["listen", "--bind", "127.0.0.1", "--format", "json"])
+            .args(["listen", "--bind", "127.0.0.1"])
             .args(args)
             .arg("0")
             .stdout(Stdio::piped())
@@ -196,27 +218,23 @@ impl Listen {
                 }
             }
         });
-        let mut listen = Self {
+        Self {
             child,
             lines,
             port: 0,
-        };
-        let first = listen.event();
-        assert_eq!(first["event"], "listening", "{first}");
-        listen.port = first["address"]
-            .as_str()
-            .and_then(|address| address.rsplit(':').next())
-            .and_then(|port| port.parse().ok())
-            .expect("a port");
-        listen
+        }
+    }
+
+    /// The next line it prints.
+    fn line(&self) -> String {
+        self.lines
+            .recv_timeout(PATIENCE)
+            .expect("a line from dcmkit listen")
     }
 
     /// The next event it prints.
     fn event(&self) -> Value {
-        let line = self
-            .lines
-            .recv_timeout(PATIENCE)
-            .expect("a line from dcmkit listen");
+        let line = self.line();
         serde_json::from_str(&line).unwrap_or_else(|error| panic!("{error}: {line}"))
     }
 
@@ -230,9 +248,28 @@ impl Listen {
         }
     }
 
+    /// The next line of a C-STORE it prints as text, those before it skipped.
+    fn next_store_line(&self) -> String {
+        loop {
+            let line = self.line();
+            if line.contains(" C-STORE ") {
+                return line;
+            }
+        }
+    }
+
     fn port(&self) -> String {
         self.port.to_string()
     }
+}
+
+/// The port of `address`, `<ip>:<port>`.
+fn port_of(address: &str) -> u16 {
+    address
+        .rsplit(':')
+        .next()
+        .and_then(|port| port.parse().ok())
+        .expect("a port")
 }
 
 impl Drop for Listen {
@@ -339,6 +376,113 @@ fn a_nonconformant_file_arrives_byte_for_byte() {
     let received = output_dir.join(format!("{}.dcm", instance_uid(1)));
     assert_eq!(dataset_of(&received), nonconformant_dataset());
     assert_eq!(dataset_of(&input), nonconformant_dataset());
+}
+
+/// Sends one instance twice to `dcmkit listen --on-collision <policy>`, in text and in JSON,
+/// and checks the two lines of each: the first stored in `<uid>.dcm`, the second in the file
+/// `second` names, kept or not.
+fn a_collision_is_logged(policy: &str, second: &str, kept: bool) {
+    let dir = scratch(&format!("collision-{policy}"));
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 1);
+    let input = input.to_string_lossy();
+    let uid = instance_uid(1);
+    let send = |listen: &Listen| {
+        let output = store(&["127.0.0.1", &listen.port(), &input, &input]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+    };
+    let files = |output_dir: &Path| {
+        (
+            output_dir.join(format!("{uid}.dcm")),
+            output_dir.join(second.replace("<uid>", &uid)),
+        )
+    };
+
+    let output_dir = dir.join("json");
+    let (first_file, second_file) = files(&output_dir);
+    let listen = Listen::start(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--on-collision",
+        policy,
+    ]);
+    send(&listen);
+    for (file, kept) in [(&first_file, false), (&second_file, kept)] {
+        let stored = listen.next("stored");
+        assert_eq!(stored["status"], 0, "{stored}");
+        assert_eq!(stored["path"], *file.to_string_lossy(), "{stored}");
+        assert_eq!(stored["kept"], kept, "{stored}");
+        assert!(file.is_file(), "{}", file.display());
+    }
+
+    let output_dir = dir.join("text");
+    let (first_file, second_file) = files(&output_dir);
+    let (listen, _) = Listen::start_text(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--on-collision",
+        policy,
+    ]);
+    send(&listen);
+    let what = if kept {
+        "kept the existing"
+    } else {
+        "stored in"
+    };
+    assert_eq!(
+        listen.next_store_line(),
+        format!(
+            "[1] C-STORE {uid}: Success, stored in {}",
+            first_file.display()
+        )
+    );
+    assert_eq!(
+        listen.next_store_line(),
+        format!(
+            "[1] C-STORE {uid}: Success, {what} {}",
+            second_file.display()
+        )
+    );
+}
+
+#[test]
+fn a_kept_file_is_named_and_said_to_be_kept() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0006
+    a_collision_is_logged("keep", "<uid>.dcm", true);
+}
+
+#[test]
+fn a_unique_name_is_logged_as_the_file_it_is() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0006
+    a_collision_is_logged("unique", "<uid>-1.dcm", false);
+}
+
+#[test]
+fn an_instance_not_stored_is_logged_without_a_file() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("not-stored");
+    let input = dir.join("ct.dcm");
+    ct_file(&input, 1);
+    let output_dir = dir.join("received");
+    fs::create_dir_all(&output_dir).expect("makes the directory");
+    // A file where the layout needs a directory: the instance cannot be written.
+    fs::write(output_dir.join(uids::CT_IMAGE_STORAGE), b"in the way").expect("writes");
+    let listen = Listen::start(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--naming",
+        "sop-class",
+    ]);
+    let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stored = listen.next("stored");
+    assert_eq!(stored["status"], 0xA700, "{stored}");
+    assert_eq!(
+        stored["error_comment"], "the instance could not be written",
+        "{stored}"
+    );
+    assert!(stored.get("path").is_none(), "{stored}");
+    assert!(stored.get("kept").is_none(), "{stored}");
 }
 
 #[test]
@@ -740,17 +884,7 @@ fn listen_logs_text_for_a_store_and_needs_the_output_dir_for_its_options() {
     let input = dir.join("ct.dcm");
     ct_file(&input, 10);
     let output_dir = dir.join("received");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
-        .args(["listen", "--bind", "127.0.0.1", "--output-dir"])
-        .arg(&output_dir)
-        .arg("0")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("runs dcmkit listen");
-    let mut lines = BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
-    let mut line = || lines.next().expect("a line").expect("text");
-    let first = line();
+    let (listen, first) = Listen::start_text(&["--output-dir", &output_dir.to_string_lossy()]);
     assert!(
         first.ends_with(&format!(
             " as DCMKIT, storing into {}",
@@ -758,18 +892,17 @@ fn listen_logs_text_for_a_store_and_needs_the_output_dir_for_its_options() {
         )),
         "{first}"
     );
-    let port = first
-        .strip_prefix("listening on ")
-        .and_then(|rest| rest.split(' ').next())
-        .and_then(|address| address.rsplit(':').next())
-        .expect("a port")
-        .to_owned();
-    let output = store(&["127.0.0.1", &port, &input.to_string_lossy()]);
+    let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let _opened = line();
-    assert_eq!(line(), format!("[1] C-STORE {}: Success", instance_uid(10)));
-    let _ = child.kill();
-    let _ = child.wait();
+    let file = output_dir.join(format!("{}.dcm", instance_uid(10)));
+    assert_eq!(
+        listen.next_store_line(),
+        format!(
+            "[1] C-STORE {}: Success, stored in {}",
+            instance_uid(10),
+            file.display()
+        )
+    );
 
     for (option, value) in [
         ("--sop-classes", "CTImageStorage"),
