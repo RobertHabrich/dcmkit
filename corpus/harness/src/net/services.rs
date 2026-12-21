@@ -130,7 +130,7 @@ pub const CASES: [Case; 19] = [
 ];
 
 /// What no case runs, a combination of peer, role and service (or a variant of one), and why.
-pub const LEFT_OUT: [(PeerKind, Role, &str, &str); 7] = [
+pub const LEFT_OUT: [(PeerKind, Role, &str, &str); 5] = [
     (
         PeerKind::Pynetdicom,
         Role::Scp,
@@ -143,22 +143,6 @@ pub const LEFT_OUT: [(PeerKind, Role, &str, &str); 7] = [
         Role::Scu,
         "store, find, move",
         "as above; its C-GET SCU runs against the example SCP, for #750",
-    ),
-    (
-        PeerKind::Dcmtk,
-        Role::Scp,
-        "get with dcmkit get's default contexts",
-        "#741: dcmqrscp repeats the SCP/SCU Role Selection item of a SOP Class proposed on two \
-         contexts, which dcmkit refuses; dcmtk-scp-get proposes one context per SOP Class \
-         (--transfer-syntaxes ExplicitVRLittleEndian)",
-    ),
-    (
-        PeerKind::Orthanc,
-        Role::Scp,
-        "get with dcmkit get's default contexts",
-        "#741, expected, not observed: Orthanc's association handling is DCMTK's, so it is \
-         expected to answer as dcmqrscp does; orthanc-scp-get proposes one context per SOP \
-         Class to stay clear of it",
     ),
     (
         PeerKind::Orthanc,
@@ -975,6 +959,40 @@ fn judge_arrived<'s>(
     problems
 }
 
+/// What is wrong with the transfer syntax of the files of `stored` that arrived, as found by
+/// `find`: each is in Explicit VR Little Endian. In Implicit VR Little Endian, which carries no
+/// VR (PS3.5 §A.1), a comparison by [`same_values`] would hold VRs its reader chose. A file that
+/// did not arrive is [`judge_arrived`]'s to report.
+fn judge_explicit(
+    who: &str,
+    stored: &[Stored],
+    find: impl Fn(&str) -> Option<PathBuf>,
+) -> Vec<String> {
+    let syntax = |path: &Path| -> Result<Option<String>, String> {
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let header = read_file_header_from(&mut Cursor::new(&bytes), ReadOptions::new())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(first_string(
+            header.meta.elements(),
+            tags::TRANSFER_SYNTAX_UID,
+        ))
+    };
+    stored
+        .iter()
+        .filter_map(|file| Some((file, find(&file.sop_instance)?)))
+        .filter_map(|(file, path)| match syntax(&path) {
+            Ok(Some(syntax)) if syntax == uids::EXPLICIT_VR_LITTLE_ENDIAN => None,
+            Ok(syntax) => Some(format!(
+                "{who}: {} ({}) arrived in the transfer syntax {syntax:?}, not Explicit VR Little \
+                 Endian",
+                path.display(),
+                file.id
+            )),
+            Err(problem) => Some(problem),
+        })
+        .collect()
+}
+
 /// The DCMTK cases.
 impl Run<'_> {
     fn dcmtk(
@@ -1455,16 +1473,10 @@ impl Run<'_> {
             program.command.args(["--destination", OUR_AE_TITLE]);
         }
         if act == Act::Get {
-            // One context per Storage SOP Class: with two, dcmqrscp repeats the Role Selection
-            // item of each in its answer, which dcmkit refuses (#741); Orthanc, whose
-            // association handling is DCMTK's, is expected to, not observed.
             program
                 .command
                 .arg("--output-dir")
                 .arg(self.dir.join("received"));
-            program
-                .command
-                .args(["--transfer-syntaxes", "ExplicitVRLittleEndian"]);
         }
         program.command.args([LOCALHOST, &port.to_string()]);
         let finished = self.finish(program, record)?;
@@ -1502,15 +1514,20 @@ impl Run<'_> {
                 }
             }
             _ => {
-                // What dcmkit get writes is the data set as it arrived: those stored in Explicit
-                // VR Little Endian, as stored, the other converted by the peer.
+                // What dcmkit get writes is the data set as it arrived, in the transfer syntax
+                // the peer chose of the two proposed for its SOP Class: Explicit VR Little
+                // Endian, so the instance stored in Implicit VR Little Endian converted. Its
+                // VRs are then the sender's, which the comparison holds to the stored ones.
                 let output = self.dir.join("received");
+                let find =
+                    |uid: &str| Some(output.join(format!("{uid}.dcm"))).filter(|p| p.is_file());
                 problems.extend(judge_arrived(
                     "dcmkit get",
                     &self.files.archive,
-                    |uid| Some(output.join(format!("{uid}.dcm"))).filter(|p| p.is_file()),
+                    find,
                     |_| false,
                 ));
+                problems.extend(judge_explicit("dcmkit get", &self.files.archive, find));
             }
         }
         Ok(problems)
@@ -2073,7 +2090,8 @@ mod tests {
     use dcmkit_object::{DataElement, Dataset};
 
     use super::{
-        ARCHIVE, AS_STORED, CASES, Case, LEFT_OUT, Stored, judge_arrived, received, same_values,
+        ARCHIVE, AS_STORED, CASES, Case, LEFT_OUT, Stored, judge_arrived, judge_explicit, received,
+        same_values,
     };
     use crate::manifest::Manifest;
     use crate::net::{PeerKind, Role};
@@ -2203,6 +2221,11 @@ mod tests {
 
     /// A Part-10 file of `data`, in Explicit VR Little Endian, its implementation `implementation`.
     fn part10(data: &[u8], implementation: &str) -> Vec<u8> {
+        part10_in(uids::EXPLICIT_VR_LITTLE_ENDIAN, data, implementation)
+    }
+
+    /// As [`part10`], its File Meta Information naming the transfer syntax `syntax`.
+    fn part10_in(syntax: &str, data: &[u8], implementation: &str) -> Vec<u8> {
         let mut meta = Vec::new();
         let version = tags::FILE_META_INFORMATION_VERSION;
         meta.extend(version.group.to_le_bytes());
@@ -2220,11 +2243,7 @@ mod tests {
             b"UI",
             &uid("1.2.3.4"),
         ));
-        meta.extend(explicit(
-            tags::TRANSFER_SYNTAX_UID,
-            b"UI",
-            &uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
-        ));
+        meta.extend(explicit(tags::TRANSFER_SYNTAX_UID, b"UI", &uid(syntax)));
         meta.extend(explicit(
             tags::IMPLEMENTATION_CLASS_UID,
             b"UI",
@@ -2281,6 +2300,17 @@ mod tests {
         // No file.
         let none = judge_arrived("test", [&stored], |_| None, |_| true);
         assert_eq!(none.len(), 1);
+        // The transfer syntax of what arrived.
+        let explicit = |arrived: &[u8]| {
+            let path = dir.join("arrived.dcm");
+            std::fs::write(&path, arrived).expect("written");
+            judge_explicit("test", std::slice::from_ref(&stored), |_| {
+                Some(path.clone())
+            })
+        };
+        assert_eq!(explicit(&rewritten), Vec::<String>::new());
+        let implicit = part10_in(uids::IMPLICIT_VR_LITTLE_ENDIAN, &[], "1.2.3.5");
+        assert_eq!(explicit(&implicit).len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

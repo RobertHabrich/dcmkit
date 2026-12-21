@@ -693,12 +693,9 @@ the Storage SCP.
     a destination (`/modalities/{id}/move`), and to get them (`/modalities/{id}/get`); then holds
     the archive's three instances.
 
-  `dcmkit get` proposes one context per Storage SOP Class against `dcmqrscp` and Orthanc
-  (`--transfer-syntaxes ExplicitVRLittleEndian`): with its default contexts, two per class,
-  `dcmqrscp` answers with a Role Selection item for each context, which `dcmkit get` refuses as a
-  repeated item for one SOP Class (#741). Orthanc's association handling is DCMTK's, so it is
-  expected to answer as `dcmqrscp` does; that has not been observed, and `orthanc-scp-get`
-  proposes one context per SOP Class to stay clear of it.
+  `dcmkit get` runs with its default contexts, one per Storage SOP Class with both uncompressed
+  little-endian transfer syntaxes. The SCP is to choose Explicit VR Little Endian, so it converts
+  the MR; a file that arrives in another transfer syntax fails the case.
 - **What is judged:** each `dcmkit` command's exit status and its `--format json` summary
   (`success`, its counts, matches and status, no failed instance) and events (each instance
   stored, each match's Study Instance UID); each DCMTK SCU's exit status and the lines it logs
@@ -714,8 +711,6 @@ the Storage SCP.
 - **Not run**, and every run lists it (`LEFT_OUT`):
   - pynetdicom as the SCP of any service, or as the SCU of C-STORE, C-FIND or C-MOVE: an extra
     peer, run where #5 runs it; #550 asks for DCMTK and Orthanc. Its C-GET SCU runs, for #750.
-  - `dcmkit get` with its default contexts against `dcmqrscp` (#741, above) and Orthanc (#741
-    expected there, not observed).
   - The byte-identical data set through Orthanc: Orthanc writes what it receives through DCMTK's
     encoder, not as it received it, so that check runs against `storescp +B` and `movescu +B`.
   - Orthanc's C-GET SCU against the example with `--as-stored`: #750 asks it of `getscu` and
