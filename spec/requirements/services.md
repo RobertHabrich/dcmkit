@@ -31,10 +31,10 @@
 - statement: The library shall implement C-GET as SCU and SCP, negotiating SCP/SCU Role Selection so that instances are returned on the same association, with sub-operation reporting and C-CANCEL as for C-MOVE. The SCP shall send each instance as stored where a presentation context in its transfer syntax is accepted, and otherwise, unless configured not to, convert it between Explicit and Implicit VR Little Endian for a context accepted in the other, reporting the transfer syntax it was sent in.
 
 ## REQ-SVC-0006 — Trait-based extensibility with defaults
-- status: draft
+- status: implemented
 - milestone: 0.5
 - reference: PS3.7 Annex D.3 (negotiation policy); design constraint
-- statement: SCP and SCU behavior shall be supplied through asynchronous traits (association acceptance policy, presentation-context selection, per-service handlers) with batteries-included default implementations, such that the common case is a few lines of configuration and any behavior can be replaced without forking the library.
+- statement: SCP and SCU behavior shall be supplied through traits, asynchronous where they wait (association acceptance policy, per-service handlers) and ordinary methods where they only compute (presentation-context selection, ADR 0007), with batteries-included default implementations, such that the common case is a few lines of configuration and any behavior can be replaced without forking the library.
 
 ## REQ-SVC-0007 — Sending stored data sets unchanged
 - status: implemented

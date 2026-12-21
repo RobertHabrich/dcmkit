@@ -32,6 +32,9 @@ Tests reference a requirement by mentioning its id, conventionally in a `// Cove
 fn decodes_explicit_vr_le_element() { /* … */ }
 ```
 
+In the user guide (`docs/book`), only the ids listed after `// Covers:` count, on a line of a
+compiled Rust code block of a chapter that `docs/book/lib.rs` includes.
+
 `cargo xtask trace` builds the requirement→reference matrix; `cargo xtask trace --check` (run in CI)
 fails if an `accepted`/`implemented` requirement has no covering reference, or a referenced id is
 not defined here.
