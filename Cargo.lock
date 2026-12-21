@@ -441,6 +441,7 @@ dependencies = [
 name = "dcmkit-services"
 version = "0.0.0"
 dependencies = [
+ "criterion",
  "dcmkit-core",
  "dcmkit-dictionary",
  "dcmkit-encoding",
