@@ -523,8 +523,9 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 `cargo xtask corpus net` runs the `dcmkit` binary's `echo`, `listen` and `probe` against other
 toolkits, C-ECHO in both directions (#5): the exit test of roadmap 0.4, REQ-SVC-0001 and
 REQ-TOOL-0005 at work against peers we did not write, and `dcmkit probe` against their SCPs
-(#658, REQ-TOOL-0007). It needs no corpus file; it builds `dcmkit` and the harness
-in the `harness` profile, as `test` does.
+(#658, REQ-TOOL-0007); and the storage services ([below](#the-storage-services), #550).
+Its C-ECHO and probe cases need no corpus file; it builds `dcmkit` and the harness in the
+`harness` profile, as `test` does.
 
 - **The cases** (`harness/src/net.rs`, `CASES`), each named `<peer>-<role>-<act>`, the role the
   peer's:
@@ -638,6 +639,105 @@ in the `harness` profile, as `test` does.
 - **CI** runs it with `--require-peers` in every run of the `corpus` job
   (`.github/workflows/ci.yml`), after the corpus run, and uploads the logs as the
   `net-interop-logs` artifact when that step fails, which a hang does after 10 minutes.
+
+### The storage services
+
+`cargo xtask corpus net` runs C-STORE, C-FIND, C-MOVE and C-GET too, each with `dcmkit` as the
+SCU and as the SCP, against DCMTK and Orthanc (#550): the exit test of roadmap 0.5,
+REQ-SVC-0002 to REQ-SVC-0005 and REQ-SVC-0007 at work against peers we did not write. Its SCP for
+C-FIND, C-MOVE and C-GET is the example of `dcmkit-services`,
+[`query_retrieve_scp`](../crates/dcmkit-services/examples/query_retrieve_scp.rs), which serves a
+directory of files on the query model's in-memory matcher; the harness builds it with Cargo into
+its own target directory and profile (or runs `$DCMKIT_QR_SCP`). `dcmkit listen --output-dir` is
+the Storage SCP.
+
+- **The files:** five corpus files, read from the corpus cache and checked against their hash
+  (`harness/src/net/services.rs`, `AS_STORED` and `ARCHIVE`): the archive, a CT and a Secondary
+  Capture in Explicit VR Little Endian and an MR in Implicit VR Little Endian, three patients and
+  studies; and two non-conformant files that `dcmkit store` sends as stored, `pydicom/badVR.dcm`
+  (an element with an invalid VR) and `pydicom/rtplan.dcm` (a Media Storage SOP Instance UID that
+  differs from the data set's SOP Instance UID).
+- **The cases** (`harness/src/net/services.rs`, `CASES`), named as above, the role the peer's:
+  - `dcmtk-scp-store`: `dcmkit store` sends the two non-conformant files to `storescp +B`, which
+    writes each data set as it receives it (`--bit-preserving`): the data set of each file it
+    writes is the one stored, byte for byte (roadmap 0.5, exit criterion 3), and `dcmkit store`
+    reports each instance stored with the SOP Class, SOP Instance and transfer syntax of its File
+    Meta Information (REQ-SVC-0007).
+  - `dcmtk-scu-store`: `storescu` sends the archive to `dcmkit listen`.
+  - `dcmtk-scp-find`, `-move`, `-get`: `dcmkit find`, `move` and `get` against `dcmqrscp`, whose
+    database `dcmqridx` fills with the archive. The C-MOVE's destination is `dcmkit listen`, in
+    `dcmqrscp`'s host table. A STUDY query of the Study Root model: `find` asks for every Study
+    Instance UID, `move` and `get` for the archive's three by a list of UIDs (PS3.4 §C.2.2.2.2).
+  - `dcmtk-scu-find`, `-move`, `-get`: `findscu --extract`, `movescu` and `getscu` against the
+    example. `movescu +B` receives the C-MOVE as `+B` writes it, so the example, which sends files
+    as stored, is held to the byte-identical data set too. `getscu` proposes Implicit and
+    Explicit VR Little Endian for each Storage SOP Class; the example accepts Explicit, and sends
+    the MR converted, its elements and values those stored (#750).
+  - `dcmtk-scu-get-as-stored`, `pynetdicom-scu-get-as-stored`: the same C-GET against the example
+    with `--as-stored`: the MR, stored in Implicit VR Little Endian, has no context it can go on,
+    so its sub-operation fails, and the final response is a Warning (B000) with its Failed SOP
+    Instance UID List (#750). `getscu` does not read the Identifier of that final response, so its
+    release meets the P-DATA that carries it and it aborts the association; its exit status is
+    still 0. That release is not judged.
+  - `pynetdicom-scu-get`: pynetdicom's C-GET SCU (`net_peer.py get`, one context per Storage SOP
+    Class with both uncompressed little-endian transfer syntaxes and the SCP role) against the
+    example (#750).
+  - `orthanc-scp-store`, `-find`, `-move`, `-get`: `dcmkit store` sends the archive to Orthanc,
+    and `dcmkit find`, `move` and `get` ask Orthanc, which holds the archive (stored through its
+    REST API, `POST /instances`), as they ask `dcmqrscp`; the C-MOVE to `dcmkit listen`, a
+    modality of Orthanc's configuration. What Orthanc holds is read back from its REST API
+    (`/instances?expand`).
+  - `orthanc-scu-store`, `-find`, `-move`, `-get`: Orthanc's SCUs, driven by its REST API: it
+    sends the archive to `dcmkit listen` (`/modalities/{id}/store`), and asks the example for its
+    studies (`/modalities/{id}/query`), to move them to Orthanc itself, which the example knows as
+    a destination (`/modalities/{id}/move`), and to get them (`/modalities/{id}/get`); then holds
+    the archive's three instances.
+
+  `dcmkit get` proposes one context per Storage SOP Class against `dcmqrscp` and Orthanc
+  (`--transfer-syntaxes ExplicitVRLittleEndian`): with its default contexts, two per class,
+  `dcmqrscp` answers with a Role Selection item for each context, which `dcmkit get` refuses as a
+  repeated item for one SOP Class (#741). Orthanc's association handling is DCMTK's, so it is
+  expected to answer as `dcmqrscp` does; that has not been observed, and `orthanc-scp-get`
+  proposes one context per SOP Class to stay clear of it.
+- **What is judged:** each `dcmkit` command's exit status and its `--format json` summary
+  (`success`, its counts, matches and status, no failed instance) and events (each instance
+  stored, each match's Study Instance UID); each DCMTK SCU's exit status and the lines it logs
+  (its responses, the final status, the numbers of sub-operations); pynetdicom's `result`; the
+  events of `dcmkit listen` (every instance stored with Success, called by the peer's AE title,
+  written to a file of its own) and how it ends; and what arrived: a file for every instance
+  wanted and none other, its data set the one stored byte for byte where it went as stored, or
+  with the same elements, VRs and values where the SCP converted it. That comparison does not
+  look at a VR where the stored one is UN; nor, where the file was stored in Implicit VR, which
+  carries no VR, where the one that arrived is UN or the dictionary gives the element more than
+  one VR (`US or SS`), which its reader chose; nor at Data Set Trailing Padding (FFFC,FFFC),
+  which `dcmqrscp` drops (PS3.10 §7.2).
+- **Not run**, and every run lists it (`LEFT_OUT`):
+  - pynetdicom as the SCP of any service, or as the SCU of C-STORE, C-FIND or C-MOVE: an extra
+    peer, run where #5 runs it; #550 asks for DCMTK and Orthanc. Its C-GET SCU runs, for #750.
+  - `dcmkit get` with its default contexts against `dcmqrscp` (#741, above) and Orthanc (#741
+    expected there, not observed).
+  - The byte-identical data set through Orthanc: Orthanc writes what it receives through DCMTK's
+    encoder, not as it received it, so that check runs against `storescp +B` and `movescu +B`.
+  - Orthanc's C-GET SCU against the example with `--as-stored`: #750 asks it of `getscu` and
+    pynetdicom.
+  - `dcmqrscp` as a Storage SCP: `storescp` is DCMTK's Storage SCP here, the one that writes what
+    it receives as received.
+- **Peers:** DCMTK's `storescp`, `storescu`, `findscu`, `movescu`, `getscu`, `dcmqrscp` and
+  `dcmqridx`, from `$DCMTK_<TOOL>` (`$DCMTK_FINDSCU`, …), else beside `$DCMTK_DCMDUMP`, else on
+  the PATH. Orthanc 1.13.1 as the Docker image `jodogne/orthanc`, pinned by digest
+  (`ORTHANC_IMAGE` in `harness/src/net/services.rs`; `$ORTHANC_IMAGE` runs another), the
+  official image of the Orthanc project with Orthanc's core and no plugins: each case runs a
+  container of its own on the host's network, configured by a JSON file the harness writes (its
+  AE title and ports, the modalities it calls, C-FIND, C-MOVE and C-GET answered whoever calls,
+  the REST API on the loopback interface), pulled when it is not there. The host's network makes
+  it Linux only: elsewhere its cases are skipped unless `$ORTHANC_IMAGE` is set. Orthanc runs as
+  a process of its own, in its container, and none of its code is in the library.
+- **Skips:** a missing peer, the example that does not build, or a corpus file not in the cache
+  skips the cases that need it, and the run says why; with `--require-peers` it fails the run.
+- **Time:** the C-ECHO and probe cases run first, one after the other, with nothing else
+  running: under load, pynetdicom's requestor can take a rejection that comes fast for an abort.
+  Then the cases of the services run several at once (4 to 8, `$NET_INTEROP_JOBS`), each on ports
+  of its own: the whole run takes seconds once the image is pulled.
 
 ## `dcmkit dump` parity: normalization rules
 

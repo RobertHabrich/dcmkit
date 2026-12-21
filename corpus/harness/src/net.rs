@@ -1,5 +1,6 @@
-//! Network interoperability (`cargo xtask corpus net`, #5): the `dcmkit` binary's `echo`, `listen`
-//! and `probe` against other toolkits, each side its own process.
+//! Network interoperability (`cargo xtask corpus net`, #5, #550): the `dcmkit` binary's `echo`,
+//! `listen` and `probe`, and the storage services (`services`), against other toolkits, each side
+//! its own process.
 //!
 //! Every [`Case`] of [`CASES`] pairs a [`Peer`] toolkit with a role and an [`Act`]:
 //! - the peer as the SCP: it listens on 127.0.0.1, and `dcmkit echo` requests an association,
@@ -76,20 +77,31 @@
 //! the run asks DCMTK only to ignore the item, as pynetdicom does without a handler.
 //! [`UNSUPPORTED`] lists these, and the run prints them.
 //!
-//! Adding a case (a service of #550, another peer) is a row of [`CASES`], an [`Act`] where the
-//! behavior is new, and the commands of each [`Peer`] that can produce it.
+//! Adding a case (another peer) is a row of [`CASES`], an [`Act`] where the behavior is new, and
+//! the commands of each [`Peer`] that can produce it.
+//!
+//! The storage services (#550), C-STORE, C-FIND, C-MOVE and C-GET with DCMTK, Orthanc and
+//! pynetdicom, are the cases of `services`, which this run runs with these, its corpus files read
+//! from the corpus cache ([`Setup::corpus`]). The C-ECHO and probe cases run first, one after the
+//! other, with nothing else running, as before the services came (under load, pynetdicom's
+//! requestor can take a rejection that comes fast for an abort); then the services' cases, several
+//! at once ([`parallel_jobs`]), each on ports of its own.
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use dcmkit_dictionary::uids;
 use serde_json::{Value, json};
 
 use crate::interop;
+
+mod services;
 
 /// Every address bound and called: the loopback interface only.
 const LOCALHOST: &str = "127.0.0.1";
@@ -124,10 +136,12 @@ const POLL: Duration = Duration::from_millis(20);
 /// A toolkit `dcmkit` is run against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerKind {
-    /// DCMTK: `echoscu` and `storescp`.
+    /// DCMTK: `echoscu` and `storescp`, and the tools of the services (`services`).
     Dcmtk,
     /// pynetdicom, through `net_peer.py`.
     Pynetdicom,
+    /// Orthanc, in a Docker container: the services only (`services`).
+    Orthanc,
 }
 
 impl PeerKind {
@@ -136,6 +150,7 @@ impl PeerKind {
         match self {
             Self::Dcmtk => "dcmtk",
             Self::Pynetdicom => "pynetdicom",
+            Self::Orthanc => "orthanc",
         }
     }
 
@@ -144,6 +159,7 @@ impl PeerKind {
         match self {
             Self::Dcmtk => "OFFIS_DCMTK",
             Self::Pynetdicom => "PYNETDICOM",
+            Self::Orthanc => "ORTHANC",
         }
     }
 
@@ -152,6 +168,7 @@ impl PeerKind {
         match self {
             Self::Dcmtk => "DCMTK",
             Self::Pynetdicom => "pynetdicom",
+            Self::Orthanc => "Orthanc",
         }
     }
 }
@@ -856,25 +873,28 @@ fn dcmtk_config(accepts: &[Accept]) -> Result<String, String> {
     Ok(text)
 }
 
+/// The DCMTK tool `name`: `$<variable>`, else beside `$DCMTK_DCMDUMP`, else on the PATH; or why
+/// it does not run.
+fn dcmtk_tool(variable: &str, name: &str) -> Result<String, String> {
+    let program = std::env::var(variable).unwrap_or_else(|_| {
+        std::env::var("DCMTK_DCMDUMP").map_or_else(
+            |_| name.to_owned(),
+            |dcmdump| interop::beside_dcmdump(&dcmdump, name),
+        )
+    });
+    let program = interop::absolute_program(&program);
+    match Command::new(&program).arg("--version").output() {
+        Ok(output) if output.status.success() => Ok(program),
+        Ok(output) => Err(format!("{program} --version exits with {}", output.status)),
+        Err(e) => Err(format!("{program} does not start: {e}")),
+    }
+}
+
 impl Dcmtk {
     /// From the environment: `$DCMTK_ECHOSCU`, `$DCMTK_STORESCP` and `$DCMTK_DCMRECV`, else
     /// beside `$DCMTK_DCMDUMP`, else on the PATH; or why they do not run.
     fn find() -> Result<Self, String> {
-        let dcmdump = std::env::var("DCMTK_DCMDUMP").ok();
-        let tool = |variable: &str, name: &str| {
-            let program = std::env::var(variable).unwrap_or_else(|_| {
-                dcmdump.as_deref().map_or_else(
-                    || name.to_owned(),
-                    |dcmdump| interop::beside_dcmdump(dcmdump, name),
-                )
-            });
-            let program = interop::absolute_program(&program);
-            match Command::new(&program).arg("--version").output() {
-                Ok(output) if output.status.success() => Ok(program),
-                Ok(output) => Err(format!("{program} --version exits with {}", output.status)),
-                Err(e) => Err(format!("{program} does not start: {e}")),
-            }
-        };
+        let tool = dcmtk_tool;
         let echoscu = tool("DCMTK_ECHOSCU", "echoscu");
         let storescp = tool("DCMTK_STORESCP", "storescp");
         let dcmrecv = tool("DCMTK_DCMRECV", "dcmrecv");
@@ -1848,6 +1868,8 @@ pub struct Setup {
     pub dcmkit: PathBuf,
     /// Where each case keeps its logs, in a directory of its own.
     pub dir: PathBuf,
+    /// The corpus cache, which holds the files the services send (`services`).
+    pub corpus: PathBuf,
 }
 
 /// How `dcmkit listen` ended.
@@ -1860,59 +1882,156 @@ enum Stopped {
     Killed,
 }
 
-/// Runs the cases `filter` selects (those whose name contains it), against the peers found.
-/// Fails when a case fails, and, with `require_peers`, when a peer is missing.
+/// A case of a run: one of C-ECHO and `dcmkit probe`, or one of the services.
+#[derive(Debug, Clone, Copy)]
+enum Job {
+    Echo(Case),
+    Service(services::Case),
+}
+
+impl Job {
+    fn name(&self) -> String {
+        match self {
+            Self::Echo(case) => case.name(),
+            Self::Service(case) => case.name(),
+        }
+    }
+}
+
+/// How a case of a run went.
+enum Outcome {
+    /// Not run: what it needs is missing.
+    Skipped,
+    /// Run, with these problems, none when it passed.
+    Ran(Vec<String>),
+}
+
+/// How many of the services' cases run at once: `$NET_INTEROP_JOBS`, else as many as the machine
+/// runs threads at once, from 4 to 8, as the processes of a case mostly wait for one another.
+fn parallel_jobs() -> usize {
+    std::env::var("NET_INTEROP_JOBS")
+        .ok()
+        .and_then(|jobs| jobs.parse().ok())
+        .filter(|&jobs| jobs > 0)
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8)))
+}
+
+/// Runs the cases `filter` selects (those whose name contains it), against the peers found: the
+/// C-ECHO and probe cases one after the other, then the services' cases several at once
+/// ([`parallel_jobs`]). Fails when a case fails, and, with `require_peers`, when a peer, or what
+/// the services need, is missing.
 pub fn run(root: &Path, setup: &Setup, require_peers: bool, filter: Option<&str>) -> ExitCode {
     // Covers: REQ-SVC-0001, REQ-TOOL-0005
+    let selected = |name: String| filter.is_none_or(|filter| name.contains(filter));
     let cases: Vec<Case> = CASES
         .iter()
         .copied()
-        .filter(|case| filter.is_none_or(|filter| case.name().contains(filter)))
+        .filter(|case| selected(case.name()))
         .collect();
-    if cases.is_empty() {
+    let service_cases: Vec<services::Case> = services::CASES
+        .iter()
+        .copied()
+        .filter(|case| selected(case.name()))
+        .collect();
+    if cases.is_empty() && service_cases.is_empty() {
         eprintln!("net: no case matches {filter:?}");
         return ExitCode::FAILURE;
     }
     let dcmtk = Dcmtk::find();
     let pynetdicom = Pynetdicom::find(root);
-    let peer = |kind: PeerKind| -> Result<&dyn Peer, &String> {
+    let peer = |kind: PeerKind| -> Result<&dyn Peer, String> {
         match kind {
-            PeerKind::Dcmtk => dcmtk.as_ref().map(|peer| peer as &dyn Peer),
-            PeerKind::Pynetdicom => pynetdicom.as_ref().map(|peer| peer as &dyn Peer),
+            PeerKind::Dcmtk => dcmtk
+                .as_ref()
+                .map(|peer| peer as &dyn Peer)
+                .map_err(Clone::clone),
+            PeerKind::Pynetdicom => pynetdicom
+                .as_ref()
+                .map(|peer| peer as &dyn Peer)
+                .map_err(Clone::clone),
+            PeerKind::Orthanc => Err("Orthanc runs no C-ECHO case".to_owned()),
         }
     };
+    let peers = services::Peers::find(&setup.corpus, &pynetdicom, &service_cases);
     println!("net: logs under {}", setup.dir.display());
 
-    let mut failures: Vec<(String, Vec<String>)> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    let (mut passed, mut skipped) = (0, 0);
     for kind in [PeerKind::Dcmtk, PeerKind::Pynetdicom] {
         if let Err(why) = peer(kind)
             && cases.iter().any(|case| case.peer == kind)
         {
-            let message = format!("{}: {why}", kind.name());
-            println!("net: skipping the cases of {message}");
-            missing.push(message);
+            missing.push(format!("{}: {why}", kind.name()));
         }
     }
-    for case in &cases {
-        let name = case.name();
-        let Ok(peer) = peer(case.peer) else {
-            println!("skip {name}");
-            skipped += 1;
-            continue;
-        };
+    for case in &service_cases {
+        if let Some(why) = peers.missing(*case)
+            && !missing.contains(&why)
+        {
+            missing.push(why);
+        }
+    }
+    for why in &missing {
+        println!("net: skipping the cases of {why}");
+    }
+
+    let run_job = |job: &Job| {
+        let name = job.name();
         let started = Instant::now();
-        let problems = run_case(*case, peer, setup);
-        let took = started.elapsed().as_secs_f64();
-        if problems.is_empty() {
-            println!("ok   {name} ({took:.1} s)");
-            passed += 1;
-        } else {
-            println!("FAIL {name} ({took:.1} s)");
-            failures.push((name, problems));
+        let outcome = match job {
+            Job::Echo(case) => match peer(case.peer) {
+                Ok(peer) => Some(run_in_dir(&name, setup, |dir, record| {
+                    run_case(*case, peer, setup, dir, record)
+                })),
+                Err(_) => None,
+            },
+            Job::Service(case) => peers.missing(*case).is_none().then(|| {
+                run_in_dir(&name, setup, |dir, record| {
+                    services::run_case(*case, &peers, setup, dir, record)
+                })
+            }),
+        };
+        let outcome = match outcome {
+            None => {
+                println!("skip {name}");
+                Outcome::Skipped
+            }
+            Some(problems) => {
+                let took = started.elapsed().as_secs_f64();
+                let verdict = if problems.is_empty() { "ok  " } else { "FAIL" };
+                println!("{verdict} {name} ({took:.1} s)");
+                Outcome::Ran(problems)
+            }
+        };
+        (name, outcome)
+    };
+    // The C-ECHO and probe cases first, one after the other, with nothing else running: under
+    // load, pynetdicom's requestor can take a rejection that comes fast for an abort.
+    let mut outcomes: Vec<(String, Outcome)> = cases
+        .iter()
+        .map(|case| run_job(&Job::Echo(*case)))
+        .collect();
+    // Then the services, several at once.
+    let jobs: Vec<Job> = service_cases
+        .iter()
+        .map(|case| Job::Service(*case))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let parallel: Mutex<Vec<(String, Outcome)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..parallel_jobs().min(jobs.len()) {
+            scope.spawn(|| {
+                while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let done = run_job(job);
+                    if let Ok(mut parallel) = parallel.lock() {
+                        parallel.push(done);
+                    }
+                }
+            });
         }
-    }
+    });
+    outcomes.extend(parallel.into_inner().unwrap_or_default());
+    outcomes.sort_by(|a, b| a.0.cmp(&b.0));
+
     println!("net: what a peer cannot produce, which no case runs:");
     for (peer, role, act, why) in UNSUPPORTED {
         println!(
@@ -1921,6 +2040,23 @@ pub fn run(root: &Path, setup: &Setup, require_peers: bool, filter: Option<&str>
             role.slug().to_uppercase(),
             act.slug()
         );
+    }
+    println!("net: the services with a peer, or in a way, that no case runs:");
+    for (peer, role, what, why) in services::LEFT_OUT {
+        println!(
+            "  {} as the {}, {what}: {why}",
+            peer.name(),
+            role.slug().to_uppercase()
+        );
+    }
+    let (mut passed, mut skipped) = (0, 0);
+    let mut failures: Vec<(String, Vec<String>)> = Vec::new();
+    for (name, outcome) in outcomes {
+        match outcome {
+            Outcome::Skipped => skipped += 1,
+            Outcome::Ran(problems) if problems.is_empty() => passed += 1,
+            Outcome::Ran(problems) => failures.push((name, problems)),
+        }
     }
     if require_peers && !missing.is_empty() {
         failures.push(("--require-peers".to_owned(), missing));
@@ -1941,23 +2077,21 @@ pub fn run(root: &Path, setup: &Setup, require_peers: bool, filter: Option<&str>
     }
 }
 
-/// Runs one case with `peer`; its problems, none when it passed. Keeps its logs and a record of
-/// what ran in its directory.
-fn run_case(case: Case, peer: &dyn Peer, setup: &Setup) -> Vec<String> {
-    let dir = setup.dir.join(case.name());
+/// Runs a case named `name` with `run`, in a directory of its own, cleared first, where it keeps
+/// its logs, and a record of what ran and of its verdict (`case.txt`); its problems, none when it
+/// passed.
+fn run_in_dir(
+    name: &str,
+    setup: &Setup,
+    run: impl FnOnce(&Path, &mut String) -> Result<Vec<String>, String>,
+) -> Vec<String> {
+    let dir = setup.dir.join(name);
     let _ = fs::remove_dir_all(&dir);
     if let Err(e) = fs::create_dir_all(&dir) {
         return vec![format!("cannot create {}: {e}", dir.display())];
     }
-    let mut record = format!("case {}\n", case.name());
-    let problems = match case.role {
-        Role::Scp if case.act.is_probe() => {
-            against_scp_probe(case.act, peer, setup, &dir, &mut record)
-        }
-        Role::Scp => against_scp(case.act, peer, setup, &dir, &mut record),
-        Role::Scu => against_scu(case.act, peer, setup, &dir, &mut record),
-    }
-    .unwrap_or_else(|problem| vec![problem]);
+    let mut record = format!("case {name}\n");
+    let problems = run(&dir, &mut record).unwrap_or_else(|problem| vec![problem]);
     if problems.is_empty() {
         record.push_str("passed\n");
     } else {
@@ -1968,6 +2102,21 @@ fn run_case(case: Case, peer: &dyn Peer, setup: &Setup) -> Vec<String> {
     }
     let _ = fs::write(dir.join("case.txt"), record);
     problems
+}
+
+/// Runs one C-ECHO or probe case with `peer`, in `dir`; its problems, none when it passed.
+fn run_case(
+    case: Case,
+    peer: &dyn Peer,
+    setup: &Setup,
+    dir: &Path,
+    record: &mut String,
+) -> Result<Vec<String>, String> {
+    match case.role {
+        Role::Scp if case.act.is_probe() => against_scp_probe(case.act, peer, setup, dir, record),
+        Role::Scp => against_scp(case.act, peer, setup, dir, record),
+        Role::Scu => against_scu(case.act, peer, setup, dir, record),
+    }
 }
 
 /// `dcmkit echo` against the peer's SCP.
