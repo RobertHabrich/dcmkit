@@ -14,9 +14,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::Instance;
 
-/// The most presentation contexts an association can have: their IDs are the odd integers from 1
-/// to 255 (PS3.8 §9.3.2.2).
-pub(crate) const MAX_CONTEXTS: usize = 128;
+/// [`ProposedContext::MAX_CONTEXTS`], the number of contexts in each batch of [`plan`] but the
+/// last.
+pub(crate) const MAX_CONTEXTS: usize = ProposedContext::MAX_CONTEXTS;
 
 /// Why [`store`] has no response.
 #[derive(Debug, thiserror::Error)]
@@ -381,31 +381,34 @@ pub(crate) struct Batch {
 /// The associations that send `instances`, as [`propose`] has their contexts: each instance goes
 /// with the one that has the context for its SOP Class and transfer syntax, in the order given.
 pub(crate) fn plan<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<Batch> {
-    let mut batches: Vec<Batch> = Vec::new();
-    // The batch each pair of SOP Class and transfer syntax is in.
-    let mut placed = HashMap::new();
-    for (index, instance) in instances.into_iter().enumerate() {
-        let pair = (instance.sop_class(), instance.transfer_syntax());
-        let batch = *placed.entry(pair).or_insert_with(|| {
-            let open = batches
-                .last()
-                .is_some_and(|batch| batch.contexts.len() < MAX_CONTEXTS);
-            if !open {
-                batches.push(Batch {
-                    contexts: Vec::new(),
-                    instances: Vec::new(),
-                });
-            }
-            let last = batches.len() - 1;
-            if let Some(batch) = batches.get_mut(last) {
-                // The IDs are the odd integers from 1 (PS3.8 §9.3.2.2): at most 255 here.
-                let id = u8::try_from(2 * batch.contexts.len() + 1).unwrap_or(u8::MAX);
-                batch
-                    .contexts
-                    .push(ProposedContext::new(id, pair.0, [pair.1]));
-            }
-            last
-        });
+    // The distinct pairs of SOP Class and transfer syntax, in the order first met, and the
+    // position of each among them.
+    let mut pairs = Vec::new();
+    let mut positions = HashMap::new();
+    // The batch of each instance: the one its pair's position falls in, as every batch of
+    // contexts but the last is full.
+    let batch_of: Vec<usize> = instances
+        .into_iter()
+        .map(|instance| {
+            let pair = (instance.sop_class(), instance.transfer_syntax());
+            let position = *positions.entry(pair).or_insert_with(|| {
+                pairs.push(pair);
+                pairs.len() - 1
+            });
+            position / MAX_CONTEXTS
+        })
+        .collect();
+    let contexts = pairs
+        .into_iter()
+        .map(|(sop_class, transfer_syntax)| (sop_class, [transfer_syntax]));
+    let mut batches: Vec<Batch> = ProposedContext::batched(contexts)
+        .into_iter()
+        .map(|contexts| Batch {
+            contexts,
+            instances: Vec::new(),
+        })
+        .collect();
+    for (index, batch) in batch_of.into_iter().enumerate() {
         if let Some(batch) = batches.get_mut(batch) {
             batch.instances.push(index);
         }

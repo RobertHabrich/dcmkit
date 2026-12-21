@@ -82,7 +82,7 @@ use std::sync::Arc;
 use dcmkit_core::Uid;
 use dcmkit_net::association::Association;
 use dcmkit_net::dimse::{CGetRsp, DimseService};
-use dcmkit_net::negotiation::Name;
+use dcmkit_net::negotiation::{Name, ProposedContext};
 use dcmkit_parser::Implementation;
 use dcmkit_services::query_retrieve::{self, GetContexts, GetError, GetOptions};
 use dcmkit_services::storage::{Directory, Received, StoreHandler, StoreResponse};
@@ -177,7 +177,7 @@ connection, or the connection failed; 5 when the connection could not be opened 
 unreachable, or the host not found); 6 when a timeout ran out.";
 
 /// The most presentation contexts an association has (PS3.8 §9.3.2.2).
-const MAX_CONTEXTS: usize = 128;
+const MAX_CONTEXTS: usize = ProposedContext::MAX_CONTEXTS;
 
 /// What the command line asks for.
 struct Args {
