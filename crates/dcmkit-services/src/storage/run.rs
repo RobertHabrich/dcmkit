@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use dcmkit_core::Uid;
 use dcmkit_net::association::{AssociateError, Association, AssociationOptions};
-use dcmkit_net::dimse::{CStoreRsp, Priority, StatusClass};
+use dcmkit_net::dimse::{CStoreRsp, Priority};
 use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ProposedContext};
 use dcmkit_parser::Implementation;
 use tokio::net::{TcpStream, ToSocketAddrs};
 
 use super::scu::{MoveOriginator, plan, store_for};
-use super::{Instance, StoreError};
+use super::{Instance, StoreError, StoreResponse};
 
 /// A Storage SCU, which sends instances to a Storage SCP by C-STORE: what it says of itself, and
 /// how it sends.
@@ -171,15 +171,13 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// Whether the instance was stored: the response has a status of Success or Warning.
+    /// Whether the instance was stored: there is a response, and its status says it is
+    /// ([`StoreResponse::is_stored`]): Success or Warning.
     #[must_use]
     pub fn is_stored(&self) -> bool {
-        self.result.as_ref().is_ok_and(|response| {
-            matches!(
-                response.status.class(),
-                StatusClass::Success | StatusClass::Warning
-            )
-        })
+        self.result
+            .as_ref()
+            .is_ok_and(|response| StoreResponse::from(response.status).is_stored())
     }
 }
 
