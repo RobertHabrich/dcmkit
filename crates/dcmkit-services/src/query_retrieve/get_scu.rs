@@ -685,30 +685,23 @@ impl<S, H> GetRun<'_, S, H> {
 }
 
 /// The presentation contexts and SCP/SCU Role Selections a C-GET SCU proposes in its association
-/// request: one context for each GET SOP Class, and two for each Storage SOP Class whose
+/// request: one context for each GET SOP Class, and one for each Storage SOP Class whose
 /// instances it is to receive, with one Role Selection for the SOP Class that gives it the SCP
 /// role (PS3.4 §C.5.3, PS3.7 Annex D.3.3.4).
 ///
-/// By default: the GET SOP Classes of the Patient Root and Study Root models, each in Explicit VR
-/// Little Endian and Implicit VR Little Endian, and the 63 Storage SOP Classes of
-/// [`DEFAULT_STORAGE_SOP_CLASSES`](Self::DEFAULT_STORAGE_SOP_CLASSES), each with two contexts:
-/// one in Explicit VR Little Endian and Implicit VR Little Endian, one in Implicit VR Little Endian
-/// only. 2 + 2 × 63 = 128 contexts, all an association can have.
+/// By default: the GET SOP Classes of the Patient Root and Study Root models, and the 63 Storage
+/// SOP Classes of [`DEFAULT_STORAGE_SOP_CLASSES`](Self::DEFAULT_STORAGE_SOP_CLASSES), each in one
+/// context with Explicit VR Little Endian and Implicit VR Little Endian. 2 + 63 = 65 contexts, of
+/// the 128 an association can have.
 ///
 /// The SCP accepts a context with one transfer syntax, the one it prefers of those proposed:
-/// Explicit VR Little Endian, most likely, for the first context of a SOP Class (PS3.4 §C.5.3).
-/// Many SCPs send an instance only in the transfer syntax it is stored in, and a sub-operation
-/// without an appropriate presentation context fails (PS3.4 §C.4.3.3.1): the second context is
-/// there for the instances stored in Implicit VR Little Endian, which then go as stored. (The
-/// C-GET SCP of this library, [`Get`](super::Get), converts such an instance into Explicit VR
-/// Little Endian where it has no context in its own, unless configured not to.) A compressed
-/// instance, JPEG for example, needs a context of its own, which
-/// [`with_storage_context`](Self::with_storage_context) adds, in place of some of the default SOP
-/// Classes ([`with_storage_sop_classes`](Self::with_storage_sop_classes)) to stay within 128.
-/// From an SCP that sends instances only as stored, an instance without a context accepted in its
-/// transfer syntax fails, and an SCU that proposes one context for each SOP Class receives the
-/// instances stored in Implicit VR Little Endian, or compressed, only where that is the transfer
-/// syntax the SCP accepted.
+/// Explicit VR Little Endian, most likely (PS3.4 §C.5.3). An SCP that converts an instance stored
+/// in the other one sends it in the one accepted, as the C-GET SCP of this library,
+/// [`Get`](super::Get), does unless configured not to. An SCP that sends an instance only in the
+/// transfer syntax it is stored in fails a sub-operation without an appropriate presentation
+/// context (PS3.4 §C.4.3.3.1): from it, an instance stored in a transfer syntax the SCP did not
+/// accept for its SOP Class, Implicit VR Little Endian or a compressed one such as JPEG, needs a
+/// context of its own, which [`with_storage_context`](Self::with_storage_context) adds.
 ///
 /// An association has at most 128 presentation contexts (PS3.8 §9.3.2.2): more is
 /// [`NegotiationEncodeError::TooManyContexts`].
@@ -721,13 +714,13 @@ impl<S, H> GetRun<'_, S, H> {
 ///
 /// let ct = Uid::new(uids::CT_IMAGE_STORAGE)?;
 /// let jpeg = Uid::new(uids::JPEG_BASELINE8_BIT)?;
-/// // The defaults fill the 128 contexts: CT alone, with JPEG Baseline too.
+/// // CT alone, with JPEG Baseline too: the two GET contexts and two for CT.
 /// let contexts = GetContexts::new()
 ///     .with_storage_sop_classes([ct])
 ///     .with_storage_context(ct, [jpeg]);
 /// # let identity = Implementation::LIBRARY;
 /// let request = contexts.request("ARCHIVE".parse()?, "VIEWER".parse()?, identity)?;
-/// assert_eq!(request.contexts.len(), 5);
+/// assert_eq!(request.contexts.len(), 4);
 /// assert_eq!(request.user_information.roles.len(), 1);
 /// assert!(request.user_information.roles.iter().any(|role| role.roles.scp));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -736,8 +729,8 @@ impl<S, H> GetRun<'_, S, H> {
 pub struct GetContexts {
     /// The GET SOP Classes.
     get: Vec<Uid>,
-    /// The transfer syntaxes of the contexts of the GET SOP Classes, and of the first context of
-    /// each Storage SOP Class given without its own.
+    /// The transfer syntaxes of the contexts of the GET SOP Classes, and of the context of each
+    /// Storage SOP Class given without its own.
     transfer_syntaxes: Vec<Uid>,
     /// The contexts of the Storage SOP Classes.
     storage: Vec<(Uid, Vec<Uid>)>,
@@ -745,8 +738,7 @@ pub struct GetContexts {
 
 impl GetContexts {
     /// The Storage SOP Classes proposed by default: a hand-picked list of 63 common ones, none
-    /// retired, whose two contexts each fill the 128 of an association with those of the two GET
-    /// SOP Classes.
+    /// retired, a context each.
     ///
     /// CT, Enhanced and Legacy Converted Enhanced CT; MR, Enhanced MR and MR Color, Legacy
     /// Converted Enhanced MR, MR Spectroscopy; CR; Digital X-Ray, Mammography and Intra-Oral X-Ray
@@ -827,11 +819,9 @@ impl GetContexts {
         standard_uid(uids::GENERAL_ECG_WAVEFORM_STORAGE),
     ];
 
-    /// The defaults: the GET SOP Classes of both models, in Explicit VR Little Endian and
-    /// Implicit VR Little Endian, and the
-    /// [`DEFAULT_STORAGE_SOP_CLASSES`](Self::DEFAULT_STORAGE_SOP_CLASSES), each with a context in
-    /// Explicit VR Little Endian and Implicit VR Little Endian and one in Implicit VR Little
-    /// Endian only: 128 contexts.
+    /// The defaults: the GET SOP Classes of both models and the
+    /// [`DEFAULT_STORAGE_SOP_CLASSES`](Self::DEFAULT_STORAGE_SOP_CLASSES), each in a context with
+    /// Explicit VR Little Endian and Implicit VR Little Endian: 65 contexts.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -858,19 +848,15 @@ impl GetContexts {
         self
     }
 
-    /// These contexts, with two contexts for each of `sop_classes`, one in Explicit VR Little
-    /// Endian and Implicit VR Little Endian, one in Implicit VR Little Endian only, in place of
-    /// every Storage SOP Class context they had. The SCP accepts the first in Explicit VR Little
-    /// Endian, most likely, and the second is there for the instances stored in Implicit VR
-    /// Little Endian, which are sent as stored.
+    /// These contexts, with a context for each of `sop_classes` in Explicit VR Little Endian and
+    /// Implicit VR Little Endian, in place of every Storage SOP Class context they had. The SCP
+    /// accepts it in Explicit VR Little Endian, most likely.
     #[must_use]
     pub fn with_storage_sop_classes(mut self, sop_classes: impl IntoIterator<Item = Uid>) -> Self {
-        let implicit = standard_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN);
         self.storage.clear();
         for sop_class in sop_classes {
             self.storage
                 .push((sop_class, self.transfer_syntaxes.clone()));
-            self.storage.push((sop_class, vec![implicit]));
         }
         self
     }
@@ -981,34 +967,28 @@ mod tests {
     fn the_defaults_fit_in_an_association_with_the_scp_role_for_each_storage_sop_class() {
         let get = GetContexts::new();
         let contexts = get.contexts().expect("at most 128");
-        // 2 GET contexts and 2 × 63 Storage ones: exactly the 128 there are.
+        // 2 GET contexts and one for each of the 63 Storage SOP Classes.
         assert_eq!(GetContexts::DEFAULT_STORAGE_SOP_CLASSES.len(), 63);
-        assert_eq!(contexts.len(), 128);
+        assert_eq!(contexts.len(), 65);
         let patient = standard_uid(uids::PATIENT_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_GET);
         let study = standard_uid(uids::STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_GET);
         assert_eq!(contexts[0].abstract_syntax, patient.into());
         assert_eq!(contexts[1].abstract_syntax, study.into());
         let explicit = standard_uid(uids::EXPLICIT_VR_LITTLE_ENDIAN);
         let implicit = standard_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN);
-        for context in &contexts[..2] {
+        // Every context, those of the Storage SOP Classes too: Explicit and Implicit VR Little
+        // Endian.
+        for context in &contexts {
             assert_eq!(
                 context.transfer_syntaxes,
                 [explicit.into(), implicit.into()]
             );
         }
-        // Each Storage SOP Class: Explicit and Implicit VR Little Endian, then Implicit only, for
-        // the instances stored in Implicit VR Little Endian.
-        for (pair, uid) in contexts[2..]
-            .chunks(2)
+        for (context, uid) in contexts[2..]
+            .iter()
             .zip(GetContexts::DEFAULT_STORAGE_SOP_CLASSES)
         {
-            assert_eq!(pair[0].abstract_syntax, (*uid).into());
-            assert_eq!(pair[1].abstract_syntax, (*uid).into());
-            assert_eq!(
-                pair[0].transfer_syntaxes,
-                [explicit.into(), implicit.into()]
-            );
-            assert_eq!(pair[1].transfer_syntaxes, [implicit.into()]);
+            assert_eq!(context.abstract_syntax, (*uid).into());
         }
         let roles = get.roles();
         assert_eq!(roles.len(), GetContexts::DEFAULT_STORAGE_SOP_CLASSES.len());
@@ -1021,8 +1001,10 @@ mod tests {
 
         let one = get.clone().with_models([Model::StudyRoot]);
         assert_eq!(one.contexts().expect("fits").len(), contexts.len() - 1);
-        // One context more than the defaults is one too many.
-        let more = get.with_storage_context(explicit, [explicit]);
+        // There is room for 63 contexts more, and not for 64.
+        let room = (0..63).fold(get, |get, _| get.with_storage_context(explicit, [explicit]));
+        assert_eq!(room.contexts().expect("fits").len(), 128);
+        let more = room.with_storage_context(explicit, [explicit]);
         assert_eq!(
             more.contexts(),
             Err(NegotiationEncodeError::TooManyContexts)
@@ -1034,7 +1016,7 @@ mod tests {
     fn more_than_128_contexts_is_an_error() {
         // Every Storage SOP Class of the registry: well over 128.
         let all = registry_storage_sop_classes();
-        assert!(all.len() > 126);
+        assert!(all.len() > 127);
         let get = GetContexts::new().with_storage_sop_classes(all);
         assert_eq!(get.contexts(), Err(NegotiationEncodeError::TooManyContexts));
         let identity = dcmkit_parser::Implementation::LIBRARY;
@@ -1054,15 +1036,15 @@ mod tests {
             .with_storage_sop_classes([ct])
             .with_storage_context(ct, [jpeg]);
         let contexts = get.contexts().expect("fits");
-        assert_eq!(contexts.len(), 5);
-        assert_eq!(contexts[4].transfer_syntaxes, [jpeg.into()]);
+        assert_eq!(contexts.len(), 4);
+        assert_eq!(contexts[3].transfer_syntaxes, [jpeg.into()]);
         assert_eq!(get.storage_sop_classes(), [ct]);
         assert_eq!(get.roles().len(), 1);
     }
 
     proptest! {
         // For any number of Storage SOP Classes, the contexts are those of the GET SOP Classes
-        // and two for each, numbered 1, 3, 5 ..., as long as they fit in 128; and an error
+        // and one for each, numbered 1, 3, 5 ..., as long as they fit in 128; and an error
         // beyond.
         #[test]
         fn the_contexts_fit_or_fail(count in 0_usize..200) {
@@ -1074,14 +1056,14 @@ mod tests {
             let get = GetContexts::new().with_storage_sop_classes(sop_classes);
             match get.contexts() {
                 Ok(contexts) => {
-                    prop_assert!(2 * count + 2 <= 128);
-                    prop_assert_eq!(contexts.len(), 2 * count + 2);
+                    prop_assert!(count + 2 <= 128);
+                    prop_assert_eq!(contexts.len(), count + 2);
                     for (n, context) in contexts.iter().enumerate() {
                         prop_assert_eq!(usize::from(context.id), 2 * n + 1);
                     }
                 }
                 Err(error) => {
-                    prop_assert!(2 * count + 2 > 128);
+                    prop_assert!(count + 2 > 128);
                     prop_assert_eq!(error, NegotiationEncodeError::TooManyContexts);
                 }
             }

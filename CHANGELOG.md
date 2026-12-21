@@ -43,10 +43,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `response`, `failed_instances` and `refused_storage_sop_classes`, the Storage SOP Classes whose
   SCP role the peer did not agree. `GetContexts` makes the presentation contexts and SCP/SCU Role
   Selections of the association request: the two GET SOP Classes and a documented list of 63
-  common Storage SOP Classes (`GetContexts::DEFAULT_STORAGE_SOP_CLASSES`), each with two
-  contexts, one in Explicit and Implicit VR Little Endian and one in Implicit VR Little Endian
-  only, for the instances stored that way: the 128 contexts of an association. The caller
-  replaces the list or adds contexts, a compressed transfer syntax for example, within the 128.
+  common Storage SOP Classes (`GetContexts::DEFAULT_STORAGE_SOP_CLASSES`), each in one context
+  with Explicit and Implicit VR Little Endian: 65 of the 128 contexts of an association. The
+  caller replaces the list or adds contexts, one in Implicit VR Little Endian alone for an SCP
+  that sends instances only as stored, or a compressed transfer syntax, for example.
   The SCU receives each instance as the SCP sends it, on a context accepted in that transfer
   syntax. As SCP, the service `query_retrieve::Get` sends the instances a `RetrieveHandler`
   names, as they are stored where a context in their transfer syntax is accepted (see the entry

@@ -619,12 +619,12 @@ Storage SOP Classes in which the SCU, the requestor, has taken the SCP role by S
 Selection (PS3.4 §C.4.3, §C.5.3, PS3.7 Annex D.3.3.4). That is what the SCU's side differs in:
 
 - `GetContexts` makes the association request: the GET SOP Classes, and by default 63 common
-  Storage SOP Classes, each with two contexts, one in Explicit and Implicit VR Little Endian and
-  one in Implicit VR Little Endian only, so that an instance goes as stored whether it is stored in
-  Explicit or Implicit VR Little Endian: with the GET SOP Classes' own, that fills the 128 contexts
-  of an association.
+  Storage SOP Classes, each in a context with Explicit and Implicit VR Little Endian: 65 of the
+  128 contexts of an association. The SCP accepts one of the two transfer syntaxes for each; an
+  instance stored in the other goes only from an SCP that converts it, as `Get` does by default.
   `with_storage_sop_classes` and `with_storage_context` replace the list, or add a context, one
-  for a compressed transfer syntax for example.
+  in Implicit VR Little Endian alone for an SCP that sends instances only as stored, or one for a
+  compressed transfer syntax, for example.
 - `get` takes a `StoreHandler`, the trait of the Storage SCP (see [Storing from the command
   line](store-command.md)), `Directory` among them, which each instance that comes is given to.
   `GetRun::next` answers the C-STORE and yields the numbers of sub-operations of each Pending

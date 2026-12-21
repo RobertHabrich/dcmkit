@@ -27,8 +27,8 @@
 //! association: `--naming calling-ae` files the instances under this side's AE title,
 //! `--ae-title`, and `called-ae` under the peer's, `--called-ae`. `--sop-classes` names
 //! the Storage SOP Classes proposed, `GetContexts::DEFAULT_STORAGE_SOP_CLASSES` by default, each
-//! with a context in Explicit VR Little Endian and Implicit VR Little Endian and one in Implicit
-//! VR Little Endian only. `--transfer-syntaxes` proposes each of those SOP Classes in each of its
+//! in a context with Explicit VR Little Endian and Implicit VR Little Endian, of which the peer
+//! accepts one. `--transfer-syntaxes` proposes each of those SOP Classes in each of its
 //! transfer syntaxes, a context each, for instances the peer has in them, compressed ones too.
 //! An association has at most 128 contexts (PS3.8 §9.3.2.2): more is a usage error. An instance
 //! of a SOP Class not proposed, or that the peer cannot send in a transfer syntax accepted for
@@ -128,9 +128,9 @@ and the exit status follows it. A second signal aborts the association, waiting 
                        such as CTImageStorage (63 common ones by default)
   --transfer-syntaxes TS,...
                        propose each SOP Class in each of these transfer syntaxes, a context
-                       each, for instances stored in them (by default a context in Explicit and
-                       Implicit VR Little Endian and one in Implicit VR Little Endian); at most
-                       127 SOP Classes times transfer syntaxes
+                       each, for instances stored in them (by default one context in Explicit
+                       and Implicit VR Little Endian); at most 127 SOP Classes times transfer
+                       syntaxes
   --on-collision C     where the file exists already: replace it, keep it and drop the
                        instance, or write a unique name (replace by default)
   --naming L           where under DIR a file goes: flat (the default, <SOP Instance UID>.dcm),

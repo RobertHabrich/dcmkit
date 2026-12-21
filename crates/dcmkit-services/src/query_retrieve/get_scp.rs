@@ -119,10 +119,10 @@ pub enum Conversion {
 ///
 /// The peer's contexts decide which instances can go: the SCP accepts each with one transfer
 /// syntax, Explicit VR Little Endian first where it is proposed (PS3.4 §C.5.3). A peer that
-/// proposes one context for a SOP Class, in Explicit and Implicit VR Little Endian, receives its
-/// instances stored in Implicit VR Little Endian converted into Explicit VR Little Endian, unless
-/// it proposes a context in Implicit VR Little Endian alone too, as
-/// [`GetContexts`](super::GetContexts) does, on which they go as stored. With
+/// proposes one context for a SOP Class, in Explicit and Implicit VR Little Endian, as
+/// [`GetContexts`](super::GetContexts) does by default, receives its instances stored in Implicit
+/// VR Little Endian converted into Explicit VR Little Endian, unless it proposes a context in
+/// Implicit VR Little Endian alone too, on which they go as stored. With
 /// [`Conversion::AsStored`] it receives none of them. It receives compressed instances only where
 /// it proposes contexts for their transfer syntaxes.
 ///
