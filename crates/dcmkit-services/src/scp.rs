@@ -62,16 +62,20 @@
 //! | a request with a faulty field | Processing failure, 0110H (PS3.7 §C.5.21), if it has a Message ID |
 //! | a request the service performed without a final response | 0110H |
 //! | another request while an operation waits in [`Operation::cancelled`] or [`Operation::request`] | 0110H; one that comes while it does anything else is taken in turn once it has ended |
+//! | a request whose service [aborts](Operation::abort) the association, or that came while it ran | none: the A-ABORT ends them all |
 //! | a response, or a C-CANCEL request, outside an operation | none: they are ignored |
 //!
 //! A refused request's data set is skipped. A C-CANCEL for a running operation is given to it
 //! (PS3.7 §7.5.3.3): see [`Operation::cancelled`].
 //!
-//! It serves until the peer releases or aborts the association, the association fails, or the
-//! server's shutdown is requested: then no new request is taken. A running operation sees the
-//! shutdown through [`Operation::shutdown`], and may end; the server's
+//! It serves until the peer releases or aborts the association, the association fails, a
+//! service aborts it ([`Operation::abort`], as the service-user, PS3.8 §7.3), or the server's
+//! shutdown is requested: then no new request is taken. A running operation sees the shutdown
+//! through [`Operation::shutdown`], and may end; the server's
 //! [`shutdown_deadline`](dcmkit_net::server::ServerOptions::shutdown_deadline) bounds how long it
-//! has. When the [`Scp`] returns, the server releases the association.
+//! has. When the [`Scp`] returns, the server releases the association if it is still open; one a
+//! service aborted, it does not, and tells
+//! [`EndReason::Aborted`](dcmkit_net::server::EndReason::Aborted).
 //!
 //! # Testing
 //!

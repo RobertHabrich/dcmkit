@@ -63,6 +63,9 @@ pub(crate) trait Channel: Send {
     /// [`receive`](Self::receive) while an operation is performed, which does not count as
     /// idle: [`Association::receive_while_busy`].
     fn receive_while_busy(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>>;
+    /// Aborts the association as the service-user: [`Association::abort_in_place`], whose one
+    /// error, [`AssociationError::Broken`], leaves the association aborted all the same.
+    fn abort(&mut self) -> Boxed<'_, ()>;
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel for Association<S> {
@@ -108,6 +111,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel for Association<S> {
 
     fn receive_while_busy(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>> {
         Box::pin(async move { inbound(Self::receive_while_busy(self).await?) })
+    }
+
+    fn abort(&mut self) -> Boxed<'_, ()> {
+        Box::pin(async move {
+            // `Broken`, its one error, says why the association was aborted already: it is
+            // aborted either way.
+            let _ = self.abort_in_place().await;
+        })
     }
 }
 
@@ -210,9 +221,13 @@ pub enum OperationError {
 /// failure, 0110H (PS3.7 §C.5.21), its data set skipped, and the operation goes on. One that
 /// comes while the operation does anything else is not read until the operation has ended, and is
 /// then taken in turn as any request is.
+///
+/// A service that must not go on with the association, such as one whose peer breaks the rules
+/// of the service, [`abort`](Self::abort)s it: the A-ABORT goes out at once, and the
+/// [`Scp`](super::Scp) serves the association no longer.
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "four facts of an operation, each on its own, not the states of one machine"
+    reason = "five facts of an operation, each on its own, not the states of one machine"
 )]
 pub struct Operation<'a> {
     channel: &'a mut dyn Channel,
@@ -227,8 +242,11 @@ pub struct Operation<'a> {
     finished: bool,
     /// Whether a C-CANCEL for the operation has come.
     cancelled: bool,
-    /// Whether a receive has found the end of the association.
+    /// Whether a receive has found the end of the association, or the operation has aborted
+    /// it.
     ended: bool,
+    /// Whether the operation has aborted the association.
+    aborted: bool,
     /// Refusals of requests received while the operation runs, to be sent.
     refusals: VecDeque<(u8, CommandSet)>,
 }
@@ -266,6 +284,7 @@ impl<'a> Operation<'a> {
             finished: false,
             cancelled: false,
             ended: false,
+            aborted: false,
             refusals: VecDeque::new(),
         }
     }
@@ -339,7 +358,8 @@ impl<'a> Operation<'a> {
     ///
     /// `None` if the request has no data set, or [`cancelled`](Self::cancelled) or
     /// [`request`](Self::request) has received from the association since, which skips what was
-    /// left of it. What is not read when the operation ends is skipped.
+    /// left of it, or the operation has [aborted](Self::abort) the association. What is not read
+    /// when the operation ends is skipped.
     pub fn data(&mut self) -> Option<RequestData<'_>> {
         if self.data {
             Some(RequestData {
@@ -375,7 +395,8 @@ impl<'a> Operation<'a> {
     ///
     /// [`OperationError::Finished`], [`OperationError::NotTheResponse`] and
     /// [`OperationError::Command`] before anything is sent; [`OperationError::Association`] if
-    /// it could not be sent.
+    /// it could not be sent, with [`AssociationError::Ended`] once the operation has
+    /// [aborted](Self::abort) the association.
     ///
     /// # Cancel safety
     ///
@@ -386,6 +407,9 @@ impl<'a> Operation<'a> {
         response: &Command,
         data: Option<impl AsyncRead + Unpin + Send>,
     ) -> Result<(), OperationError> {
+        if self.aborted {
+            return Err(AssociationError::Ended.into());
+        }
         if self.finished {
             return Err(OperationError::Finished);
         }
@@ -426,7 +450,9 @@ impl<'a> Operation<'a> {
     /// longer outstanding, and has no sub-operations. [`OperationError::NotARequest`],
     /// [`OperationError::NotScu`] and [`OperationError::Command`] before anything is sent;
     /// [`OperationError::Association`], [`OperationError::Released`] or
-    /// [`OperationError::Aborted`] if the association fails or ends;
+    /// [`OperationError::Aborted`] if the association fails or ends, and
+    /// [`OperationError::Association`] with [`AssociationError::Ended`], before anything else,
+    /// once the operation has [aborted](Self::abort) the association;
     /// [`OperationError::Malformed`] for a faulty response.
     ///
     /// # Cancel safety
@@ -439,6 +465,9 @@ impl<'a> Operation<'a> {
         request: &Command,
         data: Option<impl AsyncRead + Unpin + Send>,
     ) -> Result<Command, OperationError> {
+        if self.aborted {
+            return Err(AssociationError::Ended.into());
+        }
         if self.finished {
             return Err(OperationError::Finished);
         }
@@ -515,7 +544,8 @@ impl<'a> Operation<'a> {
     /// Once the final response has gone out, it waits for ever, and receives nothing: the
     /// operation is no longer outstanding, and what the peer sends next is a request of its own,
     /// for the [`Scp`](super::Scp) to take once the operation has ended. In `select!` it stays
-    /// harmless then.
+    /// harmless then. Once the operation has [aborted](Self::abort) the association, it returns
+    /// at once.
     ///
     /// ```
     /// use std::time::Duration;
@@ -539,6 +569,9 @@ impl<'a> Operation<'a> {
     ///
     /// It is cancel-safe: cancelled, it loses nothing.
     pub async fn cancelled(&mut self) {
+        if self.aborted {
+            return;
+        }
         if self.finished && !self.cancelled {
             return std::future::pending().await;
         }
@@ -556,6 +589,59 @@ impl<'a> Operation<'a> {
                 Ok(Inbound::Released | Inbound::Aborted(_)) | Err(_) => self.ended = true,
             }
         }
+    }
+
+    /// Aborts the association, as the service-user (PS3.8 §7.3): for a service that must not go
+    /// on with it, such as one whose peer breaks the rules of the service.
+    ///
+    /// It sends an A-ABORT PDU with the source DICOM UL service-user, and no reason (AA-1 of
+    /// PS3.8 Table 9-9), at once, and waits for the peer to close the connection, as
+    /// [`Association::abort_in_place`] does. The refusals of requests the peer sent while the
+    /// operation ran, which are held until the operation's next message, are dropped unsent, and
+    /// an operation without its final response gets none: the peer learns of the end of all of
+    /// them from the A-ABORT. It aborts whether or not the final response has been sent.
+    ///
+    /// The operation has ended then: [`respond`](Self::respond) and [`request`](Self::request)
+    /// return [`OperationError::Association`] with [`AssociationError::Ended`], and send nothing;
+    /// [`cancelled`](Self::cancelled) returns at once; [`data`](Self::data) gives `None`. The
+    /// [`Scp`](super::Scp) serves the association no longer once the service has returned, and
+    /// the [`Server`](dcmkit_net::server::Server) makes no release, and tells
+    /// [`EndReason::Aborted`](dcmkit_net::server::EndReason::Aborted).
+    ///
+    /// It returns nothing: the one error of [`Association::abort_in_place`],
+    /// [`AssociationError::Broken`] for an association a cancelled call had broken, leaves the
+    /// association aborted all the same (the server tells
+    /// [`EndReason::Failed`](dcmkit_net::server::EndReason::Failed) then). Calling it again does
+    /// nothing; on an association that has ended already, it sends nothing.
+    ///
+    /// ```
+    /// use dcmkit_net::dimse::Command;
+    /// use dcmkit_services::scp::Operation;
+    ///
+    /// /// Aborts the association on a C-FIND that comes without an Identifier.
+    /// async fn find(operation: &mut Operation<'_>) {
+    ///     let Command::CFindRq(_) = operation.command() else { return };
+    ///     if operation.data().is_none() {
+    ///         operation.abort().await;
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// # Cancel safety
+    ///
+    /// Cancelled, the association is aborted all the same, and the operation ended, but the
+    /// A-ABORT PDU may not have gone out yet: the server gives it a tenth of a second to go out
+    /// once the [`Scp`](super::Scp) returns.
+    pub async fn abort(&mut self) {
+        if self.aborted {
+            return;
+        }
+        // Noted before the wait, so that a cancelled call leaves the operation ended.
+        self.aborted = true;
+        self.ended = true;
+        self.data = false;
+        self.refusals.clear();
+        self.channel.abort().await;
     }
 
     /// Takes note of a message received while the operation runs, other than the response it
@@ -584,7 +670,7 @@ impl<'a> Operation<'a> {
 
     /// Ends the operation once the service has returned: sends the refusals held, and
     /// Processing failure, 0110H (PS3.7 §C.5.21), if the service has sent no final response.
-    /// Whether the association goes on.
+    /// Whether the association goes on: not once it has ended, or the service has aborted it.
     pub(super) async fn finish(mut self) -> bool {
         if self.ended || self.send_refusals().await.is_err() {
             return false;
