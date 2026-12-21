@@ -180,6 +180,9 @@ pub(super) struct Link<S> {
     /// Since when the association has waited for the peer without progress, `None` if it has
     /// not waited since the last progress. It counts only in the states of an association.
     idle_from: Option<Instant>,
+    /// Whether a wait for the peer to send, with nothing left to write, is no idle time: set for
+    /// the one call of [`receive_while_busy`](super::Association::receive_while_busy).
+    busy: bool,
     /// When the wait for the connection's shutdown ends.
     close_by: Option<Instant>,
     sleep: Pin<Box<Sleep>>,
@@ -231,6 +234,7 @@ impl<S> Link<S> {
             artim: None,
             reply: None,
             idle_from: None,
+            busy: false,
             close_by: None,
             sleep: Box::pin(tokio::time::sleep_until(Instant::now())),
             shutdown: Shutdown::Open,
@@ -305,6 +309,12 @@ impl<S> Link<S> {
     /// next waits.
     pub(super) const fn progress(&mut self) {
         self.idle_from = None;
+    }
+
+    /// Says whether this side is busy with an operation, so that waiting for the peer to send is
+    /// not idle: the idle timeout applies then only while something waits to be written.
+    pub(super) const fn set_busy(&mut self, busy: bool) {
+        self.busy = busy;
     }
 
     /// Passes `event` to the state machine, and carries out the effects of its step. `payload` is
@@ -440,8 +450,15 @@ impl<S> Link<S> {
                 | State::Sta11
                 | State::Sta12
         );
+        // Busy, this side waits for the peer to send only as it chooses to; a write the peer does
+        // not take is still a wait for it.
+        let waits_idle = !self.busy || !self.tx.is_empty();
+        if !waits_idle {
+            // A write that waited earlier in the call has no bearing on the next one.
+            self.idle_from = None;
+        }
         let idle = match self.options.idle_timeout {
-            Some(timeout) if established => {
+            Some(timeout) if established && waits_idle => {
                 let from = *self.idle_from.get_or_insert_with(Instant::now);
                 from.checked_add(timeout).map(|at| (at, Fired::Idle))
             }

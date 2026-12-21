@@ -775,6 +775,113 @@ async fn empty_fragments_do_not_keep_an_association_alive() {
     assert_eq!(start.elapsed(), Duration::from_secs(150));
 }
 
+// Covers: REQ-NET-0006
+// #723: a side busy with an operation waits for the peer's next message beyond the idle
+// timeout; the next ordinary receive is bounded by it again.
+#[tokio::test(start_paused = true)]
+async fn a_busy_receive_outlasts_the_idle_timeout() {
+    let (mut raw, mut scu) = raw_acceptor().await;
+    let start = Instant::now();
+    let echo = echo(1).to_set().unwrap();
+    let (received, ()) = tokio::join!(scu.receive_while_busy(), async {
+        tokio::time::sleep(Duration::from_mins(5)).await;
+        raw.message(1, &echo, &[]).await;
+    });
+    assert!(matches!(command_of(received), (1, Command::CEchoRq(_))));
+    assert_eq!(start.elapsed(), Duration::from_mins(5));
+
+    let start = Instant::now();
+    let (received, abort) = tokio::join!(scu.receive(), async {
+        let abort = raw.abort().await;
+        drop(raw);
+        abort
+    });
+    assert!(matches!(
+        received,
+        Err(AssociationError::Timeout(Timer::Idle))
+    ));
+    assert_eq!(abort, Abort::ServiceUser);
+    assert_eq!(start.elapsed(), AssociationOptions::DEFAULT_IDLE_TIMEOUT);
+}
+
+// Covers: REQ-NET-0006
+// #723: the exemption ends with the call, also with a cancelled one.
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_busy_receive_leaves_no_exemption() {
+    let (mut raw, mut scu) = raw_acceptor().await;
+    let cut = tokio::time::timeout(Duration::from_mins(5), scu.receive_while_busy()).await;
+    assert!(cut.is_err());
+
+    let start = Instant::now();
+    let (received, abort) = tokio::join!(scu.receive(), async {
+        let abort = raw.abort().await;
+        drop(raw);
+        abort
+    });
+    assert!(matches!(
+        received,
+        Err(AssociationError::Timeout(Timer::Idle))
+    ));
+    assert_eq!(abort, Abort::ServiceUser);
+    assert_eq!(start.elapsed(), AssociationOptions::DEFAULT_IDLE_TIMEOUT);
+}
+
+// Covers: REQ-NET-0006
+// #723: the data set of a message a busy receive gives is read under the idle timeout.
+#[tokio::test(start_paused = true)]
+async fn the_data_set_after_a_busy_receive_is_read_under_the_idle_timeout() {
+    let (mut raw, mut scu) = raw_acceptor().await;
+    // The command set of a C-STORE-RQ, and none of its data set.
+    let mut fragmenter = Fragmenter::new(NonZeroU32::new(16 * 1024)).unwrap();
+    let mut bytes = Vec::new();
+    fragmenter
+        .start(3, &store(1).to_set().unwrap(), &mut bytes)
+        .unwrap();
+    raw.stream.write_all(&bytes).await.unwrap();
+    let Ok(Received::Message(mut message)) = scu.receive_while_busy().await else {
+        panic!("no message");
+    };
+    let start = Instant::now();
+    let mut data = message.data.take().unwrap();
+    let (read, abort) = tokio::join!(
+        async {
+            let mut read = Vec::new();
+            data.read_to_end(&mut read).await.map(|_| start.elapsed())
+        },
+        async {
+            let abort = raw.abort().await;
+            let at = start.elapsed();
+            drop(raw);
+            (abort, at)
+        }
+    );
+    assert_eq!(read.unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
+    assert_eq!(
+        abort,
+        (Abort::ServiceUser, AssociationOptions::DEFAULT_IDLE_TIMEOUT)
+    );
+    assert!(matches!(
+        scu.receive().await,
+        Err(AssociationError::Timeout(Timer::Idle))
+    ));
+}
+
+// Covers: REQ-NET-0006
+// #723: a release during a busy receive is answered as ever.
+#[tokio::test(start_paused = true)]
+async fn a_release_during_a_busy_receive() {
+    let (mut raw, mut scp) = raw_requestor().await;
+    let start = Instant::now();
+    let (received, ()) = tokio::join!(scp.receive_while_busy(), async {
+        tokio::time::sleep(Duration::from_mins(5)).await;
+        raw.send(&Pdu::ReleaseRq).await;
+        assert_eq!(raw.next_type().await, Some(PduType::ReleaseRp));
+        drop(raw);
+    });
+    assert!(matches!(received, Ok(Received::Released)), "{received:?}");
+    assert_eq!(start.elapsed(), Duration::from_mins(5));
+}
+
 /// The PDUs of a flood (#629): `count` empty command fragments, not the last ones, of 12 bytes
 /// each, which give no parts and do not count as progress against the idle timeout; and a
 /// C-ECHO-RQ after them.
