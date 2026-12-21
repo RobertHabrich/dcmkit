@@ -80,6 +80,7 @@ numbered one. The other side is `StoreScu`, `storescu`, sending two files from d
 of them again: the next section is about it.
 
 ```rust
+# // Covers: REQ-SVC-0006
 use std::path::PathBuf;
 
 use dcmkit::dictionary::{tags, uids};
@@ -260,6 +261,7 @@ The example finds the studies of a patient and retrieves each into a directory. 
 records held in memory, `Records`, for C-FIND and C-GET:
 
 ```rust
+# // Covers: REQ-SVC-0006
 use dcmkit::core::{Uid, Vr};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::net::association::{Association, AssociationOptions};
