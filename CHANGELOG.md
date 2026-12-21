@@ -352,6 +352,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   response Processing failure, 0110H, so a naming policy refuses with `?`, and
   `StoreResponse::is_stored` tells whether a response's status is Success or a Warning (PS3.4
   Table B.2-1) (#759).
+- **services:** the example `query_retrieve_scp`, a Query/Retrieve SCP that serves the DICOM
+  files of a directory by C-FIND, C-MOVE and C-GET on the query model's in-memory matcher, with
+  its Move Destinations (`--destination AE=HOST:PORT`) and the sending as stored of C-GET
+  (`--as-stored`): `cargo run -p dcmkit-services --example query_retrieve_scp -- <dir>` (#550).
 
 ### Fixed
 - **services:** a C-MOVE or a C-FIND run (`MoveRun::next`, `FindRun::next`) answers a request
