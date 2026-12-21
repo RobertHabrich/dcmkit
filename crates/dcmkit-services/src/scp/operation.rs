@@ -60,6 +60,9 @@ pub(crate) trait Channel: Send {
         data: Option<&'a mut (dyn AsyncRead + Send + Unpin)>,
     ) -> Boxed<'a, Result<(), AssociationError>>;
     fn receive(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>>;
+    /// [`receive`](Self::receive) while an operation is performed, which does not count as
+    /// idle: [`Association::receive_while_busy`].
+    fn receive_while_busy(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>>;
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel for Association<S> {
@@ -100,26 +103,33 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel for Association<S> {
     }
 
     fn receive(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>> {
-        Box::pin(async move {
-            // Taken apart in a `let`: the data set is dropped, and skipped by the next call.
-            match Self::receive(self).await? {
-                Received::Message(Message {
-                    context_id,
-                    set,
-                    command,
-                    ..
-                }) => Ok(Inbound::Message {
-                    context_id,
-                    set,
-                    command,
-                }),
-                Received::Released => Ok(Inbound::Released),
-                Received::Aborted(abort) => Ok(Inbound::Aborted(abort)),
-                // Every end but these is an error of the association; a new kind of end most
-                // likely too.
-                _ => Err(AssociationError::Ended),
-            }
-        })
+        Box::pin(async move { inbound(Self::receive(self).await?) })
+    }
+
+    fn receive_while_busy(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>> {
+        Box::pin(async move { inbound(Self::receive_while_busy(self).await?) })
+    }
+}
+
+/// What an operation takes of `received`.
+fn inbound<S>(received: Received<'_, S>) -> Result<Inbound, AssociationError> {
+    // Taken apart in a `let`: the data set is dropped, and skipped by the next call.
+    match received {
+        Received::Message(Message {
+            context_id,
+            set,
+            command,
+            ..
+        }) => Ok(Inbound::Message {
+            context_id,
+            set,
+            command,
+        }),
+        Received::Released => Ok(Inbound::Released),
+        Received::Aborted(abort) => Ok(Inbound::Aborted(abort)),
+        // Every end but these is an error of the association; a new kind of end most likely
+        // too.
+        _ => Err(AssociationError::Ended),
     }
 }
 
@@ -496,6 +506,12 @@ impl<'a> Operation<'a> {
     /// Requests that come meanwhile are refused once the operation sends its next message; after
     /// 16 of them, beyond the window of one operation, no more is read until they are out.
     ///
+    /// Its wait does not count as idle: the peer has nothing to answer while the operation runs,
+    /// so a sub-operation or a handler that takes longer than the association's
+    /// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout) does not abort
+    /// it ([`Association::receive_while_busy`]). The idle timeout still bounds the operation's
+    /// own waits for the peer: the responses it sends, and [`request`](Self::request).
+    ///
     /// Once the final response has gone out, it waits for ever, and receives nothing: the
     /// operation is no longer outstanding, and what the peer sends next is a request of its own,
     /// for the [`Scp`](super::Scp) to take once the operation has ended. In `select!` it stays
@@ -533,7 +549,7 @@ impl<'a> Operation<'a> {
                 std::future::pending::<()>().await;
             }
             self.data = false;
-            match self.channel.receive().await {
+            match self.channel.receive_while_busy().await {
                 Ok(Inbound::Message {
                     context_id, set, ..
                 }) => self.note(context_id, &set),

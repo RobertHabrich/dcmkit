@@ -287,7 +287,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FindRun<'_, S> {
     ///
     /// It waits as long as the association's
     /// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout) allows, and has
-    /// no timer of its own.
+    /// no timer of its own. That timeout must exceed the longest time the SCP may take between two
+    /// responses, the time it takes to find the next match, which PS3.7 §9.1.2.2 does not bound:
+    /// the SCP does not abort its side for that.
     ///
     /// # Errors
     ///

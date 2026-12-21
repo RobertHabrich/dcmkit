@@ -93,13 +93,23 @@ impl InMemory {
     /// An association proposing a context for each of `contexts`, numbered 1, 3, 5…, over a
     /// connection that buffers `capacity` bytes each way.
     async fn start(scp: Scp, capacity: usize, contexts: Vec<(Uid, Uid)>) -> Self {
+        Self::start_with(scp, capacity, contexts, AssociationOptions::new()).await
+    }
+
+    /// [`start`](Self::start), with `scp_options` for the SCP's side of the association.
+    async fn start_with(
+        scp: Scp,
+        capacity: usize,
+        contexts: Vec<(Uid, Uid)>,
+        scp_options: AssociationOptions,
+    ) -> Self {
         let scp = Arc::new(scp);
         let (client_end, server_end) = tokio::io::duplex(capacity);
         let options = AssociationOptions::new();
         let accepting = {
             let scp = Arc::clone(&scp);
             async move {
-                let incoming = Incoming::receive(server_end, &options)
+                let incoming = Incoming::receive(server_end, &scp_options)
                     .await
                     .expect("a request");
                 let Answer::Accept(accept) = scp.answer(&connection(), incoming.request()).await
@@ -504,6 +514,44 @@ async fn a_cancel_stops_the_handler_and_the_final_status_is_cancel() {
         .await
         .expect("a response");
     assert_eq!(echo.status, Status::SUCCESS);
+    find.release().await;
+}
+
+/// Takes `.0` before each of `.1` matches, and as long again before it returns.
+struct Slow(Duration, usize);
+
+impl FindHandler for Slow {
+    async fn find(&self, _: &FindRequest, matches: &mut Matches<'_>) -> Result<(), FindFailure> {
+        for n in 0..self.1 {
+            tokio::time::sleep(self.0).await;
+            if matches.send(&numbered(n)).await.is_err() {
+                return Ok(());
+            }
+        }
+        tokio::time::sleep(self.0).await;
+        Ok(())
+    }
+}
+
+// Covers: REQ-SVC-0003
+// #723: the SCP's wait for a C-CANCEL is not idle: a handler that takes four times the idle
+// timeout of the SCP's association before each response still completes. The SCU's idle
+// timeout, the default 60 seconds, exceeds the gap between the responses. On a paused clock,
+// which moves only while every task waits, so that a slow runner cannot make the ordinary waits
+// around the handler outlast the short idle timeout.
+#[tokio::test(start_paused = true)]
+async fn a_handler_longer_than_the_idle_timeout_completes() {
+    let idle = Duration::from_millis(250);
+    let mut find = InMemory::start_with(
+        find_scp(Slow(idle * 4, 1)),
+        64 * 1024,
+        vec![(study_root(), explicit())],
+        AssociationOptions::new().with_idle_timeout(Some(idle)),
+    )
+    .await;
+    let (found, response) = run_query(&mut find.association, &study_query()).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(response.status, Status::SUCCESS);
     find.release().await;
 }
 

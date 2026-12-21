@@ -378,7 +378,10 @@ where
     ///
     /// It waits as long as the association's
     /// [idle timeout](dcmkit_net::association::AssociationOptions::idle_timeout) allows, and has
-    /// no timer of its own.
+    /// no timer of its own. That timeout must exceed the longest time the SCP may take between two
+    /// messages: Pending responses are optional (PS3.7 §9.1.3.2), and before the first C-STORE,
+    /// the SCP may take as long as it needs to select the instances, without aborting its side
+    /// for that.
     ///
     /// # Errors
     ///

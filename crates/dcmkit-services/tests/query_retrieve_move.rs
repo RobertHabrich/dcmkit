@@ -146,14 +146,15 @@ struct Stored {
 }
 
 /// A Storage SCP that keeps what it receives, and answers each C-STORE with the status `status`
-/// gives for its SOP Instance UID. While `gate` is closed, it holds each C-STORE after the first
-/// until it opens.
+/// gives for its SOP Instance UID, after `delay`. While `gate` is closed, it holds each C-STORE
+/// after the first until it opens.
 #[derive(Clone)]
 struct Workstation {
     sop_classes: Vec<Uid>,
     stored: Arc<Mutex<Vec<Stored>>>,
     status: Arc<dyn Fn(Uid) -> Status + Send + Sync>,
     gate: Option<Arc<Gate>>,
+    delay: Duration,
 }
 
 /// What holds a destination's C-STOREs back.
@@ -193,7 +194,13 @@ impl Workstation {
             stored: Arc::default(),
             status: Arc::new(|_| Status::SUCCESS),
             gate: None,
+            delay: Duration::ZERO,
         }
+    }
+
+    fn with_delay(mut self, delay: Duration) -> Self {
+        self.delay = delay;
+        self
     }
 
     fn with_status(mut self, status: impl Fn(Uid) -> Status + Send + Sync + 'static) -> Self {
@@ -237,6 +244,7 @@ impl Service for Workstation {
         {
             gate.pass().await;
         }
+        tokio::time::sleep(self.delay).await;
         let proposal = operation.proposal();
         let sop_instance = request.sop_instance.uid().expect("a UID");
         self.stored.lock().expect("not poisoned").push(Stored {
@@ -259,9 +267,11 @@ struct Running {
 
 impl Running {
     async fn start(handler: impl Handler) -> Self {
-        let server = Server::bind("127.0.0.1:0", ServerOptions::new())
-            .await
-            .expect("a port");
+        Self::start_with(handler, ServerOptions::new()).await
+    }
+
+    async fn start_with(handler: impl Handler, options: ServerOptions) -> Self {
+        let server = Server::bind("127.0.0.1:0", options).await.expect("a port");
         let address = server.local_addr().expect("its address");
         let (stop, stopped) = oneshot::channel::<()>();
         let serving = tokio::spawn(server.serve(handler, async {
@@ -687,6 +697,109 @@ async fn a_cancel_lets_the_store_in_flight_end_and_starts_no_more() {
     // The association goes on.
     let moved = move_on(&mut association, &study_query()).await;
     assert_eq!(moved.response.status, Status::SUCCESS);
+    soon(association.release()).await.expect("released");
+    archive.stop().await;
+    workstation.stop().await;
+}
+
+// --- Time ---
+
+/// The idle timeout of the C-MOVE SCP's associations in the tests of time: half as long as a
+/// sub-operation of theirs, and long enough for the ordinary waits around it on a slow runner.
+const SHORT_IDLE: Duration = Duration::from_secs(1);
+
+/// A C-MOVE SCP with `service`, served on 127.0.0.1, whose associations have an idle timeout of
+/// [`SHORT_IDLE`].
+async fn serve_move_impatient<H: RetrieveHandler, D: Destinations>(service: Move<H, D>) -> Running {
+    let association = AssociationOptions::new().with_idle_timeout(Some(SHORT_IDLE));
+    let options = ServerOptions::new().with_association(association);
+    Running::start_with(Scp::new(identity()).with_service(service), options).await
+}
+
+// Covers: REQ-SVC-0004
+// #723: the SCP's wait for a C-CANCEL is not idle: a sub-operation twice as long as the idle
+// timeout of its association does not abort the C-MOVE. The SCU's idle timeout, the default 60
+// seconds, exceeds the gap between the responses.
+#[tokio::test]
+async fn a_sub_operation_longer_than_the_idle_timeout_completes() {
+    let destination = Workstation::new([ct()]).with_delay(SHORT_IDLE * 2);
+    let workstation = serve_destination(&destination).await;
+    let archive = serve_move_impatient(Move::new(records(1), registry(workstation.address))).await;
+
+    let moved = move_study(archive.address).await;
+    assert_eq!(moved.pending, [pending(0, 1, 0, 0)]);
+    assert_eq!(moved.response.status, Status::SUCCESS);
+    assert_eq!(moved.response.sub_operations, performed(1, 0, 0));
+    assert_eq!(destination.stored().len(), 1);
+    archive.stop().await;
+    workstation.stop().await;
+}
+
+/// A handler that takes `.0` to name the instances of `.1`.
+struct Slow(Duration, Records);
+
+impl RetrieveHandler for Slow {
+    async fn instances(&self, request: &RetrieveRequest) -> Result<Vec<Instance>, RetrieveFailure> {
+        tokio::time::sleep(self.0).await;
+        self.1.instances(request).await
+    }
+}
+
+// Covers: REQ-SVC-0004
+// #723: nor does a handler that runs longer than the idle timeout, before any response.
+#[tokio::test]
+async fn a_handler_longer_than_the_idle_timeout_completes() {
+    let destination = Workstation::new([ct()]);
+    let workstation = serve_destination(&destination).await;
+    let handler = Slow(SHORT_IDLE * 2, records(2));
+    let archive = serve_move_impatient(Move::new(handler, registry(workstation.address))).await;
+
+    let moved = move_study(archive.address).await;
+    assert_eq!(moved.response.status, Status::SUCCESS);
+    assert_eq!(moved.response.sub_operations, performed(2, 0, 0));
+    archive.stop().await;
+    workstation.stop().await;
+}
+
+// Covers: REQ-SVC-0004
+// #723: a C-CANCEL that comes after the SCP has waited for it longer than its idle timeout still
+// reaches the operation.
+#[tokio::test]
+async fn a_cancel_after_a_wait_longer_than_the_idle_timeout_is_a_cancel() {
+    let gate = Gate::new();
+    let destination = Workstation::new([ct()]).with_gate(Arc::clone(&gate));
+    let workstation = serve_destination(&destination).await;
+    let archive = serve_move_impatient(Move::new(records(3), registry(workstation.address))).await;
+
+    let mut association = connect(archive.address).await;
+    let mut run = soon(query_retrieve::move_to(
+        &mut association,
+        &study_query(),
+        title(WORKSTATION),
+    ))
+    .await
+    .expect("sent");
+    assert_eq!(
+        soon(run.next()).await.expect("a response"),
+        Some(pending(2, 1, 0, 0))
+    );
+    // The second C-STORE is held at the destination, and the SCP waits.
+    tokio::time::sleep(SHORT_IDLE * 2).await;
+    soon(run.cancel()).await.expect("cancelled");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    gate.open();
+    while soon(run.next()).await.expect("a response").is_some() {}
+    let response = run.response().expect("the final response");
+    assert_eq!(response.status, Status::CANCEL);
+    assert_eq!(
+        response.sub_operations,
+        SubOperations {
+            remaining: Some(1),
+            completed: Some(2),
+            failed: Some(0),
+            warning: Some(0),
+        }
+    );
     soon(association.release()).await.expect("released");
     archive.stop().await;
     workstation.stop().await;

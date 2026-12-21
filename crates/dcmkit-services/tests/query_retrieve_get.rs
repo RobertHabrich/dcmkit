@@ -238,9 +238,11 @@ struct Running {
 
 impl Running {
     async fn start(handler: impl Handler) -> Self {
-        let server = Server::bind("127.0.0.1:0", ServerOptions::new())
-            .await
-            .expect("a port");
+        Self::start_with(handler, ServerOptions::new()).await
+    }
+
+    async fn start_with(handler: impl Handler, options: ServerOptions) -> Self {
+        let server = Server::bind("127.0.0.1:0", options).await.expect("a port");
         let address = server.local_addr().expect("its address");
         let (stop, stopped) = oneshot::channel::<()>();
         let serving = tokio::spawn(server.serve(handler, async {
@@ -868,6 +870,41 @@ async fn a_data_set_that_does_not_convert_fails_without_a_c_store() {
             (Some(explicit()), None)
         ]
     );
+    archive.stop().await;
+}
+
+/// The idle timeout of the C-GET SCP's association in the test of time: half as long as its
+/// handler takes, and long enough for the ordinary waits around it on a slow runner.
+const SHORT_IDLE: Duration = Duration::from_secs(1);
+
+/// A handler that takes `.0` to name the instances of `.1`.
+struct Slow(Duration, Records);
+
+impl RetrieveHandler for Slow {
+    async fn instances(&self, request: &RetrieveRequest) -> Result<Vec<Instance>, RetrieveFailure> {
+        tokio::time::sleep(self.0).await;
+        self.1.instances(request).await
+    }
+}
+
+// Covers: REQ-SVC-0005
+// #723: the SCP's wait for a C-CANCEL while the handler runs is not idle: a handler that takes
+// twice the idle timeout of the association does not abort the C-GET. The SCU's idle timeout,
+// the default 60 seconds, exceeds the wait for the first message.
+#[tokio::test]
+async fn a_handler_longer_than_the_idle_timeout_completes() {
+    let association = AssociationOptions::new().with_idle_timeout(Some(SHORT_IDLE));
+    let options = ServerOptions::new().with_association(association);
+    let service = Get::new(Slow(SHORT_IDLE * 2, records(2)));
+    let archive = Running::start_with(Scp::new(identity()).with_service(service), options).await;
+    let keep = Keep::new();
+
+    let got = get_study(archive.address, &keep).await;
+    assert_eq!(got.pending, [pending(1, 1, 0, 0), pending(0, 2, 0, 0)]);
+    assert_eq!(got.response.status, Status::SUCCESS);
+    assert_eq!(got.response.sub_operations, performed(2, 0, 0));
+    assert_eq!(got.received, 2);
+    assert_eq!(keep.kept().len(), 2);
     archive.stop().await;
 }
 
