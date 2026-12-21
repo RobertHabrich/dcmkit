@@ -55,14 +55,20 @@
 //! with the address bound (and `, storing into <DIR>` with `--output-dir`), then for each
 //! connection, by its number, `[n] <peer> opened: <calling> -> <called>`, `[n] C-ECHO: Success`,
 //! `[n] C-STORE <SOP Instance UID>: <status>` (the status as `dcmkit store` prints it, and the
-//! Error Comment), `[n] ended: <how>`, or `[n] <peer> rejected: <why>`, `[n] <peer> connection
+//! Error Comment; for an instance stored, `, stored in <file>` follows, or `, kept the existing
+//! <file>` where `--on-collision keep` kept the file that was there and dropped the instance),
+//! `[n] ended: <how>`, or `[n] <peer> rejected: <why>`, `[n] <peer> connection
 //! failed: <why>`, and `accept failed: <why>` for a connection that could not be accepted; and
 //! `shutting down (<signal>)` once asked to stop, and `shutting down at once (<signal>)` when
 //! asked again. The text is for people to read, not a stable format to parse; for that,
 //! `--format json` prints a JSON object (RFC 8259) per line, JSON Lines, with `event` one of
 //! `listening`, `opened`, `echo`, `stored`, `rejected`, `ended`, `connection_failed`,
 //! `accept_failed`, `shutdown` and `shutdown_at_once`, the connection's `connection` and
-//! `peer`, and the event's own fields. An event or a reason that a later
+//! `peer`, and the event's own fields. A `stored` event of an instance stored has `path`, the
+//! file, and `kept`, `true` where it was there already and was kept; one that was not stored has
+//! neither. The file is `DIR`, as it was given, joined with the path `--naming` gives, or the
+//! numbered name `--on-collision unique` took; separators are the platform's, and `DIR`'s own
+//! stay as given. What is not Unicode in it is printed as U+FFFD. An event or a reason that a later
 //! version of `dcmkit_net` adds, which this command does not know, is printed as `other` (in
 //! text, its `Debug` form; in JSON, `"event":"other"` or `"reason":"other"` with a `message`).
 //!
@@ -130,6 +136,7 @@ Storage SCP too (PS3.4 Annex B): it accepts the Storage SOP Classes and writes e
 receives into DIR as a Part-10 file, <SOP Instance UID>.dcm, its data set as it arrived. It
 prints a line per event, the first one the address it listens on; the text is for people to
 read, not a stable format to parse; for that, `--format json` prints a JSON object per line.
+The line of a stored instance names its file, and says when an existing file was kept.
 Ctrl-C stops it (and SIGTERM on Unix, Ctrl-Break or closing the console on Windows): the
 associations still open get 10 seconds to end (a closed console on Windows gives only about 5
 before Windows ends the process); a second signal aborts them at once, and the status is 1.
@@ -173,7 +180,8 @@ before Windows ends the process); a second signal aborts them at once, and the s
   --format json        a JSON object per event and line: event (listening, opened, echo,
                        stored, rejected, ended, connection_failed, accept_failed, shutdown,
                        shutdown_at_once),
-                       connection, peer, and the event's own fields
+                       connection, peer, and the event's own fields; a stored instance has
+                       path, its file, and kept, true where the existing file was kept
   -h, --help           print this help
   --                   end of options: what follows is the port
 
@@ -548,7 +556,11 @@ struct Stores {
 
 impl StoreHandler for Stores {
     async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
-        let response = self.directory.store(received).await;
+        // The response is the one `Directory`'s own `store` gives.
+        let (response, stored) = match self.directory.write(received).await {
+            Ok(stored) => (StoreResponse::from(Status::SUCCESS), Some(stored)),
+            Err(response) => (response, None),
+        };
         let connection = received.connection();
         let request = received.request();
         let comment = response
@@ -568,6 +580,15 @@ impl StoreHandler for Stores {
                     line.push_str(": ");
                     line.push_str(comment);
                 }
+                if let Some(stored) = &stored {
+                    let what = if stored.kept {
+                        "kept the existing"
+                    } else {
+                        "stored in"
+                    };
+                    // The path last: it may hold spaces and commas.
+                    line = format!("{line}, {what} {}", stored.path.display());
+                }
                 line
             },
             || {
@@ -579,6 +600,11 @@ impl StoreHandler for Stores {
                     .number("status", u64::from(response.status.code()));
                 if let Some(comment) = &comment {
                     object.string("error_comment", comment);
+                }
+                if let Some(stored) = &stored {
+                    object
+                        .string("path", &stored.path.to_string_lossy())
+                        .raw("kept", if stored.kept { "true" } else { "false" });
                 }
                 object.finish()
             },

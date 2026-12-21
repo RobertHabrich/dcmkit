@@ -145,7 +145,7 @@ Verification SCP alone.
 | `--sop-classes AS,...` | accept only these SOP Classes, each a UID or a registry keyword such as `CTImageStorage` |
 | `--transfer-syntaxes TS,...` | accept the SOP Classes only in these transfer syntaxes, the preferred one first |
 | `--on-collision replace` | where the file exists already, replace it (the default) |
-| `--on-collision keep` | keep the file there, and drop the instance received; it is answered with Success all the same |
+| `--on-collision keep` | keep the file there, and drop the instance received; it is answered with Success all the same, and the log says the existing file was kept |
 | `--on-collision unique` | write `<name>-1.dcm`, `<name>-2.dcm` and so on, the first that is free |
 | `--naming flat` | `<SOP Instance UID>.dcm` in `DIR` (the default) |
 | `--naming sop-class` | `<SOP Class UID>/<SOP Instance UID>.dcm` |
@@ -168,22 +168,24 @@ syntaxes not accepted is rejected in the association (PS3.8 §9.3.3.2), so the p
 such an instance: `store` reports it as `not-accepted`. A file that cannot be written is answered
 with Refused: Out of resources, A700H.
 
-Each C-STORE is a line, with the status as `store` prints it:
+Each C-STORE is a line, with the status as `store` prints it, and, for a stored instance, its
+file, or the existing file that was kept:
 
 ```text
 listening on 0.0.0.0:11112 as DCMKIT, storing into incoming
 [1] 127.0.0.1:50512 opened: STORESCU -> DCMKIT
-[1] C-STORE 1.2.826.0.1.3680043.9.9999.545.4: Success
+[1] C-STORE 1.2.826.0.1.3680043.9.9999.545.4: Success, stored in incoming/1.2.826.0.1.3680043.9.9999.545.4.dcm
 [1] ended: released by the peer
 ```
 
 With `--format json`, the `listening` event has an `output_dir`, and each C-STORE is a `stored`
 event, whatever its status, with the `connection`, `peer`, `sop_class`, `sop_instance` and
 `transfer_syntax` of the request, and the `status` of the response with its `error_comment` if
-it has one:
+it has one. The event of a stored instance also has `path`, its file, and `kept`, `true` where
+the existing file was kept; that of an instance not stored has neither:
 
 ```json
-{"event":"stored","connection":1,"peer":"127.0.0.1:50512","sop_class":"1.2.840.10008.5.1.4.1.1.2","sop_instance":"1.2.826.0.1.3680043.9.9999.545.4","transfer_syntax":"1.2.840.10008.1.2","status":0}
+{"event":"stored","connection":1,"peer":"127.0.0.1:50512","sop_class":"1.2.840.10008.5.1.4.1.1.2","sop_instance":"1.2.826.0.1.3680043.9.9999.545.4","transfer_syntax":"1.2.840.10008.1.2","status":0,"path":"incoming/1.2.826.0.1.3680043.9.9999.545.4.dcm","kept":false}
 ```
 
 `listen` exits with 1 when it cannot make the output directory, as when it cannot listen.

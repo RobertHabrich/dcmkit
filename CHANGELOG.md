@@ -164,6 +164,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   replace|keep|unique` says what becomes of a file that exists already; these need
   `--output-dir`, without which `listen` is the Verification SCP alone, as before. Each C-STORE
   is logged, `[n] C-STORE <SOP Instance UID>: <status>`, or a `stored` event in JSON.
+- **tools:** the line `dcmkit listen` logs for a stored instance names its file: it goes on with
+  `, stored in <file>`, or with `, kept the existing <file>` where `--on-collision keep` kept the
+  file that was there; the JSON `stored` event has the new fields `path` and `kept` (#763). An
+  instance that was not stored is logged without them.
 - **tools:** `dcmkit listen --output-dir DIR --naming LAYOUT` chooses where under `DIR` a received
   instance goes (#666): `flat` (the default, as before), `sop-class`, `calling-ae`, `called-ae`
   or `calling-ae-sop-class`. An AE title is escaped to a safe directory name (`%XX` for every
