@@ -123,6 +123,34 @@ where
     }
 }
 
+/// A policy chosen at run time, such as a closure boxed so that a [`Directory`] of it has a type
+/// that can be named: `Directory<Box<dyn Naming>>`. [`Naming`] requires `Send + Sync`, so the
+/// box is too, and such a [`Directory`] is a [`StoreHandler`].
+///
+/// ```
+/// use dcmkit_services::storage::{Directory, Naming, NamingInput, SafePath, StoreResponse};
+///
+/// let by_title: Box<dyn Naming> = Box::new(|input: &NamingInput<'_>| {
+///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///     Ok::<_, StoreResponse>(SafePath::from_components([input.peer_ae_title.as_str(), &file_name])?)
+/// });
+/// let directory: Directory<Box<dyn Naming>> = Directory::new("incoming").with_naming(by_title);
+/// # let _ = directory;
+/// ```
+impl Naming for Box<dyn Naming> {
+    fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+        (**self).name(input)
+    }
+}
+
+/// A policy chosen at run time and shared, such as by the [`Directory`] handlers of several
+/// services: as `Box<dyn Naming>`, a `Directory<Arc<dyn Naming>>` is a [`StoreHandler`].
+impl Naming for std::sync::Arc<dyn Naming> {
+    fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+        (**self).name(input)
+    }
+}
+
 /// The default [`Naming`] of [`Directory`]: `<SOP Instance UID>.dcm`, flat in the directory.
 ///
 /// Only a well-formed UID names a file (PS3.5 §9.1): digits and dots, at most 64 characters,
@@ -152,11 +180,12 @@ pub enum Collision {
     Replace,
     /// The old file stays as it is, and the instance received is dropped; the response is
     /// Success all the same, as the instance is stored. [`Directory::write`] reports the old
-    /// file, with [`Stored::kept`] set.
+    /// file, as [`Placement::Kept`].
     Keep,
     /// The new file takes the first free name of `name-1.dcm`, `name-2.dcm`, and so on, the
     /// number before the extension, up to [`MAX_UNIQUE`](Self::MAX_UNIQUE); no existing file is
     /// replaced. Where every one is taken, the response is Refused: Out of resources, A700H.
+    /// [`Directory::write`] reports the number as [`Placement::Numbered`].
     Unique,
 }
 
@@ -337,11 +366,27 @@ pub struct Stored {
     /// The file: the directory ([`Directory::root`], as it was given) joined with the name the
     /// [`Naming`] policy gave, or, under [`Collision::Unique`], the numbered name the file took.
     pub path: PathBuf,
-    /// Whether the file was there already and kept, under [`Collision::Keep`]: the instance
-    /// received was dropped, and the file at [`path`](Self::path) is the one stored before it.
-    /// Under the default naming, that is the same SOP Instance received again. `false` where the
-    /// file is the instance received.
-    pub kept: bool,
+    /// How the file came to be at [`path`](Self::path): written, kept, or numbered.
+    pub placement: Placement,
+}
+
+/// How [`Directory::write`] placed the file of an instance, as [`Collision`] says: what
+/// [`Stored::placement`] tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Placement {
+    /// The file is the instance received, under the name the [`Naming`] policy gave: a new file,
+    /// one that replaced the file there under [`Collision::Replace`], or, under
+    /// [`Collision::Keep`] and [`Collision::Unique`], one whose name was free.
+    Written,
+    /// The file was there already and kept, under [`Collision::Keep`]: the instance received was
+    /// dropped, and the file is the one stored before it. Under the default naming, that is the
+    /// same SOP Instance received again.
+    Kept,
+    /// The file is the instance received, under [`Collision::Unique`], whose name was taken: it
+    /// took the numbered name `name-n.ext` instead, `n` from 1 to [`Collision::MAX_UNIQUE`], the
+    /// number before the extension.
+    Numbered(u32),
 }
 
 /// Why [`Directory`] has not stored an instance.
@@ -416,41 +461,42 @@ impl<N> Directory<N> {
         file.sync_all().await?;
         // Closed before it is moved, which Windows may otherwise refuse.
         drop(partial.file.take());
-        let mut kept = false;
-        let path = match self.collision {
+        let (path, placement) = match self.collision {
             Collision::Replace => {
                 tokio::fs::rename(&partial.path, &target).await?;
                 partial.moved = true;
                 sync_directory(&directory).await?;
-                target
+                (target, Placement::Written)
             }
             Collision::Keep => {
                 if link_no_clobber(&partial.path, &target).await? {
                     sync_directory(&directory).await?;
+                    (target, Placement::Written)
                 } else {
-                    kept = true;
+                    (target, Placement::Kept)
                 }
-                target
             }
             Collision::Unique => {
                 let mut placed = link_no_clobber(&partial.path, &target)
                     .await?
-                    .then_some(target);
+                    .then_some((target, Placement::Written));
                 let mut n = 1;
                 while placed.is_none() && n <= Collision::MAX_UNIQUE {
                     let numbered = name
                         .with_file_name(&numbered(name.file_name(), n))
                         .map_err(|_| Failure::Disk)?;
                     let path = self.root.join(numbered.to_path_buf());
-                    placed = link_no_clobber(&partial.path, &path).await?.then_some(path);
+                    placed = link_no_clobber(&partial.path, &path)
+                        .await?
+                        .then_some((path, Placement::Numbered(n)));
                     n += 1;
                 }
-                let path = placed.ok_or(Failure::Disk)?;
+                let placed = placed.ok_or(Failure::Disk)?;
                 sync_directory(&directory).await?;
-                path
+                placed
             }
         };
-        Ok(Stored { path, kept })
+        Ok(Stored { path, placement })
     }
 }
 

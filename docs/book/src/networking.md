@@ -91,8 +91,8 @@ use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
 use dcmkit::parser::{Implementation, WriteOptions, read_file, write_file};
 use dcmkit::services::scp::Scp;
 use dcmkit::services::storage::{
-    Collision, Directory, Instance, Naming, NamingInput, Received, SafePath, Storage, StoreHandler,
-    StoreResponse, StoreScu,
+    Collision, Directory, Instance, Naming, NamingInput, Placement, Received, SafePath, Storage,
+    StoreHandler, StoreResponse, StoreScu,
 };
 use tokio::sync::mpsc;
 
@@ -123,7 +123,7 @@ impl<N: Naming> StoreHandler for Archive<N> {
             Ok(stored) => stored,
             Err(response) => return response,
         };
-        if !stored.kept {
+        if stored.placement != Placement::Kept {
             let _ = self.stored.send(stored.path);
         }
         Status::SUCCESS.into()
@@ -214,9 +214,10 @@ serving.await?;
 never holding it whole, into a temporary file that becomes the named file only once it is flushed
 to disk, so that Success is never sent for an instance a crash could lose, and a transfer that
 breaks off leaves no file that looks complete. A file that exists already is replaced by default;
-`with_collision` keeps it or numbers the new one. Under `Collision::Keep`, `Stored::kept` says the
-instance received was dropped and `path` is the file stored before it, which is why `Archive`
-hands on nothing then. The API documentation of
+`with_collision` keeps it or numbers the new one. `Stored::placement` says which: under
+`Collision::Keep`, `Placement::Kept` says the instance received was dropped and `path` is the file
+stored before it, which is why `Archive` hands on nothing then; under `Collision::Unique`,
+`Placement::Numbered(n)` says the file took the name `name-n.dcm`. The API documentation of
 `dcmkit::services::storage` has the File Meta Information it writes, and every status.
 
 A handler that keeps instances elsewhere, in a database or an object store, reads
