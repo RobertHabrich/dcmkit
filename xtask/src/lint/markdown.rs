@@ -1,8 +1,9 @@
-//! The Rust code of a Markdown file, as the tag and UID lints see it: the lines of its fenced code
-//! blocks that rustdoc may compile as Rust.
+//! The Rust code of a Markdown file: the lines of its fenced code blocks that rustdoc may compile
+//! as Rust, for the tag and UID lints ([`rust_lines`]), and those it does compile, for
+//! `cargo xtask trace` ([`compiled_lines`]).
 //!
 //! The user guide's chapters are the documentation of `docs/book/lib.rs`'s modules, so rustdoc
-//! decides what in them is Rust. The rule here is a deliberate superset of rustdoc's, as linting a
+//! decides what in them is Rust. The lints' rule is a deliberate superset of rustdoc's, as linting a
 //! block that is not compiled does no harm: a fenced block is Rust when its info string is empty,
 //! or when any of its tokens (split at commas and whitespace, with `{`, `}` and a leading `.`
 //! dropped, so that `{.rust}` counts) is `rust` or one of rustdoc's attributes (`ignore`,
@@ -10,6 +11,10 @@
 //! rustdoc does not compile. A block tagged with nothing but other languages (`text`, `toml`,
 //! `sh`, …) is not Rust, and neither is the prose around the blocks: a UID or tag mentioned there
 //! is documentation, as a comment is in a Rust file.
+//!
+//! A superset would count coverage that no test stands behind, so `trace`'s rule is stricter: a
+//! block is compiled when it is not `ignore` (or `ignore-*`) and either names `rust` or names no
+//! language at all.
 //!
 //! A hidden line (`# ` and the code, or a lone `#`; rustdoc compiles but does not render it) is
 //! code as well, and is returned without its marker. Fences follow CommonMark (§4.5): at least
@@ -24,21 +29,31 @@
 
 /// Every line of `text` that rustdoc compiles as Rust, with its 1-based line number in `text`.
 pub(super) fn rust_lines(text: &str) -> Vec<(usize, &str)> {
+    lines_of_blocks(text, is_rust)
+}
+
+/// The lines of the blocks of `text` that a doc test compiles, numbered as in [`rust_lines`].
+pub(crate) fn compiled_lines(text: &str) -> Vec<(usize, &str)> {
+    lines_of_blocks(text, is_compiled)
+}
+
+/// The code lines of the fenced blocks of `text` whose info string `wanted` accepts.
+fn lines_of_blocks(text: &str, wanted: fn(&str) -> bool) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
-    // The open fence's character, its length, and whether the block is Rust.
+    // The open fence's character, its length, and whether the block is wanted.
     let mut open: Option<(char, usize, bool)> = None;
     for (index, line) in text.lines().enumerate() {
         let trimmed = line.trim_start();
         match open {
             None => {
                 if let Some((fence, len, info)) = fence(trimmed) {
-                    open = Some((fence, len, is_rust(info)));
+                    open = Some((fence, len, wanted(info)));
                 }
             }
-            Some((fence_char, fence_len, rust)) => {
+            Some((fence_char, fence_len, keep)) => {
                 if closes(trimmed, fence_char, fence_len) {
                     open = None;
-                } else if rust {
+                } else if keep {
                     out.push((index + 1, code(line)));
                 }
             }
@@ -71,16 +86,31 @@ fn closes(line: &str, fence_char: char, len: usize) -> bool {
 /// Whether a block with this info string is linted as Rust: it is empty, or any of its tokens is
 /// `rust` or a rustdoc attribute (a superset of what rustdoc compiles; see the module docs).
 fn is_rust(info: &str) -> bool {
-    let tokens: Vec<&str> = info
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .map(|t| t.trim_matches(|c| c == '{' || c == '}'))
-        .map(|t| t.strip_prefix('.').unwrap_or(t))
-        .filter(|t| !t.is_empty())
-        .collect();
+    let tokens = tokens(info);
     tokens.is_empty()
         || tokens
             .iter()
             .any(|t| *t == "rust" || is_rustdoc_attribute(t))
+}
+
+/// Whether a doc test compiles a block with this info string: it is not ignored, and it names
+/// `rust` or nothing but rustdoc attributes.
+fn is_compiled(info: &str) -> bool {
+    let tokens = tokens(info);
+    let ignored = tokens
+        .iter()
+        .any(|t| *t == "ignore" || t.starts_with("ignore-"));
+    !ignored && (tokens.contains(&"rust") || tokens.iter().all(|t| is_rustdoc_attribute(t)))
+}
+
+/// The tokens of an info string: split at commas and whitespace, `{`, `}` and a leading `.`
+/// dropped.
+fn tokens(info: &str) -> Vec<&str> {
+    info.split(|c: char| c == ',' || c.is_whitespace())
+        .map(|t| t.trim_matches(|c| c == '{' || c == '}'))
+        .map(|t| t.strip_prefix('.').unwrap_or(t))
+        .filter(|t| !t.is_empty())
+        .collect()
 }
 
 /// The attributes rustdoc reads from a code block's info string (the rustdoc book, "Attributes" in
@@ -119,7 +149,7 @@ fn code(line: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_rust, rust_lines};
+    use super::{compiled_lines, is_compiled, is_rust, rust_lines};
 
     #[test]
     fn returns_the_lines_of_rust_blocks_with_their_line_numbers() {
@@ -187,6 +217,35 @@ mod tests {
         assert!(!is_rust("{.text}"));
         assert!(!is_rust("console"));
         assert!(!is_rust("rustc"));
+    }
+
+    #[test]
+    fn a_doc_test_compiles_less_than_the_lints_read() {
+        for info in [
+            "",
+            "rust",
+            "no_run",
+            "compile_fail,E0308",
+            "should_panic, edition2024",
+            "rust,text",
+            "{ .rust .no_run }",
+        ] {
+            assert!(is_compiled(info), "{info}");
+        }
+        for info in [
+            "ignore",
+            "rust,ignore",
+            "ignore-windows",
+            "text",
+            "text,no_run",
+            "no_run,text",
+            "sh",
+        ] {
+            assert!(!is_compiled(info), "{info}");
+        }
+        let text = "```ignore\na\n```\n```text,no_run\nb\n```\n```no_run\n# c\n```\n";
+        assert_eq!(compiled_lines(text), [(8, "c")]);
+        assert_eq!(rust_lines(text), [(2, "a"), (5, "b"), (8, "c")]);
     }
 
     #[test]
