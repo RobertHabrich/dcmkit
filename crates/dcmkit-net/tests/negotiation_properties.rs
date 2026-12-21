@@ -304,6 +304,38 @@ proptest! {
     }
 
     // Covers: REQ-NET-0002
+    // An acceptor may answer a Role Selection item more than once, with the same roles (PS3.7
+    // §D.3.3.4.2); the repeats add nothing.
+    #[test]
+    fn repeated_role_selections_of_an_acceptance_are_one(
+        accept in accept(),
+        request in plain_request(),
+        repeats in vec(0..4_usize, 4),
+    ) {
+        let mut pdu = accept.to_pdu(&request.to_pdu().unwrap()).unwrap();
+        let user_information = pdu
+            .items
+            .iter_mut()
+            .find(|item| item.item_type == 0x50)
+            .expect("a User Information item");
+        let mut rest = &user_information.value[..];
+        let mut more = Vec::new();
+        let mut index = 0;
+        while let [code, _, l0, l1, ..] = *rest {
+            let (item, after) = rest.split_at(4 + usize::from(u16::from_be_bytes([l0, l1])));
+            if code == 0x54 {
+                for _ in 0..repeats[index % repeats.len()] {
+                    more.extend_from_slice(item);
+                }
+                index += 1;
+            }
+            rest = after;
+        }
+        user_information.value.extend_from_slice(&more);
+        prop_assert_eq!(AssociationAccept::from_pdu(&pdu), Ok(accept));
+    }
+
+    // Covers: REQ-NET-0002
     // Whatever is received and understood gets an answer that can be sent, and that the requestor
     // takes: one result per context, and no role that was not proposed.
     #[test]

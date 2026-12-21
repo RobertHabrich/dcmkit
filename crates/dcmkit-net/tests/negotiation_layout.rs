@@ -782,6 +782,100 @@ fn a_second_item_for_a_sop_class_is_a_fault() {
     assert!(AssociationRequest::from_pdu(&request_with(different)).is_ok());
 }
 
+/// An SCP/SCU Role Selection Sub-Item (PS3.7 Annex D.3.3.4.1) for `sop_class`, with the
+/// SCU-role and SCP-role `roles`.
+fn role_item(sop_class: &str, roles: [u8; 2]) -> Vec<u8> {
+    let uid = sop_class.as_bytes();
+    let uid_length = u16::try_from(uid.len()).unwrap();
+    [
+        &[0x54, 0x00][..],
+        &(uid_length + 4).to_be_bytes(),
+        &uid_length.to_be_bytes(),
+        uid,
+        &roles,
+    ]
+    .concat()
+}
+
+// Covers: REQ-NET-0002
+// PS3.7 §D.3.3.4.2 allows "one or more" items in an A-ASSOCIATE-AC, and limits only the
+// requestor to one per SOP Class (§D.3.3.4.1). Some acceptors answer one item per presentation
+// context, so a SOP Class proposed in two contexts gets two that are the same.
+#[test]
+fn an_acceptance_may_repeat_a_role_selection_with_the_same_roles() {
+    let item = role_item(uids::VERIFICATION, [1, 1]);
+    let mut second = ACCEPTED.to_vec();
+    second[0] = 3;
+    let pdu = accept_pdu(vec![
+        raw(0x10, APPLICATION_CONTEXT),
+        raw(0x21, ACCEPTED),
+        raw(0x21, &second),
+        user_information(&[&item[..], &item, &item].concat()),
+    ]);
+    let accept = AssociationAccept::from_pdu(&pdu).unwrap();
+    let selection = RoleSelection {
+        sop_class: uid(uids::VERIFICATION).into(),
+        roles: Roles::BOTH,
+    };
+    assert_eq!(
+        accept.user_information.roles,
+        std::slice::from_ref(&selection)
+    );
+
+    // Both contexts have the roles agreed on.
+    let mut request = request();
+    request.contexts.push(context(3));
+    request.user_information.roles = vec![selection];
+    let agreed = request.accepted_contexts(&accept).unwrap();
+    let roles: Vec<_> = agreed.iter().map(|agreed| agreed.requestor_roles).collect();
+    assert_eq!(roles, [Roles::BOTH, Roles::BOTH]);
+}
+
+// Covers: REQ-NET-0002
+// What two different answers mean is not said, a repeat in a request is not allowed, and the
+// leniency is for the Role Selection item only.
+#[test]
+fn a_repeat_with_other_roles_or_in_a_request_is_a_fault() {
+    // Where `more` of `accept_with` starts.
+    let more = 74 + (4 + 21) + (4 + 25) + (4 + 17);
+    let item = role_item(uids::VERIFICATION, [1, 1]);
+    for other in [[1, 0], [0, 1], [0, 0]] {
+        let repeat = [item.clone(), role_item(uids::VERIFICATION, other)].concat();
+        let error = AssociationAccept::from_pdu(&accept_with(&repeat)).unwrap_err();
+        let offset = more + item.len() as u64;
+        assert_eq!(
+            error,
+            NegotiationError::DuplicateSopClass {
+                item_type: 0x54,
+                offset
+            }
+        );
+        assert_eq!(error.reply(), ABORT);
+    }
+
+    let error = fault(&request_with(&[&item[..], &item].concat()));
+    let offset = more_offset() + item.len() as u64;
+    assert_eq!(
+        error,
+        NegotiationError::DuplicateSopClass {
+            item_type: 0x54,
+            offset
+        }
+    );
+
+    let extended = b"\x56\x00\x00\x05\x00\x031.2";
+    let error =
+        AssociationAccept::from_pdu(&accept_with(&[&extended[..], extended].concat())).unwrap_err();
+    let offset = more + extended.len() as u64;
+    assert_eq!(
+        error,
+        NegotiationError::DuplicateSopClass {
+            item_type: 0x56,
+            offset
+        }
+    );
+}
+
 // Covers: REQ-NET-0002
 // As many as fit: about 65000 bytes of User Information, each SOP Class its own.
 #[test]

@@ -3,7 +3,7 @@
 //! Everything here borrows from the PDU, and copies a value only once its length is known to be
 //! right. Offsets are those of the PDU the items were decoded from.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 
 use super::{
@@ -352,7 +352,7 @@ pub(super) fn request_user_information(
     item: Item<'_>,
 ) -> Result<(UserData, RequestData), NegotiationError> {
     let mut own = RequestData::default();
-    let data = user_data(item, |item, seen| {
+    let data = user_data(item, Repeats::Refused, |item, seen| {
         match item.code {
             item_type::COMMON_EXTENDED_NEGOTIATION => {
                 own.common_extended.push(common_extended(item, seen)?);
@@ -370,7 +370,7 @@ pub(super) fn accept_user_information(
     item: Item<'_>,
 ) -> Result<(UserData, Option<ServerResponse>), NegotiationError> {
     let mut response = None;
-    let data = user_data(item, |item, _| {
+    let data = user_data(item, Repeats::Identical, |item, _| {
         if item.code != item_type::SERVER_RESPONSE {
             return Ok(false);
         }
@@ -402,10 +402,27 @@ impl<'a> SopClasses<'a> {
     }
 }
 
+/// Whether a User Information item may repeat the SCP/SCU Role Selection item of a SOP Class.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Repeats {
+    /// No: the Association-requestor "may only offer one SOP Class SCP/SCU Role Selection
+    /// Sub-Item for each SOP Class UID" (PS3.7 §D.3.3.4.1).
+    Refused,
+    /// Yes, if its roles are those of the first, which it then adds nothing to. PS3.7 §D.3.3.4
+    /// has the Association-acceptor answer "for each SCP/SCU Role Selection item offered", and
+    /// §D.3.3.4.2 allows "one or more" items in an A-ASSOCIATE-AC without limiting them to one
+    /// per SOP Class. Some acceptors answer once per presentation context, so a SOP Class
+    /// proposed in two contexts gets two identical items. Two that differ say nothing certain, and
+    /// are refused.
+    Identical,
+}
+
 /// Reads the sub-items of a User Information item. `own` gets those that are not common to both
-/// directions, and says whether it knows them.
+/// directions, and says whether it knows them. `repeats` says what a repeated SCP/SCU Role
+/// Selection item for a SOP Class is.
 fn user_data<'a>(
     parent: Item<'a>,
+    repeats: Repeats,
     mut own: impl FnMut(Item<'a>, &mut SopClasses<'a>) -> Result<bool, NegotiationError>,
 ) -> Result<UserData, NegotiationError> {
     let mut maximum_length = None;
@@ -414,6 +431,9 @@ fn user_data<'a>(
     let mut asynchronous_operations = None;
     let (mut roles, mut extended, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
     let mut seen = SopClasses::default();
+    // The roles of each SOP Class that has had its Role Selection item, for the same reason that
+    // `SopClasses` is a set. A repeat that is let through adds nothing to it, nor to `roles`.
+    let mut selections = HashMap::<&'a [u8], Roles>::new();
     for item in parent.sub_items() {
         let item = item?;
         let mut fields = item.fields();
@@ -442,10 +462,19 @@ fn user_data<'a>(
                     scp: fields.flag()?,
                 };
                 fields.end()?;
-                roles.push(RoleSelection {
-                    sop_class: seen.first(item, sop_class)?,
-                    roles: selected,
-                });
+                match selections.insert(sop_class, selected) {
+                    None => roles.push(RoleSelection {
+                        sop_class: Name::from_bytes(sop_class),
+                        roles: selected,
+                    }),
+                    Some(first) if repeats == Repeats::Identical && first == selected => {}
+                    Some(_) => {
+                        return Err(NegotiationError::DuplicateSopClass {
+                            item_type: item.code,
+                            offset: item.offset,
+                        });
+                    }
+                }
             }
             item_type::EXTENDED_NEGOTIATION => {
                 let sop_class = fields.counted()?;
