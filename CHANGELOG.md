@@ -168,6 +168,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `, stored in <file>`, or with `, kept the existing <file>` where `--on-collision keep` kept the
   file that was there; the JSON `stored` event has the new fields `path` and `kept` (#763). An
   instance that was not stored is logged without them.
+- **tools:** `dcmkit get` logs the file of each instance it stored as `dcmkit listen` does: its
+  line goes on with `, stored in <file>` or `, kept the existing <file>`, and its JSON `stored`
+  event has the new fields `path` and `kept` (#769).
 - **tools:** `dcmkit listen --output-dir DIR --naming LAYOUT` chooses where under `DIR` a received
   instance goes (#666): `flat` (the default, as before), `sop-class`, `calling-ae`, `called-ae`
   or `calling-ae-sop-class`. An AE title is escaped to a safe directory name (`%XX` for every

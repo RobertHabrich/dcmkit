@@ -146,16 +146,17 @@ for instances the peer has in them:
 ```bash
 cargo run -p dcmkit-cli -- get --sop-classes CTImageStorage,MRImageStorage \
     --transfer-syntaxes ExplicitVRLittleEndian,ImplicitVRLittleEndian,JPEGLossless \
-    -k StudyInstanceUID=1.2.3 pacs 104
+    --output-dir incoming -k StudyInstanceUID=1.2.3 pacs 104
 ```
 
 An association has at most 128 presentation contexts (PS3.8 §9.3.2.2), one of them the GET SOP
 Class's: more SOP Classes times transfer syntaxes is a usage error. `get` prints a line per
-instance received, with the status it answered, then the progress and the final status (PS3.4
+instance received, with the status it answered and, for a stored instance, its file, or the
+existing file that was kept, as `listen` does; then the progress and the final status (PS3.4
 Table C.4-3) as `move` does:
 
 ```text
-C-STORE 1.2.826.0.1.3680043.9.9999.548.2.1.1: Success
+C-STORE 1.2.826.0.1.3680043.9.9999.548.2.1.1: Success, stored in incoming/1.2.826.0.1.3680043.9.9999.548.2.1.1.dcm
 1 remaining, 1 completed, 0 failed, 0 warning
 0 remaining, 1 completed, 1 failed, 0 warning
 Warning B000H Sub-operations Complete - Some or all yielding Warning and/or some Failure; 1 completed, 1 failed, 0 warning
@@ -215,7 +216,7 @@ event last, whatever happened:
 | Event | Command | Keys |
 |-------|---------|------|
 | `match` | `find` | `number`, from 1; `status` of the Pending response, 65280 (FF00H) or 65281 (FF01H, an Optional Key not supported); `identifier`, the match as the DICOM JSON Model (PS3.18 Annex F) |
-| `stored` | `get` | `sop_class`, `sop_instance`, `transfer_syntax` of the C-STORE request; `status` this side answered, and its `error_comment` if any |
+| `stored` | `get` | `sop_class`, `sop_instance`, `transfer_syntax` of the C-STORE request; `status` this side answered, and its `error_comment` if any; for a stored instance, `path`, its file, and `kept`, `true` where the existing file was kept, as `listen` has them ([Storing from the command line](store-command.md)) |
 | `progress` | `move`, `get` | `remaining`, `completed`, `failed`, `warning` of a Pending response, each absent where the response lacks it |
 | `cancel` | all | `signal`, such as `SIGINT` or `Ctrl-C` |
 | `error` | all | `message`: something the peer sent that does not end the run, but fails it |

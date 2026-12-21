@@ -95,6 +95,7 @@
 //! otherwise than for a closed pipe; 2 for a usage error.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -112,7 +113,7 @@ use dcmkit_net::server::{
 use dcmkit_parser::Implementation;
 use dcmkit_services::scp::Scp;
 use dcmkit_services::storage::{
-    Collision, Directory, Received, Storage, StoreHandler, StoreResponse,
+    Collision, Directory, Received, Storage, StoreHandler, StoreResponse, Stored,
 };
 use dcmkit_services::verification::{EchoHandler, Verification};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -548,6 +549,36 @@ impl EchoHandler for Echoes {
     }
 }
 
+/// Writes the instance `received` into `directory`: the response, the one `Directory`'s own
+/// `store` gives, and, for an instance stored, the file.
+pub(crate) async fn write_instance(
+    directory: &Directory<Layout>,
+    received: &mut Received<'_>,
+) -> (StoreResponse, Option<Stored>) {
+    match directory.write(received).await {
+        Ok(stored) => (StoreResponse::from(Status::SUCCESS), Some(stored)),
+        Err(response) => (response, None),
+    }
+}
+
+/// Ends the text `line` of an instance stored with its file, and says whether it was kept.
+pub(crate) fn push_stored(line: &mut String, stored: &Stored) {
+    let what = if stored.kept {
+        "kept the existing"
+    } else {
+        "stored in"
+    };
+    // The path last: it may hold spaces and commas.
+    let _ = write!(line, ", {what} {}", stored.path.display());
+}
+
+/// Adds `path` and `kept` to the JSON `stored` event of an instance stored.
+pub(crate) fn add_stored(object: &mut Object, stored: &Stored) {
+    object
+        .string("path", &stored.path.to_string_lossy())
+        .raw("kept", if stored.kept { "true" } else { "false" });
+}
+
 /// Stores each instance with the default handler, and logs it.
 struct Stores {
     directory: Directory<Layout>,
@@ -556,11 +587,7 @@ struct Stores {
 
 impl StoreHandler for Stores {
     async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
-        // The response is the one `Directory`'s own `store` gives.
-        let (response, stored) = match self.directory.write(received).await {
-            Ok(stored) => (StoreResponse::from(Status::SUCCESS), Some(stored)),
-            Err(response) => (response, None),
-        };
+        let (response, stored) = write_instance(&self.directory, received).await;
         let connection = received.connection();
         let request = received.request();
         let comment = response
@@ -581,13 +608,7 @@ impl StoreHandler for Stores {
                     line.push_str(comment);
                 }
                 if let Some(stored) = &stored {
-                    let what = if stored.kept {
-                        "kept the existing"
-                    } else {
-                        "stored in"
-                    };
-                    // The path last: it may hold spaces and commas.
-                    line = format!("{line}, {what} {}", stored.path.display());
+                    push_stored(&mut line, stored);
                 }
                 line
             },
@@ -602,9 +623,7 @@ impl StoreHandler for Stores {
                     object.string("error_comment", comment);
                 }
                 if let Some(stored) = &stored {
-                    object
-                        .string("path", &stored.path.to_string_lossy())
-                        .raw("kept", if stored.kept { "true" } else { "false" });
+                    add_stored(&mut object, stored);
                 }
                 object.finish()
             },
