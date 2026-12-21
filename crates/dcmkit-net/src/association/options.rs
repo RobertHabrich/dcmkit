@@ -63,6 +63,11 @@ pub struct AssociationOptions {
     /// The time runs only while the association waits for the peer, not while the application
     /// takes its time between two calls. A peer cannot keep the association alive with empty
     /// fragments: they are no part of a message.
+    ///
+    /// [`receive_while_busy`](super::Association::receive_while_busy) is exempt while it waits
+    /// for the peer to send: for a side that performs an operation and only listens for a
+    /// C-CANCEL meanwhile, the peer has nothing to answer. What that call has to write is still
+    /// bounded.
     pub idle_timeout: Option<Duration>,
 
     /// The longest A-ASSOCIATE-RQ or A-ASSOCIATE-AC PDU received. Default:

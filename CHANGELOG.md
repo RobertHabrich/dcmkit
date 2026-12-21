@@ -359,6 +359,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
   files of a directory by C-FIND, C-MOVE and C-GET on the query model's in-memory matcher, with
   its Move Destinations (`--destination AE=HOST:PORT`) and the sending as stored of C-GET
   (`--as-stored`): `cargo run -p dcmkit-services --example query_retrieve_scp -- <dir>` (#550).
+- **net:** `Association::receive_while_busy`: `receive` for a side that performs an operation
+  and only listens for what the peer may send meanwhile, such as a C-CANCEL, whose wait for the
+  peer to send does not count against the idle timeout (`AssociationOptions::idle_timeout`). What
+  it has to write, the ARTIM timer and the release stay bounded as with `receive`, and the
+  exemption ends with the call (#723).
 
 ### Fixed
 - **net:** an A-ASSOCIATE-AC that repeats the SCP/SCU Role Selection item of a SOP Class with the

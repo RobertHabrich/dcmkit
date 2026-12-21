@@ -83,6 +83,11 @@
 //! is established. When one runs out, the association is aborted. They need a tokio runtime with
 //! its time driver enabled, as `#[tokio::main]` has it; without one, tokio panics.
 //!
+//! The idle timeout bounds a wait for the peer to answer. A side that performs a long operation,
+//! and only listens meanwhile for what the peer may send, as an SCP for a C-CANCEL, does not wait
+//! for an answer: [`receive_while_busy`](Association::receive_while_busy) receives without the
+//! idle timeout, except while what it has to send is not taken by the peer.
+//!
 //! # Cancellation
 //!
 //! [`receive`](Association::receive) can be cancelled, in `tokio::select!` for example, without
@@ -505,9 +510,45 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// It is cancel-safe: if it is cancelled, nothing is lost, and the next call goes on where it
     /// stopped.
     pub async fn receive(&mut self) -> Result<Received<'_, S>, AssociationError> {
+        self.receive_as(false).await
+    }
+
+    /// [`receive`](Self::receive) for a side that is busy with an operation and only listens
+    /// for what the peer may send meanwhile, as an SCP listens for a C-CANCEL (PS3.7 §7.5.3.3)
+    /// while it performs a C-FIND, a C-GET or a C-MOVE: the wait for the peer to send does not
+    /// count against the [idle timeout](AssociationOptions::idle_timeout).
+    ///
+    /// Everything else is as with `receive`: the results, the rest of the data set before that is
+    /// skipped, the replies the protocol calls for, and the cancel safety. What the call has to
+    /// write is still bounded by the idle timeout, if the peer does not take it, and a release by
+    /// the peer is answered and timed as ever: the ARTIM timer (PS3.8 §9.1.5) and the waits of
+    /// [`release`](Self::release) are not touched.
+    ///
+    /// The exemption lasts for this call only. The next call, `receive` or any other, waits under
+    /// the idle timeout again, also after this one was cancelled, and so does reading the
+    /// [`DataReader`] of the message it gives. A peer that is gone without closing the connection
+    /// is not noticed while this call waits, as nothing is sent: only once what this side sends
+    /// is no longer taken, or the connection fails.
+    ///
+    /// # Errors
+    ///
+    /// As [`receive`](Self::receive).
+    ///
+    /// # Cancel safety
+    ///
+    /// As [`receive`](Self::receive): it is cancel-safe.
+    pub async fn receive_while_busy(&mut self) -> Result<Received<'_, S>, AssociationError> {
+        self.receive_as(true).await
+    }
+
+    /// [`receive`](Self::receive), or [`receive_while_busy`](Self::receive_while_busy) if
+    /// `busy`.
+    async fn receive_as(&mut self, busy: bool) -> Result<Received<'_, S>, AssociationError> {
         self.prepare()?;
         self.data_set = false;
+        self.link.set_busy(busy);
         let message = poll_fn(|cx| poll_message(&mut self.link, cx)).await;
+        self.link.set_busy(false);
         if let Some((context_id, set)) = message {
             self.data_set = set.has_data_set();
             let command = Command::from_set(&set);
@@ -673,7 +714,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
                 self.link.abort();
             }
         }
-        // The idle time counts from here.
+        // The idle time counts from here, for every call: a cancelled
+        // `receive_while_busy` leaves no exemption behind.
+        self.link.set_busy(false);
         self.link.progress();
         Ok(())
     }
