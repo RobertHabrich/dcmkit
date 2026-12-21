@@ -12,7 +12,10 @@
 //! - `standard diff <old-dir> <new-dir>` — print a Markdown summary of what changed between two
 //!   vendored editions in the tables `codegen` reads, its likely behavior changes first.
 //! - `trace [--check]` — build the requirement→test traceability matrix from `spec/requirements`
-//!   and the `REQ-…` references in `crates/`, `tools/` and `corpus/harness/src`. With `--check`,
+//!   and the `REQ-…` references in `crates/`, `tools/` and `corpus/harness/src`, and the user
+//!   guide's doc tests in `docs/book`. In a Rust file every `REQ-…` id counts; in a chapter of the
+//!   guide only those of a `// Covers: REQ-…` line, hidden or not, in a code block that a doc test
+//!   compiles, and only if `docs/book/lib.rs` includes the chapter. With `--check`,
 //!   exits non-zero if an `accepted`/`implemented` requirement has no covering reference, or a
 //!   reference is undefined.
 //! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the crates above `dcmkit-dictionary`
@@ -183,7 +186,7 @@ struct Requirement {
 fn run_trace(check: bool) -> ExitCode {
     let root = repo_root();
     let requirements = load_requirements(&root.join("spec").join("requirements"));
-    let references = collect_references(&trace_roots(&root));
+    let references = collect_references(&trace_roots(&root), &book_dir(&root));
 
     let defined: BTreeSet<&str> = requirements.iter().map(|r| r.id.as_str()).collect();
     let mut problems: Vec<String> = Vec::new();
@@ -224,14 +227,21 @@ fn run_trace(check: bool) -> ExitCode {
     }
 }
 
-/// The directories `trace` scans for `// Covers: REQ-…` lines: the library crates, the tools, and
-/// the corpus harness, whose checks cover requirements too.
+/// The directories `trace` scans for `// Covers: REQ-…` lines: the library crates, the tools, the
+/// corpus harness, whose checks cover requirements too, and the user guide, whose chapters are
+/// doc tests.
 fn trace_roots(root: &Path) -> Vec<PathBuf> {
     vec![
         root.join("crates"),
         root.join("tools"),
         root.join("corpus").join("harness").join("src"),
+        book_dir(root),
     ]
+}
+
+/// The user guide's crate, `docs/book`.
+fn book_dir(root: &Path) -> PathBuf {
+    root.join("docs").join("book")
 }
 
 fn print_matrix(requirements: &[Requirement], references: &BTreeMap<String, Vec<PathBuf>>) {
@@ -303,22 +313,46 @@ fn parse_requirements(text: &str, out: &mut Vec<Requirement>) {
     }
 }
 
-fn collect_references(roots: &[PathBuf]) -> BTreeMap<String, Vec<PathBuf>> {
+/// The files referencing each requirement id: the Rust files under `roots`, and the chapters of
+/// the guide in `book`.
+fn collect_references(roots: &[PathBuf], book: &Path) -> BTreeMap<String, Vec<PathBuf>> {
     let mut map: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    let mut files = Vec::new();
     for root in roots {
-        let mut files = Vec::new();
         collect_rs_files(root, &mut files);
-        for file in files {
-            if let Ok(text) = fs::read_to_string(&file) {
-                for id in find_req_ids(&text) {
-                    map.entry(id).or_default().push(file.clone());
-                }
+    }
+    for file in files {
+        if let Ok(text) = fs::read_to_string(&file) {
+            for id in find_req_ids(&text) {
+                map.entry(id).or_default().push(file.clone());
+            }
+        }
+    }
+    for chapter in book_chapters(book) {
+        if let Ok(text) = fs::read_to_string(&chapter) {
+            for id in covered_ids(&text) {
+                map.entry(id).or_default().push(chapter.clone());
             }
         }
     }
     map
 }
 
+/// The chapters that are doc tests: those `lib.rs` in `book` includes, by a line
+/// `#[doc = include_str!("…")]`. Another Markdown file is compiled by nothing.
+fn book_chapters(book: &Path) -> Vec<PathBuf> {
+    let Ok(lib) = fs::read_to_string(book.join("lib.rs")) else {
+        return Vec::new();
+    };
+    lib.lines()
+        .filter_map(|line| line.trim().strip_prefix("#[doc = include_str!(\""))
+        .filter_map(|rest| rest.split('"').next())
+        .map(|path| book.join(path))
+        .collect()
+}
+
+/// The Rust files under `dir`, build output excluded: Cargo's `target` directories and the rendered
+/// guide, `docs/book/book`.
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -326,7 +360,7 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|n| n == "target") {
+            if path.file_name().is_some_and(|n| n == "target") || path.ends_with("docs/book/book") {
                 continue;
             }
             collect_rs_files(&path, out);
@@ -334,6 +368,34 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
+}
+
+/// The ids a chapter covers: those listed right after `// Covers:`, separated by commas, on
+/// a line of a code block that a doc test compiles ([`lint::markdown::compiled_lines`], which
+/// returns a hidden `# ` line without its marker). Prose, headings and other blocks mention requirements without
+/// covering them.
+fn covered_ids(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for (_, line) in lint::markdown::compiled_lines(text) {
+        let Some(list) = line.trim().strip_prefix("// Covers:") else {
+            continue;
+        };
+        for item in list.split(',').map(str::trim) {
+            let Some(id) = find_req_ids(item)
+                .into_iter()
+                .next()
+                .filter(|id| item.starts_with(id.as_str()))
+            else {
+                break;
+            };
+            let more = id.len() == item.len();
+            ids.push(id);
+            if !more {
+                break;
+            }
+        }
+    }
+    ids
 }
 
 /// Finds tokens shaped like `REQ-<UPPERCASE>-<digits>` in `text`.
@@ -365,7 +427,12 @@ fn find_req_ids(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HARNESS_PROFILE, find_req_ids, parse_requirements, repo_root, trace_roots};
+    use std::fs;
+
+    use super::{
+        HARNESS_PROFILE, book_chapters, book_dir, collect_references, covered_ids, find_req_ids,
+        parse_requirements, repo_root, trace_roots,
+    };
 
     /// The harness profile optimizes our crates and keeps the checks of a debug build.
     #[test]
@@ -399,6 +466,75 @@ mod tests {
         let roots = trace_roots(&root);
         assert!(roots.contains(&root.join("corpus").join("harness").join("src")));
         assert!(roots.iter().all(|r| r.is_dir()));
+    }
+
+    #[test]
+    fn trace_counts_the_covers_lines_of_book_chapters() {
+        let root = std::env::temp_dir().join(format!("xtask-trace-book-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let book = book_dir(&root);
+        let chapter = "# REQ-DOC-0001 — Heading\n\
+                       \n\
+                       Prose about REQ-DOC-0002.\n\
+                       // Covers: REQ-DOC-0003\n\
+                       \n\
+                       ```text\n\
+                       // Covers: REQ-DOC-0004\n\
+                       ```\n\
+                       ```ignore\n\
+                       // Covers: REQ-DOC-0007\n\
+                       ```\n\
+                       ```text,no_run\n\
+                       // Covers: REQ-DOC-0008\n\
+                       ```\n\
+                       ```rust\n\
+                       # // Covers: REQ-SVC-0001\n\
+                       // Covers: REQ-SVC-0002, REQ-SVC-0003\n\
+                       // REQ-DOC-0005 is mentioned\n\
+                       ```\n";
+        let unread = "```rust\n// Covers: REQ-DOC-0006\n```\n";
+        let lib = "#[doc = include_str!(\"src/chapter.md\")]\npub mod chapter {}\n\
+                   // #[doc = include_str!(\"src/left-out.md\")]\n";
+        for (path, text) in [
+            (book.join("lib.rs"), lib),
+            (book.join("src").join("chapter.md"), chapter),
+            // Not included by lib.rs, the build output, and Markdown outside the guide.
+            (book.join("src").join("left-out.md"), unread),
+            (book.join("book").join("copy.md"), unread),
+            (root.join("crates").join("a").join("README.md"), unread),
+        ] {
+            fs::create_dir_all(path.parent().expect("a file in a directory")).expect("a directory");
+            fs::write(path, text).expect("a file");
+        }
+        let references = collect_references(&trace_roots(&root), &book);
+        assert_eq!(
+            references.keys().collect::<Vec<_>>(),
+            ["REQ-SVC-0001", "REQ-SVC-0002", "REQ-SVC-0003"]
+        );
+        fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[test]
+    fn trace_reads_the_chapters_the_guide_includes() {
+        let book = book_dir(&repo_root());
+        let chapters = book_chapters(&book);
+        assert!(chapters.contains(&book.join("src/networking.md")));
+        assert!(chapters.iter().all(|chapter| chapter.is_file()));
+    }
+
+    #[test]
+    fn a_chapter_covers_only_the_ids_listed_after_covers() {
+        let covers = |line: &str| covered_ids(&format!("```rust\n{line}\n```\n"));
+        assert_eq!(
+            covers("// Covers: REQ-A-1, REQ-B-2"),
+            ["REQ-A-1", "REQ-B-2"]
+        );
+        assert_eq!(
+            covers("// Covers: REQ-A-1 (not REQ-B-2), REQ-C-3"),
+            ["REQ-A-1"]
+        );
+        assert!(covers("// Covers: none, unlike REQ-A-1").is_empty());
+        assert!(covers("// See REQ-A-1; Covers: REQ-B-2").is_empty());
     }
 
     #[test]

@@ -13,7 +13,7 @@
 //! they police.
 
 pub mod citations;
-mod markdown;
+pub(crate) mod markdown;
 pub mod tags;
 pub mod todo;
 pub mod uids;
