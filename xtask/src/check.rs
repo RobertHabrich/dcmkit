@@ -16,13 +16,16 @@
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
 //! - C-ECHO between `dcmkit echo` and `dcmkit listen` and other toolkits, and `dcmkit probe`
-//!   against their SCPs (`cargo xtask corpus net`, which needs no corpus file) needs DCMTK's
-//!   `echoscu`, `storescp` and `dcmrecv`
+//!   against their SCPs (`cargo xtask corpus net`, which needs no corpus file for these) needs
+//!   DCMTK's `echoscu`, `storescp` and `dcmrecv`
 //!   (`DCMTK_ECHOSCU`, `DCMTK_STORESCP` and `DCMTK_DCMRECV`, else beside `DCMTK_DCMDUMP`, else
 //!   on the PATH), or a Python that
 //!   imports pynetdicom (as for pydicom, `corpus/interop-requirements.txt`); it runs with the
-//!   peers found, the cases of a missing one skipped and named. CI runs it with both, in the
-//!   corpus job, where a missing peer fails it (`--require-peers`);
+//!   peers found, the cases of a missing one skipped and named. Its storage services (#550) also
+//!   need DCMTK's `storescu`, `findscu`, `movescu`, `getscu`, `dcmqrscp` and `dcmqridx`, the
+//!   corpus cache, Docker on Linux for Orthanc, and the example `query_retrieve_scp` of
+//!   dcmkit-services, which the harness builds; their cases skip, named, without them. CI runs it
+//!   with every peer, in the corpus job, where a missing one fails it (`--require-peers`);
 //! - comparing the validator's value-format and enumerated-value findings with dicom3tools'
 //!   dciodvfy (`--dciodvfy`) needs it in `DCIODVFY` or on the PATH; CI runs it in
 //!   `dciodvfy.yml`, weekly and on changes to what it compares, this gate whenever it is there;
@@ -251,13 +254,18 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
         gate.skip(
             "network interop with DCMTK (`corpus net`): needs its echoscu, storescp and dcmrecv \
              (DCMTK_ECHOSCU, DCMTK_STORESCP and DCMTK_DCMRECV, else beside DCMTK_DCMDUMP, else \
-             on the PATH)",
+             on the PATH); its storage services also need storescu, findscu, movescu, getscu, \
+             dcmqrscp and dcmqridx (DCMTK_<TOOL>, found the same way), the corpus cache \
+             (`cargo xtask corpus fetch`), Docker on Linux for Orthanc, and the example \
+             query_retrieve_scp, which the step builds",
         );
     }
     if !net_pynetdicom {
         gate.skip(
             "network interop with pynetdicom (`corpus net`): needs a Python that imports pynetdicom \
-             (PYTHON, else python3 or python; corpus/interop-requirements.txt)",
+             (PYTHON, else python3 or python; corpus/interop-requirements.txt); its C-GET cases \
+             also need the corpus cache (`cargo xtask corpus fetch`) and the example \
+             query_retrieve_scp, which the step builds",
         );
     }
     Ok(())

@@ -54,9 +54,12 @@
 //! - `net [--require-peers] [FILTER]` — C-ECHO between the `dcmkit` binary's `echo` and `listen`
 //!   and DCMTK (`echoscu`, `storescp`, `dcmrecv`) and pynetdicom (`net_peer.py`), in both
 //!   directions: success, a rejected association and an abort, each process with a timeout, the
-//!   logs of each case kept under `$NET_INTEROP_DIR` (else `target/net-interop`; see `net`). It
-//!   needs no corpus file. A peer that is not installed is skipped, and the run says so; with
-//!   `--require-peers` that fails the run. FILTER selects the cases whose name contains it.
+//!   logs of each case kept under `$NET_INTEROP_DIR` (else `target/net-interop`; see `net`); and
+//!   C-STORE, C-FIND, C-MOVE and C-GET with `dcmkit` and the Query/Retrieve SCP example of
+//!   `dcmkit-services` against DCMTK, Orthanc (a Docker image) and pynetdicom, as SCU and SCP
+//!   (#550), on corpus files from the corpus cache. A peer that is not installed, or a corpus file
+//!   not fetched, is skipped, and the run says so; with `--require-peers` that fails the run.
+//!   FILTER selects the cases whose name contains it.
 //! - `test --dir PATH` (or `--local`, for `$DCMKIT_LOCAL_CORPUS`) and `scan --dir PATH` run the
 //!   same checks on a local collection of files outside the repository (`local`), by hand only;
 //!   `review --dir PATH --select GLOB --note TEXT` finishes the review of the drafts the glob
@@ -269,6 +272,11 @@ impl Checks {
     }
 }
 
+/// The corpus cache: `$CORPUS_DIR`, or `target/corpus` under the workspace.
+fn corpus_dir(root: &Path) -> PathBuf {
+    std::env::var_os("CORPUS_DIR").map_or_else(|| root.join("target").join("corpus"), PathBuf::from)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cli = match Cli::parse(&args) {
@@ -297,6 +305,7 @@ fn main() -> ExitCode {
                 &std::env::var_os("NET_INTEROP_DIR")
                     .map_or_else(|| root.join("target").join("net-interop"), PathBuf::from),
             ),
+            corpus: corpus_dir(&root),
         };
         return net::run(
             &root,
@@ -357,8 +366,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let dir = std::env::var_os("CORPUS_DIR")
-        .map_or_else(|| root.join("target").join("corpus"), PathBuf::from);
+    let dir = corpus_dir(&root);
 
     match cli.command.as_deref() {
         Some("fetch") => match fetch::run(&manifest, &dir, |entry| cli.wanted(entry)) {

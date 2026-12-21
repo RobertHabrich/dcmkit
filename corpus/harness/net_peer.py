@@ -5,6 +5,8 @@ Usage:
                              [--max-pdu N] [--context JSON]... [--user-identity-response]
                              [--extended-answer UID=HEX]... [--async-ops] [--common-extended]
     python -I net_peer.py scu --port P --ae-title T --called-ae T [--abort]
+    python -I net_peer.py get --port P --ae-title T --called-ae T --out DIR
+                             --storage UID [--storage UID]... UID...
 
 `scp` is a Verification SCP (PS3.4 Annex A) on 127.0.0.1, at a port the operating system
 chooses. It prints `{"event": "listening", "port": N}` first, then a JSON object per event of its
@@ -46,6 +48,16 @@ response. It prints one JSON object: `result` (`success`, `failed`, `rejected`, 
 `status` once a response came, and `rejection` (`result`, `source`, `reason`) when the request
 was rejected. Exits 0 when it ran, whatever the peer did; 2 for a usage error.
 
+`get` is a C-GET SCU of the Study Root model (PS3.4 §C.4.3): it requests an association with the
+SCP at 127.0.0.1:P, proposing the Study Root GET SOP Class and, for each `--storage` SOP Class, one
+presentation context with Implicit and Explicit VR Little Endian and an SCP/SCU Role Selection that
+takes the SCP role (PS3.7 Annex D.3.3.4). It sends a C-GET of the studies whose Study Instance
+UIDs are given, at the STUDY level, and writes each instance a C-STORE brings into DIR as
+`<SOP Instance UID>.dcm`, the data set as it arrived, answering Success. It prints a JSON object
+per instance, `stored` (`sop_instance`, `transfer_syntax`), and then `result` (`result`:
+`completed`, `rejected`, `aborted` or `failed`; `status`, `completed`, `failed`, `warning` of the
+final response, and `failed_instances`, its Failed SOP Instance UID List). Exits 0 when it ran.
+
 pynetdicom logs to stderr. Standard library, pydicom and pynetdicom only; Python 3.10 or later.
 """
 
@@ -55,9 +67,10 @@ import logging
 import sys
 import threading
 
-from pydicom.uid import UID
-from pynetdicom import AE, evt
-from pynetdicom.sop_class import Verification
+from pydicom.dataset import Dataset
+from pydicom.uid import UID, ExplicitVRLittleEndian, ImplicitVRLittleEndian
+from pynetdicom import AE, build_role, evt
+from pynetdicom.sop_class import StudyRootQueryRetrieveInformationModelGet, Verification
 
 # PS3.8 §9.3.4: A-ASSOCIATE-RJ Result, Source, and Reason/Diag.
 REJECT_RESULTS = {1: "rejected-permanent", 2: "rejected-transient"}
@@ -256,6 +269,70 @@ def scu(args):
     return 0
 
 
+def get(args):
+    ae = AE(ae_title=args.ae_title)
+    ae.acse_timeout = 30
+    ae.dimse_timeout = 30
+    ae.network_timeout = 30
+    ae.add_requested_context(StudyRootQueryRetrieveInformationModelGet)
+    roles = []
+    for uid in args.storage:
+        ae.add_requested_context(uid, [ImplicitVRLittleEndian, ExplicitVRLittleEndian])
+        roles.append(build_role(uid, scp_role=True))
+
+    def store(event):
+        uid = str(event.request.AffectedSOPInstanceUID)
+        with open(f"{args.out}/{uid}.dcm", "wb") as file:
+            file.write(event.encoded_dataset(include_meta=True))
+        emit(event="stored", sop_instance=uid, transfer_syntax=str(event.context.transfer_syntax))
+        return 0x0000
+
+    assoc = ae.associate(
+        "127.0.0.1",
+        args.port,
+        ae_title=args.called_ae,
+        ext_neg=roles,
+        evt_handlers=[(evt.EVT_C_STORE, store)],
+    )
+    if not assoc.is_established:
+        result = "rejected" if assoc.is_rejected else "aborted" if assoc.is_aborted else "failed"
+        emit(event="result", result=result)
+        return 0
+    query = Dataset()
+    query.QueryRetrieveLevel = "STUDY"
+    query.StudyInstanceUID = args.study
+    report = {"result": "failed"}
+    try:
+        for status, identifier in assoc.send_c_get(query, StudyRootQueryRetrieveInformationModelGet):
+            if "Status" not in status:
+                break
+            report["status"] = int(status.Status)
+            for key, name in [
+                ("completed", "NumberOfCompletedSuboperations"),
+                ("failed", "NumberOfFailedSuboperations"),
+                ("warning", "NumberOfWarningSuboperations"),
+            ]:
+                if name in status:
+                    report[key] = int(getattr(status, name))
+            if identifier is not None and "FailedSOPInstanceUIDList" in identifier:
+                failed = identifier.FailedSOPInstanceUIDList
+                # One UID is a str, several a MultiValue.
+                uids = [failed] if isinstance(failed, str) else failed
+                report["failed_instances"] = [str(uid) for uid in uids]
+            if report["status"] not in (0xFF00, 0xFF01):
+                report["result"] = "completed"
+    except Exception:
+        # The association's threads would keep the process alive.
+        assoc.abort()
+        raise
+    if assoc.is_established:
+        assoc.release()
+    elif assoc.is_aborted:
+        report["result"] = "aborted"
+    emit(event="result", **report)
+    return 0
+
+
 def main():
     logging.basicConfig(
         level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s"
@@ -277,8 +354,15 @@ def main():
     request.add_argument("--ae-title", required=True)
     request.add_argument("--called-ae", required=True)
     request.add_argument("--abort", action="store_true")
+    retrieve = commands.add_parser("get")
+    retrieve.add_argument("--port", type=int, required=True)
+    retrieve.add_argument("--ae-title", required=True)
+    retrieve.add_argument("--called-ae", required=True)
+    retrieve.add_argument("--out", required=True)
+    retrieve.add_argument("--storage", action="append", required=True)
+    retrieve.add_argument("study", nargs="+")
     args = parser.parse_args()
-    return scp(args) if args.command == "scp" else scu(args)
+    return {"scp": scp, "scu": scu, "get": get}[args.command](args)
 
 
 if __name__ == "__main__":
