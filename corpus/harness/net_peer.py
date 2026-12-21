@@ -48,6 +48,9 @@ response. It prints one JSON object: `result` (`success`, `failed`, `rejected`, 
 `status` once a response came, and `rejection` (`result`, `source`, `reason`) when the request
 was rejected. Exits 0 when it ran, whatever the peer did; 2 for a usage error.
 
+`scu` and `get` report a rejection from the A-ASSOCIATE-RJ PDU that arrived, not from the state
+pynetdicom leaves the association in (see `associate`).
+
 `get` is a C-GET SCU of the Study Root model (PS3.4 §C.4.3): it requests an association with the
 SCP at 127.0.0.1:P, proposing the Study Root GET SOP Class and, for each `--storage` SOP Class, one
 presentation context with Implicit and Explicit VR Little Endian and an SCP/SCU Role Selection that
@@ -70,6 +73,7 @@ import threading
 from pydicom.dataset import Dataset
 from pydicom.uid import UID, ExplicitVRLittleEndian, ImplicitVRLittleEndian
 from pynetdicom import AE, build_role, evt
+from pynetdicom.pdu import A_ASSOCIATE_RJ
 from pynetdicom.sop_class import StudyRootQueryRetrieveInformationModelGet, Verification
 
 # PS3.8 §9.3.4: A-ASSOCIATE-RJ Result, Source, and Reason/Diag.
@@ -112,6 +116,32 @@ def rejection(primitive):
         "source": REJECT_SOURCES.get(source, f"source {source}"),
         "reason": REJECT_REASONS.get((source, reason), f"reason {reason}"),
     }
+
+
+def associate(ae, args, evt_handlers=(), **kwargs):
+    """Requests an association with the SCP at 127.0.0.1:`args.port`.
+
+    Returns it, and the A-ASSOCIATE-RJ fields (PS3.8 §9.3.4) when the request was rejected,
+    else None. They are taken from the PDU as pynetdicom decodes it, not from the association:
+    pynetdicom 3.0.4 closes the socket as soon as it has read the rejection, and its requestor,
+    finding the socket closed before it looks for the response, aborts the association and
+    never marks it rejected (`ACSE._negotiate_as_requestor`, #772). The handler runs in the
+    thread that reads the PDU, before that thread closes the socket.
+    """
+    rejections = []
+
+    def received(event):
+        if isinstance(event.pdu, A_ASSOCIATE_RJ):
+            rejections.append(rejection(event.pdu.to_primitive()))
+
+    assoc = ae.associate(
+        "127.0.0.1",
+        args.port,
+        ae_title=args.called_ae,
+        evt_handlers=[(evt.EVT_PDU_RECV, received), *evt_handlers],
+        **kwargs,
+    )
+    return assoc, rejections[0] if rejections else None
 
 
 def scp(args):
@@ -239,8 +269,10 @@ def scu(args):
     ae.acse_timeout = 30
     ae.dimse_timeout = 30
     ae.network_timeout = 30
-    assoc = ae.associate("127.0.0.1", args.port, ae_title=args.called_ae)
-    if assoc.is_established:
+    assoc, rejected = associate(ae, args)
+    if rejected is not None:
+        emit(result="rejected", rejection=rejected)
+    elif assoc.is_established:
         status = assoc.send_c_echo()
         report = {"result": "failed"}
         if status and "Status" in status:
@@ -260,8 +292,6 @@ def scu(args):
             # The peer ended it before the response.
             report["result"] = "aborted" if assoc.is_aborted else "failed"
         emit(**report)
-    elif assoc.is_rejected:
-        emit(result="rejected", rejection=rejection(assoc.acceptor.primitive))
     elif assoc.is_aborted:
         emit(result="aborted")
     else:
@@ -287,15 +317,9 @@ def get(args):
         emit(event="stored", sop_instance=uid, transfer_syntax=str(event.context.transfer_syntax))
         return 0x0000
 
-    assoc = ae.associate(
-        "127.0.0.1",
-        args.port,
-        ae_title=args.called_ae,
-        ext_neg=roles,
-        evt_handlers=[(evt.EVT_C_STORE, store)],
-    )
-    if not assoc.is_established:
-        result = "rejected" if assoc.is_rejected else "aborted" if assoc.is_aborted else "failed"
+    assoc, rejected = associate(ae, args, [(evt.EVT_C_STORE, store)], ext_neg=roles)
+    if rejected is not None or not assoc.is_established:
+        result = "rejected" if rejected else "aborted" if assoc.is_aborted else "failed"
         emit(event="result", result=result)
         return 0
     query = Dataset()
