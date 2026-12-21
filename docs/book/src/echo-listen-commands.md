@@ -142,7 +142,8 @@ A `rejected` event has a `reason` (`policy` for a request the SCP rejected, with
 `rejection` object as `echo` prints it; `limit_exceeded`, `peer_limit_exceeded`, `overloaded`,
 `negotiation_timeout`, `shutting_down` or `panicked` for the server's own reasons) and a
 `message`. An `ended` event has a `reason` (`released`, `peer_released`, `peer_aborted` with the
-`abort` object, `failed`, `panicked`, `duration_exceeded` or `shut_down`) and a `message`; `connection_failed` and `accept_failed` have a
+`abort` object, `aborted` for one the SCP aborted, `failed`, `panicked`, `duration_exceeded` or
+`shut_down`) and a `message`; `connection_failed` and `accept_failed` have a
 `message`. A reason or an event that a later version of the library adds, and this version of
 `listen` does not know, is printed as `other`, with a `message` that describes it.
 

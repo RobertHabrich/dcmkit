@@ -802,6 +802,7 @@ fn end_reason(reason: &EndReason) -> (&'static str, String) {
     match reason {
         EndReason::Released => ("released", "released".to_owned()),
         EndReason::PeerReleased => ("peer_released", "released by the peer".to_owned()),
+        EndReason::Aborted => ("aborted", "aborted by the handler".to_owned()),
         EndReason::PeerAborted(abort) => (
             "peer_aborted",
             format!("aborted by the peer, {}", network::abort_text(*abort)),
@@ -1285,6 +1286,14 @@ mod tests {
             assert_eq!(status, 2);
             assert!(text.contains(option), "{text}");
         }
+    }
+
+    #[test]
+    fn an_association_the_handler_aborted_has_its_own_reason() {
+        // Covers: REQ-TOOL-0005
+        let (token, text) = super::end_reason(&super::EndReason::Aborted);
+        assert_eq!(token, "aborted");
+        assert_eq!(text, "aborted by the handler");
     }
 
     #[test]
