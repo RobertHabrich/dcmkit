@@ -205,9 +205,9 @@ jobs:
       # example query_retrieve_scp, which the harness builds. Orthanc is the Docker image
       # jodogne/orthanc 1.13.1, pinned by its digest (ORTHANC_IMAGE in
       # corpus/harness/src/net/services.rs), pulled by the harness and run as a container per
-      # case on the host's network. The C-ECHO cases run first, one after the other; the services'
-      # cases then run several at once. --require-peers: a peer or a corpus file that is missing
-      # fails it here, where a local run skips it.
+      # case on the host's network. The cases run several at once, the C-ECHO and probe cases
+      # first. --require-peers: a peer or a corpus file that is missing fails it here, where a
+      # local run skips it.
       # Its own timeout, well over its usual seconds: a hang fails this step, not the job, so the
       # logs are still uploaded.
       - name: Network interop (C-ECHO, storage services with DCMTK, Orthanc and pynetdicom)

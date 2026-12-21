@@ -82,10 +82,8 @@
 //!
 //! The storage services (#550), C-STORE, C-FIND, C-MOVE and C-GET with DCMTK, Orthanc and
 //! pynetdicom, are the cases of `services`, which this run runs with these, its corpus files read
-//! from the corpus cache ([`Setup::corpus`]). The C-ECHO and probe cases run first, one after the
-//! other, with nothing else running, as before the services came (under load, pynetdicom's
-//! requestor can take a rejection that comes fast for an abort); then the services' cases, several
-//! at once ([`parallel_jobs`]), each on ports of its own.
+//! from the corpus cache ([`Setup::corpus`]). The cases run several at once ([`parallel_jobs`]),
+//! the C-ECHO and probe cases first, each on ports of its own.
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -1901,7 +1899,7 @@ enum Outcome {
     Ran(Vec<String>),
 }
 
-/// How many of the services' cases run at once: `$NET_INTEROP_JOBS`, else as many as the machine
+/// How many cases run at once: `$NET_INTEROP_JOBS`, else as many as the machine
 /// runs threads at once, from 4 to 8, as the processes of a case mostly wait for one another.
 fn parallel_jobs() -> usize {
     std::env::var("NET_INTEROP_JOBS")
@@ -1911,10 +1909,9 @@ fn parallel_jobs() -> usize {
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8)))
 }
 
-/// Runs the cases `filter` selects (those whose name contains it), against the peers found: the
-/// C-ECHO and probe cases one after the other, then the services' cases several at once
-/// ([`parallel_jobs`]). Fails when a case fails, and, with `require_peers`, when a peer, or what
-/// the services need, is missing.
+/// Runs the cases `filter` selects (those whose name contains it), against the peers found,
+/// several at once ([`parallel_jobs`]). Fails when a case fails, and, with `require_peers`, when
+/// a peer, or what the services need, is missing.
 pub fn run(root: &Path, setup: &Setup, require_peers: bool, filter: Option<&str>) -> ExitCode {
     // Covers: REQ-SVC-0001, REQ-TOOL-0005
     let selected = |name: String| filter.is_none_or(|filter| name.contains(filter));
@@ -1999,32 +1996,26 @@ pub fn run(root: &Path, setup: &Setup, require_peers: bool, filter: Option<&str>
         };
         (name, outcome)
     };
-    // The C-ECHO and probe cases first, one after the other, with nothing else running: under
-    // load, pynetdicom's requestor can take a rejection that comes fast for an abort.
-    let mut outcomes: Vec<(String, Outcome)> = cases
+    let jobs: Vec<Job> = cases
         .iter()
-        .map(|case| run_job(&Job::Echo(*case)))
-        .collect();
-    // Then the services, several at once.
-    let jobs: Vec<Job> = service_cases
-        .iter()
-        .map(|case| Job::Service(*case))
+        .map(|case| Job::Echo(*case))
+        .chain(service_cases.iter().map(|case| Job::Service(*case)))
         .collect();
     let next = AtomicUsize::new(0);
-    let parallel: Mutex<Vec<(String, Outcome)>> = Mutex::new(Vec::new());
+    let done: Mutex<Vec<(String, Outcome)>> = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..parallel_jobs().min(jobs.len()) {
             scope.spawn(|| {
                 while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let done = run_job(job);
-                    if let Ok(mut parallel) = parallel.lock() {
-                        parallel.push(done);
+                    let outcome = run_job(job);
+                    if let Ok(mut done) = done.lock() {
+                        done.push(outcome);
                     }
                 }
             });
         }
     });
-    outcomes.extend(parallel.into_inner().unwrap_or_default());
+    let mut outcomes = done.into_inner().unwrap_or_default();
     outcomes.sort_by(|a, b| a.0.cmp(&b.0));
 
     println!("net: what a peer cannot produce, which no case runs:");
