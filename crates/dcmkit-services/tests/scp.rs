@@ -1,6 +1,6 @@
 //! The frame of an SCP: each hook replaced (the acceptance policy, the context selection, the
-//! services), the defaults, the refusals, C-CANCEL, sub-operations and the shutdown, over
-//! connections in memory and on a real server over 127.0.0.1.
+//! services), the defaults, the refusals, C-CANCEL, sub-operations, the shutdown, and a service
+//! that aborts the association, over connections in memory and on a real server over 127.0.0.1.
 //!
 //! The timers are real, and short: a paused clock would run ahead while the runtime waits for a
 //! socket.
@@ -17,7 +17,7 @@ use std::time::Duration;
 use dcmkit_core::Uid;
 use dcmkit_dictionary::uids;
 use dcmkit_net::association::{
-    AssociateError, Association, AssociationOptions, Incoming, Message, Received,
+    AssociateError, Association, AssociationError, AssociationOptions, Incoming, Message, Received,
 };
 use dcmkit_net::dimse::{
     CCancelRq, CEchoRq, CFindRq, CFindRsp, CGetRq, CGetRsp, CStoreRq, CStoreRsp, Command,
@@ -28,9 +28,11 @@ use dcmkit_net::negotiation::{
     ProposedContext, RoleSelection, Roles, ServerResponse, UserIdentity,
 };
 use dcmkit_net::pdu::{
-    AcseRejectReason, AssociateRj, RejectResult, RejectSource, UserRejectReason,
+    Abort, AcseRejectReason, AssociateRj, RejectResult, RejectSource, UserRejectReason,
 };
-use dcmkit_net::server::{Connection, Handler, Server, ServerOptions, Shutdown, ShutdownTrigger};
+use dcmkit_net::server::{
+    Connection, Handler, Server, ServerEvent, ServerOptions, Shutdown, ShutdownTrigger,
+};
 use dcmkit_parser::Implementation;
 use dcmkit_services::scp::{
     AcceptancePolicy, ContextSelector, Operation, OperationError, OursFirst, Rejection, Scp,
@@ -1361,4 +1363,208 @@ async fn at_most_16_refusals_are_held_and_the_rest_waits_for_the_operation() {
         assert_eq!(response.status, expected, "C-ECHO {n}");
     }
     peer.release().await;
+}
+
+// --- A service that aborts ---
+
+/// When [`Aborting`] aborts the association.
+#[derive(Clone, Copy, Debug)]
+enum AbortWhen {
+    /// At once, with the Identifier unread.
+    AtOnce,
+    /// After its final response, Success.
+    AfterTheFinalResponse,
+    /// Once a C-CANCEL comes: requests that come before it are held, to be refused.
+    OnTheCancel,
+    /// At once, the call dropped after its first poll, while it waits for the peer to close the
+    /// connection.
+    Cancelled,
+}
+
+/// A C-FIND that aborts the association, and checks that the operation has ended.
+struct Aborting {
+    when: AbortWhen,
+}
+
+impl Service for Aborting {
+    fn sop_classes(&self) -> Vec<SopClass> {
+        Idle::default().sop_classes()
+    }
+
+    fn operations(&self) -> &[CommandField] {
+        &[CommandField::C_FIND_RQ]
+    }
+
+    async fn perform(&self, operation: &mut Operation<'_>) {
+        let Command::CFindRq(request) = operation.command().clone() else {
+            panic!("a C-FIND-RQ");
+        };
+        let response: Command = CFindRsp::answering(&request, Status::SUCCESS).into();
+        match self.when {
+            AbortWhen::AtOnce => assert!(operation.data().is_some()),
+            AbortWhen::AfterTheFinalResponse => {
+                operation.respond(&response, NO_DATA).await.expect("sent");
+            }
+            AbortWhen::OnTheCancel => operation.cancelled().await,
+            AbortWhen::Cancelled => {
+                let completed = tokio::select! {
+                    biased;
+                    () = operation.abort() => true,
+                    () = std::future::ready(()) => false,
+                };
+                // The peer cannot have closed the connection yet: the call was pending.
+                assert!(!completed, "the abort completed in one poll");
+                // Ended all the same: the response is not sent.
+                let responded = operation.respond(&response, NO_DATA).await;
+                assert!(
+                    matches!(
+                        responded,
+                        Err(OperationError::Association(AssociationError::Ended))
+                    ),
+                    "{responded:?}"
+                );
+            }
+        }
+        operation.abort().await;
+        // Again: nothing more happens.
+        operation.abort().await;
+        assert!(operation.data().is_none());
+        // At once, though no C-CANCEL came: the operation has ended.
+        operation.cancelled().await;
+        let responded = operation.respond(&response, NO_DATA).await;
+        assert!(
+            matches!(
+                responded,
+                Err(OperationError::Association(AssociationError::Ended))
+            ),
+            "{responded:?}"
+        );
+        let echo: Command =
+            CEchoRq::new(operation.next_message_id(), uid(uids::VERIFICATION)).into();
+        let requested = operation.request(1, &echo, NO_DATA).await;
+        assert!(
+            matches!(
+                requested,
+                Err(OperationError::Association(AssociationError::Ended))
+            ),
+            "{requested:?}"
+        );
+    }
+}
+
+/// An [`Scp`] whose server tells how each association ended, as the `Debug` of its
+/// [`EndReason`].
+struct Watched {
+    scp: Scp,
+    ended: tokio::sync::mpsc::UnboundedSender<String>,
+}
+
+impl Handler for Watched {
+    async fn answer(&self, connection: &Connection, request: &AssociationRequest) -> Answer {
+        self.scp.answer(connection, request).await
+    }
+
+    async fn serve<S>(
+        &self,
+        connection: &Connection,
+        association: &mut Association<S>,
+        shutdown: &Shutdown,
+    ) where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+    {
+        self.scp.serve(connection, association, shutdown).await;
+    }
+
+    fn event(&self, event: &ServerEvent) {
+        if let ServerEvent::Ended { reason, .. } = event {
+            let _ = self.ended.send(format!("{reason:?}"));
+        }
+    }
+}
+
+/// Has an SCP with [`Aborting`] serve one C-FIND, the peer sending `before_the_cancel` and a
+/// C-CANCEL after it: what the peer receives, the commands first, and how the server says the
+/// association ended.
+async fn aborted_by_the_service(
+    when: AbortWhen,
+    before_the_cancel: bool,
+) -> (Vec<Command>, String) {
+    let (sender, mut ended) = tokio::sync::mpsc::unbounded_channel();
+    let scp = Scp::new(identity()).with_service(Aborting { when });
+    let server = Running::start(Watched { scp, ended: sender }).await;
+    let mut association = server.connect(request(&[uids::VERIFICATION, FIND])).await;
+    let find_context = context_for(&association, FIND);
+    let verification_context = context_for(&association, uids::VERIFICATION);
+    let id = association.next_message_id();
+    let find = set(CFindRq::new(id, uid(FIND), Priority::Medium));
+    soon(association.send_command_set(find_context, &find, Some(IDENTIFIER)))
+        .await
+        .expect("sent");
+    if before_the_cancel {
+        // Beyond the window of one operation: its refusal is held while the operation runs.
+        let echo = set(CEchoRq::new(
+            association.next_message_id(),
+            uid(uids::VERIFICATION),
+        ));
+        soon(association.send_command_set(verification_context, &echo, NO_DATA))
+            .await
+            .expect("sent");
+        soon(association.send_command_set(find_context, &set(CCancelRq::new(id)), NO_DATA))
+            .await
+            .expect("sent");
+    }
+    let mut commands = Vec::new();
+    loop {
+        match soon(association.receive()).await {
+            Ok(Received::Message(Message { command, .. })) => {
+                commands.push(command.expect("a well-formed message"));
+            }
+            Ok(Received::Aborted(abort)) => {
+                // PS3.8 §7.3: the A-ABORT of the service-user.
+                assert_eq!(abort, Abort::ServiceUser);
+                break;
+            }
+            other => panic!("an A-ABORT, not {other:?}"),
+        }
+    }
+    drop(association);
+    let reason = soon(ended.recv()).await.expect("an ended event");
+    server.stop().await;
+    (commands, reason)
+}
+
+#[tokio::test]
+async fn a_service_aborts_the_association() {
+    // Covers: REQ-SVC-0006
+    let (commands, reason) = aborted_by_the_service(AbortWhen::AtOnce, false).await;
+    // No response: no Processing failure for the request the service did not answer.
+    assert!(commands.is_empty(), "{commands:?}");
+    assert_eq!(reason, "Aborted");
+}
+
+#[tokio::test]
+async fn a_service_aborts_the_association_after_the_final_response() {
+    // Covers: REQ-SVC-0006
+    let (commands, reason) = aborted_by_the_service(AbortWhen::AfterTheFinalResponse, false).await;
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    assert_eq!(status_of(&commands[0]), Status::SUCCESS);
+    assert_eq!(reason, "Aborted");
+}
+
+#[tokio::test]
+async fn the_refusals_held_are_dropped_when_a_service_aborts() {
+    // Covers: REQ-SVC-0006
+    let (commands, reason) = aborted_by_the_service(AbortWhen::OnTheCancel, true).await;
+    // Neither the C-ECHO's refusal, 0110H, nor a response to the C-FIND: only the A-ABORT.
+    assert!(commands.is_empty(), "{commands:?}");
+    assert_eq!(reason, "Aborted");
+}
+
+#[tokio::test]
+async fn a_cancelled_abort_aborts_the_association_all_the_same() {
+    // Covers: REQ-SVC-0006
+    let (commands, reason) = aborted_by_the_service(AbortWhen::Cancelled, false).await;
+    // The server gives the A-ABORT its grace to go out once the SCP has returned.
+    assert!(commands.is_empty(), "{commands:?}");
+    assert_eq!(reason, "Aborted");
 }

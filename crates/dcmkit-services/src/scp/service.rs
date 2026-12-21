@@ -125,7 +125,9 @@ pub trait Service: Send + Sync + 'static {
     /// It sends the responses with [`Operation::respond`]. If it returns without a final one,
     /// the request is answered with Processing failure, 0110H (PS3.7 §C.5.21). It is given the
     /// association's requests one at a time: the next request is not received until it has
-    /// returned.
+    /// returned. A service that must not go on with the association aborts it with
+    /// [`Operation::abort`]: the request then gets no further response, not even the Processing
+    /// failure, and the association is not served further.
     fn perform(&self, operation: &mut Operation<'_>) -> impl Future<Output = ()> + Send;
 
     /// The SOP Classes whose operations the service invokes on the peer as sub-operations of its

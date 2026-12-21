@@ -369,6 +369,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
   peer to send does not count against the idle timeout (`AssociationOptions::idle_timeout`). What
   it has to write, the ARTIM timer and the release stay bounded as with `receive`, and the
   exemption ends with the call (#723).
+- **services:** `scp::Operation::abort`: a service on the frame of an SCP aborts its association,
+  as the service-user (PS3.8 §7.3), at once. The refusals the operation held for requests that
+  came while it ran are dropped unsent, and an operation without its final response gets none;
+  the operation has ended, the `Scp` serves the association no longer, and the server makes no
+  release and tells `EndReason::Aborted` (#676).
 
 ### Fixed
 - **services:** a C-MOVE, C-GET or C-FIND SCP is no longer aborted by its own association's idle
