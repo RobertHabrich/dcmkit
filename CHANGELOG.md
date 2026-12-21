@@ -361,6 +361,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (`--as-stored`): `cargo run -p dcmkit-services --example query_retrieve_scp -- <dir>` (#550).
 
 ### Fixed
+- **net:** an A-ASSOCIATE-AC that repeats the SCP/SCU Role Selection item of a SOP Class with the
+  same roles is read, the repeat dropped, where it was refused with `DuplicateSopClass` and the
+  association aborted: DCMTK's `dcmqrscp` answers one item per presentation context, so a SOP
+  Class proposed on two contexts, as `dcmkit get --transfer-syntaxes` does, got two. PS3.7
+  §D.3.3.4 and §D.3.3.4.1 limit only the requestor to one item per SOP Class; §D.3.3.4.2 allows
+  "one or more" in an A-ASSOCIATE-AC. A repeat with other roles is still refused with
+  `DuplicateSopClass`, as is any repeat in an A-ASSOCIATE-RQ, and a repeated SOP Class Extended
+  Negotiation item in either (#741).
 - **services:** a C-MOVE or a C-FIND run (`MoveRun::next`, `FindRun::next`) answers a request
   from the peer, such as a C-ECHO-RQ, with Unrecognized operation, 0211H (PS3.7 §C.5.23), as
   `GetRun::next` does, and skips its data set; the call still returns `Unexpected`, and the run

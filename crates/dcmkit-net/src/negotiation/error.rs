@@ -63,6 +63,12 @@ pub enum NegotiationError {
 
     /// A second item for the same SOP Class, where each may have one (PS3.7 Annex D.3.3.4 to
     /// D.3.3.6).
+    ///
+    /// An A-ASSOCIATE-AC may repeat the SCP/SCU Role Selection item (54H) of a SOP Class with the
+    /// same roles: PS3.7 §D.3.3.4 and §D.3.3.4.1 limit only the requestor to one per SOP Class,
+    /// and §D.3.3.4.2 allows "one or more" in an A-ASSOCIATE-AC. Such a repeat is accepted and
+    /// dropped. In an A-ASSOCIATE-AC this error is then a repeat with other roles than the first,
+    /// or a second SOP Class Extended Negotiation item for the SOP Class.
     #[error("second item {item_type:#04X} for the same SOP Class at byte offset {offset}")]
     DuplicateSopClass {
         /// The type of the item.
