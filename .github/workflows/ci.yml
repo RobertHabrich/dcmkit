@@ -24,7 +24,8 @@
 #   - `corpus` reads the conformance corpus and compares our `dcmkit dump` with DCMTK's dcmdump,
 #     and our DICOM JSON with its dcm2json (#124). It also has DCMTK and pydicom read every file
 #     the corpus run writes (`--interop`, #43), and runs C-ECHO between `dcmkit echo`/`dcmkit
-#     listen` and DCMTK and pynetdicom, in both directions (`cargo xtask corpus net`, #5).
+#     listen` and DCMTK and pynetdicom, in both directions (`cargo xtask corpus net`, #5), and
+#     C-STORE, C-FIND, C-MOVE and C-GET with DCMTK and Orthanc, as SCU and SCP (#550).
 #   - Windows, macOS and ARM64 Linux run the tests in cross.yml, on the same triggers.
 #   - Toolchain comes from the pinned `rust-toolchain.toml`; `rustup show` installs it.
 #   - Actions are pinned to a full commit SHA with its release noted after it (`@<sha> # vX.Y.Z`),
@@ -117,7 +118,9 @@ jobs:
   # calibrated against, pinned by SHA-256 and cached by it.
   # DCMTK and pydicom also read every file the run writes (`--interop`, corpus/README.md).
   # `dcmkit echo` and `dcmkit listen` exchange C-ECHO with DCMTK's echoscu, storescp and dcmrecv
-  # and with pynetdicom, in the same venv as pydicom (`corpus net`, corpus/README.md, #5).
+  # and with pynetdicom, in the same venv as pydicom (`corpus net`, corpus/README.md, #5); and
+  # `dcmkit store`, `find`, `move`, `get` and `listen` and the Query/Retrieve SCP example run the
+  # storage services against DCMTK and Orthanc, both roles (#550).
   corpus:
     name: corpus
     runs-on: ubuntu-latest
@@ -195,12 +198,19 @@ jobs:
       # with `dcmdump +U8`, and its DICOM JSON with dcm2json's (corpus/README.md).
       - run: cargo xtask corpus test --parity --interop
       # C-ECHO in both directions, with a rejection and an abort, against DCMTK and pynetdicom,
-      # each side its own process under a timeout. Needs no corpus file, so it runs whatever the
-      # corpus run did. --require-peers: a peer that is missing fails it here, where a local run
-      # skips it.
+      # each side its own process under a timeout, whatever the corpus run did. Then C-STORE,
+      # C-FIND, C-MOVE and C-GET, each with dcmkit as SCU and as SCP, against DCMTK (storescu,
+      # storescp, findscu, movescu, getscu, dcmqrscp, all in the build above) and Orthanc, on
+      # corpus files fetched above; the SCP of C-FIND, C-MOVE and C-GET is dcmkit-services'
+      # example query_retrieve_scp, which the harness builds. Orthanc is the Docker image
+      # jodogne/orthanc 1.13.1, pinned by its digest (ORTHANC_IMAGE in
+      # corpus/harness/src/net/services.rs), pulled by the harness and run as a container per
+      # case on the host's network. The C-ECHO cases run first, one after the other; the services'
+      # cases then run several at once. --require-peers: a peer or a corpus file that is missing
+      # fails it here, where a local run skips it.
       # Its own timeout, well over its usual seconds: a hang fails this step, not the job, so the
       # logs are still uploaded.
-      - name: Network interop (C-ECHO with DCMTK and pynetdicom)
+      - name: Network interop (C-ECHO, storage services with DCMTK, Orthanc and pynetdicom)
         id: net
         if: ${{ !cancelled() }}
         timeout-minutes: 10
