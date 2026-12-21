@@ -526,7 +526,7 @@ impl RetrieveHandler for Fixed {
 
 // Covers: REQ-SVC-0005
 #[tokio::test]
-async fn an_instance_stored_in_implicit_vr_comes_back_on_the_second_default_context() {
+async fn an_instance_stored_in_implicit_vr_comes_back_converted_or_on_a_context_of_its_own() {
     let explicit_one =
         Instance::from_dataset(&record(ct(), 1), TransferSyntax::ExplicitVrLittleEndian)
             .expect("an instance");
@@ -539,8 +539,9 @@ async fn an_instance_stored_in_implicit_vr_comes_back_on_the_second_default_cont
     ])));
     let archive = serve_get(Get::new(handler)).await;
 
-    // The defaults: a context in Explicit and Implicit VR Little Endian, which the SCP accepts in
-    // Explicit, and one in Implicit only.
+    // The defaults: one context for CT, in Explicit and Implicit VR Little Endian, which the SCP
+    // accepts in Explicit, and the instance stored in Implicit VR Little Endian goes on it,
+    // converted.
     let keep = Keep::new();
     let got = get_study(archive.address, &keep).await;
     assert_eq!(got.response.status, Status::SUCCESS);
@@ -549,24 +550,25 @@ async fn an_instance_stored_in_implicit_vr_comes_back_on_the_second_default_cont
     assert_eq!(kept.len(), 2);
     assert_eq!(kept[0].transfer_syntax, explicit());
     assert_eq!(kept[0].data, bytes_of(&explicit_one).await);
-    // Sent as stored, byte for byte: a context in its transfer syntax was accepted.
-    assert_eq!(kept[1].transfer_syntax, implicit());
-    assert_eq!(kept[1].data, bytes_of(&implicit_one).await);
-
-    // One context for CT, in both: the SCP accepts it in Explicit VR Little Endian, and the
-    // instance stored in Implicit VR Little Endian goes on it, converted.
-    let keep = Keep::new();
-    let mut association = connect_proposing(archive.address, &[vec![explicit(), implicit()]]).await;
-    let got = get_on(&mut association, &study_query(), &keep).await;
-    soon(association.release()).await.expect("released");
-    assert_eq!(got.response.status, Status::SUCCESS);
-    assert_eq!(got.response.sub_operations, performed(2, 0, 0));
-    let kept = keep.kept();
     assert_eq!(kept[1].transfer_syntax, explicit());
     assert_same_values(
         &decode(&kept[1].data, TransferSyntax::ExplicitVrLittleEndian),
         &record(ct(), 2),
     );
+
+    // With a context in Implicit VR Little Endian alone too, it goes on that one as stored, byte
+    // for byte.
+    let keep = Keep::new();
+    let contexts = GetContexts::new().with_storage_context(ct(), [implicit()]);
+    let mut association = connect_with(archive.address, &contexts).await;
+    let got = get_on(&mut association, &study_query(), &keep).await;
+    soon(association.release()).await.expect("released");
+    assert_eq!(got.response.status, Status::SUCCESS);
+    assert_eq!(got.response.sub_operations, performed(2, 0, 0));
+    let kept = keep.kept();
+    assert_eq!(kept[0].transfer_syntax, explicit());
+    assert_eq!(kept[1].transfer_syntax, implicit());
+    assert_eq!(kept[1].data, bytes_of(&implicit_one).await);
     archive.stop().await;
 
     // Sent as stored only: that instance has no context.

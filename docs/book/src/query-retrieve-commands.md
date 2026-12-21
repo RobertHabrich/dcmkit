@@ -136,10 +136,11 @@ calling AE title of `--naming calling-ae` is ours, `--ae-title`, and the called 
 
 By default it proposes the 63 common Storage SOP Classes of
 `GetContexts::DEFAULT_STORAGE_SOP_CLASSES`, each in a context in Explicit VR Little Endian and
-Implicit VR Little Endian and in one in Implicit VR Little Endian only. An instance of another
-SOP Class, or one the peer cannot send in a transfer syntax accepted for its SOP Class, such as
-one it has compressed and does not decompress, fails at the peer, and counts as a failed
-sub-operation. `--sop-classes` names the SOP Classes to propose, UIDs or registry keywords, and
+Implicit VR Little Endian, of which the peer accepts one. An instance of another SOP Class, or
+one the peer cannot send in the transfer syntax accepted for its SOP Class, such as one it has
+compressed and does not decompress, or one stored in the other Little Endian transfer syntax by
+a peer that does not convert it, fails at the peer, and counts as a failed sub-operation.
+`--sop-classes` names the SOP Classes to propose, UIDs or registry keywords, and
 `--transfer-syntaxes` proposes each of them in each of its transfer syntaxes, a context each,
 for instances the peer has in them:
 

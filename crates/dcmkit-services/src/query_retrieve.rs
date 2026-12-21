@@ -60,11 +60,11 @@
 //!
 //! As SCU, [`GetContexts`] makes the presentation contexts and Role Selections of the association
 //! request: the GET SOP Classes, and a documented list of 63 common Storage SOP Classes by
-//! default, each with a context in Explicit and Implicit VR Little Endian and one in Implicit VR
-//! Little Endian only, for the instances stored that way, which go on it as stored, where an SCP
-//! sends instances as stored or not at all (the SCP here converts them between the two Little
-//! Endian transfer syntaxes otherwise): the 128 contexts of an association. The caller replaces the list or adds contexts, one for a
-//! compressed transfer syntax for example.
+//! default, each in a context with Explicit and Implicit VR Little Endian: 65 of the 128 contexts
+//! of an association. The SCP accepts one of the two for each; the SCP here converts an instance
+//! stored in the other, where an SCP that sends instances as stored or not at all needs a context
+//! in its transfer syntax. The caller replaces the list or adds contexts, one in Implicit VR
+//! Little Endian alone, or for a compressed transfer syntax, for example.
 //! [`get`] sends a query, and gives a [`GetRun`], whose [`next`](GetRun::next) gives each C-STORE
 //! request that comes to a [`StoreHandler`](crate::storage::StoreHandler), the same trait as the
 //! Storage SCP's, [`Directory`](crate::storage::Directory) included, answers it with the handler's
