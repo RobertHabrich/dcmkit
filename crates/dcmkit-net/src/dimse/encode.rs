@@ -12,7 +12,56 @@ use crate::negotiation::{AeTitle, Name};
 
 /// The command set of `command`.
 pub(super) fn command_set(command: &Command) -> Result<CommandSet, CommandEncodeError> {
-    let mut writer = Writer::new(command.command_field());
+    if let Command::Other(set) = command
+        && !set.command_field().is_typed()
+    {
+        return Ok(set.clone());
+    }
+    let mut bytes = Vec::with_capacity(CAPACITY);
+    let head = write(command, &mut bytes)?;
+    Ok(CommandSet::from_parts(
+        bytes,
+        head.command_field,
+        head.has_data_set,
+    ))
+}
+
+/// What a command set says of its message besides its bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Head {
+    /// The Command Field (0000,0100).
+    pub(crate) command_field: CommandField,
+    /// Whether a data set follows: the Command Data Set Type (0000,0800) is not 0101H.
+    pub(crate) has_data_set: bool,
+}
+
+/// Appends the command set of `command` to `out`, as [`command_set`] would give it, without a
+/// [`CommandSet`] in between: for a sender that encodes every message into the same buffer.
+///
+/// On an error, `out` is left as it was.
+pub(crate) fn write(command: &Command, out: &mut Vec<u8>) -> Result<Head, CommandEncodeError> {
+    let start = out.len();
+    let written = write_elements(command, out);
+    if written.is_err() {
+        out.truncate(start);
+    }
+    written
+}
+
+fn write_elements(command: &Command, out: &mut Vec<u8>) -> Result<Head, CommandEncodeError> {
+    if let Command::Other(set) = command {
+        if set.command_field().is_typed() {
+            return Err(CommandEncodeError::NotOther {
+                command: set.command_field(),
+            });
+        }
+        out.extend_from_slice(set.as_bytes());
+        return Ok(Head {
+            command_field: set.command_field(),
+            has_data_set: set.has_data_set(),
+        });
+    }
+    let mut writer = Writer::new(command.command_field(), out)?;
     match command {
         Command::CEchoRq(rq) => {
             writer.request(&rq.sop_class, rq.message_id)?;
@@ -90,48 +139,65 @@ pub(super) fn command_set(command: &Command) -> Result<CommandSet, CommandEncode
             )?;
             writer.data_set_type(false)?;
         }
-        Command::Other(set) if set.command_field().is_typed() => {
-            return Err(CommandEncodeError::NotOther {
-                command: set.command_field(),
-            });
-        }
-        Command::Other(set) => return Ok(set.clone()),
+        // Written above.
+        Command::Other(_) => {}
     }
     writer.finish()
 }
 
-/// Writes the elements of a command set. They have to be given in the order of their tags.
-pub(super) struct Writer {
-    /// The elements after the Command Group Length.
-    elements: Vec<u8>,
+/// The room a command set is given at first, in bytes: enough for every command of DIMSE-C,
+/// whose UIDs and titles have at most 64 and 16 characters (PS3.5 Table 6.2-1), so that
+/// encoding one allocates once. Only a long list of Offending Elements or a long Error Comment
+/// takes more.
+const CAPACITY: usize = 256;
+
+/// The bytes of the Command Group Length element: tag, Value Length, and a value of 4 bytes.
+const GROUP_LENGTH_LEN: usize = 12;
+
+/// Writes the elements of a command set to the end of a buffer. They have to be given in the
+/// order of their tags.
+///
+/// The Command Group Length goes first, with its value written once the length of the rest is
+/// known (PS3.7 §6.3.1).
+pub(super) struct Writer<'a> {
+    /// The buffer, which the command set is appended to.
+    out: &'a mut Vec<u8>,
+    /// Where the command set starts in `out`.
+    start: usize,
     command_field: CommandField,
     has_data_set: bool,
 }
 
-impl Writer {
-    pub(super) const fn new(command_field: CommandField) -> Self {
-        Self {
-            elements: Vec::new(),
+impl<'a> Writer<'a> {
+    /// Starts a command set at the end of `out`, with its Command Group Length, whose value
+    /// [`finish`](Self::finish) writes.
+    pub(super) fn new(
+        command_field: CommandField,
+        out: &'a mut Vec<u8>,
+    ) -> Result<Self, CommandEncodeError> {
+        let start = out.len();
+        put(tags::COMMAND_GROUP_LENGTH, &[0; 4], out)?;
+        Ok(Self {
+            out,
+            start,
             command_field,
             has_data_set: false,
-        }
+        })
     }
 
-    /// The command set, with its Command Group Length.
-    pub(super) fn finish(self) -> Result<CommandSet, CommandEncodeError> {
-        let length = group_length(self.elements.len() as u64)?;
-        let mut bytes = Vec::new();
-        put(
-            tags::COMMAND_GROUP_LENGTH,
-            &length.to_le_bytes(),
-            &mut bytes,
-        )?;
-        bytes.extend_from_slice(&self.elements);
-        Ok(CommandSet::from_parts(
-            bytes,
-            self.command_field,
-            self.has_data_set,
-        ))
+    /// Writes the Command Group Length, the length of the elements after it: the command set is
+    /// complete.
+    pub(super) fn finish(self) -> Result<Head, CommandEncodeError> {
+        let elements = self.out.len().saturating_sub(self.start + GROUP_LENGTH_LEN);
+        let length = group_length(elements as u64)?;
+        let value_at = self.start + GROUP_LENGTH_LEN - 4;
+        if let Some(value) = self.out.get_mut(value_at..self.start + GROUP_LENGTH_LEN) {
+            value.copy_from_slice(&length.to_le_bytes());
+        }
+        Ok(Head {
+            command_field: self.command_field,
+            has_data_set: self.has_data_set,
+        })
     }
 
     /// What every request starts with, but a C-CANCEL.
@@ -253,7 +319,7 @@ impl Writer {
     }
 
     fn put(&mut self, tag: Tag, value: &[u8]) -> Result<(), CommandEncodeError> {
-        put(tag, value, &mut self.elements)
+        put(tag, value, self.out)
     }
 }
 
@@ -285,7 +351,14 @@ fn group_length(length: u64) -> Result<u32, CommandEncodeError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandEncodeError, group_length};
+    use dcmkit_core::Uid;
+    use dcmkit_dictionary::uids;
+
+    use super::{CAPACITY, CommandEncodeError, group_length, write};
+    use crate::dimse::{
+        CEchoRq, CFindRq, CFindRsp, CStoreRq, Command, CommandSet, Priority, Status,
+    };
+    use crate::negotiation::AeTitle;
 
     // Covers: REQ-NET-0004
     // Tested here because a message this long takes 4 GiB.
@@ -295,5 +368,69 @@ mod tests {
         let length = 0x1_0000_0000;
         let error = CommandEncodeError::TooLong { length };
         assert_eq!(group_length(length), Err(error));
+    }
+
+    fn uid(text: &str) -> Uid {
+        Uid::new(text).unwrap()
+    }
+
+    /// A UID of 64 characters, the most PS3.5 §9.1 allows.
+    fn longest_uid() -> Uid {
+        uid(&format!("1.2.{}", "3".repeat(60)))
+    }
+
+    // Covers: REQ-NET-0004
+    #[test]
+    fn writing_appends_what_the_command_set_has() {
+        let echo: Command = CEchoRq::new(7, uid(uids::VERIFICATION)).into();
+        let find = CFindRq::new(8, uid("1.2.3"), Priority::High);
+        let pending: Command = CFindRsp::answering(&find, Status::from_code(0xFF00)).into();
+        // Encoded by a peer: sent as it is.
+        let other = CommandSet::decode(
+            b"\x00\x00\x00\x00\x04\x00\x00\x00\x14\x00\x00\x00\
+              \x00\x00\x00\x01\x02\x00\x00\x00\x10\x01\
+              \x00\x00\x00\x08\x02\x00\x00\x00\x01\x01",
+        )
+        .unwrap();
+        for command in [echo, pending, Command::Other(other)] {
+            let set = command.to_set().unwrap();
+            let mut out = b"before".to_vec();
+            let head = write(&command, &mut out).unwrap();
+            assert_eq!(out.get(..6), Some(&b"before"[..]));
+            assert_eq!(out.get(6..), Some(set.as_bytes()));
+            assert_eq!(head.command_field, set.command_field());
+            assert_eq!(head.has_data_set, set.has_data_set());
+        }
+    }
+
+    // Covers: REQ-NET-0004
+    #[test]
+    fn a_command_that_cannot_be_sent_writes_nothing() {
+        let find = CFindRq::new(8, uid("1.2.3"), Priority::High);
+        let mut pending = CFindRsp::answering(&find, Status::from_code(0xFF00));
+        pending.has_identifier = false;
+        let mut out = b"before".to_vec();
+        let error = write(&pending.into(), &mut out).unwrap_err();
+        assert!(matches!(
+            error,
+            CommandEncodeError::MissingIdentifier { .. }
+        ));
+        assert_eq!(out, b"before");
+    }
+
+    #[test]
+    fn the_longest_command_of_dimse_c_takes_one_allocation() {
+        // A C-STORE-RQ of a C-MOVE, with every UID and title as long as it can be.
+        let mut store = CStoreRq::new(1, longest_uid(), longest_uid(), Priority::Medium);
+        store.move_originator_ae_title = Some(AeTitle::new("ABCDEFGHIJKLMNOP").unwrap());
+        store.move_originator_message_id = Some(2);
+        let bytes = Command::from(store).to_set().unwrap().into_bytes();
+        // Its first room was enough: it has not grown.
+        assert!(bytes.len() <= CAPACITY, "{} bytes", bytes.len());
+        assert!(
+            bytes.capacity() <= CAPACITY,
+            "room for {} bytes",
+            bytes.capacity()
+        );
     }
 }

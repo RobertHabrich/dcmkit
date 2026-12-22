@@ -12,13 +12,14 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use dcmkit_core::Uid;
-use dcmkit_dictionary::{tags, uids};
+use dcmkit_dictionary::{entries, tags, uids};
 use dcmkit_net::association::{
     AssociateError, Association, AssociationError, AssociationOptions, Incoming, Message,
     ProtocolError, Received, Timer,
 };
 use dcmkit_net::dimse::{
-    CEchoRq, CEchoRsp, CStoreRq, CStoreRsp, Command, CommandSet, FieldError, Priority, Status,
+    CEchoRq, CEchoRsp, CFindRq, CFindRsp, CStoreRq, CStoreRsp, Command, CommandEncodeError,
+    CommandSet, FieldError, Priority, Status, StatusDetail,
 };
 use dcmkit_net::negotiation::{
     Acceptor, AgreementError, Answer, AssociationAccept, AssociationRequest,
@@ -29,7 +30,7 @@ use dcmkit_net::pdu::{
     PduError, PduLimits, PduType, PresentationRejectReason, RawItem, RawPdv, RejectResult,
     RejectSource, UserRejectReason,
 };
-use dcmkit_net::pdv::{FragmentError, Fragmenter};
+use dcmkit_net::pdv::{FragmentError, Fragmenter, Part, Reassembler};
 use dcmkit_parser::Implementation;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
 use tokio::time::Instant;
@@ -1234,6 +1235,68 @@ async fn no_maximum_length_is_refused() {
         requested,
         Err(AssociateError::Aborted(Abort::ServiceUser))
     ));
+}
+
+/// The command set of the next message `raw` receives in context 1, put together from its PDUs.
+async fn next_command_set(raw: &mut Raw) -> CommandSet {
+    let mut reassembler = Reassembler::new([1]);
+    loop {
+        let bytes = raw.next().await.expect("a PDU");
+        let Pdu::PData(pdu) = decoded(&bytes) else {
+            panic!("a P-DATA-TF PDU");
+        };
+        for part in reassembler.receive(&pdu).unwrap() {
+            if let Part::Command { set, .. } = part {
+                return set;
+            }
+        }
+    }
+}
+
+// Covers: REQ-NET-0004
+// The buffer `send` encodes command sets into, and keeps: a command that cannot be sent leaves
+// nothing in it, one too long to be kept is sent whole, and the next is sent as it is.
+#[tokio::test]
+async fn the_command_buffer_of_send_holds_nothing_stale() {
+    let (mut raw, mut scu) = raw_acceptor().await;
+    // Pending, without the Identifier that belongs to it (PS3.7 §9.1.2.1.6).
+    let find = CFindRq::new(1, uid(uids::VERIFICATION), Priority::Medium);
+    let mut pending = CFindRsp::answering(&find, Status::from_code(0xFF00));
+    pending.has_identifier = false;
+    let refused = scu.send(1, &pending.into(), NO_DATA).await;
+    assert!(
+        matches!(
+            refused,
+            Err(AssociationError::Command(
+                CommandEncodeError::MissingIdentifier { .. }
+            ))
+        ),
+        "{refused:?}"
+    );
+
+    // Offending Elements beyond 4 KiB of command set.
+    let store = CStoreRq::new(
+        2,
+        uid(uids::CT_IMAGE_STORAGE),
+        uid("1.2.3.4"),
+        Priority::Medium,
+    );
+    let mut failure = CStoreRsp::answering(&store, Status::PROCESSING_FAILURE);
+    failure.detail = StatusDetail::new()
+        .with_offending_elements(entries().iter().take(1100).map(|entry| entry.tag));
+    let failure = Command::from(failure);
+    let long = failure.to_set().unwrap();
+    assert!(long.as_bytes().len() > 4 * 1024);
+    // Two short ones after it: the second is encoded into the buffer the first has left.
+    let (first, second) = (echo(3), echo(4));
+    for command in [&failure, &first, &second] {
+        scu.send(1, command, NO_DATA).await.unwrap();
+    }
+
+    // The first message the peer receives is the long one: nothing of the refused one went out.
+    assert_eq!(next_command_set(&mut raw).await, long);
+    assert_eq!(next_command_set(&mut raw).await, first.to_set().unwrap());
+    assert_eq!(next_command_set(&mut raw).await, second.to_set().unwrap());
 }
 
 // Covers: REQ-NET-0006
