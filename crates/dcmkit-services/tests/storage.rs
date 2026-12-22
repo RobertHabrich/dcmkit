@@ -18,14 +18,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dcmkit_core::{Tag, Uid};
+use dcmkit_core::{Tag, Uid, UidError};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{EncodeOptions, TransferSyntax, inflate};
 use dcmkit_net::association::{AssociateError, Association, AssociationOptions, Message, Received};
 use dcmkit_net::dimse::{
     CEchoRq, CEchoRsp, CStoreRsp, Command, CommandField, Priority, Status, StatusClass,
 };
-use dcmkit_net::negotiation::{Answer, AssociationRequest};
+use dcmkit_net::negotiation::{Answer, AssociationRequest, Name};
 use dcmkit_net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
 use dcmkit_object::Dataset;
 use dcmkit_parser::{Implementation, ReadOptions, encode_dataset, read_file_header_from};
@@ -73,14 +73,15 @@ struct Stored {
     /// The ID of the association it came on.
     association: u64,
     sop_class: Uid,
-    sop_instance: Uid,
+    /// As received: a UID, or a malformed one sent as it is stored.
+    sop_instance: Name,
     /// The transfer syntax of its context.
     transfer_syntax: Uid,
     data: Vec<u8>,
 }
 
 /// A Storage SCP that keeps what it receives, and answers each C-STORE with the status
-/// `status` gives for its SOP Instance UID.
+/// `status` gives for its SOP Instance UID, Success for a malformed one.
 #[derive(Clone)]
 struct Capture {
     sop_classes: Vec<SopClass>,
@@ -134,15 +135,18 @@ impl Service for Capture {
         if let Some(mut reader) = operation.data() {
             reader.read_to_end(&mut data).await.expect("the data set");
         }
-        let sop_instance = request.sop_instance.uid().expect("a UID");
+        let status = request
+            .sop_instance
+            .uid()
+            .map_or(Status::SUCCESS, |uid| (self.status)(uid));
         self.stored.lock().expect("not poisoned").push(Stored {
             association: operation.connection().id,
             sop_class: request.sop_class.uid().expect("a UID"),
-            sop_instance,
+            sop_instance: request.sop_instance.clone(),
             transfer_syntax: operation.context().transfer_syntax,
             data,
         });
-        let response = CStoreRsp::answering(&request, (self.status)(sop_instance));
+        let response = CStoreRsp::answering(&request, status);
         let _ = operation.respond(&response.into(), None::<&[u8]>).await;
     }
 }
@@ -243,6 +247,16 @@ fn non_conformant_file(
     sop_instance: Uid,
     transfer_syntax: Uid,
 ) -> (Vec<u8>, usize) {
+    non_conformant_file_of(&padded(sop_class), &padded(sop_instance), transfer_syntax)
+}
+
+/// [`non_conformant_file`], with these values of Media Storage SOP Class UID (0002,0002) and
+/// Media Storage SOP Instance UID (0002,0003), as they are stored.
+fn non_conformant_file_of(
+    sop_class: &[u8],
+    sop_instance: &[u8],
+    transfer_syntax: Uid,
+) -> (Vec<u8>, usize) {
     let mut meta = Vec::new();
     // OB has a 4-byte length, after two reserved bytes (PS3.5 §7.1.2).
     let version = tags::FILE_META_INFORMATION_VERSION;
@@ -252,12 +266,12 @@ fn non_conformant_file(
     meta.extend(element(
         tags::MEDIA_STORAGE_SOP_CLASS_UID,
         *b"UI",
-        &padded(sop_class),
+        sop_class,
     ));
     meta.extend(element(
         tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
         *b"UI",
-        &padded(sop_instance),
+        sop_instance,
     ));
     meta.extend(element(
         tags::TRANSFER_SYNTAX_UID,
@@ -298,7 +312,7 @@ async fn a_non_conformant_file_arrives_byte_identical() {
 
     let instance = Instance::open(&file.0).await.expect("an instance");
     assert_eq!(instance.sop_class(), sop_class);
-    assert_eq!(instance.sop_instance(), made_up(1));
+    assert_eq!(*instance.sop_instance(), Name::Valid(made_up(1)));
     assert_eq!(instance.transfer_syntax(), private);
     assert_eq!(instance.path(), Some(file.0.as_path()));
 
@@ -315,9 +329,146 @@ async fn a_non_conformant_file_arrives_byte_identical() {
         panic!("one instance stored")
     };
     assert_eq!(stored.sop_class, sop_class);
-    assert_eq!(stored.sop_instance, made_up(1));
+    assert_eq!(stored.sop_instance, Name::Valid(made_up(1)));
     assert_eq!(stored.transfer_syntax, private);
     assert_eq!(stored.data, bytes[start..], "byte for byte");
+}
+
+// Covers: REQ-SVC-0007, REQ-NET-0004
+// The owner's decision on #652: sent as it is stored, and reported.
+#[tokio::test]
+async fn a_malformed_sop_instance_uid_that_is_ui_text_is_sent_as_stored_and_reported() {
+    let sop_class = uid(uids::CT_IMAGE_STORAGE);
+    let explicit = uid(uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    // An empty component, of odd length, stored padded with a NUL; a leading zero, of even
+    // length, stored as it is.
+    let empty_component = b"1.2.826.0.1.3680043.9.9999.540..1".to_vec();
+    let leading_zero = b"1.2.826.0.1.3680043.9.9999.540.012".to_vec();
+    assert_eq!(empty_component.len() % 2, 1);
+    assert_eq!(leading_zero.len() % 2, 0);
+    let mut files = Vec::new();
+    let mut instances = Vec::new();
+    for (stored, value) in [
+        (&empty_component, [&empty_component[..], b"\0"].concat()),
+        (&leading_zero, leading_zero.clone()),
+    ] {
+        let (bytes, start) = non_conformant_file_of(&padded(sop_class), &value, explicit);
+        let file = TempFile::with("malformed-uid.dcm", &bytes);
+        let instance = Instance::open(&file.0).await.expect("an instance");
+        // Without its padding, as a UID would be.
+        assert_eq!(*instance.sop_instance(), Name::Invalid(stored.clone()));
+        instances.push(instance);
+        files.push((file, bytes, start));
+    }
+    // One the SCP accepts no context for: not sent, so not reported.
+    let implicit = uid(uids::IMPLICIT_VR_LITTLE_ENDIAN);
+    let (bytes, _) = non_conformant_file_of(&padded(sop_class), &leading_zero, implicit);
+    let refused_file = TempFile::with("malformed-uid-implicit.dcm", &bytes);
+    let refused = Instance::open(&refused_file.0).await.expect("an instance");
+    assert!(refused.malformed_sop_instance().is_some());
+    let mut instances_sent = instances.clone();
+    instances_sent.push(refused);
+    assert_eq!(
+        instances[0].malformed_sop_instance(),
+        Some(UidError::EmptyComponent { offset: 31 })
+    );
+    assert_eq!(
+        instances[1].malformed_sop_instance(),
+        Some(UidError::LeadingZero { offset: 31 })
+    );
+
+    let capture = Capture::new([(sop_class, explicit)]);
+    let server = Running::capturing(&capture).await;
+    let outcomes = run(&scu(), server.address, instances_sent).await;
+    server.stop().await;
+
+    assert_eq!(outcomes.len(), 3);
+    for outcome in &outcomes {
+        if let Some(instance) = instances.get(outcome.index) {
+            assert!(outcome.is_stored(), "{outcome:?}");
+            assert_eq!(
+                outcome.malformed_sop_instance,
+                instance.malformed_sop_instance()
+            );
+        } else {
+            assert!(
+                matches!(
+                    outcome.result,
+                    Err(NotSent::Store(StoreError::NotAccepted { .. }))
+                ),
+                "{outcome:?}"
+            );
+            assert_eq!(outcome.transfer_syntax, None);
+            assert_eq!(outcome.malformed_sop_instance, None);
+        }
+    }
+    let stored = capture.stored();
+    assert_eq!(stored.len(), 2);
+    // Our own SCP receives it as stored, without the NUL that pads it to an even length (PS3.5
+    // §9.1).
+    assert_eq!(
+        stored[0].sop_instance,
+        Name::Invalid(empty_component.clone())
+    );
+    assert_eq!(stored[1].sop_instance, Name::Invalid(leading_zero));
+    for (stored, (_, bytes, start)) in stored.iter().zip(&files) {
+        assert_eq!(stored.data, bytes[*start..], "byte for byte");
+    }
+
+    // A well-formed UID is reported as nothing.
+    let well_formed = encoded(uids::CT_IMAGE_STORAGE, 1, uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    assert_eq!(well_formed.malformed_sop_instance(), None);
+}
+
+// Covers: REQ-SVC-0007
+#[tokio::test]
+async fn a_malformed_uid_that_is_no_ui_text_or_a_malformed_sop_class_is_refused() {
+    let sop_class = padded(uid(uids::CT_IMAGE_STORAGE));
+    let explicit = uid(uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    let too_long = format!("1..{}", "2".repeat(62));
+    for (class, instance, tag, what) in [
+        // Another character than a digit or a period.
+        (
+            &sop_class[..],
+            &b"1.2.3a\0"[..],
+            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+            UidError::InvalidCharacter {
+                byte: b'a',
+                offset: 5,
+            },
+        ),
+        // Longer than 64 characters (PS3.5 Table 6.2-1).
+        (
+            &sop_class[..],
+            too_long.as_bytes(),
+            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+            UidError::TooLong { len: 65 },
+        ),
+        // A malformed SOP Class, which has to match an abstract syntax.
+        (
+            &b"1.2.840.10008..1\0"[..],
+            &b"1.2.3\0"[..],
+            tags::MEDIA_STORAGE_SOP_CLASS_UID,
+            UidError::EmptyComponent { offset: 14 },
+        ),
+    ] {
+        let (bytes, _) = non_conformant_file_of(class, instance, explicit);
+        let file = TempFile::with("refused-uid.dcm", &bytes);
+        let error = Instance::open(&file.0).await.expect_err("refused");
+        assert!(
+            matches!(error, InstanceError::InvalidUid { tag: found, source, .. }
+                if found == tag && source == what),
+            "{error:?}"
+        );
+    }
+    // Empty, but for its padding: no UID at all.
+    let (bytes, _) = non_conformant_file_of(&sop_class, b"\0\0", explicit);
+    let file = TempFile::with("empty-uid.dcm", &bytes);
+    let error = Instance::open(&file.0).await.expect_err("refused");
+    assert!(
+        matches!(error, InstanceError::MissingUid { tag } if tag == tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
+        "{error:?}"
+    );
 }
 
 /// The conformance corpus cache, if there is one.
@@ -349,7 +500,7 @@ const NON_CONFORMANT: [(&str, &str); 3] = [
 ];
 
 /// A corpus file whose Media Storage SOP Instance UID (0002,0003) has an empty component,
-/// `1.2.826.0.1.3680043.2.1143..20060209004943657.84`, which no command can carry.
+/// `1.2.826.0.1.3680043.2.1143..20060209004943657.84`: sent as it is stored, and reported.
 const MALFORMED_UID: (&str, &str) = (
     "gdcm/ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm",
     "90a03cb556b00f9c589ece185696c190d7b9f5c0e0e553674af3f2c4de83614e",
@@ -363,7 +514,7 @@ async fn non_conformant_corpus_files_arrive_byte_identical() {
         return;
     };
     let mut files = Vec::new();
-    for (id, sha256) in NON_CONFORMANT {
+    for (id, sha256) in NON_CONFORMANT.into_iter().chain([MALFORMED_UID]) {
         let path = dir.join(sha256);
         if !path.is_file() {
             eprintln!("{id} is not in the corpus cache");
@@ -388,22 +539,16 @@ async fn non_conformant_corpus_files_arrive_byte_identical() {
     assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
     let stored = capture.stored();
     assert_eq!(stored.len(), files.len());
-    for (stored, (id, bytes, instance)) in stored.iter().zip(&files) {
+    for ((stored, (id, bytes, instance)), outcome) in stored.iter().zip(&files).zip(&outcomes) {
         let start =
             bytes.len() - usize::try_from(instance.data_len().expect("known")).expect("fits");
         assert_eq!(stored.data, bytes[start..], "{id} byte for byte");
         assert_eq!(stored.transfer_syntax, instance.transfer_syntax(), "{id}");
-    }
-
-    // Reported, not sent with its UID changed.
-    let (id, sha256) = MALFORMED_UID;
-    let path = dir.join(sha256);
-    if path.is_file() {
-        let error = Instance::open(&path).await.expect_err(id);
-        assert!(
-            matches!(error, InstanceError::InvalidUid { tag, .. } if tag == tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
-            "{error:?}"
-        );
+        assert_eq!(&stored.sop_instance, instance.sop_instance(), "{id}");
+        // Reported, and sent with its UID unchanged.
+        let malformed = (*id == MALFORMED_UID.0).then_some(UidError::EmptyComponent { offset: 27 });
+        assert_eq!(instance.malformed_sop_instance(), malformed, "{id}");
+        assert_eq!(outcome.malformed_sop_instance, malformed, "{id}");
     }
 }
 
@@ -505,7 +650,7 @@ async fn a_refused_context_is_reported_and_nothing_is_converted_or_sent() {
     let stored = capture.stored();
     assert_eq!(stored.len(), 2, "the CT in Explicit VR, twice");
     for stored in &stored {
-        assert_eq!(stored.sop_instance, made_up(3));
+        assert_eq!(stored.sop_instance, Name::Valid(made_up(3)));
         assert_eq!(stored.transfer_syntax, uids::EXPLICIT_VR_LITTLE_ENDIAN);
         assert_eq!(stored.data, [7; 16], "as it was given");
     }
@@ -851,7 +996,7 @@ async fn a_data_set_built_in_memory_is_sent_as_encoded() {
         Instance::from_dataset(&dataset, explicit).expect("an instance"),
         Instance::from_dataset(&dataset, deflated).expect("an instance"),
     ];
-    assert_eq!(instances[0].sop_instance(), made_up(9));
+    assert_eq!(*instances[0].sop_instance(), Name::Valid(made_up(9)));
     assert_eq!(instances[0].path(), None);
     let outcomes = run(&scu(), server.address, instances).await;
     server.stop().await;

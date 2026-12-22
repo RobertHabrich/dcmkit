@@ -561,6 +561,11 @@ fn entry_text(entry: &Entry<'_>) -> String {
     }
 }
 
+/// The SOP Instance UID of `instance` as text: a malformed one too is digits and periods.
+fn sop_instance_text(instance: &Instance) -> String {
+    String::from_utf8_lossy(instance.sop_instance().as_bytes()).into_owned()
+}
+
 /// An entry as a JSON object, on one line, without its newline.
 fn entry_json(entry: &Entry<'_>) -> String {
     let mut object = Object::new();
@@ -570,7 +575,7 @@ fn entry_json(entry: &Entry<'_>) -> String {
     if let Some(instance) = entry.instance {
         object
             .string("sop_class", instance.sop_class().as_str())
-            .string("sop_instance", instance.sop_instance().as_str())
+            .string("sop_instance", &sop_instance_text(instance))
             .string("transfer_syntax", instance.transfer_syntax().as_str());
     }
     object.string("result", entry.result.token());
@@ -1074,12 +1079,8 @@ mod tests {
         // Covers: REQ-TOOL-0006
         let instance = instance();
         let path = std::path::Path::new("ct.dcm");
-        let request = CStoreRq::new(
-            1,
-            instance.sop_class(),
-            instance.sop_instance(),
-            Priority::Medium,
-        );
+        let sop_instance = instance.sop_instance().uid().expect("a UID");
+        let request = CStoreRq::new(1, instance.sop_class(), sop_instance, Priority::Medium);
         for (code, result, kind) in [
             (0x0000, FileResult::Stored, None),
             (0xB000, FileResult::Warning, None),

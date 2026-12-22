@@ -6,7 +6,7 @@ use std::io;
 
 use dcmkit_core::Uid;
 use dcmkit_net::association::{Association, AssociationError, Message, Received};
-use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, FieldError, Priority};
+use dcmkit_net::dimse::{CStoreRsp, Command, CommandField, FieldError, Priority};
 use dcmkit_net::negotiation::{AeTitle, AgreedContext, ProposedContext};
 use dcmkit_net::pdu::Abort;
 use dcmkit_parser::{ParseError, TranscodeError};
@@ -269,12 +269,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let message_id = association.next_message_id();
-    let mut request = CStoreRq::new(
-        message_id,
-        instance.sop_class(),
-        instance.sop_instance(),
-        priority,
-    );
+    let mut request = instance.request(message_id, priority);
     if let Some(originator) = originator {
         request.move_originator_ae_title = Some(originator.ae_title);
         request.move_originator_message_id = Some(originator.message_id);

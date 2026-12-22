@@ -10,6 +10,8 @@ use std::task::{Context, Poll, ready};
 use dcmkit_core::{Tag, Uid, UidError, Vr};
 use dcmkit_dictionary::tags;
 use dcmkit_encoding::{EncodeError, EncodeOptions, TransferSyntax, deflate};
+use dcmkit_net::dimse::{CStoreRq, Priority};
+use dcmkit_net::negotiation::Name;
 use dcmkit_object::{Dataset, Origin, trim_padding};
 use dcmkit_parser::{ParseError, ReadOptions, encode_dataset, read_file_header_from};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, ReadBuf, Take};
@@ -44,6 +46,13 @@ pub enum InstanceError {
 
     /// A UID that names what is sent is malformed (PS3.5 §9.1), so it cannot be sent in a
     /// command (PS3.7 §6.3.1).
+    ///
+    /// A SOP Instance UID is this only if it is no UI text either ([`Name::is_ui_text`]): one
+    /// that is, such as one with an empty component, is kept as it is stored or given, and sent
+    /// so ([`Instance::malformed_sop_instance`]). That is the Media Storage SOP Instance UID
+    /// (0002,0003) of a file [`open`](Instance::open)ed, and the SOP Instance given to
+    /// [`from_file`](Instance::from_file) or [`from_encoded`](Instance::from_encoded), whose tag
+    /// here is Affected SOP Instance UID (0000,1000), the field it would be sent in.
     #[error("the {tag} UID {value:?} is malformed: {source}")]
     InvalidUid {
         /// The element.
@@ -86,12 +95,17 @@ pub enum InstanceError {
 /// - [`from_dataset`](Self::from_dataset) encodes a data set built in memory, once.
 /// - [`from_encoded`](Self::from_encoded) takes a data set already encoded, with its UIDs.
 ///
+/// The SOP Instance UID of an instance is a [`Name`]: a UID, or one that is malformed but still
+/// UI text, the bytes a file is stored with or the caller gives, which are sent as they are
+/// ([`malformed_sop_instance`](Self::malformed_sop_instance)).
+///
 /// An instance is cheap to clone: a file's is a path, and an offset, an encoded data set is
 /// shared.
 #[derive(Clone)]
 pub struct Instance {
     sop_class_uid: Uid,
-    sop_instance_uid: Uid,
+    /// A UID, or a malformed name that is UI text ([`Name::is_ui_text`]).
+    sop_instance_uid: Name,
     transfer_syntax_uid: Uid,
     data: Data,
 }
@@ -132,6 +146,14 @@ impl Instance {
     /// Syntax UID (0002,0010) (PS3.10 §7.1), and its data set the rest of the file after the File
     /// Meta Information, as it is stored (REQ-SVC-0007).
     ///
+    /// A Media Storage SOP Instance UID that is malformed (PS3.5 §9.1) but still UI text, digits
+    /// and periods, 64 at most (PS3.5 Table 6.2-1), such as one with an empty component, is kept
+    /// as it is stored, without its padding, and sent so: a peer can still read it.
+    /// [`malformed_sop_instance`](Self::malformed_sop_instance) says why it is malformed, and
+    /// the [`Outcome`](super::Outcome) of a run reports it. Any other malformed UID, and a
+    /// malformed SOP Class UID, which has to match the abstract syntax of a presentation context
+    /// (PS3.7 §9.1.1.1), is [`InstanceError::InvalidUid`].
+    ///
     /// Only the header is read, with [`read_file_header_from`] on a blocking thread of the
     /// runtime (it needs one: [`spawn_blocking`](tokio::task::spawn_blocking)), as
     /// [`read_file_from`](dcmkit_parser::read_file_from) reads it: a damaged File Meta
@@ -148,8 +170,9 @@ impl Instance {
     /// there or malformed (for a bare data set, a Transfer Syntax UID the reader inferred is not
     /// there: a leading group 0002 that names none is [`InstanceError::MissingUid`] if the data
     /// set's encoding infers, and [`InstanceError::Read`] with
-    /// [`ParseError::UnrecognizedEncoding`] if it does not), and
-    /// [`InstanceError::DataSetLength`] for a data set that is empty or of odd length.
+    /// [`ParseError::UnrecognizedEncoding`] if it does not), but for a malformed SOP Instance UID
+    /// that is UI text, which is kept, and [`InstanceError::DataSetLength`] for a data set that
+    /// is empty or of odd length.
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, InstanceError> {
         let path = path.as_ref().to_path_buf();
         let (header, file_len, path) = tokio::task::spawn_blocking(move || {
@@ -178,7 +201,7 @@ impl Instance {
         }
         let meta = header.meta.elements();
         let sop_class = uid_in(meta, tags::MEDIA_STORAGE_SOP_CLASS_UID)?;
-        let sop_instance = uid_in(meta, tags::MEDIA_STORAGE_SOP_INSTANCE_UID)?;
+        let sop_instance = ui_text_in(meta, tags::MEDIA_STORAGE_SOP_INSTANCE_UID)?;
         let transfer_syntax = uid_in(meta, tags::TRANSFER_SYNTAX_UID)?;
         let len = file_len.saturating_sub(header.dataset_start);
         check_len(len)?;
@@ -212,16 +235,22 @@ impl Instance {
     /// declares no Transfer Syntax UID (0002,0010), from its end: in `transfer_syntax`, which
     /// nothing in the file contradicts then. Whether that is the encoding the data set is in is
     /// the caller's word too.
+    ///
+    /// `sop_instance` is a [`Uid`], or a [`Name`]: one that is malformed (PS3.5 §9.1) but UI text
+    /// without its padding ([`Name::is_ui_text`]), such as a database holds for a file that is
+    /// stored with it, is kept so, and sent as [`open`](Self::open) sends it. Any other malformed
+    /// one is an error of [`data`](Self::data) too, [`InstanceError::InvalidUid`], and nothing is
+    /// sent.
     #[must_use]
     pub fn from_file(
         path: impl Into<PathBuf>,
         sop_class: Uid,
-        sop_instance: Uid,
+        sop_instance: impl Into<Name>,
         transfer_syntax: Uid,
     ) -> Self {
         Self {
             sop_class_uid: sop_class,
-            sop_instance_uid: sop_instance,
+            sop_instance_uid: unpadded(sop_instance.into()),
             transfer_syntax_uid: transfer_syntax,
             data: Data::Lazy { path: path.into() },
         }
@@ -265,15 +294,22 @@ impl Instance {
     /// The instance of SOP Class `sop_class` and SOP Instance `sop_instance` whose data set is
     /// `data`, encoded in `transfer_syntax`, and sent as it is.
     ///
+    /// `sop_instance` is a [`Uid`], or a [`Name`]: one that is malformed (PS3.5 §9.1) but UI text
+    /// without its padding ([`Name::is_ui_text`]) is kept so, and sent as [`open`](Self::open)
+    /// sends it.
+    ///
     /// # Errors
     ///
+    /// [`InstanceError::InvalidUid`] for a malformed `sop_instance` that is no UI text, and
     /// [`InstanceError::DataSetLength`] if `data` is empty or of odd length.
     pub fn from_encoded(
         sop_class: Uid,
-        sop_instance: Uid,
+        sop_instance: impl Into<Name>,
         transfer_syntax: Uid,
         data: impl Into<Arc<[u8]>>,
     ) -> Result<Self, InstanceError> {
+        let sop_instance = unpadded(sop_instance.into());
+        check_ui_text(&sop_instance)?;
         let data = data.into();
         check_len(data.len() as u64)?;
         Ok(Self {
@@ -290,10 +326,44 @@ impl Instance {
         self.sop_class_uid
     }
 
-    /// The SOP Instance, the Affected SOP Instance UID (0000,1000) of the C-STORE request.
+    /// The SOP Instance, the Affected SOP Instance UID (0000,1000) of the C-STORE request: a
+    /// UID, or the malformed one a file is stored with
+    /// ([`malformed_sop_instance`](Self::malformed_sop_instance)).
     #[must_use]
-    pub const fn sop_instance(&self) -> Uid {
-        self.sop_instance_uid
+    pub const fn sop_instance(&self) -> &Name {
+        &self.sop_instance_uid
+    }
+
+    /// Why the SOP Instance UID is malformed (PS3.5 §9.1), if it is: one that is UI text, which is
+    /// sent as it is all the same; or, for an instance [`from_file`](Self::from_file), one that is
+    /// not, which is not sent. `None` for a UID.
+    #[must_use]
+    pub fn malformed_sop_instance(&self) -> Option<UidError> {
+        match &self.sop_instance_uid {
+            Name::Valid(_) => None,
+            Name::Invalid(bytes) => Some(match std::str::from_utf8(bytes) {
+                Ok(text) => Uid::new(text).err()?,
+                // UI text is ASCII.
+                Err(error) => UidError::InvalidCharacter {
+                    byte: bytes.get(error.valid_up_to()).copied().unwrap_or_default(),
+                    offset: error.valid_up_to(),
+                },
+            }),
+        }
+    }
+
+    /// The C-STORE request of the instance, with these fields: its Affected SOP Instance UID
+    /// sent as it is, if it is malformed, as the instance holds only UI text.
+    pub(crate) fn request(&self, message_id: u16, priority: Priority) -> CStoreRq {
+        CStoreRq {
+            message_id,
+            sop_class: Name::Valid(self.sop_class_uid),
+            sop_instance: self.sop_instance_uid.clone(),
+            priority,
+            move_originator_ae_title: None,
+            move_originator_message_id: None,
+            allow_malformed_sop_instance: true,
+        }
     }
 
     /// The transfer syntax the data set is encoded in, and sent in.
@@ -335,7 +405,8 @@ impl Instance {
     /// The [`io::Error`] of opening the file, or of seeking in it. For an instance
     /// [`from_file`](Self::from_file), one of kind [`io::ErrorKind::InvalidData`] too if its
     /// header cannot be read, its data set is empty or of odd length, or its File Meta
-    /// Information declares another transfer syntax than the instance's.
+    /// Information declares another transfer syntax than the instance's, or its SOP Instance UID
+    /// is malformed and no UI text ([`InstanceError::InvalidUid`]).
     pub async fn data(&self) -> io::Result<InstanceData> {
         let inner = match &self.data {
             Data::File { path, start, len } => {
@@ -344,6 +415,8 @@ impl Instance {
                 Inner::File(file.take(*len))
             }
             Data::Lazy { path } => {
+                check_ui_text(&self.sop_instance_uid)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
                 let path = path.clone();
                 let transfer_syntax = self.transfer_syntax_uid;
                 let (file, start, len) =
@@ -434,13 +507,50 @@ fn locate(path: &Path, transfer_syntax: Uid) -> io::Result<(std::fs::File, u64, 
 
 /// The UID value of `tag` in `dataset`, without its padding.
 fn uid_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Uid, InstanceError> {
-    let missing = || InstanceError::MissingUid { tag };
-    let value = dataset
+    to_uid(tag, value_in(dataset, tag)?)
+}
+
+/// The UID value of `tag` in `dataset`, without its padding, or the value as it is stored if it
+/// is malformed but UI text (PS3.5 Table 6.2-1).
+fn ui_text_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Name, InstanceError> {
+    let value = value_in(dataset, tag)?;
+    match Name::from_bytes(value) {
+        name if name.is_ui_text() => Ok(name),
+        _ => to_uid(tag, value).map(Name::Valid),
+    }
+}
+
+/// `name` without the padding of a UI value (PS3.5 §9.1), if it is malformed: a UID, if it is
+/// one without it, even if it was given as malformed.
+fn unpadded(name: Name) -> Name {
+    match name {
+        Name::Invalid(bytes) => Name::from_bytes(trim_padding(Vr::Ui, &bytes).unwrap_or(&bytes)),
+        valid @ Name::Valid(_) => valid,
+    }
+}
+
+/// Whether `name`, a SOP Instance given by the caller, can be sent: it is a UID, or UI text.
+fn check_ui_text(name: &Name) -> Result<(), InstanceError> {
+    match name {
+        Name::Invalid(bytes) if !name.is_ui_text() => {
+            to_uid(tags::AFFECTED_SOP_INSTANCE_UID, bytes).map(drop)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The value of `tag` in `dataset`, without its padding: not empty.
+fn value_in<'a>(dataset: &'a Dataset<'_>, tag: Tag) -> Result<&'a [u8], InstanceError> {
+    dataset
         .get(tag)
         .and_then(|element| element.value_bytes())
         .and_then(|bytes| trim_padding(Vr::Ui, bytes))
         .filter(|value| !value.is_empty())
-        .ok_or_else(missing)?;
+        .ok_or(InstanceError::MissingUid { tag })
+}
+
+/// `value`, that of `tag`, as a UID.
+fn to_uid(tag: Tag, value: &[u8]) -> Result<Uid, InstanceError> {
     let invalid = |source| InstanceError::InvalidUid {
         tag,
         value: String::from_utf8_lossy(value).into_owned(),

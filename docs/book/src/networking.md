@@ -263,7 +263,11 @@ disk; `run` proposes a presentation context for each SOP Class and transfer synt
 instances, over as many associations as that takes, at most 128 contexts each (PS3.8 §9.3.2.2),
 and sends each data set as it is stored, byte for byte, never converted. `next` gives the
 `Outcome` of each instance in turn: the response, whatever its status, or why there is none, such
-as no context accepted for its SOP Class in its transfer syntax. `with_priority`,
+as no context accepted for its SOP Class in its transfer syntax. A Media Storage SOP Instance
+UID that is malformed (PS3.5 §9.1) but still digits and periods, 64 at most, is sent as it is
+stored too: `Instance::sop_instance` is then a `Name::Invalid`, and the `Outcome`'s
+`malformed_sop_instance` says why it is malformed. `Instance::from_file` and `from_encoded` take
+such a UID as a `Name`, for an application that keeps them in a database. `with_priority`,
 `with_stop_on_failure` and `with_association_options` (the timeouts) are the options `storescu`
 has too. An application with an association of its own sends on it with `storage::store`, and
 `storage::propose` gives the contexts to propose. [Storing from the command

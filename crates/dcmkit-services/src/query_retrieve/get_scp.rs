@@ -8,7 +8,7 @@ use dcmkit_core::Uid;
 use dcmkit_dictionary::uids;
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_net::association::AssociationError;
-use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, Priority};
+use dcmkit_net::dimse::{CStoreRsp, Command, CommandField, Priority};
 use dcmkit_parser::{ReadOptions, WriteOptions, read_file_with, transcode_dataset};
 use tokio::io::AsyncReadExt;
 
@@ -387,6 +387,7 @@ impl<H: RetrieveHandler> Service for Get<H> {
                 store(operation, &instance, priority, self.conversion).await;
             let outcome = Outcome {
                 index,
+                malformed_sop_instance: transfer_syntax.and(instance.malformed_sop_instance()),
                 instance,
                 result,
                 transfer_syntax,
@@ -458,13 +459,7 @@ async fn store(
         },
     };
     let message_id = operation.next_message_id();
-    let request = CStoreRq::new(
-        message_id,
-        instance.sop_class(),
-        instance.sop_instance(),
-        priority,
-    )
-    .into();
+    let request = instance.request(message_id, priority).into();
     let sent = match body {
         Body::Stored(data) => {
             operation

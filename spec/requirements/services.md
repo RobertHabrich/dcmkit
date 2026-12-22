@@ -39,8 +39,8 @@
 ## REQ-SVC-0007 — Sending stored data sets unchanged
 - status: implemented
 - milestone: 0.5
-- reference: PS3.4 Annex B; PS3.7 §9.1.1; PS3.8 §9.3.2.2
-- statement: The Storage SCU shall send a data set read from a file as its encoded bytes, without decoding and re-encoding, when the file's transfer syntax is accepted for a presentation context of its SOP Class, taking the Affected SOP Class and Instance UIDs from the File Meta Information, and including content that is not conformant; when no suitable presentation context was accepted it shall report that instead of converting silently.
+- reference: PS3.4 Annex B; PS3.7 §9.1.1; PS3.8 §9.3.2.2; PS3.5 §9.1, Table 6.2-1
+- statement: The Storage SCU shall send a data set read from a file as its encoded bytes, without decoding and re-encoding, when the file's transfer syntax is accepted for a presentation context of its SOP Class, taking the Affected SOP Class and Instance UIDs from the File Meta Information, and including content that is not conformant; a Media Storage SOP Instance UID that is malformed (PS3.5 §9.1) but still UI text, 1 to 64 digits and periods (PS3.5 Table 6.2-1), shall be sent as it is stored and reported with the instance's outcome, while any other malformed UID, and a malformed SOP Class UID, shall be refused before anything is sent; when no suitable presentation context was accepted it shall report that instead of converting silently.
 
 ## REQ-SVC-0008 — Transcoding while sending, as the caller opts in
 - status: draft

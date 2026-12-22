@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use dcmkit_core::Uid;
+use dcmkit_core::{Uid, UidError};
 use dcmkit_net::association::{AssociateError, Association, AssociationOptions};
 use dcmkit_net::dimse::{CStoreRsp, Priority};
 use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ProposedContext};
@@ -168,6 +168,12 @@ pub struct Outcome {
     /// context was accepted for it, its data set could not be opened or converted, or it was
     /// never reached ([`NotSent::Associate`], [`NotSent::AssociationLost`], [`NotSent::Stopped`]).
     pub transfer_syntax: Option<Uid>,
+    /// Why the Affected SOP Instance UID (0000,1000) the C-STORE request was sent with is
+    /// malformed (PS3.5 §9.1), where it is: the instance's, a file's Media Storage SOP Instance
+    /// UID (0002,0003) kept as it is stored, being UI text a peer can still read
+    /// ([`Instance::malformed_sop_instance`], REQ-SVC-0007). `None` for a UID, and where no
+    /// request was sent, as for [`transfer_syntax`](Self::transfer_syntax).
+    pub malformed_sop_instance: Option<UidError>,
 }
 
 impl Outcome {
@@ -253,6 +259,7 @@ impl RunBatch {
                 instance,
                 result: Err(why()),
                 transfer_syntax: None,
+                malformed_sop_instance: None,
             })
     }
 }
@@ -345,6 +352,7 @@ impl<A: ToSocketAddrs + Clone> StoreRun<A> {
             };
             let outcome = Outcome {
                 index,
+                malformed_sop_instance: transfer_syntax.and(instance.malformed_sop_instance()),
                 instance,
                 result: result.map_err(NotSent::Store),
                 transfer_syntax,

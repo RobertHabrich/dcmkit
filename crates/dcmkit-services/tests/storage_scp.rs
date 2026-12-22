@@ -27,7 +27,7 @@ use dcmkit_net::association::{Association, AssociationOptions, Incoming, Message
 use dcmkit_net::dimse::{
     CStoreRq, Command, CommandSet, Detail, ErrorComment, Priority, Status, StatusDetail,
 };
-use dcmkit_net::negotiation::{Answer, AssociationRequest, ProposedContext};
+use dcmkit_net::negotiation::{Answer, AssociationRequest, Name, ProposedContext};
 use dcmkit_net::server::{Connection, Handler, Server, ServerOptions, Shutdown, ShutdownTrigger};
 use dcmkit_object::{DataElement, Dataset};
 use dcmkit_parser::{Implementation, ReadOptions, read_file_header_from};
@@ -1340,6 +1340,52 @@ async fn a_custom_handler_writes_a_part10_file_with_the_file_header() {
         file.meta.transfer_syntax_uid(),
         Some(uids::EXPLICIT_VR_LITTLE_ENDIAN)
     );
+}
+
+// Covers: REQ-SVC-0006, REQ-SVC-0007
+// A malformed SOP Instance UID that is UI text, sent as it is stored, goes into the File Meta
+// Information as it was given, padded to an even length (PS3.5 §9.1).
+#[tokio::test]
+async fn the_file_header_of_a_malformed_sop_instance_uid_has_it_padded() {
+    struct Header(Arc<Mutex<Vec<Vec<u8>>>>);
+
+    impl StoreHandler for Header {
+        async fn store(&self, received: &mut storage::Received<'_>) -> StoreResponse {
+            let Ok(header) = received.file_header() else {
+                return Status::PROCESSING_FAILURE.into();
+            };
+            self.0.lock().expect("not poisoned").push(header);
+            Status::SUCCESS.into()
+        }
+    }
+
+    let malformed = b"1.2.826.0.1.3680043.9.9999.546..1".to_vec();
+    assert_eq!(malformed.len() % 2, 1);
+    let instance = Instance::from_encoded(
+        uid(uids::CT_IMAGE_STORAGE),
+        Name::Invalid(malformed.clone()),
+        uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+        vec![0; 8],
+    )
+    .expect("an instance");
+    let headers = Arc::default();
+    let outcomes = send_to(Header(Arc::clone(&headers)), vec![instance]).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    let headers = headers.lock().expect("not poisoned").clone();
+    let [header] = &headers[..] else {
+        panic!("one header")
+    };
+    let read =
+        read_file_header_from(&mut io::Cursor::new(header), ReadOptions::new()).expect("a header");
+    let value = read
+        .meta
+        .elements()
+        .get(tags::MEDIA_STORAGE_SOP_INSTANCE_UID)
+        .and_then(|element| element.value_bytes())
+        .expect("a value");
+    let mut padded = malformed;
+    padded.push(0);
+    assert_eq!(value, padded.as_slice());
 }
 
 /// A data set that gives `bytes`, then nothing more, for ever: a transfer that stalls there.
