@@ -152,6 +152,8 @@ Verification SCP alone.
 | `--naming calling-ae` | `<calling AE title>/<SOP Instance UID>.dcm` |
 | `--naming called-ae` | `<called AE title>/<SOP Instance UID>.dcm` |
 | `--naming calling-ae-sop-class` | `<calling AE title>/<SOP Class UID>/<SOP Instance UID>.dcm` |
+| `--naming study` | `<Study Instance UID>/<SOP Instance UID>.dcm`, as storescp's `--sort-on-study-uid` |
+| `--naming patient` | `<Patient's Name, escaped>/<SOP Instance UID>.dcm`, as storescp's `--sort-on-patientname` |
 
 An AE title is the peer's word, so it is escaped to a directory name: letters, digits, `_` and
 `-` stay, every other character (a space, a dot, a `/`, a `:`) becomes `%` and its two
@@ -162,6 +164,18 @@ directory, except on a case-insensitive file system, where titles that differ on
 refused (Invalid SOP Instance, 0117H) and nothing is written. With a layout other than `flat`, the
 text `listening` line says `named by <layout>`; the JSON `listening` event always has `naming`
 with `--output-dir`.
+
+`study` and `patient` name the directory from the data set. The start of each data set is read,
+up to the attribute and at most 1 MiB, and the file is written byte for byte all the same. The
+Study Instance UID (0020,000D) must be a well-formed UID. The Patient's Name (0010,0010) is
+escaped as a whole, its `^` and `=` included: trailing spaces are cut, letters and digits of any
+script, `_` and `-` stay, every other character becomes `%` and the hexadecimal digits of each
+of its UTF-8 bytes, so `Doe^John` is `Doe%5EJohn` and two names never share a directory on a case-sensitive file system (trailing spaces
+and NULs are padding, not part of the name; names
+Windows reserves for a device, such as `CON`, get their first character escaped as well). An
+instance whose attribute is absent, blank or no safe name (too long, or no UID), or whose
+attribute is not within the first 1 MiB of the data set, goes to the directory `unsorted`; a
+patient named `unsorted` is `%75nsorted`, so no name collides with it.
 
 These four options need `--output-dir`. A presentation context of a SOP Class or in transfer
 syntaxes not accepted is rejected in the association (PS3.8 §9.3.3.2), so the peer cannot send
