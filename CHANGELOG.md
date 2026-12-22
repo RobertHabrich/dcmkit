@@ -33,8 +33,21 @@ Each release names the edition of the DICOM standard its tables are generated fr
   gateway or proxy share an address: raise the limit for them with
   `with_max_associations_per_peer`, or set 0 for none. `dcmkit listen` has the same default
   (#632).
+- **net:** `dimse::CStoreRq` has a new public field, `allow_malformed_sop_instance` (below):
+  code that builds a `CStoreRq` with a struct literal adds it, `false` to send as before, or uses
+  `CStoreRq::new` (#652).
+- **net:** decoding a DIMSE command takes the NUL that pads an odd-length UID (PS3.5 §9.1) off a
+  malformed one that is UI text without it (`negotiation::Name::is_ui_text`), as off a UID: a
+  C-STORE-RQ's Affected SOP Instance UID `1.2..34` sent padded as `1.2..34\0` decodes as
+  `Name::Invalid("1.2..34")`, where it kept the NUL before. What is no UI text without it is still
+  kept with it, as received (#652).
 
 ### Added
+- **net:** `dimse::CStoreRq::allow_malformed_sop_instance` lets a C-STORE-RQ carry an Affected
+  SOP Instance UID (0000,1000) that is a `Name::Invalid` but still UI text
+  (`negotiation::Name::is_ui_text`: 1 to 64 digits and periods, PS3.5 Table 6.2-1), sent as it
+  is and padded with a NUL to an even length. Without it, and for every other field and command,
+  the encoder still refuses a malformed UID with `CommandEncodeError::InvalidName` (#652).
 - **cli:** `dcmkit listen` and `dcmkit get` take `--naming study`
   (`<Study Instance UID>/<SOP Instance UID>.dcm`) and `--naming patient`
   (`<Patient's Name>/<SOP Instance UID>.dcm`, the name escaped as a whole, Unicode letters and

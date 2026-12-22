@@ -33,6 +33,7 @@ pub(super) fn command(set: &CommandSet) -> Result<Command, FieldError> {
             move_originator_ae_title: fields
                 .optional_ae_title(tags::MOVE_ORIGINATOR_APPLICATION_ENTITY_TITLE)?,
             move_originator_message_id: fields.optional_number(tags::MOVE_ORIGINATOR_MESSAGE_ID)?,
+            allow_malformed_sop_instance: false,
         }),
         CommandField::C_STORE_RSP => Command::CStoreRsp(CStoreRsp {
             message_id_being_responded_to: fields.responds_to()?,
@@ -196,13 +197,15 @@ impl Fields<'_> {
 }
 
 /// The name in the value of a UI element, where one NUL pads a UID of odd length (PS3.5 §9.1).
-/// What is no UID without it is kept with it, as received.
+/// A malformed name that is UI text without it ([`Name::is_ui_text`]) is kept without it too, as
+/// it was sent; what is not even that is kept with it, as received.
 fn name(value: &[u8]) -> Name {
     let unpadded = match value.split_last() {
         Some((0, rest)) if rest.len() % 2 != 0 => rest,
         _ => value,
     };
     match Name::from_bytes(unpadded) {
+        name if name.is_ui_text() => name,
         Name::Valid(uid) => Name::Valid(uid),
         Name::Invalid(_) => Name::Invalid(value.to_vec()),
     }

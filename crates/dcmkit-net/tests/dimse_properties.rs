@@ -286,6 +286,27 @@ proptest! {
         prop_assert_eq!(decode(&bytes), Ok(command));
     }
 
+    // Covers: REQ-NET-0004, REQ-SVC-0007
+    // A malformed SOP Instance UID that is UI text, sent where the request allows it, comes back
+    // as it was given: the NUL that pads it is taken off, as a UID's is (PS3.5 §9.1).
+    #[test]
+    fn a_malformed_sop_instance_that_is_ui_text_comes_back(
+        id in any::<u16>(),
+        sop_class in uid(),
+        text in "[0-9.]{1,64}",
+    ) {
+        let sop_instance = Name::from_bytes(text.as_bytes());
+        prop_assume!(sop_instance.uid().is_none());
+        let mut request = CStoreRq::new(id, sop_class, sop_class, Priority::Medium);
+        request.sop_instance = sop_instance.clone();
+        request.allow_malformed_sop_instance = true;
+        let bytes = encode(&request.into()).unwrap();
+        let Ok(Command::CStoreRq(received)) = decode(&bytes) else {
+            return Err(TestCaseError::fail("not a C-STORE-RQ"));
+        };
+        prop_assert_eq!(received.sop_instance, sop_instance);
+    }
+
     // Covers: REQ-NET-0004
     // What is written has the structure PS3.7 §6.3.1 demands, and both steps agree about it.
     #[test]

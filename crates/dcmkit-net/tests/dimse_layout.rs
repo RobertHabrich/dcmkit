@@ -697,12 +697,15 @@ fn malformed_uids_are_kept_as_received() {
     };
     let invalid = |value: &[u8]| Name::Invalid(value.to_vec());
     assert_eq!(instance(b"1.2.3\0"), Name::Valid(uid("1.2.3")));
+    // Malformed but UI text: its padding is taken off as a UID's is.
+    for (value, unpadded) in [(&b"1.023\0"[..], &b"1.023"[..]), (b"1..2", b"1..2")] {
+        assert_eq!(instance(value), invalid(unpadded), "{value:?}");
+    }
     for value in [
         &b""[..],
         b"1.02",
-        // The padding stays with what is no UID.
+        // The padding stays with what is no UI text.
         b"1.2.03.4\0\0",
-        b"1.023\0",
         // A UID of even length is not padded, and spaces are no padding.
         b"1.22\0\0",
         b"1.2.3 ",
@@ -998,6 +1001,81 @@ fn what_cannot_be_sent() {
     assert_eq!(
         error.to_string(),
         "command of 4294967296 bytes, at most 4294967295 can be sent"
+    );
+}
+
+// Covers: REQ-NET-0004, REQ-SVC-0007
+// The Affected SOP Instance UID of a stored file may be malformed, yet UI text (PS3.5 §9.1, PS3.5
+// Table 6.2-1): sent as it is where the request allows it, and only there.
+#[test]
+fn a_c_store_rq_may_allow_a_malformed_sop_instance_that_is_ui_text() {
+    let request = CStoreRq::new(1, uid(SOP_CLASS), uid(SOP_INSTANCE), Priority::Medium);
+    let refusal = CommandEncodeError::InvalidName {
+        tag: tags::AFFECTED_SOP_INSTANCE_UID,
+    };
+    let with = |bytes: &[u8], allow: bool| {
+        let mut request = request.clone();
+        request.sop_instance = Name::Invalid(bytes.to_vec());
+        request.allow_malformed_sop_instance = allow;
+        request
+    };
+    let longest = format!("1..{}", "2".repeat(61)).into_bytes();
+    assert_eq!(longest.len(), 64);
+    for (bytes, padded) in [
+        // An empty component, of odd length: padded with a NUL, as a UID is.
+        (&b"1.2..34"[..], &b"1.2..34\0"[..]),
+        // A leading zero, of even length: as it is.
+        (b"1.02.3", b"1.02.3"),
+        (b".", b".\0"),
+        (&longest, &longest),
+    ] {
+        // Refused unless allowed.
+        assert_eq!(
+            encode(&with(bytes, false).into()),
+            Err(refusal),
+            "{bytes:?}"
+        );
+        let set = encode(&with(bytes, true).into()).expect("sent");
+        // The element: tag, Value Length, value (PS3.5 §7.1.3).
+        let length = u8::try_from(padded.len()).expect("short");
+        let mut element = vec![0x00, 0x00, 0x00, 0x10, length, 0, 0, 0];
+        element.extend_from_slice(padded);
+        assert!(
+            set.windows(element.len()).any(|window| window == element),
+            "{bytes:?}"
+        );
+        // The peer reads it back as it was given, without the NUL that pads it (PS3.5 §9.1).
+        let Ok(Command::CStoreRq(received)) = decode(set.as_slice()) else {
+            panic!("a C-STORE-RQ");
+        };
+        assert_eq!(received.sop_instance, Name::Invalid(bytes.to_vec()));
+        assert!(!received.allow_malformed_sop_instance);
+    }
+    // A UID is sent as ever.
+    let mut allowed = request.clone();
+    allowed.allow_malformed_sop_instance = true;
+    assert_eq!(encode(&allowed.into()), encode(&request.clone().into()));
+
+    // What is no UI text stays refused: another character, padding, empty, too long.
+    let longer = format!("1..{}", "2".repeat(62)).into_bytes();
+    for bytes in [
+        &b"1.2.a"[..],
+        b"1.2.3\0",
+        b"1.2 ",
+        b"",
+        b"caf\xC3\xA9",
+        &longer,
+    ] {
+        assert_eq!(encode(&with(bytes, true).into()), Err(refusal), "{bytes:?}");
+    }
+
+    // The leniency is the SOP Instance's only: never a malformed SOP Class.
+    let mut class = with(b"1.2..34", true);
+    class.sop_class = Name::Invalid(b"1.2..3".to_vec());
+    let tag = tags::AFFECTED_SOP_CLASS_UID;
+    assert_eq!(
+        encode(&class.into()),
+        Err(CommandEncodeError::InvalidName { tag })
     );
 }
 

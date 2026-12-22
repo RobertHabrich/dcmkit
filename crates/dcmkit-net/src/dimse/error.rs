@@ -187,7 +187,10 @@ pub enum FieldError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum CommandEncodeError {
-    /// A [`Name::Invalid`](crate::negotiation::Name::Invalid).
+    /// A [`Name::Invalid`](crate::negotiation::Name::Invalid): never sent, but as the Affected
+    /// SOP Instance UID of a C-STORE-RQ that allows it
+    /// ([`CStoreRq::allow_malformed_sop_instance`](super::CStoreRq::allow_malformed_sop_instance)),
+    /// if it is UI text.
     #[error("malformed UID in {}", Field(*.tag))]
     InvalidName {
         /// The tag of the field.

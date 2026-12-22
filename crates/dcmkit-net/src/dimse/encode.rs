@@ -76,7 +76,11 @@ fn write_elements(command: &Command, out: &mut Vec<u8>) -> Result<Head, CommandE
             writer.request(&rq.sop_class, rq.message_id)?;
             writer.priority(rq.priority)?;
             writer.data_set_type(true)?;
-            writer.name(tags::AFFECTED_SOP_INSTANCE_UID, &rq.sop_instance)?;
+            if rq.allow_malformed_sop_instance {
+                writer.ui_text(tags::AFFECTED_SOP_INSTANCE_UID, &rq.sop_instance)?;
+            } else {
+                writer.name(tags::AFFECTED_SOP_INSTANCE_UID, &rq.sop_instance)?;
+            }
             if let Some(title) = &rq.move_originator_ae_title {
                 writer.ae_title(tags::MOVE_ORIGINATOR_APPLICATION_ENTITY_TITLE, title)?;
             }
@@ -311,6 +315,16 @@ impl<'a> Writer<'a> {
         match name {
             Name::Valid(uid) => self.put(tag, uid.as_bytes()),
             Name::Invalid(_) => Err(CommandEncodeError::InvalidName { tag }),
+        }
+    }
+
+    /// Writes a name that may be malformed, as long as it is UI text: what a peer can still read
+    /// as a UI value (PS3.5 Table 6.2-1).
+    fn ui_text(&mut self, tag: Tag, name: &Name) -> Result<(), CommandEncodeError> {
+        if name.is_ui_text() {
+            self.put(tag, name.as_bytes())
+        } else {
+            Err(CommandEncodeError::InvalidName { tag })
         }
     }
 
