@@ -238,6 +238,8 @@ to any user of the library: no application-specific hook or API.
   2000 and JPEG XL come from pure-Rust crates; no C, and every codec builds for WASM.
 - Compressed transcoding and `dcmkit conv` to and from compressed syntaxes (`REQ-CODEC-0011`,
   `REQ-TOOL-0003`).
+- Transcoding while sending, as the caller opts in: the Storage SCU and
+  `dcmkit store --transfer-syntaxes` (`REQ-SVC-0008`, `REQ-TOOL-0012`).
 - `dcmkit encapsulate`: a JPEG image into a DICOM file without re-encoding (`REQ-CODEC-0013`,
   `REQ-TOOL-0010`).
 - Rendering a frame for display (Modality LUT, VOI LUT or window, palette, YBR) and
