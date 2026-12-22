@@ -59,6 +59,15 @@ pub(crate) trait Channel: Send {
         set: &'a CommandSet,
         data: Option<&'a mut (dyn AsyncRead + Send + Unpin)>,
     ) -> Boxed<'a, Result<(), AssociationError>>;
+    /// [`send`](Self::send) with a command, encoded by the association into a buffer it keeps:
+    /// [`Association::send`], whose one error before anything is sent is
+    /// [`AssociationError::Command`].
+    fn send_command<'a>(
+        &'a mut self,
+        context_id: u8,
+        command: &'a Command,
+        data: Option<&'a mut (dyn AsyncRead + Send + Unpin)>,
+    ) -> Boxed<'a, Result<(), AssociationError>>;
     fn receive(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>>;
     /// [`receive`](Self::receive) while an operation is performed, which does not count as
     /// idle: [`Association::receive_while_busy`].
@@ -103,6 +112,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel for Association<S> {
         data: Option<&'a mut (dyn AsyncRead + Send + Unpin)>,
     ) -> Boxed<'a, Result<(), AssociationError>> {
         Box::pin(self.send_command_set(context_id, set, data))
+    }
+
+    fn send_command<'a>(
+        &'a mut self,
+        context_id: u8,
+        command: &'a Command,
+        data: Option<&'a mut (dyn AsyncRead + Send + Unpin)>,
+    ) -> Boxed<'a, Result<(), AssociationError>> {
+        Box::pin(Self::send(self, context_id, command, data))
     }
 
     fn receive(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>> {
@@ -413,21 +431,42 @@ impl<'a> Operation<'a> {
         if self.finished {
             return Err(OperationError::Finished);
         }
-        let set = response.to_set().map_err(OperationError::Command)?;
-        if set.command_field() != response_field(self.set.command_field())
-            || set.message_id_being_responded_to() != Some(self.message_id())
+        // Read from the response itself, which the association encodes into a buffer of its
+        // own: a response allocates no command set.
+        let (responds_to, pending) = if let Some(fields) = response_fields(response) {
+            fields
+        } else {
+            let set = response.to_set().map_err(OperationError::Command)?;
+            (set.message_id_being_responded_to(), is_pending(&set))
+        };
+        let command = response.command_field();
+        if command != response_field(self.set.command_field())
+            || responds_to != Some(self.message_id())
         {
-            return Err(OperationError::NotTheResponse {
-                command: set.command_field(),
-            });
+            // A command that cannot be sent is refused as that first.
+            response.to_set().map_err(OperationError::Command)?;
+            return Err(OperationError::NotTheResponse { command });
+        }
+        if !self.refusals.is_empty() {
+            // Before the refusals go out: nothing is sent for a response that cannot be.
+            response.to_set().map_err(OperationError::Command)?;
         }
         self.send_refusals().await?;
         let mut data = data;
         let data = data
             .as_mut()
             .map(|data| data as &mut (dyn AsyncRead + Send + Unpin));
-        self.channel.send(self.context.id, &set, data).await?;
-        if !is_pending(&set) {
+        match self
+            .channel
+            .send_command(self.context.id, response, data)
+            .await
+        {
+            Ok(()) => {}
+            // Found before anything was sent.
+            Err(AssociationError::Command(error)) => return Err(OperationError::Command(error)),
+            Err(error) => return Err(error.into()),
+        }
+        if !pending {
             self.finished = true;
         }
         Ok(())
@@ -724,6 +763,22 @@ impl AsyncRead for RequestData<'_> {
 /// The Command Field of the response to `request`.
 const fn response_field(request: CommandField) -> CommandField {
     CommandField::from_code(request.code() | 0x8000)
+}
+
+/// The Message ID Being Responded To of `response`, and whether its status is Pending, as its
+/// command set has them, without encoding one: `None` for a request, or a command this does not
+/// know.
+fn response_fields(response: &Command) -> Option<(Option<u16>, bool)> {
+    let (responds_to, status) = match response {
+        Command::CEchoRsp(rsp) => (rsp.message_id_being_responded_to, rsp.status),
+        Command::CStoreRsp(rsp) => (rsp.message_id_being_responded_to, rsp.status),
+        Command::CFindRsp(rsp) => (rsp.message_id_being_responded_to, rsp.status),
+        Command::CGetRsp(rsp) => (rsp.message_id_being_responded_to, rsp.status),
+        Command::CMoveRsp(rsp) => (rsp.message_id_being_responded_to, rsp.status),
+        Command::Other(set) => return Some((set.message_id_being_responded_to(), is_pending(set))),
+        _ => return None,
+    };
+    Some((Some(responds_to), status.class() == StatusClass::Pending))
 }
 
 /// Whether the response `set` has the status Pending: more responses follow (PS3.7 Annex C).

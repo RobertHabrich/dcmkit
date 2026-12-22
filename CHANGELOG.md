@@ -398,6 +398,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **cli:** `dcmkit listen` logs an association its SCP aborted as `aborted by the handler`, with
   the reason `aborted` in its JSON `ended` event (#676).
 
+### Changed
+- **net, services:** a DIMSE message costs fewer allocations. `Association::send` and
+  `Operation::respond` encode the command set into a buffer the association keeps, `to_set`
+  allocates once for a command set of up to 256 bytes (any DIMSE-C command but one with a long
+  list of Offending Elements or a long Error Comment), and an association receives the fragments
+  of a P-DATA-TF PDU without lists of them. A Pending response of a C-FIND or C-GET SCP, sent and
+  received, costs 3 allocations for both sides instead of 12 to 14 (#781).
+
 ### Fixed
 - **services:** a C-MOVE, C-GET or C-FIND SCP is no longer aborted by its own association's idle
   timeout, 60 seconds by default, when a single sub-operation or the handler takes longer than
