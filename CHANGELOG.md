@@ -35,6 +35,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (#632).
 
 ### Added
+- **services:** `storage::Received::file_header` gives the File Preamble, `DICM` and File Meta
+  Information that `Directory` writes before a data set (PS3.10 §7.1), so that a
+  `StoreHandler` of the application's own writes Part-10 files as `Directory` does (#760).
 - **services:** C-GET of the Query/Retrieve Service Class, for the Patient Root and Study Root
   models, the instances coming back on the same association (PS3.4 §C.4.3). As SCU,
   `query_retrieve::get` and `get_with` (with `GetOptions`) send a query and give a `GetRun`, whose

@@ -4,14 +4,17 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use dcmkit_core::Uid;
-use dcmkit_dictionary::{transfer_syntaxes, uid_entries, uids};
+use dcmkit_core::{Uid, Vr};
+use dcmkit_dictionary::{tags, transfer_syntaxes, uid_entries, uids};
+use dcmkit_encoding::{EncodeError, EncodeOptions, TransferSyntax};
 use dcmkit_net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, Status, StatusClass};
 use dcmkit_net::dimse::{ErrorComment, StatusDetail};
 use dcmkit_net::negotiation::{
     AeTitle, AssociationAccept, AssociationRequest, ImplementationIdentity,
 };
 use dcmkit_net::server::Connection;
+use dcmkit_object::{DataElement, Dataset, DicomFile};
+use dcmkit_parser::encode_dataset;
 
 use super::{NamingInput, SafePathError};
 use crate::scp::{Operation, RequestData, Service, SopClass};
@@ -324,6 +327,134 @@ impl<'a> Received<'a> {
             request: &self.request,
             transfer_syntax: self.transfer_syntax,
         }
+    }
+
+    /// The start of a Part-10 file of this instance, which its data set, as it arrives, completes
+    /// (PS3.10 §7.1, Table 7.1-1): the File Preamble, 128 bytes of zeros, the prefix `DICM`, and
+    /// the File Meta Information, in Explicit VR Little Endian. What [`Directory`](super::Directory)
+    /// writes, for a [`StoreHandler`] that writes files of its own. The File Meta Information has:
+    ///
+    /// - File Meta Information Group Length (0002,0000) and Version (0002,0001), `00H 01H`;
+    /// - Media Storage SOP Class and Instance UID (0002,0002), (0002,0003): the request's Affected
+    ///   SOP Class and Instance UIDs, as received ([`request`](Self::request));
+    /// - Transfer Syntax UID (0002,0010): that of the presentation context
+    ///   ([`transfer_syntax`](Self::transfer_syntax));
+    /// - Implementation Class UID (0002,0012) and Version Name (0002,0013): this side's, the
+    ///   writer's, as the association announced it ([`own_implementation`](Self::own_implementation));
+    /// - Source and Sending Application Entity Title (0002,0016), (0002,0017): the peer's AE title
+    ///   ([`peer_ae_title`](Self::peer_ae_title)), the calling one where the peer requested the
+    ///   association, the called one on the SCU of a C-GET; Receiving Application Entity Title
+    ///   (0002,0018): this side's ([`own_ae_title`](Self::own_ae_title)).
+    ///
+    /// Each value is padded to an even length, a UI with 00H, an AE and an SH with 20H
+    /// (PS3.5 §6.2).
+    ///
+    /// ```
+    /// use tokio::io::AsyncReadExt;
+    ///
+    /// use dcmkit_net::dimse::Status;
+    /// use dcmkit_services::storage::{Received, StoreHandler, StoreResponse};
+    ///
+    /// /// Keeps each instance in memory, as a Part-10 file.
+    /// struct InMemory;
+    ///
+    /// impl StoreHandler for InMemory {
+    ///     async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
+    ///         let Ok(mut file) = received.file_header() else {
+    ///             return Status::PROCESSING_FAILURE.into();
+    ///         };
+    ///         if received.data().read_to_end(&mut file).await.is_err() {
+    ///             return Status::PROCESSING_FAILURE.into();
+    ///         }
+    ///         // Kept somewhere safe before it is answered with Success.
+    ///         Status::SUCCESS.into()
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The error of the encoder, where a value is too long for its element's 16-bit length field
+    /// (PS3.5 §7.1.2): an Affected SOP Instance UID of the request, as received, of 64 KiB, for
+    /// example.
+    pub fn file_header(&self) -> Result<Vec<u8>, EncodeError> {
+        let request = &self.request;
+        let own = &self.facts.own_implementation;
+        // The peer sent the instance, whichever side requested the association: on the SCU of a
+        // C-GET, it is the called AE.
+        let source = self.peer_ae_title();
+        let receiving = self.own_ae_title();
+        let mut meta = Dataset::new();
+        let elements = [
+            (
+                tags::FILE_META_INFORMATION_VERSION,
+                Vr::Ob,
+                &[0x00, 0x01][..],
+            ),
+            (
+                tags::MEDIA_STORAGE_SOP_CLASS_UID,
+                Vr::Ui,
+                request.sop_class.as_bytes(),
+            ),
+            (
+                tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+                Vr::Ui,
+                request.sop_instance.as_bytes(),
+            ),
+            (
+                tags::TRANSFER_SYNTAX_UID,
+                Vr::Ui,
+                self.transfer_syntax.as_bytes(),
+            ),
+            (
+                tags::IMPLEMENTATION_CLASS_UID,
+                Vr::Ui,
+                own.class_uid.as_bytes(),
+            ),
+            (
+                tags::SOURCE_APPLICATION_ENTITY_TITLE,
+                Vr::Ae,
+                source.as_str().as_bytes(),
+            ),
+            (
+                tags::SENDING_APPLICATION_ENTITY_TITLE,
+                Vr::Ae,
+                source.as_str().as_bytes(),
+            ),
+            (
+                tags::RECEIVING_APPLICATION_ENTITY_TITLE,
+                Vr::Ae,
+                receiving.as_str().as_bytes(),
+            ),
+        ];
+        for (tag, vr, value) in elements {
+            meta.insert(DataElement::bytes(tag, vr, value));
+        }
+        if let Some(version_name) = own.version_name.as_deref() {
+            meta.insert(DataElement::bytes(
+                tags::IMPLEMENTATION_VERSION_NAME,
+                Vr::Sh,
+                version_name,
+            ));
+        }
+        let mut group = Vec::new();
+        encode_dataset(
+            &meta,
+            TransferSyntax::ExplicitVrLittleEndian,
+            EncodeOptions::new(),
+            &mut group,
+        )?;
+        let group_length = u32::try_from(group.len()).unwrap_or(u32::MAX);
+        let mut header = vec![0; DicomFile::PREAMBLE_LEN];
+        header.extend_from_slice(b"DICM");
+        let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+        header.extend_from_slice(&tag.group.to_le_bytes());
+        header.extend_from_slice(&tag.element.to_le_bytes());
+        header.extend_from_slice(Vr::Ul.code().as_bytes());
+        header.extend_from_slice(&4_u16.to_le_bytes());
+        header.extend_from_slice(&group_length.to_le_bytes());
+        header.extend_from_slice(&group);
+        Ok(header)
     }
 }
 
