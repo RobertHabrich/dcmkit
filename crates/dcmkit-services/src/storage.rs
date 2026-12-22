@@ -33,6 +33,9 @@
 //!   whose components cannot leave the directory, nor name a device. A policy refuses with `?`:
 //!   [`NamingInput::sop_instance_uid`] gives Invalid SOP Instance, 0117H, for a malformed UID,
 //!   and a [`SafePathError`] converts into Processing failure, 0110H.
+//!   [`Directory::with_attributes`] has top-level attributes of the data set read before naming,
+//!   such as the Study Instance UID of a sort by study, bounded by a limit, and given to the
+//!   policy as [`Attributes`], whose read may be [`CutShort`].
 //! - [`Received::file_header`] is the File Preamble, `DICM` and File Meta Information that
 //!   [`Directory`] writes before the data set, for a handler that writes Part-10 files of its own.
 //!
@@ -105,6 +108,7 @@
 //! # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
 //! ```
 
+mod attributes;
 mod directory;
 mod instance;
 mod run;
@@ -114,6 +118,7 @@ mod scu;
 #[cfg(test)]
 mod tests;
 
+pub use attributes::{Attributes, CutShort};
 pub use directory::{Collision, Directory, Naming, NamingInput, Placement, SopInstanceUid, Stored};
 pub use instance::{Instance, InstanceData, InstanceError};
 pub use run::{NotSent, Outcome, StoreRun, StoreScu};

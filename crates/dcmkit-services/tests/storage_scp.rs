@@ -33,8 +33,8 @@ use dcmkit_object::{DataElement, Dataset};
 use dcmkit_parser::{Implementation, ReadOptions, read_file_header_from};
 use dcmkit_services::scp::Scp;
 use dcmkit_services::storage::{
-    self, Collision, Directory, Instance, Naming, NamingInput, Outcome, Placement, SafePath,
-    Storage, StoreHandler, StoreResponse, StoreScu, Stored,
+    self, Collision, CutShort, Directory, Instance, Naming, NamingInput, Outcome, Placement,
+    SafePath, Storage, StoreHandler, StoreResponse, StoreScu, Stored,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, DuplexStream, ReadBuf};
 use tokio::sync::oneshot;
@@ -1104,6 +1104,197 @@ async fn a_large_instance_is_written_as_it_arrives_never_held_whole() {
     assert!(data.ahead < LEN / 4);
 }
 
+// --- Naming by attributes of the data set ---
+
+/// A data set of CT Image Storage, SOP Instance `n`, of the study `study` if one is given, with
+/// `patient` as its Patient's Name, and a sequence and `filler` bytes of a private element before
+/// the Study Instance UID.
+fn study_dataset(n: usize, study: Option<&str>, patient: &str, filler: usize) -> Dataset<'static> {
+    let mut dataset = ct_dataset(n, patient);
+    let mut item = Dataset::new();
+    item.set_str(tags::PATIENT_ID, "OTHER").expect("an ID");
+    dataset
+        .set_sequence(tags::OTHER_PATIENT_I_DS_SEQUENCE, vec![item])
+        .expect("a sequence");
+    dataset.insert(DataElement::bytes(
+        Tag::new(0x0019, 0x1010),
+        Vr::Ob,
+        vec![0x5A; filler],
+    ));
+    if let Some(study) = study {
+        // As it comes, well-formed or not, padded to an even length.
+        let mut value = study.as_bytes().to_vec();
+        if value.len() % 2 == 1 {
+            value.push(0);
+        }
+        dataset.insert(DataElement::bytes(tags::STUDY_INSTANCE_UID, Vr::Ui, value));
+    }
+    dataset
+}
+
+/// The policy of storescp's `--sort-on-study-uid`: `<Study Instance UID>/<SOP Instance UID>.dcm`,
+/// and `unsorted/<SOP Instance UID>.dcm` where the Study Instance UID is missing, or malformed, or
+/// was not reached.
+fn by_study(input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+    let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    let study = input.attributes.uid(tags::STUDY_INSTANCE_UID);
+    let folder = study.as_ref().map_or("unsorted", |uid| uid.as_str());
+    Ok(SafePath::from_components([folder, &file_name])?)
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_sort_by_study_puts_each_instance_in_the_folder_of_its_study() {
+    let dir = TempDir::new();
+    let study_a = "1.2.826.0.1.3680043.9.9999.760.10";
+    let study_b = "1.2.826.0.1.3680043.9.9999.760.20";
+    let instances = vec![
+        (1, Some(study_a), TransferSyntax::ExplicitVrLittleEndian, 8),
+        (
+            2,
+            Some(study_a),
+            TransferSyntax::ImplicitVrLittleEndian,
+            100_000,
+        ),
+        (
+            3,
+            Some(study_b),
+            TransferSyntax::DeflatedExplicitVrLittleEndian,
+            300_000,
+        ),
+        (4, Some(study_b), TransferSyntax::ExplicitVrBigEndian, 8),
+        (5, None, TransferSyntax::ExplicitVrLittleEndian, 8),
+        (6, Some("1.02.3"), TransferSyntax::ExplicitVrLittleEndian, 8),
+    ]
+    .into_iter()
+    .map(|(n, study, syntax, filler)| {
+        let dataset = study_dataset(n, study, "DOE^JOHN", filler);
+        Instance::from_dataset(&dataset, syntax).expect("an instance")
+    })
+    .collect::<Vec<_>>();
+    let handler = Directory::new(dir.store())
+        .with_attributes([tags::STUDY_INSTANCE_UID])
+        .with_naming(by_study);
+    let outcomes = send_to(handler, instances.clone()).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    let folders = [study_a, study_a, study_b, study_b, "unsorted", "unsorted"];
+    let mut expected = vec!["store".to_owned()];
+    for (instance, folder) in instances.iter().zip(folders) {
+        let name = format!("store/{folder}/{}.dcm", instance.sop_instance());
+        let path = dir.base.join(&name);
+        assert_eq!(dataset_of(&path), data_of(instance).await, "{name}");
+        assert_eq!(
+            meta_value(&path, tags::TRANSFER_SYNTAX_UID).as_deref(),
+            Some(instance.transfer_syntax().as_bytes())
+        );
+        expected.push(format!("store/{folder}"));
+        expected.push(name);
+    }
+    expected.sort();
+    expected.dedup();
+    assert_eq!(dir.contents(), expected);
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_sort_by_patient_takes_a_folder_of_its_own_for_a_name_that_is_no_safe_path() {
+    let dir = TempDir::new();
+    let by_patient = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+        let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+        let patient = input
+            .attributes
+            .text(tags::PATIENT_NAME)
+            .unwrap_or_default();
+        SafePath::from_components([patient.as_ref(), &file_name])
+            .or_else(|_| SafePath::from_components(["unsorted", &file_name]))
+            .map_err(StoreResponse::from)
+    };
+    let handler = Directory::new(dir.store())
+        .with_attributes([tags::PATIENT_NAME])
+        .with_naming(by_patient);
+    let patients = ["DOE^JOHN", "../EVIL", "CON", "A/B", ""];
+    let instances: Vec<_> = patients
+        .iter()
+        .enumerate()
+        .map(|(n, patient)| ct(n, patient, TransferSyntax::ExplicitVrLittleEndian))
+        .collect();
+    let outcomes = send_to(handler, instances).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    let mut expected = vec![
+        "store".to_owned(),
+        "store/DOE^JOHN".to_owned(),
+        format!("store/DOE^JOHN/{}.dcm", made_up(0)),
+        "store/unsorted".to_owned(),
+    ];
+    expected.extend((1..patients.len()).map(|n| format!("store/unsorted/{}.dcm", made_up(n))));
+    expected.sort();
+    assert_eq!(dir.contents(), expected);
+}
+
+/// The encoded data set of `dataset`, in Explicit VR Little Endian.
+fn explicit_bytes(dataset: &Dataset<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    dcmkit_parser::encode_dataset(
+        dataset,
+        TransferSyntax::ExplicitVrLittleEndian,
+        dcmkit_encoding::EncodeOptions::new(),
+        &mut bytes,
+    )
+    .expect("encoded");
+    bytes
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_read_cut_short_by_the_limit_or_a_start_that_does_not_parse_still_stores_byte_for_byte() {
+    let dir = TempDir::new();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let policy = {
+        let seen = Arc::clone(&seen);
+        move |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+            seen.lock()
+                .expect("not poisoned")
+                .push(input.attributes.cut_short());
+            by_study(input)
+        }
+    };
+    let handler = Directory::new(dir.store())
+        .with_attributes([tags::STUDY_INSTANCE_UID])
+        .with_attribute_limit(100_000)
+        .with_naming(policy);
+    let study = "1.2.826.0.1.3680043.9.9999.760.30";
+    let within = explicit_bytes(&study_dataset(1, Some(study), "DOE^JOHN", 50_000));
+    let past = explicit_bytes(&study_dataset(2, Some(study), "DOE^JOHN", 200_000));
+    let mut garbled = within.clone();
+    // The VR of the first element, which is none.
+    garbled[4..6].copy_from_slice(b"ZZ");
+    let mut peer = InMemory::start(ct_scp(handler), 64 * 1024).await;
+    for (n, data) in [&within, &past, &garbled].into_iter().enumerate() {
+        let message_id = u16::try_from(n + 1).expect("few");
+        let set = store_request(message_id, made_up(n + 1).as_bytes());
+        assert_eq!(peer.store(&set, &data[..]).await.0, Status::SUCCESS);
+    }
+    peer.release().await;
+    assert_eq!(
+        *seen.lock().expect("not poisoned"),
+        [None, Some(CutShort::Limit), Some(CutShort::Unparsable)]
+    );
+    for (n, (folder, data)) in [
+        (study, &within),
+        ("unsorted", &past),
+        ("unsorted", &garbled),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = dir
+            .store()
+            .join(folder)
+            .join(format!("{}.dcm", made_up(n + 1)));
+        assert_eq!(&dataset_of(&path), data, "byte for byte");
+    }
+}
+
 // Covers: REQ-SVC-0006
 #[tokio::test]
 async fn a_custom_handler_writes_a_part10_file_with_the_file_header() {
@@ -1149,4 +1340,89 @@ async fn a_custom_handler_writes_a_part10_file_with_the_file_header() {
         file.meta.transfer_syntax_uid(),
         Some(uids::EXPLICIT_VR_LITTLE_ENDIAN)
     );
+}
+
+/// A data set that gives `bytes`, then nothing more, for ever: a transfer that stalls there.
+struct StallingAfter {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl AsyncRead for StallingAfter {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let end = (this.at + buf.remaining().min(4096)).min(this.bytes.len());
+        if end == this.at {
+            return Poll::Pending;
+        }
+        buf.put_slice(&this.bytes[this.at..end]);
+        this.at = end;
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// Writes with a `Directory`, and keeps the status of each answer; says when it is first called.
+struct Recording {
+    files: Directory,
+    started: Arc<tokio::sync::Notify>,
+    answers: Arc<Mutex<Vec<Status>>>,
+}
+
+impl StoreHandler for Recording {
+    async fn store(&self, received: &mut storage::Received<'_>) -> StoreResponse {
+        self.started.notify_one();
+        let response = match self.files.write(received).await {
+            Ok(_) => Status::SUCCESS.into(),
+            Err(response) => response,
+        };
+        self.answers
+            .lock()
+            .expect("not poisoned")
+            .push(response.status);
+        response
+    }
+}
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn an_association_that_ends_inside_the_start_read_for_attributes_is_a_processing_failure() {
+    let dir = TempDir::new();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let answers = Arc::new(Mutex::new(Vec::new()));
+    let handler = Recording {
+        files: Directory::new(dir.store()).with_attributes([tags::STUDY_INSTANCE_UID]),
+        started: Arc::clone(&started),
+        answers: Arc::clone(&answers),
+    };
+    let mut peer = InMemory::start(ct_scp(handler), 64 * 1024).await;
+    // A private OB of 500 000 bytes, before the Study Instance UID, of which 100 000 come.
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&0x0019_u16.to_le_bytes());
+    bytes.extend_from_slice(&0x1010_u16.to_le_bytes());
+    bytes.extend_from_slice(b"OB\0\0");
+    bytes.extend_from_slice(&500_000_u32.to_le_bytes());
+    bytes.resize(bytes.len() + 100_000, 0x5A);
+    let set = store_request(1, made_up(1).as_bytes());
+    let sending = peer
+        .association
+        .send_command_set(1, &set, Some(StallingAfter { bytes, at: 0 }));
+    tokio::select! {
+        result = sending => panic!("the data set never ends: {result:?}"),
+        () = soon(async {
+            started.notified().await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }) => {}
+    }
+    // The connection is gone, in the middle of the start of the data set.
+    drop(peer.association);
+    soon(peer.serving).await.expect("no panic");
+    assert_eq!(
+        *answers.lock().expect("not poisoned"),
+        [Status::PROCESSING_FAILURE]
+    );
+    assert!(dir.contents().is_empty(), "{:?}", dir.contents());
 }

@@ -218,7 +218,34 @@ breaks off leaves no file that looks complete. A file that exists already is rep
 `Collision::Keep`, `Placement::Kept` says the instance received was dropped and `path` is the file
 stored before it, which is why `Archive` hands on nothing then; under `Collision::Unique`,
 `Placement::Numbered(n)` says the file took the name `name-n.dcm`. The API documentation of
-`dcmkit::services::storage` has the File Meta Information it writes, and every status.
+`dcmkit::services::storage` has the File Meta Information it writes (`Received::file_header`,
+which a handler that writes Part-10 files of its own starts each file with), and every status.
+
+A policy names a file from the request and the association; storescp's layouts sorted by study
+or by patient (`--sort-on-study-uid`, `--sort-on-patientname`) need attributes of the data set
+too. `Directory::with_attributes` asks for them: the `Directory` then reads the start of each
+data set, up to the first top-level element past the last tag asked for, at most 1 MiB of it by
+default (`with_attribute_limit`), and the policy finds them in `NamingInput::attributes`; the
+bytes read go to the file as they arrived. A value that is missing, malformed, or past the limit
+is the policy's to handle, here with a folder of its own:
+
+```rust
+# // Covers: REQ-SVC-0006
+use dcmkit::dictionary::tags;
+use dcmkit::services::storage::{Directory, NamingInput, SafePath, StoreResponse};
+
+// `<Study Instance UID>/<SOP Instance UID>.dcm`, as `storescp --sort-on-study-uid`.
+let by_study = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+    let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    let study = input.attributes.uid(tags::STUDY_INSTANCE_UID);
+    let folder = study.as_ref().map_or("unsorted", |uid| uid.as_str());
+    Ok(SafePath::from_components([folder, &file_name])?)
+};
+let files = Directory::new("incoming")
+    .with_attributes([tags::STUDY_INSTANCE_UID])
+    .with_naming(by_study);
+# let _ = files;
+```
 
 A handler that keeps instances elsewhere, in a database or an object store, reads
 `Received::data` itself, as the documentation of `StoreHandler` shows, and answers Refused: Out of

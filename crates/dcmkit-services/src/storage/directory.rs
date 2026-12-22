@@ -5,21 +5,24 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dcmkit_core::Uid;
+use dcmkit_core::{Tag, Uid};
 use dcmkit_net::dimse::{CStoreRq, ErrorComment, Status};
 use dcmkit_net::negotiation::{AeTitle, ImplementationIdentity};
 use dcmkit_net::server::Connection;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-use super::{OUT_OF_RESOURCES, Received, SafePath, StoreHandler, StoreResponse};
+use super::attributes::{Prefix, read_prefix};
+use super::{Attributes, OUT_OF_RESOURCES, Received, SafePath, StoreHandler, StoreResponse};
 
 /// The facts of a received C-STORE request a [`Naming`] policy names its file from: those of
-/// [`Received`], without the data set, which is written to disk as it arrives and never parsed.
+/// [`Received`], and the [`attributes`](Self::attributes) read from the start of the data set
+/// where the [`Directory`] asked for some ([`Directory::with_attributes`]). Of the data set, no
+/// more is read: it is written to disk as it arrives.
 ///
-/// The AE titles, the peer's implementation and the request, its UIDs and other fields, come
-/// from the peer, and are untrusted: a policy makes its path with [`SafePath`], which refuses
-/// what would leave the directory. The connection, this SCP's implementation and the transfer
-/// syntax, which this SCP chose, are not the peer's to say.
+/// The AE titles, the peer's implementation, the request, its UIDs and other fields, and the
+/// attributes come from the peer, and are untrusted: a policy makes its path with [`SafePath`],
+/// which refuses what would leave the directory. The connection, this SCP's implementation and
+/// the transfer syntax, which this SCP chose, are not the peer's to say.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct NamingInput<'a> {
@@ -49,6 +52,51 @@ pub struct NamingInput<'a> {
     pub request: &'a CStoreRq,
     /// The transfer syntax of the data set.
     pub transfer_syntax: Uid,
+    /// The top-level attributes of the data set the [`Directory`] asked for
+    /// ([`Directory::with_attributes`]), as far as they were read; none where it asked for none,
+    /// and from [`Received::naming_input`].
+    ///
+    /// A sort by study, `<Study Instance UID>/<SOP Instance UID>.dcm`, as storescp's
+    /// `--sort-on-study-uid` has it, with a folder for the instances whose Study Instance UID is
+    /// missing or malformed, or was not reached:
+    ///
+    /// ```
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_services::storage::{Directory, NamingInput, SafePath, StoreResponse};
+    ///
+    /// let by_study = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+    ///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    ///     let study = input.attributes.uid(tags::STUDY_INSTANCE_UID);
+    ///     let folder = study.as_ref().map_or("unsorted", |uid| uid.as_str());
+    ///     Ok(SafePath::from_components([folder, &file_name])?)
+    /// };
+    /// let directory = Directory::new("incoming")
+    ///     .with_attributes([tags::STUDY_INSTANCE_UID])
+    ///     .with_naming(by_study);
+    /// # let _ = directory;
+    /// ```
+    ///
+    /// A UID always makes a safe component; a Patient's Name (0010,0010) need not, as `..` or
+    /// `CON` or `A/B`: [`SafePath`] refuses those, and the policy takes a folder of its own for
+    /// them, as here, or refuses the instance with `?`:
+    ///
+    /// ```
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_services::storage::{Directory, NamingInput, SafePath, StoreResponse};
+    ///
+    /// let by_patient = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+    ///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    ///     let patient = input.attributes.text(tags::PATIENT_NAME).unwrap_or_default();
+    ///     SafePath::from_components([patient.as_ref(), &file_name])
+    ///         .or_else(|_| SafePath::from_components(["unsorted", &file_name]))
+    ///         .map_err(StoreResponse::from)
+    /// };
+    /// let directory = Directory::new("incoming")
+    ///     .with_attributes([tags::PATIENT_NAME])
+    ///     .with_naming(by_patient);
+    /// # let _ = directory;
+    /// ```
+    pub attributes: &'a Attributes,
 }
 
 impl NamingInput<'_> {
@@ -198,6 +246,22 @@ impl Collision {
 /// decoded nor encoded again: a deflated one stays deflated, one that is not conformant stays as
 /// it is.
 ///
+/// # Attributes of the data set
+///
+/// By default, nothing of the data set is read before the file is named: the policy names it
+/// from the request and the association. [`with_attributes`](Self::with_attributes) asks for
+/// top-level attributes of the data set, such as the Study Instance UID (0020,000D), which the
+/// policy is then given as [`NamingInput::attributes`]: the start of the data set is read, up to
+/// the last tag asked for, or the first top-level element past it (PS3.5 §7.1, §7.5), and held,
+/// at most [`attribute_limit`](Self::attribute_limit) bytes of it parsed, then written to the file as it arrived
+/// with the rest of the data set. A deflated data set (PS3.5 Annex A.5) is inflated to be read,
+/// as many bytes inflated at most, and its file still gets the deflated bytes.
+///
+/// What cannot be read, a start that is malformed or a tag past the limit, is no failure:
+/// [`Attributes::cut_short`] says so, and the policy decides, giving the file a folder of its
+/// own or refusing the instance. The association ending before the start of the data set has
+/// arrived is the failure it is when the file is written: Processing failure, 0110H.
+///
 /// # Writing
 ///
 /// The file is written as the data set arrives, never held whole, into a temporary file beside
@@ -230,17 +294,27 @@ pub struct Directory<N = SopInstanceUid> {
     root: PathBuf,
     naming: N,
     collision: Collision,
+    /// The top-level tags to read before naming, ascending, without repeats.
+    attributes: Vec<Tag>,
+    attribute_limit: usize,
 }
 
 impl Directory {
+    /// How many bytes of a data set are read at most to find the attributes asked for, by
+    /// default ([`with_attribute_limit`](Self::with_attribute_limit)): 1 MiB.
+    pub const DEFAULT_ATTRIBUTE_LIMIT: usize = 1024 * 1024;
+
     /// The handler that writes into `root`, made when the first file is written if it does not
-    /// exist, with the naming [`SopInstanceUid`] and [`Collision::Replace`].
+    /// exist, with the naming [`SopInstanceUid`] and [`Collision::Replace`], reading no attributes
+    /// of the data set.
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
             naming: SopInstanceUid,
             collision: Collision::Replace,
+            attributes: Vec::new(),
+            attribute_limit: Self::DEFAULT_ATTRIBUTE_LIMIT,
         }
     }
 }
@@ -253,7 +327,50 @@ impl<N> Directory<N> {
             root: self.root,
             naming,
             collision: self.collision,
+            attributes: self.attributes,
+            attribute_limit: self.attribute_limit,
         }
+    }
+
+    /// This handler, reading the top-level attributes `tags` of each data set before naming its
+    /// file, in place of those it read: what the [`Naming`] policy is given as
+    /// [`NamingInput::attributes`] (see [Attributes of the data
+    /// set](Directory#attributes-of-the-data-set)). None, the default, reads nothing.
+    ///
+    /// Only top-level elements are read, not those inside a sequence; the read ends with the
+    /// highest tag of `tags`, or at the first element past it, so a low tag costs little, and the
+    /// data set's Specific Character Set (0008,0005) is read with them to decode their text. The
+    /// read relies on the ascending order of tags that PS3.5 §7.1 requires: in a data set out of
+    /// order, an attribute that comes after a higher tag is reported absent.
+    ///
+    /// ```
+    /// use dcmkit_dictionary::tags;
+    /// use dcmkit_services::storage::Directory;
+    ///
+    /// let directory = Directory::new("incoming")
+    ///     .with_attributes([tags::STUDY_INSTANCE_UID, tags::PATIENT_NAME]);
+    /// assert_eq!(directory.attributes(), [tags::PATIENT_NAME, tags::STUDY_INSTANCE_UID]);
+    /// ```
+    ///
+    /// [`NamingInput::attributes`] has a sort by study as a policy.
+    #[must_use]
+    pub fn with_attributes(mut self, tags: impl IntoIterator<Item = Tag>) -> Self {
+        self.attributes = tags.into_iter().collect();
+        self.attributes.sort_unstable();
+        self.attributes.dedup();
+        self
+    }
+
+    /// This handler, parsing at most `bytes` bytes of a data set to find the attributes asked
+    /// for, and inflating at most as many of a deflated one, in place of
+    /// [`DEFAULT_ATTRIBUTE_LIMIT`](Directory::DEFAULT_ATTRIBUTE_LIMIT). One byte more is read, to
+    /// tell a data set that ends at the limit, which is read whole, from one that runs past it.
+    /// What is read is held in memory until the file is named, for each association that sends
+    /// an instance at the time.
+    #[must_use]
+    pub const fn with_attribute_limit(mut self, bytes: usize) -> Self {
+        self.attribute_limit = bytes;
+        self
     }
 
     /// This handler, doing as `collision` says where a file exists already.
@@ -279,6 +396,18 @@ impl<N> Directory<N> {
     #[must_use]
     pub const fn collision(&self) -> Collision {
         self.collision
+    }
+
+    /// The top-level attributes read before naming, ascending; none by default.
+    #[must_use]
+    pub fn attributes(&self) -> &[Tag] {
+        &self.attributes
+    }
+
+    /// How many bytes of a data set are read at most to find the attributes.
+    #[must_use]
+    pub const fn attribute_limit(&self) -> usize {
+        self.attribute_limit
     }
 }
 
@@ -316,16 +445,34 @@ impl<N: Naming> Directory<N> {
     /// - the [`Naming`] policy's own, where it refuses to name the file;
     /// - Processing failure, 0110H, where the name has the form of a temporary file's, with an
     ///   Error Comment that says so, or where the File Meta Information cannot be encoded
-    ///   ([`Received::file_header`]), or the data set cannot be read to its end, as the
-    ///   association ended;
+    ///   ([`Received::file_header`]), or the data set cannot be read to its end, or to the end of
+    ///   the attributes asked for, as the association ended;
     /// - Refused: Out of resources, A700H, where the file cannot be written, or moved to its name,
     ///   or every name [`Collision::Unique`] tries is taken (PS3.4 Table B.2-1).
     pub async fn write(&self, received: &mut Received<'_>) -> Result<Stored, StoreResponse> {
-        let name = self.naming.name(&received.naming_input())?;
+        let prefix = if self.attributes.is_empty() {
+            Prefix {
+                bytes: Vec::new(),
+                attributes: Attributes::NONE,
+            }
+        } else {
+            let transfer_syntax = received.transfer_syntax();
+            read_prefix(
+                received.data(),
+                transfer_syntax,
+                &self.attributes,
+                self.attribute_limit,
+            )
+            .await
+            .map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?
+        };
+        let mut input = received.naming_input();
+        input.attributes = &prefix.attributes;
+        let name = self.naming.name(&input)?;
         let header = received
             .file_header()
             .map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?;
-        self.write_file(&name, &header, received.data())
+        self.write_file(&name, &header, &prefix.bytes, received.data())
             .await
             .map_err(|failure| match failure {
                 Failure::Peer => Status::PROCESSING_FAILURE.into(),
@@ -421,11 +568,13 @@ fn is_temporary_name(file_name: &str) -> bool {
 const PART_EXTENSION: &str = ".part";
 
 impl<N> Directory<N> {
-    /// Writes the file `name`: `header`, then the data set read from `data`; says where it is.
+    /// Writes the file `name`: `header`, then the data set, `start` and what follows it read
+    /// from `data`; says where it is.
     async fn write_file(
         &self,
         name: &SafePath,
         header: &[u8],
+        start: &[u8],
         data: &mut (impl AsyncRead + Unpin),
     ) -> Result<Stored, Failure> {
         if is_temporary_name(name.file_name()) {
@@ -437,6 +586,7 @@ impl<N> Directory<N> {
         let mut partial = Partial::create(&directory, name.file_name()).await?;
         let file = partial.file.as_mut().ok_or(Failure::Disk)?;
         file.write_all(header).await?;
+        file.write_all(start).await?;
         let mut buf = vec![0; COPY_BUFFER];
         loop {
             let read = data.read(&mut buf).await.map_err(|_| Failure::Peer)?;
@@ -601,6 +751,7 @@ mod tests {
     use dcmkit_parser::Implementation;
 
     use super::{Naming, NamingInput, SafePath, SopInstanceUid, is_temporary_name, numbered};
+    use crate::storage::attributes::NO_ATTRIBUTES;
 
     fn uid(text: &str) -> Uid {
         Uid::new(text).expect("a UID")
@@ -622,6 +773,7 @@ mod tests {
             own_implementation: implementation,
             request,
             transfer_syntax: uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            attributes: &NO_ATTRIBUTES,
         }
     }
 

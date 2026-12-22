@@ -35,6 +35,18 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (#632).
 
 ### Added
+- **services:** the Storage SCP's `storage::Directory` names files by attributes of the data
+  set, as storescp's layouts sorted by study or patient do. `Directory::with_attributes` asks for
+  top-level tags, such as the Study Instance UID (0020,000D): the start of each data set is read,
+  up to the first top-level element past the last tag asked for, sequences before it skipped, and
+  given to the `Naming` policy as the new field `NamingInput::attributes`, a
+  `storage::Attributes` (`get`, `text` decoded by the Specific Character Set, `uid`,
+  `character_set`, `cut_short`). At most `Directory::DEFAULT_ATTRIBUTE_LIMIT`, 1 MiB, is read,
+  and of a deflated data set as much inflated; `with_attribute_limit` changes it. The bytes read
+  are written to the file as they arrived. A read past the limit, or of a start that does not
+  parse, stores all the same: `Attributes::cut_short` says so, as a `storage::CutShort`, and the
+  policy chooses a folder or a refusal. With no attributes asked for, the default, nothing is
+  read before naming, as before (#760).
 - **services:** `storage::Received::file_header` gives the File Preamble, `DICM` and File Meta
   Information that `Directory` writes before a data set (PS3.10 §7.1), so that a
   `StoreHandler` of the application's own writes Part-10 files as `Directory` does (#760).

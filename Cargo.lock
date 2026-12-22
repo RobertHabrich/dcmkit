@@ -449,6 +449,7 @@ dependencies = [
  "dcmkit-object",
  "dcmkit-parser",
  "dcmkit-query",
+ "flate2",
  "proptest",
  "thiserror",
  "tokio",

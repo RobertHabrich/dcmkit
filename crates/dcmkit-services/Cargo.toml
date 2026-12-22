@@ -23,6 +23,9 @@ dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
 # The typed queries of C-FIND, read from and written to its Identifiers, and the matcher of the
 # default handler.
 dcmkit-query = { path = "../dcmkit-query", version = "0.0.0" }
+# The start of a deflated data set, inflated as it arrives to read the attributes a naming policy
+# asks for (PS3.5 Annex A.5); the backend the encoding crate uses.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 thiserror = "2"
 # `select!`, which waits for a message and for the shutdown at once; the files the Storage SCU
 # sends, read off the runtime's threads; the channel that hands the matches of a C-FIND handler
