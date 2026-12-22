@@ -834,6 +834,162 @@ fn a_malformed_sop_instance_uid_is_sent_as_stored_and_reported() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The conformance corpus cache, if there is one.
+fn corpus_dir() -> Option<PathBuf> {
+    let dir = std::env::var_os("CORPUS_DIR").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/corpus"),
+        PathBuf::from,
+    );
+    dir.is_dir().then_some(dir)
+}
+
+/// A corpus file (`corpus/manifest.toml`), by its SHA-256, under which the cache keeps it, whose
+/// Media Storage SOP Instance UID (0002,0003) has an empty component, and that UID.
+const MALFORMED_UID: (&str, &str, &str) = (
+    "gdcm/ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm",
+    "90a03cb556b00f9c589ece185696c190d7b9f5c0e0e553674af3f2c4de83614e",
+    "1.2.826.0.1.3680043.2.1143..20060209004943657.84",
+);
+
+#[test]
+fn a_corpus_file_with_a_malformed_sop_instance_uid_is_stored_byte_identical() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0002, REQ-SVC-0006, REQ-SVC-0007
+    // The owner's decision on #807: stored under its bytes, and reported.
+    let (id, sha256, malformed) = MALFORMED_UID;
+    let Some(corpus) = corpus_dir() else {
+        eprintln!("no corpus cache: run `cargo xtask corpus fetch`, or set CORPUS_DIR");
+        return;
+    };
+    let input = corpus.join(sha256);
+    if !input.is_file() {
+        eprintln!("{id} is not in the corpus cache");
+        return;
+    }
+    let dir = scratch("malformed-uid-corpus");
+    let output_dir = dir.join("received");
+    let file = output_dir.join(format!("{malformed}.dcm"));
+    let why = "empty component at offset 27";
+
+    let listen = Listen::start(&["--output-dir", &output_dir.to_string_lossy()]);
+    let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stored = listen.next("stored");
+    assert_eq!(stored["status"], 0, "{stored}");
+    assert_eq!(stored["sop_instance"], malformed, "{stored}");
+    assert_eq!(stored["malformed_sop_instance"], why, "{stored}");
+    assert_eq!(stored["path"], file.to_string_lossy().as_ref(), "{stored}");
+    assert_eq!(stored["kept"], false, "{stored}");
+    assert_eq!(dataset_of(&file), dataset_of(&input), "{id} byte for byte");
+    drop(listen);
+
+    let output_dir = dir.join("text");
+    let file = output_dir.join(format!("{malformed}.dcm"));
+    let (listen, _) = Listen::start_text(&["--output-dir", &output_dir.to_string_lossy()]);
+    let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        listen.next_store_line(),
+        format!(
+            "[1] C-STORE {malformed}: Success, with malformed SOP Instance UID ({why}), stored \
+             in {}",
+            file.display()
+        )
+    );
+    assert_eq!(dataset_of(&file), dataset_of(&input), "{id} byte for byte");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_malformed_sop_instance_uid_names_its_file_by_its_bytes_in_every_layout() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0002, REQ-SVC-0006
+    let dir = scratch("malformed-uid-names");
+    let longest = format!("1..{}", "2".repeat(61));
+    assert_eq!(longest.len(), 64);
+    // `.dcm` after the bytes: never `.` or `..`, never a name that ends with a period.
+    let malformed = [".", "..", "1..2", ".1.2", "1.2.", longest.as_str()];
+    let inputs: Vec<_> = malformed
+        .iter()
+        .enumerate()
+        .map(|(n, uid)| {
+            let input = dir.join("in").join(format!("{n}.dcm"));
+            fs::create_dir_all(input.parent().expect("a parent")).expect("makes the directory");
+            let bytes = part10(
+                uids::CT_IMAGE_STORAGE,
+                uid,
+                uids::IMPLICIT_VR_LITTLE_ENDIAN,
+                &nonconformant_dataset(),
+            );
+            fs::write(&input, bytes).expect("writes the file");
+            input
+        })
+        .collect();
+    let output_dir = dir.join("received");
+    let listen = Listen::start(&["--output-dir", &output_dir.to_string_lossy()]);
+    for (uid, input) in malformed.iter().zip(&inputs) {
+        let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
+        assert_eq!(output.status.code(), Some(0), "{uid}: {output:?}");
+        let stored = listen.next("stored");
+        let file = output_dir.join(format!("{uid}.dcm"));
+        assert_eq!(stored["status"], 0, "{uid}: {stored}");
+        assert_eq!(stored["sop_instance"], *uid, "{stored}");
+        let why = dcmkit_core::Uid::new(uid)
+            .expect_err("malformed")
+            .to_string();
+        assert_eq!(stored["malformed_sop_instance"], why.as_str(), "{stored}");
+        assert_eq!(stored["path"], file.to_string_lossy().as_ref(), "{stored}");
+        assert_eq!(dataset_of(&file), nonconformant_dataset(), "{uid}");
+    }
+    let mut names: Vec<_> = fs::read_dir(&output_dir)
+        .expect("reads")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    let mut expected: Vec<_> = malformed.iter().map(|uid| format!("{uid}.dcm")).collect();
+    expected.sort();
+    assert_eq!(names, expected);
+    drop(listen);
+
+    // The layouts that read the data set use the same file name.
+    let uid = "1.2.826.0.1.3680043.9.9999.545..807";
+    let study = "1.2.826.0.1.3680043.9.9999.545.807";
+    let mut dataset = implicit(tags::PATIENT_NAME, b"DOE^JANE");
+    dataset.extend(implicit(tags::STUDY_INSTANCE_UID, &uid_value(study)));
+    let input = dir.join("study.dcm");
+    let bytes = part10(
+        uids::CT_IMAGE_STORAGE,
+        uid,
+        uids::IMPLICIT_VR_LITTLE_ENDIAN,
+        &dataset,
+    );
+    fs::write(&input, bytes).expect("writes the file");
+    for (layout, folder) in [("study", study), ("patient", "DOE%5EJANE")] {
+        let output_dir = dir.join(layout);
+        let listen = Listen::start(&[
+            "--output-dir",
+            &output_dir.to_string_lossy(),
+            "--naming",
+            layout,
+        ]);
+        let output = store(&["127.0.0.1", &listen.port(), &input.to_string_lossy()]);
+        assert_eq!(output.status.code(), Some(0), "{layout}: {output:?}");
+        let stored = listen.next("stored");
+        let file = output_dir.join(folder).join(format!("{uid}.dcm"));
+        assert_eq!(stored["path"], file.to_string_lossy().as_ref(), "{stored}");
+        assert_eq!(
+            stored["malformed_sop_instance"], "empty component at offset 31",
+            "{stored}"
+        );
+        assert_eq!(dataset_of(&file), dataset, "{layout}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_rejected_association_exits_with_3() {
     // Covers: REQ-TOOL-0006

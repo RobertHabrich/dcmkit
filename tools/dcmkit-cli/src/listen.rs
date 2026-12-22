@@ -22,24 +22,27 @@
 //! Classes of the registry, retired ones included, in every transfer syntax of the registry, and
 //! writes each instance received into `DIR`, made if it does not exist, as a Part-10 file named
 //! `<SOP Instance UID>.dcm`, with a File Meta Information (PS3.10 §7.1) and the data set as it
-//! arrived, byte for byte. `--sop-classes` accepts only the SOP Classes it names, and
-//! `--transfer-syntaxes` only the transfer syntaxes it names, the preferred one first; each is a
-//! UID or a keyword of the registry (PS3.6 Annex A). A UID the registry names as something else,
-//! such as the Verification SOP Class among the SOP Classes, is a usage error; one it does not
-//! name, a private one, is taken as it is. A presentation context of another SOP Class
-//! or in other transfer syntaxes is not accepted (PS3.8 §9.3.3.2), so the peer cannot send such
-//! an instance. `--on-collision` says what is done when the file exists already: `replace` it
-//! (the default), `keep` it and drop the instance received (answered with Success all the same),
-//! or write a `unique` name, `<name>-1.dcm` and so on. `--naming` says where under `DIR` a file goes:
-//! `flat` (the default, `<SOP Instance UID>.dcm`), `sop-class` (`<SOP Class UID>/<uid>.dcm`),
-//! `calling-ae`, `called-ae` (`<AE title>/<uid>.dcm`) or `calling-ae-sop-class`
-//! (`<calling AE title>/<SOP Class UID>/<uid>.dcm`), `study` (`<Study Instance UID>/<uid>.dcm`)
-//! or `patient` (`<Patient's Name>/<uid>.dcm`); an AE title or a Patient's Name is escaped to a
-//! safe directory name, and the last two read the start of the data set, at most 1 MiB, to find
-//! the attribute: where it is absent, not a UID for `study`, blank or too long a name for
-//! `patient`, or the read ran past the 1 MiB, the file goes to `unsorted/` (see
-//! `listen_naming`). These four options need `--output-dir`.
-//! Without it, `listen` is the Verification SCP alone.
+//! arrived, byte for byte. A SOP Instance UID that is malformed (PS3.5 §9.1) but still digits and
+//! periods, 64 at most (PS3.5 Table 6.2-1), names its file by its bytes as received, `.dcm`
+//! after them, whatever the layout of `--naming`; any other malformed one is refused with
+//! Invalid SOP Instance, 0117H, and nothing is written. `--sop-classes` accepts only the SOP
+//! Classes it names, and `--transfer-syntaxes` only the transfer syntaxes it names, the preferred
+//! one first; each is a UID or a keyword of the registry (PS3.6 Annex A). A UID the registry
+//! names as something else, such as the Verification SOP Class among the SOP Classes, is a usage
+//! error; one it does not name, a private one, is taken as it is. A presentation context of
+//! another SOP Class or in other transfer syntaxes is not accepted (PS3.8 §9.3.3.2), so the
+//! peer cannot send such an instance. `--on-collision` says what is done when the file exists
+//! already: `replace` it (the default), `keep` it and drop the instance received (answered with
+//! Success all the same), or write a `unique` name, `<name>-1.dcm` and so on. `--naming` says
+//! where under `DIR` a file goes: `flat` (the default, `<SOP Instance UID>.dcm`), `sop-class`
+//! (`<SOP Class UID>/<uid>.dcm`), `calling-ae`, `called-ae` (`<AE title>/<uid>.dcm`) or
+//! `calling-ae-sop-class` (`<calling AE title>/<SOP Class UID>/<uid>.dcm`), `study`
+//! (`<Study Instance UID>/<uid>.dcm`) or `patient` (`<Patient's Name>/<uid>.dcm`); an AE title
+//! or a Patient's Name is escaped to a safe directory name, and the last two read the start of
+//! the data set, at most 1 MiB, to find the attribute: where it is absent, not a UID for
+//! `study`, blank or too long a name for `patient`, or the read ran past the 1 MiB, the file goes
+//! to `unsorted/` (see `listen_naming`). These four options need `--output-dir`. Without it,
+//! `listen` is the Verification SCP alone.
 //!
 //! The timeouts are positive decimal numbers of seconds: `--acse-timeout` (30 by default), the
 //! ARTIM timer of each association, for the request to come and for the peer to close the
@@ -60,7 +63,8 @@
 //! connection, by its number, `[n] <peer> opened: <calling> -> <called>`, `[n] C-ECHO: Success`,
 //! `[n] C-STORE <SOP Instance UID>: <status>` (the status as `dcmkit store` prints it, and the
 //! Error Comment; for an instance stored, `, stored in <file>` follows, or `, kept the existing
-//! <file>` where `--on-collision keep` kept the file that was there and dropped the instance),
+//! <file>` where `--on-collision keep` kept the file that was there and dropped the instance,
+//! with `, with malformed SOP Instance UID (<why>)` before it where the UID is malformed),
 //! `[n] ended: <how>`, or `[n] <peer> rejected: <why>`, `[n] <peer> connection
 //! failed: <why>`, and `accept failed: <why>` for a connection that could not be accepted; and
 //! `shutting down (<signal>)` once asked to stop, and `shutting down at once (<signal>)` when
@@ -69,12 +73,15 @@
 //! `listening`, `opened`, `echo`, `stored`, `rejected`, `ended`, `connection_failed`,
 //! `accept_failed`, `shutdown` and `shutdown_at_once`, the connection's `connection` and
 //! `peer`, and the event's own fields. A `stored` event of an instance stored has `path`, the
-//! file, and `kept`, `true` where it was there already and was kept; one that was not stored has
-//! neither. The file is `DIR`, as it was given, joined with the path `--naming` gives, or the
-//! numbered name `--on-collision unique` took; separators are the platform's, and `DIR`'s own
-//! stay as given. What is not Unicode in it is printed as U+FFFD. An event or a reason that a later
-//! version of `dcmkit_net` adds, which this command does not know, is printed as `other` (in
-//! text, its `Debug` form; in JSON, `"event":"other"` or `"reason":"other"` with a `message`).
+//! file, and `kept`, `true` where it was there already and was kept, and, where its SOP Instance
+//! UID is malformed, `malformed_sop_instance`, why; one that was not stored has none of them.
+//! A malformed SOP Instance UID that is digits and periods is printed as it is, in text and in
+//! `sop_instance`; any other is escaped, in quotes. The file is `DIR`, as it was given, joined
+//! with the path `--naming` gives, or the numbered name `--on-collision unique` took; separators
+//! are the platform's, and `DIR`'s own stay as given. What is not Unicode in it is printed as
+//! U+FFFD. An event or a reason that a later version of `dcmkit_net` adds, which this command
+//! does not know, is printed as `other` (in text, its `Debug` form; in JSON, `"event":"other"`
+//! or `"reason":"other"` with a `message`).
 //!
 //! Ctrl-C stops it, everywhere; and SIGTERM on Unix, Ctrl-Break and closing the console on
 //! Windows. It then stops accepting connections, lets the associations still open end, for at
@@ -110,7 +117,7 @@ use dcmkit_core::Uid;
 use dcmkit_dictionary::UidEntry;
 use dcmkit_net::association::{Association, AssociationOptions};
 use dcmkit_net::dimse::{CEchoRq, Status};
-use dcmkit_net::negotiation::{AeTitle, Answer, AssociationRequest};
+use dcmkit_net::negotiation::{AeTitle, Answer, AssociationRequest, Name};
 use dcmkit_net::server::{
     Connection, EndReason, Handler, RejectReason, Server, ServerEvent, ServerOptions, Shutdown,
 };
@@ -138,10 +145,11 @@ const USAGE: &str = "usage: dcmkit listen [--ae-title T] [--require-called-ae] [
 Listens on <port> as a Verification SCP: accepts associations that propose the Verification SOP
 Class and answers each C-ECHO request with Success (PS3.7 §9.1.5). With --output-dir it is a
 Storage SCP too (PS3.4 Annex B): it accepts the Storage SOP Classes and writes each instance it
-receives into DIR as a Part-10 file, <SOP Instance UID>.dcm, its data set as it arrived. It
-prints a line per event, the first one the address it listens on; the text is for people to
-read, not a stable format to parse; for that, `--format json` prints a JSON object per line.
-The line of a stored instance names its file, and says when an existing file was kept.
+receives into DIR as a Part-10 file, <SOP Instance UID>.dcm, its data set as it arrived; a
+malformed SOP Instance UID that is still digits and periods names the file as it is, and is
+reported. It prints a line per event, the first one the address it listens on; the text is for
+people to read, not a stable format to parse; for that, `--format json` prints a JSON object per
+line. The line of a stored instance names its file, and says when an existing file was kept.
 Ctrl-C stops it (and SIGTERM on Unix, Ctrl-Break or closing the console on Windows): the
 associations still open get 10 seconds to end (a closed console on Windows gives only about 5
 before Windows ends the process); a second signal aborts them at once, and the status is 1.
@@ -190,7 +198,8 @@ before Windows ends the process); a second signal aborts them at once, and the s
                        stored, rejected, ended, connection_failed, accept_failed, shutdown,
                        shutdown_at_once),
                        connection, peer, and the event's own fields; a stored instance has
-                       path, its file, and kept, true where the existing file was kept
+                       path, its file, and kept, true where the existing file was kept, and
+                       malformed_sop_instance, why its SOP Instance UID is malformed, if it is
   -h, --help           print this help
   --                   end of options: what follows is the port
 
@@ -569,8 +578,12 @@ pub(crate) async fn write_instance(
     }
 }
 
-/// Ends the text `line` of an instance stored with its file, and says whether it was kept.
+/// Ends the text `line` of an instance stored with its file, and says whether it was kept, and
+/// why its SOP Instance UID is malformed, where it is.
 pub(crate) fn push_stored(line: &mut String, stored: &Stored) {
+    if let Some(why) = stored.malformed_sop_instance {
+        let _ = write!(line, ", with malformed SOP Instance UID ({why})");
+    }
     let what = if stored.placement == Placement::Kept {
         "kept the existing"
     } else {
@@ -580,7 +593,8 @@ pub(crate) fn push_stored(line: &mut String, stored: &Stored) {
     let _ = write!(line, ", {what} {}", stored.path.display());
 }
 
-/// Adds `path` and `kept` to the JSON `stored` event of an instance stored.
+/// Adds `path`, `kept` and, where the SOP Instance UID is malformed, `malformed_sop_instance` to
+/// the JSON `stored` event of an instance stored.
 pub(crate) fn add_stored(object: &mut Object, stored: &Stored) {
     object.string("path", &stored.path.to_string_lossy()).raw(
         "kept",
@@ -590,6 +604,19 @@ pub(crate) fn add_stored(object: &mut Object, stored: &Stored) {
             "false"
         },
     );
+    if let Some(why) = stored.malformed_sop_instance {
+        object.string("malformed_sop_instance", &why.to_string());
+    }
+}
+
+/// The Affected SOP Instance UID of a request as text: a UID, or a malformed one that is UI text,
+/// digits and periods, as it is; anything else escaped, in quotes, as `Name` shows it.
+pub(crate) fn sop_instance_text(name: &Name) -> String {
+    if name.is_ui_text() {
+        String::from_utf8_lossy(name.as_bytes()).into_owned()
+    } else {
+        name.to_string()
+    }
 }
 
 /// Stores each instance with the default handler, and logs it.
@@ -613,7 +640,7 @@ impl StoreHandler for Stores {
                 let mut line = format!(
                     "[{}] C-STORE {}: {}",
                     connection.id,
-                    request.sop_instance,
+                    sop_instance_text(&request.sop_instance),
                     network::store_status_text(response.status)
                 );
                 if let Some(comment) = &comment {
@@ -629,7 +656,7 @@ impl StoreHandler for Stores {
                 let mut object = event_object("stored", connection);
                 object
                     .string("sop_class", &request.sop_class.to_string())
-                    .string("sop_instance", &request.sop_instance.to_string())
+                    .string("sop_instance", &sop_instance_text(&request.sop_instance))
                     .string("transfer_syntax", received.transfer_syntax().as_str())
                     .number("status", u64::from(response.status.code()));
                 if let Some(comment) = &comment {

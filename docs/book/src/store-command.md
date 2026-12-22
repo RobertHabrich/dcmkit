@@ -173,8 +173,7 @@ An AE title is the peer's word, so it is escaped to a directory name: letters, d
 hexadecimal digits, and a name Windows reserves for a device, such as `CON`, has its first
 character escaped as well (`%43ON`). So a title never leaves `DIR`, and two titles never share a
 directory, except on a case-insensitive file system, where titles that differ only in case do
-(the files in it are named by their SOP Instance UIDs). An instance whose UID is malformed is
-refused (Invalid SOP Instance, 0117H) and nothing is written. With a layout other than `flat`, the
+(the files in it are named by their SOP Instance UIDs). With a layout other than `flat`, the
 text `listening` line says `named by <layout>`; the JSON `listening` event always has `naming`
 with `--output-dir`.
 
@@ -189,6 +188,15 @@ Windows reserves for a device, such as `CON`, get their first character escaped 
 instance whose attribute is absent, blank or no safe name (too long, or no UID), or whose
 attribute is not within the first 1 MiB of the data set, goes to the directory `unsorted`; a
 patient named `unsorted` is `%75nsorted`, so no name collides with it.
+
+In every layout, a SOP Instance UID that is malformed (PS3.5 §9.1) but still digits and periods,
+64 at most (PS3.5 Table 6.2-1), such as one with an empty component that `dcmkit store` sends as
+its file has it, names the file by its bytes as received, with `.dcm` after them: `1.2..3`
+gives `1.2..3.dcm`, and `.` or `..` give `..dcm` and `...dcm`, so no name is `.` or `..` or ends
+with a period. A name made from a UID that starts with a period, such as `..dcm` or `.1.2.dcm`,
+is a hidden file on Unix. Any other malformed UID is refused (Invalid SOP Instance, 0117H) and nothing is
+written; so is a malformed SOP Class UID in a layout that names a directory from it (Processing
+failure, 0110H).
 
 These four options need `--output-dir`. A presentation context of a SOP Class or in transfer
 syntaxes not accepted is rejected in the association (PS3.8 §9.3.3.2), so the peer cannot send
@@ -205,11 +213,21 @@ listening on 0.0.0.0:11112 as DCMKIT, storing into incoming
 [1] ended: released by the peer
 ```
 
+The line of an instance stored with a malformed SOP Instance UID says why it is malformed, before
+the file:
+
+```text
+[1] C-STORE 1.2.826.0.1.3680043.2.1143..20060209004943657.84: Success, with malformed SOP Instance UID (empty component at offset 27), stored in incoming/1.2.826.0.1.3680043.2.1143..20060209004943657.84.dcm
+```
+
 With `--format json`, the `listening` event has an `output_dir`, and each C-STORE is a `stored`
 event, whatever its status, with the `connection`, `peer`, `sop_class`, `sop_instance` and
 `transfer_syntax` of the request, and the `status` of the response with its `error_comment` if
 it has one. The event of a stored instance also has `path`, its file, and `kept`, `true` where
-the existing file was kept; that of an instance not stored has neither:
+the existing file was kept, and, where its SOP Instance UID is malformed,
+`malformed_sop_instance`, why, as `dcmkit store` has it; that of an instance not stored has none
+of them. A malformed `sop_instance` that is digits and periods is printed as it is; any other is
+escaped, in quotes:
 
 ```json
 {"event":"stored","connection":1,"peer":"127.0.0.1:50512","sop_class":"1.2.840.10008.5.1.4.1.1.2","sop_instance":"1.2.826.0.1.3680043.9.9999.545.4","transfer_syntax":"1.2.840.10008.1.2","status":0,"path":"incoming/1.2.826.0.1.3680043.9.9999.545.4.dcm","kept":false}

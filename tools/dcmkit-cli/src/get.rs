@@ -39,7 +39,9 @@
 //! `--format text`, the default, prints a line per instance received, `C-STORE <SOP Instance
 //! UID>: <status>`, the status this side answered as `dcmkit store` prints it, and for an
 //! instance stored `, stored in <file>`, or `, kept the existing <file>` where
-//! `--on-collision keep` kept the file that was there and dropped the instance, and a line per
+//! `--on-collision keep` kept the file that was there and dropped the instance, with
+//! `, with malformed SOP Instance UID (<why>)` before it where the UID is malformed but still
+//! digits and periods, which names the file as `dcmkit listen` has it, and a line per
 //! Pending response, `<n> remaining, <n> completed, <n> failed, <n> warning`, then the final
 //! status, as `Success` or its class, code and name (PS3.4 Table C.4-3), with its Error Comment,
 //! and the numbers of sub-operations, and a line `failed: <SOP Instance UID>` for each instance of
@@ -48,8 +50,9 @@
 //! object per line, JSON Lines, and nothing on stderr: a `stored` event per instance received, a
 //! `progress` event per Pending response, `cancel` and `error` events, and a `summary` event. A
 //! `stored` event of an instance stored has `path`, the file, and `kept`, `true` where it was
-//! there already and was kept; one that was not stored has neither. The file is printed as
-//! `dcmkit listen` prints it.
+//! there already and was kept, and `malformed_sop_instance` where its SOP Instance UID is
+//! malformed; one that was not stored has none of them. The file is printed as `dcmkit listen`
+//! prints it.
 //!
 //! Ctrl-C (and SIGTERM on Unix, Ctrl-Break or closing the console on Windows) sends a
 //! C-CANCEL-GET request (PS3.7 §9.3.3.3): at once while `get` waits for a message, and once it
@@ -90,7 +93,9 @@ use tokio::net::TcpStream;
 
 use crate::args;
 use crate::json::Object;
-use crate::listen::{StorageArgs, StorageOptions, add_stored, push_stored, write_instance};
+use crate::listen::{
+    StorageArgs, StorageOptions, add_stored, push_stored, sop_instance_text, write_instance,
+};
 use crate::listen_naming::Layout;
 use crate::network::{self, Interrupts};
 use crate::out::Stdout;
@@ -155,8 +160,8 @@ and the exit status follows it. A second signal aborts the association, waiting 
                        `dcmkit get: <kind>: <detail>` (the default)
   --format json        a JSON object per line: {\"event\":\"stored\"} with sop_class,
                        sop_instance, transfer_syntax, status, error_comment, and for a
-                       stored instance path, its file, and kept, true where the existing file
-                       was kept;
+                       stored instance path, its file, kept, true where the existing file
+                       was kept, and malformed_sop_instance, why its UID is malformed;
                        {\"event\":\"progress\"} with remaining, completed, failed, warning;
                        {\"event\":\"cancel\"} with signal; {\"event\":\"error\"} with message; then
                        {\"event\":\"summary\"} with result, peer, ae_title, called_ae, model,
@@ -304,7 +309,7 @@ impl Store {
             || {
                 let mut line = format!(
                     "C-STORE {}: {}",
-                    request.sop_instance,
+                    sop_instance_text(&request.sop_instance),
                     network::store_status_text(response.status)
                 );
                 if let Some(comment) = &comment {
@@ -321,7 +326,7 @@ impl Store {
                 object
                     .string("event", "stored")
                     .string("sop_class", &request.sop_class.to_string())
-                    .string("sop_instance", &request.sop_instance.to_string())
+                    .string("sop_instance", &sop_instance_text(&request.sop_instance))
                     .string("transfer_syntax", received.transfer_syntax().as_str())
                     .number("status", u64::from(response.status.code()));
                 if let Some(comment) = &comment {

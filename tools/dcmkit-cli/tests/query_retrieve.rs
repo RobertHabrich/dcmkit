@@ -7,18 +7,19 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use dcmkit_core::Vr;
+use dcmkit_core::{Uid, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_net::dimse::Status;
-use dcmkit_net::negotiation::AeTitle;
+use dcmkit_net::negotiation::{AeTitle, Name};
 use dcmkit_net::server::{Server, ServerOptions};
 use dcmkit_object::{DataElement, Dataset};
 use dcmkit_parser::Implementation;
 use dcmkit_services::query_retrieve::{
     AeRegistry, Find, FindFailure, FindHandler, FindRequest, Get, Matches, Move, Records,
+    RetrieveFailure, RetrieveHandler, RetrieveRequest,
 };
 use dcmkit_services::scp::Scp;
-use dcmkit_services::storage::{Received, Storage, StoreHandler, StoreResponse};
+use dcmkit_services::storage::{Instance, Received, Storage, StoreHandler, StoreResponse};
 use serde_json::Value;
 
 /// The timeouts of every command of the tests, so that none hangs.
@@ -571,6 +572,80 @@ fn get_writes_the_instances_into_the_directory() {
     assert_eq!(summary["received"], 1);
     assert_eq!(summary["counts"]["completed"], 1);
     assert_eq!(summary["refused_sop_classes"], serde_json::json!([]));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Retrieves one instance, whatever the query: a CT image whose SOP Instance UID is malformed but
+/// UI text, `1.2..3` (PS3.5 §9.1), which the C-GET SCP sends as it is.
+struct MalformedUid;
+
+impl RetrieveHandler for MalformedUid {
+    async fn instances(&self, _: &RetrieveRequest) -> Result<Vec<Instance>, RetrieveFailure> {
+        let uid = |text| Uid::new(text).expect("a UID");
+        // Patient's Name (0010,0010), DOE^, in Explicit VR Little Endian (PS3.5 §7.1.2).
+        let dataset = vec![
+            0x10, 0x00, 0x10, 0x00, b'P', b'N', 4, 0, b'D', b'O', b'E', b'^',
+        ];
+        let instance = Instance::from_encoded(
+            uid(uids::CT_IMAGE_STORAGE),
+            Name::Invalid(b"1.2..3".to_vec()),
+            uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+            dataset,
+        )
+        .expect("an instance");
+        Ok(vec![instance])
+    }
+}
+
+#[test]
+fn get_stores_and_reports_a_malformed_sop_instance_uid_that_is_ui_text() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0002, REQ-SVC-0006
+    let peers = Peers::new();
+    let port = peers
+        .serve(Scp::new(Implementation::LIBRARY).with_service(Get::new(MalformedUid)))
+        .to_string();
+    let dir = scratch("get-malformed-uid");
+    let get = |format: &str| {
+        dcmkit(
+            "get",
+            &[
+                "--format",
+                format,
+                "--output-dir",
+                &dir.to_string_lossy(),
+                "-k",
+                &format!("StudyInstanceUID={STUDY_1}"),
+                "127.0.0.1",
+                &port,
+            ],
+        )
+    };
+    let file = dir.join("1.2..3.dcm");
+    let output = get("json");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stdout));
+    let lines = json_lines(&output);
+    let stored = &lines[0];
+    assert_eq!(stored["event"], "stored", "{lines:?}");
+    assert_eq!(stored["sop_instance"], "1.2..3", "{stored}");
+    assert_eq!(stored["status"], 0, "{stored}");
+    assert_eq!(
+        stored["malformed_sop_instance"], "empty component at offset 4",
+        "{stored}"
+    );
+    assert_eq!(stored["path"], file.to_string_lossy().as_ref(), "{stored}");
+    assert!(file.is_file(), "{}", file.display());
+
+    let output = get("text");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stdout));
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.starts_with(&format!(
+            "C-STORE 1.2..3: Success, with malformed SOP Instance UID (empty component at \
+             offset 4), stored in {}\n",
+            file.display()
+        )),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
