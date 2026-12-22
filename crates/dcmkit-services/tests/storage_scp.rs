@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use dcmkit_core::{Tag, Uid, Vr};
+use dcmkit_core::{Tag, Uid, UidError, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_net::association::{Association, AssociationOptions, Incoming, Message, Received};
@@ -332,7 +332,14 @@ fn corpus_dir() -> Option<PathBuf> {
 /// the cache keeps them: a File Meta Information without its Group Length; one in Implicit VR
 /// before a data set the reader stops in; one in Implicit VR before a data set in GE's private
 /// transfer syntax.
-const NON_CONFORMANT: [(&str, &str); 3] = [
+const NON_CONFORMANT: [(&str, &str); 4] = [
+    // A Media Storage SOP Instance UID with an empty component,
+    // `1.2.826.0.1.3680043.2.1143..20060209004943657.84`: still UI text, so the default naming
+    // stores it under its bytes (#807).
+    (
+        "gdcm/ExplicitVRforPublicElementsImplicitVRforShadowElements.dcm",
+        "90a03cb556b00f9c589ece185696c190d7b9f5c0e0e553674af3f2c4de83614e",
+    ),
     (
         "pydicom/no_meta_group_length.dcm",
         "76c6af82b4246285f6e5b53f150af44b9b7e2afe7ae25e1b604c549ba3d16733",
@@ -347,7 +354,7 @@ const NON_CONFORMANT: [(&str, &str); 3] = [
     ),
 ];
 
-// Covers: REQ-SVC-0002
+// Covers: REQ-SVC-0002, REQ-SVC-0006
 #[tokio::test]
 async fn non_conformant_corpus_files_are_written_byte_identical() {
     let Some(corpus) = corpus_dir() else {
@@ -386,8 +393,14 @@ async fn non_conformant_corpus_files_are_written_byte_identical() {
     for (id, bytes, instance) in &files {
         let start =
             bytes.len() - usize::try_from(instance.data_len().expect("known")).expect("fits");
-        let path = dir.store().join(format!("{}.dcm", instance.sop_instance()));
+        let text = std::str::from_utf8(instance.sop_instance().as_bytes()).expect("UI text");
+        let path = dir.store().join(format!("{text}.dcm"));
         assert_eq!(dataset_of(&path), bytes[start..], "{id} byte for byte");
+        assert_eq!(
+            meta_value(&path, tags::MEDIA_STORAGE_SOP_INSTANCE_UID).expect("a SOP Instance"),
+            instance.sop_instance().as_bytes(),
+            "{id}"
+        );
         assert_eq!(
             meta_value(&path, tags::TRANSFER_SYNTAX_UID).expect("a transfer syntax"),
             instance.transfer_syntax().as_bytes(),
@@ -524,6 +537,64 @@ async fn a_handler_wrapping_the_directory_is_told_the_file_under_every_collision
             }
         }
     }
+}
+
+// Covers: REQ-SVC-0002, REQ-SVC-0006, REQ-SVC-0007
+// The owner's decision on #807: a malformed SOP Instance UID that is UI text is stored under its
+// bytes, and reported.
+#[tokio::test]
+async fn a_malformed_sop_instance_uid_that_is_ui_text_is_stored_under_its_bytes_and_reported() {
+    let empty_component = b"1.2.826.0.1.3680043.9.9999.541..1".to_vec();
+    let leading_zero = b"1.2.826.0.1.3680043.9.9999.541.01".to_vec();
+    let sent: Vec<_> = [&empty_component, &leading_zero]
+        .into_iter()
+        .map(|malformed| {
+            Instance::from_encoded(
+                uid(uids::CT_IMAGE_STORAGE),
+                Name::Invalid(malformed.clone()),
+                uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+                vec![0x10, 0x00, 0x10, 0x00, b'P', b'N', 2, 0, b'A', b'^'],
+            )
+            .expect("an instance")
+        })
+        .collect();
+    let mut data = Vec::new();
+    for instance in &sent {
+        data.push(data_of(instance).await);
+    }
+    let well_formed = ct(1, "DOE^JOHN", TransferSyntax::ExplicitVrLittleEndian);
+    let dir = TempDir::new();
+    let stored = Arc::new(Mutex::new(Vec::new()));
+    let handler = Reporting {
+        directory: Directory::new(dir.store()),
+        stored: Arc::clone(&stored),
+    };
+    let instances = sent.iter().cloned().chain([well_formed]).collect();
+    let outcomes = send_to(handler, instances).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    let stored = stored.lock().expect("not poisoned").clone();
+    assert_eq!(stored.len(), 3);
+    for (n, (malformed, why)) in [
+        (&empty_component, UidError::EmptyComponent { offset: 31 }),
+        (&leading_zero, UidError::LeadingZero { offset: 31 }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = String::from_utf8_lossy(malformed);
+        let path = dir.store().join(format!("{text}.dcm"));
+        assert_eq!(stored[n].path, path, "{text}");
+        assert_eq!(stored[n].placement, Placement::Written);
+        assert_eq!(stored[n].malformed_sop_instance, Some(why), "{text}");
+        assert_eq!(dataset_of(&path), data[n], "{text} byte for byte");
+        assert_eq!(
+            meta_value(&path, tags::MEDIA_STORAGE_SOP_INSTANCE_UID).expect("a SOP Instance"),
+            malformed.as_slice(),
+            "{text}"
+        );
+    }
+    // A UID is reported as nothing.
+    assert_eq!(stored[2].malformed_sop_instance, None);
 }
 
 // --- Over a connection in memory ---
@@ -685,30 +756,34 @@ fn hostile_uids() -> Vec<Vec<u8>> {
     hostile
 }
 
-// Covers: REQ-SVC-0002
+// Covers: REQ-SVC-0002, REQ-SVC-0006
+// What is UI text, digits and periods, `..` and `1.2.3.` among them, is stored under its bytes
+// and `.dcm`, inside the directory (#807); everything else is refused, and nothing written.
 #[tokio::test]
-async fn hostile_sop_instance_uids_are_refused_and_nothing_is_written() {
+async fn hostile_sop_instance_uids_are_refused_or_stored_inside_the_directory() {
     let dir = TempDir::new();
     let mut peer = InMemory::start(ct_scp(Directory::new(dir.store())), 64 * 1024).await;
+    let mut expected = vec!["store".to_owned()];
     for (n, hostile) in hostile_uids().iter().enumerate() {
         let message_id = u16::try_from(n + 1).expect("few");
         let set = store_request(message_id, hostile);
         let (status, _) = peer.store(&set, &[0_u8; 8][..]).await;
-        assert_eq!(
-            status,
-            Status::INVALID_SOP_INSTANCE,
-            "{:?}",
-            String::from_utf8_lossy(hostile)
-        );
+        let text = String::from_utf8_lossy(hostile);
+        if Name::Invalid(hostile.clone()).is_ui_text() {
+            assert_eq!(status, Status::SUCCESS, "{text:?}");
+            expected.push(format!("store/{text}.dcm"));
+        } else {
+            assert_eq!(status, Status::INVALID_SOP_INSTANCE, "{text:?}");
+        }
     }
+    assert_eq!(expected, ["store", "store/...dcm", "store/1.2.3..dcm"]);
     // A well-formed one still goes.
     let set = store_request(99, made_up(5).as_bytes());
     assert_eq!(peer.store(&set, &[0_u8; 8][..]).await.0, Status::SUCCESS);
     peer.release().await;
-    assert_eq!(
-        dir.contents(),
-        ["store".to_owned(), format!("store/{}.dcm", made_up(5))]
-    );
+    expected.push(format!("store/{}.dcm", made_up(5)));
+    expected.sort();
+    assert_eq!(dir.contents(), expected);
 }
 
 // Covers: REQ-SVC-0002

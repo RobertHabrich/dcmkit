@@ -339,17 +339,7 @@ impl Instance {
     /// not, which is not sent. `None` for a UID.
     #[must_use]
     pub fn malformed_sop_instance(&self) -> Option<UidError> {
-        match &self.sop_instance_uid {
-            Name::Valid(_) => None,
-            Name::Invalid(bytes) => Some(match std::str::from_utf8(bytes) {
-                Ok(text) => Uid::new(text).err()?,
-                // UI text is ASCII.
-                Err(error) => UidError::InvalidCharacter {
-                    byte: bytes.get(error.valid_up_to()).copied().unwrap_or_default(),
-                    offset: error.valid_up_to(),
-                },
-            }),
-        }
+        malformed(&self.sop_instance_uid)
     }
 
     /// The C-STORE request of the instance, with these fields: its Affected SOP Instance UID
@@ -517,6 +507,21 @@ fn ui_text_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Name, InstanceError> {
     match Name::from_bytes(value) {
         name if name.is_ui_text() => Ok(name),
         _ => to_uid(tag, value).map(Name::Valid),
+    }
+}
+
+/// Why `name` is no UID (PS3.5 §9.1), if it is not: `None` for a UID.
+pub(crate) fn malformed(name: &Name) -> Option<UidError> {
+    match name {
+        Name::Valid(_) => None,
+        Name::Invalid(bytes) => Some(match std::str::from_utf8(bytes) {
+            Ok(text) => Uid::new(text).err()?,
+            // UI text is ASCII.
+            Err(error) => UidError::InvalidCharacter {
+                byte: bytes.get(error.valid_up_to()).copied().unwrap_or_default(),
+                offset: error.valid_up_to(),
+            },
+        }),
     }
 }
 
