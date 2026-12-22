@@ -665,7 +665,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
         if self.ended {
             return Ok(());
         }
-        self.prepare()?;
+        // An error is no matter here: the association is given up, so a fragmenter that could not
+        // be rebuilt after a cancelled send is never used again, and the abort must go out all
+        // the same.
+        let _ = self.prepare();
         if self.link.outcome.is_none() {
             // Noted at once, so that a call cancelled while it waits for the peer leaves it.
             self.note(Some(&Outcome::Abandoned));
@@ -1054,5 +1057,50 @@ mod tests {
             moved < reads * pdu_len,
             "{moved} bytes moved, {sent} received"
         );
+    }
+
+    // Covers: REQ-NET-0006
+    // #784: an abort goes out even when the fragmenter cannot be rebuilt after a cancelled send
+    // that wrote nothing.
+    #[tokio::test]
+    async fn abort_in_place_aborts_when_preparing_fails() {
+        let identity = Implementation::new("1.2.3", "ACME_1").unwrap();
+        let verification = Uid::new(uids::VERIFICATION).unwrap();
+        let implicit = Uid::new(uids::IMPLICIT_VR_LITTLE_ENDIAN).unwrap();
+        let contexts = ProposedContext::numbered([(verification, [implicit])]).unwrap();
+        let request = AssociationRequest::new(
+            "SCP".parse().unwrap(),
+            "SCU".parse().unwrap(),
+            identity,
+            contexts,
+        );
+        let acceptor = Acceptor::new(identity).with_abstract_syntax(verification, [implicit]);
+        let options = AssociationOptions::new();
+        let (scu, scp) = tokio::io::duplex(64 * 1024);
+        let (scu, scp) = tokio::join!(
+            Association::request(scu, request, &options),
+            Association::accept(scp, &acceptor, &options),
+        );
+        let (mut scu, mut scp) = (scu.unwrap(), scp.unwrap());
+
+        // A send was cancelled before anything of it went out, and the fragmenter cannot be
+        // rebuilt: a Maximum Length under 8 bytes leaves no room for a PDV.
+        scu.sending = true;
+        scu.message_start = scu.link.written();
+        scu.peer_maximum = NonZeroU32::new(4);
+        assert!(matches!(scu.prepare(), Err(AssociationError::Fragment(_))));
+        scu.sending = true;
+
+        // The peer reads the A-ABORT PDU and closes, as it should, so that the abort need not
+        // wait for the ARTIM timer.
+        let (aborted, received) = tokio::join!(scu.abort_in_place(), async {
+            let aborted = matches!(scp.receive().await, Ok(Received::Aborted(_)));
+            drop(scp);
+            aborted
+        });
+        aborted.unwrap();
+        assert!(received);
+        assert!(matches!(scu.take_ending(), Some(Ending::Abandoned)));
+        assert!(matches!(scu.receive().await, Err(AssociationError::Ended)));
     }
 }
