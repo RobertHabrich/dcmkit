@@ -574,6 +574,42 @@ fn get_writes_the_instances_into_the_directory() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn get_names_the_files_by_study_and_by_patient() {
+    // Covers: REQ-TOOL-0006
+    let peers = Peers::new();
+    let port = peers.archive();
+    for (layout, folder) in [("study", STUDY_1), ("patient", "DOE%5EJANE")] {
+        let dir = scratch(&format!("get-{layout}"));
+        let output = dcmkit(
+            "get",
+            &[
+                "--output-dir",
+                &dir.to_string_lossy(),
+                "--naming",
+                layout,
+                "-k",
+                &format!("StudyInstanceUID={STUDY_1}"),
+                "127.0.0.1",
+                &port,
+            ],
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{layout}: {}",
+            text(&output.stdout)
+        );
+        for n in [1, 2] {
+            let path = dir
+                .join(folder)
+                .join(format!("{}.dcm", instance_uid(STUDY_1, n)));
+            assert!(path.is_file(), "{layout}: {}", path.display());
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 /// Runs `get` of one image into a directory three times with `--on-collision collision`: the
 /// first stores it; the second, in text, and the third, in JSON, log the file `names` gives, and
 /// whether it was `kept`.

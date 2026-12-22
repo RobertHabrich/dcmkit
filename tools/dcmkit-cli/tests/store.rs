@@ -1077,3 +1077,167 @@ fn naming_needs_the_output_dir_and_a_known_layout() {
         );
     }
 }
+
+/// A conformant data set in Implicit VR Little Endian, in UTF-8 (PS3.5 §6.1.2.5.3): `filler`
+/// bytes of an Institution Name (0008,0080) before the Patient's Name `patient` (0010,0010) if
+/// given, and the Study Instance UID `study` (0020,000D) if given.
+fn sorted_dataset(patient: Option<&str>, study: Option<&str>, filler: usize) -> Vec<u8> {
+    let mut dataset = implicit(tags::SPECIFIC_CHARACTER_SET, b"ISO_IR 192");
+    if filler > 0 {
+        dataset.extend(implicit(tags::INSTITUTION_NAME, &vec![b'X'; filler]));
+    }
+    if let Some(patient) = patient {
+        let mut value = patient.as_bytes().to_vec();
+        if value.len() % 2 == 1 {
+            value.push(b' ');
+        }
+        dataset.extend(implicit(tags::PATIENT_NAME, &value));
+    }
+    if let Some(study) = study {
+        dataset.extend(implicit(tags::STUDY_INSTANCE_UID, &uid_value(study)));
+    }
+    dataset
+}
+
+/// Stores instance `n` with `dataset` to `listen`, and gives the path of the file it wrote.
+fn send_dataset(listen: &Listen, dir: &Path, n: u32, dataset: &[u8]) -> PathBuf {
+    let input = dir.join(format!("in-{n}.dcm"));
+    fs::write(
+        &input,
+        part10(
+            uids::CT_IMAGE_STORAGE,
+            &instance_uid(n),
+            uids::IMPLICIT_VR_LITTLE_ENDIAN,
+            dataset,
+        ),
+    )
+    .expect("writes the file");
+    let stored = send_as(listen, "STORESCU", "PACS", &input);
+    assert_eq!(stored["status"], 0, "{stored}");
+    PathBuf::from(stored["path"].as_str().expect("a path"))
+}
+
+#[test]
+fn naming_by_study_files_under_the_study_uid() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("naming-study");
+    let output_dir = dir.join("received");
+    let listen = Listen::start(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--naming",
+        "study",
+    ]);
+    let study = "1.2.826.0.1.3680043.9.9999.545.1000";
+    let path = send_dataset(&listen, &dir, 30, &sorted_dataset(None, Some(study), 0));
+    assert_eq!(
+        path,
+        output_dir
+            .join(study)
+            .join(format!("{}.dcm", instance_uid(30)))
+    );
+    assert!(path.is_file());
+    // Another instance of the study goes beside it.
+    let beside = send_dataset(&listen, &dir, 31, &sorted_dataset(None, Some(study), 0));
+    assert_eq!(beside.parent(), path.parent());
+    // No Study Instance UID, or one that is no UID: the fallback.
+    for (n, dataset) in [
+        (32, sorted_dataset(None, None, 0)),
+        (33, sorted_dataset(None, Some("../../x"), 0)),
+        (34, sorted_dataset(None, Some("1.2.04"), 0)),
+        // The read is cut short at the limit of 1 MiB, before the Study Instance UID.
+        (35, sorted_dataset(None, Some(study), 1_100_000)),
+    ] {
+        let path = send_dataset(&listen, &dir, n, &dataset);
+        assert_eq!(
+            path,
+            output_dir
+                .join("unsorted")
+                .join(format!("{}.dcm", instance_uid(n))),
+            "{n}"
+        );
+        assert!(path.is_file(), "{n}");
+    }
+}
+
+#[test]
+fn naming_by_patient_files_under_the_escaped_name() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("naming-patient");
+    let output_dir = dir.join("received");
+    let listen = Listen::start(&[
+        "--output-dir",
+        &output_dir.to_string_lossy(),
+        "--naming",
+        "patient",
+        "--on-collision",
+        "unique",
+    ]);
+    for (n, patient, folder) in [
+        (40, Some("Doe^John"), "Doe%5EJohn"),
+        (
+            41,
+            Some("Doe^John=\u{5c71}\u{7530}^\u{592a}\u{90ce}"),
+            "Doe%5EJohn%3D\u{5c71}\u{7530}%5E\u{592a}\u{90ce}",
+        ),
+        (42, Some("../.."), "%2E%2E%2F%2E%2E"),
+        (43, Some("a b/c:d"), "a%20b%2Fc%3Ad"),
+        (44, Some("CON"), "%43ON"),
+        (45, Some("unsorted"), "%75nsorted"),
+        // The fallback: absent, blank, too long for a name, or the read cut short.
+        (46, None, "unsorted"),
+        (47, Some("   "), "unsorted"),
+        (48, Some(&"\u{5c71}".repeat(100)), "unsorted"),
+    ] {
+        let path = send_dataset(&listen, &dir, n, &sorted_dataset(patient, None, 0));
+        assert_eq!(
+            path,
+            output_dir
+                .join(folder)
+                .join(format!("{}.dcm", instance_uid(n))),
+            "{n}"
+        );
+        assert!(path.is_file(), "{n}");
+    }
+    let path = send_dataset(
+        &listen,
+        &dir,
+        49,
+        &sorted_dataset(Some("Doe^John"), None, 1_100_000),
+    );
+    assert_eq!(
+        path,
+        output_dir
+            .join("unsorted")
+            .join(format!("{}.dcm", instance_uid(49)))
+    );
+    // Nothing was written beside, or above, the output directory.
+    let names: Vec<_> = fs::read_dir(&dir)
+        .expect("reads")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    assert!(names.len() > 1, "{names:?}");
+    assert!(
+        fs::read_dir(&output_dir)
+            .expect("reads")
+            .all(|entry| entry.expect("an entry").path().is_dir())
+    );
+}
+
+#[test]
+fn naming_by_study_and_patient_is_shown_in_the_listening_event() {
+    // Covers: REQ-TOOL-0006
+    let dir = scratch("naming-study-listening");
+    let output_dir = dir.join("received");
+    for layout in ["study", "patient"] {
+        let listen = Listen::spawn(&[
+            "--format",
+            "json",
+            "--output-dir",
+            &output_dir.to_string_lossy(),
+            "--naming",
+            layout,
+        ]);
+        assert_eq!(listen.event()["naming"], layout);
+    }
+}

@@ -33,8 +33,12 @@
 //! or write a `unique` name, `<name>-1.dcm` and so on. `--naming` says where under `DIR` a file goes:
 //! `flat` (the default, `<SOP Instance UID>.dcm`), `sop-class` (`<SOP Class UID>/<uid>.dcm`),
 //! `calling-ae`, `called-ae` (`<AE title>/<uid>.dcm`) or `calling-ae-sop-class`
-//! (`<calling AE title>/<SOP Class UID>/<uid>.dcm`); an AE title is escaped to a safe directory
-//! name (see `listen_naming`). These four options need `--output-dir`.
+//! (`<calling AE title>/<SOP Class UID>/<uid>.dcm`), `study` (`<Study Instance UID>/<uid>.dcm`)
+//! or `patient` (`<Patient's Name>/<uid>.dcm`); an AE title or a Patient's Name is escaped to a
+//! safe directory name, and the last two read the start of the data set, at most 1 MiB, to find
+//! the attribute: where it is absent, not a UID for `study`, blank or too long a name for
+//! `patient`, or the read ran past the 1 MiB, the file goes to `unsorted/` (see
+//! `listen_naming`). These four options need `--output-dir`.
 //! Without it, `listen` is the Verification SCP alone.
 //!
 //! The timeouts are positive decimal numbers of seconds: `--acse-timeout` (30 by default), the
@@ -175,8 +179,12 @@ before Windows ends the process); a second signal aborts them at once, and the s
   --naming L           with --output-dir, where under DIR a file goes: flat (the default,
                        <SOP Instance UID>.dcm), sop-class (<SOP Class UID>/), calling-ae or
                        called-ae (<AE title>/, the title escaped: every character but letters,
-                       digits, _ and - becomes %XX), or calling-ae-sop-class
-                       (<calling AE title>/<SOP Class UID>/)
+                       digits, _ and - becomes %XX), calling-ae-sop-class
+                       (<calling AE title>/<SOP Class UID>/), study (<Study Instance UID>/),
+                       or patient (<Patient's Name>/, the whole value escaped as a title is,
+                       but letters and digits of any script stay); study and patient read the
+                       start of the data set, and use unsorted/ where the attribute is absent
+                       or unusable, or not found within 1 MiB
   --format text        a line per event, such as `[1] C-ECHO: Success` (the default)
   --format json        a JSON object per event and line: event (listening, opened, echo,
                        stored, rejected, ended, connection_failed, accept_failed, shutdown,
@@ -985,7 +993,8 @@ fn log_listening(log: &Log, args: &Args, address: std::net::SocketAddr) {
 fn storage_service(storage: &StorageArgs, log: &Arc<Log>) -> Storage<Stores> {
     let directory = Directory::new(&storage.output_dir)
         .with_collision(storage.collision)
-        .with_naming(storage.naming);
+        .with_naming(storage.naming)
+        .with_attributes(storage.naming.attributes().iter().copied());
     let mut service = Storage::new(Stores {
         directory,
         log: Arc::clone(log),

@@ -135,8 +135,10 @@ and the exit status follows it. A second signal aborts the association, waiting 
                        instance, or write a unique name (replace by default)
   --naming L           where under DIR a file goes: flat (the default, <SOP Instance UID>.dcm),
                        sop-class (<SOP Class UID>/), calling-ae or called-ae (<AE title>/, the
-                       title escaped), or calling-ae-sop-class; the calling AE title is ours,
-                       --ae-title, the called one the peer's, --called-ae
+                       title escaped), calling-ae-sop-class, study (<Study Instance UID>/), or
+                       patient (<Patient's Name>/, escaped; unsorted/ where the study or the
+                       name is absent or unusable); the calling AE title is ours, --ae-title,
+                       the called one the peer's, --called-ae
   --ae-title T         our AE title, the calling one (DCMKIT by default)
   --called-ae T        the peer's AE title, the called one (ANY-SCP by default)
   --priority P         the priority of the request and of its sub-operations: low, medium or
@@ -491,7 +493,8 @@ async fn run(args: &Args, log: &Arc<Log>, interrupts: &mut Interrupts) -> u8 {
                     let store = Store {
                         directory: Directory::new(output_dir)
                             .with_collision(args.storage.collision)
-                            .with_naming(args.storage.naming),
+                            .with_naming(args.storage.naming)
+                            .with_attributes(args.storage.naming.attributes().iter().copied()),
                         log: Arc::clone(log),
                         in_hand,
                     };
