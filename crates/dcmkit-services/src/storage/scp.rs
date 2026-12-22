@@ -16,6 +16,7 @@ use dcmkit_net::server::Connection;
 use dcmkit_object::{DataElement, Dataset, DicomFile};
 use dcmkit_parser::encode_dataset;
 
+use super::attributes::NO_ATTRIBUTES;
 use super::{NamingInput, SafePathError};
 use crate::scp::{Operation, RequestData, Service, SopClass};
 use crate::standard_uid;
@@ -313,7 +314,8 @@ impl<'a> Received<'a> {
     }
 
     /// The facts of this request, without its data set: what a [`Naming`](super::Naming) policy
-    /// names a file from.
+    /// names a file from, without [`attributes`](NamingInput::attributes), which
+    /// [`Directory`](super::Directory) reads where it is asked to.
     #[must_use]
     pub const fn naming_input(&self) -> NamingInput<'_> {
         NamingInput {
@@ -326,6 +328,7 @@ impl<'a> Received<'a> {
             own_implementation: &self.facts.own_implementation,
             request: &self.request,
             transfer_syntax: self.transfer_syntax,
+            attributes: &NO_ATTRIBUTES,
         }
     }
 
