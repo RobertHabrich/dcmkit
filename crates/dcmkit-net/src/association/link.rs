@@ -21,8 +21,8 @@ use tokio::time::{Instant, Sleep};
 use super::{AssociateError, AssociationError, AssociationOptions, ProtocolError, Timer};
 use crate::dimse::CommandSet;
 use crate::pdu::{
-    self, Abort, AbortReason, AssociateAc, AssociateRj, AssociateRq, Decoded, Pdu, PduError,
-    PduLimits, PduType,
+    self, Abort, AbortReason, AssociateAc, AssociateRj, AssociateRq, Decoded, InPlace, Pdu,
+    PduError, PduLimits, PduType,
 };
 use crate::pdv::{Part, Reassembler};
 use crate::state::{Action, Effect, Event, Machine, State, Step};
@@ -785,47 +785,45 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
     fn on_pdu(&mut self) {
         let state = self.machine.state();
         let unread = self.rx.get(self.rx_start..self.rx_len).unwrap_or_default();
-        let decoded = pdu::decode(unread, &self.limits);
+        let decoded = pdu::decode_in_place(unread, &self.limits);
         let (pdu, len) = match decoded {
-            Ok(Decoded::Pdu { pdu, len }) => (pdu, len),
-            // `poll_input` has seen that the PDU is whole.
-            Ok(Decoded::Incomplete { .. }) => return,
-            Err(error) => {
-                self.poisoned = true;
-                return self.violation(ProtocolError::Pdu(error), error.abort_reason());
-            }
-        };
-        let pdu_type = pdu.pdu_type();
-        let (event, fault) = match pdu {
-            Pdu::PData(data) => {
+            Ok(Some((InPlace::PData(pdvs), len))) => {
+                // The parts of messages it brings are queued as the reassembler gives them, the
+                // bytes of a data set as ranges of the receive buffer: nothing is allocated for
+                // them (PS3.8 §9.3.5, PS3.8 Annex E).
                 let step = self.machine.handle(Event::DataPdu);
                 let mut fault = None;
                 if let Ok(step) = &step
                     && step.effects().any(|effect| effect == Effect::IndicateData)
                     && let Some(reassembler) = &mut self.reassembler
                 {
-                    match reassembler.receive(&data) {
-                        Ok(parts) => {
-                            let base = self.rx.as_ptr().addr();
-                            self.parts.extend(parts.into_iter().map(|part| match part {
-                                Part::Command { context_id, set } => {
-                                    Item::Command { context_id, set }
-                                }
-                                Part::Data(bytes) => {
-                                    let start = bytes.as_ptr().addr().saturating_sub(base);
-                                    Item::Data(start..start.saturating_add(bytes.len()))
-                                }
-                                Part::End => Item::End,
-                            }));
-                        }
-                        Err(error) => fault = Some(error),
+                    let base = self.rx.as_ptr().addr();
+                    let queued = self.parts.len();
+                    let parts = &mut self.parts;
+                    let received = reassembler.receive_into(pdvs, |part| {
+                        parts.push_back(match part {
+                            Part::Command { context_id, set } => Item::Command { context_id, set },
+                            Part::Data(bytes) => {
+                                let start = bytes.as_ptr().addr().saturating_sub(base);
+                                Item::Data(start..start.saturating_add(bytes.len()))
+                            }
+                            Part::End => Item::End,
+                        });
+                    });
+                    if let Err(error) = received {
+                        // Nothing of a PDU with a fault is given.
+                        self.parts.truncate(queued);
+                        fault = Some(error);
                     }
                 }
                 match step {
                     Ok(step) => {
                         if matches!(step.action, Action::Aa1 | Action::Aa7 | Action::Aa8) {
                             self.set_outcome(Outcome::Failed(AssociationError::Protocol(
-                                ProtocolError::UnexpectedPdu { pdu_type, state },
+                                ProtocolError::UnexpectedPdu {
+                                    pdu_type: PduType::PData,
+                                    state,
+                                },
                             )));
                         }
                         self.execute(step, &[]);
@@ -846,6 +844,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
                 }
                 return;
             }
+            Ok(Some((InPlace::Other(pdu), len))) => (pdu, len),
+            // `poll_input` has seen that the PDU is whole.
+            Ok(None) => return,
+            Err(error) => {
+                self.poisoned = true;
+                return self.violation(ProtocolError::Pdu(error), error.abort_reason());
+            }
+        };
+        let pdu_type = pdu.pdu_type();
+        let (event, fault) = match pdu {
+            // Handled above.
+            Pdu::PData(_) => return,
             // Also in the middle of a message, which is cut off then: PS3.8 Table 9-10 has AR-2
             // for it, and the requestor of the release issues nothing more but an abort (PS3.8
             // §7.2), so the message can never be finished.

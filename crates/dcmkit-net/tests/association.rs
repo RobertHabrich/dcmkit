@@ -30,7 +30,7 @@ use dcmkit_net::pdu::{
     PduError, PduLimits, PduType, PresentationRejectReason, RawItem, RawPdv, RejectResult,
     RejectSource, UserRejectReason,
 };
-use dcmkit_net::pdv::{FragmentError, Fragmenter, Part, Reassembler};
+use dcmkit_net::pdv::{FragmentError, Fragmenter, Part, PdvError, Reassembler};
 use dcmkit_parser::Implementation;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
 use tokio::time::Instant;
@@ -1318,6 +1318,43 @@ async fn a_peer_that_breaks_the_protocol_is_aborted() {
     };
     assert_eq!(error, PduError::UnrecognizedType { code: 9 });
     assert_eq!(abort, Abort::ServiceProvider(AbortReason::UnrecognizedPdu));
+}
+
+// Covers: REQ-NET-0005
+// PS3.8 Annex E.1: a fragment after the end of a message in the same PDU is a fault, and nothing
+// of that PDU is given, not even the whole message before the fault.
+#[tokio::test]
+async fn nothing_of_a_pdu_with_a_faulty_fragment_is_received() {
+    let (mut raw, mut scu) = raw_acceptor().await;
+    // The whole command set of a C-ECHO-RQ, its last fragment.
+    let mut fragment = vec![0x03];
+    fragment.extend_from_slice(echo(1).to_set().unwrap().as_bytes());
+    let pdv = RawPdv {
+        context_id: 1,
+        data: &fragment,
+    };
+    raw.send(&Pdu::PData(PData {
+        pdvs: vec![pdv, pdv],
+    }))
+    .await;
+    // The receive itself waits for the abort to go out: bounded, so that a message it were given
+    // instead fails the test rather than leaving it waiting.
+    let (received, abort) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(5), scu.receive()),
+        async {
+            let abort = tokio::time::timeout(Duration::from_secs(5), raw.abort()).await;
+            drop(raw);
+            abort
+        }
+    );
+    let abort = abort.expect("an abort");
+    let received = received.expect("no message");
+    let Err(AssociationError::Protocol(ProtocolError::Pdv(error))) = received else {
+        panic!("{:?}", received.map(|_| ()));
+    };
+    let offset = 6 + 4 + 1 + fragment.len() as u64;
+    assert_eq!(error, PdvError::AfterEnd { offset });
+    assert_eq!(abort, Abort::ServiceProvider(error.abort_reason()));
 }
 
 // Covers: REQ-NET-0006
