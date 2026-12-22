@@ -464,7 +464,7 @@ pub(super) struct Tally {
     /// Those with a Warning status.
     warning: usize,
     /// The SOP Instances of the failed ones: a Failure status, or none.
-    failed: Vec<Uid>,
+    failed: Vec<Name>,
     /// Whether an association with the destination was established: for a C-MOVE, learnt from
     /// the outcomes; for a C-GET, whether the association has a context the SCP can store on.
     established: bool,
@@ -513,14 +513,14 @@ impl Tally {
                 match response.status.class() {
                     StatusClass::Success => self.completed += 1,
                     StatusClass::Warning => self.warning += 1,
-                    _ => self.failed.push(outcome.instance.sop_instance()),
+                    _ => self.failed.push(outcome.instance.sop_instance().clone()),
                 }
             }
             Err(why) => {
                 if self.learns_established && !matches!(why, NotSent::Associate(_)) {
                     self.established = true;
                 }
-                self.failed.push(outcome.instance.sop_instance());
+                self.failed.push(outcome.instance.sop_instance().clone());
             }
         }
     }
@@ -575,7 +575,7 @@ impl Tally {
     }
 
     /// The SOP Instances of the failed sub-operations.
-    pub(super) fn failed(&self) -> &[Uid] {
+    pub(super) fn failed(&self) -> &[Name] {
         &self.failed
     }
 }
@@ -598,7 +598,7 @@ const MAX_SHORT_VALUE_LEN: usize = 0xFFFE;
 /// whose length has 32 bits. The value is the same; a reader that knows the attribute reads it
 /// as UI.
 pub(super) fn failed_list_identifier(
-    failed: &[Uid],
+    failed: &[Name],
     transfer_syntax: TransferSyntax,
 ) -> Dataset<'static> {
     let mut value = Vec::new();
@@ -659,9 +659,10 @@ mod tests {
         // The Failed SOP Instance UID List written for some UIDs reads back as them, in order.
         #[test]
         fn the_failed_list_reads_back(numbers in proptest::collection::vec(1_u32..1_000_000, 1..20)) {
-            let uids: Vec<Uid> = numbers
+            let uids: Vec<Name> = numbers
                 .iter()
                 .map(|n| Uid::new(&format!("1.2.826.0.1.3680043.9.9999.543.{n}")).expect("a UID"))
+                .map(Name::Valid)
                 .collect();
             let identifier = failed_list_identifier(&uids, TransferSyntax::ExplicitVrLittleEndian);
             let value = identifier
@@ -669,16 +670,14 @@ mod tests {
                 .and_then(|element| element.value_bytes())
                 .expect("a value");
             prop_assert_eq!(value.len() % 2, 0);
-            let read = failed_list(&identifier);
-            let expected: Vec<Name> = uids.into_iter().map(Name::Valid).collect();
-            prop_assert_eq!(read, expected);
+            prop_assert_eq!(failed_list(&identifier), uids);
         }
     }
 
     #[test]
     fn a_list_too_long_for_ui_is_un_in_an_explicit_vr_transfer_syntax_and_reads_back() {
         // 1300 UIDs of 60 characters: some 79 000 bytes, more than a UI can hold there.
-        let uids: Vec<Uid> = (0..1300)
+        let uids: Vec<Name> = (0..1300)
             .map(|n| {
                 Uid::new(&format!(
                     "1.2.826.0.1.3680043.9.9999.543.1234567890.1234567890.{}",
@@ -686,8 +685,9 @@ mod tests {
                 ))
                 .expect("a UID")
             })
+            .map(Name::Valid)
             .collect();
-        let expected: Vec<Name> = uids.iter().copied().map(Name::Valid).collect();
+        let expected = uids.clone();
         for (transfer_syntax, vr) in [
             (TransferSyntax::ExplicitVrLittleEndian, Vr::Un),
             (TransferSyntax::DeflatedExplicitVrLittleEndian, Vr::Un),
@@ -725,6 +725,23 @@ mod tests {
         assert_eq!(read[0], Name::Valid(Uid::new("1.2.3").expect("a UID")));
         assert_eq!(read[1], Name::Invalid(b"1..2".to_vec()));
         assert!(failed_list(&dcmkit_object::Dataset::new()).is_empty());
+    }
+
+    // Covers: REQ-SVC-0007
+    #[test]
+    fn a_malformed_sop_instance_sent_as_stored_is_listed_as_it_is_padded_to_even() {
+        // The UID of an instance sent as stored, malformed but UI text (PS3.5 §9.1).
+        let failed = [
+            Name::Valid(Uid::new("1.2.3").expect("a UID")),
+            Name::Invalid(b"1..23".to_vec()),
+        ];
+        let identifier = failed_list_identifier(&failed, TransferSyntax::ExplicitVrLittleEndian);
+        let value = identifier
+            .get(tags::FAILED_SOP_INSTANCE_UID_LIST)
+            .and_then(|element| element.value_bytes())
+            .expect("a value");
+        assert_eq!(value, b"1.2.3\\1..23\0");
+        assert_eq!(failed_list(&identifier), failed);
     }
 
     #[test]

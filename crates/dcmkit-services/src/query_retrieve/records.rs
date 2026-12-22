@@ -167,7 +167,7 @@ impl RetrieveHandler for Records {
             }
             match Instance::from_dataset(record, TransferSyntax::ExplicitVrLittleEndian) {
                 Ok(instance) => {
-                    if sent.insert(instance.sop_instance()) {
+                    if sent.insert(instance.sop_instance().clone()) {
                         instances.push(instance);
                     }
                 }

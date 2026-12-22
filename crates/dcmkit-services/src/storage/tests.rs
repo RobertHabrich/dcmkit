@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 
-use dcmkit_core::{Tag, Uid, Vr};
+use dcmkit_core::{Tag, Uid, UidError, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::{EncodeOptions, TransferSyntax};
 use dcmkit_net::association::{Association, AssociationError, AssociationOptions, Incoming};
 use dcmkit_net::dimse::{CStoreRsp, Command, CommandField, Priority, Status};
-use dcmkit_net::negotiation::Answer;
+use dcmkit_net::negotiation::{Answer, Name};
 use dcmkit_net::server::{Connection, Handler, Shutdown};
 use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit_parser::{Implementation, WriteOptions, encode_dataset, write_file};
@@ -306,6 +306,88 @@ async fn an_instance_from_a_bare_data_set_is_sent_whole_in_the_callers_transfer_
     std::fs::write(&file.0, &led).expect("written");
     let instance = Instance::from_file(&file.0, ct, made_up(1), explicit());
     assert_eq!(read_all(&instance).await.expect("read"), explicit_bare);
+}
+
+// Covers: REQ-SVC-0007
+// The owner's decision on #652: a SOP Instance the caller gives is taken as `open` takes a
+// file's.
+#[test]
+fn an_encoded_instance_keeps_a_malformed_sop_instance_that_is_ui_text() {
+    let ct = uid(uids::CT_IMAGE_STORAGE);
+    let encoded = |name: Name| Instance::from_encoded(ct, name, explicit(), vec![0; 8]);
+    // Kept without its padding (PS3.5 §9.1), and reported.
+    let instance = encoded(Name::Invalid(b"1.2..345\0".to_vec())).expect("an instance");
+    assert_eq!(
+        *instance.sop_instance(),
+        Name::Invalid(b"1.2..345".to_vec())
+    );
+    assert_eq!(
+        instance.malformed_sop_instance(),
+        Some(UidError::EmptyComponent { offset: 4 })
+    );
+    // A UID once its padding is off is a UID.
+    let instance = encoded(Name::Invalid(b"1.2.3\0".to_vec())).expect("an instance");
+    assert_eq!(*instance.sop_instance(), Name::Valid(uid("1.2.3")));
+    assert_eq!(instance.malformed_sop_instance(), None);
+    // And so is one given as malformed though it is a UID.
+    let instance = encoded(Name::Invalid(b"1.2.3".to_vec())).expect("an instance");
+    assert_eq!(*instance.sop_instance(), Name::Valid(uid("1.2.3")));
+    assert_eq!(instance.malformed_sop_instance(), None);
+    // What is no UI text is refused, with why.
+    let too_long = format!("1..{}", "2".repeat(62)).into_bytes();
+    for (bytes, why) in [
+        (
+            &b"1.2.a"[..],
+            UidError::InvalidCharacter {
+                byte: b'a',
+                offset: 4,
+            },
+        ),
+        (b"\0\0", UidError::Empty),
+        (&too_long, UidError::TooLong { len: 65 }),
+    ] {
+        assert!(
+            matches!(
+                encoded(Name::Invalid(bytes.to_vec())),
+                Err(InstanceError::InvalidUid { tag, source, .. })
+                    if tag == tags::AFFECTED_SOP_INSTANCE_UID && source == why
+            ),
+            "{bytes:?}"
+        );
+    }
+}
+
+// Covers: REQ-SVC-0007
+#[cfg_attr(miri, ignore = "Miri cannot run the blocking pool of tokio::fs")]
+#[tokio::test]
+async fn an_instance_from_a_file_keeps_a_malformed_sop_instance_that_is_ui_text() {
+    let ct = uid(uids::CT_IMAGE_STORAGE);
+    let file = TempFile::new("lazy-malformed.dcm");
+    let bytes = part10(&[
+        (tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE),
+        (tags::SOP_INSTANCE_UID, "1.2.3"),
+    ]);
+    std::fs::write(&file.0, &bytes).expect("written");
+
+    let instance = Instance::from_file(&file.0, ct, Name::Invalid(b"1..2\0".to_vec()), explicit());
+    assert_eq!(*instance.sop_instance(), Name::Invalid(b"1..2".to_vec()));
+    assert_eq!(
+        instance.malformed_sop_instance(),
+        Some(UidError::EmptyComponent { offset: 2 })
+    );
+    assert!(!read_all(&instance).await.expect("read").is_empty());
+
+    // One that is no UI text is found when it is to be sent, and nothing is.
+    let instance = Instance::from_file(&file.0, ct, Name::Invalid(b"1.2 x".to_vec()), explicit());
+    let error = read_all(&instance).await.expect_err("refused");
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    let inner = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<InstanceError>());
+    assert!(
+        matches!(inner, Some(InstanceError::InvalidUid { tag, .. }) if *tag == tags::AFFECTED_SOP_INSTANCE_UID),
+        "{error:?}"
+    );
 }
 
 #[test]

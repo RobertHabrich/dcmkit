@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dcmkit_core::{Tag, Uid, Vr};
+use dcmkit_core::{Tag, Uid, UidError, Vr};
 use dcmkit_dictionary::{tags, uids};
 use dcmkit_encoding::TransferSyntax;
 use dcmkit_net::association::{
@@ -1300,6 +1300,158 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A Part-10 file of a CT instance, in Explicit VR Little Endian, its data set `dataset` and its
+/// Media Storage SOP Instance UID (0002,0003) `sop_instance` as it is stored (PS3.10 §7.1).
+fn part10_with_instance_uid(sop_instance: &[u8], dataset: &[u8]) -> Vec<u8> {
+    let element = |tag: Tag, vr: &[u8; 2], value: &[u8]| {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&tag.group.to_le_bytes());
+        bytes.extend_from_slice(&tag.element.to_le_bytes());
+        bytes.extend_from_slice(vr);
+        bytes.extend_from_slice(&u16::try_from(value.len()).expect("short").to_le_bytes());
+        bytes.extend_from_slice(value);
+        bytes
+    };
+    let padded = |text: &str| {
+        let mut value = text.as_bytes().to_vec();
+        if value.len() % 2 == 1 {
+            value.push(0);
+        }
+        value
+    };
+    let mut meta = element(
+        tags::MEDIA_STORAGE_SOP_CLASS_UID,
+        b"UI",
+        &padded(ct().as_str()),
+    );
+    meta.extend(element(
+        tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
+        b"UI",
+        sop_instance,
+    ));
+    meta.extend(element(
+        tags::TRANSFER_SYNTAX_UID,
+        b"UI",
+        &padded(explicit().as_str()),
+    ));
+    let length = u32::try_from(meta.len()).expect("short").to_le_bytes();
+    let mut file = vec![0; 128];
+    file.extend_from_slice(b"DICM");
+    file.extend(element(
+        tags::FILE_META_INFORMATION_GROUP_LENGTH,
+        b"UL",
+        &length,
+    ));
+    file.extend(meta);
+    file.extend_from_slice(dataset);
+    file
+}
+
+/// A handler that names the same instances, whatever the query, and keeps the
+/// [`Outcome::malformed_sop_instance`] of each sub-operation.
+struct Reported {
+    instances: Vec<Instance>,
+    reported: Arc<Mutex<Vec<Option<UidError>>>>,
+}
+
+impl RetrieveHandler for Reported {
+    async fn instances(&self, _: &RetrieveRequest) -> Result<Vec<Instance>, RetrieveFailure> {
+        Ok(self.instances.clone())
+    }
+
+    async fn sub_operation(&self, _: &RetrieveRequest, outcome: &Outcome) {
+        self.reported
+            .lock()
+            .expect("not poisoned")
+            .push(outcome.malformed_sop_instance);
+    }
+}
+
+/// The SCU's store handler: keeps the Affected SOP Instance UID of each request, and answers
+/// each with `status`.
+#[derive(Clone)]
+struct Answering {
+    status: Status,
+    sop_instances: Arc<Mutex<Vec<Name>>>,
+}
+
+impl StoreHandler for Answering {
+    async fn store(&self, received: &mut Received<'_>) -> StoreResponse {
+        let mut data = Vec::new();
+        let _ = received.data().read_to_end(&mut data).await;
+        let sop_instance = received.request().sop_instance.clone();
+        self.sop_instances
+            .lock()
+            .expect("not poisoned")
+            .push(sop_instance);
+        self.status.into()
+    }
+}
+
+// Covers: REQ-SVC-0005, REQ-SVC-0007
+// A file whose SOP Instance UID is malformed but UI text (PS3.5 §9.1) is sent as it is stored by
+// a C-GET SCP too, reported, and named so in the Failed SOP Instance UID List.
+#[tokio::test]
+async fn a_c_get_scp_sends_a_malformed_sop_instance_uid_as_stored_and_reports_it() {
+    let dir = TempDir::new();
+    // An empty component, of odd length, stored padded with a NUL.
+    let malformed = b"1.2.826.0.1.3680043.9.9999.544..1".to_vec();
+    assert_eq!(malformed.len() % 2, 1);
+    let mut stored = malformed.clone();
+    stored.push(0);
+    let well_formed =
+        Instance::from_dataset(&record(ct(), 1), TransferSyntax::ExplicitVrLittleEndian)
+            .expect("an instance");
+    let dataset = bytes_of(&well_formed).await;
+    let path = dir.0.join("malformed.dcm");
+    std::fs::write(&path, part10_with_instance_uid(&stored, &dataset)).expect("written");
+    let instance = Instance::open(&path).await.expect("an instance");
+    assert_eq!(*instance.sop_instance(), Name::Invalid(malformed.clone()));
+    let why = UidError::EmptyComponent { offset: 31 };
+    assert_eq!(instance.malformed_sop_instance(), Some(why));
+
+    for (status, completed, failed) in [(Status::SUCCESS, 1, 0), (Status::from_code(0xA700), 0, 1)]
+    {
+        let reported = Arc::default();
+        let handler = Reported {
+            instances: vec![instance.clone()],
+            reported: Arc::clone(&reported),
+        };
+        let archive = serve_get(Get::new(handler)).await;
+        let answering = Answering {
+            status,
+            sop_instances: Arc::default(),
+        };
+        let got = get_study(archive.address, &answering).await;
+        archive.stop().await;
+
+        // Received as stored, without the NUL that pads it to an even length (PS3.5 §9.1).
+        let received = answering
+            .sop_instances
+            .lock()
+            .expect("not poisoned")
+            .clone();
+        assert_eq!(received, [Name::Invalid(malformed.clone())], "{status}");
+        assert_eq!(
+            *reported.lock().expect("not poisoned"),
+            [Some(why)],
+            "{status}"
+        );
+        assert_eq!(
+            got.response.sub_operations,
+            performed(completed, failed, 0),
+            "{status}"
+        );
+        // The list names it, read back without its padding.
+        let expected = if failed == 0 {
+            Vec::new()
+        } else {
+            vec![Name::Invalid(malformed.clone())]
+        };
+        assert_eq!(got.failed, expected, "{status}");
     }
 }
 

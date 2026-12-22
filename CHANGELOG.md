@@ -41,6 +41,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
   C-STORE-RQ's Affected SOP Instance UID `1.2..34` sent padded as `1.2..34\0` decodes as
   `Name::Invalid("1.2..34")`, where it kept the NUL before. What is no UI text without it is still
   kept with it, as received (#652).
+- **services:** `storage::Instance::sop_instance` returns `&dcmkit_net::negotiation::Name` in
+  place of `Uid`: `Instance::open` keeps a Media Storage SOP Instance UID (0002,0003) that is
+  malformed (PS3.5 §9.1) but still UI text, digits and periods, 64 at most, as it is stored, and
+  sends it so, where it refused it with `InstanceError::InvalidUid` before. `.uid()` gives the
+  `Uid` of a well-formed one; `Display` and `as_bytes` work for both (#652).
 
 ### Added
 - **net:** `dimse::CStoreRq::allow_malformed_sop_instance` lets a C-STORE-RQ carry an Affected
@@ -48,6 +53,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (`negotiation::Name::is_ui_text`: 1 to 64 digits and periods, PS3.5 Table 6.2-1), sent as it
   is and padded with a NUL to an even length. Without it, and for every other field and command,
   the encoder still refuses a malformed UID with `CommandEncodeError::InvalidName` (#652).
+- **services:** the Storage SCU sends a file whose Media Storage SOP Instance UID is malformed
+  but UI text, such as one with an empty component, with that UID as it is stored, and reports
+  it: `storage::Instance::malformed_sop_instance` and `storage::Outcome::malformed_sop_instance`
+  say why it is malformed. `Instance::from_file` and `Instance::from_encoded` take the SOP
+  Instance as `impl Into<Name>`, a `Uid` as before or a `Name`, and keep a malformed one that is
+  UI text the same way, without its padding; `from_dataset` stays strict. A C-GET or C-MOVE SCP
+  sends such an instance too. Any other malformed UID, and a malformed SOP Class UID, is still
+  `InstanceError::InvalidUid`: from `from_encoded`, and for `from_file` from `Instance::data`
+  when it is to be sent (#652).
 - **cli:** `dcmkit listen` and `dcmkit get` take `--naming study`
   (`<Study Instance UID>/<SOP Instance UID>.dcm`) and `--naming patient`
   (`<Patient's Name>/<SOP Instance UID>.dcm`, the name escaped as a whole, Unicode letters and
