@@ -21,7 +21,7 @@ use dcmkit_net::association::{
 };
 use dcmkit_net::dimse::{
     CCancelRq, CEchoRq, CFindRq, CFindRsp, CGetRq, CGetRsp, CStoreRq, CStoreRsp, Command,
-    CommandField, CommandSet, Priority, Status, SubOperations,
+    CommandEncodeError, CommandField, CommandSet, Priority, Status, SubOperations,
 };
 use dcmkit_net::negotiation::{
     Answer, AssociationAccept, AssociationRequest, ContextResult, Credentials, Name,
@@ -1376,6 +1376,9 @@ enum AbortWhen {
     AfterTheFinalResponse,
     /// Once a C-CANCEL comes: requests that come before it are held, to be refused.
     OnTheCancel,
+    /// Once a C-CANCEL comes, after responses that cannot be sent, which send nothing, the
+    /// refusals held neither.
+    AfterUnsendableResponses,
     /// At once, the call dropped after its first poll, while it waits for the peer to close the
     /// connection.
     Cancelled,
@@ -1406,6 +1409,27 @@ impl Service for Aborting {
                 operation.respond(&response, NO_DATA).await.expect("sent");
             }
             AbortWhen::OnTheCancel => operation.cancelled().await,
+            AbortWhen::AfterUnsendableResponses => {
+                operation.cancelled().await;
+                // Pending, without the Identifier that belongs to it (PS3.7 §9.1.2.1.6).
+                let mut pending = CFindRsp::answering(&request, Status::from_code(0xFF00));
+                pending.has_identifier = false;
+                // The same, answering another Message ID: that it cannot be sent comes first.
+                let mut elsewhere = pending.clone();
+                elsewhere.message_id_being_responded_to = request.message_id.wrapping_add(1);
+                for unsendable in [pending, elsewhere] {
+                    let responded = operation.respond(&unsendable.into(), NO_DATA).await;
+                    assert!(
+                        matches!(
+                            responded,
+                            Err(OperationError::Command(
+                                CommandEncodeError::MissingIdentifier { .. }
+                            ))
+                        ),
+                        "{responded:?}"
+                    );
+                }
+            }
             AbortWhen::Cancelled => {
                 let completed = tokio::select! {
                     biased;
@@ -1556,6 +1580,16 @@ async fn the_refusals_held_are_dropped_when_a_service_aborts() {
     // Covers: REQ-SVC-0006
     let (commands, reason) = aborted_by_the_service(AbortWhen::OnTheCancel, true).await;
     // Neither the C-ECHO's refusal, 0110H, nor a response to the C-FIND: only the A-ABORT.
+    assert!(commands.is_empty(), "{commands:?}");
+    assert_eq!(reason, "Aborted");
+}
+
+#[tokio::test]
+async fn a_response_that_cannot_be_sent_sends_no_refusal_before_it() {
+    // Covers: REQ-SVC-0006
+    let (commands, reason) =
+        aborted_by_the_service(AbortWhen::AfterUnsendableResponses, true).await;
+    // The C-ECHO's refusal waits for a response that goes out, which never comes.
     assert!(commands.is_empty(), "{commands:?}");
     assert_eq!(reason, "Aborted");
 }
