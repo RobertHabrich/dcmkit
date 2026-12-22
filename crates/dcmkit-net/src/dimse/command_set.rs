@@ -169,9 +169,15 @@ impl CommandSet {
             return None;
         }
         let message_id = self.message_id()?;
-        let mut writer = Writer::new(command.response());
+        let mut bytes = Vec::new();
+        let mut writer = Writer::new(command.response(), &mut bytes).ok()?;
         writer.response(None, message_id, false, status).ok()?;
-        writer.finish().ok()
+        let head = writer.finish().ok()?;
+        Some(Self::from_parts(
+            bytes,
+            head.command_field,
+            head.has_data_set,
+        ))
     }
 
     /// The number in the element `tag`, if it is 2 bytes long.

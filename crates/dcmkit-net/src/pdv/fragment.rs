@@ -110,17 +110,29 @@ impl Fragmenter {
         command: &CommandSet,
         out: &mut Vec<u8>,
     ) -> Result<(), FragmentError> {
+        self.start_encoded(context_id, command.as_bytes(), command.has_data_set(), out)
+    }
+
+    /// [`start`](Self::start) with the bytes of a command set, and whether a data set follows
+    /// it: for a sender that encodes every command set into the same buffer.
+    pub(crate) fn start_encoded(
+        &mut self,
+        context_id: u8,
+        command: &[u8],
+        has_data_set: bool,
+        out: &mut Vec<u8>,
+    ) -> Result<(), FragmentError> {
         if !self.is_idle() {
             return Err(FragmentError::Unfinished);
         }
-        let mut rest = command.as_bytes();
+        let mut rest = command;
         while rest.len() > self.fragment_len {
             let (fragment, after) = rest.split_at(self.fragment_len);
             write_pdu(context_id, COMMAND, &[fragment], out);
             rest = after;
         }
         write_pdu(context_id, COMMAND | LAST, &[rest], out);
-        if command.has_data_set() {
+        if has_data_set {
             self.state = State::DataSet {
                 context_id,
                 length: 0,

@@ -129,11 +129,15 @@ pub use options::{AssociationOptions, Timer};
 
 use link::{Item, Link, Next, Outcome};
 
-use crate::dimse::{Command, CommandSet, FieldError};
+use crate::dimse::{self, Command, CommandSet, FieldError};
 use crate::negotiation::{AgreedContext, AssociationAccept, AssociationRequest};
 use crate::pdu::Abort;
 use crate::pdv::Fragmenter;
 use crate::state::{Event, State};
+
+/// The longest command set whose buffer [`Association::send`] keeps for the next one, in bytes:
+/// any of DIMSE-C but those with long lists of Offending Elements.
+const MAX_KEPT_COMMAND_LEN: usize = 4 * 1024;
 
 /// An established association, on either side of it.
 ///
@@ -154,6 +158,9 @@ pub struct Association<S> {
     fragmenter: Fragmenter,
     /// The bytes of a data set read from its source, at most a fragment of them.
     chunk: Vec<u8>,
+    /// The command set [`send`](Self::send) encodes, kept for the next one: a message allocates
+    /// no command set of its own.
+    command: Vec<u8>,
     message_id: u16,
     /// Whether the last call to [`receive`](Self::receive) gave a message with a data set: what
     /// [`data`](Self::data) may take up. Cleared when the next call begins, so that one cancelled
@@ -276,6 +283,7 @@ impl<S> Association<S> {
             peer_maximum,
             fragmenter,
             chunk: Vec::new(),
+            command: Vec::new(),
             message_id: 1,
             data_set: false,
             sending: false,
@@ -374,8 +382,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
         command: &Command,
         data: Option<impl AsyncRead + Unpin>,
     ) -> Result<(), AssociationError> {
-        let set = command.to_set().map_err(AssociationError::Command)?;
-        self.send_command_set(context_id, &set, data).await
+        // Taken out while the message is sent, which borrows the association. A call cancelled
+        // meanwhile leaves an empty buffer behind, which the next one grows again.
+        let mut encoded = std::mem::take(&mut self.command);
+        encoded.clear();
+        let sent = match dimse::encode_into(command, &mut encoded) {
+            Ok(head) => self.send_encoded(context_id, &encoded, head, data).await,
+            Err(error) => Err(AssociationError::Command(error)),
+        };
+        // Not kept once it has grown beyond what a command set usually needs, as for a long
+        // list of Offending Elements.
+        if encoded.capacity() <= MAX_KEPT_COMMAND_LEN {
+            self.command = encoded;
+        }
+        sent
     }
 
     /// [`send`](Self::send) with a command set as it is, such as the refusal of a faulty request
@@ -390,6 +410,22 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
         set: &CommandSet,
         data: Option<impl AsyncRead + Unpin>,
     ) -> Result<(), AssociationError> {
+        let head = dimse::Head {
+            command_field: set.command_field(),
+            has_data_set: set.has_data_set(),
+        };
+        self.send_encoded(context_id, set.as_bytes(), head, data)
+            .await
+    }
+
+    /// Sends a message: the command set `encoded`, of which `head` tells, and its data set.
+    async fn send_encoded(
+        &mut self,
+        context_id: u8,
+        encoded: &[u8],
+        head: dimse::Head,
+        data: Option<impl AsyncRead + Unpin>,
+    ) -> Result<(), AssociationError> {
         self.prepare()?;
         if self.link.outcome.is_some() || self.link.state() != State::Sta6 {
             return Err(self
@@ -400,15 +436,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
         if !self.contexts.iter().any(|context| context.id == context_id) {
             return Err(AssociationError::ContextNotAccepted { context_id });
         }
-        if set.has_data_set() != data.is_some() {
+        if head.has_data_set != data.is_some() {
             return Err(AssociationError::DataSetMismatch {
-                follows: set.has_data_set(),
+                follows: head.has_data_set,
             });
         }
         self.link.handle(Event::DataRequest, &[])?;
         self.sending = true;
         self.message_start = self.link.written();
-        if let Err(error) = self.fragmenter.start(context_id, set, self.link.tx()) {
+        let started =
+            self.fragmenter
+                .start_encoded(context_id, encoded, head.has_data_set, self.link.tx());
+        if let Err(error) = started {
             // Not possible: a message is started only when the one before is finished.
             return Err(self.give_up(AssociationError::Fragment(error)).await);
         }
