@@ -62,6 +62,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   sends such an instance too. Any other malformed UID, and a malformed SOP Class UID, is still
   `InstanceError::InvalidUid`: from `from_encoded`, and for `from_file` from `Instance::data`
   when it is to be sent (#652).
+- **cli:** `dcmkit store` sends such a file, and says so after its status:
+  `; with malformed SOP Instance UID <uid> as stored: <why>` in text, the member
+  `malformed_sop_instance` in JSON (#652).
 - **cli:** `dcmkit listen` and `dcmkit get` take `--naming study`
   (`<Study Instance UID>/<SOP Instance UID>.dcm`) and `--naming patient`
   (`<Patient's Name>/<SOP Instance UID>.dcm`, the name escaped as a whole, Unicode letters and

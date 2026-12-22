@@ -789,6 +789,52 @@ fn statuses_other_than_success_are_reported() {
 }
 
 #[test]
+fn a_malformed_sop_instance_uid_is_sent_as_stored_and_reported() {
+    // Covers: REQ-TOOL-0006, REQ-SVC-0007
+    let dir = scratch("malformed-uid");
+    let file = dir.join("1.dcm");
+    // An empty component (PS3.5 §9.1), as some files are stored with.
+    let malformed = "1.2.826.0.1.3680043.9.9999.545..1";
+    let bytes = part10(
+        uids::CT_IMAGE_STORAGE,
+        malformed,
+        uids::IMPLICIT_VR_LITTLE_ENDIAN,
+        &nonconformant_dataset(),
+    );
+    fs::write(&file, bytes).expect("writes the file");
+
+    let peer = InProcess::start(Status::SUCCESS);
+    let output = store(&["127.0.0.1", &peer.port(), &file.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "{}: Success; with malformed SOP Instance UID {malformed} as stored: empty component \
+             at offset 31\n\
+             1 stored, 0 failed, 0 not sent, 0 skipped\n",
+            file.display()
+        )
+    );
+
+    let output = store(&[
+        "--format",
+        "json",
+        "127.0.0.1",
+        &peer.port(),
+        &file.to_string_lossy(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let lines = json_lines(&output);
+    assert_eq!(lines[0]["result"], "stored", "{}", lines[0]);
+    assert_eq!(lines[0]["sop_instance"], malformed, "{}", lines[0]);
+    assert_eq!(
+        lines[0]["malformed_sop_instance"],
+        "empty component at offset 31"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_rejected_association_exits_with_3() {
     // Covers: REQ-TOOL-0006
     let dir = scratch("rejected");

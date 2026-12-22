@@ -40,6 +40,18 @@ that takes, at most 128 contexts each (PS3.8 §9.3.2.2). An instance whose trans
 peer does not accept for its SOP Class is not sent (`not-accepted`); there is no option to choose
 the transfer syntax, as nothing is converted.
 
+A Media Storage SOP Instance UID that is malformed (PS3.5 §9.1), such as one with an empty
+component, is sent as it is stored, as long as it is still digits and periods, 64 at most (PS3.5
+Table 6.2-1), which a peer can still read; the file's line ends with that UID and why it is
+malformed:
+
+```text
+study/old.dcm: Success; with malformed SOP Instance UID 1.2.826.0.1.3680043.2.1143..20060209004943657.84 as stored: empty component at offset 27
+```
+
+Any other malformed UID, and a malformed Media Storage SOP Class UID, which has to match the
+abstract syntax of a presentation context, make a file that cannot be opened (`unreadable`).
+
 The options `echo` has are the same: `--ae-title` (the calling AE title, `DCMKIT` unless given),
 `--called-ae` (`ANY-SCP`), the timeouts and `--format`
 ([Checking a connection from the command line](echo-listen-commands.md)); `--dimse-timeout`
@@ -103,6 +115,7 @@ then a `summary` event:
 | `result` | `stored` (Success), `warning` (stored, with a Warning), `failed` (a Failure, or another status that does not say it was stored), `not-sent` or `skipped` |
 | `status` | once a response has come: its status, an integer |
 | `error_comment`, `offending_elements` | the Error Comment and the Offending Elements (as `(gggg,eeee)`) of the response, if it has them |
+| `malformed_sop_instance` | of an instance sent with a malformed SOP Instance UID, as it is stored: why it is malformed |
 | `reason` | of a file not sent or skipped, as below |
 | `rejection`, `abort` | of an association rejected or aborted, the objects `echo` prints |
 | `message` | of a file not sent or skipped, what went wrong |

@@ -32,6 +32,10 @@
 //! Table B.2-1), such as `Failure A700H Refused: Out of resources`, with its Error Comment after a
 //! colon; `not sent: <why>`; or `skipped: <why>`. A last line counts them: `<n> stored, <n>
 //! failed, <n> not sent, <n> skipped`, the stored with `(<n> with a warning)` where some have one.
+//! A file whose Media Storage SOP Instance UID (0002,0003) is malformed (PS3.5 §9.1), but still
+//! digits and periods, 64 at most, is sent with it as it is stored (REQ-SVC-0007), and its line
+//! ends with `; with malformed SOP Instance UID <uid> as stored: <why>`. Another
+//! malformed UID is a file that cannot be opened (`unreadable`).
 //! It is for people to read, not a stable format to parse. Unless every instance was stored, the
 //! failure is on stderr as `dcmkit store: <kind>: <detail>`, the kind one of `failed`,
 //! `rejected`, `aborted`, `refused` or `timed out`. `--format json` prints a JSON object (RFC
@@ -57,6 +61,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use dcmkit_core::UidError;
 use dcmkit_dictionary::uids;
 use dcmkit_net::association::{AssociateError, AssociationError, AssociationOptions, Timer};
 use dcmkit_net::dimse::{CStoreRsp, Priority, StatusClass};
@@ -78,8 +83,9 @@ const USAGE: &str =
 
 Sends DICOM files to the application entity at <host> and <port> by C-STORE (PS3.4
 Annex B), each data set as it is stored, in its own transfer syntax; one the peer does not
-accept is not sent. A path is a file or a directory, walked with its subdirectories in the order
-of the names; in a directory, a file without the DICM prefix, or a DICOMDIR, is skipped.
+accept is not sent. A malformed SOP Instance UID that is still digits and periods is sent as it
+is stored, and reported. A path is a file or a directory, walked with its subdirectories in the
+order of the names; in a directory, a file without the DICM prefix, or a DICOMDIR, is skipped.
 It prints a line per file as it goes, and the counts; the text is for people to read, not a
 stable format to parse; for that, `--format json` prints a JSON object per line.
 
@@ -98,7 +104,8 @@ stable format to parse; for that, `--format json` prints a JSON object per line.
   --format json        a JSON object per line: per file {\"event\":\"instance\"} with path,
                        sop_class, sop_instance, transfer_syntax, result (stored, warning,
                        failed, not-sent, skipped), status, error_comment, offending_elements,
-                       reason, rejection, abort, message; then {\"event\":\"summary\"} with
+                       malformed_sop_instance, reason, rejection, abort, message; then
+                       {\"event\":\"summary\"} with
                        result, peer, ae_title, called_ae, counts, message
   -h, --help           print this help
   --                   end of options: what follows are the host, the port and the paths
@@ -328,6 +335,9 @@ struct Entry<'a> {
     abort: Option<Abort>,
     /// What it makes of the run: `None` for an instance stored or a file skipped.
     kind: Option<Kind>,
+    /// Why the SOP Instance UID the request was sent with is malformed, where it is
+    /// ([`Outcome::malformed_sop_instance`](dcmkit_services::storage::Outcome::malformed_sop_instance)).
+    malformed_sop_instance: Option<UidError>,
 }
 
 impl<'a> Entry<'a> {
@@ -342,6 +352,7 @@ impl<'a> Entry<'a> {
             rejection: None,
             abort: None,
             kind: None,
+            malformed_sop_instance: None,
         }
     }
 
@@ -554,11 +565,16 @@ fn response_text(response: &CStoreRsp) -> String {
 fn entry_text(entry: &Entry<'_>) -> String {
     let path = entry.path.display();
     let message = entry.message.as_deref().unwrap_or("");
-    match (entry.result, entry.response) {
+    let mut text = match (entry.result, entry.response) {
         (_, Some(response)) => format!("{path}: {}", response_text(response)),
         (FileResult::Skipped, _) => format!("{path}: skipped: {message}"),
         _ => format!("{path}: not sent: {message}"),
+    };
+    if let (Some(why), Some(instance)) = (entry.malformed_sop_instance, entry.instance) {
+        let uid = sop_instance_text(instance);
+        text = format!("{text}; with malformed SOP Instance UID {uid} as stored: {why}");
     }
+    text
 }
 
 /// The SOP Instance UID of `instance` as text: a malformed one too is digits and periods.
@@ -600,6 +616,9 @@ fn entry_json(entry: &Entry<'_>) -> String {
                 .collect();
             object.raw("offending_elements", &format!("[{}]", tags.join(",")));
         }
+    }
+    if let Some(why) = entry.malformed_sop_instance {
+        object.string("malformed_sop_instance", &why.to_string());
     }
     if let Some(reason) = entry.reason {
         object.string("reason", reason);
@@ -883,10 +902,11 @@ async fn run(args: &Args, report: &mut Report) {
         let Some(path) = paths.get(outcome.index) else {
             continue; // every index is one of the instances given
         };
-        let entry = match &outcome.result {
+        let mut entry = match &outcome.result {
             Ok(response) => answered(path, &outcome.instance, response),
             Err(why) => not_sent(path, &outcome.instance, why, args),
         };
+        entry.malformed_sop_instance = outcome.malformed_sop_instance;
         report.file(&entry);
     }
 }
@@ -1114,6 +1134,57 @@ mod tests {
             serde_json::json!(["(7FE0,0010)"])
         );
         assert!(json.get("reason").is_none(), "{json}");
+        assert!(json.get("malformed_sop_instance").is_none(), "{json}");
+    }
+
+    #[test]
+    fn a_malformed_sop_instance_uid_sent_as_stored_is_reported() {
+        // Covers: REQ-TOOL-0006, REQ-SVC-0007
+        let dir = scratch("malformed");
+        let path = dir.join("ct.dcm");
+        let malformed = "1.2.826.0.1.3680043.9.9999.545..1";
+        fs::write(&path, part10_of(uids::CT_IMAGE_STORAGE, malformed)).expect("writes");
+        let runtime = crate::network::runtime().expect("a runtime");
+        let instance = runtime
+            .block_on(Instance::open(&path))
+            .expect("an instance");
+        let why = instance.malformed_sop_instance().expect("malformed");
+        let sop_class = instance.sop_class();
+        let request = CStoreRq::new(1, sop_class, sop_class, Priority::Medium);
+        let response = CStoreRsp::answering(&request, Status::SUCCESS);
+        let mut entry = answered(Path::new("ct.dcm"), &instance, &response);
+        entry.malformed_sop_instance = Some(why);
+        assert_eq!(
+            entry_text(&entry),
+            format!(
+                "ct.dcm: Success; with malformed SOP Instance UID {malformed} as stored: \
+                 empty component at offset 31"
+            )
+        );
+        // Sent, but no response came.
+        let mut lost = Entry::not_sent(
+            Path::new("ct.dcm"),
+            "aborted",
+            "the peer released the association before it responded".to_owned(),
+            Kind::Aborted,
+        )
+        .of(&instance);
+        lost.malformed_sop_instance = Some(why);
+        assert_eq!(
+            entry_text(&lost),
+            format!(
+                "ct.dcm: not sent: the peer released the association before it responded; with \
+                 malformed SOP Instance UID {malformed} as stored: empty component at offset 31"
+            )
+        );
+        let json: serde_json::Value = serde_json::from_str(&entry_json(&entry)).expect("JSON");
+        assert_eq!(json["sop_instance"], malformed);
+        assert_eq!(json["result"], "stored");
+        assert_eq!(
+            json["malformed_sop_instance"],
+            "empty component at offset 31"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1270,13 +1341,15 @@ mod tests {
 
     /// A Part-10 file of SOP Class `sop_class` (PS3.10 §7.1), with a small data set.
     fn part10(sop_class: &str) -> Vec<u8> {
+        part10_of(sop_class, "1.2.826.0.1.3680043.9.9999.545.1")
+    }
+
+    /// [`part10`], of SOP Instance `sop_instance`, as it is stored.
+    fn part10_of(sop_class: &str, sop_instance: &str) -> Vec<u8> {
         let mut meta = Vec::new();
         for (tag, uid) in [
             (tags::MEDIA_STORAGE_SOP_CLASS_UID, sop_class),
-            (
-                tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
-                "1.2.826.0.1.3680043.9.9999.545.1",
-            ),
+            (tags::MEDIA_STORAGE_SOP_INSTANCE_UID, sop_instance),
             (tags::TRANSFER_SYNTAX_UID, uids::EXPLICIT_VR_LITTLE_ENDIAN),
         ] {
             let mut value = uid.as_bytes().to_vec();
