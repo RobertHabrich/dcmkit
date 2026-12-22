@@ -35,6 +35,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (#632).
 
 ### Added
+- **cli:** `dcmkit listen` and `dcmkit get` take `--naming study`
+  (`<Study Instance UID>/<SOP Instance UID>.dcm`) and `--naming patient`
+  (`<Patient's Name>/<SOP Instance UID>.dcm`, the name escaped as a whole, Unicode letters and
+  digits kept), as storescp's `--sort-on-study-uid` and `--sort-on-patientname`. They read the
+  start of the data set, at most 1 MiB; an instance without the attribute, or with one that is no
+  safe name, or where the read ran past the limit, goes to `unsorted/` (#788).
 - **services:** the Storage SCP's `storage::Directory` names files by attributes of the data
   set, as storescp's layouts sorted by study or patient do. `Directory::with_attributes` asks for
   top-level tags, such as the Study Instance UID (0020,000D): the start of each data set is read,

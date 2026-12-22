@@ -129,7 +129,8 @@ receive with an SCP/SCU Role Selection that makes it their SCP (PS3.4 §C.5.3, P
 D.3.3.4): the instances come back on the same association, by C-STORE sub-operations, and each
 is written into `--output-dir` (the current directory unless given, made if it does not exist)
 as `dcmkit listen --output-dir` writes it: a Part-10 file, `<SOP Instance UID>.dcm`, its data
-set as it arrived, byte for byte. `--on-collision` and `--naming` are those of `listen`
+set as it arrived, byte for byte. `--on-collision` and `--naming` (with `study` and `patient`)
+are those of `listen`
 ([Storing from the command line](store-command.md)). This side requested the association: the
 calling AE title of `--naming calling-ae` is ours, `--ae-title`, and the called one of
 `called-ae` the peer's, `--called-ae`.
