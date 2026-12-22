@@ -5,8 +5,11 @@
 //! is made with [`SafePath`], which refuses what would leave the directory. An AE title is
 //! printable ASCII without a backslash (PS3.8 §9.3.2), so it may still hold a separator, a `:`,
 //! a space or a dot, none of which a directory name may; it is escaped, deterministically (see
-//! [`ae_component`]). A SOP Class or SOP Instance UID that is malformed is refused with a
-//! response, and nothing is written.
+//! [`ae_component`]). Every layout names the file `<SOP Instance UID>.dcm`, as the library's
+//! default does: a SOP Instance UID that is malformed (PS3.5 §9.1) but still digits and periods,
+//! 64 at most, by its bytes as received (`NamingInput::sop_instance_text`); any other malformed
+//! one is refused with Invalid SOP Instance, 0117H. A malformed SOP Class UID is refused with
+//! Processing failure, 0110H. Nothing is written then.
 //!
 //! The layouts `study` and `patient` name a directory from an attribute of the data set, read
 //! from its start before the file is named (`Directory::with_attributes`, at most 1 MiB): the
@@ -187,7 +190,8 @@ impl Naming for Layout {
             return SopInstanceUid.name(input);
         }
         let refused = || StoreResponse::from(Status::PROCESSING_FAILURE);
-        let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+        // The file name of the default naming, `SopInstanceUid`: digits and periods and `.dcm`.
+        let file_name = format!("{}.dcm", input.sop_instance_text()?);
         let ae = |title: &AeTitle| ae_component(title).ok_or_else(refused);
         let sop_class = || {
             input

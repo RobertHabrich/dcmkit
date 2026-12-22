@@ -73,6 +73,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `NamingInput::sop_instance_text` gives such a UID as text, or the 0117H response, for a policy
   that names files the same way; `NamingInput::sop_instance_uid` stays strict. The new field
   `Stored::malformed_sop_instance` says why the UID of an instance stored is malformed (#807).
+- **cli:** `dcmkit listen` and `dcmkit get` store such an instance in every `--naming` layout,
+  and say so before its file: `, with malformed SOP Instance UID (<why>)` in text, the member
+  `malformed_sop_instance` of the `stored` event in JSON. A malformed SOP Instance UID that is UI
+  text is printed as it is, in text and in `sop_instance`, no longer escaped in quotes (#807).
 - **cli:** `dcmkit listen` and `dcmkit get` take `--naming study`
   (`<Study Instance UID>/<SOP Instance UID>.dcm`) and `--naming patient`
   (`<Patient's Name>/<SOP Instance UID>.dcm`, the name escaped as a whole, Unicode letters and
