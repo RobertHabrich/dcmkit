@@ -34,7 +34,7 @@
 - status: implemented
 - milestone: 0.5
 - reference: PS3.4 Annex B, Annex C
-- statement: The `dcmkit store`, `dcmkit find`, `dcmkit move`, and `dcmkit get` commands shall exercise the corresponding SCU roles, and the `dcmkit listen` command the Storage SCP role, with the library defaults, accepting the common options (called/calling AE titles, host, port, transfer-syntax preferences, output directory).
+- statement: The `dcmkit store`, `dcmkit find`, `dcmkit move`, and `dcmkit get` commands shall exercise the corresponding SCU roles, and the `dcmkit listen` command the Storage SCP role, with the library defaults, each accepting an AE title of its own and, but for `listen`, the peer's AE title, host and port. The commands that receive instances, `dcmkit get` and `dcmkit listen`, shall also accept the transfer syntaxes they accept the instances in, in order of preference, and the output directory they write them into; `store`, `find` and `move` take neither, `store` sending each instance in its own transfer syntax (REQ-SVC-0007) and transcoding only as REQ-TOOL-0012 says.
 
 ## REQ-TOOL-0007 — Association probe for network verification
 - status: implemented
@@ -65,3 +65,9 @@
 - milestone: 0.6
 - reference: PS3.4 §N.2.1, §N.2.2
 - statement: The `dcmkit render` command shall write a frame of a file, the first by default, as a PNG image rendered as REQ-CODEC-0012 says, the frame, the window, and the VOI LUT chosen by options.
+
+## REQ-TOOL-0012 — dcmkit store transcodes as the caller asks
+- status: draft
+- milestone: 0.6
+- reference: PS3.4 Annex B; PS3.8 §9.3.2.2
+- statement: The `dcmkit store` command shall accept `--transfer-syntaxes TS[,TS...]`, transfer syntaxes by name or UID in order of preference, and with it send as REQ-SVC-0008 says, lossy targets only with `--allow-lossy`, reporting each instance it transcoded with the transfer syntax it was sent in, the new SOP Instance UID of each lossily compressed one, and each instance it did not send with the reason; `--allow-lossy` without `--transfer-syntaxes` shall be a usage error (exit status 2); without the option it shall send each instance unchanged (REQ-SVC-0007). A transfer syntax the command does not know, or one the library cannot transcode into, shall be a usage error (exit status 2).
