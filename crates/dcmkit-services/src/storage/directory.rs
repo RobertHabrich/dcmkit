@@ -5,13 +5,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dcmkit_core::{Tag, Uid};
+use dcmkit_core::{Tag, Uid, UidError};
 use dcmkit_net::dimse::{CStoreRq, ErrorComment, Status};
 use dcmkit_net::negotiation::{AeTitle, ImplementationIdentity};
 use dcmkit_net::server::Connection;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::attributes::{Prefix, read_prefix};
+use super::instance::malformed;
 use super::{Attributes, OUT_OF_RESOURCES, Received, SafePath, StoreHandler, StoreResponse};
 
 /// The facts of a received C-STORE request a [`Naming`] policy names its file from: those of
@@ -99,7 +100,7 @@ pub struct NamingInput<'a> {
     pub attributes: &'a Attributes,
 }
 
-impl NamingInput<'_> {
+impl<'a> NamingInput<'a> {
     /// The request's Affected SOP Instance UID, or, where it is malformed, the response that
     /// refuses the request with Invalid SOP Instance, 0117H: a UID that violates the UID
     /// construction rules (PS3.7 §C.5.12, §9.1.1.1.9; PS3.5 §9.1). A [`Naming`] policy returns it
@@ -114,6 +115,39 @@ impl NamingInput<'_> {
             .sop_instance
             .uid()
             .ok_or_else(|| Status::INVALID_SOP_INSTANCE.into())
+    }
+
+    /// The request's Affected SOP Instance UID as text, as received: a UID, or one that is
+    /// malformed (PS3.5 §9.1) but still UI text, 1 to 64 digits and periods (PS3.5 Table 6.2-1,
+    /// [`Name::is_ui_text`](dcmkit_net::negotiation::Name::is_ui_text)), such as one with an
+    /// empty component or a leading zero, which a Storage SCU may send as its file has it
+    /// (REQ-SVC-0007). Where it is neither, the response that refuses the request with Invalid
+    /// SOP Instance, 0117H, as [`sop_instance_uid`](Self::sop_instance_uid) gives. What the
+    /// default naming, [`SopInstanceUid`], names a file from.
+    ///
+    /// Such text is no safe name of a file on its own: a malformed one may be `.`, `..`, or end
+    /// with a period, which Windows drops. With `.dcm` after it, it is always one.
+    ///
+    /// ```
+    /// use dcmkit_services::storage::{NamingInput, SafePath, StoreResponse};
+    ///
+    /// let flat = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
+    ///     Ok(SafePath::new(&format!("{}.dcm", input.sop_instance_text()?))?)
+    /// };
+    /// # let _ = flat;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The response with the status Invalid SOP Instance, 0117H, and no detail, where the UID is
+    /// malformed and no UI text.
+    pub fn sop_instance_text(&self) -> Result<&'a str, StoreResponse> {
+        let name = &self.request.sop_instance;
+        if !name.is_ui_text() {
+            return Err(Status::INVALID_SOP_INSTANCE.into());
+        }
+        // UI text is ASCII; a UID is too.
+        std::str::from_utf8(name.as_bytes()).map_err(|_| Status::INVALID_SOP_INSTANCE.into())
     }
 }
 
@@ -197,19 +231,23 @@ impl Naming for std::sync::Arc<dyn Naming> {
 
 /// The default [`Naming`] of [`Directory`]: `<SOP Instance UID>.dcm`, flat in the directory.
 ///
-/// Only a well-formed UID names a file (PS3.5 §9.1): digits and dots, at most 64 characters,
-/// each component without a leading zero. A malformed one is refused with Invalid SOP Instance,
-/// 0117H (PS3.7 §C.5.12), and nothing is written.
+/// A UID names a file (PS3.5 §9.1), and so does one that is malformed but still UI text: 1 to 64
+/// digits and periods (PS3.5 Table 6.2-1), such as one with an empty component, which a Storage
+/// SCU may send as its file has it (REQ-SVC-0007). Its file is named by its bytes as received,
+/// with `.dcm` after them ([`NamingInput::sop_instance_text`]), so that `.` gives `..dcm` and
+/// `1.2.` gives `1.2..dcm`: never a component `.` or `..`, nor one that ends with a period.
+/// [`Stored::malformed_sop_instance`] reports it. Any other malformed UID is refused with
+/// Invalid SOP Instance, 0117H (PS3.7 §C.5.12), and nothing is written.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct SopInstanceUid;
 
 impl Naming for SopInstanceUid {
     fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
-        // A well-formed UID and `.dcm` always make a safe path: the conversion of the error is
-        // never used.
+        // Digits and periods, at most 64, and `.dcm` always make a safe path: the conversion of
+        // the error is never used.
         Ok(SafePath::new(&format!(
             "{}.dcm",
-            input.sop_instance_uid()?
+            input.sop_instance_text()?
         ))?)
     }
 }
@@ -472,16 +510,20 @@ impl<N: Naming> Directory<N> {
         let header = received
             .file_header()
             .map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?;
-        self.write_file(&name, &header, &prefix.bytes, received.data())
+        let malformed_sop_instance = malformed(&received.request().sop_instance);
+        let mut stored = self
+            .write_file(&name, &header, &prefix.bytes, received.data())
             .await
             .map_err(|failure| match failure {
-                Failure::Peer => Status::PROCESSING_FAILURE.into(),
+                Failure::Peer => StoreResponse::from(Status::PROCESSING_FAILURE),
                 Failure::Disk => out_of_resources(),
                 Failure::TemporaryName => with_comment(
                     Status::PROCESSING_FAILURE,
                     "the name is that of a temporary file",
                 ),
-            })
+            })?;
+        stored.malformed_sop_instance = malformed_sop_instance;
+        Ok(stored)
     }
 }
 
@@ -503,6 +545,12 @@ pub struct Stored {
     pub path: PathBuf,
     /// How the file came to be at [`path`](Self::path): written, kept, or numbered.
     pub placement: Placement,
+    /// Why the request's Affected SOP Instance UID (0000,1000) is malformed (PS3.5 §9.1), where
+    /// it is: the instance was stored all the same, with it in its File Meta Information as
+    /// received. The default naming, [`SopInstanceUid`], stores one that is still UI text
+    /// ([`NamingInput::sop_instance_text`]); a policy of the application may store others.
+    /// `None` for a UID.
+    pub malformed_sop_instance: Option<UidError>,
 }
 
 /// How [`Directory::write`] placed the file of an instance, as [`Collision`] says: what
@@ -634,7 +682,11 @@ impl<N> Directory<N> {
                 placed
             }
         };
-        Ok(Stored { path, placement })
+        Ok(Stored {
+            path,
+            placement,
+            malformed_sop_instance: None,
+        })
     }
 }
 
@@ -793,9 +845,70 @@ mod tests {
         );
         for malformed in [&b"../x"[..], b"1.02", b"", b"1.2.\0"] {
             request.sop_instance = Name::Invalid(malformed.to_vec());
+            let response = input(&request, &implementation)
+                .sop_instance_uid()
+                .expect_err("refused");
+            assert_eq!(response.status, Status::INVALID_SOP_INSTANCE);
+            assert_eq!(response.detail, StatusDetail::new());
+        }
+    }
+
+    // Covers: REQ-SVC-0006, REQ-SVC-0002
+    // The owner's decision on #807: a malformed UID that is UI text names its file by its bytes.
+    #[test]
+    fn the_default_naming_names_a_malformed_uid_that_is_ui_text_by_its_bytes() {
+        let implementation = ImplementationIdentity::from(Implementation::LIBRARY);
+        let mut request = CStoreRq::new(
+            1,
+            uid(uids::CT_IMAGE_STORAGE),
+            uid("1.2.3"),
+            Priority::Medium,
+        );
+        let longest = format!("1..{}", "2".repeat(61));
+        assert_eq!(longest.len(), Uid::MAX_LEN);
+        for (malformed, file_name) in [
+            (".", "..dcm"),
+            ("..", "...dcm"),
+            ("1..2", "1..2.dcm"),
+            (".1.2", ".1.2.dcm"),
+            ("1.2.", "1.2..dcm"),
+            ("1.02", "1.02.dcm"),
+            ("3.4", "3.4.dcm"),
+            (longest.as_str(), format!("{longest}.dcm").as_str()),
+        ] {
+            request.sop_instance = Name::Invalid(malformed.as_bytes().to_vec());
+            let input = input(&request, &implementation);
+            assert_eq!(input.sop_instance_text(), Ok(malformed), "{malformed}");
+            let path = SopInstanceUid.name(&input).expect("named");
+            assert_eq!(path.as_str(), file_name, "{malformed}");
+            assert_eq!(path.components().count(), 1, "{malformed}");
+            // `sop_instance_uid` still refuses it, for the policies that need a UID.
+            assert!(input.sop_instance_uid().is_err(), "{malformed}");
+        }
+        // A UID is its own text.
+        request.sop_instance = Name::Valid(uid("1.2.3"));
+        assert_eq!(
+            input(&request, &implementation).sop_instance_text(),
+            Ok("1.2.3")
+        );
+
+        // No UI text: refused with Invalid SOP Instance, 0117H, as before.
+        let too_long = format!("1..{}", "2".repeat(62));
+        assert_eq!(too_long.len(), Uid::MAX_LEN + 1);
+        for malformed in [
+            too_long.as_bytes(),
+            b"../x",
+            b"",
+            b"1.2.\0",
+            b"1.2 3",
+            b"1/2",
+            b"CON",
+            b"1.2\xff",
+        ] {
+            request.sop_instance = Name::Invalid(malformed.to_vec());
             for refused in [
                 input(&request, &implementation)
-                    .sop_instance_uid()
+                    .sop_instance_text()
                     .map(|_| ()),
                 SopInstanceUid
                     .name(&input(&request, &implementation))

@@ -65,6 +65,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **cli:** `dcmkit store` sends such a file, and says so after its status:
   `; with malformed SOP Instance UID <uid> as stored: <why>` in text, the member
   `malformed_sop_instance` in JSON (#652).
+- **services:** the Storage SCP's default naming, `storage::SopInstanceUid`, stores an instance
+  whose Affected SOP Instance UID is malformed (PS3.5 §9.1) but still UI text, 1 to 64 digits and
+  periods, under its bytes as received and `.dcm`, where it refused it with Invalid SOP Instance,
+  0117H, before: `1.2..3` is `1.2..3.dcm`, `..` is `...dcm`, never a name `.`, `..` or one that
+  ends with a period. Any other malformed UID is still refused with 0117H. The new
+  `NamingInput::sop_instance_text` gives such a UID as text, or the 0117H response, for a policy
+  that names files the same way; `NamingInput::sop_instance_uid` stays strict. The new field
+  `Stored::malformed_sop_instance` says why the UID of an instance stored is malformed (#807).
 - **cli:** `dcmkit listen` and `dcmkit get` take `--naming study`
   (`<Study Instance UID>/<SOP Instance UID>.dcm`) and `--naming patient`
   (`<Patient's Name>/<SOP Instance UID>.dcm`, the name escaped as a whole, Unicode letters and

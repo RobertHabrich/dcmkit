@@ -70,6 +70,9 @@ The example is a `storescp` with two things of the application's own:
   What names a file comes from the peer, and `SafePath` refuses what would leave the directory;
   both refusals convert into the response, so `?` answers with it: Invalid SOP Instance, 0117H,
   for a malformed UID, Processing failure, 0110H, for a path that is not safe.
+  `NamingInput::sop_instance_text` is the UID as text, a malformed one too where it is still
+  digits and periods, 64 at most, as the default policy `SopInstanceUid` names files: by its
+  bytes, `.dcm` after them. `Stored::malformed_sop_instance` says why such a UID is malformed.
 - a *handler*, `Archive`, that stores each instance with `Directory::write`, which writes the file
   as `Directory` does and says where, as `Stored`, and then hands the path of each new file to the
   rest of the application through a channel, as `storescp --exec-on-reception` hands it to a
