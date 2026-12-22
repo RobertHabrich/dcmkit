@@ -110,7 +110,8 @@ pub struct CStoreRq {
     pub sop_class: Name,
     /// Affected SOP Instance UID (0000,1000).
     ///
-    /// [`Status::INVALID_SOP_INSTANCE`] refuses a malformed one.
+    /// [`Status::INVALID_SOP_INSTANCE`] refuses a malformed one. A malformed one is sent only
+    /// as [`allow_malformed_sop_instance`](Self::allow_malformed_sop_instance) says.
     pub sop_instance: Name,
     /// Priority (0000,0700).
     pub priority: Priority,
@@ -119,6 +120,16 @@ pub struct CStoreRq {
     pub move_originator_ae_title: Option<AeTitle>,
     /// Move Originator Message ID (0000,1031): the Message ID of that C-MOVE-RQ.
     pub move_originator_message_id: Option<u16>,
+    /// Whether the request may be sent with a malformed [`sop_instance`](Self::sop_instance): a
+    /// [`Name::Invalid`] whose bytes are still [UI text](Name::is_ui_text), such as the UID of a
+    /// stored file that has an empty component (PS3.5 §9.1), which a peer can still read. It is
+    /// sent as it is, padded to an even length with a NUL as a UID is (PS3.5 §9.1), and decoded
+    /// back without that NUL. Any other
+    /// malformed one, and a malformed UID in any other field or message, is never sent:
+    /// [`CommandEncodeError::InvalidName`](super::CommandEncodeError::InvalidName).
+    ///
+    /// `false` unless set: [`new`](Self::new) and decoding leave it so.
+    pub allow_malformed_sop_instance: bool,
 }
 
 impl CStoreRq {
@@ -137,6 +148,7 @@ impl CStoreRq {
             priority,
             move_originator_ae_title: None,
             move_originator_message_id: None,
+            allow_malformed_sop_instance: false,
         }
     }
 }

@@ -14,10 +14,14 @@ use crate::text::Text;
 /// a NUL is malformed.
 ///
 /// It also names the UIDs of DIMSE commands, where one NUL pads a UID of odd length (PS3.5 §9.1):
-/// decoding a command takes that NUL off.
+/// decoding a command takes that NUL off, from a UID and from a malformed name that is
+/// [UI text](Self::is_ui_text) without it, and keeps it with anything else.
 ///
 /// [`from_bytes`](Self::from_bytes) gives `Invalid` only for bytes that are no UID, and so does
-/// decoding. An `Invalid` cannot be sent, whatever it holds.
+/// decoding. An `Invalid` cannot be sent, whatever it holds, but as the Affected SOP Instance UID
+/// of a C-STORE-RQ that allows it
+/// ([`CStoreRq::allow_malformed_sop_instance`](crate::dimse::CStoreRq::allow_malformed_sop_instance)),
+/// and only if it [is UI text](Self::is_ui_text).
 ///
 /// `Debug` and `Display` show a malformed name escaped, and its first 64 bytes at most.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -44,6 +48,23 @@ impl Name {
         match self {
             Self::Valid(uid) => Some(*uid),
             Self::Invalid(_) => None,
+        }
+    }
+
+    /// Whether the bytes of the name are the text of a UI value, though maybe no UID: 1 to 64
+    /// characters, each a digit or a period, the repertoire and the length PS3.5 Table 6.2-1
+    /// gives the VR UI, without padding. A UID is; a malformed name may be, such as one with an
+    /// empty component or a leading zero (PS3.5 §9.1), which a peer can still read as a UI value.
+    #[must_use]
+    pub fn is_ui_text(&self) -> bool {
+        match self {
+            Self::Valid(_) => true,
+            Self::Invalid(bytes) => {
+                (1..=Uid::MAX_LEN).contains(&bytes.len())
+                    && bytes
+                        .iter()
+                        .all(|&byte| byte.is_ascii_digit() || byte == b'.')
+            }
         }
     }
 
