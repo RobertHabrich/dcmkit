@@ -33,6 +33,8 @@
 //!   whose components cannot leave the directory, nor name a device. A policy refuses with `?`:
 //!   [`NamingInput::sop_instance_uid`] gives Invalid SOP Instance, 0117H, for a malformed UID,
 //!   and a [`SafePathError`] converts into Processing failure, 0110H.
+//! - [`Received::file_header`] is the File Preamble, `DICM` and File Meta Information that
+//!   [`Directory`] writes before the data set, for a handler that writes Part-10 files of its own.
 //!
 //! # Examples
 //!

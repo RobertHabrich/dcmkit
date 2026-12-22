@@ -1103,3 +1103,50 @@ async fn a_large_instance_is_written_as_it_arrives_never_held_whole() {
     );
     assert!(data.ahead < LEN / 4);
 }
+
+// Covers: REQ-SVC-0006
+#[tokio::test]
+async fn a_custom_handler_writes_a_part10_file_with_the_file_header() {
+    struct Own {
+        dir: PathBuf,
+    }
+
+    impl StoreHandler for Own {
+        async fn store(&self, received: &mut storage::Received<'_>) -> StoreResponse {
+            let Ok(mut file) = received.file_header() else {
+                return Status::PROCESSING_FAILURE.into();
+            };
+            if received.data().read_to_end(&mut file).await.is_err() {
+                return Status::PROCESSING_FAILURE.into();
+            }
+            let path = self.dir.join("own.dcm");
+            match tokio::fs::write(&path, &file).await {
+                Ok(()) => Status::SUCCESS.into(),
+                Err(_) => storage::OUT_OF_RESOURCES.into(),
+            }
+        }
+    }
+
+    let own = TempDir::new();
+    let reference = TempDir::new();
+    std::fs::create_dir_all(own.store()).expect("a directory");
+    let instance = ct(1, "DOE^JOHN", TransferSyntax::ExplicitVrLittleEndian);
+    let outcomes = send_to(Own { dir: own.store() }, vec![instance.clone()]).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    let outcomes = send_to(Directory::new(reference.store()), vec![instance.clone()]).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    // The file the Directory writes, byte for byte.
+    let written = std::fs::read(own.store().join("own.dcm")).expect("the file");
+    let by_directory = std::fs::read(
+        reference
+            .store()
+            .join(format!("{}.dcm", instance.sop_instance())),
+    )
+    .expect("the file");
+    assert_eq!(written, by_directory);
+    let file = dcmkit_parser::read_file(&written).expect("a Part-10 file");
+    assert_eq!(
+        file.meta.transfer_syntax_uid(),
+        Some(uids::EXPLICIT_VR_LITTLE_ENDIAN)
+    );
+}

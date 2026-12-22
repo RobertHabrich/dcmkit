@@ -5,14 +5,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dcmkit_core::{Uid, Vr};
-use dcmkit_dictionary::tags;
-use dcmkit_encoding::{EncodeOptions, TransferSyntax};
+use dcmkit_core::Uid;
 use dcmkit_net::dimse::{CStoreRq, ErrorComment, Status};
 use dcmkit_net::negotiation::{AeTitle, ImplementationIdentity};
 use dcmkit_net::server::Connection;
-use dcmkit_object::{DataElement, Dataset, DicomFile};
-use dcmkit_parser::encode_dataset;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::{OUT_OF_RESOURCES, Received, SafePath, StoreHandler, StoreResponse};
@@ -197,20 +193,10 @@ impl Collision {
 /// The default [`StoreHandler`]: writes each instance into a directory, as a Part-10 file, under
 /// the path its [`Naming`] policy gives, [`SopInstanceUid`] by default.
 ///
-/// The file is the File Preamble (zeros), `DICM`, the File Meta Information (PS3.10 §7.1), and
-/// the data set as it arrived, byte for byte, never decoded nor encoded again: a deflated one
-/// stays deflated, one that is not conformant stays as it is. The File Meta Information has:
-///
-/// - File Meta Information Group Length (0002,0000) and Version (0002,0001), `00H 01H`;
-/// - Media Storage SOP Class and Instance UID (0002,0002), (0002,0003): the request's Affected
-///   SOP Class and Instance UIDs, as received;
-/// - Transfer Syntax UID (0002,0010): that of the presentation context;
-/// - Implementation Class UID (0002,0012) and Version Name (0002,0013): this SCP's, the writer's,
-///   as the acceptance of the association announced it ([`Received::own_implementation`]);
-/// - Source and Sending Application Entity Title (0002,0016), (0002,0017): the peer's AE title
-///   ([`Received::peer_ae_title`]), the calling one where the peer requested the association,
-///   the called one on the SCU of a C-GET; Receiving Application Entity Title (0002,0018): this
-///   side's ([`Received::own_ae_title`]).
+/// The file is the File Preamble (zeros), `DICM`, the File Meta Information (PS3.10 §7.1), as
+/// [`Received::file_header`] has them, and the data set as it arrived, byte for byte, never
+/// decoded nor encoded again: a deflated one stays deflated, one that is not conformant stays as
+/// it is.
 ///
 /// # Writing
 ///
@@ -329,14 +315,16 @@ impl<N: Naming> Directory<N> {
     ///
     /// - the [`Naming`] policy's own, where it refuses to name the file;
     /// - Processing failure, 0110H, where the name has the form of a temporary file's, with an
-    ///   Error Comment that says so, or where the File Meta Information cannot be encoded, or the
-    ///   data set cannot be read to its end, as the association ended;
+    ///   Error Comment that says so, or where the File Meta Information cannot be encoded
+    ///   ([`Received::file_header`]), or the data set cannot be read to its end, as the
+    ///   association ended;
     /// - Refused: Out of resources, A700H, where the file cannot be written, or moved to its name,
     ///   or every name [`Collision::Unique`] tries is taken (PS3.4 Table B.2-1).
     pub async fn write(&self, received: &mut Received<'_>) -> Result<Stored, StoreResponse> {
         let name = self.naming.name(&received.naming_input())?;
-        let header =
-            file_header(received).map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?;
+        let header = received
+            .file_header()
+            .map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?;
         self.write_file(&name, &header, received.data())
             .await
             .map_err(|failure| match failure {
@@ -599,89 +587,6 @@ impl Drop for Partial {
             let _ = std::fs::remove_file(&self.path);
         }
     }
-}
-
-/// The File Preamble, `DICM`, and the File Meta Information of the file of `received`
-/// (PS3.10 §7.1, Table 7.1-1), in Explicit VR Little Endian.
-fn file_header(received: &Received<'_>) -> Result<Vec<u8>, dcmkit_encoding::EncodeError> {
-    let request = received.request();
-    let own = received.own_implementation();
-    // The peer sent the instance, whichever side requested the association: on the SCU of a
-    // C-GET, it is the called AE.
-    let calling = received.peer_ae_title();
-    let called = received.own_ae_title();
-    let transfer_syntax = received.transfer_syntax();
-    let mut meta = Dataset::new();
-    let elements = [
-        (
-            tags::FILE_META_INFORMATION_VERSION,
-            Vr::Ob,
-            &[0x00, 0x01][..],
-        ),
-        (
-            tags::MEDIA_STORAGE_SOP_CLASS_UID,
-            Vr::Ui,
-            request.sop_class.as_bytes(),
-        ),
-        (
-            tags::MEDIA_STORAGE_SOP_INSTANCE_UID,
-            Vr::Ui,
-            request.sop_instance.as_bytes(),
-        ),
-        (
-            tags::TRANSFER_SYNTAX_UID,
-            Vr::Ui,
-            transfer_syntax.as_bytes(),
-        ),
-        (
-            tags::IMPLEMENTATION_CLASS_UID,
-            Vr::Ui,
-            own.class_uid.as_bytes(),
-        ),
-        (
-            tags::SOURCE_APPLICATION_ENTITY_TITLE,
-            Vr::Ae,
-            calling.as_str().as_bytes(),
-        ),
-        (
-            tags::SENDING_APPLICATION_ENTITY_TITLE,
-            Vr::Ae,
-            calling.as_str().as_bytes(),
-        ),
-        (
-            tags::RECEIVING_APPLICATION_ENTITY_TITLE,
-            Vr::Ae,
-            called.as_str().as_bytes(),
-        ),
-    ];
-    for (tag, vr, value) in elements {
-        meta.insert(DataElement::bytes(tag, vr, value));
-    }
-    if let Some(version_name) = own.version_name.as_deref() {
-        meta.insert(DataElement::bytes(
-            tags::IMPLEMENTATION_VERSION_NAME,
-            Vr::Sh,
-            version_name,
-        ));
-    }
-    let mut group = Vec::new();
-    encode_dataset(
-        &meta,
-        TransferSyntax::ExplicitVrLittleEndian,
-        EncodeOptions::new(),
-        &mut group,
-    )?;
-    let group_length = u32::try_from(group.len()).unwrap_or(u32::MAX);
-    let mut header = vec![0; DicomFile::PREAMBLE_LEN];
-    header.extend_from_slice(b"DICM");
-    let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
-    header.extend_from_slice(&tag.group.to_le_bytes());
-    header.extend_from_slice(&tag.element.to_le_bytes());
-    header.extend_from_slice(Vr::Ul.code().as_bytes());
-    header.extend_from_slice(&4_u16.to_le_bytes());
-    header.extend_from_slice(&group_length.to_le_bytes());
-    header.extend_from_slice(&group);
-    Ok(header)
 }
 
 #[cfg(test)]
