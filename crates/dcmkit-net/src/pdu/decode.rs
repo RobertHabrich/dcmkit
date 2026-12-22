@@ -47,7 +47,43 @@ pub fn decode<'a>(buf: &'a [u8], limits: &PduLimits) -> Result<Decoded<'a>, PduE
         Frame::Whole { pdu_type, body } => (pdu_type, body),
         Frame::Incomplete { needed } => return Ok(Decoded::Incomplete { needed }),
     };
+    Ok(Decoded::Pdu {
+        pdu: whole(pdu_type, body, limits)?,
+        len: HEADER_LEN + body.len(),
+    })
+}
+
+/// A whole PDU as [`decode_in_place`] gives it.
+#[cfg(any(feature = "tokio", test))]
+pub(crate) enum InPlace<'a> {
+    /// A P-DATA-TF PDU, its items checked and left where they are.
+    PData(Pdvs<'a>),
+    /// Any other PDU, as [`decode`] gives it.
+    Other(Pdu<'a>),
+}
+
+/// [`decode`] for a receiver that takes the items of a P-DATA-TF PDU one after the other: they
+/// are checked as `decode` checks them, all before the first is given, but not collected into a
+/// list. The PDU and its length, or `None` if it is not whole yet.
+#[cfg(any(feature = "tokio", test))]
+pub(crate) fn decode_in_place<'a>(
+    buf: &'a [u8],
+    limits: &PduLimits,
+) -> Result<Option<(InPlace<'a>, usize)>, PduError> {
+    let (pdu_type, body) = match frame(buf, *limits)? {
+        Frame::Whole { pdu_type, body } => (pdu_type, body),
+        Frame::Incomplete { .. } => return Ok(None),
+    };
     let pdu = match pdu_type {
+        PduType::PData => InPlace::PData(Pdvs::new(body)?),
+        _ => InPlace::Other(whole(pdu_type, body, limits)?),
+    };
+    Ok(Some((pdu, HEADER_LEN + body.len())))
+}
+
+/// The PDU of `pdu_type` whose variable field is `body`.
+fn whole<'a>(pdu_type: PduType, body: &'a [u8], limits: &PduLimits) -> Result<Pdu<'a>, PduError> {
+    Ok(match pdu_type {
         PduType::AssociateRq => Pdu::AssociateRq(associate_rq(body, limits)?),
         PduType::AssociateAc => Pdu::AssociateAc(associate_ac(body, limits)?),
         PduType::AssociateRj => {
@@ -57,17 +93,15 @@ pub fn decode<'a>(buf: &'a [u8], limits: &PduLimits) -> Result<Decoded<'a>, PduE
                 source: RejectSource::from_codes(source, reason),
             })
         }
-        PduType::PData => Pdu::PData(p_data(body)?),
+        PduType::PData => Pdu::PData(PData {
+            pdvs: Pdvs::new(body)?.collect(),
+        }),
         PduType::ReleaseRq => Pdu::ReleaseRq,
         PduType::ReleaseRp => Pdu::ReleaseRp,
         PduType::Abort => {
             let [_, _, source, reason] = short(pdu_type, body)?;
             Pdu::Abort(Abort::from_codes(source, reason))
         }
-    };
-    Ok(Decoded::Pdu {
-        pdu,
-        len: HEADER_LEN + body.len(),
     })
 }
 
@@ -311,22 +345,43 @@ impl<'a> Iterator for SubItems<'a> {
     }
 }
 
-fn p_data(body: &[u8]) -> Result<PData<'_>, PduError> {
-    let mut pdvs = Vec::new();
-    let mut reader = ItemReader {
-        pdu_type: PduType::PData,
-        offset: HEADER_LEN,
-        rest: body,
-    };
-    while let Some(item) = reader.next(u32::from_be_bytes)? {
-        let Some((&context_id, data)) = item.value.split_first() else {
-            return Err(PduError::EmptyItem {
-                offset: item.offset,
-            });
+/// The Presentation Data Value Items of a P-DATA-TF PDU (PS3.8 §9.3.5), all of them checked, in
+/// order.
+#[derive(Clone)]
+pub(crate) struct Pdvs<'a> {
+    reader: ItemReader<'a>,
+}
+
+impl<'a> Pdvs<'a> {
+    /// The items of the P-DATA-TF PDU whose variable field is `body`, once every one of them is
+    /// whole and has a presentation context ID.
+    fn new(body: &'a [u8]) -> Result<Self, PduError> {
+        let reader = ItemReader {
+            pdu_type: PduType::PData,
+            offset: HEADER_LEN,
+            rest: body,
         };
-        pdvs.push(RawPdv { context_id, data });
+        let mut check = reader.clone();
+        while let Some(item) = check.next(u32::from_be_bytes)? {
+            if item.value.is_empty() {
+                return Err(PduError::EmptyItem {
+                    offset: item.offset,
+                });
+            }
+        }
+        Ok(Self { reader })
     }
-    Ok(PData { pdvs })
+}
+
+impl<'a> Iterator for Pdvs<'a> {
+    type Item = RawPdv<'a>;
+
+    fn next(&mut self) -> Option<RawPdv<'a>> {
+        // `new` has checked every item.
+        let item = self.reader.next(u32::from_be_bytes).ok().flatten()?;
+        let (&context_id, data) = item.value.split_first()?;
+        Some(RawPdv { context_id, data })
+    }
 }
 
 /// Walks the items of a PDU's variable field, which all have a header of four bytes.
@@ -380,7 +435,51 @@ impl<'a> ItemReader<'a> {
 
 #[cfg(test)]
 mod tests {
+    use dcmkit_test_support::proptest_config;
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+
     use super::*;
+
+    /// A P-DATA-TF PDU of items with any lengths, which may claim more than there is, and any
+    /// bytes after them.
+    fn p_data() -> impl Strategy<Value = Vec<u8>> {
+        let item = (0..12_u32, vec(any::<u8>(), 0..10));
+        (vec(item, 0..5), vec(any::<u8>(), 0..3)).prop_map(|(items, tail)| {
+            let mut body = Vec::new();
+            for (length, value) in items {
+                body.extend_from_slice(&length.to_be_bytes());
+                body.extend_from_slice(&value);
+            }
+            body.extend_from_slice(&tail);
+            let mut pdu = vec![PduType::PData.code(), 0];
+            let length = u32::try_from(body.len()).expect("a short PDU");
+            pdu.extend_from_slice(&length.to_be_bytes());
+            pdu.extend_from_slice(&body);
+            pdu
+        })
+    }
+
+    proptest! {
+        #![proptest_config(proptest_config(256, 8))]
+
+        // Covers: REQ-NET-0001
+        #[test]
+        fn in_place_decoding_agrees_with_decoding(pdu in p_data()) {
+            let limits = PduLimits::new();
+            let in_place = decode_in_place(&pdu, &limits).map(|whole| {
+                whole.map(|(pdu, len)| match pdu {
+                    InPlace::PData(pdvs) => (Pdu::PData(PData { pdvs: pdvs.collect() }), len),
+                    InPlace::Other(pdu) => (pdu, len),
+                })
+            });
+            match decode(&pdu, &limits) {
+                Ok(Decoded::Pdu { pdu, len }) => prop_assert_eq!(in_place, Ok(Some((pdu, len)))),
+                Ok(Decoded::Incomplete { .. }) => prop_assert_eq!(in_place, Ok(None)),
+                Err(error) => prop_assert_eq!(in_place, Err(error)),
+            }
+        }
+    }
 
     // Covers: REQ-NET-0001
     // The results are constants, computed by the compiler, which has no heap to allocate from.

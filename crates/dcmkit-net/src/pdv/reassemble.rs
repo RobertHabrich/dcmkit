@@ -123,10 +123,23 @@ impl Reassembler {
     /// The association is over then, and is to be aborted with [`PdvError::abort_reason`]. Every
     /// later call fails with the same error.
     pub fn receive<'a>(&mut self, pdu: &PData<'a>) -> Result<Vec<Part<'a>>, PdvError> {
+        let mut parts = Vec::new();
+        self.receive_into(pdu.pdvs.iter().copied(), |part| parts.push(part))?;
+        Ok(parts)
+    }
+
+    /// [`receive`](Self::receive) without a list: gives each part to `push` as it comes, for a
+    /// receiver that queues them itself. On an error, the parts given for this PDU are to be
+    /// dropped, as `receive` gives none.
+    pub(crate) fn receive_into<'a>(
+        &mut self,
+        pdvs: impl IntoIterator<Item = RawPdv<'a>>,
+        mut push: impl FnMut(Part<'a>),
+    ) -> Result<(), PdvError> {
         if let Some(error) = self.error {
             return Err(error);
         }
-        let parts = self.parts(pdu);
+        let parts = self.parts(pdvs, &mut push);
         if let Err(error) = parts {
             self.error = Some(error);
             self.command = Vec::new();
@@ -134,26 +147,31 @@ impl Reassembler {
         parts
     }
 
-    fn parts<'a>(&mut self, pdu: &PData<'a>) -> Result<Vec<Part<'a>>, PdvError> {
-        let mut parts = Vec::new();
+    fn parts<'a>(
+        &mut self,
+        pdvs: impl IntoIterator<Item = RawPdv<'a>>,
+        push: &mut impl FnMut(Part<'a>),
+    ) -> Result<(), PdvError> {
         let mut offset = PDU_HEADER_LEN;
-        for pdv in &pdu.pdvs {
-            if parts.last() == Some(&Part::End) {
+        let mut ended = false;
+        for pdv in pdvs {
+            if ended {
                 return Err(PdvError::AfterEnd { offset });
             }
-            self.fragment(pdv, offset, &mut parts)?;
+            ended = self.fragment(&pdv, offset, push)?;
             offset += ITEM_HEADER_LEN + pdv.data.len() as u64;
         }
-        Ok(parts)
+        Ok(())
     }
 
-    /// Takes the fragment in `pdv`, which starts at `offset` of its PDU.
+    /// Takes the fragment in `pdv`, which starts at `offset` of its PDU. Whether it ends a
+    /// message.
     fn fragment<'a>(
         &mut self,
         pdv: &RawPdv<'a>,
         offset: u64,
-        parts: &mut Vec<Part<'a>>,
-    ) -> Result<(), PdvError> {
+        push: &mut impl FnMut(Part<'a>),
+    ) -> Result<bool, PdvError> {
         let context_id = pdv.context_id;
         self.check_context(context_id, offset)?;
         let Some((&header, fragment)) = pdv.data.split_first() else {
@@ -178,25 +196,25 @@ impl Reassembler {
         if is_command {
             self.state = State::Command { context_id };
             let Some(set) = self.command(fragment, is_last, offset)? else {
-                return Ok(());
+                return Ok(false);
             };
             let has_data_set = set.has_data_set();
-            parts.push(Part::Command { context_id, set });
+            push(Part::Command { context_id, set });
             if has_data_set {
                 self.state = State::DataSet { context_id };
-                return Ok(());
+                return Ok(false);
             }
         } else {
             if !fragment.is_empty() {
-                parts.push(Part::Data(fragment));
+                push(Part::Data(fragment));
             }
             if !is_last {
-                return Ok(());
+                return Ok(false);
             }
         }
         self.state = State::Idle;
-        parts.push(Part::End);
-        Ok(())
+        push(Part::End);
+        Ok(true)
     }
 
     /// Whether a fragment in this presentation context can come now.
