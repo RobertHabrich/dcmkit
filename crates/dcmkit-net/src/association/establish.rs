@@ -301,13 +301,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
                 .with_max_command_len(max_command_len),
         );
         Ok(Self::new(
-            link,
-            requestor,
-            request,
-            accept,
-            contexts,
-            peer_maximum,
-            fragmenter,
+            link, requestor, request, accept, contexts, fragmenter,
         ))
     }
 }

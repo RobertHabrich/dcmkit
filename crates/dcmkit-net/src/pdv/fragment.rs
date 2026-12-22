@@ -93,6 +93,15 @@ impl Fragmenter {
         matches!(self.state, State::Idle)
     }
 
+    /// Forgets a message that was begun, so that nothing of it went out: the fragmenter is idle
+    /// again, with the lengths it was made with. It cannot fail, for a sender that has taken a
+    /// message back before any of it was written.
+    #[cfg(feature = "tokio")]
+    pub(crate) fn reset(&mut self) {
+        self.state = State::Idle;
+        self.held.clear();
+    }
+
     /// Starts a message in the presentation context `context_id`: appends all PDUs of its command
     /// set to `out`.
     ///

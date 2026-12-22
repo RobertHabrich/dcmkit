@@ -117,7 +117,6 @@ mod options;
 
 use std::future::poll_fn;
 use std::io;
-use std::num::NonZeroU32;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
@@ -153,8 +152,6 @@ pub struct Association<S> {
     request: AssociationRequest,
     accept: AssociationAccept,
     contexts: Vec<AgreedContext>,
-    /// The peer's Maximum Length, to make the fragmenter anew.
-    peer_maximum: Option<NonZeroU32>,
     fragmenter: Fragmenter,
     /// The bytes of a data set read from its source, at most a fragment of them.
     chunk: Vec<u8>,
@@ -271,7 +268,6 @@ impl<S> Association<S> {
         request: AssociationRequest,
         accept: AssociationAccept,
         contexts: Vec<AgreedContext>,
-        peer_maximum: Option<NonZeroU32>,
         fragmenter: Fragmenter,
     ) -> Self {
         Self {
@@ -280,7 +276,6 @@ impl<S> Association<S> {
             request,
             accept,
             contexts,
-            peer_maximum,
             fragmenter,
             chunk: Vec::new(),
             command: Vec::new(),
@@ -704,9 +699,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
         if self.ended {
             return Ok(());
         }
-        // An error is no matter here: the association is given up, so a fragmenter that could not
-        // be rebuilt after a cancelled send is never used again, and the abort must go out all
-        // the same.
+        // An error is no matter here (the association has ended): the abort must go out all the
+        // same.
         let _ = self.prepare();
         if self.link.outcome.is_none() {
             // Noted at once, so that a call cancelled while it waits for the peer leaves it.
@@ -746,9 +740,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
             if self.link.written() == self.message_start {
                 // Nothing of the message went out: it is as if it had not been begun.
                 self.link.discard_unsent();
-                self.fragmenter = Fragmenter::new(self.peer_maximum)
-                    .and_then(|f| f.with_max_pdu_len(self.link.options().max_pdu_len))
-                    .map_err(AssociationError::Fragment)?;
+                // The fragmenter keeps the lengths it was made with, so this cannot fail and
+                // leaves nothing half done.
+                self.fragmenter.reset();
             } else {
                 // AA-1 of PS3.8 Table 9-9: the local application aborts.
                 self.link
@@ -893,6 +887,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for DataReader<'_, S> {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1099,8 +1094,7 @@ mod tests {
     }
 
     // Covers: REQ-NET-0006
-    // #784: an abort goes out even when the fragmenter cannot be rebuilt after a cancelled send
-    // that wrote nothing.
+    // #784: an abort goes out after a cancelled send that wrote nothing.
     #[tokio::test]
     async fn abort_in_place_aborts_when_preparing_fails() {
         let identity = Implementation::new("1.2.3", "ACME_1").unwrap();
@@ -1122,13 +1116,10 @@ mod tests {
         );
         let (mut scu, mut scp) = (scu.unwrap(), scp.unwrap());
 
-        // A send was cancelled before anything of it went out, and the fragmenter cannot be
-        // rebuilt: a Maximum Length under 8 bytes leaves no room for a PDV.
+        // A send was cancelled before anything of it went out, and then another is left
+        // unprepared: the abort goes out whatever `prepare` says.
         scu.sending = true;
         scu.message_start = scu.link.written();
-        scu.peer_maximum = NonZeroU32::new(4);
-        assert!(matches!(scu.prepare(), Err(AssociationError::Fragment(_))));
-        scu.sending = true;
 
         // The peer reads the A-ABORT PDU and closes, as it should, so that the abort need not
         // wait for the ARTIM timer.
@@ -1141,5 +1132,47 @@ mod tests {
         assert!(received);
         assert!(matches!(scu.take_ending(), Some(Ending::Abandoned)));
         assert!(matches!(scu.receive().await, Err(AssociationError::Ended)));
+    }
+
+    // Covers: REQ-NET-0006
+    // #791: preparing after a cancelled send that wrote nothing cannot fail, whatever the
+    // Maximum Length says, and leaves the association clean.
+    #[tokio::test]
+    async fn prepare_cannot_fail_after_a_cancelled_send() {
+        let identity = Implementation::new("1.2.3", "ACME_1").unwrap();
+        let verification = Uid::new(uids::VERIFICATION).unwrap();
+        let implicit = Uid::new(uids::IMPLICIT_VR_LITTLE_ENDIAN).unwrap();
+        let contexts = ProposedContext::numbered([(verification, [implicit])]).unwrap();
+        let request = AssociationRequest::new(
+            "SCP".parse().unwrap(),
+            "SCU".parse().unwrap(),
+            identity,
+            contexts,
+        );
+        let acceptor = Acceptor::new(identity).with_abstract_syntax(verification, [implicit]);
+        let options = AssociationOptions::new();
+        let (scu, scp) = tokio::io::duplex(64 * 1024);
+        let (scu, scp) = tokio::join!(
+            Association::request(scu, request, &options),
+            Association::accept(scp, &acceptor, &options),
+        );
+        let (mut scu, _scp) = (scu.unwrap(), scp.unwrap());
+
+        // A message was begun and cancelled before anything of it went out, with a data set
+        // half taken and the call busy.
+        let mut out = Vec::new();
+        let ct = Uid::new(uids::CT_IMAGE_STORAGE).unwrap();
+        let command: Command =
+            CStoreRq::new(1, ct, Uid::new("1.2.3.4").unwrap(), Priority::Medium).into();
+        let command = command.to_set().unwrap();
+        scu.fragmenter.start(1, &command, &mut out).unwrap();
+        scu.sending = true;
+        scu.message_start = scu.link.written();
+        scu.link.set_busy(true);
+        assert!(!scu.fragmenter.is_idle());
+
+        scu.prepare().unwrap();
+        assert!(!scu.sending);
+        assert!(scu.fragmenter.is_idle());
     }
 }
