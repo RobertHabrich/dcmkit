@@ -445,7 +445,7 @@ const STUDY_ROOT_GET: Uid = standard_uid(uids::STUDY_ROOT_QUERY_RETRIEVE_INFORMA
 
 /// The FIND SOP Class of `model` (PS3.4 §C.6.1.3, §C.6.2.3): the abstract syntax of the
 /// presentation contexts a query of the model goes on. `None` for a model this module does not
-/// serve, which a later version of `dcmkit-query` may have.
+/// serve; it serves every [`Model`] there is.
 ///
 /// ```
 /// use dcmkit::dictionary::uids;
@@ -460,7 +460,6 @@ pub const fn find_sop_class(model: Model) -> Option<Uid> {
     match model {
         Model::PatientRoot => Some(PATIENT_ROOT_FIND),
         Model::StudyRoot => Some(STUDY_ROOT_FIND),
-        _ => None,
     }
 }
 
@@ -474,7 +473,7 @@ pub fn find_model(sop_class: Uid) -> Option<Model> {
 
 /// The MOVE SOP Class of `model` (PS3.4 §C.6.1.3, §C.6.2.3): the abstract syntax of the
 /// presentation contexts a C-MOVE of the model goes on. `None` for a model this module does not
-/// serve, which a later version of `dcmkit-query` may have.
+/// serve; it serves every [`Model`] there is.
 ///
 /// ```
 /// use dcmkit::dictionary::uids;
@@ -489,7 +488,6 @@ pub const fn move_sop_class(model: Model) -> Option<Uid> {
     match model {
         Model::PatientRoot => Some(PATIENT_ROOT_MOVE),
         Model::StudyRoot => Some(STUDY_ROOT_MOVE),
-        _ => None,
     }
 }
 
@@ -503,7 +501,7 @@ pub fn move_model(sop_class: Uid) -> Option<Model> {
 
 /// The GET SOP Class of `model` (PS3.4 §C.6.1.3, §C.6.2.3): the abstract syntax of the
 /// presentation contexts a C-GET of the model goes on. `None` for a model this module does not
-/// serve, which a later version of `dcmkit-query` may have.
+/// serve; it serves every [`Model`] there is.
 ///
 /// ```
 /// use dcmkit::dictionary::uids;
@@ -518,7 +516,6 @@ pub const fn get_sop_class(model: Model) -> Option<Uid> {
     match model {
         Model::PatientRoot => Some(PATIENT_ROOT_GET),
         Model::StudyRoot => Some(STUDY_ROOT_GET),
-        _ => None,
     }
 }
 

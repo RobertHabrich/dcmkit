@@ -423,12 +423,6 @@ where
                     self.over = true;
                     return Err(GetError::Aborted(abort));
                 }
-                // `Received` may have more variants one day. Every one but a message is an end of
-                // the association, which is what a new one would most likely be too.
-                _ => {
-                    self.over = true;
-                    return Err(GetError::Association(AssociationError::Ended));
-                }
             };
             match command {
                 Ok(Command::CGetRsp(response))
