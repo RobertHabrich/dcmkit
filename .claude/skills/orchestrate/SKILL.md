@@ -36,12 +36,15 @@ Candidates: `gh issue list --state open --limit 200 --json number,title,mileston
    Backlog after every numbered milestone. Within
    it, prefer the issue a finished session's summary named as **Next**, then follow-ups of work
    that just merged (its context is fresh), then the lowest number.
-3. **No conflict:** a candidate must not share a crate's source with a task in flight. Read the
-   issue's scope and `area:*` labels to see which crates and files it touches. Expectation files
-   several crates feed (`corpus/manifest.toml`, `crates/*/tests/*.tsv`, `spec/`) are acceptable
-   when the rows differ. The brief then names the other task and says to change only its own
-   rows and to rebase before pushing. Two issues that both need the same evaluator, parser path
-   or generated table wait in line instead.
+3. **No conflict:** a candidate must not share a module of `dcmkit` (`crates/dcmkit/src/<module>/`
+   and its tests), or another crate, with a task in flight. Read the issue's scope and `area:*`
+   labels to see which modules and files it touches. An issue that goes through all of `dcmkit`
+   runs with no other library task. Files several modules feed (`CHANGELOG.md`,
+   `corpus/manifest.toml`, `crates/dcmkit/tests/integration/**/*.tsv`, `spec/`, and the module
+   lists `crates/dcmkit/src/lib.rs` and `crates/dcmkit/tests/integration/main.rs`) are acceptable
+   when the entries differ. The brief then names the other task and says to change only its own
+   entries and to rebase before pushing. Two issues that both need the same evaluator, parser
+   path or generated table wait in line instead.
 
 Read each chosen issue (`gh issue view <n>`) before writing its brief. Skip an issue whose scope is
 too vague to implement without a decision, and tell the owner.
@@ -55,7 +58,7 @@ The `implementer` and `reviewer` agents inherit the session's model (`model: inh
   - starts with an owner decision or a public-API shape;
   - is read closely against the standard (new rules from PS3.3/PS3.5 tables, condition grammar);
   - touches the parser's untrusted-input paths, `unsafe`, or a resource limit;
-  - spans several crates;
+  - spans several modules of `dcmkit`, or several crates;
   - or is a retry after a session needed more than two fix rounds.
 - Say in the brief and in the report which model each session got and why, in one line.
 - **Escalating a running session:** when a Sonnet session reports a third fix round or is stuck,
@@ -66,10 +69,10 @@ The `implementer` and `reviewer` agents inherit the session's model (`model: inh
 `start_session` with `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`,
 `wake_when_done: true`, `name: "implement-<n>"`, the model and effort from step 3, and:
 - **prompt:** `Run /implement <n> for the dcmkit repository (#<n>, "<title>").` Then: what done
-  looks like (PR open against `main`, auto-merge armed, owner's summary). The crates and files to
-  stay inside. Each task in flight, by issue and area, as a file it must not touch. Any open PR to
-  start from or rebase onto. And: important decisions go to the owner with options and a
-  recommendation, per the README (the owner prefers the long-term design over a workaround).
+  looks like (PR open against `main`, auto-merge armed, owner's summary). The modules and
+  files to stay inside. Each task in flight, by issue and area, as a file it must not touch. Any
+  open PR to start from or rebase onto. And: important decisions go to the owner with options and
+  a recommendation, per the README (the owner prefers the long-term design over a workaround).
 - **background:** that this is a parallel run with N slots, what just merged that this issue
   builds on, and the decisions already taken that it depends on.
 

@@ -131,5 +131,5 @@ the PR's body, so the record of how the change was made and reviewed stays on Gi
 
 One implementer per session. Several tasks run in parallel only as separate sessions, one issue
 each, started and cleaned up by `/orchestrate` ([skill](../skills/orchestrate/SKILL.md)). That
-skill picks issues that don't share a crate with work in flight, chooses each session's model,
+skill picks issues that don't share a module with work in flight, chooses each session's model,
 and archives a session once its PR has merged.
