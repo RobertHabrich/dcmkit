@@ -191,6 +191,10 @@ pub(in crate::services) async fn read_prefix(
 /// Reads more of `data` onto `raw`, up to `limit` in all: as much again as `raw` holds, at least
 /// [`CHUNK`], so that the start is parsed again a number of times that grows with the logarithm
 /// of its length only. Whether `data` ended.
+///
+/// # Errors
+///
+/// The error of `data`, where it fails: `raw` holds what was read before.
 async fn fill(
     data: &mut (impl AsyncRead + Unpin),
     raw: &mut Vec<u8>,
@@ -199,18 +203,11 @@ async fn fill(
     let start = raw.len();
     let target = start.saturating_add(start.max(CHUNK)).min(limit.max(start));
     while raw.len() < target {
-        let filled = raw.len();
-        let room = (target - filled).min(CHUNK);
-        raw.resize(filled + room, 0);
-        let read = match data.read(raw.get_mut(filled..).unwrap_or_default()).await {
-            Ok(read) => read,
-            Err(error) => {
-                raw.truncate(filled);
-                return Err(error);
-            }
-        };
-        raw.truncate(filled + read);
-        if read == 0 {
+        let room = (target - raw.len()).min(CHUNK);
+        // Into the spare capacity, which is not zeroed first: a peer may send few bytes at a time.
+        raw.reserve(room);
+        let mut piece = (&mut *data).take(u64::try_from(room).unwrap_or(u64::MAX));
+        if piece.read_buf(raw).await? == 0 {
             return Ok(true);
         }
     }
@@ -442,7 +439,7 @@ mod tests {
     use proptest::prelude::*;
     use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 
-    use super::{CutShort, Prefix, read_prefix};
+    use super::{CHUNK, CutShort, Prefix, fill, read_prefix};
 
     fn uid(text: &str) -> Uid {
         Uid::new(text).expect("a UID")
@@ -925,6 +922,46 @@ mod tests {
             .expect_err("ended")
         });
         assert_eq!(error.kind(), std::io::ErrorKind::ConnectionAborted);
+    }
+
+    // Covers: REQ-SVC-0006
+    #[test]
+    fn a_fill_reads_to_its_target_and_no_further_and_keeps_what_came_before_a_failure() {
+        let bytes = (0..=u8::MAX).collect::<Vec<u8>>().repeat(3 * CHUNK / 256);
+        let mut data = Pieces::new(bytes.clone(), vec![4000, 30_000]);
+        // With room past every target: what bounds a read is the target, not the capacity.
+        let mut raw = Vec::with_capacity(4 * CHUNK);
+        block_on(async {
+            // To the limit where it is below a chunk, in pieces of 7 bytes and 1.
+            let mut small = Pieces::new(bytes.clone(), vec![7, 1]);
+            let mut start = Vec::with_capacity(CHUNK);
+            assert!(!fill(&mut small, &mut start, 100).await.expect("read"));
+            assert_eq!(start, bytes[..100]);
+            assert_eq!(small.at, 100);
+
+            // A chunk first, then as much again as there is.
+            assert!(!fill(&mut data, &mut raw, 1 << 20).await.expect("read"));
+            assert_eq!((raw.len(), data.at), (CHUNK, CHUNK));
+            assert!(!fill(&mut data, &mut raw, 1 << 20).await.expect("read"));
+            assert_eq!((raw.len(), data.at), (2 * CHUNK, 2 * CHUNK));
+
+            // At the limit there is nothing to read.
+            assert!(!fill(&mut data, &mut raw, 2 * CHUNK).await.expect("read"));
+            assert_eq!(data.at, 2 * CHUNK);
+
+            // The data set fails: what came before is there, and nothing else.
+            data.fails = true;
+            let error = fill(&mut data, &mut raw, 1 << 20)
+                .await
+                .expect_err("failed");
+            assert_eq!(error.kind(), std::io::ErrorKind::ConnectionAborted);
+            assert_eq!(raw, bytes);
+
+            // It ends.
+            data.fails = false;
+            assert!(fill(&mut data, &mut raw, 1 << 20).await.expect("read"));
+            assert_eq!(raw, bytes);
+        });
     }
 
     /// Tags of the dictionary, for the data sets of the properties.
