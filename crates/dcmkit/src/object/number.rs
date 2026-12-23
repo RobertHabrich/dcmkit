@@ -3,13 +3,13 @@
 use crate::object::text::{TextError, trim_spaces};
 
 /// The maximum length of a DS value in bytes (PS3.5 Table 6.2-1).
-pub const DS_MAX_LEN: usize = 16;
+pub(in crate::object) const DS_MAX_LEN: usize = 16;
 /// The maximum length of an IS value in bytes (PS3.5 Table 6.2-1).
-pub const IS_MAX_LEN: usize = 12;
+pub(in crate::object) const IS_MAX_LEN: usize = 12;
 
 /// Parses a Decimal String value: a fixed-point number (`-12.5`) or one in exponential notation
 /// (`1.5E-3`, `1e3`), with optional leading sign and leading or trailing spaces, at most
-/// [`DS_MAX_LEN`] characters once the spaces are gone (PS3.5 Table 6.2-1).
+/// 16 characters once the spaces are gone (PS3.5 Table 6.2-1).
 ///
 /// The text is validated against the DS repertoire before it is converted, so `inf`, `NaN` and
 /// other spellings a general-purpose float parser accepts are rejected; a value beyond `f64`'s
@@ -50,7 +50,7 @@ pub fn parse_decimal_string(text: &str) -> Result<f64, TextError> {
     }
 }
 
-/// Formats `value` as a Decimal String of at most [`DS_MAX_LEN`] characters, or `None` if it is
+/// Formats `value` as a Decimal String of at most 16 characters, or `None` if it is
 /// not finite.
 ///
 /// The shortest text that reads back as exactly `value` is used when it fits; otherwise the
@@ -106,7 +106,7 @@ pub fn format_decimal_string(value: f64) -> Option<String> {
 }
 
 /// Parses an Integer String value: decimal digits with an optional leading sign and leading or
-/// trailing spaces, at most [`IS_MAX_LEN`] characters once the spaces are gone, within the range
+/// trailing spaces, at most 12 characters once the spaces are gone, within the range
 /// of a signed 32-bit integer (PS3.5 Table 6.2-1).
 ///
 /// # Examples

@@ -102,9 +102,7 @@ pub use encapsulated::EncapsulatedPixelData;
 pub use encode::{NumericValue, SetError};
 pub use file::{DicomFile, Origin};
 pub use file_meta::FileMeta;
-pub use number::{
-    DS_MAX_LEN, IS_MAX_LEN, format_decimal_string, parse_decimal_string, parse_integer_string,
-};
+pub use number::{format_decimal_string, parse_decimal_string, parse_integer_string};
 pub use person_name::{NameComponents, PersonName};
 pub use private_definitions::{
     InBandPrivateDictionary, ItemCount, PrivateDefinitionError, PrivateDefinitionProblem,

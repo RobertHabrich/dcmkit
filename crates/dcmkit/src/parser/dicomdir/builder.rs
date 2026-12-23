@@ -581,7 +581,7 @@ impl<'a> DirectoryBuilder<'a> {
     /// - [`DirectoryError::FileIdTaken`] if a record references `file_id`.
     /// - [`DirectoryError::FileIdClash`] if `file_id` names a folder of another File ID, or another
     ///   names a folder of it.
-    pub fn check_file_id(&self, file_id: &FileId) -> Result<(), DirectoryError> {
+    pub(crate) fn check_file_id(&self, file_id: &FileId) -> Result<(), DirectoryError> {
         let parts = file_id.parts();
         if let Some(&holder) = self.files.get(parts) {
             return Err(DirectoryError::FileIdTaken {

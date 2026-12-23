@@ -82,7 +82,7 @@ impl<'a> Dataset<'a> {
     /// Set (0008,0005), are encoded in `character_set` — that of the enclosing data set
     /// (PS3.3 §C.12.1.1.2). Inserted into a data set, it takes the set of that one instead.
     #[must_use]
-    pub fn inheriting(character_set: SpecificCharacterSet) -> Self {
+    pub(crate) fn inheriting(character_set: SpecificCharacterSet) -> Self {
         Self {
             elements: BTreeMap::new(),
             own_character_set: None,
@@ -121,7 +121,7 @@ impl<'a> Dataset<'a> {
     }
 
     /// Records where this item was read; the parser calls this.
-    pub fn set_item_offset(&mut self, offset: Option<u64>) {
+    pub(crate) fn set_item_offset(&mut self, offset: Option<u64>) {
         self.item_offset = offset;
     }
 
@@ -215,7 +215,7 @@ impl<'a> Dataset<'a> {
 
     /// The Specific Character Set the charset-sensitive string values of this data set are
     /// encoded in: its own (0008,0005) if present, else the one it
-    /// [inherits](Self::inheriting) — the default repertoire for a top-level data set.
+    /// inherits from the data set it is an item of — the default repertoire for a top-level data set.
     ///
     /// Pass it to [`DataElement::strings_in`], [`DataElement::text_in`] and
     /// [`DataElement::person_names_in`].
@@ -280,7 +280,7 @@ impl<'a> Dataset<'a> {
     /// a sequence has nothing to bring in step. Nor does a (0008,0005) that comes after one: input
     /// can repeat that tag at will, under any VR and with values that differ, and going through
     /// everything read so far each time would let a few megabytes claim hours (REQ-PARSE-0006).
-    pub fn insert_as_read(&mut self, element: DataElement<'a>) -> Option<DataElement<'a>> {
+    pub(crate) fn insert_as_read(&mut self, element: DataElement<'a>) -> Option<DataElement<'a>> {
         if element.tag == tags::SPECIFIC_CHARACTER_SET {
             self.own_character_set = declared_character_set(&element);
         }

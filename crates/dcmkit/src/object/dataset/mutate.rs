@@ -149,8 +149,8 @@ impl<'a> Dataset<'a> {
     /// read per PS3.5 §6.2.2, which keeps its VR.
     ///
     /// The item now inherits this data set's character set (PS3.3 §C.12.1.1.2), and the group's
-    /// Group Length (gggg,0000) goes. What it already holds is not transcoded: set values on the
-    /// item returned, or build it with [`inheriting`](Self::inheriting).
+    /// Group Length (gggg,0000) goes. What it already holds is not transcoded: set text on the
+    /// item returned, not before.
     ///
     /// # Errors
     /// [`SetError::NotASequence`] if the element is present with another value, and for an absent
@@ -551,10 +551,13 @@ impl<'a> Dataset<'a> {
     }
 
     /// Sets the element `tag`, of VR SQ in the dictionary, to a new sequence of `items`, each of
-    /// which now inherits this data set's character set; what they hold is not transcoded, so
-    /// build them with [`inheriting`](Self::inheriting). Neither the sequence nor these items
-    /// record a length form, whatever they were read with: the writer's options decide. Nor do
-    /// the items keep the [offset](Self::item_offset) they were read at.
+    /// which now inherits this data set's character set; what they hold is not transcoded. An
+    /// item made with [`new`](Self::new) takes text in the default repertoire only, unless it is
+    /// given a Specific Character Set of its own
+    /// ([`set_character_set`](Self::set_character_set)): add an item that needs more with
+    /// [`push_item`](Self::push_item), and set its text on the item that returns. Neither the
+    /// sequence nor these items record a length form, whatever they were read with: the writer's
+    /// options decide. Nor do the items keep the [offset](Self::item_offset) they were read at.
     ///
     /// # Errors
     /// [`SetError::NoDictionaryVr`] and [`SetError::VrMismatch`] for the tag.

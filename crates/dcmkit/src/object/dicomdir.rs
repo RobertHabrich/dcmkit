@@ -220,44 +220,30 @@ struct Node<'d, 'a> {
 /// reports such a file as it finds it.
 ///
 /// # Examples
-/// The offsets of a file read by `dcmkit::parser` are where its items are; here they are set by
-/// hand.
 /// ```
 /// use dcmkit::dictionary::tags;
+/// use dcmkit::object::Dataset;
 /// use dcmkit::object::dicomdir::Directory;
-/// use dcmkit::object::{Dataset, DicomFile, FileMeta};
+/// use dcmkit::parser::dicomdir::{DirectoryBuilder, RecordType};
+/// use dcmkit::parser::{WriteOptions, read_file};
 ///
-/// // A patient record at offset 400, with one study record at 600 below it.
-/// let mut patient = Dataset::new();
-/// patient.set_str(tags::DIRECTORY_RECORD_TYPE, "PATIENT")?;
-/// patient.set_u32s(tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD, &[0])?;
-/// patient.set_u32s(tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY, &[600])?;
-/// patient.set_item_offset(Some(400));
-/// let mut study = Dataset::new();
-/// study.set_str(tags::DIRECTORY_RECORD_TYPE, "STUDY")?;
-/// study.set_u32s(tags::OFFSET_OF_THE_NEXT_DIRECTORY_RECORD, &[0])?;
-/// study.set_u32s(tags::OFFSET_OF_REFERENCED_LOWER_LEVEL_DIRECTORY_ENTITY, &[0])?;
-/// study.set_item_offset(Some(600));
+/// // A DICOMDIR of one patient with one study.
+/// let mut builder = DirectoryBuilder::new()?;
+/// let mut keys = Dataset::new();
+/// keys.set_str(tags::PATIENT_ID, "12345")?;
+/// let patient = builder.add_root(RecordType::Patient, keys)?;
+/// builder.add_child(patient, RecordType::Study, Dataset::new())?;
+/// let bytes = builder.write(WriteOptions::new())?.bytes;
 ///
-/// let mut dataset = Dataset::new();
-/// dataset.set_u32s(tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY, &[400])?;
-/// dataset.set_u32s(tags::OFFSET_OF_THE_LAST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY, &[400])?;
-/// dataset.insert(dcmkit::object::DataElement::sequence(
-///     tags::DIRECTORY_RECORD_SEQUENCE,
-///     vec![patient, study],
-/// ));
-/// let mut meta = Dataset::new();
-/// meta.set_uid(tags::TRANSFER_SYNTAX_UID, dcmkit::dictionary::uids::EXPLICIT_VR_LITTLE_ENDIAN)?;
-/// let file = DicomFile::new(FileMeta::new(meta), dataset);
-///
-/// let directory = Directory::new(&file, 800, None);
+/// let file = read_file(&bytes)?;
+/// let directory = Directory::new(&file, bytes.len() as u64, None);
 /// assert!(directory.is_consistent());
 /// let [patient] = directory.roots().collect::<Vec<_>>()[..] else { panic!("one patient") };
 /// assert_eq!(patient.record_type(), Some("PATIENT"));
 /// let study = patient.children().next().expect("a study");
-/// assert_eq!((study.offset(), study.record_type()), (600, Some("STUDY")));
-/// assert_eq!(study.parent().map(|p| p.offset()), Some(400));
-/// # Ok::<(), dcmkit::object::SetError>(())
+/// assert_eq!(study.record_type(), Some("STUDY"));
+/// assert_eq!(study.parent().map(|p| p.offset()), Some(patient.offset()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug)]
 pub struct Directory<'d, 'a> {

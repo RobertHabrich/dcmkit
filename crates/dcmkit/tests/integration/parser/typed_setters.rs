@@ -522,12 +522,15 @@ proptest! {
             let items = rows
                 .iter()
                 .map(|&value| {
-                    // What is set in an item is encoded under the set it has by then.
-                    let mut item = Dataset::inheriting(SpecificCharacterSet::IsoIr100);
+                    // What is set in an item is encoded under the set it has by then, so it is
+                    // made in a data set of that one.
+                    let mut around = Dataset::new();
+                    around.set_character_set(SpecificCharacterSet::IsoIr100).expect("sets");
+                    let item = around.push_item(tag, Dataset::new()).expect("a sequence");
                     item.set_u16s(tags::ROWS, &[value]).expect("sets");
                     let leaf = item.push_item(inner, Dataset::new()).expect("a sequence");
                     leaf.set_str(tags::PATIENT_ID, "Müller").expect("Latin-1");
-                    item
+                    around.remove_item(tag, 0).expect("the item")
                 })
                 .collect();
             set.set_sequence(tag, items).expect("sets");

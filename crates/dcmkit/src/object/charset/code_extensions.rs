@@ -281,22 +281,8 @@ impl CodeExtensions {
     /// decoding fails on it. An ESC is never a byte of a two-byte character, whose bytes are
     /// 0x21–0x7E or 0xA1–0xFE, so each one starts an escape sequence, and `bytes` may be a whole
     /// value field as well as one value.
-    ///
-    /// # Examples
-    /// ```
-    /// use dcmkit::object::SpecificCharacterSet;
-    ///
-    /// let SpecificCharacterSet::CodeExtensions(japanese) =
-    ///     SpecificCharacterSet::from_value(b"\\ISO 2022 IR 87")
-    /// else {
-    ///     panic!("ISO 2022 terms");
-    /// };
-    /// // JIS X 0208 is declared; KS X 1001 (ESC $ ) C), Korean, is not.
-    /// assert_eq!(japanese.undeclared_escape(b"\x1B$B;3ED\x1B(B"), None);
-    /// assert_eq!(japanese.undeclared_escape(b"Yamada=\x1B$)C\xB1\xE8"), Some(7));
-    /// ```
     #[must_use]
-    pub fn undeclared_escape(self, bytes: &[u8]) -> Option<usize> {
+    pub(crate) fn undeclared_escape(self, bytes: &[u8]) -> Option<usize> {
         bytes
             .iter()
             .enumerate()
