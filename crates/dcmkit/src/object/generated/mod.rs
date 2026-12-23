@@ -3,10 +3,10 @@
 //! vendored standard. Do not edit by hand; regenerate instead.
 
 #[rustfmt::skip]
-pub(crate) mod charset_tables;
+pub(in crate::object) mod charset_tables;
 #[rustfmt::skip]
-pub(crate) mod gb18030_tables;
+pub(in crate::object) mod gb18030_tables;
 #[rustfmt::skip]
-pub(crate) mod multibyte_tables;
+pub(in crate::object) mod multibyte_tables;
 #[rustfmt::skip]
-pub(crate) mod record_types;
+pub(in crate::object) mod record_types;

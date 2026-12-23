@@ -3,7 +3,7 @@
 //! listed in `UNPARSED.md` beside this file.
 
 #[rustfmt::skip]
-pub(crate) mod context_groups;
+pub(in crate::dictionary) mod context_groups;
 #[rustfmt::skip]
 mod data_elements;
 /// One [`Tag`](crate::core::Tag) constant per dictionary keyword, e.g. [`tags::PATIENT_NAME`]
@@ -16,7 +16,7 @@ pub mod tags;
 #[rustfmt::skip]
 mod uid_registry;
 #[rustfmt::skip]
-pub(crate) mod value_types;
+pub(in crate::dictionary) mod value_types;
 /// One `&str` constant per UID keyword of PS3.6 Table A-1, e.g. [`uids::EXPLICIT_VR_LITTLE_ENDIAN`]
 /// for `1.2.840.10008.1.2.1` or [`uids::CT_IMAGE_STORAGE`], named in `UPPER_SNAKE_CASE` by the
 /// same rule as [`tags`]. The source lists them in one block per UID type (transfer syntaxes,
@@ -25,5 +25,5 @@ pub(crate) mod value_types;
 pub mod uids;
 
 pub use data_elements::EDITION;
-pub(crate) use data_elements::{DATA_ELEMENTS, KEYWORD_INDEX, REPEATING_ELEMENTS};
-pub(crate) use uid_registry::{UID_KEYWORD_INDEX, UIDS};
+pub(in crate::dictionary) use data_elements::{DATA_ELEMENTS, KEYWORD_INDEX, REPEATING_ELEMENTS};
+pub(in crate::dictionary) use uid_registry::{UID_KEYWORD_INDEX, UIDS};

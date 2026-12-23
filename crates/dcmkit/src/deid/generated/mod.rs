@@ -9,6 +9,6 @@ mod profile_tables;
 #[rustfmt::skip]
 mod safe_private;
 
-pub(crate) use content_rules::{CONTENT_RULES, CONTENT_RULES_BY_CODE};
-pub(crate) use profile_tables::{BY_TAG, PATTERNS, PRIVATE, RULES};
-pub(crate) use safe_private::{SAFE_PRIVATE, SAFE_PRIVATE_BY_KEY};
+pub(in crate::deid) use content_rules::{CONTENT_RULES, CONTENT_RULES_BY_CODE};
+pub(in crate::deid) use profile_tables::{BY_TAG, PATTERNS, PRIVATE, RULES};
+pub(in crate::deid) use safe_private::{SAFE_PRIVATE, SAFE_PRIVATE_BY_KEY};

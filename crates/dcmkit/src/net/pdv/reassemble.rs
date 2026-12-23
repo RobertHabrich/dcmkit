@@ -131,7 +131,7 @@ impl Reassembler {
     /// [`receive`](Self::receive) without a list: gives each part to `push` as it comes, for a
     /// receiver that queues them itself. On an error, the parts given for this PDU are to be
     /// dropped, as `receive` gives none.
-    pub(crate) fn receive_into<'a>(
+    pub(in crate::net) fn receive_into<'a>(
         &mut self,
         pdvs: impl IntoIterator<Item = RawPdv<'a>>,
         mut push: impl FnMut(Part<'a>),

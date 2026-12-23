@@ -179,7 +179,7 @@ impl Key {
 
 /// Whether `tag` may be a key: not one a query holds apart from its keys, nor a Group Length,
 /// nor an item or delimitation tag.
-pub(crate) fn is_key_tag(tag: Tag) -> bool {
+pub(in crate::query) fn is_key_tag(tag: Tag) -> bool {
     tag != tags::SPECIFIC_CHARACTER_SET
         && tag != tags::QUERY_RETRIEVE_LEVEL
         && tag != tags::TIMEZONE_OFFSET_FROM_UTC
@@ -189,7 +189,7 @@ pub(crate) fn is_key_tag(tag: Tag) -> bool {
 }
 
 /// Whether Wild Card Matching is defined for `vr` (PS3.4 §C.2.2.2.4).
-pub(crate) fn allows_wild_card(vr: Vr) -> bool {
+pub(in crate::query) fn allows_wild_card(vr: Vr) -> bool {
     matches!(
         vr,
         Vr::Ae | Vr::Cs | Vr::Lo | Vr::Lt | Vr::Pn | Vr::Sh | Vr::St | Vr::Uc | Vr::Ur | Vr::Ut
@@ -197,14 +197,14 @@ pub(crate) fn allows_wild_card(vr: Vr) -> bool {
 }
 
 /// Whether Range Matching is defined for `vr` (PS3.4 §C.2.2.2.5).
-pub(crate) fn is_temporal(vr: Vr) -> bool {
+pub(in crate::query) fn is_temporal(vr: Vr) -> bool {
     matches!(vr, Vr::Da | Vr::Tm | Vr::Dt)
 }
 
 /// The size in bytes of one value of `vr`, a binary VR whose values have a fixed size (PS3.5
 /// Table 6.2-1): AT, FL, SL and UL 4; SS and US 2; FD, SV and UV 8. `None` for any other VR,
 /// whose value field is matched whole.
-pub(crate) fn value_size(vr: Vr) -> Option<usize> {
+pub(in crate::query) fn value_size(vr: Vr) -> Option<usize> {
     match vr {
         Vr::Ss | Vr::Us => Some(2),
         Vr::At | Vr::Fl | Vr::Sl | Vr::Ul => Some(4),
@@ -214,14 +214,14 @@ pub(crate) fn value_size(vr: Vr) -> Option<usize> {
 }
 
 /// Whether `vr` holds character strings.
-pub(crate) fn is_text(vr: Vr) -> bool {
+pub(in crate::query) fn is_text(vr: Vr) -> bool {
     !matches!(vr.repertoire(), CharacterRepertoire::NotApplicable)
 }
 
 /// `text` without its insignificant spaces (PS3.5 Table 6.2-1): trailing ones for LT, ST and UT,
 /// where leading spaces are significant; leading and trailing ones for the other VRs, and for UI
 /// the NULs that pad it as well.
-pub(crate) fn trim(vr: Vr, text: &str) -> &str {
+pub(in crate::query) fn trim(vr: Vr, text: &str) -> &str {
     match vr {
         Vr::Lt | Vr::St | Vr::Ut => text.trim_end_matches(' '),
         Vr::Ui => text.trim_matches([' ', '\0']),
@@ -380,7 +380,10 @@ fn check_single(tag: Tag, vr: Vr, value: &str) -> Result<(), QueryError> {
 
 /// The bounds of the range `text` of `vr` writes, if it splits at a `-` into them in exactly one
 /// way: each side empty or a value of `vr` (trimmed), not both empty.
-pub(crate) fn split_range(vr: Vr, text: &str) -> Option<(Option<String>, Option<String>)> {
+pub(in crate::query) fn split_range(
+    vr: Vr,
+    text: &str,
+) -> Option<(Option<String>, Option<String>)> {
     let side = |part: &str| -> Option<Option<String>> {
         let part = trim(vr, part);
         if part.is_empty() {

@@ -13,7 +13,7 @@ const MICROS_PER_DAY: i64 = 24 * MICROS_PER_HOUR;
 /// being 22:30:00.000000 to 22:30:59.999999. A TM is within a day; a DA or DT counts in days of
 /// the proleptic Gregorian calendar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Span {
+pub(in crate::query) struct Span {
     first: i64,
     last: i64,
     /// The DT value's offset from UTC, in minutes east.
@@ -22,7 +22,7 @@ pub(crate) struct Span {
 
 impl Span {
     /// The span of `text`, a value of `vr` (DA, TM or DT), its spaces trimmed.
-    pub(crate) fn parse(vr: Vr, text: &str) -> Result<Span, TextError> {
+    pub(in crate::query) fn parse(vr: Vr, text: &str) -> Result<Span, TextError> {
         let text = text.trim_matches(' ');
         match vr {
             Vr::Da => Ok(date_span(text.parse()?)),
@@ -48,26 +48,26 @@ impl Span {
 
     /// Whether `self` and `other` are the same moment by meaning: their first microseconds are
     /// equal, `"2230"` being `"223000"` (PS3.4 §C.2.2.2.1.3).
-    pub(crate) fn same(self, other: Span) -> bool {
+    pub(in crate::query) fn same(self, other: Span) -> bool {
         let ((a, _), (b, _)) = self.aligned(other);
         a == b
     }
 
     /// Whether `self` begins after `other` begins.
-    pub(crate) fn after(self, other: Span) -> bool {
+    pub(in crate::query) fn after(self, other: Span) -> bool {
         let ((a, _), (b, _)) = self.aligned(other);
         a > b
     }
 
     /// Whether `self` begins no earlier than `bound` begins.
-    pub(crate) fn not_before(self, bound: Span) -> bool {
+    pub(in crate::query) fn not_before(self, bound: Span) -> bool {
         let ((a, _), (b, _)) = self.aligned(bound);
         a >= b
     }
 
     /// Whether `self` begins no later than the last microsecond of `bound`: `"1030"` up to
     /// 10:30:59.999999.
-    pub(crate) fn not_after(self, bound: Span) -> bool {
+    pub(in crate::query) fn not_after(self, bound: Span) -> bool {
         let ((a, _), (_, b)) = self.aligned(bound);
         a <= b
     }

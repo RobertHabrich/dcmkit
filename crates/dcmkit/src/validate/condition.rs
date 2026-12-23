@@ -898,7 +898,7 @@ enum Form {
 
 /// What evaluating a condition gave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Truth {
+pub(in crate::validate) enum Truth {
     /// The condition holds.
     True,
     /// The condition does not hold.
@@ -918,7 +918,7 @@ impl From<bool> for Truth {
 
 impl Truth {
     /// Kleene's conjunction: false if either is false, true if both are true.
-    pub(crate) fn and(self, other: Self) -> Self {
+    pub(in crate::validate) fn and(self, other: Self) -> Self {
         match (self, other) {
             (Self::False, _) | (_, Self::False) => Self::False,
             (Self::True, Self::True) => Self::True,
@@ -954,7 +954,7 @@ impl std::ops::Not for Truth {
 
 /// A module of the IOD as a condition names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ModuleRef<'c> {
+pub(in crate::validate) enum ModuleRef<'c> {
     /// By its section of PS3.3, e.g. `"C.10.5"`.
     Section(&'c str),
     /// By its name, e.g. `"Graphic Annotation Module"`.
@@ -962,7 +962,7 @@ pub(crate) enum ModuleRef<'c> {
 }
 
 /// What the evaluator knows of the IOD's modules in the data set ([`Context`]).
-pub(crate) trait Modules {
+pub(in crate::validate) trait Modules {
     /// Whether the IOD's module `module` is present: unknown for one the IOD does not have, or
     /// whose presence is not known.
     fn present(&self, module: ModuleRef<'_>) -> Truth;
@@ -973,53 +973,53 @@ pub(crate) trait Modules {
 
 /// Where a condition is evaluated: the data set or item it is in, the top level of the data set,
 /// and the IOD's modules (see [Levels](self#levels)).
-pub(crate) struct Context<'x, 'a> {
+pub(in crate::validate) struct Context<'x, 'a> {
     /// The data set or item the condition is in.
-    pub(crate) here: &'x Dataset<'a>,
+    pub(in crate::validate) here: &'x Dataset<'a>,
     /// Whether an attribute is one of the level of `here`.
-    pub(crate) is_of_level: &'x dyn Fn(Tag) -> bool,
+    pub(in crate::validate) is_of_level: &'x dyn Fn(Tag) -> bool,
     /// The top level of the data set.
-    pub(crate) root: &'x Dataset<'a>,
+    pub(in crate::validate) root: &'x Dataset<'a>,
     /// Whether an attribute is at the top level of a module of the IOD.
-    pub(crate) is_top_level: &'x dyn Fn(Tag) -> bool,
+    pub(in crate::validate) is_top_level: &'x dyn Fn(Tag) -> bool,
     /// The IOD's modules.
-    pub(crate) modules: &'x dyn Modules,
+    pub(in crate::validate) modules: &'x dyn Modules,
     /// The tag of the one attribute of the level of `here` that has the data dictionary name
     /// given: `None` for a name no attribute of the level has, or more than one does, or when
     /// the level is not known.
-    pub(crate) named: &'x dyn Fn(&str) -> Option<Tag>,
+    pub(in crate::validate) named: &'x dyn Fn(&str) -> Option<Tag>,
     /// Where `here` is among the items of its sequence: `None` when it is not a sequence item
     /// (the top level), or the position is not known.
-    pub(crate) item: Option<ItemPosition<'x, 'a>>,
+    pub(in crate::validate) item: Option<ItemPosition<'x, 'a>>,
     /// The functional groups of the frame `here` is in: `None` when it is not in the groups of a
     /// frame.
-    pub(crate) frame: Option<FrameGroups<'x, 'a>>,
+    pub(in crate::validate) frame: Option<FrameGroups<'x, 'a>>,
     /// The tag of the attribute whose condition is evaluated: `None` for the condition of an
     /// inclusion or a module, or where it is not known ([Conditions of other
     /// words](self#conditions-of-other-words)).
-    pub(crate) row: Option<Tag>,
+    pub(in crate::validate) row: Option<Tag>,
     /// Whether the condition is evaluated to tell whether it forbids an attribute present
     /// ([`Condition::forbids_presence`]): a test of the values of an attribute present without a
     /// value is then unknown, not false ([Presence where a condition does not
     /// hold](self#presence-where-a-condition-does-not-hold)).
-    pub(crate) forbidding: bool,
+    pub(in crate::validate) forbidding: bool,
     /// The tag the caller says the reading of the data set stopped before, if any
     /// ([`ValidateOptions::stopped_before`](crate::validate::ValidateOptions::stopped_before)): an
     /// attribute at or after it absent from the top level is not known ([Levels](self#levels)).
     /// The marks of the data set and its items ([`Dataset::unread_from`]) are read besides it.
-    pub(crate) stopped_before: Option<Tag>,
+    pub(in crate::validate) stopped_before: Option<Tag>,
 }
 
 /// Where a sequence item is: the sequence it is of, its place, and the items of the sequence (see
 /// [Items and frames](self#items-and-frames)).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ItemPosition<'x, 'a> {
+pub(in crate::validate) struct ItemPosition<'x, 'a> {
     /// The tag of the sequence.
-    pub(crate) sequence: Tag,
+    pub(in crate::validate) sequence: Tag,
     /// The item's index, from 0.
-    pub(crate) index: usize,
+    pub(in crate::validate) index: usize,
     /// The items of the sequence, the item among them at `index`.
-    pub(crate) items: &'x SequenceItems<'x, 'a>,
+    pub(in crate::validate) items: &'x SequenceItems<'x, 'a>,
 }
 
 impl ItemPosition<'_, '_> {
@@ -1052,7 +1052,7 @@ impl ItemPosition<'_, '_> {
 /// conditions have counted in them: counted once for the sequence, so that reading the other
 /// items from each item takes no more than a pass over them all.
 #[derive(Debug)]
-pub(crate) struct SequenceItems<'x, 'a> {
+pub(in crate::validate) struct SequenceItems<'x, 'a> {
     /// The items.
     items: &'x [Dataset<'a>],
     /// Whether the sequence may have more, unread ([`unread::is_partial`]).
@@ -1073,7 +1073,7 @@ pub(crate) struct SequenceItems<'x, 'a> {
 impl<'x, 'a> SequenceItems<'x, 'a> {
     /// The items `items` of a sequence, nothing counted yet; `partial` if it may have more,
     /// unread.
-    pub(crate) fn new(items: &'x [Dataset<'a>], partial: bool) -> Self {
+    pub(in crate::validate) fn new(items: &'x [Dataset<'a>], partial: bool) -> Self {
         Self {
             items,
             partial,
@@ -1182,12 +1182,12 @@ impl<'x, 'a> SequenceItems<'x, 'a> {
 /// the Per-Frame Functional Groups Sequence (5200,9230) of the frame, if the evaluation is in it,
 /// and the item of the Shared Functional Groups Sequence (5200,9229), if there is one.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct FrameGroups<'x, 'a> {
+pub(in crate::validate) struct FrameGroups<'x, 'a> {
     /// The frame's own item of the Per-Frame Functional Groups Sequence; `None` where the
     /// evaluation is in the Shared Functional Groups Sequence, which is every frame's.
-    pub(crate) per_frame: Option<&'x Dataset<'a>>,
+    pub(in crate::validate) per_frame: Option<&'x Dataset<'a>>,
     /// The item of the Shared Functional Groups Sequence, if the sequence has one item.
-    pub(crate) shared: Option<&'x Dataset<'a>>,
+    pub(in crate::validate) shared: Option<&'x Dataset<'a>>,
 }
 
 impl<'x, 'a> FrameGroups<'x, 'a> {
@@ -1256,7 +1256,7 @@ impl<'x, 'a> Context<'x, 'a> {
 
 /// A condition of a form the evaluator reads ([`read`]).
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Condition<'c> {
+pub(in crate::validate) struct Condition<'c> {
     expression: Expression<'c>,
     /// What the text says of the presence of what the condition is about when it does not hold.
     otherwise: Otherwise<'c>,
@@ -1459,7 +1459,7 @@ enum Literal<'c> {
 
 impl Condition<'_> {
     /// Evaluates the condition in `context`.
-    pub(crate) fn evaluate(&self, context: &Context<'_, '_>) -> Truth {
+    pub(in crate::validate) fn evaluate(&self, context: &Context<'_, '_>) -> Truth {
         self.expression.evaluate(context)
     }
 
@@ -1467,7 +1467,7 @@ impl Condition<'_> {
     /// the condition does not hold: true for "May be present otherwise.", false for a text that
     /// does not say so, and for "May be present if …" what its words give, evaluated as for a ban
     /// ([`Context::forbidding`]) as false is the ground of one.
-    pub(crate) fn may_be_present_otherwise(&self, context: &Context<'_, '_>) -> Truth {
+    pub(in crate::validate) fn may_be_present_otherwise(&self, context: &Context<'_, '_>) -> Truth {
         match &self.otherwise {
             Otherwise::NotPresent => Truth::False,
             Otherwise::MayBePresent => Truth::True,
@@ -1484,7 +1484,7 @@ impl Condition<'_> {
     /// (PS3.5 §7.4.2, §7.4.4); false where it holds, may be present otherwise, or states no ban;
     /// unknown where that is ([Presence where a condition does not
     /// hold](self#presence-where-a-condition-does-not-hold)).
-    pub(crate) fn forbids_presence(&self, context: &Context<'_, '_>) -> Truth {
+    pub(in crate::validate) fn forbids_presence(&self, context: &Context<'_, '_>) -> Truth {
         let allowed = self.may_be_present_otherwise(context);
         if allowed == Truth::True {
             return Truth::False;
@@ -2107,7 +2107,7 @@ impl Test<'_> {
 /// level, without modules: unknown when the condition is of no form the evaluator reads
 /// ([`read`]).
 #[cfg(test)]
-pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
+pub(in crate::validate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
     /// No module known.
     struct NoModules;
     impl Modules for NoModules {
@@ -2141,7 +2141,7 @@ pub(crate) fn evaluate(condition: &str, dataset: &Dataset<'_>) -> Truth {
 }
 
 /// Reads `condition`, if it is of a form the evaluator reads (see the module documentation).
-pub(crate) fn read(condition: &str) -> Option<Condition<'_>> {
+pub(in crate::validate) fn read(condition: &str) -> Option<Condition<'_>> {
     match condition {
         BY_VALUE => {
             return Some(Condition {

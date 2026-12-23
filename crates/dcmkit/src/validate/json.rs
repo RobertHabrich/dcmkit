@@ -9,7 +9,7 @@ use crate::validate::report::Report;
 
 /// Appends `value` to `out` as a JSON string: quoted, with `"`, `\` and the control characters
 /// escaped (RFC 8259 §7). Everything else is written as it is, in UTF-8.
-pub(crate) fn string(out: &mut String, value: &str) {
+pub(in crate::validate) fn string(out: &mut String, value: &str) {
     out.push('"');
     for c in value.chars() {
         match c {
@@ -62,7 +62,7 @@ fn path_steps(out: &mut String, path: &TagPath) {
 }
 
 /// Appends `finding` as a JSON object.
-pub(crate) fn finding(out: &mut String, finding: &Finding) {
+pub(in crate::validate) fn finding(out: &mut String, finding: &Finding) {
     out.push_str("{\"rule\":");
     string(out, &finding.rule.to_string());
     out.push_str(",\"severity\":");
@@ -86,7 +86,7 @@ pub(crate) fn finding(out: &mut String, finding: &Finding) {
 }
 
 /// Appends `report` as a JSON object.
-pub(crate) fn report(out: &mut String, report: &Report) {
+pub(in crate::validate) fn report(out: &mut String, report: &Report) {
     out.push_str("{\"iod\":");
     match report.iod {
         Some(iod) => named_section(out, iod.name, iod.section),

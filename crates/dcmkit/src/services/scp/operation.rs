@@ -29,7 +29,7 @@ const MAX_HELD_REFUSALS: usize = 16;
     clippy::large_enum_variant,
     reason = "there is one per call, and it is soon taken apart"
 )]
-pub(crate) enum Inbound {
+pub(in crate::services) enum Inbound {
     /// A message. Its data set, if it has one, is skipped by the next call.
     Message {
         context_id: u8,
@@ -44,7 +44,7 @@ pub(crate) enum Inbound {
 
 /// An [`Association`] over any connection, as an [`Operation`] uses it: a trait object, so that
 /// neither an operation nor a service is generic over the connection.
-pub(crate) trait Channel: Send {
+pub(in crate::services) trait Channel: Send {
     fn contexts(&self) -> &[AgreedContext];
     fn proposal(&self) -> &AssociationRequest;
     fn acceptance(&self) -> &AssociationAccept;
@@ -739,7 +739,7 @@ pub struct RequestData<'a> {
 impl<'a> RequestData<'a> {
     /// The data set of the message `channel` received last, from where reading it stopped: for
     /// a C-STORE request the SCU of a C-GET receives, outside an [`Operation`].
-    pub(crate) fn new(channel: &'a mut dyn Channel) -> Self {
+    pub(in crate::services) fn new(channel: &'a mut dyn Channel) -> Self {
         Self { channel }
     }
 }
@@ -792,7 +792,7 @@ fn is_pending(set: &CommandSet) -> bool {
 
 /// Whether this side, the requestor or not, can invoke operations on `context`: be the SCU of
 /// its SOP Class. The acceptor is SCU where the requestor is SCP (PS3.7 Annex D.3.3.4).
-pub(crate) const fn can_invoke(context: &AgreedContext, requestor: bool) -> bool {
+pub(in crate::services) const fn can_invoke(context: &AgreedContext, requestor: bool) -> bool {
     if requestor {
         context.requestor_roles.scu
     } else {

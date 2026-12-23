@@ -111,7 +111,7 @@ pub use operation::{Operation, OperationError, RequestData};
 pub use policy::{AcceptAll, AcceptancePolicy, ContextSelector, OursFirst, Rejection};
 pub use service::{Service, SopClass};
 
-pub(crate) use operation::can_invoke;
+pub(in crate::services) use operation::can_invoke;
 use policy::DynPolicy;
 use service::Registered;
 

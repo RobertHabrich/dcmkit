@@ -29,4 +29,4 @@ pub static DEIDENTIFICATION_METHOD: ContextGroup = ContextGroup {
 };
 
 /// Every generated context group, by CID number ascending.
-pub(crate) static CONTEXT_GROUPS: [&ContextGroup; 1] = [&DEIDENTIFICATION_METHOD];
+pub(in crate::dictionary) static CONTEXT_GROUPS: [&ContextGroup; 1] = [&DEIDENTIFICATION_METHOD];

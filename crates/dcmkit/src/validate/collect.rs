@@ -16,7 +16,7 @@ use crate::validate::unread;
 
 /// Where an attribute is, compactly: the interned item it is in (`None` at the top level) and its
 /// tag.
-pub(crate) type AttributeKey = (Option<u32>, Tag);
+pub(in crate::validate) type AttributeKey = (Option<u32>, Tag);
 
 /// The findings so far.
 ///
@@ -24,7 +24,7 @@ pub(crate) type AttributeKey = (Option<u32>, Tag);
 /// at most [`ValidateOptions::max_findings`] times the depth of the walk. What de-duplication
 /// needs is kept compact: an attribute is keyed by the item it is in, interned once as its parent
 /// item and its place in it, and its tag.
-pub(crate) struct Collector<'a> {
+pub(in crate::validate) struct Collector<'a> {
     max_findings: usize,
     /// The private dictionary the VR and VM of private elements are checked against.
     private_dictionary: Option<&'a dyn PrivateDictionary>,
@@ -50,7 +50,7 @@ pub(crate) struct Collector<'a> {
 
 impl<'a> Collector<'a> {
     /// An empty collection, bounded as `options` say.
-    pub(crate) fn new(options: ValidateOptions<'a>) -> Self {
+    pub(in crate::validate) fn new(options: ValidateOptions<'a>) -> Self {
         Self {
             max_findings: options.max_findings,
             private_dictionary: options.private_dictionary,
@@ -67,43 +67,45 @@ impl<'a> Collector<'a> {
     }
 
     /// The private dictionary to check private elements against, if one was given.
-    pub(crate) const fn private_dictionary(&self) -> Option<&'a dyn PrivateDictionary> {
+    pub(in crate::validate) const fn private_dictionary(
+        &self,
+    ) -> Option<&'a dyn PrivateDictionary> {
         self.private_dictionary
     }
 
     /// Whether the options say to read the data set's own Private Data Element Characteristics
     /// Sequence (0008,0300) as a private dictionary.
-    pub(crate) const fn in_band_private_dictionary(&self) -> bool {
+    pub(in crate::validate) const fn in_band_private_dictionary(&self) -> bool {
         self.in_band_private_dictionary
     }
 
     /// Whether the options say the data set was encoded in an explicit-VR transfer syntax
     /// (PS3.5 §7.1.2), so that a VR of UN is the encoder's and not the parser's.
-    pub(crate) const fn is_explicit_vr(&self) -> bool {
+    pub(in crate::validate) const fn is_explicit_vr(&self) -> bool {
         self.explicit_vr
     }
 
     /// The tag from which on the top level of `dataset`, the data set validated, may be unread: by
     /// its mark or the options ([`unread::top_level`]).
-    pub(crate) fn unread_from(&self, dataset: &Dataset<'_>) -> Option<Tag> {
+    pub(in crate::validate) fn unread_from(&self, dataset: &Dataset<'_>) -> Option<Tag> {
         unread::top_level(dataset, self.stopped_before)
     }
 
     /// Whether the options say the data set was encoded in an encapsulated transfer syntax
     /// (PS3.5 §A.4), whose top-level Pixel Data is encapsulated; `None` where they give no
     /// transfer syntax.
-    pub(crate) const fn is_encapsulated(&self) -> Option<bool> {
+    pub(in crate::validate) const fn is_encapsulated(&self) -> Option<bool> {
         self.encapsulated
     }
 
     /// Whether the bound was reached: nothing more is collected, and the validation stops.
-    pub(crate) const fn is_truncated(&self) -> bool {
+    pub(in crate::validate) const fn is_truncated(&self) -> bool {
         self.truncated
     }
 
     /// The number of item `index` of sequence `tag` in the item numbered `parent`, numbered on
     /// first use.
-    pub(crate) fn item(&mut self, parent: Option<u32>, tag: Tag, index: usize) -> u32 {
+    pub(in crate::validate) fn item(&mut self, parent: Option<u32>, tag: Tag, index: usize) -> u32 {
         let next = u32::try_from(self.items.len()).unwrap_or(u32::MAX);
         *self.items.entry((parent, tag, index)).or_insert(next)
     }
@@ -127,7 +129,7 @@ impl<'a> Collector<'a> {
     /// Adds a finding outside the per-attribute de-duplication of
     /// [`attribute`](Self::attribute): a finding about the SOP Class, or about the VR or VM of
     /// an element, which the walk visits once.
-    pub(crate) fn push(&mut self, finding: Finding) {
+    pub(in crate::validate) fn push(&mut self, finding: Finding) {
         if self.admit() {
             self.list.push(finding);
         }
@@ -140,7 +142,7 @@ impl<'a> Collector<'a> {
     /// when it already has a finding, the stricter of the two is kept, in the place of the first
     /// — the more severe, and of equal severities the rule with the lower number, as Type 1
     /// before Type 2. A replacement does not count against the bound, and keeps the path.
-    pub(crate) fn attribute(
+    pub(in crate::validate) fn attribute(
         &mut self,
         key: AttributeKey,
         rule: Rule,
@@ -171,7 +173,7 @@ impl<'a> Collector<'a> {
     /// `key`, in `module`, with the message `message` makes, at the path `path` makes, unless the
     /// attribute has one of the rule already: an attribute is reported once per rule, the first
     /// time (a policy of this validator).
-    pub(crate) fn value(
+    pub(in crate::validate) fn value(
         &mut self,
         key: AttributeKey,
         rule: Rule,
@@ -190,7 +192,7 @@ impl<'a> Collector<'a> {
     }
 
     /// The findings, in the order found.
-    pub(crate) fn into_findings(self) -> Vec<Finding> {
+    pub(in crate::validate) fn into_findings(self) -> Vec<Finding> {
         self.list
     }
 }

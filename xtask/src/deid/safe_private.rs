@@ -232,7 +232,7 @@ impl Generator {
             out,
             "\nuse crate::deid::SafePrivate;\n\n\
              /// PS3.15 Table E.3.10-1 \"Safe Private Attributes\", in the standard's order.\n\
-             pub(crate) static SAFE_PRIVATE: [SafePrivate; {count}] = ["
+             pub(in crate::deid) static SAFE_PRIVATE: [SafePrivate; {count}] = ["
         );
         for row in &self.rows {
             let vrs: Vec<String> = row.vrs.iter().map(|v| vr_variant(v)).collect();
@@ -261,7 +261,7 @@ impl Generator {
             out,
             "\n/// The rows of [`SAFE_PRIVATE`] sorted by private creator (byte-wise), group and \
              element: the key and the row's index.\n\
-             pub(crate) static SAFE_PRIVATE_BY_KEY: [(&str, u16, u8, u16); {count}] = ["
+             pub(in crate::deid) static SAFE_PRIVATE_BY_KEY: [(&str, u16, u8, u16); {count}] = ["
         );
         for (creator, group, element, i) in keyed {
             let _ = writeln!(

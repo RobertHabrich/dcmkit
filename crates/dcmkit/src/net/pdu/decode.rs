@@ -55,7 +55,7 @@ pub fn decode<'a>(buf: &'a [u8], limits: &PduLimits) -> Result<Decoded<'a>, PduE
 
 /// A whole PDU as [`decode_in_place`] gives it.
 #[cfg(any(feature = "tokio", test))]
-pub(crate) enum InPlace<'a> {
+pub(in crate::net) enum InPlace<'a> {
     /// A P-DATA-TF PDU, its items checked and left where they are.
     PData(Pdvs<'a>),
     /// Any other PDU, as [`decode`] gives it.
@@ -66,7 +66,7 @@ pub(crate) enum InPlace<'a> {
 /// are checked as `decode` checks them, all before the first is given, but not collected into a
 /// list. The PDU and its length, or `None` if it is not whole yet.
 #[cfg(any(feature = "tokio", test))]
-pub(crate) fn decode_in_place<'a>(
+pub(in crate::net) fn decode_in_place<'a>(
     buf: &'a [u8],
     limits: &PduLimits,
 ) -> Result<Option<(InPlace<'a>, usize)>, PduError> {
@@ -348,7 +348,7 @@ impl<'a> Iterator for SubItems<'a> {
 /// The Presentation Data Value Items of a P-DATA-TF PDU (PS3.8 §9.3.5), all of them checked, in
 /// order.
 #[derive(Clone)]
-pub(crate) struct Pdvs<'a> {
+pub(in crate::net) struct Pdvs<'a> {
     reader: ItemReader<'a>,
 }
 

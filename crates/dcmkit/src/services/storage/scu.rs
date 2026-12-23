@@ -16,7 +16,7 @@ use super::Instance;
 
 /// [`ProposedContext::MAX_CONTEXTS`], the number of contexts in each batch of [`plan`] but the
 /// last.
-pub(crate) const MAX_CONTEXTS: usize = ProposedContext::MAX_CONTEXTS;
+pub(in crate::services) const MAX_CONTEXTS: usize = ProposedContext::MAX_CONTEXTS;
 
 /// Why [`store`] has no response.
 #[derive(Debug, thiserror::Error)]
@@ -126,7 +126,7 @@ pub enum ConvertError {
 impl StoreError {
     /// Whether this error came before a C-STORE request was sent: no context to send it on, a
     /// data set that could not be opened or converted. Nothing was sent then.
-    pub(crate) const fn before_request(&self) -> bool {
+    pub(in crate::services) const fn before_request(&self) -> bool {
         matches!(
             self,
             Self::NotAccepted { .. } | Self::Open(_) | Self::Convert { .. }
@@ -135,12 +135,12 @@ impl StoreError {
 
     /// Whether the responses on the association may be out of step with the requests after this
     /// error: the peer sent another message in place of the response, which may still come.
-    pub(crate) const fn out_of_step(&self) -> bool {
+    pub(in crate::services) const fn out_of_step(&self) -> bool {
         matches!(self, Self::Unexpected(_) | Self::MessageIdMismatch { .. })
     }
 
     /// Whether the association is over with this error.
-    pub(crate) const fn ends_association(&self) -> bool {
+    pub(in crate::services) const fn ends_association(&self) -> bool {
         match self {
             Self::NotAccepted { .. }
             | Self::Open(_)
@@ -209,7 +209,7 @@ where
 }
 
 /// [`store`], as a sub-operation of the C-MOVE of `originator` if there is one.
-pub(crate) async fn store_for<S>(
+pub(in crate::services) async fn store_for<S>(
     association: &mut Association<S>,
     instance: &Instance,
     priority: Priority,
@@ -238,15 +238,18 @@ where
 /// Originator Application Entity Title (0000,1030) and Move Originator Message ID (0000,1031)
 /// (PS3.7 §9.3.1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MoveOriginator {
+pub(in crate::services) struct MoveOriginator {
     /// The AE title of the C-MOVE's SCU.
-    pub(crate) ae_title: AeTitle,
+    pub(in crate::services) ae_title: AeTitle,
     /// The Message ID of its C-MOVE-RQ.
-    pub(crate) message_id: u16,
+    pub(in crate::services) message_id: u16,
 }
 
 /// The ID of the first presentation context of `association` on which `instance` can be sent.
-pub(crate) fn context_for<S>(association: &Association<S>, instance: &Instance) -> Option<u8> {
+pub(in crate::services) fn context_for<S>(
+    association: &Association<S>,
+    instance: &Instance,
+) -> Option<u8> {
     let requestor = association.is_requestor();
     association
         .contexts()
@@ -257,7 +260,7 @@ pub(crate) fn context_for<S>(association: &Association<S>, instance: &Instance) 
 
 /// Sends the C-STORE request of `instance`, its data set read from `data`, on `context_id`, as a
 /// sub-operation of the C-MOVE of `originator` if there is one, and receives the response.
-pub(crate) async fn send<S>(
+pub(in crate::services) async fn send<S>(
     association: &mut Association<S>,
     context_id: u8,
     instance: &Instance,
@@ -366,16 +369,18 @@ pub fn propose<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<Vec
 
 /// The instances one association sends, and the presentation contexts it proposes for them.
 #[derive(Debug)]
-pub(crate) struct Batch {
+pub(in crate::services) struct Batch {
     /// The contexts, numbered 1, 3, 5 and so on.
-    pub(crate) contexts: Vec<ProposedContext>,
+    pub(in crate::services) contexts: Vec<ProposedContext>,
     /// The positions of the instances in the order they were given.
-    pub(crate) instances: Vec<usize>,
+    pub(in crate::services) instances: Vec<usize>,
 }
 
 /// The associations that send `instances`, as [`propose`] has their contexts: each instance goes
 /// with the one that has the context for its SOP Class and transfer syntax, in the order given.
-pub(crate) fn plan<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<Batch> {
+pub(in crate::services) fn plan<'a>(
+    instances: impl IntoIterator<Item = &'a Instance>,
+) -> Vec<Batch> {
     // The distinct pairs of SOP Class and transfer syntax, in the order first met, and the
     // position of each among them.
     let mut pairs = Vec::new();

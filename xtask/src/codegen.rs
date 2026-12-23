@@ -757,7 +757,7 @@ fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
          \n\
          /// PS3.6 Tables 6-1, 7-1, 8-1 and 9-1, and the command elements of PS3.7 Tables E.1-1 and\n\
          /// E.2-1 — literal tags, sorted by tag.\n\
-         pub(crate) static DATA_ELEMENTS: [Entry; {}] = [",
+         pub(in crate::dictionary) static DATA_ELEMENTS: [Entry; {}] = [",
         literal.len()
     );
     render_entries(&mut out, literal);
@@ -766,7 +766,7 @@ fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
     let _ = writeln!(
         out,
         "/// Repeating-group entries (tags with `x` placeholders, PS3.5 §7.6), sorted by their zeroed tag.\n\
-         pub(crate) static REPEATING_ELEMENTS: [Entry; {}] = [",
+         pub(in crate::dictionary) static REPEATING_ELEMENTS: [Entry; {}] = [",
         repeating.len()
     );
     render_entries(&mut out, repeating);
@@ -782,7 +782,7 @@ fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
     let _ = writeln!(
         out,
         "/// Keyword → index into [`DATA_ELEMENTS`], sorted by keyword; entries without a keyword are omitted.\n\
-         pub(crate) static KEYWORD_INDEX: [(&str, u16); {}] = [",
+         pub(in crate::dictionary) static KEYWORD_INDEX: [(&str, u16); {}] = [",
         index.len()
     );
     for (keyword, i) in index {
@@ -892,7 +892,7 @@ fn render_tags(
         out,
         "\n/// Every constant above, in the same (name) order, for consistency tests.\n\
          #[cfg(test)]\n\
-         pub(crate) static ALL: [(&str, Tag); {}] = [",
+         pub(in crate::dictionary) static ALL: [(&str, Tag); {}] = [",
         consts.len()
     );
     for (name, e) in &consts {
@@ -913,7 +913,7 @@ fn render_uid_registry(edition: &str, uids: &[Uid]) -> Result<String, String> {
          use crate::dictionary::{{UidEntry, UidType}};\n\
          \n\
          /// PS3.6 Table A-1, sorted by UID value.\n\
-         pub(crate) static UIDS: [UidEntry; {}] = [",
+         pub(in crate::dictionary) static UIDS: [UidEntry; {}] = [",
         uids.len()
     );
     for u in uids {
@@ -947,7 +947,7 @@ fn render_uid_registry(edition: &str, uids: &[Uid]) -> Result<String, String> {
     let _ = writeln!(
         out,
         "/// Keyword → index into [`UIDS`], sorted by keyword; entries without a keyword are omitted.\n\
-         pub(crate) static UID_KEYWORD_INDEX: [(&str, u16); {}] = [",
+         pub(in crate::dictionary) static UID_KEYWORD_INDEX: [(&str, u16); {}] = [",
         index.len()
     );
     for (keyword, i) in index {
@@ -1023,7 +1023,7 @@ fn render_uid_constants(edition: &str, uids: &[Uid]) -> Result<String, String> {
         out,
         "\n/// Every constant above, in the same order, for consistency tests.\n\
          #[cfg(test)]\n\
-         pub(crate) static ALL: [(&str, &str); {}] = [",
+         pub(in crate::dictionary) static ALL: [(&str, &str); {}] = [",
         consts.len()
     );
     for (name, u) in &consts {

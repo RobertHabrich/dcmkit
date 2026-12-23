@@ -310,7 +310,7 @@ const MAX_DEPTH: usize = 256;
 /// The token state machine, over any [`Source`]: [`TokenReader`] over a slice, the file readers
 /// over a slice or a seekable reader.
 #[derive(Debug, Clone)]
-pub(crate) struct Tokens<S> {
+pub(in crate::parser) struct Tokens<S> {
     source: S,
     transfer_syntax: TransferSyntax,
     /// What the source's positions are relative to in the input.
@@ -331,7 +331,7 @@ pub(crate) struct Tokens<S> {
 impl<S> Tokens<S> {
     /// The state machine at the position of `source`, which is at `base_offset` plus its position
     /// in the input.
-    pub(crate) const fn with_base_offset(
+    pub(in crate::parser) const fn with_base_offset(
         source: S,
         transfer_syntax: TransferSyntax,
         base_offset: u64,
@@ -351,24 +351,24 @@ impl<S> Tokens<S> {
     /// The tag of the data element that the last token failed at although its header decoded, as
     /// where its length goes beyond the input: not of an element whose header did not decode, or
     /// reaches past the end of the item it is in.
-    pub(crate) const fn refused(&self) -> Option<Tag> {
+    pub(in crate::parser) const fn refused(&self) -> Option<Tag> {
         self.refused
     }
 
     /// This state machine failing with [`TokenError::NonConformant`] on a departure from the
     /// encoding rules if `strict`.
-    pub(crate) fn with_strict(mut self, strict: bool) -> Self {
+    pub(in crate::parser) fn with_strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
     }
 
     /// See [`TokenReader::warnings`].
-    pub(crate) fn warnings(&self) -> &[ConformanceWarning] {
+    pub(in crate::parser) fn warnings(&self) -> &[ConformanceWarning] {
         &self.warnings
     }
 
     /// See [`TokenReader::take_warnings`].
-    pub(crate) fn take_warnings(&mut self) -> Vec<ConformanceWarning> {
+    pub(in crate::parser) fn take_warnings(&mut self) -> Vec<ConformanceWarning> {
         std::mem::take(&mut self.warnings)
     }
 
@@ -394,17 +394,17 @@ impl<S> Tokens<S> {
     }
 
     /// See [`TokenReader::transfer_syntax`].
-    pub(crate) const fn transfer_syntax(&self) -> TransferSyntax {
+    pub(in crate::parser) const fn transfer_syntax(&self) -> TransferSyntax {
         self.transfer_syntax
     }
 
     /// See [`TokenReader::depth`].
-    pub(crate) fn depth(&self) -> usize {
+    pub(in crate::parser) fn depth(&self) -> usize {
         self.frames.len()
     }
 
     /// The transfer syntax of the innermost open frame, or of the top level.
-    pub(crate) fn current_transfer_syntax(&self) -> TransferSyntax {
+    pub(in crate::parser) fn current_transfer_syntax(&self) -> TransferSyntax {
         self.frames
             .last()
             .map_or(self.transfer_syntax, |frame| frame.transfer_syntax)
@@ -470,12 +470,12 @@ impl<S> Tokens<S> {
 impl<'a, S: Source<'a>> Tokens<S> {
     /// The absolute offset of the next byte to be read.
     #[inline]
-    pub(crate) fn position(&self) -> u64 {
+    pub(in crate::parser) fn position(&self) -> u64 {
         self.base_offset + self.source.position()
     }
 
     /// See [`TokenReader::next_token`].
-    pub(crate) fn next_token(&mut self) -> Result<Option<Token>, TokenError> {
+    pub(in crate::parser) fn next_token(&mut self) -> Result<Option<Token>, TokenError> {
         self.refused = None;
         self.skip_value()?;
 
@@ -654,7 +654,7 @@ impl<'a, S: Source<'a>> Tokens<S> {
     /// Reads the value announced by the last token as encoded and advances past it; empty if no
     /// value is pending.
     #[inline]
-    pub(crate) fn read_value(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
+    pub(in crate::parser) fn read_value(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
         match self.pending_value.take() {
             Some(pending) => {
                 let offset = self.position();
@@ -667,7 +667,7 @@ impl<'a, S: Source<'a>> Tokens<S> {
     }
 
     /// See [`TokenReader::read_value_le`].
-    pub(crate) fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
+    pub(in crate::parser) fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
         let swap = self.pending_value.map_or(1, |pending| pending.swap);
         let bytes = self.read_value()?;
         Ok(if swap > 1 {
@@ -681,7 +681,7 @@ impl<'a, S: Source<'a>> Tokens<S> {
 
     /// See [`TokenReader::skip_value`].
     #[inline]
-    pub(crate) fn skip_value(&mut self) -> Result<(), TokenError> {
+    pub(in crate::parser) fn skip_value(&mut self) -> Result<(), TokenError> {
         match self.pending_value.take() {
             Some(pending) => {
                 let offset = self.position();
@@ -695,7 +695,9 @@ impl<'a, S: Source<'a>> Tokens<S> {
 
     /// The `N` bytes that come next, once any pending value is skipped, without moving past
     /// them. `None` if fewer than that are left.
-    pub(crate) fn peek<const N: usize>(&mut self) -> Result<Option<[u8; N]>, TokenError> {
+    pub(in crate::parser) fn peek<const N: usize>(
+        &mut self,
+    ) -> Result<Option<[u8; N]>, TokenError> {
         self.skip_value()?;
         let mut bytes = [0; N];
         let position = self.source.position();
@@ -709,7 +711,7 @@ impl<'a, S: Source<'a>> Tokens<S> {
     /// The tag at `offset` in the input, in the byte order of the innermost open frame, if four
     /// bytes are there. For reports of what is at fault there: a source that fails now has
     /// nothing more to tell.
-    pub(crate) fn tag_at(&mut self, offset: u64) -> Option<Tag> {
+    pub(in crate::parser) fn tag_at(&mut self, offset: u64) -> Option<Tag> {
         let position = offset.checked_sub(self.base_offset)?;
         let mut bytes = [0; 4];
         match self.source.read_at(position, &mut bytes) {
@@ -779,7 +781,10 @@ impl<'a, S: Source<'a>> Tokens<S> {
 ///
 /// One pass over `value`, without copying it: the token reader validates every length against
 /// what is left before acting on it (REQ-PARSE-0006).
-pub(crate) fn check_implicit_items(value: &[u8], depth: usize) -> Result<(), TokenError> {
+pub(in crate::parser) fn check_implicit_items(
+    value: &[u8],
+    depth: usize,
+) -> Result<(), TokenError> {
     let syntax = TransferSyntax::ImplicitVrLittleEndian;
     let mut tokens = Tokens::with_base_offset(SliceSource::new(value), syntax, 0);
     let content = u32::try_from(value.len()).map_err(|_| TokenError::Decode {
@@ -814,7 +819,7 @@ fn token_error(offset: u64, error: SourceError) -> TokenError {
 }
 
 /// The tag four bytes encode in byte order `order`.
-pub(crate) fn tag_of([g0, g1, e0, e1]: [u8; 4], order: ByteOrder) -> Tag {
+pub(in crate::parser) fn tag_of([g0, g1, e0, e1]: [u8; 4], order: ByteOrder) -> Tag {
     let word = |pair: [u8; 2]| match order {
         ByteOrder::LittleEndian => u16::from_le_bytes(pair),
         ByteOrder::BigEndian => u16::from_be_bytes(pair),
@@ -823,7 +828,7 @@ pub(crate) fn tag_of([g0, g1, e0, e1]: [u8; 4], order: ByteOrder) -> Tag {
 }
 
 /// Widens a slice position to a stream offset.
-pub(crate) fn stream_offset(position: usize) -> u64 {
+pub(in crate::parser) fn stream_offset(position: usize) -> u64 {
     // `usize` is at most 64 bits on every supported target, so this never saturates.
     u64::try_from(position).unwrap_or(u64::MAX)
 }

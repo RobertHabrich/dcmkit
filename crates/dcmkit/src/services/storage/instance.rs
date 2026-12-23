@@ -344,7 +344,7 @@ impl Instance {
 
     /// The C-STORE request of the instance, with these fields: its Affected SOP Instance UID
     /// sent as it is, if it is malformed, as the instance holds only UI text.
-    pub(crate) fn request(&self, message_id: u16, priority: Priority) -> CStoreRq {
+    pub(in crate::services) fn request(&self, message_id: u16, priority: Priority) -> CStoreRq {
         CStoreRq {
             message_id,
             sop_class: Name::Valid(self.sop_class_uid),
@@ -511,7 +511,7 @@ fn ui_text_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Name, InstanceError> {
 }
 
 /// Why `name` is no UID (PS3.5 §9.1), if it is not: `None` for a UID.
-pub(crate) fn malformed(name: &Name) -> Option<UidError> {
+pub(in crate::services) fn malformed(name: &Name) -> Option<UidError> {
     match name {
         Name::Valid(_) => None,
         Name::Invalid(bytes) => Some(match std::str::from_utf8(bytes) {

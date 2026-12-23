@@ -982,7 +982,7 @@ pub const UTC: &str = "1.2.840.10008.15.1.1";
 
 /// Every constant above, in the same order, for consistency tests.
 #[cfg(test)]
-pub(crate) static ALL: [(&str, &str); 466] = [
+pub(in crate::dictionary) static ALL: [(&str, &str); 466] = [
     ("DeflatedExplicitVRLittleEndian", DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
     ("DeflatedImageFrameCompression", DEFLATED_IMAGE_FRAME_COMPRESSION),
     ("EncapsulatedUncompressedExplicitVRLittleEndian", ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN),

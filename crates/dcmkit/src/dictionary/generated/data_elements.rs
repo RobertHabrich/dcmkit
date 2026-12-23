@@ -10,7 +10,7 @@ pub const EDITION: &str = "2026e";
 
 /// PS3.6 Tables 6-1, 7-1, 8-1 and 9-1, and the command elements of PS3.7 Tables E.1-1 and
 /// E.2-1 — literal tags, sorted by tag.
-pub(crate) static DATA_ELEMENTS: [Entry; 5269] = [
+pub(in crate::dictionary) static DATA_ELEMENTS: [Entry; 5269] = [
     Entry { tag: Tag::new(0x0000, 0x0000), tag_mask: 0xFFFF_FFFF, keyword: "CommandGroupLength", name: "Command Group Length", vrs: &[Vr::Ul], vm: Some(Vm::fixed(1)), retired: false },
     Entry { tag: Tag::new(0x0000, 0x0001), tag_mask: 0xFFFF_FFFF, keyword: "CommandLengthToEnd", name: "Command Length to End", vrs: &[Vr::Ul], vm: Some(Vm::fixed(1)), retired: true },
     Entry { tag: Tag::new(0x0000, 0x0002), tag_mask: 0xFFFF_FFFF, keyword: "AffectedSOPClassUID", name: "Affected SOP Class UID", vrs: &[Vr::Ui], vm: Some(Vm::fixed(1)), retired: false },
@@ -5283,7 +5283,7 @@ pub(crate) static DATA_ELEMENTS: [Entry; 5269] = [
 ];
 
 /// Repeating-group entries (tags with `x` placeholders, PS3.5 §7.6), sorted by their zeroed tag.
-pub(crate) static REPEATING_ELEMENTS: [Entry; 88] = [
+pub(in crate::dictionary) static REPEATING_ELEMENTS: [Entry; 88] = [
     Entry { tag: Tag::new(0x0020, 0x3100), tag_mask: 0xFFFF_FF00, keyword: "SourceImageIDs", name: "Source Image IDs", vrs: &[Vr::Cs], vm: Some(Vm::unbounded(1, 1)), retired: true },
     Entry { tag: Tag::new(0x0028, 0x0400), tag_mask: 0xFFFF_FF0F, keyword: "RowsForNthOrderCoefficients", name: "Rows For Nth Order Coefficients", vrs: &[Vr::Us], vm: Some(Vm::fixed(1)), retired: true },
     Entry { tag: Tag::new(0x0028, 0x0401), tag_mask: 0xFFFF_FF0F, keyword: "ColumnsForNthOrderCoefficients", name: "Columns For Nth Order Coefficients", vrs: &[Vr::Us], vm: Some(Vm::fixed(1)), retired: true },
@@ -5375,7 +5375,7 @@ pub(crate) static REPEATING_ELEMENTS: [Entry; 88] = [
 ];
 
 /// Keyword → index into [`DATA_ELEMENTS`], sorted by keyword; entries without a keyword are omitted.
-pub(crate) static KEYWORD_INDEX: [(&str, u16); 5262] = [
+pub(in crate::dictionary) static KEYWORD_INDEX: [(&str, u16); 5262] = [
     ("AITDeviceType", 5229),
     ("ALinePixelSpacing", 3115),
     ("ALineRate", 3112),

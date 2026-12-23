@@ -135,7 +135,7 @@ pub(crate) fn render(standard: &Path) -> Result<String, String> {
             out,
             "\n/// `{term}` — {description}: {defined} characters.\n\
              #[rustfmt::skip]\n\
-             pub(crate) static {name}: [u16; {CELLS}] = [\n"
+             pub(in crate::object) static {name}: [u16; {CELLS}] = [\n"
         );
         for row in table.chunks(SIZE) {
             out.push_str("   ");

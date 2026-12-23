@@ -20,7 +20,7 @@ use crate::object::person_name::PersonName;
 use crate::object::text::TextError;
 
 /// The character-string VRs: those [`DataElement::from_strs`] encodes.
-pub(crate) const TEXT_VRS: &[Vr] = &[
+pub(in crate::object) const TEXT_VRS: &[Vr] = &[
     Vr::Ae,
     Vr::As,
     Vr::Cs,
@@ -260,7 +260,7 @@ impl DataElement<'_> {
 
 /// The VR a setter that encodes `encodes` uses for `tag`: the first of its dictionary entry's VRs,
 /// in the standard's order, that is one of those.
-pub(crate) fn dictionary_vr(tag: Tag, encodes: &'static [Vr]) -> Result<Vr, SetError> {
+pub(in crate::object) fn dictionary_vr(tag: Tag, encodes: &'static [Vr]) -> Result<Vr, SetError> {
     let vrs = crate::dictionary::get(tag)
         .map(|entry| entry.vrs)
         .filter(|vrs| !vrs.is_empty())
@@ -285,7 +285,7 @@ fn mismatch(tag: Tag, vr: Vr, encodes: &'static [Vr]) -> SetError {
 /// A field whose values are all empty, or that has none, is zero-length, since that is what it
 /// reads as (PS3.5 §6.4, [`split_values`](crate::object::split_values)); it needs no character set. An
 /// empty value among others stays, as `split_values` keeps it, whatever the VR.
-pub(crate) fn encode_text<S: AsRef<str>>(
+pub(in crate::object) fn encode_text<S: AsRef<str>>(
     vr: Vr,
     charset: SpecificCharacterSet,
     values: &[S],

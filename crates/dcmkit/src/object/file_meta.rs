@@ -27,7 +27,7 @@ impl<'a> FileMeta<'a> {
     }
 
     /// Takes the group for whole: [`Dataset::clear_unread`] on its elements.
-    pub(crate) fn clear_unread(&mut self) {
+    pub(in crate::object) fn clear_unread(&mut self) {
         self.elements.clear_unread();
     }
 

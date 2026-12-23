@@ -110,7 +110,7 @@ pub(crate) fn render(standard: &Path) -> Result<String, String> {
          /// `offset` 0x40 for a trail byte below 0x7F and 0x41 above it. Every pointer is defined,\n\
          /// each code point once. One line per lead byte and half of its trail bytes.\n\
          #[rustfmt::skip]\n\
-         pub(crate) static TWO_BYTE: [u16; {GB18030_POINTERS}] = [\n"
+         pub(in crate::object) static TWO_BYTE: [u16; {GB18030_POINTERS}] = [\n"
     );
     for row in two_byte.chunks(95) {
         out.push_str("   ");
@@ -126,7 +126,7 @@ pub(crate) fn render(standard: &Path) -> Result<String, String> {
          /// that map to consecutive code points, ascending in both, up to pointer\n\
          /// [`FOUR_BYTE_BMP_POINTERS`] (U+FFFF), but for the [`FOUR_BYTE_EXCEPTIONS`].\n\
          #[rustfmt::skip]\n\
-         pub(crate) static FOUR_BYTE_RANGES: [(u16, u16); {}] = [\n",
+         pub(in crate::object) static FOUR_BYTE_RANGES: [(u16, u16); {}] = [\n",
         ranges.len()
     );
     for row in ranges.chunks(8) {
@@ -140,16 +140,16 @@ pub(crate) fn render(standard: &Path) -> Result<String, String> {
     let _ = write!(
         out,
         "\n/// The four-byte pointers in the BMP are those below this one.\n\
-         pub(crate) const FOUR_BYTE_BMP_POINTERS: u32 = {bmp_pointers};\n\
+         pub(in crate::object) const FOUR_BYTE_BMP_POINTERS: u32 = {bmp_pointers};\n\
          \n\
          /// The four-byte pointer of U+10000, from which the supplementary planes follow linearly.\n\
-         pub(crate) const FOUR_BYTE_SUPPLEMENTARY: u32 = {}_{:03};\n\
+         pub(in crate::object) const FOUR_BYTE_SUPPLEMENTARY: u32 = {}_{:03};\n\
          \n\
          /// The four-byte pointers in the BMP outside their runs, ascending: (pointer, code point).\n\
          /// Pointer {} is U+{:04X}, where its run has U+{:04X} (0xA8BC); the others are the 18\n\
          /// characters GB 18030-2022 gave two-byte codes, as their former Private Use code points.\n\
          #[rustfmt::skip]\n\
-         pub(crate) static FOUR_BYTE_EXCEPTIONS: [(u16, u16); {}] = [\n",
+         pub(in crate::object) static FOUR_BYTE_EXCEPTIONS: [(u16, u16); {}] = [\n",
         SUPPLEMENTARY.0 / 1000,
         SUPPLEMENTARY.0 % 1000,
         SPECIAL.0,

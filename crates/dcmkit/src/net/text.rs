@@ -4,7 +4,7 @@ use std::fmt;
 
 /// Received bytes that should be text, for a message: quoted, escaped, and cut off, as a peer can
 /// send any number of them.
-pub(crate) struct Text<'a>(pub(crate) &'a [u8]);
+pub(in crate::net) struct Text<'a>(pub(in crate::net) &'a [u8]);
 
 impl fmt::Debug for Text<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -2635,7 +2635,7 @@ impl<'a, 'input> Generator<'a, 'input> {
         }
         let _ = writeln!(
             body,
-            "\n/// Every module an IOD uses, sorted by section.\npub(crate) static MODULES: [&Module; {}] = [",
+            "\n/// Every module an IOD uses, sorted by section.\npub(in crate::iod) static MODULES: [&Module; {}] = [",
             by_section.len()
         );
         for (_, id) in &by_section {
@@ -2646,7 +2646,7 @@ impl<'a, 'input> Generator<'a, 'input> {
         // The IODs.
         let _ = writeln!(
             body,
-            "\n/// PS3.3 Annex A (and §F.3), in the standard's order.\npub(crate) static IODS: [Iod; {}] = [",
+            "\n/// PS3.3 Annex A (and §F.3), in the standard's order.\npub(in crate::iod) static IODS: [Iod; {}] = [",
             self.iods.len()
         );
         for iod in &self.iods {
@@ -2680,7 +2680,7 @@ impl<'a, 'input> Generator<'a, 'input> {
         let _ = writeln!(
             body,
             "\n/// PS3.4 Tables B.5-1, GG.3-1 and I.4-1: SOP Class UID → index into [`IODS`], sorted by UID.\n\
-             pub(crate) static SOP_CLASSES: [(&str, u16); {}] = [",
+             pub(in crate::iod) static SOP_CLASSES: [(&str, u16); {}] = [",
             sop_classes.len()
         );
         for (uid, iod) in sop_classes {
@@ -2697,7 +2697,7 @@ impl<'a, 'input> Generator<'a, 'input> {
             body,
             "\n/// PS3.4 Table B.6-1: retired SOP Class UID → the UID of the SOP Class of Table B.5-1 \
              that replaces it, sorted by the retired UID.\n\
-             pub(crate) static RETIRED_SOP_CLASSES: [(&str, &str); {}] = [",
+             pub(in crate::iod) static RETIRED_SOP_CLASSES: [(&str, &str); {}] = [",
             retired.len()
         );
         let uid_value = |uid: &String| {

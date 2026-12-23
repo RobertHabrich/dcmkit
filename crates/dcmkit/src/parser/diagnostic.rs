@@ -288,7 +288,7 @@ impl TokenError {
 /// [`TagPath`]: a sequence, encapsulated Pixel Data or other data element by its tag, or an item
 /// of the one the step before opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Step {
+pub(in crate::parser) enum Step {
     /// The data element, item or delimiter with this tag.
     Tag(Tag),
     /// The item with this index, from zero, of the sequence or encapsulated Pixel Data the step
@@ -300,7 +300,7 @@ pub(crate) enum Step {
 /// before it. The reader opens items only inside a sequence or encapsulated Pixel Data, so an
 /// item step always has one; were it not so, the item would be named by the Item tag
 /// (FFFE,E000).
-pub(crate) fn path_of(steps: impl IntoIterator<Item = Step>) -> TagPath {
+pub(in crate::parser) fn path_of(steps: impl IntoIterator<Item = Step>) -> TagPath {
     let mut path = TagPath::root();
     for step in steps {
         match step {
@@ -367,7 +367,7 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     /// The diagnostic of `error`, met in `stream` while decoding what `path` names.
-    pub(crate) fn of(error: &ParseError, path: TagPath, stream: Stream) -> Self {
+    pub(in crate::parser) fn of(error: &ParseError, path: TagPath, stream: Stream) -> Self {
         let code = error.code();
         let offset = if code.is_end_of_input() {
             stream.end

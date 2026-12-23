@@ -33,4 +33,4 @@ use crate::dictionary::uids;
 use crate::services::standard_uid;
 
 /// The Verification SOP Class (PS3.4 §A.4).
-pub(crate) const VERIFICATION: Uid = standard_uid(uids::VERIFICATION);
+pub(in crate::services) const VERIFICATION: Uid = standard_uid(uids::VERIFICATION);

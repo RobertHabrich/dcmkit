@@ -97,7 +97,7 @@ impl Fragmenter {
     /// again, with the lengths it was made with. It cannot fail, for a sender that has taken a
     /// message back before any of it was written.
     #[cfg(feature = "tokio")]
-    pub(crate) fn reset(&mut self) {
+    pub(in crate::net) fn reset(&mut self) {
         self.state = State::Idle;
         self.held.clear();
     }
@@ -124,7 +124,7 @@ impl Fragmenter {
 
     /// [`start`](Self::start) with the bytes of a command set, and whether a data set follows
     /// it: for a sender that encodes every command set into the same buffer.
-    pub(crate) fn start_encoded(
+    pub(in crate::net) fn start_encoded(
         &mut self,
         context_id: u8,
         command: &[u8],

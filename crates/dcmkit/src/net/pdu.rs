@@ -62,7 +62,7 @@ pub use codes::{
 };
 pub use decode::{Decoded, decode};
 #[cfg(feature = "tokio")]
-pub(crate) use decode::{InPlace, decode_in_place};
+pub(in crate::net) use decode::{InPlace, decode_in_place};
 pub use encode::encode;
 pub use error::{EncodeError, PduError};
 pub use limits::PduLimits;

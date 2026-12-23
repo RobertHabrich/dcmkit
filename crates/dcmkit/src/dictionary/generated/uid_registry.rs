@@ -4,7 +4,7 @@
 use crate::dictionary::{UidEntry, UidType};
 
 /// PS3.6 Table A-1, sorted by UID value.
-pub(crate) static UIDS: [UidEntry; 468] = [
+pub(in crate::dictionary) static UIDS: [UidEntry; 468] = [
     UidEntry { value: "1.2.840.10008.1.1", name: "Verification SOP Class", keyword: "Verification", kind: UidType::SopClass, retired: false },
     UidEntry { value: "1.2.840.10008.1.2", name: "Implicit VR Little Endian: Default Transfer Syntax for DICOM", keyword: "ImplicitVRLittleEndian", kind: UidType::TransferSyntax, retired: false },
     UidEntry { value: "1.2.840.10008.1.2.1", name: "Explicit VR Little Endian", keyword: "ExplicitVRLittleEndian", kind: UidType::TransferSyntax, retired: false },
@@ -476,7 +476,7 @@ pub(crate) static UIDS: [UidEntry; 468] = [
 ];
 
 /// Keyword → index into [`UIDS`], sorted by keyword; entries without a keyword are omitted.
-pub(crate) static UID_KEYWORD_INDEX: [(&str, u16); 466] = [
+pub(in crate::dictionary) static UID_KEYWORD_INDEX: [(&str, u16); 466] = [
     ("AbstractMultiDimensionalImageModel", 466),
     ("AcquisitionContextSRStorage", 370),
     ("AdvancedBlendingPresentationStateStorage", 209),

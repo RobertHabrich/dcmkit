@@ -28,18 +28,21 @@ pub(super) fn command_set(command: &Command) -> Result<CommandSet, CommandEncode
 
 /// What a command set says of its message besides its bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Head {
+pub(in crate::net) struct Head {
     /// The Command Field (0000,0100).
-    pub(crate) command_field: CommandField,
+    pub(in crate::net) command_field: CommandField,
     /// Whether a data set follows: the Command Data Set Type (0000,0800) is not 0101H.
-    pub(crate) has_data_set: bool,
+    pub(in crate::net) has_data_set: bool,
 }
 
 /// Appends the command set of `command` to `out`, as [`command_set`] would give it, without a
 /// [`CommandSet`] in between: for a sender that encodes every message into the same buffer.
 ///
 /// On an error, `out` is left as it was.
-pub(crate) fn write(command: &Command, out: &mut Vec<u8>) -> Result<Head, CommandEncodeError> {
+pub(in crate::net) fn write(
+    command: &Command,
+    out: &mut Vec<u8>,
+) -> Result<Head, CommandEncodeError> {
     let start = out.len();
     let written = write_elements(command, out);
     if written.is_err() {
